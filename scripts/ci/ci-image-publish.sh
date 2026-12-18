@@ -9,14 +9,18 @@ tag="$repository:$IMAGE_KEY"
 DOCKER_CONFIG=$(mktemp -d)
 export DOCKER_CONFIG
 trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-printf '%s' "${GITHUB_TOKEN:?}" |
-  docker login ghcr.io --username "${GITHUB_ACTOR:?}" --password-stdin
+if ! printf '%s' "${GITHUB_TOKEN:?}" |
+  docker login ghcr.io --username "${GITHUB_ACTOR:?}" --password-stdin; then
+  printf 'Registry login failed for required CI image %s.\n' "$tag" >&2
+  exit 1
+fi
 unset GITHUB_TOKEN
 
 if docker pull --platform linux/amd64 "$tag" >"$DOCKER_CONFIG/pull" 2>&1; then
   digest=$(awk '/^Digest: / { print $2 }' "$DOCKER_CONFIG/pull")
-  identity=$(docker image inspect --format '{{.Id}}' "$tag")
-elif ! rg -qi 'manifest unknown|name unknown|: not found$' "$DOCKER_CONFIG/pull"; then
+elif ! grep -Eqi 'manifest unknown|name unknown' "$DOCKER_CONFIG/pull" &&
+  ! grep -Fq "$tag: not found" "$DOCKER_CONFIG/pull"; then
+  printf 'Could not pull required CI image %s.\n' "$tag" >&2
   cat "$DOCKER_CONFIG/pull" >&2
   exit 1
 elif [[ ${ALLOW_CI_IMAGE_PUSH:-false} == true ]]; then
@@ -31,14 +35,13 @@ elif [[ ${ALLOW_CI_IMAGE_PUSH:-false} == true ]]; then
     --metadata-file "$DOCKER_CONFIG/build.json" \
     --file deploy/docker/ci/Dockerfile .
   digest=$(jq -er '."containerimage.digest"' "$DOCKER_CONFIG/build.json")
-  identity=$(jq -er '."containerimage.config.digest"' "$DOCKER_CONFIG/build.json")
 else
   printf 'Required CI image %s is missing. This event cannot publish it.\n' "$tag" >&2
   exit 1
 fi
 
-if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ || ! $identity =~ ^sha256:[0-9a-f]{64}$ ]]; then
-  printf 'Registry did not return valid CI image digests for %s.\n' "$tag" >&2
+if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  printf 'Registry did not return a valid CI image digest for %s.\n' "$tag" >&2
   exit 1
 fi
-printf 'image=%s@%s\nimage_id=%s\n' "$repository" "$digest" "$identity" >> "${GITHUB_OUTPUT:?}"
+printf 'image=%s@%s\ndigest=%s\n' "$repository" "$digest" "$digest" >> "${GITHUB_OUTPUT:?}"

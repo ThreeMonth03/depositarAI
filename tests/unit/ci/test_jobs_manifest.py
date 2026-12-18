@@ -36,9 +36,11 @@ SETUP_RUNS = {
     "Compute CI image and environment keys",
     "Resolve CI image digest",
     "Provision or link the lock environment",
+    "Write CI receipt",
     "ci-tools",
     "Fetch and verify Helm and kubeconform before the offline tests",
     "Fetch and verify staging API schemas",
+    "Install verified Helm and Trivy",
     "Install and self-test the verified secret scanner",
     "Install verified Docker Compose",
     "Configure the Docker Hub pull mirror",
@@ -179,6 +181,12 @@ def check_environments(jobs, definitions, remaining, previous):
                 f"{name}: CI image requires a Docker-free check"
             )
             assert definition["needs"] == "prepare-ci-image", name
+            checks = {
+                step["id"]
+                for step in definition["steps"]
+                if step.get("run") == f"bash scripts/ci/ci.sh {name}"
+            }
+            assert checks == {name}, f"{name}: receipt requires a step ID"
             migrated.add(name)
         expected = "ci-image" if in_image else None
         assert entry.get("environment") == expected, (
@@ -218,7 +226,11 @@ def test_migrating_a_check_shrinks_the_remaining_list():
     job = {}
     definitions = {("ci", "lint"): job}
     check_environments(jobs, definitions, {"fixture"}, {"fixture"})
-    job.update(container={"image": CI_IMAGE}, needs="prepare-ci-image")
+    job.update(
+        container={"image": CI_IMAGE},
+        needs="prepare-ci-image",
+        steps=[{"id": "fixture", "run": "bash scripts/ci/ci.sh fixture"}],
+    )
     with pytest.raises(AssertionError, match="environment drift"):
         check_environments(jobs, definitions, set(), {"fixture"})
     jobs["fixture"]["environment"] = "ci-image"

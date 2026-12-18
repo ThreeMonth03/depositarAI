@@ -1,7 +1,4 @@
 {
-  ".github/workflows/ci.yml": {
-    "c7ee8373c54f42ff0d122faa5a8710ce1d252ad76e7965801ba33433e88c2fca": 2
-  },
   "deploy/charts/observability/files/image-filesystem-alerts.yaml": {
     "1889fe51d84027ee7b79efc01736adbf83ae356438e0f8ce7d4d33660c9eda1f": 2
   },

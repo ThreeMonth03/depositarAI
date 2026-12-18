@@ -103,9 +103,7 @@ def image_key(root: Path) -> str:
         path.relative_to(root)
         for path in (root / "scripts/ci").glob("install-*.sh")
     )
-    return files_digest(
-        root, (DOCKERFILE, DOCKERIGNORE, TOOLS, *installers)
-    )
+    return files_digest(root, (DOCKERFILE, DOCKERIGNORE, TOOLS, *installers))
 
 
 def tag(root: Path) -> str:

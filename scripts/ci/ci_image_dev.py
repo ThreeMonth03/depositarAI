@@ -18,6 +18,7 @@ from scripts.ci.ci_image import (
     bootstrap,
     cache_dir,
     default_command,
+    environment_key,
     mount,
     require_image,
     run_command,
@@ -244,6 +245,26 @@ def write_receipt(directory: Path, report: dict) -> None:
     pending.replace(directory / "receipt.json")
 
 
+def receipt(checkout: Path, revision: dict, event: str, digest: str) -> dict:
+    """Record the source and environment shared by local and hosted checks."""
+    return {
+        **revision,
+        "event": event,
+        "image_id": digest,
+        "image_digest": digest,
+        "image_tag": tag(ROOT),
+        "environment_key": environment_key(checkout),
+        "lock_digests": {
+            path.as_posix(): hashlib.sha256(
+                (checkout / path).read_bytes()
+            ).hexdigest()
+            for path in LOCKS
+        },
+        "lanes": {},
+        "result": "fail",
+    }
+
+
 def run_dev(source: Path, base: str, event: str) -> int:
     started = monotonic()
     revision = clean_revision(source, base)
@@ -251,31 +272,20 @@ def run_dev(source: Path, base: str, event: str) -> int:
     identity = require_image(image_tag)
     directory = Path(mkdtemp(prefix="depositarai-ci-", dir=TEMP_ROOT))
     print(f"CI receipt: {directory / 'receipt.json'}", flush=True)
-    report = {
-        **revision,
-        "event": event,
-        "image_id": identity,
-        "image_tag": image_tag,
-        "lanes": {},
-    }
+    report = receipt(source, revision, event, identity)
     try:
         with TemporaryDirectory(prefix="ci-", dir=TEMP_ROOT) as temporary:
             scratch = Path(temporary)
             checkout = scratch / "source"
             snapshot(source, checkout, revision)
-            report["lock_digests"] = {
-                path.as_posix(): hashlib.sha256(
-                    (checkout / path).read_bytes()
-                ).hexdigest()
-                for path in LOCKS
-            }
             provision = monotonic()
             environment = bootstrap(checkout, cache_dir(), identity)
-            report["environment_key"] = environment.name
             report["environment_seconds"] = round(monotonic() - provision, 3)
-            return run_lanes(
+            status = run_lanes(
                 checkout, environment, scratch, identity, report, directory
             )
+            report["result"] = "fail" if status else "pass"
+            return status
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         report["error"] = str(error)
         raise

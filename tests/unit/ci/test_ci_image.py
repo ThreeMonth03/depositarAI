@@ -1,11 +1,13 @@
 """Test the CI image inputs and command line without a Docker daemon."""
 
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts.ci import ci_image
 
@@ -95,6 +97,83 @@ def test_inventory_recipe_changes_environment_key(tmp_path, monkeypatch):
     first = ci_image.environment_key(tmp_path)
     ci_image.BOOTSTRAP_INVENTORY.write_text("new recipe")
     assert ci_image.environment_key(tmp_path) != first
+
+
+def preparation_step(step_id):
+    workflow = ci_image.ROOT / ".github/workflows/ci.yml"
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    return next(
+        step["run"]
+        for step in jobs["prepare-ci-image"]["steps"]
+        if step.get("id") == step_id
+    )
+
+
+def test_workflow_key_step_matches_local_image_and_environment(tmp_path):
+    output = tmp_path / "outputs"
+    subprocess.run(
+        ["bash", "-ec", preparation_step("keys")],
+        env={**os.environ, "GITHUB_OUTPUT": str(output)},
+        cwd=ci_image.ROOT,
+        check=True,
+        timeout=10,
+    )
+    tag = ci_image.tag(ci_image.ROOT)
+    assert dict(
+        line.split("=", 1) for line in output.read_text().splitlines()
+    ) == {
+        "image_key": tag.removeprefix("depositarai-ci:"),
+        "environment_key": ci_image.environment_key(ci_image.ROOT),
+    }
+
+
+@pytest.mark.parametrize(
+    ("pull", "may_push", "expected"),
+    [
+        ("manifest unknown", "false", "is missing"),
+        ("registry unavailable: 503 Service Unavailable", "true", "503"),
+        ("Digest: sha256:invalid", "false", "valid CI image digest"),
+        ("Digest: sha256:" + "b" * 64, "false", None),
+    ],
+)
+def test_workflow_registry_step(tmp_path, pull, may_push, expected):
+    docker = tmp_path / "docker"
+    shutil.copyfile(Path(__file__).parent / "fixtures/ci-registry.sh", docker)
+    docker.chmod(0o755)
+    output = tmp_path / "outputs"
+    result = subprocess.run(
+        ["bash", "-ec", preparation_step("registry")],
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_REPOSITORY_OWNER": "Example",
+            "GITHUB_ACTOR": "example",
+            "GITHUB_TOKEN": "test-token",
+            "IMAGE_KEY": "a" * 64,
+            "ALLOW_CI_IMAGE_PUSH": may_push,
+            "FIXTURE_PULL": pull,
+        },
+        cwd=ci_image.ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert "unexpected Docker invocation" not in result.stderr
+    image = "ghcr.io/example/depositarai-ci"
+    if expected:
+        assert result.returncode == 1
+        assert expected in result.stderr
+        if expected == "is missing":
+            assert f"{image}:{'a' * 64}" in result.stderr
+        assert not output.exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        digest = "sha256:" + "b" * 64
+        assert (
+            output.read_text() == f"image={image}@{digest}\ndigest={digest}\n"
+        )
 
 
 @pytest.mark.parametrize(
