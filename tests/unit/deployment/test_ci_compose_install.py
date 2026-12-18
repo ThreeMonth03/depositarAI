@@ -46,18 +46,14 @@ class ComposeInstallerTests(unittest.TestCase):
                 '"${TEST_ARCH:-x86_64}"; fi'
             ),
         )
-        self.stub(
-            "curl",
-            (
-                'printf "download\\n" >> "$CALLS"\n'
-                'if [[ "${DOWNLOAD_FAIL:-0}" == 1 ]]; then exit 22; fi\n'
-                "while (($#)); do\n"
-                '  if [[ "$1" == --output ]]; then output="$2"; shift 2; '
-                "else shift; fi\n"
-                "done\n"
-                'cp "$PAYLOAD" "$output"'
-            ),
+        curl = self.bin / "curl"
+        curl.write_bytes(
+            Path(__file__)
+            .with_name("fixtures")
+            .joinpath("installer_curl.bash")
+            .read_bytes()
         )
+        curl.chmod(0o700)
         self.stub(
             "sha256sum",
             "read -r digest file\n"
