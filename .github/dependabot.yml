@@ -54,6 +54,23 @@ updates:
       # Move the JDK only between LTS releases, by hand (#897 review).
       - dependency-name: eclipse-temurin
         update-types: ["version-update:semver-major"]
+      # scripts/ci/tools.env owns these versions and tool_policy.py requires
+      # every Dockerfile copy to match it. Dependabot cannot edit tools.env, so
+      # its version bumps always fail; move tools.env and the copies together
+      # (#1019). Digest refreshes of the same tag stay automatic.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: node
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: astral-sh/uv
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: ubuntu
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # deploy/edge-tls/vm.compose.json repeats the nginx base, and the image
+      # policy requires the two references, digest included, to match. A digest
+      # refresh therefore needs the edge copy updated by hand (#1019, #710).
+      - dependency-name: nginx
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
     schedule:
       interval: monthly
     cooldown:

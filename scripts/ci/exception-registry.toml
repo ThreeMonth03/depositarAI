@@ -109,6 +109,11 @@ reason = "Maintain the extractor JDK on LTS releases with a reviewed manual upgr
 [source.reviews]
 "docker/eclipse-temurin" = "The extractor follows the supported LTS release line."
 "npm/@types/node" = "Node declarations follow the deployed Node major."
+"docker/python" = "scripts/ci/tools.env owns the Python version; move it and every Dockerfile copy together."
+"docker/node" = "scripts/ci/tools.env owns the Node version; move it and every Dockerfile copy together."
+"docker/astral-sh/uv" = "scripts/ci/tools.env owns the uv version; move it and every Dockerfile copy together."
+"docker/ubuntu" = "scripts/ci/tools.env installs Docker packages built for this Ubuntu release; move them together."
+"docker/nginx" = "The office edge Compose file repeats the nginx base; move both references together."
 
 [[source]]
 name = "dependabot-description"
