@@ -196,14 +196,14 @@ RECIPES = {
     },
     "reranker": {
         "dockerfile": "deploy/docker/reranker/Dockerfile",
-        "dockerfile_sha256": "4baaf1a1e3e5d2c5bdb54d3a68d707a4"
-        "c04f382fb4ef4d6c1fa4251babfe3786",
+        "dockerfile_sha256": "30d904b0d7c641f98b05f83b7c5590c5"
+        "7eee9495affd034d8e5df039020167ca",
         "bases": (UV_BASE, RERANKER_BASE),
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "6bf07bce84f5f0445f24770e298323f6"
-        "2693b50306a62d74764bcca0f497e3c6",
+        "dockerfile_sha256": "53464eeb746f833f78845ebe9f5c1d1c"
+        "8bfcff5fd07b6b42d295289c23d28c1a",
         "bases": (NODE_BASE, NGINX_BASE),
     },
 }

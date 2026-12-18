@@ -1,5 +1,6 @@
 """Coverage and policy fixtures for the container scan."""
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ from tests.unit.deployment.k3s.test_chart import plan_services, private_plans
 
 
 class InventoryTests(unittest.TestCase):
-    def test_every_compose_image_is_covered(self):
+    def test_compose_images_have_a_scan_or_a_patched_derivative(self):
         images = container_inventory.inventory()
         names = {image["name"] for image in images}
         self.assertEqual(len(images), len(names))
@@ -22,7 +23,7 @@ class InventoryTests(unittest.TestCase):
             len(names - container_scan.SARIF_EXCLUDED_IMAGES),
             20,
         )
-        pins = {image["pin"] for image in images if "pin" in image}
+        pins = {image.get("pin", image.get("base")) for image in images}
         builds = {image["name"] for image in images if "dockerfile" in image}
         services = plan_services(private_plans(self))
 
@@ -70,6 +71,15 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual(
                     ["FROM", recipes[name]["bases"][-1]],
                     rows[image["line"] - 1].split()[:2],
+                )
+
+    def test_reviewed_recipe_digests_match_dockerfiles(self):
+        for name, recipe in container_inventory.source_bundle.RECIPES.items():
+            with self.subTest(image=name):
+                dockerfile = Path(recipe["dockerfile"]).read_bytes()
+                self.assertEqual(
+                    recipe["dockerfile_sha256"],
+                    hashlib.sha256(dockerfile).hexdigest(),
                 )
 
     def test_policy_entries_use_inventory_names(self):

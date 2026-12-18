@@ -39,7 +39,14 @@ class ScopeTests(unittest.TestCase):
                 "dependencies/pyproject.toml",
                 {"conversation-api", "web", "reranker"},
             ),
-            ("deploy/docker/web-nginx/Dockerfile.dockerignore", {"web-nginx"}),
+            (
+                "deploy/docker/web-nginx/Dockerfile.dockerignore",
+                {"web-nginx", "public-edge"},
+            ),
+            (
+                "deploy/docker/redis/Dockerfile",
+                {"session-redis", "compose-redis"},
+            ),
             ("deploy/docker/opensearch/.dockerignore", {"opensearch-search"}),
             ("deploy/docker/extractor/log4j2.xml", {"resource-extractor"}),
             (
@@ -80,11 +87,11 @@ class ScopeTests(unittest.TestCase):
             if row["path"] == chart
         }
         self.assertEqual(self.selected(chart, old_pins=pins), set())
-        pins["session-redis"] = "redis@sha256:" + "c" * 64
-        del pins["public-edge"]
+        pins["antibot"] = "example.test/antibot@sha256:" + "c" * 64
+        del pins["public-entry"]
         self.assertEqual(
             self.selected(chart, old_pins=pins),
-            {"session-redis", "public-edge"},
+            {"antibot", "public-entry"},
         )
 
     def test_global_inputs_select_the_whole_inventory(self):

@@ -1,31 +1,5 @@
 [
   {
-    "images": ["compose-redis", "session-redis"],
-    "issue": 976,
-    "owner": "coordinator",
-    "reviewed": "2026-12-18",
-    "expires": "2027-01-01",
-    "reason": "The newest Redis 8.4 Alpine image still ships the affected BusyBox packages. Keep the Redis 8.4 pins until a fixed upstream build is available.",
-    "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r20", "advisories": ["CVE-2026-124747"]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r20", "advisories": ["CVE-2026-124747"]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r20", "advisories": ["CVE-2026-124747"]}
-    ]
-  },
-  {
-    "images": ["public-edge"],
-    "issue": 976,
-    "owner": "coordinator",
-    "reviewed": "2026-12-18",
-    "expires": "2027-01-01",
-    "reason": "The nginx 1.30 Alpine index still references the affected runtime. The public edge and TLS launchers consume upstream nginx directly and need a fixed upstream build.",
-    "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]}
-    ]
-  },
-  {
     "images": ["observability-grafana"],
     "issue": 976,
     "owner": "coordinator",
@@ -58,44 +32,6 @@
     "reason": "Defer the shadow-utils fix to the #910 recipe batch to avoid a separate catalog restage.",
     "packages": [
       {"type": "amazon", "name": "shadow-utils", "version": "2:4.9-12.amzn2023.0.4", "advisories": ["CVE-2026-150246"]}
-    ]
-  },
-  {
-    "images": ["filtered-embedding", "reranker", "reranker-base", "scope-model"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2026-12-31",
-    "reason": "The vulnerability database added a shadow-utils advisory on 2026-12-17. Ubuntu has fixed login and passwd packages, but the pinned Ollama and CUDA 12.6 PyTorch runtime images were not rebuilt. Refresh the pinned digests or patch the packages in #913.",
-    "packages": [
-      {"type": "ubuntu", "name": "login", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]},
-      {"type": "ubuntu", "name": "passwd", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]}
-    ]
-  },
-  {
-    "images": ["compose-redis", "session-redis"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2026-12-31",
-    "reason": "The vulnerability database added a second BusyBox advisory on 2026-12-17. Alpine has a fixed package, but the pinned upstream nginx and Redis images were not rebuilt yet. Refresh the pinned digests in #913.",
-    "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r20", "advisories": ["CVE-2026-38754"]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r20", "advisories": ["CVE-2026-38754"]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r20", "advisories": ["CVE-2026-38754"]}
-    ]
-  },
-  {
-    "images": ["public-edge"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2026-12-31",
-    "reason": "The vulnerability database added a second BusyBox advisory on 2026-12-17. Alpine has a fixed package, but the pinned upstream nginx and Redis images were not rebuilt yet. Refresh the pinned digests in #913.",
-    "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]}
     ]
   },
   {
@@ -178,25 +114,6 @@
       ]},
       {"type": "jar", "name": "org.jline:jline-builtins", "version": "3.21.0", "advisories": [
         "CVE-2026-77422", "CVE-2026-77423"
-      ]}
-    ]
-  },
-  {
-    "images": ["public-edge"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "The stable nginx refresh and mainline image both retain the three Alpine BusyBox findings. Recheck upstream and the gateway and TLS fixtures in #913.",
-    "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": [
-        "CVE-2026-140044"
-      ]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": [
-        "CVE-2026-140044"
-      ]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": [
-        "CVE-2026-140044"
       ]}
     ]
   },
@@ -593,12 +510,6 @@
     "expires": "2027-01-10",
     "reason": "Redis 8.4.10 fixes 17 keys. Keep the 8.4.2 Compose rollback artifacts until the coordinator verifies #710 AC-5, tracked in #710.",
     "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r20", "advisories": [
-        "CVE-2026-140044"
-      ]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r20", "advisories": [
-        "CVE-2026-140044"
-      ]},
       {"type": "alpine", "name": "libcrypto3", "version": "3.5.6-r0", "advisories": [
         "CVE-2026-107494", "CVE-2026-124709", "CVE-2026-14456", "CVE-2026-45447"
       ]},
@@ -615,30 +526,8 @@
         "CVE-2026-53612", "CVE-2026-53613", "CVE-2026-53614", "CVE-2026-76642",
         "CVE-2026-78408", "CVE-2026-78410"
       ]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r20", "advisories": [
-        "CVE-2026-140044"
-      ]},
       {"type": "alpine", "name": "zlib", "version": "1.3.2-r0", "advisories": [
         "CVE-2026-85091"
-      ]}
-    ]
-  },
-  {
-    "images": ["session-redis"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "Redis 8.4.10 still ships the three Alpine BusyBox findings. Track a fixed upstream image in #913.",
-    "packages": [
-      {"type": "alpine", "name": "busybox", "version": "1.37.0-r20", "advisories": [
-        "CVE-2026-140044"
-      ]},
-      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r20", "advisories": [
-        "CVE-2026-140044"
-      ]},
-      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r20", "advisories": [
-        "CVE-2026-140044"
       ]}
     ]
   },

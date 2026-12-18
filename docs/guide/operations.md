@@ -237,6 +237,22 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
   --set route.enabled=false
 ```
 
+由核可的建置器使用同一來源版本建置下列 Linux amd64 映像。匯入目標節點後，
+以完整 digest 填入 `images`，並核對渲染結果與 CRI 的映像身分。
+
+| `images` 欄位 | Dockerfile | Build target |
+| --- | --- | --- |
+| `scope-model`（scope 與 answer） | `deploy/docker/ollama/Dockerfile` | `scope-model` |
+| `filtered-embedding`（查詢與 catalog writer） | `deploy/docker/ollama/Dockerfile` | `filtered-embedding` |
+| `reranker` | `deploy/docker/reranker/Dockerfile` | 最終 stage |
+| `session-redis`（session 與 quota） | `deploy/docker/redis/Dockerfile` | `session-redis` |
+| `public-edge`（含 office origin） | `deploy/docker/web-nginx/Dockerfile` | `runtime-base` |
+| `web-nginx` | `deploy/docker/web-nginx/Dockerfile` | 最終 stage |
+
+更換 embedding 映像前比對查詢向量與檢索排序。Catalog refresh 會核對現役
+Pod 與 staging receipt 的完整映像身分。按新 digest 重新驗收 staging 與
+vector reuse，再切換 refresh 設定。
+
 <a id="k3s-image-filesystem"></a>
 
 ### k3s 映像檔案系統空間
@@ -384,9 +400,9 @@ idle I/O 與 timeout。
 Verify that the private helper runs each import and pull command through
 `guard_image_space`.
 
-- 三個本機建置映像由 `docker save` 串流到
+- 五個本機建置映像（含 Redis 與 public edge nginx）由 `docker save` 串流到
   `k3s ctr -n k8s.io images import --local --base-name <repository> --digests -`。
-- Redis、nginx、APISIX 和 Anubis 使用
+- APISIX 和 Anubis 使用
   `k3s ctr -n k8s.io images pull <repository>@<index-digest>`。
   Docker 的快取可能只有本機平台的內容，直接匯出多平台 index 會缺少 blobs，
   而用 `docker save --platform` 匯出的 manifest digest 會不同。以 index digest
@@ -394,8 +410,8 @@ Verify that the private helper runs each import and pull command through
 
 操作前記錄本次新增的 refs。交給操作者前，在 k3s 的 `k8s.io` namespace
 逐一核對七個完整 refs 及其 target digest。將這些 refs 填入 CPU 演練的
-`images`，並在兩份渲染輸出比對。Redis 同一 ref 填入 `session-redis` 和
-`quota-redis`。nginx、APISIX、Anubis 分別填入 `public-edge`、
+`images`，並在兩份渲染輸出比對。Redis 同一 ref 填入 `session-redis`，
+同時供 quota 使用。nginx、APISIX、Anubis 分別填入 `public-edge`、
 `public-entry`、`antibot`。中斷後先確認傳輸與影子 Pod 已停止、掛載與
 CRI 使用者已退場，再由協調者執行私有 `root-shadow-rollback.sh`。缺少清單的
 空根目錄可復原。尚未記錄的資料目錄只有在 root 擁有且為空時才可用
