@@ -95,11 +95,98 @@ class ProgramsInStringsTests(TestCase):
         lines.append("      - run: >-")
         lines.extend("          echo fixture" for _ in range(16))
         source = "\n".join(lines) + "\n"
-        (snippet,) = programs.workflow_blocks(
+        (snippet,) = programs.github_blocks(
             ".github/workflows/test.yml", source
         )
         self.assertEqual(snippet.line, 20)
         self.assertEqual(snippet.code.count("\n"), 0)
+
+    def test_composite_baseline_adopts_only_the_existing_program(self):
+        path = programs.CHECKOUT_PROGRAM.path
+        source = "\n".join(
+            [
+                "runs:",
+                "  using: composite",
+                "  steps:",
+                "    - shell: bash",
+                "      run: |",
+                *(f"        echo fixture-{n}" for n in range(13)),
+                "",
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            programs.git(repo, "init", "--quiet")
+            action = repo / path
+            action.parent.mkdir(parents=True)
+            action.write_text(source, encoding="utf-8")
+            book = repo / programs.BASELINE
+            book.parent.mkdir(parents=True)
+            book.write_text(
+                '{"kind":"debt baseline","tracking_issue":913,"entries":[]}',
+                encoding="utf-8",
+            )
+            programs.git(repo, "add", ".")
+            programs.git(
+                repo,
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.test",
+                "commit",
+                "--quiet",
+                "-m",
+                "Base",
+            )
+
+            [snippet] = programs.inventory(repo)
+            self.assertIn(
+                "extract to a real file",
+                programs.ratchet([snippet], {}, {})[0],
+            )
+            with patch.object(programs, "CHECKOUT_PROGRAM", snippet.key):
+                listed = programs.read_baseline(baseline(snippet))
+                previous = programs.inherited(repo, "HEAD", listed)
+                self.assertEqual(
+                    programs.ratchet([snippet], listed, previous), []
+                )
+
+                action.write_text(
+                    source.replace("fixture-0", "changed"), encoding="utf-8"
+                )
+                [changed] = programs.inventory(repo)
+                grown = programs.read_baseline(baseline(changed))
+                for book in (listed, grown):
+                    previous = programs.inherited(repo, "HEAD", book)
+                    self.assertIn(
+                        "extract to a real file",
+                        programs.ratchet([changed], book, previous)[0],
+                    )
+
+    def test_run_in_unrecognised_yaml_fails_even_when_short(self):
+        path = ".github/config/extra.yaml"
+        source = "---\nsetting: example\n---\nitems: [{run: echo fixture}]\n"
+        with self.assertRaisesRegex(
+            programs.GitHubRunError, "run key in unrecognised GitHub YAML"
+        ):
+            list(programs.github_blocks(path, source))
+
+    def test_nested_workflow_run_inherits_the_job_shell(self):
+        path = ".github/workflows/example.yaml"
+        lines = [
+            "jobs:",
+            "  verify:",
+            "    defaults:",
+            "      run:",
+            "        shell: python3",
+            "    steps:",
+            "      - fixture:",
+            "          run: |",
+            *("            print(1)" for _ in range(16)),
+            "",
+        ]
+        [snippet] = programs.github_blocks(path, "\n".join(lines))
+        self.assertEqual(snippet.language, "python3")
 
     def test_existing_entry_passes_new_duplicate_and_stale_entry_fail(self):
         path = "script.py"
