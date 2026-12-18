@@ -13,11 +13,11 @@ import httpx
 
 from search.api.conversation import overview
 from search.api.conversation.app import create_app as create_api
-from search.api.conversation.contract import TurnResponse
 from search.api.conversation.public_replies import (
     OverviewRequest,
     OverviewResponse,
 )
+from search.api.conversation.turn_replies import TurnResponse
 from search.api.shared.admission import FairQueue
 from search.api.shared.config import Settings
 from search.reranker.contract import rank_scores

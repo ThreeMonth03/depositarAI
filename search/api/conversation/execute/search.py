@@ -17,7 +17,7 @@ from .. import cues, extract, periods
 from .. import notices as condition_notices
 from ..check import files as files_check
 from ..commit import with_confirmed_time, without_time
-from ..contract import ConditionEditRequest
+from ..condition_edits import ConditionEditRequest
 from ..planner_models import CatalogConditionPlan
 from ..public_replies import UNAVAILABLE
 from ..wire_types import SearchState, TurnRequest

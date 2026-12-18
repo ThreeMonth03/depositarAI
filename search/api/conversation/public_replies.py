@@ -7,7 +7,6 @@ from pydantic import Field, PrivateAttr, field_validator, model_validator
 from search.planning.contract import checked_query
 
 from ..shared.schemas import StrictModel
-from .contract import MAX_OVERVIEW_DATASETS, OverviewSentence
 from .notice_codes import FixedCode, coded
 from .wire_types import DatasetId
 
@@ -17,6 +16,9 @@ CLARIFICATION_CAPABILITY = "1"
 
 
 OverviewLanguage = Literal["zh-TW", "en"]
+
+MAX_OVERVIEW_DATASETS = 5
+MAX_OVERVIEW_SENTENCE_CHARS = 200
 
 
 class OverviewRequest(StrictModel):
@@ -76,6 +78,21 @@ class OverviewRequest(StrictModel):
         ):
             raise ValueError("invalid confirmed sources")
         return self
+
+
+class OverviewSentence(StrictModel):
+    text: str = Field(min_length=1, max_length=MAX_OVERVIEW_SENTENCE_CHARS)
+    # 1-based positions in OverviewRequest.dataset_ids.
+    sources: list[int] = Field(min_length=1, max_length=3)
+
+    @field_validator("sources")
+    @classmethod
+    def ordered_sources(cls, value):
+        if value != sorted(set(value)) or not all(
+            type(i) is int and 1 <= i <= MAX_OVERVIEW_DATASETS for i in value
+        ):
+            raise ValueError("invalid sources")
+        return value
 
 
 class OverviewResponse(StrictModel):

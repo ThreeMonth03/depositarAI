@@ -9,8 +9,8 @@ from unittest.mock import patch
 import httpx
 
 from search.api.conversation.app import create_app
-from search.api.conversation.contract import TurnResponse
 from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.turn_replies import TurnResponse
 from search.api.conversation.wire_types import TurnRequest
 from search.api.shared.config import Settings
 from search.web.upstream import Upstream

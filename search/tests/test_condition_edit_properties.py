@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from search.api.conversation.contract import (
+from search.api.conversation.condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
     ConditionEditRequest,

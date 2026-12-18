@@ -9,7 +9,7 @@ from itertools import count
 
 from pydantic import Field
 
-from search.api.conversation.contract import (
+from search.api.conversation.condition_edits import (
     ConditionChoice,
     removable_conditions,
 )

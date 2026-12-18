@@ -4,7 +4,6 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, field_validator, model_validator
 
-from search.catalog.policy import catalog_label
 from search.planning.conditions import (
     MAP_AREA,
     PLACE_KEY,
@@ -12,11 +11,9 @@ from search.planning.conditions import (
     is_map_area,
 )
 from search.planning.contract import checked_query
-from search.planning.predicates import MAX_CATALOG_VALUES
 
 from ..retrieval.schemas import (
     CatalogConditions,
-    CatalogLabel,
     ExtensionCondition,
     FormatCondition,
     QueryContext,
@@ -25,7 +22,6 @@ from ..retrieval.schemas import (
 from ..shared.dates import Interval
 from ..shared.schemas import StrictModel
 from .decisions import PlaceAnchor, ShownPeriod, ShownPlace
-from .file_edits import _unique
 
 
 class LunarTime(StrictModel):
@@ -38,43 +34,6 @@ class LunarTime(StrictModel):
     @classmethod
     def literal_text(cls, value):
         return checked_query(value)
-
-
-CatalogValues = Annotated[
-    list[CatalogLabel], Field(min_length=1, max_length=MAX_CATALOG_VALUES)
-]
-
-
-def _catalog_values(values):
-    if not all(catalog_label(value) for value in values):
-        raise ValueError("invalid catalog label")
-    return _unique(values)
-
-
-class CatalogInclude(StrictModel):
-    mode: Literal["any"]
-    values: CatalogValues
-
-    @field_validator("values")
-    @classmethod
-    def checked_values(cls, value):
-        return _catalog_values(value)
-
-
-class CatalogEdit(StrictModel):
-    """Keep, clear, or replace each side of an exact catalog condition."""
-
-    include: Literal["keep", "clear"] | CatalogInclude
-    exclude: Literal["keep", "clear"] | CatalogValues
-
-    @field_validator("exclude")
-    @classmethod
-    def checked_values(cls, value):
-        return value if isinstance(value, str) else _catalog_values(value)
-
-
-class InvalidCatalogCondition(ValueError):
-    """A submitted value does not exist in the catalog."""
 
 
 MapArea = Annotated[

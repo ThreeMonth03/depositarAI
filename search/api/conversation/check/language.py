@@ -6,10 +6,10 @@ from pydantic import ValidationError
 
 from .. import cues
 from .. import notices as condition_notices
+from ..catalog_edits import CatalogEdit, CatalogInclude
 from ..commit import ChoiceTurn
 from ..planner_models import CatalogConditionPlan, TurnPlan
 from ..translation import needs_translation
-from ..wire_types import CatalogEdit, CatalogInclude
 from . import language_cues
 
 LANGUAGE_NAMES = {

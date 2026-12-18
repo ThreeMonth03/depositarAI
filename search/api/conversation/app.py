@@ -64,7 +64,7 @@ from ..shared.stages import (
     STAGE_TRACE_HEADER,
     capture_stages,
 )
-from .contract import ConditionEditRequest, TurnResponse
+from .condition_edits import ConditionEditRequest, InvalidCatalogCondition
 from .engine import ConversationEngine
 from .notice_codes import notice_details
 from .overview import OverviewEngine
@@ -73,12 +73,8 @@ from .public_replies import (
     CLARIFICATION_HEADER,
     OverviewRequest,
 )
-from .wire_types import (
-    EligibilityCheck,
-    EligibilityReply,
-    InvalidCatalogCondition,
-    TurnRequest,
-)
+from .turn_replies import TurnResponse
+from .wire_types import EligibilityCheck, EligibilityReply, TurnRequest
 from .worker import ConversationBackend
 
 

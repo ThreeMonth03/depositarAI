@@ -15,6 +15,7 @@ from ..retrieval.schemas import (
 from ..shared.dates import Interval
 from ..shared.schemas import StrictModel
 from ..shared.stages import Action
+from .catalog_edits import CatalogEdit
 from .decisions import ConditionDecisions, PeriodSelection, PlaceAnchor
 from .file_edits import (
     MAX_EXTENSION_VALUES,
@@ -26,7 +27,7 @@ from .file_edits import (
     canonical_format_edit,
 )
 from .time import RelativeTime
-from .wire_types import CatalogEdit, LunarTime, SearchState
+from .wire_types import LunarTime, SearchState
 
 
 class ClarificationOptions(StrictModel):

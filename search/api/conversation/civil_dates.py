@@ -24,6 +24,7 @@ from .calendar_eras import (
 )
 from .calendar_masking import (
     _NUMERIC_COMPARISON,
+    BOOK_TITLE,
     _quantity_spans,
     without_quantities,
     without_quoted_titles,
@@ -228,6 +229,16 @@ _LUNAR_SPAN = re.compile(
     rf"\s*[（(]\s*{_LUNAR}\s*[）)]",
     re.IGNORECASE,
 )
+
+
+def lunar_date_text(query):
+    """Read literal lunar wording without converting it to a civil date."""
+    spans = BOOK_TITLE.split(query)
+    for pattern in (_LUNAR_RANGE, _LUNAR_SPAN, _LUNAR_DATE):
+        for span in spans:
+            if match := pattern.search(span):
+                return match[0]
+    return None
 
 
 @dataclass(frozen=True)

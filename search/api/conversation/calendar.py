@@ -20,24 +20,18 @@ from .calendar_eras import (
     _NUMBER,
     InvalidEraDate,
     _civil_value,
-    number,
 )
-from .calendar_masking import BOOK_TITLE, without_quoted_titles, without_titles
+from .calendar_masking import without_quoted_titles, without_titles
 from .calendar_ranges import (
-    _ENGLISH_MONTH_RANGE,
-    _ENGLISH_MONTHS,
-    _MONTH_EDIT_RANGE,
     _excluded_range,
-    _month_edit_bounds,
     _period_edit_text,
-    _season_edit,
     english_month_text,
+    month_or_season_edit,
     range_text,
     reversed_range_message,
     stated_range_parts,
 )
 from .civil_dates import (
-    _COMPACT_MONTH_RANGE,
     _COMPLEX_TIME,
     _DATE,
     _LUNAR,
@@ -47,7 +41,6 @@ from .civil_dates import (
     _MALFORMED_CIVIL_YEAR,
     _MALFORMED_ERA_YEAR,
     _RANGE_LINK,
-    _SHARED_YEAR_MONTH,
     _TIME_ONLY_OTHER,
     _TIME_ONLY_PART,
     CalendarText,
@@ -65,7 +58,6 @@ from .civil_dates import (
     date_edit_text,
     modified_date_scope,
     stated_coverage_dates,
-    stated_month_ranges,
     time_qualifier,
 )
 from .notice_codes import NoticeText, coded
@@ -210,44 +202,7 @@ def closed_range_edit(
             and interval[0] != interval[1]
         ):
             return interval
-    if ranges := stated_month_ranges(text):
-        first = _DATE.match(text)
-        if (
-            len(ranges) == 1
-            and first
-            and (
-                _SHARED_YEAR_MONTH.fullmatch(text, first.end())
-                or _COMPACT_MONTH_RANGE.fullmatch(text, first.end())
-            )
-        ):
-            start, end = ranges.pop()
-            return (
-                date.fromordinal(start).isoformat()[:7],
-                date.fromordinal(end).isoformat()[:7],
-            )
-    if match := _MONTH_EDIT_RANGE.fullmatch(text):
-        if not match["day"]:
-            return _month_edit_bounds(
-                year, number(match["first"]), number(match["month"])
-            )
-    if match := _ENGLISH_MONTH_RANGE.fullmatch(text):
-        if not (match["first_year"] or match["last_year"]):
-            return _month_edit_bounds(
-                year,
-                _ENGLISH_MONTHS[match["first"].lower()],
-                _ENGLISH_MONTHS[match["last"].lower()],
-            )
-    return _season_edit(text, year)
-
-
-def lunar_date_text(query):
-    """Read literal lunar wording without converting it to a civil date."""
-    spans = BOOK_TITLE.split(query)
-    for pattern in (_LUNAR_RANGE, _LUNAR_SPAN, _LUNAR_DATE):
-        for span in spans:
-            if match := pattern.search(span):
-                return match[0]
-    return None
+    return month_or_season_edit(text, year)
 
 
 def calendar_text(query, *, series_era=None, coverage_years=None):

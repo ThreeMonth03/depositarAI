@@ -11,9 +11,9 @@ import httpx
 
 from search import eligibility
 from search.api.conversation import app as conversation_app
-from search.api.conversation.contract import TurnResponse
 from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.public_replies import MESSAGES
+from search.api.conversation.turn_replies import TurnResponse
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.schemas import RetrievalRequest
 from search.api.shared import catalog

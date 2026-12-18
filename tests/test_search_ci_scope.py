@@ -345,7 +345,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             [],
             ["search/catalog/query.py"],
             ["dependencies/uv.lock"],
-            ["search/api/conversation/contract.py"],
+            ["search/api/conversation/turn_replies.py"],
             [".github/workflows/ci.yml"],
             ["scripts/ci/changed-scope.py"],
             ["tests/unit/new_dependency.py"],

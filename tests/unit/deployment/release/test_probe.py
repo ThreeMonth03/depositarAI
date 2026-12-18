@@ -992,19 +992,20 @@ class WebControlFlowTests(unittest.TestCase):
     def setUp(self):
         self.context = SimpleNamespace(timezone="Asia/Taipei")
         self.results = [self.result([]), self.result(["CSV"])]
-        contracts, schemas, upstream = (
+        replies, overview, schemas, upstream = (
             ModuleType(name)
             for name in (
-                "search.api.conversation.contract",
+                "search.api.conversation.turn_replies",
+                "search.api.conversation.public_replies",
                 "search.api.retrieval.schemas",
                 "search.web.upstream",
             )
         )
-        contracts.BrowserTurnResponse = SimpleNamespace(
+        replies.BrowserTurnResponse = SimpleNamespace(
             model_validate=mock.Mock(side_effect=self.results)
         )
-        contracts.MAX_OVERVIEW_DATASETS = 5
-        contracts.OverviewSentence = SimpleNamespace(
+        overview.MAX_OVERVIEW_DATASETS = 5
+        overview.OverviewSentence = SimpleNamespace(
             model_validate=lambda value: SimpleNamespace(**value)
         )
         schemas.ContextUsed = SimpleNamespace(
@@ -1017,7 +1018,7 @@ class WebControlFlowTests(unittest.TestCase):
         )
         self.modules = {
             module.__name__: module
-            for module in (contracts, schemas, upstream)
+            for module in (replies, overview, schemas, upstream)
         }
         self.token, self.replacement = "a" * 43, "b" * 43
 
@@ -1176,7 +1177,7 @@ class WebControlFlowTests(unittest.TestCase):
         # conditions, so the probe repeats the same turn.
         degraded = SimpleNamespace(status="degraded")
         self.modules[
-            "search.api.conversation.contract"
+            "search.api.conversation.turn_replies"
         ].BrowserTurnResponse.model_validate.side_effect = [
             degraded,
             self.results[0],
@@ -1219,7 +1220,7 @@ class WebControlFlowTests(unittest.TestCase):
 
     def test_degraded_retries_stay_within_the_turn_budget(self):
         self.modules[
-            "search.api.conversation.contract"
+            "search.api.conversation.turn_replies"
         ].BrowserTurnResponse.model_validate.side_effect = [
             SimpleNamespace(status="degraded")
         ] * 6
@@ -1246,7 +1247,7 @@ class WebControlFlowTests(unittest.TestCase):
         # retries; this release did nothing wrong, so the turn is repeated
         # and the accepted turn is still ranked.
         self.modules[
-            "search.api.conversation.contract"
+            "search.api.conversation.turn_replies"
         ].BrowserTurnResponse.model_validate.side_effect = [
             self.busy_ranking([]),
             self.results[0],
@@ -1297,7 +1298,7 @@ class WebControlFlowTests(unittest.TestCase):
 
     def test_busy_ranking_retries_share_the_turn_budget(self):
         self.modules[
-            "search.api.conversation.contract"
+            "search.api.conversation.turn_replies"
         ].BrowserTurnResponse.model_validate.side_effect = [
             self.busy_ranking([]),
             SimpleNamespace(status="degraded"),
@@ -1324,7 +1325,7 @@ class WebControlFlowTests(unittest.TestCase):
         ):
             with self.subTest(stage=stage):
                 self.modules[
-                    "search.api.conversation.contract"
+                    "search.api.conversation.turn_replies"
                 ].BrowserTurnResponse.model_validate.side_effect = self.results
                 responses = self.responses()[: index + 1]
                 path = responses[-1][0]
@@ -1385,7 +1386,7 @@ class WebControlFlowTests(unittest.TestCase):
 
     def test_ranking_fallback_uses_a_closed_category(self):
         self.modules[
-            "search.api.conversation.contract"
+            "search.api.conversation.turn_replies"
         ].BrowserTurnResponse.model_validate.side_effect = [
             self.busy_ranking([], ("rerank_timeout", PRIVATE))
         ]
@@ -1469,7 +1470,7 @@ class WebControlFlowTests(unittest.TestCase):
 
     def assert_first_search_blocked(self, result):
         validator = self.modules[
-            "search.api.conversation.contract"
+            "search.api.conversation.turn_replies"
         ].BrowserTurnResponse.model_validate
         validator.side_effect = [result, self.result(["CSV"])]
         responses = self.responses()[:3] + [("/api/session", 200, CLEARED)]
@@ -1543,7 +1544,7 @@ class WebControlFlowTests(unittest.TestCase):
                 else:
                     results[1].search.cards[0].condition_status = "unknown"
                 self.modules[
-                    "search.api.conversation.contract"
+                    "search.api.conversation.turn_replies"
                 ].BrowserTurnResponse.model_validate.side_effect = results
                 responses = self.responses()[:5] + [
                     ("/api/session", 200, CLEARED)
@@ -1559,7 +1560,7 @@ class WebControlFlowTests(unittest.TestCase):
         first = self.result([])
         first.search.relevant_count = relevant_count
         self.modules[
-            "search.api.conversation.contract"
+            "search.api.conversation.turn_replies"
         ].BrowserTurnResponse.model_validate.side_effect = [
             first,
             self.result(["CSV"]),

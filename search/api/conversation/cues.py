@@ -20,7 +20,10 @@ from search.api.conversation.calendar_masking import (
 from search.api.conversation.calendar_ranges import english_month_text
 from search.api.conversation.choice_grounding import NUMBER_WORD
 from search.api.conversation.civil_dates import stated_years, time_wording
-from search.api.conversation.contract import format_replacement, stated_formats
+from search.api.conversation.file_grounding import (
+    format_replacement,
+    stated_formats,
+)
 from search.api.conversation.time import (
     durations,
     relative_literals,

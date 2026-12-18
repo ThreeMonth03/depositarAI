@@ -11,12 +11,12 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from search.api.conversation.contract import TurnResponse
 from search.api.conversation.public_replies import (
     CLARIFICATION_CAPABILITY,
     CLARIFICATION_HEADER,
     OverviewResponse,
 )
+from search.api.conversation.turn_replies import TurnResponse
 from search.api.conversation.wire_types import EligibilityReply
 from search.api.retrieval.metadata import (
     MAX_TURN_LANGUAGE_BYTES,

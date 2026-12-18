@@ -15,12 +15,9 @@ from ..shared.stages import ConditionOutcome
 from . import cues
 from .calendar_eras import number
 from .check import ConditionResult
-from .contract import (
-    ConditionEditRequest,
-    _file_exclusion_evidence,
-    _mask_file_edits,
-)
+from .condition_edits import ConditionEditRequest
 from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
+from .file_grounding import _file_exclusion_evidence, _mask_file_edits
 from .notice_codes import coded
 from .wire_types import SearchState
 

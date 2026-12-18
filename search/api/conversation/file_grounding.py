@@ -1,37 +1,21 @@
-"""Ground conditions and define turn replies."""
+"""Ground file-format and extension conditions in a turn's wording."""
 
 import re
 import unicodedata
 from datetime import date
-from typing import Annotated, Literal
-
-from pydantic import Field, PrivateAttr, field_validator, model_validator
+from typing import Literal
 
 from search.catalog.formats import EXTENSION_FORMATS, literal_extension
-from search.catalog.policy import CATALOG_FIELDS
-from search.catalog.resources import (
-    MAX_RESOURCE_NAME_CHARS,
-    MAX_URL_CHARS,
-    resource_url,
-)
 from search.planning.conditions import (
     ADDED_FORMATS,
     FORMAT_SPELLINGS,
     FORMATS,
-    FormatName,
 )
 
-from ..retrieval.schemas import (
-    QueryContext,
-    ResourceLink,
-    RetrievalResponse,
-    RetrievalText,
-)
 from ..shared.dates import Interval
-from ..shared.schemas import StrictModel
 from .calendar import calendar_text
-from .calendar_ranges import range_text
 from .civil_dates import stated_civil_periods
+from .condition_edits import ConditionChoice
 from .file_edits import (
     MAX_FORMAT_VALUES,
     ConditionFormatEdit,
@@ -41,30 +25,11 @@ from .file_edits import (
     ExtensionValues,
     FormatConflict,
     FormatEdit,
-    FormatValues,
     IncludeEdit,
-    _unique,
     canonical_format_edit,
 )
-from .notice_codes import NoticeDetails, NoticeString
-from .planner_models import (
-    CatalogConditionPlan,
-    CatalogGroup,
-    CatalogTurnPlan,
-    CommittedPlan,
-    ConditionGroup,
-    TurnPlan,
-)
+from .planner_models import TurnPlan
 from .time import literal_spec, relative_literals
-from .wire_types import (
-    CatalogEdit,
-    CatalogInclude,
-    CatalogValues,
-    DatasetId,
-    MapArea,
-    SearchState,
-    _catalog_values,
-)
 
 _MAX_FORMAT_TEXT_CHARS = 512
 _MAX_FORMAT_CANDIDATES = 32
@@ -1208,7 +1173,7 @@ _FILE_REQUEST_OPERAND = re.compile(
 )
 
 
-def file_request_words(text):
+def file_request_words(text: str) -> str:
     """Remove generic request words and punctuation around file operands."""
     text = _FILE_REQUEST_EN.sub(" ", text)
     text = "".join(
@@ -1567,126 +1532,6 @@ def stated_format_mode(plan, texts):
     return TurnPlan.model_validate({**plan.model_dump(), "formats": formats})
 
 
-def removable_conditions(state: SearchState) -> list[ConditionGroup]:
-    """List whole applied groups. Clearing an OR group broadens the search."""
-    groups = []
-    if not state.has_search:
-        return groups
-    if state.time and (state.time.start or state.time.end):
-        groups.append("time")
-    if state.place:
-        groups.append("place")
-    for name in ("formats", "extensions", *CATALOG_FIELDS):
-        if condition := getattr(state, name):
-            groups.extend(
-                f"{name}_{side}"
-                for side in ("include", "exclude")
-                if getattr(condition, side)
-            )
-    return groups
-
-
-MIN_CONDITION_YEAR = 1900
-MAX_CONDITION_YEAR = 2100
-ConditionYear = Annotated[
-    int, Field(ge=MIN_CONDITION_YEAR, le=MAX_CONDITION_YEAR)
-]
-
-
-class SetConditionTime(StrictModel):
-    group: Literal["time"]
-    start_year: ConditionYear | None
-    end_year: ConditionYear | None
-
-    @model_validator(mode="after")
-    def ordered_bounds(self):
-        if self.start_year is None and self.end_year is None:
-            raise ValueError("missing year")
-        if (
-            self.start_year is not None
-            and self.end_year is not None
-            and self.start_year > self.end_year
-        ):
-            raise ValueError("reversed years")
-        return self
-
-    def interval(self):
-        return Interval(
-            start=None
-            if self.start_year is None
-            else f"{self.start_year}-01-01",
-            end=None if self.end_year is None else f"{self.end_year}-12-31",
-        )
-
-
-class SetConditionInclude(ConditionIncludeEdit):
-    group: Literal["formats_include"]
-
-
-class SetConditionExclude(StrictModel):
-    group: Literal["formats_exclude"]
-    values: FormatValues
-
-    @field_validator("values")
-    @classmethod
-    def unique_exclusions(cls, value):
-        return _unique(value)
-
-
-class SetCatalogCondition(StrictModel):
-    group: CatalogGroup
-    values: CatalogValues
-
-    @field_validator("values")
-    @classmethod
-    def checked_values(cls, value):
-        return _catalog_values(value)
-
-
-class SetMapArea(StrictModel):
-    group: Literal["place"]
-    area: MapArea
-
-
-ConditionValue = Annotated[
-    SetConditionTime
-    | SetConditionInclude
-    | SetConditionExclude
-    | SetCatalogCondition
-    | SetMapArea,
-    Field(discriminator="group"),
-]
-
-
-class RemoveCondition(StrictModel):
-    op: Literal["remove"]
-    group: ConditionGroup
-
-
-class SetCondition(StrictModel):
-    op: Literal["update", "add"]
-    value: ConditionValue
-
-
-class ConditionChoice(StrictModel):
-    """One explicitly stated time-and-format alternative."""
-
-    time: Interval
-    format: FormatName
-
-    @field_validator("time")
-    @classmethod
-    def bounded_time(cls, value):
-        if value.start is None or value.end is None:
-            raise ValueError("condition choice needs both time bounds")
-        return value
-
-    def label(self):
-        return (
-            f"只看 {range_text(self.time.start, self.time.end)} {self.format}"
-        )
-
-
 _PAIR_JOIN = re.compile(
     rf"{_OR.pattern}|以及|和|與|与|跟|、|\band\b", re.IGNORECASE
 )
@@ -1729,296 +1574,3 @@ def paired_conditions(text):
     if len({(choice.time.start, choice.time.end) for choice in choices}) < 2:
         return []
     return choices
-
-
-class ChooseCondition(StrictModel):
-    op: Literal["choose"]
-    choice: ConditionChoice
-
-
-class RepeatCondition(StrictModel):
-    op: Literal["repeat"]
-
-
-ConditionEdit = Annotated[
-    RemoveCondition | SetCondition | ChooseCondition | RepeatCondition,
-    Field(discriminator="op"),
-]
-
-
-def choose_formats(state, formats):
-    excluded = state.formats.exclude if state.formats else []
-    remaining = [item for item in excluded if item not in formats]
-    return ConditionFormatEdit(
-        include=ConditionIncludeEdit(mode="any", values=formats),
-        exclude=remaining or "clear",
-    )
-
-
-def _set_condition(plan, state, edit):
-    value = edit.value
-    if isinstance(value, SetMapArea):
-        return
-    if isinstance(value, SetConditionTime):
-        plan["time_op"], plan["time"] = "set", value.interval()
-        return
-    if isinstance(value, SetCatalogCondition):
-        name, side = value.group.rsplit("_", 1)
-        previous = getattr(getattr(state, name), side, [])
-        values = (
-            [*previous, *value.values] if edit.op == "add" else value.values
-        )
-        change = (
-            CatalogInclude(mode="any", values=values)
-            if side == "include"
-            else values
-        )
-        plan[name] = CatalogEdit(
-            **{"include": "keep", "exclude": "keep", side: change}
-        )
-        return
-    field = value.group.removeprefix("formats_")
-    previous = getattr(state.formats, field, [])
-    values = [*previous, *value.values] if edit.op == "add" else value.values
-    change = (
-        ConditionIncludeEdit(
-            mode=state.formats.mode
-            if previous and edit.op == "add"
-            else value.mode,
-            values=values,
-        )
-        if isinstance(value, SetConditionInclude)
-        else values
-    )
-    plan["formats"] = ConditionFormatEdit(
-        **{"include": "keep", "exclude": "keep", field: change}
-    )
-
-
-class ConditionEditRequest(StrictModel):
-    """Run one structured edit against the website's committed state."""
-
-    edit: ConditionEdit
-    state: SearchState
-    retrieval_text: RetrievalText | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    context: QueryContext | None = None
-    top_k: int = Field(default=5, ge=1, le=20)
-
-    @property
-    def query(self):
-        return self.state.topic
-
-    @model_validator(mode="after")
-    def applicable_edit(self):
-        edit = self.edit
-        if isinstance(edit, (ChooseCondition, RepeatCondition)):
-            self.plan().apply(self.state)
-            return self
-        group = (
-            edit.group
-            if isinstance(edit, RemoveCondition)
-            else edit.value.group
-        )
-        exists = group in removable_conditions(self.state)
-        if edit.op != "add" and not exists:
-            raise ValueError("condition is absent")
-        if edit.op == "add" and group == "time" and exists:
-            raise ValueError("time already exists")
-        self.plan().apply(self.state)
-        return self
-
-    def apply_area(self, state):
-        edit = self.edit
-        if isinstance(edit, SetCondition) and isinstance(
-            edit.value, SetMapArea
-        ):
-            return state.model_copy(
-                update={"place": edit.value.area, "place_anchor": None}
-            )
-        if isinstance(edit, RemoveCondition) and edit.group == "place":
-            return state.model_copy(
-                update={"place": None, "place_anchor": None}
-            )
-        return state
-
-    def plan(self) -> TurnPlan:
-        edit = self.edit
-        patch = {"time_op": "keep", "time": None, "formats": "keep"}
-        if isinstance(edit, SetCondition):
-            _set_condition(patch, self.state, edit)
-        elif isinstance(edit, ChooseCondition):
-            patch.update(
-                time_op="set",
-                time=edit.choice.time,
-                formats=choose_formats(self.state, [edit.choice.format]),
-            )
-        elif isinstance(edit, RemoveCondition):
-            if edit.group == "time":
-                patch["time_op"] = "clear"
-            elif edit.group != "place":
-                field, side = edit.group.rsplit("_", 1)
-                model = {
-                    "formats": ConditionFormatEdit,
-                    "extensions": ExtensionEdit,
-                }.get(field, CatalogEdit)
-                sides = {"include": "keep", "exclude": "keep", side: "clear"}
-                patch[field] = model(**sides)
-        plan_type = (
-            CatalogConditionPlan
-            if any(name in patch for name in CATALOG_FIELDS)
-            else TurnPlan
-        )
-        return plan_type(action="refine", topic=None, reason="none", **patch)
-
-
-class VersionResource(StrictModel):
-    name: str = Field(min_length=1, max_length=MAX_RESOURCE_NAME_CHARS)
-    date: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
-    url: str = Field(max_length=MAX_URL_CHARS)
-
-    @field_validator("url")
-    @classmethod
-    def canonical_url(cls, value):
-        dataset, _, resource = value.rpartition("/resource/")
-        if not dataset or resource_url(dataset, resource) != value:
-            raise ValueError("invalid version resource URL")
-        return value
-
-
-class TurnResponse(StrictModel):
-    _stage_trace: dict | None = PrivateAttr(default=None)
-    # degraded: the planner was absent, so the latest text ran through CPU
-    # search alone. New replies commit the literal topic with retrieval_text.
-    status: Literal[
-        "ok", "rejected", "clarification_required", "unavailable", "degraded"
-    ]
-    message: NoticeString
-    state: SearchState
-    search: RetrievalResponse | None = None
-    reason: str = "none"
-    notice_details: NoticeDetails | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    timing_ms: dict[str, float] = Field(default_factory=dict)
-    revision: str
-    notices: list[NoticeString] = Field(default_factory=list, max_length=4)
-    applied_place_label: str | None = Field(
-        default=None, max_length=512, exclude_if=lambda value: value is None
-    )
-    followup_notice: NoticeString | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    catalog_sources: list[ResourceLink] | None = Field(
-        default=None, max_length=8, exclude_if=lambda value: value is None
-    )
-    catalog_record_id: DatasetId | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    version_resource: VersionResource | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    comparison_visible_count: int | None = Field(
-        default=None, ge=1, le=20, exclude_if=lambda value: value is None
-    )
-    condition_choices: list[ConditionChoice] = Field(
-        default_factory=list,
-        max_length=MAX_FORMAT_VALUES,
-        exclude_if=lambda v: not v,
-    )
-    condition_warning: NoticeString | None = Field(
-        default=None, exclude_if=lambda v: v is None
-    )
-    retrieval_text: RetrievalText | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    # The validated plan behind this reply: the one applied to the state,
-    # or the model's own reject/clarify decision; null when a rule or
-    # failure ended the turn before a plan was used. Only the website trace
-    # keeps it.
-    plan: CommittedPlan | None = None
-
-    @model_validator(mode="after")
-    def search_has_its_plan(self):
-        if isinstance(self.plan, CatalogTurnPlan) or self.reason in {
-            "catalog_metadata",
-            "catalog_reference",
-        }:
-            if self.search or self.followup_notice or self.notices:
-                raise ValueError("catalog replies do not run search")
-            if self.reason == "catalog_metadata" and self.status != "ok":
-                raise ValueError("catalog metadata reply needs ok status")
-            return self
-        if self.status == "ok" and (
-            self.plan is None
-            or self.plan.action not in {"new_search", "refine"}
-        ):
-            raise ValueError("search result needs its executed plan")
-        return self
-
-    @model_validator(mode="after")
-    def degraded_is_a_plain_search(self):
-        if self.status == "degraded" and (
-            self.search is None
-            or self.search.status != "ok"
-            or self.search.applied_conditions is not None
-            or self.search.relevant_count is not None
-            or self.plan is not None
-            or self.notices
-        ):
-            raise ValueError("a degraded reply is one plain search")
-        return self
-
-
-# Private response fields the website removes before replying to the browser.
-TRACE_ONLY = {
-    "plan": True,
-    "catalog_record_id": True,
-    "search": {"rerank_scores": True},
-    "condition_choices": True,
-    "retrieval_text": True,
-}
-
-
-class BrowserTurnResponse(TurnResponse):
-    """The plan-free turn accepted by private website release probes."""
-
-    search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-
-    @model_validator(mode="before")
-    @classmethod
-    def without_trace_fields(cls, value):
-        search = value.get("search") if isinstance(value, dict) else None
-        if isinstance(value, dict) and (
-            "plan" in value
-            or "catalog_record_id" in value
-            or "retrieval_text" in value
-            or (isinstance(search, dict) and "rerank_scores" in search)
-        ):
-            raise ValueError("trace-only field in a browser reply")
-        return value
-
-    @model_validator(mode="after")
-    def search_has_its_plan(self):
-        # Replaces the API's rule: the website removed the plan.
-        return self
-
-
-MAX_OVERVIEW_DATASETS = 5
-MAX_OVERVIEW_SENTENCE_CHARS = 200
-
-
-class OverviewSentence(StrictModel):
-    text: str = Field(min_length=1, max_length=MAX_OVERVIEW_SENTENCE_CHARS)
-    # 1-based positions in OverviewRequest.dataset_ids.
-    sources: list[int] = Field(min_length=1, max_length=3)
-
-    @field_validator("sources")
-    @classmethod
-    def ordered_sources(cls, value):
-        if value != sorted(set(value)) or not all(
-            type(i) is int and 1 <= i <= MAX_OVERVIEW_DATASETS for i in value
-        ):
-            raise ValueError("invalid sources")
-        return value

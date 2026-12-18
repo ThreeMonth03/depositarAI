@@ -34,10 +34,11 @@ from ..commit import (
     with_confirmed_time,
     without_time,
 )
-from ..contract import TurnResponse, carries_time
+from ..file_grounding import carries_time
 from ..planner_models import TurnPlan
 from ..public_replies import MESSAGES
 from ..time import resolve_relative, time_only
+from ..turn_replies import TurnResponse
 from ..wire_types import LunarTime
 from . import evidence as decision_evidence
 

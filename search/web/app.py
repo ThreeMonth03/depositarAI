@@ -14,7 +14,7 @@ from pydantic import Field, TypeAdapter, ValidationError, field_validator
 from rest_framework.exceptions import MethodNotAllowed
 from rest_framework.response import Response
 
-from search.api.conversation.contract import (
+from search.api.conversation.condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
     ConditionEditRequest,

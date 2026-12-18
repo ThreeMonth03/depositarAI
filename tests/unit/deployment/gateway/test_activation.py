@@ -753,7 +753,7 @@ class GatewayActivationTests(unittest.TestCase):
             if name.startswith(
                 (
                     "pydantic",
-                    "search.api.conversation.contract",
+                    "search.api.conversation.",
                     "search.api.retrieval.schemas",
                 )
             ):

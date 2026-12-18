@@ -56,7 +56,7 @@ require an empty body.
 
 The API provides no public Swagger UI. See
 [conversation requests](../search/api/conversation/wire_types.py),
-[turn responses](../search/api/conversation/contract.py),
+[turn responses](../search/api/conversation/turn_replies.py),
 [overview responses](../search/api/conversation/public_replies.py), and
 [retrieval results](../search/api/retrieval/schemas.py) for the wire types.
 

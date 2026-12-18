@@ -4,9 +4,9 @@ import unittest
 
 from search.api.conversation import extract
 from search.api.conversation.check import action, time
-from search.api.conversation.contract import TurnResponse
 from search.api.conversation.engine import ConditionLimits, PlanningInputs
 from search.api.conversation.planner_models import TurnPlan
+from search.api.conversation.turn_replies import TurnResponse
 from search.api.conversation.wire_types import (
     PlanRequest,
     SearchState,

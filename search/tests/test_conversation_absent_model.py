@@ -6,7 +6,7 @@ from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
-from search.api.conversation.contract import ConditionEditRequest
+from search.api.conversation.condition_edits import ConditionEditRequest
 from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.engine import RetrievalEngine

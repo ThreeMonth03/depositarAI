@@ -21,7 +21,17 @@ from ..commit import (
     closed_replacement_period,
     keeps_condition,
 )
-from ..contract import (
+from ..extract import read_planning_value as _read_value
+from ..file_edits import (
+    ExtensionEdit,
+    ExtensionInclude,
+    FormatConflict,
+    FormatEdit,
+    IncludeEdit,
+    apply_format_edit,
+    canonical_format_edit,
+)
+from ..file_grounding import (
     _group_commands,
     checked_file_groups,
     checked_format_edit,
@@ -47,16 +57,6 @@ from ..contract import (
     ungrounded_formats,
     unsupported_format_only,
     without_file_description,
-)
-from ..extract import read_planning_value as _read_value
-from ..file_edits import (
-    ExtensionEdit,
-    ExtensionInclude,
-    FormatConflict,
-    FormatEdit,
-    IncludeEdit,
-    apply_format_edit,
-    canonical_format_edit,
 )
 from ..planner_models import TurnPlan
 from ..wire_types import SearchState, TurnRequest

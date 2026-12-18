@@ -6,7 +6,8 @@ from dataclasses import dataclass
 
 from .calendar_eras import number
 from .civil_dates import stated_civil_periods
-from .contract import (
+from .file_edits import MAX_FORMAT_VALUES
+from .file_grounding import (
     _FILE_CONDITION,
     _FORMAT_CHOICE,
     _FORMAT_EDIT_PREFIX,
@@ -19,7 +20,6 @@ from .contract import (
     format_parse_within_budget,
     stated_formats,
 )
-from .file_edits import MAX_FORMAT_VALUES
 from .planner_models import ClarificationOptions
 from .time import relative_literals
 

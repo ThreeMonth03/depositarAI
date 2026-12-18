@@ -165,7 +165,7 @@ if (( run_common )); then
       --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \
       --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
       depositar-search-api:ci ruff "$action" "${options[@]}" search/web search/trace search/api/conversation/app.py \
-        search/api/conversation/{contract,choice_grounding,file_edits,planner_models,planner_schema,public_replies,wire_types}.py search/api/conversation/engine.py search/api/conversation/worker.py \
+        search/api/conversation/{catalog_edits,choice_grounding,condition_edits,file_edits,file_grounding,planner_models,planner_schema,public_replies,turn_replies,wire_types}.py search/api/conversation/engine.py search/api/conversation/worker.py \
         search/api/conversation/commit.py search/api/conversation/check \
         search/api/conversation/notices.py \
         search/api/conversation/{calendar,calendar_cache,calendar_eras,calendar_masking,calendar_ranges,civil_dates}.py search/tests/test_conversation_calendar.py \

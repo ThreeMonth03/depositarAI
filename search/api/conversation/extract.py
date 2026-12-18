@@ -20,7 +20,6 @@ from .calendar import (
     closed_range_edit,
     date_operand,
     literal_interval,
-    lunar_date_text,
     search_calendar,
 )
 from .calendar_masking import explicit_quantity_years, without_titles
@@ -32,6 +31,7 @@ from .civil_dates import (
     CalendarText,
     date_edit_text,
     exclusion_lower_bound,
+    lunar_date_text,
     stated_civil_periods,
     stated_coverage_dates,
     stated_month_ranges,
@@ -43,11 +43,15 @@ from .commit import (
     initial_topic,
     pending_half_year,
 )
-from .contract import (
+from .condition_edits import (
     MAX_CONDITION_YEAR,
     MIN_CONDITION_YEAR,
     ConditionEdit,
     ConditionEditRequest,
+)
+from .cues import Cues
+from .file_edits import ConditionFormatEdit
+from .file_grounding import (
     _civil_bounds,
     _split_clauses,
     carries_formats,
@@ -65,8 +69,6 @@ from .contract import (
     stated_format_edit,
     without_file_description,
 )
-from .cues import Cues
-from .file_edits import ConditionFormatEdit
 from .time import (
     RelativeTime,
     durations,

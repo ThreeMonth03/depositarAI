@@ -10,8 +10,8 @@ from uuid import uuid4
 
 import httpx
 
-from search.api.conversation.contract import TurnResponse
 from search.api.conversation.planner_models import TurnPlan
+from search.api.conversation.turn_replies import TurnResponse
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.schemas import Card, RetrievalResponse
 

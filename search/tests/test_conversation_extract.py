@@ -10,7 +10,7 @@ from unittest.mock import patch
 from pydantic import ValidationError
 
 from search.api.conversation import engine, extract
-from search.api.conversation.contract import ConditionEditRequest
+from search.api.conversation.condition_edits import ConditionEditRequest
 from search.api.conversation.engine import (
     LOGGER,
     UNAVAILABLE,

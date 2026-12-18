@@ -27,15 +27,15 @@ import pytest
 
 from search import eligibility
 from search.api.conversation.app import create_app as create_api
-from search.api.conversation.contract import (
-    TRACE_ONLY,
-    BrowserTurnResponse,
-    ConditionEditRequest,
-    TurnResponse,
-)
+from search.api.conversation.condition_edits import ConditionEditRequest
 from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.planner_models import ClarificationOptions
 from search.api.conversation.public_replies import MESSAGES, OverviewResponse
+from search.api.conversation.turn_replies import (
+    TRACE_ONLY,
+    BrowserTurnResponse,
+    TurnResponse,
+)
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval import index as retrieval_index
 from search.api.retrieval.metadata import (

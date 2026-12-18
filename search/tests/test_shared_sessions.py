@@ -18,17 +18,17 @@ from redis.exceptions import (
     TimeoutError as RedisTimeoutError,
 )
 
-from search.api.conversation.contract import (
-    MAX_OVERVIEW_DATASETS,
+from search.api.conversation.condition_edits import (
     ConditionChoice,
     ConditionEditRequest,
-    TurnResponse,
 )
 from search.api.conversation.planner_models import ClarificationOptions
 from search.api.conversation.public_replies import (
+    MAX_OVERVIEW_DATASETS,
     OverviewRequest,
     OverviewResponse,
 )
+from search.api.conversation.turn_replies import TurnResponse
 from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.schemas import Card, RetrievalResponse, RetrievalText
 from search.catalog.formats import MAX_EXTENSION_CHARS

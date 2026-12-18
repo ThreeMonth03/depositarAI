@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 import subprocess
 import sys
 import unittest
-
+from pathlib import Path
 
 ROOT = next(
     parent
@@ -154,7 +153,7 @@ MODULE_MOVES = {
     "search/api/conversation_engine.py": "search/api/conversation/engine.py",
     "search/api/conversation_worker.py": "search/api/conversation/worker.py",
     "search/api/conversation_contract.py": (
-        "search/api/conversation/contract.py"
+        "search/api/conversation/turn_replies.py"
     ),
     "search/api/conversation_time.py": "search/api/conversation/time.py",
     "search/api/conversation_calendar.py": (
@@ -173,6 +172,7 @@ RETIRED_PATHS = (
     "search/operations/deployment/gateway/probe.py",
     "search/customer_service_fess.py",
     "search/api/retrieval/fess.py",
+    "search/api/conversation/contract.py",
     "search/api/app.py",
     "search/api/engine.py",
     "search/api/schemas.py",

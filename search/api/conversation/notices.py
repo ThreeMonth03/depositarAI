@@ -17,7 +17,7 @@ from .civil_dates import (
     stated_date_literals,
     stated_years,
 )
-from .contract import (
+from .file_grounding import (
     _split_clauses,
     omitted_file_formats,
     stated_format_conditions,

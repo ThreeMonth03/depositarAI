@@ -50,13 +50,16 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 | [search/api/conversation/planner_models.py](../../search/api/conversation/planner_models.py) | Model proposals, validated plans, and plan application. |
 | [search/api/conversation/planner_schema.py](../../search/api/conversation/planner_schema.py) | Constrained JSON Schema supplied to the planner model. |
 | [search/api/conversation/file_edits.py](../../search/api/conversation/file_edits.py) | Typed file condition edits and their application to saved state. |
-| [search/api/conversation/contract.py](../../search/api/conversation/contract.py) | File condition grounding, structured edits, and turn replies. |
+| [search/api/conversation/file_grounding.py](../../search/api/conversation/file_grounding.py) | Literal format and extension evidence, file wording, and paired time and format choices. |
+| [search/api/conversation/catalog_edits.py](../../search/api/conversation/catalog_edits.py) | Exact catalog field edits shared by structured requests and plans. |
+| [search/api/conversation/condition_edits.py](../../search/api/conversation/condition_edits.py) | Structured condition edit requests, validation, and application. |
+| [search/api/conversation/turn_replies.py](../../search/api/conversation/turn_replies.py) | API and browser turn replies, including version resources. |
 | [search/api/conversation/choice_grounding.py](../../search/api/conversation/choice_grounding.py) | Recognition and resumption of literal clarification choices. |
-| [search/api/conversation/public_replies.py](../../search/api/conversation/public_replies.py) | Overview requests and replies, and conversation notices. |
+| [search/api/conversation/public_replies.py](../../search/api/conversation/public_replies.py) | Overview requests, replies, and citation limits, plus conversation notices. |
 | [search/api/conversation/calendar.py](../../search/api/conversation/calendar.py) | Calendar normalization, range corrections, and date replies. |
 | [search/api/conversation/calendar_eras.py](../../search/api/conversation/calendar_eras.py) | Year numerals, era tables, and Gregorian conversion. |
-| [search/api/conversation/civil_dates.py](../../search/api/conversation/civil_dates.py) | Civil date parsing, scope, and period endpoints. |
-| [search/api/conversation/calendar_ranges.py](../../search/api/conversation/calendar_ranges.py) | Month and season ranges and range exclusion wording. |
+| [search/api/conversation/civil_dates.py](../../search/api/conversation/civil_dates.py) | Civil date parsing, scope, and period endpoints, plus literal lunar wording. |
+| [search/api/conversation/calendar_ranges.py](../../search/api/conversation/calendar_ranges.py) | Month and season operand matching, range exclusions, and interval combination. |
 | [search/api/conversation/calendar_masking.py](../../search/api/conversation/calendar_masking.py) | Offset-preserving title and quantity masking. |
 | [search/api/conversation/calendar_cache.py](../../search/api/conversation/calendar_cache.py) | Lifecycle of the per-turn parser cache. |
 

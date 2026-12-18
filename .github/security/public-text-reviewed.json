@@ -1,6 +1,6 @@
 {
   "Application and policy text uses colon-delimited metadata or time literals.": {
-    "search/api/conversation/contract.py": {
+    "search/api/conversation/file_grounding.py": {
       "host_port": [
         "474633b5fe593fba47332c3a77343d945c623e009d2cbb9c5c6a5f0e5f39e4f3"
       ]

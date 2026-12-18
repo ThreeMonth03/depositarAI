@@ -1,6 +1,7 @@
 """Parse month and range wording and construct civil intervals."""
 
 import re
+from datetime import date
 
 from search.planning.predicates import date_bounds
 
@@ -8,6 +9,7 @@ from .calendar_cache import _memoize_for_turn
 from .calendar_eras import _NUMBER, number
 from .calendar_masking import without_titles
 from .civil_dates import (
+    _COMPACT_MONTH_RANGE,
     _DATE,
     _RANGE_LINK,
     _SEASONS,
@@ -17,6 +19,7 @@ from .civil_dates import (
     _linked_date_pairs,
     _stated_range_bounds,
     date_edit_text,
+    stated_month_ranges,
     stated_years,
 )
 
@@ -294,6 +297,40 @@ def _month_edit_bounds(year, first, last):
     if year and 1 <= first <= last <= 12:
         return f"{year}-{first:02d}", f"{year}-{last:02d}"
     return ()
+
+
+def month_or_season_edit(
+    text: str, year: str | None
+) -> tuple[str, str] | tuple[()] | None:
+    """Match a complete month or season operand in a coverage edit."""
+    if ranges := stated_month_ranges(text):
+        first = _DATE.match(text)
+        if (
+            len(ranges) == 1
+            and first
+            and (
+                _SHARED_YEAR_MONTH.fullmatch(text, first.end())
+                or _COMPACT_MONTH_RANGE.fullmatch(text, first.end())
+            )
+        ):
+            start, end = ranges.pop()
+            return (
+                date.fromordinal(start).isoformat()[:7],
+                date.fromordinal(end).isoformat()[:7],
+            )
+    if match := _MONTH_EDIT_RANGE.fullmatch(text):
+        if not match["day"]:
+            return _month_edit_bounds(
+                year, number(match["first"]), number(match["month"])
+            )
+    if match := _ENGLISH_MONTH_RANGE.fullmatch(text):
+        if not (match["first_year"] or match["last_year"]):
+            return _month_edit_bounds(
+                year,
+                _ENGLISH_MONTHS[match["first"].lower()],
+                _ENGLISH_MONTHS[match["last"].lower()],
+            )
+    return _season_edit(text, year)
 
 
 def covering_range(time, added):
