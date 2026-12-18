@@ -1,28 +1,30 @@
 """Run the shipped TLS origin and VM proxy on an isolated public entry."""
 
+import json
+import os
+import re
+import ssl
 from contextlib import closing, contextmanager, suppress
 from hashlib import sha256
 from http.client import parse_headers
 from io import BytesIO
-import json
-import os
 from pathlib import Path
-from selectors import DefaultSelector, EVENT_READ
+from selectors import EVENT_READ, DefaultSelector
 from socket import create_connection, socket
 from socketserver import BaseRequestHandler, ThreadingTCPServer
-import ssl
+from tempfile import mkdtemp
 from threading import Event, Thread
-from urllib.parse import urlsplit
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
-from search.operations.deployment import edge_tls, edge_tls_config
-from search.operations.deployment.gpu.collect import DOCKER_PREFIX
+from search.operations.deployment import edge_tls_config
+from search.operations.shared.container_logging import logging_config
+from tests.integration.public_entry.entry_fixture import office_vm_service
 from tests.integration.public_entry.office_edge_probe import (
     TLSConnection,
     assert_maintenance,
     assert_response_policy,
 )
-
 
 ORIGIN_NAME = "origin.example.test"
 DOWNLOAD_PATH = "/_fixture-download"
@@ -123,11 +125,10 @@ class OfficeEdgeFixture:
         self.hsts = True
         self.link = fixture.project + "-edge-link"
         self.name = fixture.project + "-tls-origin"
-        for module, field, value in (
-            (edge_tls_config, "LINK", self.link),
-            (edge_tls, "NAME", self.name),
-        ):
-            fixture.enterClassContext(patch.object(module, field, value))
+        self.container = None
+        fixture.enterClassContext(
+            patch.object(edge_tls_config, "LINK", self.link)
+        )
         self._create_link()
         script = (
             Path(__file__).resolve().parents[3]
@@ -170,51 +171,129 @@ class OfficeEdgeFixture:
         self.fixture.addClassCleanup(self.docker, ["network", "rm", self.link])
 
     def docker(self, arguments):
-        return self.fixture.command([*DOCKER_PREFIX, *arguments]).stdout
+        return self.fixture.command(["docker", *arguments]).stdout
 
-    def _prepare_origin(
-        self, profile, source, *, transport=edge_tls_config.DIRECT
-    ):
+    def _prepare_origin(self, source, *, entry_port=8080):
         fingerprints = [
             sha256(
                 ssl.PEM_cert_to_DER_cert((self.certs / cert).read_text())
             ).hexdigest()
             for cert in ("vm/client.crt", "probe/expired.crt")
         ]
-        return edge_tls.prepare(
-            self.seal_root,
-            profile,
-            self.certs / "origin",
-            bind_address="127.0.0.1",
-            port=self.origin_port,
-            vm_address=str(source),
-            fingerprints=fingerprints,
-            transport=transport,
+        directory = Path(mkdtemp(prefix="office-origin-", dir=self.root))
+        for name in edge_tls_config.MATERIAL:
+            destination = directory / name
+            destination.touch(mode=0o600)
+            destination.write_bytes(
+                (self.certs / "origin" / name).read_bytes()
+            )
+        config = edge_tls_config.render_origin(
+            self.public_origin,
+            str(source),
+            fingerprints,
+            str(self.subnet[3]),
+            entry_port,
+        )
+        (directory / "nginx.conf").write_bytes(config)
+        (directory / edge_tls_config.FINGERPRINT_SCRIPT).write_bytes(
+            edge_tls_config.origin_script()
+        )
+        return directory
+
+    def _start_container(self, directory):
+        edge = edge_tls_config
+        logging = logging_config()
+        args = [
+            "container",
+            "create",
+            "--name",
+            self.name,
+            "--pull",
+            "never",
+            "--network",
+            self.link,
+            "--ip",
+            str(self.subnet[2]),
+            "--publish",
+            f"127.0.0.1:{self.origin_port}:{edge.PORT}/tcp",
+            "--user",
+            f"{os.geteuid()}:{os.getegid()}",
+            "--runtime",
+            "runc",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges:true",
+            "--pids-limit",
+            "32",
+            "--cpus",
+            "0.5",
+            "--memory",
+            "64m",
+            "--tmpfs",
+            "/tmp:" + edge.TMPFS,
+            "--env",
+            "NVIDIA_VISIBLE_DEVICES=void",
+            "--log-driver",
+            logging["driver"],
+        ]
+        for key, value in logging["options"].items():
+            args += ["--log-opt", f"{key}={value}"]
+        for name in edge.FILES:
+            source, target = directory / name, f"{edge.DIRECTORY}/{name}"
+            args += [
+                "--mount",
+                f"type=bind,src={source},dst={target},readonly",
+            ]
+        identifier = self.docker(
+            [
+                *args,
+                "--entrypoint",
+                edge.ENTRYPOINT,
+                office_vm_service()["image"],
+                *edge.ARGS,
+            ]
+        ).strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", identifier):
+            raise AssertionError("fixture origin requires a full container ID")
+        self.container = identifier
+        self.docker(["container", "start", identifier])
+        self.docker(
+            [
+                "container",
+                "exec",
+                identifier,
+                edge.ENTRYPOINT,
+                "-t",
+                "-c",
+                f"{edge.DIRECTORY}/nginx.conf",
+            ]
         )
 
-    def start_origin(self, profile, state_root, *, transport):
-        self.seal_root = state_root
+    def _remove_container(self):
+        if self.container is not None:
+            self.docker(["container", "rm", "--force", self.container])
+            self.container = None
+
+    def start_origin(self, *, transport):
         self._mark_health_route()
         with socket() as reserved:
             reserved.bind(("127.0.0.1", 0))
             self.origin_port = reserved.getsockname()[1]
-        source = (
+        source = edge_tls_config.origin_source(
+            transport,
             edge_tls_config.LOOPBACK
             if transport == edge_tls_config.SSH_REVERSE
-            else self.subnet[4]
+            else str(self.subnet[4]),
+            self.subnet,
         )
-        self.generation = self._prepare_origin(
-            profile, source, transport=transport
-        )
-        self.fixture.addClassCleanup(
-            edge_tls.stop, self.seal_root, self.docker
-        )
-        edge_tls.start(self.seal_root, self.generation, self.docker)
+        self.origin_directory = self._prepare_origin(source)
+        self.fixture.addClassCleanup(self._remove_container)
+        self._start_container(self.origin_directory)
 
-    def install(self, profile, services, clients, state_root):
-        self.start_origin(
-            profile, state_root, transport=edge_tls_config.DIRECT
-        )
+    def install(self, services, clients):
+        self.start_origin(transport=edge_tls_config.DIRECT)
         vm = self.certs / "vm"
         config = edge_tls_config.render_vm(
             self.public_origin,
@@ -237,10 +316,7 @@ class OfficeEdgeFixture:
                 ).encode(),
             )
         )
-        compose = json.loads(
-            (edge_tls_config.ASSETS / "vm.compose.json").read_bytes()
-        )
-        service = compose["services"]["edge"]
+        service = office_vm_service()
         service["ports"] = ["127.0.0.1::8443"]
         service["user"] = f"{os.geteuid()}:{os.getegid()}"
         service["volumes"][0]["source"] = str(vm)
@@ -402,11 +478,10 @@ class OfficeEdgeFixture:
             receive_buffer=receive_buffer,
         )
 
-    def published_origin_health(self, profile):
-        # A host connection to a published loopback port reaches the origin
-        # from the Docker bridge gateway. Seal this source for this probe.
-        generation = self._prepare_origin(profile, self.subnet[1])
-        with self._using_origin(generation):
+    def published_origin_health(self):
+        # The bridge gateway is the peer for the published loopback port.
+        directory = self._prepare_origin(self.subnet[1])
+        with self._using_origin(directory):
             return self.origin_health("vm/client") == (
                 200,
                 "apisix",
@@ -414,32 +489,21 @@ class OfficeEdgeFixture:
             )
 
     @contextmanager
-    def refused_origin_upstream(self, profile):
-        render = edge_tls_config.render_origin
-
-        def render_with_closed_port(
-            origin, source, fingerprints, entry, _port
-        ):
-            return render(origin, source, fingerprints, entry, 65534)
-
-        # Keep the approved upstream host attached to the fixture network.
-        # A refused TCP connection produces 502 rather than a timeout.
-        with patch.object(
-            edge_tls_config, "render_origin", render_with_closed_port
-        ):
-            generation = self._prepare_origin(profile, self.subnet[4])
-        with self._using_origin(generation):
+    def refused_origin_upstream(self):
+        # Leave the upstream on the same network and target a closed port.
+        directory = self._prepare_origin(self.subnet[4], entry_port=65534)
+        with self._using_origin(directory):
             yield
 
     @contextmanager
-    def _using_origin(self, generation):
-        edge_tls.stop(self.seal_root, self.docker)
+    def _using_origin(self, directory):
+        self._remove_container()
         try:
-            edge_tls.start(self.seal_root, generation, self.docker)
+            self._start_container(directory)
             yield
         finally:
-            edge_tls.stop(self.seal_root, self.docker)
-            edge_tls.start(self.seal_root, self.generation, self.docker)
+            self._remove_container()
+            self._start_container(self.origin_directory)
 
     def origin_health(self, client=None, *, port=None):
         return self._health(
@@ -495,11 +559,41 @@ class OfficeEdgeFixture:
         )
         return tuple(output.split())
 
-    def proof(self, identifier):
-        def command(arguments):
-            return self.docker(arguments[len(DOCKER_PREFIX) :])
-
-        return edge_tls.gpu_proofs(self.seal_root, (identifier,), command)
+    def origin_runtime(self):
+        """Check the actual mounts and CPU-only mode at the switch boundary."""
+        (row,) = json.loads(
+            self.docker(["container", "inspect", self.container])
+        )
+        spec = row["HostConfig"]
+        if (
+            not row["State"]["Running"]
+            or spec["Runtime"] != "runc"
+            or spec.get("Privileged")
+            or spec.get("DeviceRequests")
+            or spec.get("Devices")
+            or not spec["ReadonlyRootfs"]
+            or "NVIDIA_VISIBLE_DEVICES=void" not in row["Config"]["Env"]
+        ):
+            raise AssertionError(
+                "office origin is not a read-only CPU fixture"
+            )
+        mounts = {
+            mount["Destination"]: mount["Source"]
+            for mount in row["Mounts"]
+            if mount["Type"] == "bind" and mount["RW"] is False
+        }
+        expected = {
+            f"{edge_tls_config.DIRECTORY}/{name}": str(
+                self.origin_directory / name
+            )
+            for name in edge_tls_config.FILES
+        }
+        if mounts != expected or any(
+            mount["Type"] != "tmpfs" and mount["Destination"] not in expected
+            for mount in row["Mounts"]
+        ):
+            raise AssertionError("office origin mounts changed")
+        return row["Image"], mounts
 
     def probe_origin(self, image, *, network, client, expected):
         certificate = self.certs / client if client else None

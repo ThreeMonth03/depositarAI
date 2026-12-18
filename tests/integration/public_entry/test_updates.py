@@ -13,6 +13,7 @@ import pytest
 
 from search.operations.deployment.public_entry import modes
 from search.operations.deployment.public_entry import profile as edge
+from tests.integration.public_entry.entry_fixture import stage_entry
 from tests.integration.public_entry.test_runtime import (
     PublicEntryRuntimeFixture,
     read_entry_counters,
@@ -446,7 +447,7 @@ class PublicEntryModeRuntimeTests(PublicEntryUpdatesRuntimeFixture):
         state.mkdir(mode=0o700)
         raw["state_root"] = str(state)
         config = edge.validate_public_entry_config(raw)
-        return edge.write_public_entry(config)["compose"]
+        return stage_entry(config)
 
     def switch_archive(self, archive):
         composition = self.read_composition()

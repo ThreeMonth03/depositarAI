@@ -7,6 +7,7 @@ import unittest
 import pytest
 
 from tests.integration.public_entry import test_runtime
+from tests.integration.public_entry.entry_fixture import with_redis_acl_user
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_a]
 
@@ -42,16 +43,13 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
     @classmethod
     def configure_storage_fixture(cls, root):
         path = root / "public-entry/redis-start.sh"
-        source = path.read_text()
-        marker = "unset password digest\n"
-        if source.count(marker) != 1:
-            raise AssertionError("fixture Redis ACL initialization changed")
-        writer = (
-            "printf 'user fixture-storage on #%s "
-            "~fixture-storage -@all +config|set +set +get\\n' "
-            '"$digest" >> /tmp/users.acl\n'
+        path.write_text(
+            with_redis_acl_user(
+                path.read_text(),
+                "user fixture-storage on #%s "
+                "~fixture-storage -@all +config|set +set +get",
+            )
         )
-        path.write_text(source.replace(marker, writer + marker))
 
     def redis(self, *args, succeeds=True):
         response = self.compose(

@@ -36,7 +36,6 @@ from search.operations.deployment.public_entry.antibot import (
 )
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
-    write_public_entry,
 )
 from search.operations.deployment.release.runtime import WEB_COMMAND
 from search.operations.image_recipes import NGINX_BASE
@@ -46,6 +45,10 @@ from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
 from search.web.site_notice import DIRECTORY as NOTICE_DIRECTORY
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry import test_runtime as runtime_fixture
+from tests.integration.public_entry.entry_fixture import (
+    isolate_entry,
+    stage_entry,
+)
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
     _port,
@@ -201,7 +204,7 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
         cls.profile = _anonymous_profile(
             root, networks, cls.profile_overrides(root)
         )
-        cls.composition = write_public_entry(cls.profile)["compose"]
+        cls.composition = stage_entry(cls.profile)
         cls.composition["name"] = cls.project
         cls.composition["networks"]["outbound"]["internal"] = True
         services = cls.composition["services"]
@@ -209,9 +212,7 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
         cls.configure_website(root, services)
         edge = services["public-edge"]
         if not cls.publish_entry:
-            edge.pop("ports")
-            edge["networks"].pop(INGRESS, None)
-            cls.composition["networks"].pop(INGRESS, None)
+            isolate_entry(cls.composition)
         # Separate client networks let the probe use two real source addresses.
         for name in CLIENT_NETWORKS:
             cls.composition["networks"][name] = networks[name]
@@ -936,11 +937,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
     @classmethod
     def configure_website(cls, root, services):
         super().configure_website(root, services)
-        cls.office.start_origin(
-            cls.profile,
-            cls.gateway.root,
-            transport=edge_tls_config.SSH_REVERSE,
-        )
+        cls.office.start_origin(transport=edge_tls_config.SSH_REVERSE)
 
     def assert_vm_ready(self):
         deadline = time.monotonic() + 5
@@ -1199,9 +1196,7 @@ class OfficeGatewayFixture(NativePublicGatewayFixture):
     @classmethod
     def configure_website(cls, root, services):
         super().configure_website(root, services)
-        cls.office.install(
-            cls.profile, services, CLIENT_NETWORKS, cls.gateway.root
-        )
+        cls.office.install(services, CLIENT_NETWORKS)
 
     def assert_private_turn(self):
         status, session = self.private_json("POST", "/api/session", payload={})
@@ -1238,7 +1233,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
                 )
 
     def test_origin_published_port_reaches_apisix(self):
-        self.assertTrue(self.office.published_origin_health(self.profile))
+        self.assertTrue(self.office.published_origin_health())
 
     def test_office_https_response_policy_and_cache(self):
         self.public_probe("office-policy")
@@ -1355,7 +1350,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
             )
 
     def test_office_https_local_origin_upstream_failure(self):
-        with self.office.refused_origin_upstream(self.profile):
+        with self.office.refused_origin_upstream():
             vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()
             self.office.probe_origin(
                 PROBE_IMAGE,
@@ -1555,8 +1550,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
 
     def test_public_route_and_counters_follow_switch_and_rollback(self):
         origin = self.office.origin_identity()
-        proof = self.office.proof(origin[0])
-        self.assertEqual(len(proof), 1)
+        origin_runtime = self.office.origin_runtime()
         entry = self.compose(
             "ps", "-q", "public-entry", "quota-redis", "antibot"
         ).stdout
@@ -1607,7 +1601,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
             entry,
         )
         self.assertEqual(self.office.origin_identity(), origin)
-        self.assertEqual(self.office.proof(origin[0]), proof)
+        self.assertEqual(self.office.origin_runtime(), origin_runtime)
         self.assert_direct_denied()
         self.assert_reused_address_denied()
         self.assert_long_office_turn()

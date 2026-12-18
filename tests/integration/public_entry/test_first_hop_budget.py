@@ -5,12 +5,12 @@ import os
 import socket
 import ssl
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
+from hashlib import sha256
 from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,6 +20,7 @@ from uuid import uuid4
 import pytest
 
 from search.operations.deployment import edge_tls_config as edge
+from tests.integration.public_entry.entry_fixture import office_vm_service
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
 
@@ -131,7 +132,14 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
         cls.context = ssl.create_default_context(cafile=context)
         config = directory / "nginx.conf"
         config.touch(mode=0o600)
-        config.write_text(cls.edge_cli("render-native"))
+        rendered = edge.render_native(
+            f"https://{cls.authority}",
+            PEER,
+            cls.entry_port,
+            listen_port=None,
+            budget=edge.ConnectionBudget(),
+        )
+        config.write_bytes(rendered)
         project = "depositar-native-https-test-" + uuid4().hex[:12]
         cls.compose = [
             "docker",
@@ -141,41 +149,20 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
             "--project-name",
             project,
             "--file",
-            edge.ASSETS / "native.compose.json",
+            Path(__file__).with_name("native-tls.compose.json"),
         ]
         cls.environment = {
             **os.environ,
             "EDGE_TLS_UID": str(os.geteuid()),
             "EDGE_TLS_GID": str(os.getegid()),
             "NATIVE_TLS_DIR": str(directory),
-            "NATIVE_TLS_CONFIG_SHA256": cls.edge_cli(
-                "verify-native", "--directory", directory
-            ).strip(),
+            "NATIVE_TLS_ABUSE_SCRIPT": str(edge.ASSETS / edge.ABUSE_SCRIPT),
+            "NATIVE_TLS_CONFIG_SHA256": sha256(rendered).hexdigest(),
+            "NATIVE_TLS_IMAGE": office_vm_service()["image"],
         }
         cls.addClassCleanup(cls.command, "down", "--timeout", "2")
         cls.command("up", "--wait", "--pull", "never")
         cls.await_ready()
-
-    @classmethod
-    def edge_cli(cls, action, *options):
-        return subprocess.check_output(
-            [
-                sys.executable,
-                "-S",
-                "-B",
-                ROOT / "scripts/edge_tls.py",
-                action,
-                "--public-origin",
-                f"https://{cls.authority}",
-                "--bind-address",
-                PEER,
-                "--entry-port",
-                str(cls.entry_port),
-                *options,
-            ],
-            text=True,
-            timeout=10,
-        )
 
     @classmethod
     def command(cls, *args):
