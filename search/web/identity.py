@@ -25,7 +25,7 @@ EDGE_KEY = b"x-depositar-edge-key"
 # The entrance reports an IPv4 /24 or an IPv6 /48; it reports a 6to4 address
 # as the IPv4 network it carries.
 NETWORK_PREFIXES = {4: 24, 6: 48}
-SIX_TO_FOUR = ipaddress.ip_network("2002::/16")
+SIX_TO_FOUR = ipaddress.IPv6Network("2002::/16")
 EDGE_PEER_NETWORKS = tuple(
     ipaddress.ip_network(network)
     for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
@@ -65,7 +65,8 @@ def client_network(headers):
     if str(network) != text:
         raise ValueError("non-canonical client network")
     if network.prefixlen != NETWORK_PREFIXES[network.version] or (
-        network.version == 6 and network.subnet_of(SIX_TO_FOUR)
+        isinstance(network, ipaddress.IPv6Network)
+        and network.subnet_of(SIX_TO_FOUR)
     ):
         raise ValueError("unexpected client network")
     return text

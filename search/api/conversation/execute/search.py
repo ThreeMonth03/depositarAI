@@ -8,19 +8,21 @@ from search.planning.clock import normalize_context
 
 from ...retrieval.engine import public_conditions
 from ...retrieval.schemas import (
+    Conditions,
     RetrievalRequest,
     RetrievalResponse,
     RetrievalText,
 )
-from .. import cues, extract, notices as condition_notices, periods
+from .. import cues, extract, periods
+from .. import notices as condition_notices
 from ..check import files as files_check
 from ..commit import with_confirmed_time, without_time
 from ..contract import (
+    UNAVAILABLE,
     CatalogConditionPlan,
     ConditionEditRequest,
     SearchState,
     TurnRequest,
-    UNAVAILABLE,
 )
 from .resources import link_resources
 
@@ -94,7 +96,9 @@ async def execute_search(
     query = RetrievalRequest(
         **retrieval_text.model_dump(),
         top_k=request.top_k,
-        conditions=public_conditions(state.model_dump()),
+        conditions=Conditions.model_validate(
+            public_conditions(state.model_dump())
+        ),
     )
     result = await retrieval.search(
         query,

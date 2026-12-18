@@ -401,10 +401,12 @@ class TraceSink:
     def _seal_allowed(self, identifier, epoch):
         with self._condition:
             session = self._sessions[identifier]
+            deadline = self._deadline
             return (
                 session.epoch == epoch
                 and session.deletion_status == "none"
-                and time.monotonic() < self._deadline
+                and deadline is not None
+                and time.monotonic() < deadline
             )
 
     def _seal(self, store: TraceStore):

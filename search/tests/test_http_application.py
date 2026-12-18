@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import os
+import subprocess
 import sys
 import unittest
 from contextlib import asynccontextmanager
@@ -36,6 +38,28 @@ def http_scope():
         "server": ("testserver", 80),
         "client": ("127.0.0.1", 1234),
     }
+
+
+class HTTPSettingsTests(unittest.TestCase):
+    def test_standalone_configuration_preserves_process_timezone(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                "import os\n"
+                "from django.conf import settings\n"
+                "from search.http.settings import configure\n"
+                "configure()\n"
+                "print(os.environ['TZ'], settings.DEPOSITAR_HTTP)\n",
+            ],
+            env={**os.environ, "TZ": "UTC0"},
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        self.assertEqual(result.stdout.strip(), "UTC0 True")
 
 
 class HTTPApplicationTests(unittest.IsolatedAsyncioTestCase):

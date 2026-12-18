@@ -1079,7 +1079,7 @@ def _year_part_bounds(year, part):
     )[1]
 
 
-def half_year_reply(pending, reply):
+def half_year_reply(pending: str, reply: str) -> tuple[str, str] | None:
     """Resolve a pending half-year with an explicit civil year."""
     part = _TIME_ONLY_PART.fullmatch(date_edit_text(pending))
     text = date_edit_text(reply)
@@ -1088,10 +1088,10 @@ def half_year_reply(pending, reply):
     year = calendar_text(text)
     if not year.literal or not year.exact or len(year.exact) != 4:
         return None
-    return tuple(
-        date.fromordinal(bound).isoformat()
-        for bound in _year_part_bounds(int(year.exact), part)
-    )
+    start, end = _year_part_bounds(int(year.exact), part)
+    return date.fromordinal(start).isoformat(), date.fromordinal(
+        end
+    ).isoformat()
 
 
 def _civil_period(query, match, year):
@@ -1343,7 +1343,7 @@ def reversed_range_message(start, end):
     )
 
 
-def literal_interval(text):
+def literal_interval(text: str) -> tuple[str, str] | None:
     """(start, end) when text is entirely one date or one ordered range.
 
     Dates are Gregorian, as the calendar rules read them; anything else,
@@ -1622,7 +1622,7 @@ def _english_mixed_endpoint(text):
 
 
 @_memoize_for_turn
-def english_month_text(query):
+def english_month_text(query: str) -> tuple[str, tuple[str, str] | None]:
     """Give explicit English dates the same tokens as numeric dates."""
     unquoted = _ENGLISH_DATE_QUOTES.sub(
         lambda match: " " * len(match[0]), without_titles(query)
@@ -1774,7 +1774,9 @@ def _month_edit_bounds(year, first, last):
     return ()
 
 
-def closed_range_edit(query, year):
+def closed_range_edit(
+    query: str, year: str | None
+) -> tuple[str, str] | tuple[()] | None:
     """Resolve a complete month/season edit, or return () if it needs dates."""
     text = _period_edit_text(query)
     english, explicit = english_month_text(text)
@@ -1796,8 +1798,10 @@ def closed_range_edit(query, year):
                 or _COMPACT_MONTH_RANGE.fullmatch(text, first.end())
             )
         ):
-            return tuple(
-                date.fromordinal(day).isoformat()[:7] for day in ranges.pop()
+            start, end = ranges.pop()
+            return (
+                date.fromordinal(start).isoformat()[:7],
+                date.fromordinal(end).isoformat()[:7],
             )
     if match := _MONTH_EDIT_RANGE.fullmatch(text):
         if not match["day"]:

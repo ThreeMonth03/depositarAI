@@ -27,6 +27,21 @@ from search.planning.clock import normalize_context
 from search.web.upstream import UpstreamError
 
 
+class WebsiteResponse(Response):
+    """Carry a JSON object that the website can enrich before rendering."""
+
+    data: dict[str, object]
+
+    def __init__(
+        self,
+        data: dict[str, object],
+        *,
+        status: int = 200,
+        headers: dict[str, str] | None = None,
+    ):
+        super().__init__(data, status=status, headers=headers)
+
+
 def _commit(session, result, query, *, submitted_query=None):
     # A resolved choice or follow-up may replace the query with the topic.
     submitted_query = submitted_query or query
@@ -213,7 +228,7 @@ async def admitted_turn(
                 details := notice_details(result)
             ):
                 projected["notice_details"] = details
-            response = Response(
+            response = WebsiteResponse(
                 {
                     "version": session.version,
                     # Plan and scores serve consented traces only.

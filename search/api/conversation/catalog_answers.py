@@ -375,6 +375,32 @@ def _verified(output, offered):
     ]
 
 
+def _order_by_version_date(rows, latest):
+    ordered = sorted(
+        rows, key=lambda pair: pair[0].version_date or "", reverse=latest
+    )
+    if not latest:
+        return ordered
+    newest = ordered[0][0].version_date or ""
+    return [
+        pair
+        for pair in ordered
+        if newest.startswith(pair[0].version_date or "")
+    ]
+
+
+def _order_by_version_tag(rows, latest):
+    # Numeric components support ordering v2 and v10; suffixes remain tied.
+    def tag(pair):
+        return tuple(map(int, re.findall(r"\d+", pair[0].version_tag or "")))
+
+    ordered = sorted(rows, key=tag, reverse=latest)
+    if not latest:
+        return ordered
+    newest = tag(ordered[0])
+    return [pair for pair in ordered if tag(pair) == newest]
+
+
 def _version_order(selected, all_rows, latest):
     first, fields = selected[0]
     family = {row.family for row, _ in selected}
@@ -385,32 +411,14 @@ def _version_order(selected, all_rows, latest):
         for row in all_rows
         if row.family == first.family and row.format == first.format
     ]
-    key = (
-        "version_date"
-        if all(row.version_date for row, _ in selected)
-        else "version_tag"
-    )
-    if not all(row.fields()[key] for row, _ in selected):
-        return selected
-    if key == "version_tag":
-        # Numeric components support ordering v2 and v10; suffixes remain tied.
-        def value(pair):
-            return tuple(map(int, re.findall(r"\d+", pair[0].version_tag)))
+    if all(row.version_date for row, _ in selected):
+        key = "version_date"
+        ordered = _order_by_version_date(selected, latest)
+    elif all(row.version_tag for row, _ in selected):
+        key = "version_tag"
+        ordered = _order_by_version_tag(selected, latest)
     else:
-
-        def value(pair):
-            return pair[0].version_date
-
-    ordered = sorted(selected, key=value, reverse=latest)
-    if latest:
-        best = value(ordered[0])
-        ordered = [
-            pair
-            for pair in ordered
-            if value(pair) == best
-            or key == "version_date"
-            and best.startswith(value(pair))
-        ]
+        return selected
     return [
         (row, tuple(dict.fromkeys((key, *names)))) for row, names in ordered
     ]
@@ -720,8 +728,14 @@ def _resource_month(text, request):
     try:
         if text in relative_literals(text):
             mode, unit, value = literal_spec(text)
-            spec = RelativeTime(
-                kind="relative", mode=mode, unit=unit, value=value, text=text
+            spec = RelativeTime.model_validate(
+                {
+                    "kind": "relative",
+                    "mode": mode,
+                    "unit": unit,
+                    "value": value,
+                    "text": text,
+                }
             )
             context = request.context.model_dump() if request.context else None
             return resolve_relative(spec, context, text)["start"][:7]

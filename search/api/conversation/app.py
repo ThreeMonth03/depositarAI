@@ -23,7 +23,7 @@ from search.http.application import application
 from search.http.views import APIView, JSONRenderer
 from search.serialization import canonical_json
 
-from ..retrieval.engine import bounded_facets
+from ..retrieval.engine import RetrievalEngine, bounded_facets
 from ..retrieval.metadata import (
     card_presentation_bytes,
     published_language_bytes,
@@ -230,11 +230,14 @@ async def eligibility_metrics(request, settings):
     except EligibilityError:
         return HttpResponse(status=503)
     checked = checked_timestamp(settings.eligibility_root)
-    return HttpResponse(
+    metrics = (
         "# TYPE depositar_eligibility_checked_timestamp_seconds gauge\n"
         f"depositar_eligibility_checked_timestamp_seconds {checked}\n"
         "# TYPE depositar_eligibility_entries gauge\n"
-        f"depositar_eligibility_entries {count}\n",
+        f"depositar_eligibility_entries {count}\n"
+    )
+    return HttpResponse(
+        metrics.encode("ascii"),
         content_type="text/plain; version=0.0.4; charset=utf-8",
     )
 
@@ -242,10 +245,11 @@ async def eligibility_metrics(request, settings):
 class Version(PrivateView):
     http_method_names = ["get"]
     # Not ``settings``: DRF views read their framework settings from it.
-    service_settings = None
+    service_settings: Settings | None = None
 
     async def get(self, request):
         settings = self.service_settings
+        assert settings is not None
         try:
             eligibility = withdrawals(settings).report()
         except EligibilityError:
@@ -292,14 +296,16 @@ class CheckEligibility(PrivateView):
 
 class Ready(PrivateView):
     http_method_names = ["get"]
-    readiness = None
-    retrieval = None
+    readiness: BackendReadiness | None = None
+    retrieval: RetrievalEngine | None = None
 
     async def get(self, request):
+        readiness, retrieval = self.readiness, self.retrieval
+        assert readiness is not None and retrieval is not None
         try:
             with model_caller(request.scope["state"]["request_id"]):
                 report, _ = await asyncio.gather(
-                    self.readiness.check(), self.retrieval.preload_facets()
+                    readiness.check(), retrieval.preload_facets()
                 )
             return Response(report)
         except (BackendFailure, Busy):
@@ -336,8 +342,7 @@ class SlotSearch(PrivateView):
     """Validate one request and run it within the engine's admission."""
 
     http_method_names = ["post"]
-    request_model = None
-    engine = None
+    request_model: TypeAdapter | None = None
     public_plain_slots = None
 
     async def run(self, payload, request_id, keys):
@@ -349,8 +354,10 @@ class SlotSearch(PrivateView):
             keys = admission_keys(request)
         except ValueError:
             return error_response(400, request_id)
+        adapter = self.request_model
+        assert adapter is not None
         try:
-            payload = self.request_model.validate_python(request.data)
+            payload = adapter.validate_python(request.data)
         except ValidationError:
             return error_response(422, request_id)
         with self.observe(request, payload, request_id) as event:
@@ -408,6 +415,7 @@ class SlotSearch(PrivateView):
 
 
 class Turn(SlotSearch):
+    engine: ConversationEngine | None = None
     request_model = TypeAdapter(TurnRequest | ConditionEditRequest)
     events = None
 
@@ -429,11 +437,13 @@ class Turn(SlotSearch):
 
     async def run(self, payload, request_id, keys):
         _, network, _ = keys
+        engine = self.engine
+        assert engine is not None
         token = PUBLIC_PLAIN_SLOTS.set(
             self.public_plain_slots if network is not None else None
         )
         try:
-            return await self.engine.turn(
+            return await engine.turn(
                 payload,
                 request_id,
                 *keys,
@@ -468,7 +478,7 @@ class Turn(SlotSearch):
 
 class SessionCache(PrivateView):
     http_method_names = ["delete"]
-    engine = None
+    engine: ConversationEngine | None = None
 
     async def delete(self, request):
         try:
@@ -476,17 +486,22 @@ class SessionCache(PrivateView):
         except ValueError:
             return error_response(400, request.scope["state"]["request_id"])
         if session is not None:
-            self.engine.forget_session_cache(session)
+            engine = self.engine
+            assert engine is not None
+            engine.forget_session_cache(session)
         return Response(status=204)
 
 
 class Overview(SlotSearch):
+    engine: OverviewEngine | None = None
     request_model = TypeAdapter(OverviewRequest)
 
     async def run(self, payload, request_id, keys):
         # Overviews follow admitted turns one to one, so turn fairness
         # already bounds them per client.
-        return await self.engine.overview(payload, request_id)
+        engine = self.engine
+        assert engine is not None
+        return await engine.overview(payload, request_id)
 
 
 async def missing_endpoint(request):

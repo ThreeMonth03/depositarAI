@@ -243,11 +243,13 @@ def covering_offer(request):
     )
     if added is not None and period_touches(request.state.time, added):
         return None
-    covering = added and covering_range(request.state.time, added)
-    if not covering or None in covering:
+    if not added:
         return None
-    start, end = (v + ("年" if len(v) == 4 else "") for v in covering)
-    return f"時間改為{start}到{end}", covering
+    first, last = covering_range(request.state.time, added)
+    if first is None or last is None:
+        return None
+    start, end = (v + ("年" if len(v) == 4 else "") for v in (first, last))
+    return f"時間改為{start}到{end}", (first, last)
 
 
 _AFFIRMATIVE = re.compile(
@@ -1564,9 +1566,12 @@ async def _series_refinement(request, settings):
 def _apply_grounded_subject_and_place(plan, planning_request):
     if isinstance(plan, TurnResponse) or not plan.decisions:
         return plan
-    patch = action_check.subject_action(plan, planning_request)
-    patch.update(place_check.record_anchor_patch(plan, planning_request))
-    return plan.model_copy(update=patch)
+    return plan.model_copy(
+        update={
+            **action_check.subject_action(plan, planning_request),
+            **place_check.record_anchor_patch(plan, planning_request),
+        }
+    )
 
 
 def _check_plan(
@@ -1846,13 +1851,17 @@ def _partial_condition_fallback(output, request, scope_search, files):
     kept, other, (time_op, interval), formats = edits
     if not kept:
         return None
-    plan = TurnPlan(
-        action="refine",
-        topic=None,
-        time_op=time_op,
-        time=interval,
-        formats=files_check.replacement_patch(previous.formats, formats),
-        reason="none",
+    plan = TurnPlan.model_validate(
+        {
+            "action": "refine",
+            "topic": None,
+            "time_op": time_op,
+            "time": interval,
+            "formats": files_check.replacement_patch(
+                previous.formats, formats
+            ),
+            "reason": "none",
+        }
     )
     if request.previous_search is not None:
         plan = language_check.with_topic_zh(
@@ -2992,7 +3001,7 @@ class ConversationEngine:
         session=None,
         *,
         capture_replay=False,
-    ):
+    ) -> TurnResponse:
         """Plan and search one turn, or search plainly when the line is full
         or the planner gives no readable plan.
 

@@ -114,13 +114,14 @@ class Cluster:
         )
         return strict_json(run.stdout) if args[-2:] == ("-o", "json") else None
 
-    def get(self, kind, *args, timeout=35):
-        return self.call("get", kind, *args, "-o", "json", timeout=timeout)
+    def get(self, kind, *args, timeout=35) -> dict:
+        value = self.call("get", kind, *args, "-o", "json", timeout=timeout)
+        if not isinstance(value, dict):
+            raise ValueError("k3s_refresh_resource_response_invalid")
+        return value
 
     def service(self, uid, *, timeout=35):
         service = self.get("service", API, timeout=timeout)
-        if not isinstance(service, dict):
-            raise ValueError("k3s_refresh_service_response_invalid")
         check(service["metadata"]["uid"] == uid)
         return service
 

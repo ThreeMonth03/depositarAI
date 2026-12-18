@@ -155,7 +155,27 @@ def _halt(timer, service, *, disable_timer):
     return has_timer or has_service
 
 
-def configure(action, root, name, *, unit_files=None, files=None):
+def _install_units(unit_root, timer, unit_files, files):
+    for path, data in (files or {}).items():
+        _write(path, data, replace=_owned(path, private=True))
+    for filename, data in unit_files.items():
+        _write(unit_root / filename, data)
+    _systemctl("daemon-reload")
+    _systemctl("enable", "--now", timer.name)
+
+
+def configure(
+    action,
+    root,
+    name,
+    *,
+    unit_files: dict[str, bytes] | None = None,
+    files=None,
+):
+    if unit_files is None:
+        if action == "install":
+            raise ValueError("heartbeat_install_failed")
+        unit_files = {}
     unit_root = root / "systemd" / "user"
     service = unit_root / (name + ".service")
     timer = unit_root / (name + ".timer")
@@ -165,12 +185,7 @@ def configure(action, root, name, *, unit_files=None, files=None):
     with _locked(unit_root):
         installed = _halt(timer, service, disable_timer=action != "install")
         if action == "install":
-            for path, data in (files or {}).items():
-                _write(path, data, replace=_owned(path, private=True))
-            for filename, data in unit_files.items():
-                _write(unit_root / filename, data)
-            _systemctl("daemon-reload")
-            _systemctl("enable", "--now", timer.name)
+            _install_units(unit_root, timer, unit_files, files)
         elif action == "remove":
             for path in (timer, service):
                 path.unlink(missing_ok=True)

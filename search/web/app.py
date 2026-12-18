@@ -77,7 +77,7 @@ from .public_reply import browser_turn, filter_headers, public_reply
 from .sessions import CommittedTurn, SessionError, Sessions
 from .site_notice import public_notice
 from .trace import SearchTrace, allowance_key, utc_now
-from .turn import admitted_overview, admitted_turn
+from .turn import WebsiteResponse, admitted_overview, admitted_turn
 from .upstream import Upstream, UpstreamError, WebSettings
 
 
@@ -194,8 +194,8 @@ def _upstream_turn(payload, session, sessions, context):
         else _condition_edit(payload.edit, sessions.condition_ids(session))
     )
     try:
-        return ConditionEditRequest(
-            edit=edit, retrieval_text=session.retrieval_text, **fields
+        return ConditionEditRequest.model_validate(
+            {"edit": edit, "retrieval_text": session.retrieval_text, **fields}
         )
     except ValidationError:
         raise SessionError(422, "invalid_condition_edit") from None
@@ -273,7 +273,7 @@ _PROBLEM_EVENTS = {
 
 def problem(status, code, retry_after=2):
     mark_event(_PROBLEM_EVENTS.get(code))
-    return Response(
+    return WebsiteResponse(
         public_reply("error", {"error": {"code": code}}),
         status=status,
         headers={"Cache-Control": "no-store", "Retry-After": str(retry_after)},

@@ -2,7 +2,7 @@
 
 from threading import Lock
 
-from django.conf import Settings, settings
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 DEPOSITAR_HTTP = True
@@ -54,4 +54,11 @@ def configure():
                     "Django settings belong to another application"
                 )
             return
-        settings.configure(default_settings=Settings(__name__))
+        # Standalone configuration must preserve the caller's process TZ.
+        settings.configure(
+            **{
+                name: value
+                for name, value in globals().items()
+                if name.isupper()
+            }
+        )
