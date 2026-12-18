@@ -51,11 +51,12 @@ static-lint:
 	uv lock --check --project dependencies --no-python-downloads
 	python3 -B -m unittest -v tests.unit.ci.test_dependency_versions
 	python3 -B -m scripts.ci.exception_lifecycle --dependency-versions --base "$${BASE_SHA:-origin/main}"
-	python3 -B -m unittest -v tests.unit.deployment.test_python_lint_gate tests.unit.ci.test_python_size
+	python3 -B -m unittest -v tests.unit.deployment.test_python_lint_gate tests.unit.ci.test_python_gates
 	node --test tests/office-smoke.test.cjs
 	$(MAKE) lint
 	python3 -B -m scripts.ci.python_size cognitive-complexity
 	python3 -B -m scripts.ci.python_size module-length
+	python3 -B -m scripts.ci.python_signatures
 	lint-imports --no-cache
 	bash scripts/ci/static-check.sh imports
 	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."

@@ -1,7 +1,8 @@
-"""Exercise the Python size checks with real source and Git history."""
+"""Exercise Python lint ratchets with real source and Git history."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -24,11 +25,12 @@ def nested_function(levels):
     return "\n".join(lines) + "\n"
 
 
-class PythonSizeTests(unittest.TestCase):
+class PythonGateTests(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory(prefix="python-size-")
         self.addCleanup(temporary.cleanup)
         self.repo = Path(temporary.name)
+        shutil.copyfile(ROOT / "ruff.toml", self.repo / "ruff.toml")
         self.git("init", "--quiet", "--template=")
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.test")
@@ -60,13 +62,16 @@ class PythonSizeTests(unittest.TestCase):
         self.base = self.git("rev-parse", "HEAD").strip()
 
     def run_gate(self, gate):
+        return self.run_module("scripts.ci.python_size", gate)
+
+    def run_module(self, module, *arguments):
         return subprocess.run(
             [
                 sys.executable,
                 "-B",
                 "-m",
-                "scripts.ci.python_size",
-                gate,
+                module,
+                *arguments,
                 "--base",
                 self.base,
             ],
@@ -150,3 +155,39 @@ class PythonSizeTests(unittest.TestCase):
         self.write(SOURCE, "# line\n" * 1001)
         self.baseline(LENGTH, {SOURCE: {"<module>": 1001}})
         self.assertEqual(self.run_gate(LENGTH).returncode, 0)
+
+    def test_new_signature_over_seven_arguments(self):
+        self.write(
+            SOURCE, "async def work(a, b, c, d, /, e, *, f, g):\n    pass\n"
+        )
+        self.assertEqual(
+            self.run_module("scripts.ci.python_signatures").returncode, 0
+        )
+        self.write(
+            SOURCE, "async def work(a, b, c, d, /, e, *, f, g, h):\n    pass\n"
+        )
+        result = self.run_module("scripts.ci.python_signatures")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("PLR0913 work", result.stderr)
+        self.assertIn("Group related parameters", result.stderr)
+
+    def test_signature_ratchet_follows_existing_definitions(self):
+        signature = "def work(a, b, c, d, e, f, g, h):\n"
+        self.write(SOURCE, signature + "    return a\n")
+        self.commit_base()
+        renamed = "search/renamed.py"
+        self.git("mv", SOURCE, renamed)
+        self.assertEqual(
+            self.run_module("scripts.ci.python_signatures").returncode, 0
+        )
+        self.git("mv", renamed, SOURCE)
+        self.write(SOURCE, "\n" + signature + "    return b\n")
+        self.assertEqual(
+            self.run_module("scripts.ci.python_signatures").returncode, 0
+        )
+        self.write(
+            SOURCE, signature.replace("h):", "h, i):") + "    return a\n"
+        )
+        result = self.run_module("scripts.ci.python_signatures")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("PLR0913 work", result.stderr)
