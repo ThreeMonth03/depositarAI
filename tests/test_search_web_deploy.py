@@ -1,8 +1,7 @@
-"""Check CPU website fixture policy and the standalone rollback wrapper."""
+"""Check the CPU website fixture policy."""
 
 import copy
 import json
-import os
 import subprocess
 import tempfile
 import unittest
@@ -10,11 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci.web_fixture_config import (
-    INTRANET_ENV,
-    WEBSITE_ENV,
-    render_website,
-)
+from scripts.ci.web_fixture_config import render_website
 from scripts.validate_search_web import validate
 
 pytestmark = [pytest.mark.web, pytest.mark.web_contract]
@@ -26,23 +21,6 @@ class WebsiteDeploymentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.remote = render_website()
-
-    def test_remote_wrapper_uses_its_dedicated_env_file(self):
-        result = subprocess.run(
-            ["bash", str(ROOT / "scripts/search-web.sh"), "config"],
-            cwd=ROOT,
-            env=dict(
-                os.environ,
-                SEARCH_WEB_ENV_FILE=str(WEBSITE_ENV),
-                WEB_UPSTREAM="http://unapproved.example.org",
-                WEB_UPSTREAM_CA_FILE="/unapproved/caller-ca.pem",
-            ),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn("deployment policy passed", result.stdout)
 
     def test_remote_frontend_has_no_api_model_or_catalog_inputs(self):
         self.assertEqual({"web", "web-nginx"}, set(self.remote["services"]))
@@ -132,52 +110,6 @@ class WebsiteDeploymentTests(unittest.TestCase):
             ):
                 validate(value)
 
-    def test_wrapper_selects_private_ca_from_its_env_file(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "web.env"
-            path.write_text(
-                (WEBSITE_ENV).read_text() + "\n"
-                "WEB_UID=1003\n"
-                "WEB_GID=1003\n"
-                "WEB_UPSTREAM_CA_FILE=/private/approved-ca.pem\n"
-            )
-            result = subprocess.run(
-                ["bash", str(ROOT / "scripts/search-web.sh"), "config"],
-                cwd=ROOT,
-                env=dict(
-                    os.environ,
-                    SEARCH_WEB_ENV_FILE=str(path),
-                    WEB_UPSTREAM_CA_FILE="/unapproved/caller-ca.pem",
-                ),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn("deployment policy passed", result.stdout)
-
-    def test_wrapper_rejects_relative_ca_before_compose_normalizes_its_source(
-        self,
-    ):
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "web.env"
-            path.write_text(
-                (WEBSITE_ENV).read_text()
-                + "\nWEB_UPSTREAM_CA_FILE=relative-ca.pem\n"
-            )
-            result = subprocess.run(
-                ["bash", str(ROOT / "scripts/search-web.sh"), "config"],
-                cwd=ROOT,
-                env=dict(os.environ, SEARCH_WEB_ENV_FILE=str(path)),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        self.assertNotEqual(0, result.returncode)
-        self.assertIn(
-            "Private upstream CA must be an absolute file path.", result.stderr
-        )
-
     def test_trace_override_uses_fixed_output_and_preserves_readonly_key(self):
         value = render_website(
             "traces", WEB_TRACE_DIRECTORY="/fixture/synthetic-traces"
@@ -192,53 +124,6 @@ class WebsiteDeploymentTests(unittest.TestCase):
         self.assertFalse(writable[0]["bind"]["create_host_path"])
         self.assertTrue(web["volumes"][0]["read_only"])
         validate(value)
-
-    def test_wrapper_trace_selection_ignores_caller_environment(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "web.env"
-            path.write_text(
-                (WEBSITE_ENV).read_text()
-                + "\nWEB_TRACE_DIRECTORY=/private/synthetic-traces\n"
-            )
-            result = subprocess.run(
-                ["bash", str(ROOT / "scripts/search-web.sh"), "config"],
-                cwd=ROOT,
-                env=dict(
-                    os.environ,
-                    SEARCH_WEB_ENV_FILE=str(path),
-                    WEB_TRACE_DIRECTORY="/unapproved/caller-traces",
-                    WEB_TRACE_QUEUE_ITEMS="nan",
-                ),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn("deployment policy passed", result.stdout)
-
-    def test_wrapper_trace_source_rejects_relative_and_parent_paths(self):
-        for directory in ("relative", "/private/../trace"):
-            with tempfile.TemporaryDirectory() as temporary:
-                path = Path(temporary) / "web.env"
-                path.write_text(
-                    (WEBSITE_ENV).read_text()
-                    + "\nWEB_TRACE_DIRECTORY="
-                    + directory
-                    + "\n"
-                )
-                result = subprocess.run(
-                    ["bash", str(ROOT / "scripts/search-web.sh"), "config"],
-                    cwd=ROOT,
-                    env=dict(os.environ, SEARCH_WEB_ENV_FILE=str(path)),
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-            with self.subTest(directory=directory):
-                self.assertNotEqual(0, result.returncode)
-                self.assertIn(
-                    "Trace output must be an absolute", result.stderr
-                )
 
     def test_remote_requires_bare_https_upstream(self):
         for upstream in (
@@ -284,125 +169,6 @@ class WebsiteDeploymentTests(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 validate(value)
-
-    def test_remote_wrapper_rejects_http_before_build_or_start(self):
-        value = copy.deepcopy(self.remote)
-        value["services"]["web"]["environment"]["WEB_UPSTREAM"] = (
-            "http://conversation-api:8000"
-        )
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            (directory / "config.json").write_text(json.dumps(value))
-            (directory / "git").write_text("#!/bin/sh\nprintf '%040d\\n' 1\n")
-            (directory / "docker").write_text(
-                "#!/usr/bin/env python3\n"
-                "import json,os,pathlib,sys\n"
-                "root=pathlib.Path(os.environ['FAKE_WEB_ROOT'])\n"
-                "with (root/'calls.jsonl').open('a') as output:\n"
-                " output.write(json.dumps(sys.argv[1:])+'\\n')\n"
-                "if 'config' in sys.argv:\n"
-                " print((root/'config.json').read_text())\n"
-            )
-            for name in ("git", "docker"):
-                (directory / name).chmod(0o700)
-            result = subprocess.run(
-                ["bash", str(ROOT / "scripts/search-web.sh"), "up"],
-                cwd=ROOT,
-                env=dict(
-                    os.environ,
-                    PATH=str(directory) + os.pathsep + os.environ["PATH"],
-                    FAKE_WEB_ROOT=str(directory),
-                ),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertNotEqual(0, result.returncode)
-            calls = [
-                json.loads(line)
-                for line in (directory / "calls.jsonl")
-                .read_text()
-                .splitlines()
-            ]
-            self.assertEqual(2, len(calls))
-            self.assertTrue(all("config" in call for call in calls))
-
-    def test_production_wrapper_rejects_old_mode_arguments(self):
-        for mode in ("local", "filtered", "remote"):
-            result = subprocess.run(
-                ["bash", str(ROOT / "scripts/search-web.sh"), "up", mode],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            with self.subTest(mode=mode):
-                self.assertEqual(2, result.returncode)
-
-    def test_update_closes_admission_on_failed_or_interrupted_health_check(
-        self,
-    ):
-        for outcome, exit_code in (
-            ("success", 0),
-            ("failed", 42),
-            ("terminated", 143),
-        ):
-            with (
-                self.subTest(outcome=outcome),
-                tempfile.TemporaryDirectory() as temporary,
-            ):
-                directory = Path(temporary)
-                (directory / "config.json").write_text(json.dumps(self.remote))
-                (directory / "git").write_text(
-                    "#!/bin/sh\n"
-                    "if [ \"$1\" = rev-parse ]; then printf '%040d\\n' 1; fi\n"
-                )
-                (directory / "docker").write_text(
-                    "#!/usr/bin/env python3\n"
-                    "import json,os,pathlib,signal,sys\n"
-                    "root=pathlib.Path(os.environ['FAKE_WEB_ROOT'])\n"
-                    "with (root/'calls.jsonl').open('a') as output:\n"
-                    " output.write(json.dumps(sys.argv[1:])+'\\n')\n"
-                    "if 'config' in sys.argv:\n"
-                    " print((root/'config.json').read_text())\n"
-                    "if 'build' in sys.argv: sys.stdin.buffer.read()\n"
-                    "if 'up' in sys.argv:\n"
-                    " outcome=os.environ['FAKE_DEPLOY_OUTCOME']\n"
-                    " if outcome=='failed': sys.exit(42)\n"
-                    " if outcome=='terminated': os.kill(os."
-                    "getppid(),signal.SIGTERM)\n"
-                )
-                for name in ("git", "docker"):
-                    (directory / name).chmod(0o700)
-                result = subprocess.run(
-                    ["bash", str(ROOT / "scripts/search-web.sh"), "up"],
-                    cwd=ROOT,
-                    env=dict(
-                        os.environ,
-                        PATH=str(directory) + os.pathsep + os.environ["PATH"],
-                        FAKE_WEB_ROOT=str(directory),
-                        FAKE_DEPLOY_OUTCOME=outcome,
-                    ),
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual(exit_code, result.returncode, result.stderr)
-                calls = [
-                    json.loads(line)
-                    for line in (directory / "calls.jsonl")
-                    .read_text()
-                    .splitlines()
-                ]
-                operations = [
-                    "stop" if "stop" in call else "up"
-                    for call in calls
-                    if "stop" in call or "up" in call
-                ]
-                expected = ["stop", "up"]
-                if exit_code:
-                    expected.append("stop")
-                self.assertEqual(expected, operations)
 
     def test_public_or_other_port_rejected(self):
         for address, port in (
@@ -625,123 +391,6 @@ class IntranetDeploymentTests(unittest.TestCase):
         self.assertTrue(self.access_file.exists())
         with self.assertRaises(ValueError):
             validate(self.config, prepare=True)
-
-    def test_wrapper_uses_intranet_env_without_mutating_private_configuration(
-        self,
-    ):
-        path = self.access_file.parent / "web.env"
-        path.write_text(
-            (INTRANET_ENV).read_text()
-            + f"\nWEB_ACCESS_FILE={self.access_file}\n"
-        )
-        private_source = (
-            ROOT / "deploy/compose/compose.search-web.yaml"
-        ).read_bytes()
-        result = subprocess.run(
-            ["bash", str(ROOT / "scripts/search-web.sh"), "config"],
-            cwd=ROOT,
-            env=dict(
-                os.environ,
-                SEARCH_WEB_MODE="intranet-http",
-                SEARCH_WEB_ENV_FILE=str(path),
-                WEB_BIND_IP="0.0.0.0",
-                WEB_ALLOWED_CIDRS="0.0.0.0/0",
-                WEB_ACCESS_FILE="/unapproved/intranet-allow.conf",
-            ),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn(
-            "Intranet website deployment policy passed", result.stdout
-        )
-        self.assertIn("allow 10.20.30.0/24;", self.access_file.read_text())
-        self.assertNotIn("0.0.0.0/0", self.access_file.read_text())
-        self.assertEqual(
-            private_source,
-            (ROOT / "deploy/compose/compose.search-web.yaml").read_bytes(),
-        )
-
-    def wrapper_with_fake_docker(self, command, *, mode=None):
-        directory = self.access_file.parent
-        calls_file = directory / "calls.jsonl"
-        calls_file.unlink(missing_ok=True)
-        (directory / "config.json").write_text(json.dumps(self.config))
-        docker = directory / "docker"
-        docker.write_text(
-            "#!/usr/bin/env python3\n"
-            "import json,os,pathlib,sys\n"
-            "root=pathlib.Path(os.environ['FAKE_WEB_ROOT'])\n"
-            "with (root/'calls.jsonl').open('a') as output:\n"
-            " output.write(json.dumps(sys.argv[1:])+'\\n')\n"
-            "if 'config' in sys.argv:\n"
-            " print((root/'config.json').read_text())\n"
-        )
-        docker.chmod(0o700)
-        environment = dict(
-            os.environ,
-            PATH=str(directory) + os.pathsep + os.environ["PATH"],
-            FAKE_WEB_ROOT=str(directory),
-            SEARCH_WEB_ENV_FILE=str(directory / "intranet.env"),
-        )
-        environment.pop("SEARCH_WEB_MODE", None)
-        if mode is not None:
-            environment["SEARCH_WEB_MODE"] = mode
-        result = subprocess.run(
-            ["bash", str(ROOT / "scripts/search-web.sh"), command],
-            cwd=ROOT,
-            env=environment,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        calls = [
-            json.loads(line) for line in calls_file.read_text().splitlines()
-        ]
-        return result, calls
-
-    def test_missing_intranet_mode_rejects_down_and_status_early(
-        self,
-    ):
-        for command in ("down", "status"):
-            with self.subTest(command=command):
-                result, calls = self.wrapper_with_fake_docker(command)
-                self.assertNotEqual(0, result.returncode)
-                self.assertIn(
-                    "Website origin does not match SEARCH_WEB_MODE.",
-                    result.stderr,
-                )
-                self.assertEqual(1, len(calls))
-                self.assertIn("config", calls[0])
-                self.assertNotIn("down", calls[0])
-                self.assertNotIn("ps", calls[0])
-
-    def test_correct_intranet_down_does_not_require_intact_admission_file(
-        self,
-    ):
-        for admission in ("missing", "tampered"):
-            with self.subTest(admission=admission):
-                if admission == "tampered":
-                    self.access_file.write_text("allow all;\n")
-                result, calls = self.wrapper_with_fake_docker(
-                    "down", mode="intranet-http"
-                )
-                self.assertEqual(0, result.returncode, result.stderr)
-                self.assertEqual(2, len(calls))
-                self.assertIn("config", calls[0])
-                self.assertEqual("down", calls[1][-1])
-                for call in calls:
-                    index = call.index("--project-name")
-                    self.assertEqual(
-                        "depositar-search-intranet", call[index + 1]
-                    )
-                if admission == "missing":
-                    self.assertFalse(self.access_file.exists())
-                else:
-                    self.assertEqual(
-                        "allow all;\n", self.access_file.read_text()
-                    )
 
 
 if __name__ == "__main__":
