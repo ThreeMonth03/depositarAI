@@ -16,20 +16,20 @@ from search.operations.config import (
 )
 from search.operations.deployment import redis_session_assets, runtime_docker
 from search.operations.deployment.images import build as image_build
-from search.operations.deployment.restart import host
-from search.operations.shared import (
-    namespace,
-    network_pool,
-    private_io,
-    redis_retention,
+from search.operations.deployment.redis_session_assets import (
+    REDIS_IMAGE as REDIS_IMAGE,
 )
+from search.operations.deployment.redis_session_assets import (
+    SECRET_TARGET as SECRET_TARGET,
+)
+from search.operations.deployment.redis_session_assets import (
+    SERVICE as SERVICE,
+)
+from search.operations.deployment.restart import host
+from search.operations.shared import namespace, network_pool, private_io
 from search.secrets import read_secret
 from search.web.session_limits import REDIS_CONTAINER_MEMORY
 
-REDIS_IMAGE = (
-    "redis:8.4.2-alpine@sha256:"
-    "e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad"
-)
 DIRECTORY = "sessions"
 PROJECT_COLLISION = "release_session_project_collision"
 LOCK_ROOT = Path("/run/user")
@@ -37,27 +37,13 @@ NETWORK_SUFFIX = "_private"
 # Stored release sources can import the current module when re-rendered.
 PROJECT = DEFAULT_SESSION_PROJECT
 NETWORK = PROJECT + NETWORK_SUFFIX
-SERVICE = "session-redis"
 PASSWORD = "password"
-SECRET_TARGET = "/run/secrets/session_redis_password"
-ENTRYPOINT = ["/bin/sh", "/run/session-store/start.sh"]
 MAX_RECORD_BYTES = 16384
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
-AOF_DIR = redis_session_assets.AOF_DIR
-AOF_MANIFEST = redis_session_assets.AOF_MANIFEST
-AOF_INITIAL_LOG = redis_session_assets.AOF_INITIAL_LOG
-START = redis_session_assets.START
-CONFIG = redis_session_assets.CONFIG
 AOF_ENTRY = re.compile(
     rb"file (appendonly\.aof\.([1-9][0-9]*)\.(base\.(?:rdb|aof)|incr\.aof)) "
     rb"seq \2 type ([bhi])(?: startoffset -?[0-9]+(?: endoffset -?[0-9]+)?)?"
 )
-HEALTH = [
-    "CMD-SHELL",
-    'REDISCLI_AUTH="$(cat ' + SECRET_TARGET + ')" '
-    "redis-cli --no-auth-warning --user sessions ping | grep -qx PONG && "
-    + redis_retention.REWRITE_READY,
-]
 
 
 class SessionStoreError(ValueError):
@@ -110,20 +96,22 @@ def render(root, uid, gid, *, project):
                     uid, gid, cpus=0.5, memory=REDIS_CONTAINER_MEMORY, pids=32
                 ),
                 "image": REDIS_IMAGE,
-                "entrypoint": ENTRYPOINT,
+                "entrypoint": redis_session_assets.ENTRYPOINT,
                 "command": [],
                 "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
                 "networks": ["private"],
                 "volumes": [
                     web_mount(root.parent),
-                    _mount(root / "start.sh", ENTRYPOINT[1]),
+                    _mount(
+                        root / "start.sh", redis_session_assets.ENTRYPOINT[1]
+                    ),
                     _mount(
                         root / "redis.conf", "/run/session-store/redis.conf"
                     ),
                     data,
                 ],
                 "healthcheck": {
-                    "test": HEALTH,
+                    "test": redis_session_assets.HEALTH,
                     "interval": "5s",
                     "timeout": "3s",
                     "retries": 6,
@@ -155,8 +143,8 @@ def root_for(compose):
 def _assets(compose):
     return {
         "compose.json": private_io.canonical(compose),
-        "start.sh": START.encode(),
-        "redis.conf": CONFIG.encode(),
+        "start.sh": redis_session_assets.START.encode(),
+        "redis.conf": redis_session_assets.CONFIG.encode(),
     }
 
 
@@ -208,7 +196,10 @@ def _aof_file(fd, name, *, nonempty):
 
 def _verify_manifest(fd):
     raw = private_io.read_file(
-        fd, AOF_MANIFEST, mode=0o600, max_bytes=MAX_RECORD_BYTES
+        fd,
+        redis_session_assets.AOF_MANIFEST,
+        mode=0o600,
+        max_bytes=MAX_RECORD_BYTES,
     )
     base, last_increment = False, 0
     for line in raw.splitlines():
@@ -235,38 +226,15 @@ def _verify_manifest(fd):
 def _verify_aof(fd):
     data = private_io.open_child_directory(fd, "data")
     try:
-        aof = private_io.open_child_directory(data, AOF_DIR)
+        aof = private_io.open_child_directory(
+            data, redis_session_assets.AOF_DIR
+        )
         try:
             _verify_manifest(aof)
         finally:
             os.close(aof)
     finally:
         os.close(data)
-
-
-def _initialize_aof(data):
-    # An empty initial increment is a valid Redis AOF. Only first
-    # provisioning may create it, so all container starts require a manifest.
-    aof = private_io.open_child_directory(data, AOF_DIR, create=True)
-    try:
-        log = os.open(
-            AOF_INITIAL_LOG,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-            0o600,
-            dir_fd=aof,
-        )
-        try:
-            os.fsync(log)
-        finally:
-            os.close(log)
-        private_io.write_file(
-            aof,
-            AOF_MANIFEST,
-            f"file {AOF_INITIAL_LOG} seq 1 type i\n".encode(),
-            max_bytes=MAX_RECORD_BYTES,
-        )
-    finally:
-        os.close(aof)
 
 
 def _identity(fd):
@@ -307,11 +275,11 @@ def _container(row, service, network, project, *, running, ready):
         and config["Labels"]["com.docker.compose.service"] == SERVICE
         and config["Labels"]["com.docker.compose.oneoff"] == "False"
         and config["Image"] == REDIS_IMAGE
-        and config["Entrypoint"] == ENTRYPOINT
+        and config["Entrypoint"] == redis_session_assets.ENTRYPOINT
         and config["Cmd"] in (None, [])
         and config["User"] == service["user"]
         and "NVIDIA_VISIBLE_DEVICES=void" in config["Env"]
-        and config["Healthcheck"]["Test"] == HEALTH
+        and config["Healthcheck"]["Test"] == redis_session_assets.HEALTH
     )
     _require(
         host["Runtime"] == "runc"
@@ -485,7 +453,7 @@ def _provision(root, fd, compose):
     data = private_io.open_child_directory(fd, "data", create=fresh)
     try:
         if fresh:
-            _initialize_aof(data)
+            redis_session_assets.initialize_aof(data)
     finally:
         os.close(data)
     _verify_assets(root, fd, compose)

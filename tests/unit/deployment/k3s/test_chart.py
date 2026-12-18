@@ -19,7 +19,12 @@ import yaml
 from search.api.retrieval.index import load_binding
 from search.catalog.index_name import catalog_index
 from search.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
-from search.operations.deployment import composition, k3s_assets, session_store
+from search.operations.deployment import (
+    composition,
+    k3s_assets,
+    redis_session_assets,
+    session_store,
+)
 from search.operations.deployment.public_entry import profile
 from search.planning import index_filters
 from search.secrets import read_secret
@@ -407,7 +412,7 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("listen 127.0.0.1:8080;", gateway)
         self.assertIn("location = /healthz { return 200; }", gateway)
         self.assertEqual(
-            session_store.START, data["sessionsSettings"]["start.sh"]
+            redis_session_assets.START, data["sessionsSettings"]["start.sh"]
         )
 
     def test_cpu_assets_use_the_nodeport_authority(self):
@@ -433,7 +438,7 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("depositarai.test:30443", edge["apisix.yaml"])
         start = data["sessionsSettings"]["start.sh"]
         self.assertTrue(
-            start.endswith(session_store.START.split("umask 077\n")[1])
+            start.endswith(redis_session_assets.START.split("umask 077\n")[1])
         )
         with tempfile.TemporaryDirectory() as tmp:
             store = Path(tmp) / "data"
@@ -445,13 +450,13 @@ class AssetsTests(unittest.TestCase):
             self.assertEqual(
                 0, subprocess.run(command, check=False).returncode
             )
-            aof = store / session_store.AOF_DIR
-            manifest = aof / session_store.AOF_MANIFEST
+            aof = store / redis_session_assets.AOF_DIR
+            manifest = aof / redis_session_assets.AOF_MANIFEST
             self.assertEqual(
-                f"file {session_store.AOF_INITIAL_LOG} seq 1 type i\n",
+                f"file {redis_session_assets.AOF_INITIAL_LOG} seq 1 type i\n",
                 manifest.read_text(),
             )
-            increment = aof / session_store.AOF_INITIAL_LOG
+            increment = aof / redis_session_assets.AOF_INITIAL_LOG
             self.assertEqual(b"", increment.read_bytes())
             increment.write_bytes(b"retained")
             self.assertEqual(

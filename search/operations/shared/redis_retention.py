@@ -79,3 +79,13 @@ REWRITE_READY = (
     'test -n "$(find /tmp/aof-rewritten -maxdepth 0 -type f -mmin -120 '
     '-print 2>/dev/null)"'
 )
+
+
+def healthcheck(user, password_file):
+    """Require an authenticated ping and a recent completed AOF rewrite."""
+    return [
+        "CMD-SHELL",
+        f'REDISCLI_AUTH="$(cat {password_file})" '
+        f"redis-cli --no-auth-warning --user {user} ping | grep -qx PONG && "
+        + REWRITE_READY,
+    ]

@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import tls
+from search.operations.deployment.public_entry import redis_disk
 from search.operations.deployment.public_entry.antibot import (
     NETWORK,
     pinned_edge,
@@ -21,11 +22,6 @@ from search.operations.deployment.public_entry.quota import (
     render_quota_selection,
     render_refund,
 )
-from search.operations.deployment.public_entry.redis_disk import (
-    START_COMMAND,
-    START_GUARD,
-)
-from search.operations.shared import redis_retention
 
 ASSETS = Path(__file__).resolve().parents[3] / "deploy/config/public-entry"
 NATIVE_PUBLIC_TARGET = 8081
@@ -184,31 +180,7 @@ def _apisix_start(config):
     return template.replace("# @NATIVE_GENERATION@\n", generation)
 
 
-REDIS_START = (
-    (ASSETS / "quota-redis-acl.sh").read_text(encoding="utf-8")
-    + START_GUARD
-    + START_COMMAND
-    + redis_retention.START_REWRITE
-    + "exec redis-server /etc/redis/redis.conf\n"
-)
-
-REDIS_CONFIG = """bind 0.0.0.0
-port 6379
-protected-mode yes
-aclfile /tmp/users.acl
-dir /data
-appendonly yes
-appendfsync always
-no-appendfsync-on-rewrite no
-save ""
-maxmemory 64mb
-maxmemory-policy noeviction
-maxclients 128
-timeout 30
-tcp-keepalive 30
-loglevel warning
-logfile ""
-"""
+REDIS_CONFIG = redis_disk.CONFIG
 
 
 def website_upstream(config):
@@ -566,7 +538,7 @@ def render_apisix_assets(config):
         "apisix.yaml": asset_json(routes_config) + "#END\n",
         "redis.conf": REDIS_CONFIG,
         "apisix-start.sh": _apisix_start(config),
-        "redis-start.sh": REDIS_START,
+        "redis-start.sh": redis_disk.START,
         "depositar_identity.lua": identity_lua(),
         "depositar-quota-response.lua": lua_source("quota_response.lua"),
         "depositar-quota-refund.lua": lua_source("quota_refund.lua"),

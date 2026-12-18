@@ -175,8 +175,10 @@ def ping_url(raw, hosts):
     return f"https://{host}{parsed.path}" if parsed.port == 443 else raw
 
 
-def office_origin(raw):
+def office_origin(raw: object) -> str:
     code = "heartbeat_office_origin_invalid"
+    if not isinstance(raw, str):
+        raise HeartbeatSettingsError(code)
     try:
         parsed = urlsplit(raw)
         port = parsed.port

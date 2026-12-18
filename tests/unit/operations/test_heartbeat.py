@@ -1,15 +1,10 @@
 """Exercise heartbeat delivery and deployment with loopback fixtures only."""
 
-from base64 import b64decode
-from collections import deque
-from contextlib import redirect_stderr, redirect_stdout
 import fcntl
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import logging
 import os
-from pathlib import Path
 import shutil
 import ssl
 import stat
@@ -17,9 +12,14 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unittest
+from base64 import b64decode
+from collections import deque
+from contextlib import redirect_stderr, redirect_stdout
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from time import monotonic, sleep
 from types import SimpleNamespace
-import unittest
 from unittest.mock import call, patch
 from zipfile import ZipFile
 
@@ -27,7 +27,6 @@ from search.operations import cli, config
 from search.operations.heartbeat import operator, runner, settings, units
 from search.serialization import canonical_json, strict_json
 from tests.unit.operations.test_config import UUIDS
-
 
 HOST_ID = "8421812e-4ced-409d-abae-789c97d625e8"
 OFFICE_ID = "c560a26a-c71e-45fa-8f84-c455668663b1"
@@ -93,9 +92,9 @@ class HeartbeatFixtures(unittest.TestCase):
             "heartbeat": heartbeat,
         }
 
-    def call_cli(self, *args, heartbeat=None):
+    def call_cli(self, *args, heartbeat=None, **fields):
         product = self.root / "product.json"
-        self.write(product, self.product_settings(heartbeat))
+        self.write(product, {**self.product_settings(heartbeat), **fields})
         output, error = io.StringIO(), io.StringIO()
         with redirect_stdout(output), redirect_stderr(error):
             code = cli.main(["--config", str(product), *args])
@@ -104,6 +103,47 @@ class HeartbeatFixtures(unittest.TestCase):
 
 
 class HeartbeatSettingsTests(HeartbeatFixtures):
+    def test_standalone_host_and_office_use_existing_configuration(self):
+        entry = self.root / "entry.json"
+        self.write(
+            entry, {"schema_version": 1, "public_origin": OFFICE_ORIGIN}
+        )
+        entry.chmod(0o400)
+        fields = {
+            "heartbeat": self.config.to_dict(),
+            "native_public_entry": str(entry),
+        }
+        with (
+            patch.object(config, "load_config", side_effect=AssertionError),
+            patch.object(
+                operator.runner,
+                "run_once",
+                return_value={"last_attempt": {"delivery": "delivered"}},
+            ) as run,
+            patch.object(
+                operator,
+                "_office",
+                return_value=b'{"state":"no_receipt"}',
+            ) as office,
+        ):
+            code, run_report = self.call_cli("heartbeat", "run-host", **fields)
+            doctor_code, report = self.call_cli(
+                "doctor",
+                "--heartbeat-only",
+                "--heartbeat-office-ssh",
+                "fixture-office",
+                **fields,
+            )
+        self.assertEqual((code, doctor_code), (0, 0))
+        self.assertEqual(run_report["status"], "ok")
+        self.assertEqual(run.call_args.args[0], self.root / "state/heartbeat")
+        self.assertEqual(run.call_args.args[2], URLS["host"])
+        self.assertEqual(report["heartbeat"]["configuration"], "ready")
+        self.assertEqual(
+            report["heartbeat"]["office_vm"], {"state": "no_receipt"}
+        )
+        office.assert_called_once_with("status", "fixture-office")
+
     def test_disabled_defaults_and_config_roundtrip(self):
         product = config.validate_config(
             self.product_settings({}), home=self.root

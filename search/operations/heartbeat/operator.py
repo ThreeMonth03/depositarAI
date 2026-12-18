@@ -1,20 +1,19 @@
 """Connect product configuration, user units and the office SSH installer."""
 
-from base64 import b64encode
-from dataclasses import asdict
-from io import BytesIO
 import os
-from pathlib import Path
 import re
-from shlex import join
 import ssl
 import subprocess
 import sys
+from base64 import b64encode
+from dataclasses import asdict
+from io import BytesIO
+from pathlib import Path
+from shlex import join
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from search.operations.heartbeat import runner, settings, units
 from search.serialization import canonical_json, strict_json
-
 
 ROOT = Path(__file__).resolve().parents[3]
 SSH_TARGET = re.compile(
@@ -235,7 +234,7 @@ def _host(action, config, config_path, heartbeat):
 
 
 def _run_host(config, heartbeat):
-    from search.operations.deployment.composition import LOOPBACK_PORT
+    from search.operations.deployment.frontend.health import LOOPBACK_PORT
 
     urls = settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
     try:

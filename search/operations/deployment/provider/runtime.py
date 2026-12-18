@@ -1,13 +1,13 @@
 """Verify the fixed provider independently of a former backend's lifetime."""
 
-from contextlib import ExitStack, contextmanager
 import copy
-from dataclasses import replace
-from functools import partial
 import os
-from pathlib import Path
 import tempfile
 import time
+from contextlib import ExitStack, contextmanager
+from dataclasses import replace
+from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 
 from search.operations.shared import private_io
@@ -198,7 +198,7 @@ class Provider:
         return binding
 
     def load(self):
-        from search.operations.deployment import inference, composition
+        from search.operations.deployment import composition, inference
         from search.operations.deployment.release import controller
 
         self._lock_states()
@@ -701,7 +701,7 @@ def _catalog_authority(binding, *, timeout):
 
 
 def _compute(config, raw):
-    from search.operations.config import GPU_UUID
+    from search.operations.shared.gpu_identity import GPU_UUID
 
     pairs = []
     for line in raw.decode().splitlines():
@@ -827,7 +827,7 @@ def _backend_runtime(backend, groups, networks, clients, runtime):
 
 
 def _backend(provider, record, name):
-    from search.operations.deployment import credentials, composition
+    from search.operations.deployment import composition, credentials
     from search.operations.deployment.candidate import catalog
 
     root = provider._source(record["source"])

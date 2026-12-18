@@ -24,20 +24,19 @@ from search.operations.deployment import (
     edge_tls_config,
     tls,
 )
-from search.operations.deployment.session_store import (
+from search.operations.deployment.redis_session_assets import (
     REDIS_IMAGE as REDIS_IMAGE,
 )
 from search.operations.shared import (
     namespace,
     network_pool,
     private_io,
-    redis_retention,
 )
 from search.operations.shared.container_logging import logging_config
 from search.serialization import strict_json
 from search.web.origin import NATIVE_PUBLIC_VERSION
 
-from . import modes
+from . import modes, redis_disk
 from .antibot import INGRESS, NETWORK, pinned_edge, render_antibot
 from .quota import CEILINGS
 
@@ -958,15 +957,7 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
                     _mount(root / "redis-data", "/data", read_only=False),
                 ],
                 "healthcheck": {
-                    "test": [
-                        "CMD-SHELL",
-                        (
-                            'REDISCLI_AUTH="$(cat /run/secrets/'
-                            'redis-password)" redis-cli '
-                            "--no-auth-warning --user gateway ping | "
-                            "grep -qx PONG && " + redis_retention.REWRITE_READY
-                        ),
-                    ],
+                    "test": redis_disk.HEALTH,
                     "interval": "5s",
                     "timeout": "3s",
                     "retries": 6,
@@ -1020,7 +1011,7 @@ def render_public_entry(config, *, uid=None, gid=None, sealed_ingress=None):
         "compose": compose,
         "apisix_config": apisix_config,
         "apisix_routes": routes_config,
-        "redis_config": REDIS_CONFIG,
+        "redis_config": redis_disk.CONFIG,
         "assets": assets,
         "status": compose["x-depositar-plan"]["status"],
     }
