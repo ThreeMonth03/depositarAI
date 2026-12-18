@@ -26,6 +26,15 @@ const banner = (page: Page) => page.getByRole("banner");
 const toolbar = (page: Page) =>
   page.getByRole("group", { name: "Edit search filters" });
 const latest = (page: Page) => page.locator(".results").last();
+const coordinateGroup = (page: Page) =>
+  page.getByRole("group", {
+    name: "Enter area coordinates (decimal degrees)",
+  });
+const coordinatePreview = (page: Page) =>
+  coordinateGroup(page).getByRole("button", { name: "Preview coordinates" });
+const overviewText =
+  "The datasets track water quality and publish station observations.";
+const longitudeError = /West longitude must be less than east longitude/;
 
 async function showFilters(page: Page) {
   const toggle = toolbar(page).getByRole("button", { name: /^More filters/ });
@@ -42,6 +51,34 @@ async function openFilter(page: Page, name: string) {
   const editor = toolbar(page).getByRole("form");
   await expect(editor).toBeVisible();
   return editor;
+}
+
+async function mapFixture(page: Page) {
+  await fixture(page, (route) => {
+    const { edit } = route.request().postDataJSON();
+    const place = edit?.value.area ?? "region:北部";
+    const cards = sampleCards(3);
+    cards[0].condition_parts.place = "match";
+    cards[0].coverage_counties = ["63000", "65000", "68000"];
+    cards[1].condition_parts.place = "match";
+    cards[2].condition_parts.place = "unknown";
+    const result = results({
+      cards,
+      applied_conditions: { ...conditions, place },
+    });
+    result.applied_place_label = edit ? "地圖框選" : "北部";
+    return reply(route, result);
+  });
+}
+
+async function fillReversedLongitudes(page: Page) {
+  for (const [name, value] of Object.entries({
+    "West longitude": "122",
+    "East longitude": "121",
+    "South latitude": "22",
+    "North latitude": "25",
+  }))
+    await coordinateGroup(page).getByLabel(name).fill(value);
 }
 
 const maintenance = {
@@ -380,21 +417,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         page,
       }) => {
         const capture = englishScreenshots(page, device, scheme);
-        await fixture(page, (route) => {
-          const { edit } = route.request().postDataJSON();
-          const place = edit?.value.area ?? "region:北部";
-          const cards = sampleCards(3);
-          cards[0].condition_parts.place = "match";
-          cards[0].coverage_counties = ["63000", "65000", "68000"];
-          cards[1].condition_parts.place = "match";
-          cards[2].condition_parts.place = "unknown";
-          const result = results({
-            cards,
-            applied_conditions: { ...conditions, place },
-          });
-          result.applied_place_label = edit ? "地圖框選" : "北部";
-          return reply(route, result);
-        });
+        await mapFixture(page);
         await page.goto("/?lang=en");
         await expect(advance(page)).toBeEnabled();
         await expect(
@@ -404,6 +427,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(
           latest(page).getByText("Applied area: Northern Taiwan."),
         ).toBeVisible();
+        await expect(latest(page).getByText(overviewText)).toBeVisible();
         await capture("collapsed-map");
         const card = latest(page).getByRole("article").first();
         await expect(
@@ -417,25 +441,14 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(
           map.getByRole("button", { name: "Zoom in" }),
         ).toBeVisible();
-        const coordinates = page.getByRole("group", {
-          name: "Enter area coordinates (decimal degrees)",
-        });
-        for (const [name, value] of Object.entries({
-          "West longitude": "122",
-          "East longitude": "121",
-          "South latitude": "22",
-          "North latitude": "25",
-        }))
-          await coordinates.getByLabel(name).fill(value);
-        await coordinates
-          .getByRole("button", { name: "Preview coordinates" })
-          .click();
-        await expect(coordinates.getByRole("alert")).toBeVisible();
+        const coordinates = coordinateGroup(page);
+        const preview = coordinatePreview(page);
+        await fillReversedLongitudes(page);
+        await preview.click();
+        await expect(coordinates.getByRole("alert")).toHaveText(longitudeError);
         await capture("coordinate-error");
         await coordinates.getByLabel("West longitude").fill("120");
-        await coordinates
-          .getByRole("button", { name: "Preview coordinates" })
-          .click();
+        await preview.click();
         await expect(page.getByText(/Area selected:/)).toBeVisible();
         await capture("area-panel", editor);
         await editor
@@ -450,6 +463,101 @@ for (const [device, viewport] of Object.entries(viewports)) {
           latest(page).getByText(/with unknown locations/),
         ).toBeVisible();
         await capture("map-box");
+      });
+
+      test("coordinate preview survives a late AI summary", async ({
+        page,
+      }) => {
+        await mapFixture(page);
+        const summary = Promise.withResolvers<void>();
+        await page.route("**/api/overview", async (route) => {
+          await summary.promise;
+          await route.fallback();
+        });
+        const preview = coordinatePreview(page);
+        try {
+          await page.goto("/?lang=en");
+          // Make the summary's layout shift observable on scrolled viewports.
+          await page.addStyleTag({
+            content: "html { overflow-anchor: none; }",
+          });
+          await search(page);
+          await expect(toolbar(page)).toBeVisible();
+          await openFilter(page, "Area");
+          await expect(
+            coordinateGroup(page).getByLabel("West longitude"),
+          ).not.toHaveValue("");
+          await fillReversedLongitudes(page);
+          await preview.scrollIntoViewIfNeeded();
+          const { x, y, width, height } = (await preview.boundingBox())!;
+          const point = { x: x + width / 2, y: y + height / 2 };
+          await page.mouse.move(point.x, point.y);
+          await page.mouse.down();
+          try {
+            summary.resolve();
+            await expect(latest(page).getByText(overviewText)).toBeVisible();
+            expect(
+              await preview.evaluate(
+                (button, { x, y }) =>
+                  button.contains(document.elementFromPoint(x, y)),
+                point,
+              ),
+            ).toBe(false);
+          } finally {
+            await page.mouse.up();
+          }
+        } finally {
+          summary.resolve();
+        }
+
+        const coordinates = coordinateGroup(page);
+        const alert = coordinates.getByRole("alert");
+        const west = coordinates.getByLabel("West longitude");
+        await expect(alert).toHaveText(longitudeError);
+        await expect(west).toBeFocused();
+        await west.fill("123");
+        await expect(alert).toHaveCount(0);
+        await preview.hover();
+        await page.mouse.down();
+        await page.mouse.move(0, 0);
+        await page.mouse.up();
+        await expect(alert).toHaveCount(0);
+      });
+
+      test("late map bounds leave an active coordinate draft intact", async ({
+        page,
+      }) => {
+        await mapFixture(page);
+        const basemap = Promise.withResolvers<void>();
+        await page.route(/\/basemap\.json-.*\.gz$/, async (route) => {
+          await basemap.promise;
+          await route.continue();
+        });
+        try {
+          await page.goto("/?lang=en");
+          await search(page);
+          await expect(toolbar(page)).toBeVisible();
+          const editor = await openFilter(page, "Area");
+          const coordinates = coordinateGroup(page);
+          const west = coordinates.getByLabel("West longitude");
+          const east = coordinates.getByLabel("East longitude");
+          await east.focus();
+          await expect(east).toHaveValue("");
+
+          basemap.resolve();
+          const map = editor.getByRole("region", { name: "Search area map" });
+          await expect(map.locator(".map-selection").first()).toBeVisible();
+          const draw = editor.getByRole("button", { name: "Draw area" });
+          await expect(draw).toBeEnabled();
+          await expect(west).toHaveValue("");
+          await east.fill("121");
+
+          await draw.focus();
+          await expect(west).not.toHaveValue("");
+          await expect(east).toHaveValue("121");
+        } finally {
+          basemap.resolve();
+        }
       });
 
       test("filter results, wrapping, empty results, and a challenged edit", async ({
