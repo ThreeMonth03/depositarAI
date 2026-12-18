@@ -12,10 +12,9 @@ uv="$scratch/env/bin/uv"
 bash scripts/ci/install-uv.sh "$scratch/env/bin"
 
 export_options=(--project "$project" --frozen --offline --no-python-downloads)
-"$uv" export --project dependencies --frozen --offline --no-python-downloads \
-  --only-group audit --quiet --output-file "$scratch/tools.txt"
-"$python" -I -m pip install --disable-pip-version-check --no-deps \
-  --require-hashes --only-binary=:all: -r "$scratch/tools.txt"
+PATH="$scratch/env/bin:$PATH" bash scripts/ci/install-python-profile.sh \
+  --profile audit --python "$python" --prefix "$scratch/env" \
+  --export "$scratch/tools.txt"
 "$python" -I -m pip check
 
 # The handbook and runtime groups conflict. PEP 751 exports preserve all

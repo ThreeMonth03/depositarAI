@@ -50,7 +50,8 @@ run_browser_fixture() {
       -e NVIDIA_VISIBLE_DEVICES=void -e npm_config_cache=/tmp/npm \
       --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
       --mount "type=bind,src=$browser_baseline/web,dst=/web" --workdir /web \
-      "$node_image" bash -ec 'npm ci --ignore-scripts --no-audit --no-fund --prefer-offline && npm run build'
+      --mount "type=bind,src=$project_dir/scripts/ci/install-npm.sh,dst=/install-npm.sh,readonly" \
+      "$node_image" bash -ec 'bash /install-npm.sh /web --prefer-offline && npm run build'
     visual_baseline=(
       --mount "type=bind,src=$browser_baseline/web/dist,dst=/visual-base,readonly"
       -e DEPOSITAR_VISUAL_BASE_DIST=/visual-base

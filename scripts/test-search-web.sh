@@ -195,8 +195,9 @@ fi
 if (( build_fixture )); then
   docker run --rm --pull never --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm \
     --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
-    --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web "$node_image" \
-    npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+    --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
+    --mount "type=bind,src=$project_dir/scripts/ci/install-npm.sh,dst=/install-npm.sh,readonly" \
+    "$node_image" bash /install-npm.sh /web --prefer-offline
 fi
 if (( run_common )); then
   docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \

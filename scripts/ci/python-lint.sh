@@ -20,15 +20,16 @@ tool_policy() {
 }
 
 if [[ "$action" == install* ]]; then
-  requirements_file=$(mktemp)
-  trap 'rm -f "$requirements_file"' EXIT
   groups=()
+  profile=lint
   if [[ "$action" == install-ci ]]; then
+    profile=lint-ci
     groups+=(--only-group lint-ci)
   fi
-  tool_policy "$action" "${groups[@]}" > "$requirements_file"
-  python3 -I -B -m pip install --disable-pip-version-check --no-deps \
-    --require-hashes --only-binary=:all: -r "$requirements_file"
+  tool_policy "$action" "${groups[@]}" > /dev/null
+  prefix=$(python3 -I -B -c 'import sys; print(sys.prefix)')
+  bash scripts/ci/install-python-profile.sh \
+    --profile "$profile" --python "$(command -v python3)" --prefix "$prefix"
   if [[ "$action" == install-ci ]]; then
     python3 -I -B -m pip check
   fi

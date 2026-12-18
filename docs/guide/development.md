@@ -122,8 +122,8 @@ Prepare the same tools and inputs as CI before running the target:
   `bash scripts/ci/install-static-linters.sh "$VIRTUAL_ENV/bin"` for Hadolint,
   actionlint and reviewdog. The Python lock includes ShellCheck, yamllint
   and zizmor.
-- With Node 24.24.0 on `PATH`, use `npm ci --ignore-scripts --no-audit
-  --no-fund` in both `web/` and `scripts/ci/jscpd/`.
+- With Node 24.24.0 on `PATH`, run `bash scripts/ci/install-npm.sh web` and
+  `bash scripts/ci/install-npm.sh scripts/ci/jscpd` from the repository root.
 - Set `DOCS_PYTHON` to the interpreter for the separate locked handbook
   environment described under [Preview the handbook](#preview-handbook).
 - Put the verified Helm, kubeconform and Trivy versions on `PATH`. Set
@@ -183,10 +183,8 @@ checkout test and type-check groups installed. Install pinned uv in the
 activated environment as shown below.
 
 ```sh
-uv export --project dependencies --frozen --only-group checkout \
-  --only-group typecheck -o "$VIRTUAL_ENV/requirements.txt"
-python -m pip install --require-hashes --only-binary=:all: \
-  -r "$VIRTUAL_ENV/requirements.txt"
+bash scripts/ci/install-python-profile.sh --profile checkout-typecheck \
+  --python "$(command -v python)" --prefix "$VIRTUAL_ENV"
 make typecheck
 ```
 
@@ -206,13 +204,13 @@ the ordering of imports and exports. Apply its fixes to changed files with
 `npx eslint --fix` before running the formatter.
 
 To regenerate the mechanical lint changes from a clean policy commit, activate
-the locked Python lint environment, run `npm ci --prefix web` with the CI
-version of Node, then run `make regenerate-lint`. Review the resulting diff
-before committing it.
+the locked Python lint environment and use the CI version of Node. Run
+`bash scripts/ci/install-npm.sh web` followed by `make regenerate-lint`.
+Review the resulting diff before committing it.
 
 ```sh
+bash scripts/ci/install-npm.sh web
 cd web
-npm ci --ignore-scripts --no-audit --no-fund
 npm run format:check
 npm run lint
 npm run build
@@ -223,12 +221,10 @@ Install the locked test dependencies in the editable checkout’s virtual
 environment. Use Python 3.13 on Linux x86-64 to match the locked wheels.
 
 ```sh
-python -m pip install -e . --no-deps
 bash scripts/ci/install-uv.sh "$VIRTUAL_ENV/bin"
-uv export --project dependencies --frozen --only-group checkout \
-  -o "$VIRTUAL_ENV/requirements.txt"
-python -m pip install --require-hashes --only-binary=:all: \
-  -r "$VIRTUAL_ENV/requirements.txt"
+bash scripts/ci/install-python-profile.sh --profile checkout \
+  --python "$(command -v python)" --prefix "$VIRTUAL_ENV"
+bash scripts/ci/install-checkout-tests.sh --editable "$(command -v python)" .
 make test
 ```
 
@@ -398,12 +394,20 @@ Standalone lint also supports Python 3.9. Install the pinned uv release with
 `scripts/ci/install-uv.sh` and run `uv lock --project dependencies` after
 editing the group pins. CI runs `uv lock --check --project dependencies`.
 
-Builds and CI export from `dependencies/uv.lock` with `uv export --frozen`
-and install with pip hash verification. Keep wheels required for Python
-packages and allow the existing hashed jieba source distribution for the
-handbook. Reranker installs only its supplemental packages. The other
+Use `scripts/ci/install-python-profile.sh` to install a named Python profile
+with the pinned uv. The installer checks the interpreter, exports the locked
+groups, requires hashes and verifies the installed versions. The handbook
+profile installs the locked build backend and builds only jieba from source. Reranker installs only its supplemental packages. The other
 reranker packages are inherited from its pinned CUDA/PyTorch base. Review
 updates to Transformers, Tokenizers and Hugging Face Hub together.
+
+Use the shared npm installer for both Node lock scopes, and
+`scripts/ci/install-common.sh` for verified standalone tool downloads.
+`make static-lint` checks for direct install and download commands in tracked
+source and shell examples. Each entry in
+`scripts/ci/remaining-install-sites.json` records the file, command,
+fingerprint, occurrence count and #1019 removal phase. Delete its entry or
+decrease its count when you remove a retained command.
 
 Run the Python vulnerability gate locally with Python 3.13 on Linux x86-64:
 
@@ -435,15 +439,9 @@ with Python 3.10 or newer and install the locked dependencies.
 ```sh
 python3.13 -m venv .venv-docs
 bash scripts/ci/install-uv.sh .venv-docs/bin
-.venv-docs/bin/uv export --project dependencies --frozen \
-  --only-group build-backend --python .venv-docs/bin/python \
-  -o .venv-docs/build-backend.txt
-.venv-docs/bin/python -m pip install --require-hashes --only-binary=:all: \
-  -r .venv-docs/build-backend.txt
-.venv-docs/bin/uv export --project dependencies --frozen --only-group docs \
-  --python .venv-docs/bin/python -o .venv-docs/requirements.txt
-.venv-docs/bin/python -m pip install --require-hashes --no-build-isolation \
-  --only-binary=:all: --no-binary=jieba -r .venv-docs/requirements.txt
+PATH="$PWD/.venv-docs/bin:$PATH" bash scripts/ci/install-python-profile.sh \
+  --profile docs --python .venv-docs/bin/python --prefix "$PWD/.venv-docs"
+mv .venv-docs/build-requirements.txt .venv-docs/build-backend.txt
 .venv-docs/bin/python -m mkdocs serve
 ```
 
@@ -469,7 +467,8 @@ demo query and, optionally, the interface language (`zh-TW`, the default, or
 `en`).
 
 ```sh
-(cd web && npm ci --ignore-scripts --no-audit --no-fund && npx playwright install chromium)
+bash scripts/ci/install-npm.sh web
+(cd web && npx playwright install chromium)
 node web/acceptance/readme-screenshots.mjs "$BASE_URL" docs/assets/readme "$DEMO_QUERY" zh-TW
 ```
 
