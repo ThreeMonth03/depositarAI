@@ -365,11 +365,11 @@ def default_command(checkout: Path, lane: str) -> list[str]:
     if lane == "network-probe":
         script = ROOT / "scripts/ci/ci_image_probe.py"
         return ["python3", "-I", "-B", str(script)]
-    if lane == "core-unit":
-        return ["make", "test"]
     entry = checkout / "scripts/ci/ci.sh"
     if entry.is_file():
-        return ["/bin/bash", str(entry), "job", lane]
+        return ["/bin/bash", str(entry), lane]
+    if lane == "core-unit":
+        return ["make", "test"]
     raise ValueError(f"no CI job entry point for {lane}; pass -- COMMAND")
 
 

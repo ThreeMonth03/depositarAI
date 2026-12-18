@@ -8,19 +8,13 @@ import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-import tomllib
 import yaml
 
 from scripts.ci import container_inventory, container_scope
+from scripts.ci.ci_job import manifest
 
 WORKFLOWS = Path(".github/workflows")
-MANIFEST = Path("scripts/ci/jobs.toml")
 CONTEXT_IMAGES = {"web", "web-nginx", "reranker"}
-
-
-def manifest(checkout: Path) -> dict:
-    with (checkout / MANIFEST).open("rb") as stream:
-        return tomllib.load(stream)["jobs"]
 
 
 def paths_trigger(workflow: Path, event: str, paths: set[str]) -> bool:
@@ -64,7 +58,11 @@ def selected_checks(jobs, workflows, selectors, matrix):
         enabled = workflows[job["workflow"]]
         if enabled and matrix.get(selector):
             for image in matrix[selector]:
-                checks[f"{name}-{image}"] = {**job, "selected": True}
+                checks[f"{name}-{image}"] = {
+                    **job,
+                    "id": name,
+                    "selected": True,
+                }
         else:
             checks[name] = {
                 **job,

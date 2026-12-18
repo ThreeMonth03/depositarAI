@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci import ci_image, ci_image_dev, ci_image_scope
+from scripts.ci import ci_image, ci_image_dev, ci_image_scope, ci_job
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
@@ -37,7 +37,7 @@ def checkout(tmp_path):
     git(tmp_path, "init", "-q")
     files = [
         ROOT / "scripts/ci/changed-scope.py",
-        ROOT / ci_image_scope.MANIFEST,
+        ROOT / ci_job.MANIFEST,
         *(ROOT / ci_image_scope.WORKFLOWS).glob("*.yml"),
     ]
     for source in files:
@@ -157,7 +157,7 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
 
 
 def test_observability_lane_runs_shared_suite_with_frozen_assets():
-    jobs = ci_image_scope.manifest(ROOT)
+    jobs = ci_job.manifest(ROOT)
     workflow = ROOT / ci_image_scope.WORKFLOWS / "observability-offline.yml"
     assert ci_image_scope.paths_trigger(
         workflow,
@@ -167,17 +167,19 @@ def test_observability_lane_runs_shared_suite_with_frozen_assets():
     command = ci_image_dev.lane_command(
         ROOT, "observability-offline", jobs["observability-offline"]
     )
-    assert command[-1] == (
-        "bash scripts/ci/observability-fixtures.sh "
-        '"$CI_ENV/fixtures/observability"'
-    )
+    assert command == [
+        "bash",
+        "scripts/ci/ci.sh",
+        "--local",
+        "observability-offline",
+    ]
 
 
 def test_core_unit_lane_uses_make_with_local_scratch(checkout):
     root, _ = checkout
-    jobs = ci_image_scope.manifest(root)
+    jobs = ci_job.manifest(root)
     command = ci_image_dev.lane_command(root, "core-unit", jobs["core-unit"])
-    assert command[-1] == "make test"
+    assert command == ["bash", "scripts/ci/ci.sh", "--local", "core-unit"]
     assert not ci_image.container_lane("core-unit")
     scratch = root / "scratch"
     scratch.mkdir()

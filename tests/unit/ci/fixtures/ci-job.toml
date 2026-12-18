@@ -1,0 +1,8 @@
+[jobs.probe]
+command = '''printf '%s\n' "$PWD" "$CI_TEST_VALUE"; exit 7'''
+
+[jobs.probe.local]
+command = 'echo local'
+
+[jobs.hosted]
+hosted = 'GitHub action'
