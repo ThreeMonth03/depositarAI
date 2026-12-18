@@ -82,7 +82,19 @@ test("drawing applies to the current result and keeps the two result groups", as
   await area(page).click();
   await expect(boxButton(page)).toBeEnabled();
   await expect(map(page).locator(".map-selection").first()).toBeVisible();
+  const selection = map(page).locator(".map-selection").first();
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(selection).toHaveCSS("stroke", "rgb(22, 100, 77)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(selection).toHaveCSS("stroke", "rgb(160, 223, 191)");
+  await expect(area(page).locator(".disclosure-caret")).not.toHaveCSS(
+    "transform",
+    "none",
+  );
   await boxButton(page).click();
+  await expect(
+    panel(page).getByRole("button", { pressed: true }),
+  ).toContainText("✓");
   await map(page).scrollIntoViewIfNeeded();
   const bounds = (await map(page).boundingBox())!;
   await page.mouse.move(

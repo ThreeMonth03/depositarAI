@@ -68,15 +68,18 @@ test.describe("a Chinese browser", () => {
     expect(requestedCatalogs).toEqual([]);
     await search.fill(query);
     const english = page.getByRole("button", { name: "English", exact: true });
-    await expect(english).toHaveAttribute("lang", "en");
+    await expect(english.locator("span")).toHaveAttribute("lang", "en");
     await english.press("Enter");
     const switchBack = page.getByRole("button", {
       name: switchToChinese,
       exact: true,
     });
     await expect(switchBack).toBeFocused();
-    await expect(switchBack).toHaveText("Chinese");
-    await expect(switchBack).toHaveAttribute("lang", "en");
+    await expect(switchBack).toHaveText("中文");
+    await expect(switchBack.locator("span")).toHaveAttribute(
+      "lang",
+      "zh-Hant-TW",
+    );
     await expect(html).toHaveAttribute("lang", "en");
     await expect(search).toHaveValue(query);
     const banner = page.getByRole("complementary", {

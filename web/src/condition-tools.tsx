@@ -1,12 +1,5 @@
 import type { FormEvent } from "react";
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type {
   CatalogFacets,
@@ -466,7 +459,7 @@ export function ConditionToolbar({
               group.startsWith("formats_") ||
               catalogField(group));
           return (
-            <Fragment key={group}>
+            <span className="condition-group" key={group}>
               {index > 0 && (
                 <span className="condition-join">{m.andFilter}</span>
               )}
@@ -521,7 +514,7 @@ export function ConditionToolbar({
                   </button>
                 )}
               </span>
-            </Fragment>
+            </span>
           );
         })}
       </div>
@@ -539,6 +532,9 @@ export function ConditionToolbar({
       >
         {m.moreFilters}
         {appliedCount > 0 && <span>{m.appliedCount(appliedCount)}</span>}
+        <span className="disclosure-caret" aria-hidden="true">
+          ▾
+        </span>
       </button>
       <div className="filter-actions" id={filtersId}>
         <button
@@ -553,7 +549,10 @@ export function ConditionToolbar({
           disabled={disabled}
           onClick={(event) => open(event.currentTarget, timeEditor)}
         >
-          {m.timeFilter} <span aria-hidden="true">▾</span>
+          {m.timeFilter}{" "}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
         </button>
         <button
           type="button"
@@ -569,7 +568,10 @@ export function ConditionToolbar({
             })
           }
         >
-          {m.areaFilter} <span aria-hidden="true">▾</span>
+          {m.areaFilter}{" "}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
         </button>
         <button
           type="button"
@@ -590,7 +592,10 @@ export function ConditionToolbar({
             })
           }
         >
-          {m.formatFilter} <span aria-hidden="true">▾</span>
+          {m.formatFilter}{" "}
+          <span className="disclosure-caret" aria-hidden="true">
+            ▾
+          </span>
         </button>
         {tools.max_catalog_values &&
           catalogFields.map((field) => {
@@ -617,7 +622,10 @@ export function ConditionToolbar({
                   })
                 }
               >
-                {name} <span aria-hidden="true">▾</span>
+                {name}{" "}
+                <span className="disclosure-caret" aria-hidden="true">
+                  ▾
+                </span>
               </button>
             );
           })}

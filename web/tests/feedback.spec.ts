@@ -53,8 +53,8 @@ for (const [size, viewport] of Object.entries({
     const overview = answer.getByRole("region", { name: "AI 摘要" });
     const feedback = overview.getByRole("group", { name: "回答回饋" });
     const metadata = card.locator(".format-tags");
-    const irrelevant = metadata.getByRole("button", {
-      name: "回報這筆不相關",
+    const irrelevant = card.getByRole("button", {
+      name: "回報不相關",
     });
     const helpful = feedback.getByRole("button", {
       name: "有幫助",
@@ -66,7 +66,8 @@ for (const [size, viewport] of Object.entries({
       overview.locator(".overview-note + .answer-feedback"),
     ).toBeVisible();
     await expect(metadata.getByLabel(/^資料涵蓋時間：/)).toBeVisible();
-    await expect(irrelevant).toHaveText("不相關");
+    await expect(irrelevant).toHaveText("回報不相關");
+    await expect(metadata.getByRole("button")).toHaveCount(0);
     await expectNoClipping(page);
     await answer.screenshot({
       path: `test-results/ui-preview/feedback-${size}.png`,
@@ -111,7 +112,7 @@ for (const [size, viewport] of Object.entries({
       dataset_id: reply.result.search.cards[0].dataset_id,
       rank: 1,
     });
-    const reported = metadata.getByRole("button", { name: "已回報" });
+    const reported = card.getByRole("button", { name: "已回報" });
     await expect(reported).toBeDisabled();
     await expect(reported).toBeFocused();
     await expect(reported).toHaveCSS("outline-width", "2px");
@@ -160,8 +161,7 @@ test("places answer feedback after the results when there is no overview", async
     .press("Enter");
   await expect(results.locator(".result-card").first()).toBeVisible();
   await expect(results.getByRole("region", { name: "AI 摘要" })).toHaveCount(0);
-  await expect(results.locator(":scope > :last-child")).toHaveAttribute(
-    "aria-label",
-    "回答回饋",
-  );
+  await expect(
+    results.locator(".more-results .answer-feedback"),
+  ).toHaveAttribute("aria-label", "回答回饋");
 });

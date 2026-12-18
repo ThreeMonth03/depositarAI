@@ -17,7 +17,7 @@ const results = (page: Page) => page.locator(".results").last();
 // Role queries skip hidden elements unless asked to include them.
 const weakRegion = (page: Page) =>
   results(page).getByRole("region", {
-    name: "關聯較弱",
+    name: "可能相關",
     includeHidden: true,
   });
 
@@ -37,12 +37,21 @@ test("shows a zero relevance count and folds all weaker candidates", async ({
   });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(weakRegion(page)).toBeHidden();
+  await expect(
+    results(page).getByRole("button", { name: "調整搜尋文字" }),
+  ).toBeVisible();
+  const feedback = results(page).getByRole("group", {
+    name: "回答回饋",
+    includeHidden: true,
+  });
+  await expect(feedback).toBeHidden();
   await lastAnswer(page).screenshot({
     path: "test-results/ui-preview/weaker-matches.png",
   });
 
   await toggle.click();
   await expect(weakRegion(page)).toBeVisible();
+  await expect(feedback).toBeVisible();
   await expect(results(page).locator(".result-card:visible")).toHaveCount(5);
   await expect(
     results(page).locator(".result-card .weak-label:visible"),
@@ -83,9 +92,9 @@ test("collapses weaker results after the relevant ones and labels them when show
   const weak = weakRegion(page).locator(".result-card");
   await expect(weak.locator(".card-rank")).toHaveText(["03", "04", "05"]);
   await expect(weak.locator(".weak-label")).toHaveText([
-    "關聯較弱",
-    "關聯較弱",
-    "關聯較弱",
+    "可能相關",
+    "可能相關",
+    "可能相關",
   ]);
 
   await page.keyboard.press("Space");
@@ -113,7 +122,7 @@ test("shows a comparison match below the band with its weaker label", async ({
   await expect(results(page).locator(".result-total")).toContainText(
     "3 筆搜尋結果",
   );
-  await expect(visible.locator(".weak-label")).toHaveText(["關聯較弱"]);
+  await expect(visible.locator(".weak-label")).toHaveText(["可能相關"]);
   await expect(weakRegion(page)).toBeHidden();
 });
 

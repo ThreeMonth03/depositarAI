@@ -88,10 +88,11 @@ function coverageLabel({
   const m = getMessages();
   if (status === "absent" || status === "invalid") return undefined;
   if (status === "partial")
-    return m.dateRange(
-      start === null ? m.coverageNoStart : m.calendarDate(start),
-      end === null ? m.coverageNoEnd : m.calendarDate(end),
-    );
+    return start !== null
+      ? m.coverageMissingEnd(m.calendarDate(start))
+      : end !== null
+        ? m.coverageMissingStart(m.calendarDate(end))
+        : undefined;
   const label = timeLabel({ start, end });
   return source === "title" ? m.coverageFromTitle(label) : label;
 }
@@ -697,6 +698,12 @@ function ResourceLanding({
   );
 }
 
+// The catalog stores at most 320 Unicode code points of PDF text.
+function fileExcerpt(text: string) {
+  if ([...text].length !== 320 || /(?:…|\.\.\.)\s*$/.test(text)) return text;
+  return text.replace(/(?<=\s)[a-zA-Z0-9]{1,32}$/, "").trimEnd() + "…";
+}
+
 function ResourcePreview({
   resource,
   onOpen,
@@ -742,10 +749,10 @@ function ResourcePreview({
           </div>
         </details>
       ) : (
-        <p>
-          <strong>{m.fileExcerpt}</strong>
-          {resource.excerpt}
-        </p>
+        <details>
+          <summary>{m.fileExcerpt}</summary>
+          <p>{fileExcerpt(resource.excerpt)}</p>
+        </details>
       )}
     </div>
   );
@@ -773,6 +780,7 @@ function OverviewPanel({
   const bodyId = useId();
   const preview = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const clip = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const ready = overview.state === "ready";
@@ -781,13 +789,20 @@ function OverviewPanel({
     if (!ready || expanded) return;
     const frame = preview.current!;
     const body = content.current!;
+    const text = clip.current!;
     const observer = new ResizeObserver(() => {
-      setOverflowing(frame.scrollHeight > frame.clientHeight);
+      setOverflowing(
+        frame.scrollHeight > frame.clientHeight ||
+          text.scrollHeight > text.clientHeight,
+      );
     });
     observer.observe(frame);
     observer.observe(body);
+    observer.observe(text);
+    observer.observe(text.firstElementChild!);
     return () => observer.disconnect();
   }, [expanded, ready]);
+  const clamped = ready && overflowing && !expanded;
 
   const missingCoverage =
     overview.state === "ready" &&
@@ -826,9 +841,10 @@ function OverviewPanel({
         ref={preview}
         className="overview-preview"
         data-expanded={expanded}
+        data-clamped={clamped}
         role="group"
         aria-label={m.overview}
-        tabIndex={ready && overflowing && !expanded ? 0 : undefined}
+        tabIndex={clamped ? 0 : undefined}
       >
         <div className="overview-content" ref={content}>
           {overview.state === "loading" && (
@@ -836,48 +852,50 @@ function OverviewPanel({
           )}
           {overview.state === "ready" && (
             <>
-              <p className="overview-text">
-                {overview.sentences.map((sentence, index) => {
-                  const text = sentence.text.trimEnd();
-                  const ending = text.match(/\S\p{M}*\p{P}*$/u)?.[0] ?? text;
-                  return (
-                    <Fragment key={index}>
-                      {text.slice(0, text.length - ending.length)}
-                      <span className="overview-citation-tail">
-                        {ending}
-                        <span className="overview-citations">
-                          {sentence.sources.map((rank) => (
-                            <a
-                              className="overview-cite"
-                              key={rank}
-                              href={`#${cardAnchor(anchor, rank)}`}
-                              aria-label={m.overviewSource(
-                                rank,
-                                cards[rank - 1]?.title ?? "",
-                              )}
-                              onClick={() => {
-                                const target = document.getElementById(
-                                  cardAnchor(anchor, rank),
-                                );
-                                for (
-                                  let parent = target?.parentElement;
-                                  parent;
-                                  parent = parent.parentElement
-                                ) {
-                                  if (parent instanceof HTMLDetailsElement)
-                                    parent.open = true;
-                                }
-                              }}
-                            >
-                              {rank}
-                            </a>
-                          ))}
-                        </span>
-                      </span>{" "}
-                    </Fragment>
-                  );
-                })}
-              </p>
+              <div className="overview-clip" ref={clip}>
+                <p className="overview-text">
+                  {overview.sentences.map((sentence, index) => {
+                    const text = sentence.text.trimEnd();
+                    const ending = text.match(/\S\p{M}*\p{P}*$/u)?.[0] ?? text;
+                    return (
+                      <Fragment key={index}>
+                        {text.slice(0, text.length - ending.length)}
+                        <span className="overview-citation-tail">
+                          {ending}
+                          <span className="overview-citations">
+                            {sentence.sources.map((rank) => (
+                              <a
+                                className="overview-cite"
+                                key={rank}
+                                href={`#${cardAnchor(anchor, rank)}`}
+                                aria-label={m.overviewSource(
+                                  rank,
+                                  cards[rank - 1]?.title ?? "",
+                                )}
+                                onClick={() => {
+                                  const target = document.getElementById(
+                                    cardAnchor(anchor, rank),
+                                  );
+                                  for (
+                                    let parent = target?.parentElement;
+                                    parent;
+                                    parent = parent.parentElement
+                                  ) {
+                                    if (parent instanceof HTMLDetailsElement)
+                                      parent.open = true;
+                                  }
+                                }}
+                              >
+                                {rank}
+                              </a>
+                            ))}
+                          </span>
+                        </span>{" "}
+                      </Fragment>
+                    );
+                  })}
+                </p>
+              </div>
               {showNote && (
                 <p className="overview-note">
                   {m.overviewNote}
@@ -1042,18 +1060,21 @@ function ResultCard({
           {expanded ? m.collapseDescription : m.expandDescription}
         </button>
       )}
-      {!!card.matched_resources?.length && (
-        <div className="resource-contexts" aria-label={m.matchedResources}>
-          {card.matched_resources.map((resource) => (
-            <div className="resource-name" key={resource.url}>
-              {resource.format && <span>{resource.format}</span>}
-              <ResourceLanding resource={resource} onOpen={reportClick} />
-            </div>
-          ))}
-        </div>
-      )}
-      {card.resource_context.length > 0 && (
-        <div className="resource-contexts" aria-label={m.resourceExcerpts}>
+      {(card.matched_resources?.length || card.resource_context.length) > 0 && (
+        <div className="resource-contexts" aria-label={m.resultFiles}>
+          {card.matched_resources
+            ?.filter(
+              ({ url }) =>
+                !card.resource_context.some((preview) => preview.url === url),
+            )
+            .map((resource) => (
+              <div className="resource-context" key={resource.url}>
+                <div className="resource-name">
+                  {resource.format && <span>{resource.format}</span>}
+                  <ResourceLanding resource={resource} onOpen={reportClick} />
+                </div>
+              </div>
+            ))}
           {card.resource_context.map((resource) => (
             <ResourcePreview
               key={resource.resource_id}
@@ -1101,8 +1122,8 @@ function ResultCard({
         {card.condition_status === "unknown" && (
           <UnknownNote card={card} applied={applied} />
         )}
-        <CardFeedback {...target} />
       </div>
+      <CardFeedback {...target} />
       {duplicates}
     </article>
   );
@@ -1232,7 +1253,10 @@ function ExportControls({
       }}
     >
       <summary ref={trigger}>
-        {m.download} <span aria-hidden="true">▾</span>
+        {m.download}{" "}
+        <span className="disclosure-caret" aria-hidden="true">
+          ▾
+        </span>
       </summary>
       <div className="export-actions">
         {(["csv", "json"] as const).map((format) => (
@@ -1363,19 +1387,23 @@ export function Results({
     });
   const { primary, weaker, pending, noLocation } = sections;
   const moreCount = pending.length + noLocation.length + weaker.length;
+  const zeroStrong = primary.length === 0;
+  const relax = (zeroConfirmed || zeroStrong) && (
+    <RelaxConditions
+      choices={relaxChoices}
+      disabled={conditionEditor?.disabled ?? disabled}
+      onEdit={conditionEditor?.onEdit}
+      onRelax={onRelax}
+    />
+  );
+  const feedback = overview?.state !== "ready" &&
+    overview?.state !== "loading" && <AnswerFeedback />;
   const locationCount = cards.filter(
     (item) => item.condition_parts.place === "match",
   ).length;
   return (
     <div className="results">
-      {zeroConfirmed && (
-        <RelaxConditions
-          choices={relaxChoices}
-          disabled={conditionEditor?.disabled ?? disabled}
-          onEdit={conditionEditor?.onEdit}
-          onRelax={onRelax}
-        />
-      )}
+      {!zeroStrong && relax}
       {overview && anchor && (
         <OverviewPanel
           overview={overview}
@@ -1463,6 +1491,7 @@ export function Results({
         </p>
       )}
       {renderSection(primary, "h3")}
+      {zeroStrong && relax}
       {moreCount > 0 && (
         <MoreResults count={moreCount}>
           {pending.length > 0 && (
@@ -1482,10 +1511,14 @@ export function Results({
             </MoreResultSection>
           )}
           {weaker.length > 0 && (
-            <MoreResultSection title={m.weakerLabel} reason={m.weakerReason}>
+            <MoreResultSection
+              title={m.possibleMatches}
+              reason={m.weakerReason}
+            >
               {renderSection(weaker, "h4")}
             </MoreResultSection>
           )}
+          {zeroStrong && feedback}
         </MoreResults>
       )}
       {showMore && conditionEditor && (
@@ -1503,9 +1536,7 @@ export function Results({
           {m.loadMoreResults}
         </button>
       )}
-      {overview?.state !== "ready" && overview?.state !== "loading" && (
-        <AnswerFeedback />
-      )}
+      {!zeroStrong && feedback}
     </div>
   );
 }

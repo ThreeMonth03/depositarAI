@@ -304,7 +304,7 @@ for (const locale of ["zh-TW", "en"] as const)
           const ranks = results.locator(".card-rank:visible");
           await expect(ranks).toHaveText(["01"]);
           await expect(results.locator(".result-total")).toContainText(
-            en ? "1 highly relevant result" : "1 筆高度相關",
+            en ? "1 strong match" : "1 筆高度相關",
           );
           await expect(results.locator(".result-context")).toContainText(
             en
@@ -330,9 +330,9 @@ for (const locale of ["zh-TW", "en"] as const)
               ? [
                   "Conditions not confirmed",
                   "No location information",
-                  "Less relevant",
+                  "Possible matches",
                 ]
-              : ["條件無法確認", "沒有地點資訊", "關聯較弱"],
+              : ["條件無法確認", "沒有地點資訊", "可能相關"],
           );
           await expect(sections.locator(":scope > p")).toHaveText(
             en
@@ -398,7 +398,7 @@ for (const locale of ["zh-TW", "en"] as const)
             const report = () => page.waitForRequest("**/api/interactions");
             const [feedback] = await Promise.all([
               report(),
-              card.getByRole("button", { name: "回報這筆不相關" }).click(),
+              card.getByRole("button", { name: "回報不相關" }).click(),
             ]);
             expect(feedback.postDataJSON()).toMatchObject({
               action: "not_relevant",

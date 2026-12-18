@@ -1,9 +1,21 @@
-.map-toolbar .condition-fields {
-  align-items: end;
+:root {
+  --map-water: #dcecf0;
+  --map-land: #f2f4e8;
+  --map-line: #607d70;
+  --map-selection: #16644d;
 }
 
-.map-actions .condition-action[aria-pressed="true"] {
-  background: var(--tint);
+@media (prefers-color-scheme: dark) {
+  :root {
+    --map-water: #1b2a2c;
+    --map-land: #26322b;
+    --map-line: var(--line-strong);
+    --map-selection: var(--accent);
+  }
+}
+
+.map-toolbar .condition-fields {
+  align-items: end;
 }
 
 .map-viewport {
@@ -11,7 +23,7 @@
   block-size: clamp(14rem, 36vh, 22rem);
   isolation: isolate;
   border-radius: var(--radius-sm);
-  background: #dcecf0;
+  background: var(--map-water);
 }
 
 .map-canvas,
@@ -24,6 +36,43 @@
   isolation: isolate;
   border-radius: inherit;
   background: inherit;
+}
+
+.map-canvas .map-land {
+  fill: var(--map-land);
+}
+
+.map-canvas .map-boundary {
+  stroke: var(--map-line);
+}
+
+.map-canvas .map-selection {
+  stroke: var(--map-selection);
+  fill: var(--map-selection);
+}
+
+.map-canvas .leaflet-bar {
+  border: 1px solid var(--line-strong);
+}
+
+.map-canvas .leaflet-bar a {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.map-canvas .leaflet-bar a.leaflet-disabled {
+  background: var(--subtle);
+  color: var(--muted);
+}
+
+.map-canvas .leaflet-bar a:not(.leaflet-disabled):is(:hover, :active) {
+  background: var(--tint);
+}
+
+.map-canvas .leaflet-bar a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
 }
 
 .map-load-status {
@@ -60,6 +109,22 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--space-6);
+}
+
+@media (max-width: 40rem) {
+  .map-attribution a {
+    min-height: 2rem;
+  }
+
+  .map-canvas .leaflet-bar a {
+    width: var(--target);
+    height: var(--target);
+    line-height: var(--target);
+  }
+
+  .map-coordinates > .condition-action {
+    flex-basis: 100%;
+  }
 }
 
 .map-feedback {

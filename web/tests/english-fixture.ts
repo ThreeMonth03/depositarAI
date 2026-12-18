@@ -16,7 +16,7 @@ import { privateAccess } from "./access-fixture";
 import { turnFixture } from "./visual-baseline";
 
 const datasetTitle = "河川水質監測紀錄";
-export const switchToChinese = "Switch to Chinese";
+export const switchToChinese = "Switch to Chinese, 中文";
 export const longPublishers = Array.from(
   { length: 5 },
   (_, index) => String(index + 1) + "研".repeat(287) + (index === 4 ? '"' : ""),
@@ -31,8 +31,8 @@ export async function expectEnglish(page: Page, state: string) {
     exact: true,
   });
   await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveText("Chinese");
-  await expect(toggle).toHaveAttribute("lang", "en");
+  await expect(toggle).toHaveText("中文");
+  await expect(toggle.locator("span")).toHaveAttribute("lang", "zh-Hant-TW");
   const strings = await toggle.evaluate(() => {
     const fields = [
       "aria-label",
@@ -72,7 +72,12 @@ export async function expectEnglish(page: Page, state: string) {
   ]);
   const cjkMatches = strings
     .map((value) =>
-      catalogData.reduce((text, data) => text.replaceAll(data, ""), value),
+      catalogData.reduce(
+        (text, data) => text.replaceAll(data, ""),
+        value
+          .replaceAll(switchToChinese, "")
+          .replace(/(?<=^|\s)中文(?=\s|$)/gu, ""),
+      ),
     )
     .flatMap((value) => value.split("\n").filter((line) => cjk.test(line)));
   expect(cjkMatches, `CJK in the ${state} English fixture`).toEqual([]);
