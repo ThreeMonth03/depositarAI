@@ -60,7 +60,11 @@ INLINE = re.compile(
 CHART_PROFILES = re.compile(r"^(?:k3s|observability) ([a-z0-9-]+)\b", re.M)
 CONFIG_SECTIONS = {
     "ruff.toml": {"ruff", "ruff-recipe-imports", "ruff-temporary"},
-    "pyproject.toml": {"import-linter", "basedpyright-scope"},
+    "pyproject.toml": {
+        "import-linter",
+        "basedpyright-scope",
+        "pytest-warnings",
+    },
     ".github/dependabot.yml": {"dependabot-holds", "dependabot-policy"},
     "web/tsconfig.json": {"typescript-scope"},
     ".yamllint.yml": {"yamllint-scope"},
@@ -79,6 +83,7 @@ TIMED_SOURCES = {
     "dependabot-holds",
     "python-audit",
     "python-version-forks",
+    "pytest-warnings",
     "ruff-temporary",
     "zizmor: ignore",
 }
@@ -876,6 +881,51 @@ def ruff_temporary_entries(
         check_renewal(row, previous.get(key, {}))
 
 
+def validate_pytest_warning(key: str) -> None:
+    fields = key.split(":")
+    require(
+        len(fields) == 4 and fields[0] == "ignore",
+        "use ignore with a message, warning category and module",
+    )
+    _, message, category, module = fields
+    require(
+        re.fullmatch(r"\^(?:[\w ,='/!-]|\\[.()?+*^$\\]|\[0-9\]\+)+\$", message)
+        and re.search(r"[A-Za-z]{3}", message),
+        "use an anchored literal warning message, with [0-9]+ for numbers",
+    )
+    require(
+        re.fullmatch(r"(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*Warning", category)
+        and re.fullmatch(r"\^(?:[A-Za-z_]\w*\\\.)*[A-Za-z_]\w*\$", module),
+        "name a specific warning category and one anchored module",
+    )
+
+
+def pytest_warning_entries(
+    repo: Repository,
+    source: Source,
+    today: date,
+    strict: bool,
+    base: str | None,
+) -> Iterator[Entry]:
+    config = tomllib.loads(repo.text(source.path))["tool"]["pytest"]
+    filters = config["ini_options"].get("filterwarnings", [])
+    require(filters[:1] == ["error"], "start pytest filterwarnings with error")
+    exceptions = filters[1:]
+    require(
+        len(exceptions) == len(set(exceptions)), "remove duplicate filters"
+    )
+    require(
+        set(exceptions) == source.reviews.keys(),
+        "match pytest warning filters to current exception reviews",
+    )
+    previous = previous_reviews(repo, base, source.name)
+    for key in exceptions:
+        validate_pytest_warning(key)
+        row = {"issue": source.issue, **source.reviews[key]}
+        yield temporary(key, row, today, strict=strict)
+        check_renewal(row, previous.get(key, {}))
+
+
 def verify_scope(repo: Repository, name: str, key: str) -> None:
     require(re.search(r"[a-zA-Z0-9].*[/.:]", key), "blanket or empty scope")
     path = key.removesuffix("/**").rsplit(":", 1)[0].rstrip("/")
@@ -944,6 +994,7 @@ def entries_for(
         "container": scanner_entries,
         "charts": scanner_entries,
         "ruff-temporary": ruff_temporary_entries,
+        "pytest-warnings": pytest_warning_entries,
     }.get(name)
     if timed_reader is not None:
         return timed_reader(repo, source, today, strict, base)

@@ -1,12 +1,25 @@
-"""Assign test tiers before pytest applies its marker filter."""
+"""Assign test tiers and shared test settings before collection."""
 
 import os
+import tempfile
 from collections import Counter, defaultdict
 from unittest import TestCase
 
 import pytest
 from _pytest.mark import MarkMatcher
 from _pytest.mark.expression import Expression
+from hypothesis import settings
+
+# Property tests are derandomized, so an example database adds nothing.
+# CI images mount the checkout read-only, where the default location is
+# unusable. Verbose runs still read the built-in default database when they
+# print changed settings, so point that lookup at a writable temporary path.
+# The profile disables the database; Hypothesis keeps only its caches there.
+os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = os.path.join(
+    tempfile.gettempdir(), f"depositarai-hypothesis-{os.getuid()}"
+)
+settings.register_profile("repository", database=None)
+settings.load_profile("repository")
 
 TIERS = frozenset({"unit", "integration", "image", "web"})
 UNIT_DIRS = {"catalog", "operations", "quality"}
