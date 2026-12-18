@@ -5,7 +5,6 @@ import fcntl
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -37,7 +36,8 @@ SUBNET = edge.link_network("10.240.10.0/29")
 BASELINE = "33efb67192ba46afb50df2a001df5bae308cc15c"
 REVERSE_READERS = ("686c181", "f883cc0")
 BASELINE_FIXTURE = (
-    Path(__file__).with_name("edge_rollback_fixture.py").resolve()
+    "440a97e201cd4f78600bddb61c2641e20be54ebc:"
+    "tests/unit/deployment/edge_rollback_fixture.py"
 )
 
 
@@ -1204,7 +1204,10 @@ class EdgeOriginTests(unittest.TestCase):
 
     def test_baseline_rollback_after_disabling_edge_and_stopping_release(self):
         checkout = export_revision(self.root, BASELINE)
-        shutil.copyfile(BASELINE_FIXTURE, checkout / BASELINE_FIXTURE.name)
+        fixture = checkout / "rollback_fixture.py"
+        fixture.write_bytes(
+            subprocess.check_output(["git", "show", BASELINE_FIXTURE])
+        )
         self.runner.named = CPU_ID
         baseline = self.baseline_entry()
         path = self.root / "entry.json"
@@ -1216,7 +1219,7 @@ class EdgeOriginTests(unittest.TestCase):
                 [self.runner.containers[CPU_ID]] if self.runner.named else []
             )
             return subprocess.run(
-                [sys.executable, "-S", "-B", BASELINE_FIXTURE.name, path],
+                [sys.executable, "-S", "-B", fixture, path],
                 cwd=checkout,
                 input=json.dumps(rows),
                 capture_output=True,
