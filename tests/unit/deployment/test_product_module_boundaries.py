@@ -983,10 +983,10 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
 
 
 class ImageFixtureConsumerBoundaryTests(unittest.TestCase):
-    def test_inference_and_authority_do_not_borrow_staging_test_case(self):
+    def test_image_consumers_do_not_borrow_staging_test_case(self):
         owner = "tests.unit.deployment.images"
-        for name in ("test_inference.py", "images/test_authority.py"):
-            path = ROOT / "tests/unit/deployment" / name
+        for name in ("test_authority.py", "test_retention.py"):
+            path = ROOT / "tests/unit/deployment/images" / name
             _, package = module_context(path.relative_to(ROOT))
             tree = ast.parse(path.read_text(encoding="utf-8"))
             references = dependencies(tree, package) | imported_attributes(
