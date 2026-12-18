@@ -180,7 +180,6 @@ web-nginx:
     gatewaySettings: /etc/nginx/k3s
     gatewayTLS: /run/secrets/local-tls
 session-redis:
-  image: &redis_image redis:8.4.10-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
   cpu: 500m
   memory: 192Mi
   port: 6379
@@ -196,7 +195,7 @@ session-redis:
     sessionsCredentials:
       session_redis_password: /run/secrets/session_redis_password
 quota-redis:
-  image: *redis_image
+  imageKey: session-redis
   cpu: 500m
   memory: 128Mi
   port: 6379
@@ -214,7 +213,6 @@ quota-redis:
     entryCredentials:
       redis-password: /run/secrets/redis-password
 public-edge:
-  image: &nginx_image nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
   cpu: 500m
   memory: 64Mi
   port: 8080
@@ -301,7 +299,7 @@ antibot:
       antibot-signing-key: /run/secrets/antibot-signing-key
 
 office-origin:
-  image: *nginx_image
+  imageKey: public-edge
   cpu: 250m
   memory: 64Mi
   port: 8443

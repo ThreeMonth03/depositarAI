@@ -618,27 +618,28 @@ class HelmTests(unittest.TestCase):
         compose = plan_services(private_plans(self))
         self.assertEqual(set(compose), set(self.containers))
         fixture = yaml.safe_load(FIXTURE.read_text())
-        model_image_keys = {
+        built_image_keys = {
             "scope-model": "scope-model",
             "answer-model": "scope-model",
             "filtered-embedding": "filtered-embedding",
             "ollama-embedding": "filtered-embedding",
+            "session-redis": "session-redis",
+            "quota-redis": "session-redis",
+            "public-edge": "public-edge",
         }
         for role, (pod, container) in self.containers.items():
             with self.subTest(role=role):
                 original = compose[role]
                 image = original["image"]
-                if role in model_image_keys:
-                    image = fixture["images"][model_image_keys[role]]
+                if role in built_image_keys:
+                    image = fixture["images"][built_image_keys[role]]
                 elif role in fixture["images"]:
                     override = fixture["images"][role]
                     self.assertEqual(
                         image.rsplit(":", 1)[0], override.split("@")[0]
                     )
                     image = override
-                # k3s rolls Redis independently of retained Compose releases.
-                if role not in {"session-redis", "quota-redis"}:
-                    self.assertEqual(image, container["image"])
+                self.assertEqual(image, container["image"])
                 self.assertEqual("Never", container["imagePullPolicy"])
                 reservations = original.get("deploy", {}).get("resources", {})
                 devices = reservations.get("reservations", {}).get(
@@ -932,10 +933,7 @@ class HelmTests(unittest.TestCase):
             )
 
     def test_both_redis_statefulsets_use_patched_pinned_image(self):
-        image = (
-            "redis:8.4.10-alpine@sha256:"
-            "0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45"
-        )
+        image = yaml.safe_load(FIXTURE.read_text())["images"]["session-redis"]
         for role in ("session-redis", "quota-redis"):
             with self.subTest(role=role):
                 (obj,) = (
@@ -1378,8 +1376,17 @@ class CPUShadowTests(unittest.TestCase):
         self.assertEqual(images, {name: containers[name] for name in images})
         ordinary = helm(*refs)
         self.assertEqual(0, ordinary.returncode, ordinary.stderr)
-        for image in images.values():
-            self.assertNotIn(image, ordinary.stdout)
+        containers = {
+            c["name"]: c["image"]
+            for obj in yaml.safe_load_all(ordinary.stdout)
+            if obj["kind"] in {"Deployment", "StatefulSet"}
+            for c in obj["spec"]["template"]["spec"]["containers"]
+        }
+        self.assertEqual(images["session-redis"], containers["session-redis"])
+        self.assertEqual(images["session-redis"], containers["quota-redis"])
+        self.assertEqual(images["public-edge"], containers["public-edge"])
+        for role in ("antibot", "public-entry"):
+            self.assertNotEqual(images[role], containers[role])
 
     def test_cpu_rehearsal_renders_without_an_embedding_manifest(self):
         values = yaml.safe_load(FIXTURE.read_text())

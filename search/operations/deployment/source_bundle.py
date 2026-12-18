@@ -202,8 +202,8 @@ RECIPES = {
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "6bf07bce84f5f0445f24770e298323f6"
-        "2693b50306a62d74764bcca0f497e3c6",
+        "dockerfile_sha256": "53464eeb746f833f78845ebe9f5c1d1c"
+        "8bfcff5fd07b6b42d295289c23d28c1a",
         "bases": (NODE_BASE, NGINX_BASE),
     },
 }

@@ -1,5 +1,6 @@
 """Coverage and policy fixtures for the container scan."""
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -70,6 +71,15 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual(
                     ["FROM", recipes[name]["bases"][-1]],
                     rows[image["line"] - 1].split()[:2],
+                )
+
+    def test_reviewed_recipe_digests_match_dockerfiles(self):
+        for name, recipe in container_inventory.source_bundle.RECIPES.items():
+            with self.subTest(image=name):
+                dockerfile = Path(recipe["dockerfile"]).read_bytes()
+                self.assertEqual(
+                    recipe["dockerfile_sha256"],
+                    hashlib.sha256(dockerfile).hexdigest(),
                 )
 
     def test_policy_entries_use_inventory_names(self):

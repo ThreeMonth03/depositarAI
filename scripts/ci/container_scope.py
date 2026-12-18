@@ -23,6 +23,7 @@ FULL_SCAN_PATHS = {
     str(container_scan.ALLOWLIST),
 }
 EXTRA_INPUTS = {
+    "compose-redis": {"search/operations/deployment/session_store.py"},
     "opensearch-search": {
         "deploy/docker/opensearch/.dockerignore",
         "deploy/docker/opensearch/opensearch_healthcheck.py",
