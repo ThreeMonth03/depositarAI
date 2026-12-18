@@ -28,6 +28,5 @@
   ["search/operations/documents/source.py", "curl", "4c1fd0beaf863dd5887940b2ff897971e5859a87709e9b57e72d09575b44902b", 1, 5],
   ["tests/test_validate_catalog_compose.py", "curl", "787072751e643ba6d35d1408875efc1e6b0ab2e4fb6d66de2643b1fa2e3cdfaa", 1, 4],
   ["tests/unit/deployment/gateway/test_probe_runtime.py", "curl", "69b0d73491c38511df3549e522505f01ed35d0e92aac879a972183fb9db66cbe", 1, 5],
-  ["tests/unit/deployment/public_entry/test_preflight.py", "curl", "063c579f32478516ade4373e6606b97642123012f0d78658ba732bb0663c07ef", 1, 5],
   ["tests/unit/operations/documents/test_source.py", "curl", "725e46e8507c309ca43575680874482f34bc0655d52b51c7ec3b7c1dcbb7c0a3", 1, 5]
 ]

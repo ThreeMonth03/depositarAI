@@ -490,21 +490,11 @@
     "tests/unit/deployment/network_fixtures.py": {
       "NetworkCommands::call": 20
     },
-    "tests/unit/deployment/payload/test_collect.py": {
-      "ProductPackagingTests::collect": 21
-    },
-    "tests/unit/deployment/payload/test_package.py": {
-      "ProductPackageTests::setUp": 32
-    },
     "tests/unit/deployment/payload/test_restore.py": {
       "ProductRestoreTests::_package_fixture": 17
     },
     "tests/unit/deployment/provider/fixtures.py": {
       "_checkpoint_evidence": 22
-    },
-    "tests/unit/deployment/public_entry/test_updates.py": {
-      "ComposeRunner::__call__": 17,
-      "DeploymentFailureTests::runner": 18
     },
     "tests/unit/deployment/release/test_host.py": {
       "SnapshotDocker::call": 29
@@ -572,9 +562,6 @@
     },
     "tests/unit/operations/test_private_up.py": {
       "PrivateUpTests::test_final_receipt_failure_keeps_activation_without_repeating": 25
-    },
-    "tests/unit/operations/test_refresh.py": {
-      "RefreshTests::test_full_catalog_refresh_keeps_storage_if_metadata_full_or_late": 18
     },
     "tests/unit/ci/test_jobs_manifest.py": {
       "check_environments": 16
