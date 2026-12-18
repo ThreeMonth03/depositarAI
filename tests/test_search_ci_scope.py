@@ -945,7 +945,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
 class WebsiteNpmCacheInvocationTests(unittest.TestCase):
     def run_npm_install(self, cache_path=None):
         source = (ROOT / "scripts/test-search-web.sh").read_text()
-        start = source.index("if (( build_fixture || run_common ))")
+        start = source.index("node_base=$(")
         end = source.index("\nif (( run_common )); then", start)
         program = (
             'set -euo pipefail\nproject_dir="$1"\n'
