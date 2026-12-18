@@ -71,7 +71,7 @@ container = false
 workflow = "ci"
 job = "core-source"
 step = "Report catalog recipe changes"
-command = "python3 -I -S -B scripts/ci/catalog-summary.py"
+command = "python3 -I -S -B scripts/ci/catalog_summary.py"
 container = false
 scope = "pull_request"
 

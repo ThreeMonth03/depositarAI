@@ -64,6 +64,13 @@ kind = "debt baseline"
 issue = 913
 
 [[source]]
+name = "ruff-recipe-imports"
+path = "ruff.toml"
+kind = "confirmed policy exception"
+issue = 838
+reason = "Catalog recipe bytes are pinned until the next recipe update."
+
+[[source]]
 name = "import-linter"
 path = "pyproject.toml"
 kind = "debt baseline"

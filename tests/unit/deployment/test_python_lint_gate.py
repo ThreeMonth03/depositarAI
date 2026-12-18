@@ -35,7 +35,7 @@ class PythonLintGateTests(unittest.TestCase):
             "dependencies/pyproject.toml",
             "dependencies/uv.lock",
             "scripts/ci/python-unused.sh",
-            "scripts/ci/catalog-summary.py",
+            "scripts/ci/catalog_summary.py",
         ):
             destination = self.root / relative
             destination.parent.mkdir(parents=True, exist_ok=True)

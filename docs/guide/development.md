@@ -167,6 +167,10 @@ install the additional tools from the `lint-ci` group.
 Then run `lint-imports --no-cache` to check the dependency contracts in
 `pyproject.toml`.
 
+Ruff sorts Python imports. The catalog recipe files listed in `ruff.toml`
+keep their existing import blocks until the planned recipe change in #838.
+CI checks changed import lines in these files.
+
 Ruff checks unused imports and locals. Vulture checks high-confidence unused
 parameters and unreachable code. With the test lock installed, you can run
 `bash scripts/ci/python-unused.sh` as CI does. Before deleting a module,
@@ -197,7 +201,14 @@ basedpyright --threads 1 --baselinemode=auto \
   --pythonpath "$(command -v python3)"
 ```
 
-Use Node 24 for local website format, lint, and build checks.
+Use Node 24 for local website format, lint, and build checks. ESLint checks
+the ordering of imports and exports. Apply its fixes to changed files with
+`npx eslint --fix` before running the formatter.
+
+To regenerate the mechanical lint changes from a clean policy commit, activate
+the locked Python lint environment, run `npm ci --prefix web` with the CI
+version of Node, then run `make regenerate-lint`. Review the resulting diff
+before committing it.
 
 ```sh
 cd web

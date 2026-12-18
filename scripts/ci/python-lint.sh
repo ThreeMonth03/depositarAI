@@ -6,8 +6,8 @@ cd "$project_dir"
 export PYTHONDONTWRITEBYTECODE=1
 
 action=${1:-check}
-if [[ $# -gt 1 || ! "$action" =~ ^(install|install-ci|check|format)$ ]]; then
-  echo 'Usage: python-lint.sh [install|install-ci|check|format]' >&2
+if [[ $# -gt 1 || ! "$action" =~ ^(install|install-ci|check|format|fix)$ ]]; then
+  echo 'Usage: python-lint.sh [install|install-ci|check|format|fix]' >&2
   exit 2
 fi
 
@@ -39,11 +39,18 @@ fi
 tool_policy versions
 # Load the policy explicitly so Ruff keeps its pre-packaging target defaults.
 ruff_options=(--config ruff.toml --no-cache)
-lint_roots=(search scripts tests deploy/docker)
-if [[ "$action" == format ]]; then
-  recipe_paths=$(python3 -I -S -B scripts/ci/catalog-summary.py --paths)
-  python3 -I -B -m ruff format "${ruff_options[@]}" \
-    --config "extend-exclude = $recipe_paths" "${lint_roots[@]}"
+lint_roots=(search scripts tests deploy)
+if [[ "$action" == fix || "$action" == format ]]; then
+  recipe_paths=$(python3 -I -S -B scripts/ci/catalog_summary.py --paths)
+  write_options=("${ruff_options[@]}" --config "extend-exclude = $recipe_paths")
+  if [[ "$action" == fix ]]; then
+    python3 -I -B -m ruff check "${write_options[@]}" \
+      --fix-only --no-unsafe-fixes "${lint_roots[@]}"
+  fi
+  python3 -I -B -m ruff format "${write_options[@]}" "${lint_roots[@]}"
+  if [[ "$action" == fix ]]; then
+    python3 -I -B -m ruff check "${ruff_options[@]}" "${lint_roots[@]}"
+  fi
   exit
 fi
 

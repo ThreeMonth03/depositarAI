@@ -48,14 +48,6 @@ import time
 from search.operations.catalog import execution
 from search.operations.config import ProductConfig
 from search.operations.deployment import composition, runtime_docker
-from search.operations.deployment.gateway import (
-    activation,
-    bindings,
-    preparation as gateway,
-    probe_runtime,
-    runtime as gateway_runtime,
-    switch,
-)
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.release import controller as release
 from search.operations.deployment.release import peer as release_peer
@@ -65,6 +57,10 @@ from search.operations.state import (
     close_interrupted as close_receipt,
     started_receipts,
 )
+
+from . import activation, bindings, probe_runtime, switch
+from . import preparation as gateway
+from . import runtime as gateway_runtime
 
 
 ACTIONS = frozenset({"resume", "abort"})

@@ -570,7 +570,7 @@ def verified_evidence(registry, identifier):
     )
     if receipt is None or outcome["status"] not in TERMINAL:
         raise JobError("job_result_unverified")
-    names = {
+    names: dict[str, int] = {
         name: MAX_RECORD
         for name in ("request.json", "queue.json", "result.json")
     }

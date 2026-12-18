@@ -55,7 +55,7 @@ class NamespaceTests(unittest.TestCase):
         real_open, real_close = os.open, os.close
         opened, closed = [], []
 
-        def open_directory(path, flags, mode=0o777, *, dir_fd=None):
+        def open_directory(path, flags, mode=0o600, *, dir_fd=None):
             descriptor = real_open(path, flags, mode, dir_fd=dir_fd)
             opened.append((descriptor, path, flags, dir_fd))
             return descriptor

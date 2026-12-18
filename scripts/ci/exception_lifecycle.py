@@ -21,6 +21,7 @@ import tomllib
 import yaml
 
 from scripts.ci import (
+    catalog_summary,
     chart_scan,
     container_scan,
     dependency_versions,
@@ -58,7 +59,7 @@ INLINE = re.compile(
 )
 CHART_PROFILES = re.compile(r"^(?:k3s|observability) ([a-z0-9-]+)\b", re.M)
 CONFIG_SECTIONS = {
-    "ruff.toml": {"ruff"},
+    "ruff.toml": {"ruff", "ruff-recipe-imports"},
     "pyproject.toml": {"import-linter", "basedpyright-scope"},
     ".github/dependabot.yml": {"dependabot-holds", "dependabot-policy"},
     "web/tsconfig.json": {"typescript-scope"},
@@ -486,7 +487,7 @@ def toml_debt_keys(name: str, value: dict) -> Iterator[tuple[str, str, int]]:
     elif name == "ruff":
         lint = value["lint"]
         require(
-            set(lint) <= {"select", "ignore", "mccabe"},
+            set(lint) <= {"select", "ignore", "mccabe", "per-file-ignores"},
             "register new Ruff exclusion fields",
         )
         for rule in lint.get("ignore", []):
@@ -793,6 +794,9 @@ def scope_keys(name: str, text: str) -> list[str]:
 
 
 def policy_entries(repo: Repository, source: Source) -> Iterator[Entry]:
+    if source.name == "ruff-recipe-imports":
+        yield from ruff_recipe_entries(repo, source)
+        return
     text = repo.text(source.path)
     keys = scope_keys(source.name, text)
     if source.name == "dependabot-description":
@@ -809,6 +813,18 @@ def policy_entries(repo: Repository, source: Source) -> Iterator[Entry]:
         }:
             verify_scope(repo, source.name, key)
         yield Entry(key, source.issue)
+
+
+def ruff_recipe_entries(repo: Repository, source: Source) -> Iterator[Entry]:
+    lint = tomllib.loads(repo.text(source.path))["lint"]
+    recipes = catalog_summary.recipe_paths(repo.read(catalog_summary.RECIPE))
+    for path, rules in lint.get("per-file-ignores", {}).items():
+        exact(path)
+        require(
+            path in recipes and path in repo.paths and rules == ["I001"],
+            "Ruff per-file ignores must be I001 on a tracked catalog recipe",
+        )
+        yield Entry(f"{path} I001", source.issue)
 
 
 def verify_scope(repo: Repository, name: str, key: str) -> None:
@@ -906,6 +922,7 @@ def entries_for(
             "eslint-scope",
             "knip-scope",
             "prettier-scope",
+            "ruff-recipe-imports",
             "typescript-scope",
             "vulture",
             "yamllint-scope",

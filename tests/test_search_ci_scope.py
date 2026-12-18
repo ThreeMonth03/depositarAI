@@ -220,6 +220,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "lint",
             "check-embedded-programs",
             "format",
+            "regenerate-lint",
             "typecheck",
             "static",
             "test-integration",

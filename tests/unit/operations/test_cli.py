@@ -1269,87 +1269,66 @@ class ResourceBatchCLITests(unittest.TestCase):
                     )
                 self.assertEqual(2, caught.exception.code)
 
-    def test_profile_set_reaches_each_existing_lifecycle_owner(self):
-        from contextlib import redirect_stdout
+    def assert_lifecycle_profile_dispatch(self, command, action, *options):
         import io
+        from contextlib import redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli, config, lifecycle
 
+        with (
+            patch.object(config, "load_config", return_value=object()),
+            patch.object(
+                lifecycle, action, return_value={"status": "ready"}
+            ) as run,
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(
+                0,
+                cli.main(
+                    [
+                        "--config",
+                        "/private/product.json",
+                        command,
+                        "--profile-set",
+                        "/private/profile-set.json",
+                        *options,
+                    ]
+                ),
+            )
+        self.assertEqual(
+            Path("/private/profile-set.json"),
+            run.call_args.kwargs["profile_set"],
+        )
+        self.assertNotIn("profile_files", run.call_args.kwargs)
+        return run.call_args.kwargs
+
+    def test_profile_set_reaches_each_existing_lifecycle_owner(self):
         for command, action in (
             ("sync", "sync_metadata"),
             ("stage-catalog", "stage_catalog"),
             ("up-private", "up_private"),
         ):
-            with (
-                self.subTest(command=command),
-                patch.object(config, "load_config", return_value=object()),
-                patch.object(
-                    lifecycle, action, return_value={"status": "ready"}
-                ) as run,
-                redirect_stdout(io.StringIO()),
-            ):
-                self.assertEqual(
-                    0,
-                    cli.main(
-                        [
-                            "--config",
-                            "/private/product.json",
-                            command,
-                            "--profile-set",
-                            "/private/profile-set.json",
-                        ]
-                    ),
-                )
-                self.assertEqual(
-                    Path("/private/profile-set.json"),
-                    run.call_args.kwargs["profile_set"],
-                )
-                self.assertNotIn("profile_files", run.call_args.kwargs)
+            with self.subTest(command=command):
+                self.assert_lifecycle_profile_dispatch(command, action)
 
     def test_profile_baseline_reaches_each_existing_lifecycle_owner(self):
-        from contextlib import redirect_stdout
-        import io
-        from unittest.mock import patch
-
-        from search.operations import cli, config, lifecycle
-
         for command, action in (
             ("sync", "sync_metadata"),
             ("stage-catalog", "stage_catalog"),
             ("up-private", "up_private"),
         ):
-            with (
-                self.subTest(command=command),
-                patch.object(config, "load_config", return_value=object()),
-                patch.object(
-                    lifecycle, action, return_value={"status": "ready"}
-                ) as run,
-                redirect_stdout(io.StringIO()),
-            ):
-                self.assertEqual(
-                    0,
-                    cli.main(
-                        [
-                            "--config",
-                            "/private/product.json",
-                            command,
-                            "--profile-set",
-                            "/private/profile-set.json",
-                            "--profile-baseline-bundle",
-                            "/private/captured-metadata",
-                        ]
-                    ),
-                )
-                self.assertEqual(
-                    Path("/private/profile-set.json"),
-                    run.call_args.kwargs["profile_set"],
+            with self.subTest(command=command):
+                forwarded = self.assert_lifecycle_profile_dispatch(
+                    command,
+                    action,
+                    "--profile-baseline-bundle",
+                    "/private/captured-metadata",
                 )
                 self.assertEqual(
                     Path("/private/captured-metadata"),
-                    run.call_args.kwargs["profile_baseline_bundle"],
+                    forwarded["profile_baseline_bundle"],
                 )
-                self.assertNotIn("profile_files", run.call_args.kwargs)
 
     def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):
         from contextlib import redirect_stderr

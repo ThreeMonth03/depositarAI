@@ -181,7 +181,7 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: |
-          python3 -I -S -B scripts/ci/catalog-summary.py \
+          python3 -I -S -B scripts/ci/catalog_summary.py \
             2>/dev/null >> "$GITHUB_STEP_SUMMARY" ||
             printf '%s\n' 'Catalog recipe changes could not be determined.' \
               2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true

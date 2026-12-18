@@ -349,7 +349,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         git("add", "-A")
         git("commit", "--quiet", "-m", "PR recipe and app changes")
         head = git("rev-parse", "HEAD")
-        script = Path("scripts/ci/catalog-summary.py")
+        script = Path("scripts/ci/catalog_summary.py")
         (root / script).parent.mkdir(parents=True)
         (root / script).write_bytes((ROOT / script).read_bytes())
         summary = root / "job-summary.md"
