@@ -1,10 +1,15 @@
-"""Exercise the Python gate and npm lockfile report with fixture locks."""
+"""Check Dependabot coverage and the dependency version gates."""
 
+import os
+import subprocess
 import unittest
 from contextlib import redirect_stdout
 from datetime import date
 from io import StringIO
+from pathlib import Path, PurePosixPath
 from unittest.mock import Mock, patch
+
+import yaml
 
 from scripts.ci import dependency_versions, exception_lifecycle
 
@@ -16,6 +21,41 @@ def python_lock(*versions):
         f'[[package]]\nname = "example"\nversion = "{version}"\n'
         for version in versions
     )
+
+
+class DependabotCoverageTests(unittest.TestCase):
+    def test_tracked_manifests_have_an_update_directory(self):
+        root = Path(__file__).resolve().parents[3]
+        config = yaml.safe_load((root / ".github/dependabot.yml").read_text())
+        directories = {}
+        for update in config["updates"]:
+            ecosystem = update["package-ecosystem"]
+            paths = update.get("directories", [update.get("directory")])
+            directories.setdefault(ecosystem, set()).update(paths)
+
+        ecosystems = {
+            "action.yml": "github-actions",
+            "action.yaml": "github-actions",
+            "package-lock.json": "npm",
+        }
+        pathspecs = [f":(glob)**/{name}" for name in ecosystems]
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", *pathspecs],
+            cwd=root,
+            timeout=10,
+        )
+        missing = []
+        for name in os.fsdecode(tracked).split("\0"):
+            if not name:
+                continue
+            manifest = PurePosixPath(name)
+            ecosystem = ecosystems[manifest.name]
+            directory = str(PurePosixPath("/") / manifest.parent)
+            if directory not in directories.get(ecosystem, set()):
+                missing.append(f"{ecosystem}: {manifest}")
+        self.assertFalse(
+            missing, "Missing Dependabot coverage: " + ", ".join(missing)
+        )
 
 
 class DependencyVersionTests(unittest.TestCase):
