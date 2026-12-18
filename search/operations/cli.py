@@ -1491,18 +1491,15 @@ def _public_entry_report(options):
         in {"prepare-public-entry", "up-public-entry", "update-public-entry"}
         else ()
     )
-    if options.command in {"prepare-public-entry", "up-public-entry"}:
+    if options.command == "prepare-public-entry":
         from search.operations.deployment.public_entry import host
 
-        action = (
-            host.prepare_public_entry
-            if options.command == "prepare-public-entry"
-            else host.up_public_entry
-        )
+        action = host.prepare_public_entry
     else:
         from search.operations.deployment.public_entry import updates
 
         action = {
+            "up-public-entry": updates.bootstrap_public_entry,
             "update-public-entry": updates.update_public_entry,
             "rollback-public-entry": updates.rollback_public_entry,
         }[options.command]
@@ -1674,8 +1671,9 @@ def _release_cleanup_diagnostic(error):
         return {}
     if isinstance(cleanup, KeyboardInterrupt):
         return {"cleanup": "interrupted"}
-    cleanup, _ = _failure_outcome(cleanup, "stop-release")
-    code = _operator_error_code(cleanup, "stop-release")
+    # Cleanup is internal. Only diagnostics without a command scope apply.
+    cleanup, _ = _failure_outcome(cleanup, None)
+    code = _operator_error_code(cleanup, None)
     if type(cleanup) is ValueError and _diagnostic_argument(cleanup) == (
         "product_source_dirty"
     ):
