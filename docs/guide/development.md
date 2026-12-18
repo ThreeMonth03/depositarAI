@@ -111,6 +111,28 @@ non-container checks natively against the exact tree. The lab machine can
 provide optional overflow for `make ci-dev` when it is free from training
 and the development host has no available slot or a lease blocks starts.
 
+### Set up pre-commit
+
+Create a lint environment outside the checkout with Python 3.11 or newer.
+Set `LINT_ENV` to its absolute path and run these commands from the checkout.
+
+```sh
+python3 -m venv "$LINT_ENV"
+. "$LINT_ENV/bin/activate"
+bash scripts/ci/install-uv.sh "$VIRTUAL_ENV/bin"
+bash scripts/ci/install-python-profile.sh --profile lint-ci \
+  --python "$(command -v python3)" --prefix "$VIRTUAL_ENV"
+pre-commit install
+```
+
+Keep the environment active when committing or running pre-commit. Update it
+with the same installer when the lock changes. The hooks check changed Python
+files using the same locked Ruff and read-only commands as CI. Before marking
+a PR ready, run `pre-commit run --from-ref origin/main --to-ref HEAD` and
+`make ci-dev`.
+
+### Run individual checks
+
 Run the pull request's source-only checks from the repository root with
 `make static`. CI calls the same `static-*` targets in separate jobs. Use
 `make -k static` to continue independent checks after a failure.
