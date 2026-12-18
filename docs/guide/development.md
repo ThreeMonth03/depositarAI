@@ -92,6 +92,15 @@ before running checks. The receipt under `/var/tmp` records the source and
 environment identities, lane results, and checks deferred to hosted CI.
 The receipt is advisory because workers share the same host account.
 
+`make ci-dev` admits two concurrent runs per account on the host by default,
+shared across worktrees. Set `CI_DEV_SLOTS` to an integer from 1 to 4, for
+example `make ci-dev CI_DEV_SLOTS=4`, and use the same value for concurrent runs.
+A waiting run reports the slot holders' process IDs and worktrees, plus its
+elapsed wait. The kernel releases a slot when the run exits, including after
+a crash. The Dec 18 load test passed at both two and four concurrent runs.
+From two to four, passing throughput rose from 69 to 96 runs per hour and
+median run time rose from 104 to 149 seconds. [Load test results](https://github.com/ThreeMonth03/depositarAI/issues/975#issuecomment-7836630542)
+
 The single hosted run when the coordinator marks the draft ready verifies
 container lanes, including image builds and scans and Compose-backed website
 suites. If a live-test lease blocks container starts, run the relevant
