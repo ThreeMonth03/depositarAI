@@ -20,6 +20,7 @@ import yaml
 from yaml.nodes import ScalarNode
 
 from scripts.ci.programs_in_strings import yaml_fields
+from tests.support.ci_workflow import workflow_program
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
@@ -68,8 +69,10 @@ def covered_by_roots(relative: str, roots: tuple[str, ...]) -> bool:
 class SearchCIScopeTests(unittest.TestCase):
     def test_private_runtime_components_are_in_the_product_gate(self) -> None:
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-        self.assertIn("make test-integration SUITE=runtime", workflow)
-        self.assertIn("make test-api", workflow)
+        self.assertIn(
+            "run: bash scripts/ci/ci.sh core-contracts-runtime", workflow
+        )
+        self.assertIn("run: bash scripts/ci/ci.sh core-api", workflow)
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertIn("product-up-private", makefile)
         self.assertIn("product-stage-catalog", makefile)
@@ -127,16 +130,13 @@ class SearchCIScopeTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(
             encoding="utf-8"
         )
-        for command in (
-            "make test",
-            "make test-integration",
-            "make -s verify-api-images",
-            "make test-api",
-        ):
-            self.assertIn(command, workflow)
+        for check_id in ("core-host", "api-images", "core-api"):
+            self.assertIn(f"run: bash scripts/ci/ci.sh {check_id}", workflow)
         self.assertNotIn("research-components:", workflow)
         self.assertNotIn("calendar-research:", workflow)
-        self.assertIn("make test-web", workflow)
+        self.assertIn(
+            "run: bash scripts/ci/ci.sh private-website-browser", workflow
+        )
         self.assertNotIn("run: make ci", workflow)
 
     def test_search_suite_has_no_legacy_service_dependency(self) -> None:
@@ -741,7 +741,10 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         self.assertNotIn("needs", source_job)
         self.assertIn(
             "make static-source",
-            [step.get("run") for step in source_job["steps"]],
+            [
+                workflow_program(step.get("run", ""))
+                for step in source_job["steps"]
+            ],
         )
         for name, phase in (
             ("core-host", "make test-integration SUITE=core"),
@@ -757,7 +760,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             self.assertIn(
                 phase,
                 next(
-                    step["run"]
+                    workflow_program(step["run"])
                     for step in job["steps"]
                     if step.get("id") == "check"
                 ),
@@ -769,7 +772,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         self.assertCountEqual(WEBSITE_SUITES, aggregate["needs"])
         self.assertEqual(AGGREGATE_GUARD, aggregate["if"])
         for step in aggregate["steps"]:
-            self.assertNotIn("make test-web", step.get("run", ""))
+            self.assertNotIn(
+                "make test-web", workflow_program(step.get("run", ""))
+            )
         # PyYAML's YAML 1.1 resolver can read the unquoted `on` as True.
         events = workflow.get("on", workflow.get(True))
         for options in events.values():
@@ -810,7 +815,8 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         )
         self.assertEqual(WEBSITE_SCOPE_GUARD, steps["website"]["if"])
         self.assertEqual(
-            f"make test-web SUITE={suite}", steps["website"]["run"]
+            f"make test-web SUITE={suite}",
+            workflow_program(steps["website"]["run"]),
         )
         for field, value in (
             ("scope_run", "steps.scope.outputs.run"),
@@ -864,7 +870,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 self.assertNotIn(
                     "web/node_modules", step.get("with", {}).get("path", "")
                 )
-                if "make test-web" in step.get("run", ""):
+                if "make test-web" in workflow_program(step.get("run", "")):
                     self.assertNotIn("cache-hit", step.get("if", ""))
                     self.assertNotIn("cache-hit", job.get("if", ""))
 

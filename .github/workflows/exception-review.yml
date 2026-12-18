@@ -26,4 +26,4 @@ jobs:
       - name: Update the rolling exception review
         env:
           GH_TOKEN: ${{ github.token }}
-        run: /usr/bin/python3 -B -m scripts.ci.exception_report
+        run: bash scripts/ci/ci.sh exception-review

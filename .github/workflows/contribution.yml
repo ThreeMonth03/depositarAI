@@ -49,4 +49,4 @@ jobs:
         env:
           DEPENDABOT_COMMITS_PATH: ${{ runner.temp }}/dependabot-commits.json
           REQUIRE_PR_COMMIT_RANGE: '1'
-        run: make static-contribution
+        run: bash scripts/ci/ci.sh contribution

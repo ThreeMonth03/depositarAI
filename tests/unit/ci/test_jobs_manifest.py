@@ -1,48 +1,20 @@
-"""Require a manifest entry for each hosted workflow check step."""
+"""Keep hosted workflow calls and manifest job IDs in sync."""
 
-from collections import defaultdict
+import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
 import yaml
 
-from scripts.ci.ci_image_scope import WORKFLOWS, manifest
+from scripts.ci.ci_image_scope import WORKFLOWS
+from scripts.ci.ci_job import manifest
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
+CALL = re.compile(r"bash scripts/ci/ci\.sh ([a-z][a-z0-9-]*)")
 
-# These steps set up tools or caches, record producer inputs, or perform
-# reporting and cleanup on data already checked elsewhere in the workflow.
-WORKFLOW_PLUMBING = {
-    "Identify the runner Python",
-    "Install only the locked Python lint tools",
-    "Install verified Hadolint, actionlint and reviewdog",
-    "ci-tools",
-    "npm ci --prefix web --ignore-scripts --no-audit --no-fund",
-    "Install verified Helm and Trivy",
-    "Fetch and verify Helm and kubeconform before the offline tests",
-    "Fetch and verify staging API schemas",
-    "Record actual checkout",
-    "Install and self-test the verified secret scanner",
-    "Require checked source before product checks",
-    "Install verified Docker Compose",
-    "Configure the Docker Hub pull mirror",
-    "Reject cancelled workflow",
-    "Select affected specialist gate",
-    "Report unaffected gate",
-    "Record checkout for Anubis policy",
-    "Record checkout for native authorization policy",
-    "Record checkout for public runtime policy",
-    "Record checkout for gateway shard A",
-    "Record checkout for gateway shard B",
-    "Prepare Docker Engine, Compose and the pull mirror",
-    "Make space for the reranker build and layer archive",
-    "Install verified Trivy",
-    "Read Dependabot commit authors",
-    "Install locked documentation dependencies",
-    "Install the locked detector",
-    "Prepare verified Helm and schema validator",
-}
+# Checkout, runtime setup, cache and artifact transfer.
 SETUP_ACTIONS = {
     "./.github/actions/checkout-tests",
     "actions/cache/restore",
@@ -53,48 +25,189 @@ SETUP_ACTIONS = {
     "actions/setup-python",
     "actions/upload-artifact",
 }
+# Existing hosted environment setup and workflow control. The first validate
+# gate must read GitHub job results before the repository is checked out.
+SETUP_RUNS = {
+    "Identify the runner Python",
+    "Install only the locked Python lint tools",
+    "Install verified Hadolint, actionlint and reviewdog",
+    "ci-tools",
+    "npm ci --prefix web --ignore-scripts --no-audit --no-fund",
+    "Install verified Helm and Trivy",
+    "Fetch and verify Helm and kubeconform before the offline tests",
+    "Fetch and verify staging API schemas",
+    "Install and self-test the verified secret scanner",
+    "Install verified Docker Compose",
+    "Configure the Docker Hub pull mirror",
+    "Prepare Docker Engine, Compose and the pull mirror",
+    "Make space for the reranker build and layer archive",
+    "Install verified Trivy",
+    "Install locked documentation dependencies",
+    "Install the locked detector",
+    "Prepare verified Helm and schema validator",
+}
+WORKFLOW_CONTROL = {
+    "Record actual checkout",
+    "Require checked source before product checks",
+    "Reject cancelled workflow",
+    "Select affected specialist gate",
+    "Report unaffected gate",
+    "Record checkout for Anubis policy",
+    "Record checkout for native authorization policy",
+    "Record checkout for public runtime policy",
+    "Record checkout for gateway shard A",
+    "Record checkout for gateway shard B",
+    "Read Dependabot commit authors",
+}
+PLATFORM_STEPS = {
+    ("ci", "validate", "Require successful core jobs"): "validate-jobs",
+    (
+        "container-images",
+        "publish",
+        "github/codeql-action/upload-sarif",
+    ): "publish",
+    (
+        "dependency-security",
+        "dependency-review",
+        "actions/dependency-review-action",
+    ): "dependency-review",
+}
 
 
-def check_steps(workflows):
+def workflow_steps(workflows):
     for workflow in sorted(workflows.iterdir()):
         if workflow.suffix not in {".yml", ".yaml"}:
             continue
-        for job, definition in yaml.safe_load(workflow.read_text())[
-            "jobs"
-        ].items():
+        document = yaml.safe_load(workflow.read_text())
+        for job, definition in document["jobs"].items():
+            matrix = bool(definition.get("strategy", {}).get("matrix"))
             for step in definition.get("steps", []):
-                run = step.get("run")
-                action = step.get("uses", "").split("@", 1)[0]
-                if run is not None:
-                    name = step.get("name", step.get("id", run))
-                    if name not in WORKFLOW_PLUMBING:
-                        yield (workflow.stem, job, name), run
-                elif action not in SETUP_ACTIONS:
-                    yield (
-                        (workflow.stem, job, step.get("name", action)),
-                        action,
-                    )
+                yield workflow.stem, job, matrix, step
+
+
+def step_id(workflow, job, step):
+    run = step.get("run")
+    action = step.get("uses", "").split("@", 1)[0]
+    name = step.get("name", step.get("id", action or run))
+    location = (workflow, job, name)
+    if action and run is not None:
+        pytest.fail(f"{location}: step cannot combine an action and a command")
+    if action in SETUP_ACTIONS:
+        return None
+    if location in PLATFORM_STEPS:
+        assert action or isinstance(run, str), location
+        return PLATFORM_STEPS[location]
+    if isinstance(run, str):
+        if call := CALL.fullmatch(run):
+            return call[1]
+        if name in SETUP_RUNS or name in WORKFLOW_CONTROL:
+            return None
+        pytest.fail(
+            f"{location}: expected one bash scripts/ci/ci.sh <ID> call"
+        )
+    pytest.fail(f"{location}: step kind is outside the allowlist")
+
+
+def check_calls(workflows, jobs):
+    counts = Counter()
+    for workflow, job, matrix, step in workflow_steps(workflows):
+        name = step_id(workflow, job, step)
+        if name is None:
+            continue
+        counts[name] += 1
+        assert counts[name] == 1 or matrix, f"{name}: duplicate without matrix"
+        assert name in jobs, f"{name}: missing manifest ID"
+        entry = jobs[name]
+        assert (workflow, job) == (entry.get("workflow"), entry.get("job")), (
+            name
+        )
+        assert step.get(
+            "name", step.get("uses", "").split("@")[0] or None
+        ) == (entry.get("step")), name
+        if name not in PLATFORM_STEPS.values():
+            assert entry.get("command"), f"{name}: missing command"
+    return counts.keys()
+
+
+def check_manifest(workflows, jobs):
+    called = check_calls(workflows, jobs)
+    for name, entry in jobs.items():
+        assert isinstance(entry["container"], bool), name
+        parent = entry.get("covered_by")
+        if parent is not None:
+            assert entry.get("command"), f"{name}: missing component command"
+            assert parent in called, f"{name}: missing hosted parent {parent}"
+        else:
+            assert name in called, f"{name}: orphaned manifest ID"
 
 
 def test_manifest_covers_hosted_check_steps_in_both_directions():
-    workflow_checks = list(check_steps(ROOT / WORKFLOWS))
-    steps = dict(workflow_checks)
-    assert len(workflow_checks) == len(steps), "duplicate check step selector"
-    declared = defaultdict(list)
-    for name, job in manifest(ROOT).items():
-        location = (job["workflow"], job["job"], job["step"])
-        declared[location].append(name)
-        assert isinstance(job["container"], bool), name
-        assert "command" in job or "hosted" in job, name
-        if "match" in job and location in steps:
-            assert job["match"] in {
-                line.strip() for line in steps[location].splitlines()
-            }, name
+    check_manifest(ROOT / WORKFLOWS, manifest(ROOT))
 
-    missing = sorted(steps.keys() - declared.keys())
-    orphaned = sorted(
-        name
-        for location in declared.keys() - steps.keys()
-        for name in declared[location]
-    )
-    assert not missing and not orphaned, f"{missing=} {orphaned=}"
+
+@pytest.fixture
+def check_fixture(tmp_path):
+    step = {"run": "bash scripts/ci/ci.sh fixture"}
+    definition = {"steps": [step]}
+    jobs = {
+        "fixture": {
+            "workflow": "fixture",
+            "job": "checks",
+            "command": "make test",
+            "container": False,
+        }
+    }
+
+    def check():
+        (tmp_path / "fixture.yml").write_text(
+            yaml.safe_dump({"jobs": {"checks": definition}})
+        )
+        check_manifest(tmp_path, jobs)
+
+    return definition, jobs, check
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "make test",
+        "bash scripts/ci/ci.sh fixture extra",
+        "bash scripts/ci/ci.sh fixture && make test",
+        "bash scripts/ci/ci.sh fixture\nmake test",
+        "bash scripts/ci/ci.sh fixture\n",
+    ],
+)
+def test_check_rejects_other_commands(check_fixture, run):
+    definition, _, check = check_fixture
+    definition["steps"][0]["run"] = run
+    with pytest.raises(pytest.fail.Exception, match="expected one bash"):
+        check()
+
+
+def test_repeated_id_requires_a_declared_matrix(check_fixture):
+    definition, _, check = check_fixture
+    definition["steps"].append(dict(definition["steps"][0]))
+    with pytest.raises(AssertionError, match="duplicate without matrix"):
+        check()
+    definition["strategy"] = {"matrix": {"image": ["one", "two"]}}
+    check()
+
+
+def test_non_check_step_must_be_allowlisted(check_fixture):
+    definition, _, check = check_fixture
+    definition["steps"].insert(0, {"uses": "example/other-action@v1"})
+    with pytest.raises(pytest.fail.Exception, match="outside the allowlist"):
+        check()
+
+
+@pytest.mark.parametrize("missing", ["workflow call", "manifest ID"])
+def test_workflow_and_manifest_cannot_drift(check_fixture, missing):
+    definition, jobs, check = check_fixture
+    if missing == "workflow call":
+        definition["steps"].clear()
+        diagnostic = "orphaned manifest ID"
+    else:
+        jobs.clear()
+        diagnostic = "missing manifest ID"
+    with pytest.raises(AssertionError, match=diagnostic):
+        check()

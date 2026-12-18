@@ -29,7 +29,7 @@ jobs:
         with:
           extra-group: lint-ci
       - name: Validate search, API and runtime packages
-        run: make ci SUITE=core
+        run: bash scripts/ci/ci.sh package-validation
 
   private-website:
     runs-on: ubuntu-24.04
@@ -44,7 +44,7 @@ jobs:
       - *configure-pull-mirror
       - *package-test-deps
       - name: Unit, TypeScript, build and real HTTP browser tests
-        run: make test-web
+        run: bash scripts/ci/ci.sh package-website
 
   package:
     needs: [validate, private-website]
@@ -60,14 +60,9 @@ jobs:
       - name: Install and self-test the verified secret scanner
         run: bash scripts/ci/github-env.sh install-gitleaks "$RUNNER_TEMP"
       - name: Scan selected history and package tracked source only
-        run: |
-          bash scripts/ci/source-package.sh \
-            "$RUNNER_TEMP/depositar-ai-release" "$GITHUB_SHA" "$GITLEAKS_BINARY"
+        run: bash scripts/ci/ci.sh package-source
       - name: Verify digests, exact Git restore and CLI help without Docker
-        run: |
-          bash scripts/ci/source-restore.sh \
-            "$RUNNER_TEMP/depositar-ai-release" "$GITHUB_SHA" \
-            "$RUNNER_TEMP/depositar-ai-source-restore"
+        run: bash scripts/ci/ci.sh package-restore
       - name: Keep source-only artifact (no runtime data, registry or release)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

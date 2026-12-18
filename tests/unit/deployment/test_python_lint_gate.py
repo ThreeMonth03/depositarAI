@@ -573,7 +573,7 @@ class PythonLintWorkflowTests(unittest.TestCase):
         )
         lint = jobs["lint"]
         validate = jobs["validate"]
-        self.assertIn("run: make static-lint", lint)
+        self.assertIn("run: bash scripts/ci/ci.sh lint", lint)
         makefile = (ROOT / "Makefile").read_text()
         lint_target = makefile.split("static-lint:\n", 1)[1].split("\n\n", 1)[
             0
@@ -618,13 +618,17 @@ class PythonLintWorkflowTests(unittest.TestCase):
                     timeout=5,
                 )
                 self.assertEqual(outcome == "success", result.returncode == 0)
-        self.assertIn("run: make static-source", jobs["core-source"])
-        self.assertIn("make test-integration SUITE=core", jobs["core-host"])
         self.assertIn(
-            "make test-integration SUITE=contracts",
+            "run: bash scripts/ci/ci.sh core-source", jobs["core-source"]
+        )
+        self.assertIn(
+            "run: bash scripts/ci/ci.sh core-host", jobs["core-host"]
+        )
+        self.assertIn(
+            "run: bash scripts/ci/ci.sh core-contracts-runtime",
             jobs["core-host-contracts"],
         )
-        self.assertIn("make test-api", jobs["core-api"])
+        self.assertIn("run: bash scripts/ci/ci.sh core-api", jobs["core-api"])
         self.assertIn("permissions:\n  contents: read", source)
         for job in (
             "private-website-oss-policy",

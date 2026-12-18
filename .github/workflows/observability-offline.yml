@@ -54,13 +54,11 @@ jobs:
           bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
           bash scripts/ci/install-kubeconform.sh "$RUNNER_TEMP"
       - name: Lint the observability chart
-        run: PATH="$RUNNER_TEMP:$PATH" make static-observability-lint
+        run: bash scripts/ci/ci.sh observability-lint
       - name: Validate with networking disabled
-        run: |
-          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
-            env "PATH=$RUNNER_TEMP:$PATH" nice -n 19 make static-observability-fixtures
+        run: bash scripts/ci/ci.sh observability-chart
       - name: Install locked checkout test dependencies
         # Load the action from the exact source checkout under a read-only token.
         uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Test the producer pipeline and alert queries offline
-        run: bash scripts/ci/observability-fixtures.sh
+        run: bash scripts/ci/ci.sh observability-offline
