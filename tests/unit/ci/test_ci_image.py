@@ -1,6 +1,7 @@
 """Test the CI image inputs and command line without a Docker daemon."""
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -121,15 +122,48 @@ def test_workflow_key_step_matches_local_image_and_environment(tmp_path):
     }
 
 
-@pytest.mark.parametrize("job", ("lint", "web-static", "image-policy"))
+WORKFLOW = ci_image.ROOT / ".github/workflows/ci.yml"
+PROVISION_STEP = "Provision or link the lock environment"
+
+
+def ci_image_jobs():
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    return sorted(
+        name
+        for name, job in jobs.items()
+        if job.get("container", {}).get("env", {}).get("CI_ENV")
+        == str(ci_image.ENVIRONMENT)
+    )
+
+
+def test_ci_image_jobs_include_the_migrated_checks():
+    assert {"lint", "web-static", "image-policy", "python-coverage"} <= set(
+        ci_image_jobs()
+    )
+
+
+@pytest.mark.parametrize("job", ci_image_jobs())
+def test_container_jobs_run_git_only_after_marking_the_workspace_safe(job):
+    # The job container runs as root on a runner-owned workspace, so git
+    # rejects the checkout until provisioning adds it to safe.directory.
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
+    names = [step.get("name") for step in steps]
+    early = [
+        step.get("name")
+        for step in steps[: names.index(PROVISION_STEP)]
+        if re.search(r"(?:^|[\s;&|($])git\s", step.get("run", ""))
+    ]
+    assert early == []
+
+
+@pytest.mark.parametrize("job", ci_image_jobs())
 def test_workflow_provisioning_matches_local_probe(job):
-    workflow = ci_image.ROOT / ".github/workflows/ci.yml"
-    definition = yaml.safe_load(workflow.read_text())["jobs"][job]
+    definition = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]
     prefix = str(ci_image.ENVIRONMENT)
     assert definition["container"]["env"]["CI_ENV"] == prefix
     steps = {step.get("name"): step for step in definition["steps"]}
     assert steps["Restore the lock environment"]["with"]["path"] == prefix
-    provision = steps["Provision or link the lock environment"]
+    provision = steps[PROVISION_STEP]
     command = (
         'bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"'
     )
