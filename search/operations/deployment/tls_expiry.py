@@ -1,22 +1,16 @@
 """Report ingress certificate expiry and private key file metadata."""
 
-from datetime import datetime, timedelta, timezone
 import errno
 import os
-from pathlib import Path
 import re
-import ssl
 import stat
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from search.operations.deployment import edge_tls, tls
 from search.operations.shared import private_io
+from search.operations.shared import tls as pem_tls
 
-
-_CERT_LIMIT = 256 * 1024
-_CERTIFICATE = re.compile(
-    rb"-----BEGIN CERTIFICATE-----[\r\nA-Za-z0-9+/=]+"
-    rb"-----END CERTIFICATE-----"
-)
 _VM_GENERATION = re.compile(r"generation-[0-9a-f]{32}")
 _VM_DEPLOYED_FILES = {
     "vm_server": "server.crt",
@@ -119,27 +113,12 @@ def _read_public_certificate(parent, name):
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise OSError("tls_certificate_unreadable")
-        return stream.read(_CERT_LIMIT + 1)
+        return stream.read(pem_tls.CERT_LIMIT + 1)
 
 
 def _expiration_dates(parent, name):
     raw = _read_public_certificate(parent, name)
-    certs = _CERTIFICATE.findall(raw)
-    if (
-        len(raw) > _CERT_LIMIT
-        or not certs
-        or _CERTIFICATE.sub(b"", raw).strip()
-    ):
-        raise ValueError("tls_certificate_invalid")
-    return [_certificate_expiry(pem) for pem in certs]
-
-
-def _certificate_expiry(pem):
-    end = tls._openssl("x509", "-noout", "-enddate", data=pem)
-    seconds = ssl.cert_time_to_seconds(
-        end.decode("ascii").strip().removeprefix("notAfter=")
-    )
-    return datetime.fromtimestamp(seconds, timezone.utc)
+    return [pem_tls.expiry(pem) for pem in pem_tls.certificates(raw)]
 
 
 def _expiry_status(remaining):

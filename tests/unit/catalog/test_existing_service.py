@@ -450,6 +450,14 @@ class StagingTests(unittest.TestCase):
         with (
             patch.object(refresh, "datetime") as clock,
             patch.object(refresh.Cluster, "get", return_value=service),
+            patch.object(
+                refresh,
+                "check_refresh_tls",
+                return_value=(
+                    None,
+                    {"status": "ready", "code": "ok", "findings": []},
+                ),
+            ),
             patch.object(refresh.Cluster, "target", return_value=target),
             patch.object(refresh.Cluster, "endpoints", return_value=[target]),
             patch.object(UrllibTransport, "send", side_effect=respond),

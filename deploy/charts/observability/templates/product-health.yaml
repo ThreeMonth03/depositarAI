@@ -1,0 +1,119 @@
+{{- if .Values.productHealth.secretNames }}
+{{- $name := printf "%s-product-health" (include "observability.name" .) }}
+{{- $selector := printf "%s\napp.kubernetes.io/component: product-health" (include "observability.selector" .Release.Name) }}
+{{- $edges := list }}
+{{- range .Values.productHealth.edgeTargets }}
+  {{- $edges = append $edges (dict "name" .name "address" .address "port" (int .port) "serverName" .serverName) }}
+{{- end }}
+{{- $sources := dict "namespace" .Values.productNamespace "secretNames" .Values.productHealth.secretNames "edgeTargets" $edges | toJson }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+data:
+  sources.json: {{ $sources | quote }}
+  product-health.py: |
+    {{- .Files.Get "files/product-health.py" | nindent 4 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.productNamespace | quote }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: {{ .Values.productHealth.secretNames | toJson }}
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    resourceNames: [opensearch-search]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [conversation-api]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Values.productNamespace | quote }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    - {name: metrics, port: 9809}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+      annotations:
+        checksum/config: {{ printf "%s\n%s" $sources (.Files.Get "files/product-health.py") | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: product-health
+          image: {{ .Values.images.python | quote }}
+          imagePullPolicy: Never
+          command: [python3, -I, -B, /etc/product-health/product-health.py]
+          ports:
+            - {name: metrics, containerPort: 9809}
+          readinessProbe:
+            httpGet: {path: /metrics, port: metrics}
+            periodSeconds: 5
+          securityContext:
+            {{- include "observability.security" . | nindent 12 }}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 150m, memory: 96Mi, ephemeral-storage: 32Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/product-health, readOnly: true}
+            - {name: identity, mountPath: /var/run/product-health, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}}
+        - name: identity
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+{{- end }}

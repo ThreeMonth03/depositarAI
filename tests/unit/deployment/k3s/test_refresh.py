@@ -191,6 +191,16 @@ class RefreshTests(unittest.TestCase):
         self.candidate_status = Mock(return_value=200)
         self.extent(EXTENT_B)
         self.use_patch(refresh, "Cluster", self.cluster_at_deadline)
+        self.preflight_client = Mock()
+        self.preflight_client.request.return_value = (200, {})
+        self.tls_check = self.use_patch(
+            refresh,
+            "check_refresh_tls",
+            return_value=(
+                self.preflight_client,
+                {"status": "ready", "code": "ok", "findings": []},
+            ),
+        )
         self.use_patch(self.cluster, "call", self.kube_call)
         self.use_patch(self.cluster, "target", lambda r: (r["slot"], POD_IP))
         self.use_patch(
@@ -212,6 +222,30 @@ class RefreshTests(unittest.TestCase):
             side_effect=self.opensearch,
         )
         self.use_patch(UrllibTransport, "send", self.send)
+
+    def test_read_only_preflight_does_not_start_a_refresh(self):
+        code, report = self.run_cli("--preflight")
+        self.assertEqual(0, code)
+        self.assertEqual("ready", report["status"])
+        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertEqual([], self.patches)
+        self.tls_check.assert_called_once_with(self.cluster, self.cfg)
+        self.preflight_client.request.assert_called_once_with(
+            "GET", f"/{self.seed.index}/_mapping"
+        )
+
+    def test_scheduled_refresh_refuses_before_writing_a_journal(self):
+        self.set_window()
+        report = {
+            "status": "blocked",
+            "findings": [{"source": "ca", "code": "certificate_refused"}],
+        }
+        self.tls_check.side_effect = (
+            refresh.k3s_certificates.CertificateRefusal(report)
+        )
+        self.assertEqual((1, report), self.run_cli())
+        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertEqual([], self.patches)
 
     def cluster_at_deadline(self, _cfg, deadline):
         self.cluster.deadline = deadline

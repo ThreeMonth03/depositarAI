@@ -44,3 +44,9 @@ images:
   grafana: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
   prometheus: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
   python: python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
+
+# Explicit product Secret inventory. An empty list disables product health.
+productHealth:
+  secretNames: []
+  # Optional external TLS endpoints. Each has a name, IPv4 address, port and SNI.
+  edgeTargets: []

@@ -713,6 +713,9 @@ GPU、部署和排程原位。第一次執行先停在已安裝的 suspended Job
       --set catalogStaging.embeddingCPU=2,catalogStaging.wallSeconds=36000 "$@"
   }
   chart template > "$BOOTSTRAP_RECORD/render.yaml"
+  python3 -B -m search.operations.deployment.k3s_preflight \
+    --release-tls "$BOOTSTRAP_RECORD/render.yaml" \
+    --kubeconfig "${KUBECONFIG:?select the rehearsal kubeconfig}" --namespace "$ns" || exit 1
   chart install
   kubectl -n "$ns" rollout status statefulset/opensearch-search --timeout=5m
   settings=$(k get job/catalog-staging -o json |
@@ -837,6 +840,91 @@ python3 -B -m search.operations.deployment.k3s_preflight \
 - 這項預檢是讀取當下的資料。鎖定 catalog、模型搬移與入口操作，並確認其他管理者
   同步保留目標資源。預檢通過後才可以依核可流程複製。清單不完整、過期、
   掛載身分改變或有效配額未知時，維持拒絕。
+
+<a id="k3s-internal-tls"></a>
+
+### k3s 內部 TLS 與換證
+
+| 憑證來源 | 使用者與更新方式 |
+| --- | --- |
+| `inputs.catalogTLS` | OpenSearch 使用 `root-ca.pem`、`node.pem`、`node-key.pem`，並從同一 Secret 掛載 `internal_users.yml`。對話 API 與 catalog staging Job 使用 `root-ca.pem`。更新 `subPath` 檔案後須重建使用該掛載的 Pod。 |
+| refresh 私有設定的 `ca` | 排程從操作帳號持有的 0600 PEM 信任 OpenSearch。換根時同步更新這份檔案。 |
+| `inputs.gatewayTLS`、`inputs.entryTLS`、`cutover.office.tls` | API gateway、公開入口與辦公室 origin 掛載各自的葉憑證與信任根。依入口的 PKI 管理流程續期。 |
+| `route.tlsSecret` 與辦公室 VM 的憑證 | 分別由 Ingress controller 與 VM 上的入口使用，依各自的入口流程續期。 |
+
+索引 CA 使用 P-256，有效期 3,650 天。OpenSearch 使用 RSA 2048 葉憑證，
+有效期 365 天，同時用於 server 與 node client authentication。使用
+observability chart 的 `depositar-certificate-expiry-warning`（剩餘 30 天）
+與 `depositar-certificate-expiry-critical`（剩餘 7 天）告警。
+在 30 天告警時排定續期，預留 14 天的 release 與 refresh 拒絕門檻。
+CA 近效期時安排分階段換根，並將 CA 私鑰留在管理者核可的私有保管區。
+一般葉憑證續期可沿用足以覆蓋新葉憑證壽命的 CA。
+
+在乾淨且已核對 commit SHA 的 checkout 中執行。所有輸出目錄的父目錄由
+操作者持有，mode 為 0700。從現有節點憑證與設定核對 `INDEX_DNS`、
+`INDEX_LOOPBACK` 與既有的 OpenSearch DN 設定：
+
+```sh
+python3 scripts/depositarai.py index-tls create-ca "$NEW_CA"
+python3 scripts/depositarai.py index-tls issue-node "$NEW_CA" "$NEW_NODE" \
+  --dns-name "$INDEX_DNS" --loopback-ip "$INDEX_LOOPBACK"
+python3 scripts/depositarai.py index-tls bundle "$OLD_ROOT" "$NEW_CA/root-ca.pem" "$TRUST_BUNDLE"
+python3 scripts/depositarai.py index-tls expiry "$TRUST_BUNDLE"
+python3 scripts/depositarai.py index-tls expiry --secret-json "$PRIVATE_SECRET_JSON"
+```
+
+由協調者持有站台 lease，停用 refresh timer 並確認 writer 結束。先備份
+Secret、refresh CA 檔及 Pod UID。先將雙根 bundle 寫入 Secret 和 refresh
+CA，逐一滾動對話 API（包括保留的 standby），核對替代 Pod 的信任檔與現役
+路由。再以單次 Secret 更新安裝新根、葉憑證與 node key，保留
+`internal_users.yml`。OpenSearch 為單節點，安排重啟的短暫中斷，待 Pod
+Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為新根，
+滾動對話 API 移除舊根，再從辦公室入口驗證有搜尋結果，並執行下方 refresh
+唯讀預檢。兩項檢查通過後才恢復排程。使用 refresh service 的 CPython 3.13
+與 `PATH=/usr/local/bin:/usr/bin:/bin` 執行換證腳本，由 root 切換到 refresh
+帳號執行唯讀預檢時也使用相同的 PATH。
+舊 CA 仍有效時，先恢復雙根信任與 API 掛載，再復原舊葉憑證、
+重啟 OpenSearch 和驗證舊根，最後恢復原始信任。私有備份與索引資料均保留。
+
+#### Release 與 refresh 憑證預檢
+
+產品 release 使用下列函式代替直接執行 `helm upgrade`。傳入 release 名稱、
+namespace 與和部署相同的 values 或 `--set` 選項。使用目前的 `KUBECONFIG`
+和含 PyYAML 的管理者操作環境。函式依同一 chart render 讀取有掛載憑證
+key 的 Secret，以及未指定 `items` 的整卷 Secret。辨識副檔名 `.pem`、
+`.crt`、`.cer`，略過私鑰檔與其他 credential keys，並檢查每個憑證 bundle。
+剩餘 14 天（含）或更短時拒絕，30 天（含）以內預警。只回報 Secret 名稱、
+key、憑證序號位置與到期時間。
+
+```bash
+k3s_release() (
+  set -euo pipefail
+  umask 077
+  local release=$1 namespace=$2 render
+  shift 2
+  render=$(mktemp) || exit 1
+  trap 'rm -f -- "$render"' EXIT
+  helm template "$release" deploy/k3s/chart --namespace "$namespace" "$@" >"$render" || exit 1
+  python3 -B -m search.operations.deployment.k3s_preflight --release-tls "$render" \
+    --kubeconfig "$KUBECONFIG" --namespace "$namespace" || exit 1
+  guard_image_space helm upgrade --install "$release" deploy/k3s/chart \
+    --namespace "$namespace" \
+    --wait --timeout 5m --atomic "$@"
+)
+```
+
+Refresh 預檢檢查設定中 `ca` 檔的每張憑證，沿用 refresh 的索引連線驗證
+索引主機名與 CA 信任，再檢查索引送出的葉憑證與其餘 chain。使用相同的
+14 天拒絕與 30 天預警門檻，只回報來源（`ca` 或 `index`）、憑證序號位置與到期時間。
+唯讀預檢另外列出產品 Pods 核對現役 API 路由，並以既有認證讀取索引 mapping。
+它與排程共用 refresh root 鎖，可在排程窗口之外執行。保留 refresh 帳號的
+Pod 列舉權限，Secret 讀取權限由管理者保管。將 `REFRESH_PYTHON` 設為
+refresh service 使用的 CPython 3.13 執行檔路徑。
+
+```sh
+PATH=/usr/local/bin:/usr/bin:/bin \
+  "$REFRESH_PYTHON" -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --preflight
+```
 
 ### 需要管理者的步驟
 
@@ -1384,9 +1472,8 @@ rm -f -- "$CPU_STATE/cordon.done"
    原始文件後才 Ready。關閉索引 slow log 與原始 request audit。
 
    ```bash
-   mutate 360 600 660 guard_image_space helm upgrade --install shadow deploy/k3s/chart \
-     --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
-     --set indexOnly=true --wait --timeout 5m --atomic
+   mutate 360 600 660 k3s_release shadow depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
+     --set indexOnly=true
    kubectl -n depositarai-shadow get pods,pvc,ingress
    kubectl -n depositarai-shadow port-forward --address 127.0.0.1 svc/opensearch-search 29200:9200
    ```
@@ -1410,9 +1497,7 @@ rm -f -- "$CPU_STATE/cordon.done"
      "$url/_settings?flat_settings=true" |
      jq -e --arg index "$index" \
        '.[$index].settings["index.blocks.write"] == "true"' >/dev/null
-   mutate 360 600 660 guard_image_space helm upgrade shadow deploy/k3s/chart \
-     --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
-     --wait --timeout 5m --atomic
+   mutate 360 600 660 k3s_release shadow depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml
    kubectl -n depositarai-shadow get pods,services,ingress,cronjobs
    kubectl -n depositarai-shadow port-forward --address 127.0.0.1 deploy/web-nginx 28083:8080
    ```
@@ -1455,9 +1540,8 @@ rm -f -- "$CPU_STATE/cordon.done"
    測試結果及第 4 步命中證據通過後才掛路由。
 
    ```bash
-   mutate 360 600 720 guard_image_space helm upgrade shadow deploy/k3s/chart \
-     --namespace depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
-     --set route.enabled=true --wait --timeout 5m --atomic
+   mutate 360 600 720 k3s_release shadow depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
+     --set route.enabled=true
    kubectl -n depositarai-shadow get ingress
    ```
 
@@ -1736,12 +1820,13 @@ listener。`CUTOVER_VALUES` 是完整私有 serving values，`OFFICE_PRECHECK_VA
 填預檢的 `cutover.office.settings` 與 `cutover.office.tls`。
 
 Load `guard_image_space` from the [image filesystem preflight](#k3s-image-filesystem)
+and `k3s_release` from [the certificate preflight](#k3s-internal-tls)
 before the Helm upgrade.
 
 ~~~bash
-guard_image_space helm upgrade shadow deploy/k3s/chart -n depositarai-shadow \
+k3s_release shadow depositarai-shadow \
   -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
-  --set cutover.office.precheck=true,cutover.office.enabled=false --wait --timeout 5m || exit 1
+  --set cutover.office.precheck=true,cutover.office.enabled=false || exit 1
 kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
   deployment/public-edge 18443:8443
 ~~~
@@ -1935,7 +2020,8 @@ and require its mount before starting the refresh service.
   及 `api_key`、`admin_password`、`ca` 的檔案路徑。JSON 與憑證用 0600。
 - 使用專用 namespace 的操作憑證，允許讀 Pods、EndpointSlices、Deployments
   和 Service，建立／清除 standby Deployments、ConfigMaps、Secrets，及
-  patch conversation API Service。先驗收節點到兩個後端與 API 的私有路徑。
+  patch conversation API Service。[憑證預檢](#k3s-internal-tls)沿用 refresh 的
+  CA 檔和索引連線。先驗收節點到兩個後端與 API 的私有路徑。
   同一 root 的 flock 涵蓋讀取至切換。維護者須停用 timer、確認 service
   結束並取得同一目錄鎖後才執行 Helm、staging 或切回 Compose。
 - 配置 `depositarai-k3s-refresh.service.example`，安裝配對 user timer。

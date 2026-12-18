@@ -1,16 +1,20 @@
 """Issue private local CAs and immutable TLS certificate generations."""
 
 import argparse
-from contextlib import contextmanager
-import os
-from pathlib import Path
 import re
 import secrets
 import shutil
-import subprocess
+from pathlib import Path
 
-from search.operations.shared import private_io
-
+from search.operations.shared.tls import (
+    new_directory as _new_directory,
+)
+from search.operations.shared.tls import (
+    openssl as _openssl,
+)
+from search.operations.shared.tls import (
+    private_directory as _private_directory,
+)
 
 CA_CERT = "ca.pem"
 CA_KEY = "ca.key"
@@ -26,45 +30,6 @@ def generation_files(*peers):
     return (CA_CERT,) + tuple(
         name + suffix for name in peers for suffix in (".pem", ".key")
     )
-
-
-def _openssl(*arguments, data=None):
-    try:
-        result = subprocess.run(
-            ["openssl", *arguments],
-            check=True,
-            **(
-                {"stdin": subprocess.DEVNULL}
-                if data is None
-                else {"input": data}
-            ),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=15,
-        )
-    except (OSError, subprocess.SubprocessError):
-        raise ValueError("local_tls_openssl_failed") from None
-    return result.stdout
-
-
-def _private_directory(path):
-    descriptor = private_io.open_directory(path)
-    os.close(descriptor)
-
-
-@contextmanager
-def _new_directory(path):
-    _private_directory(path.parent)
-    # Reserve the generation exclusively. A failed issuance removes only
-    # this directory, and callers publish configuration after it returns.
-    path.mkdir(mode=0o700)
-    try:
-        yield
-        for file in path.iterdir():
-            file.chmod(0o600)
-    except BaseException:
-        shutil.rmtree(path)
-        raise
 
 
 def create_ca(directory, *, days=1825):

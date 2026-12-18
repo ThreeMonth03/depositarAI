@@ -23,6 +23,7 @@ on:
       - 'search/operations/deployment/public_entry/**'
       - 'tests/integration/public_entry/test_abuse_alerts.py'
       - 'tests/integration/public_entry/test_image_filesystem_alerts.py'
+      - 'tests/integration/public_entry/test_product_health_alerts.py'
       - 'tests/integration/public_entry/test_observability_pipeline.py'
       - 'tests/unit/deployment/observability/**'
       - 'web/src/privacy/**'

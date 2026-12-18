@@ -942,6 +942,27 @@ def _heartbeat_parser(commands):
             office.add_argument("--office-ca", type=Path)
 
 
+def _index_tls_parser(commands):
+    # Defined here so CLI startup does not import the deployment package.
+    parser = commands.add_parser(
+        "index-tls",
+        help="issue and inspect the internal k3s index certificates",
+    )
+    actions = parser.add_subparsers(dest="tls_action", required=True)
+    actions.add_parser("create-ca").add_argument("directory", type=Path)
+    issue = actions.add_parser("issue-node")
+    issue.add_argument("ca", type=Path)
+    issue.add_argument("directory", type=Path)
+    issue.add_argument("--dns-name", required=True)
+    issue.add_argument("--loopback-ip", required=True)
+    bundle = actions.add_parser("bundle")
+    for name in ("old", "new", "output"):
+        bundle.add_argument(name, type=Path)
+    expiry = actions.add_parser("expiry")
+    expiry.add_argument("input", type=Path)
+    expiry.add_argument("--secret-json", action="store_true")
+
+
 def _notice_parser(commands):
     notice = commands.add_parser(
         "notice", help="manage a website announcement"
@@ -966,6 +987,7 @@ def parser():
     commands = result.add_subparsers(dest="command", required=True)
     _heartbeat_parser(commands)
     _notice_parser(commands)
+    _index_tls_parser(commands)
     _provider_parsers(commands)
     _model_commands(commands)
     restore = commands.add_parser(
@@ -2031,6 +2053,7 @@ def _validate_config_options(arguments, options):
     independent = {
         "restore-product",
         "profile-resources",
+        "index-tls",
         *PUBLIC_COMMANDS,
         *PROVIDER_COMMANDS,
     }
@@ -2361,6 +2384,10 @@ def main(argv=None):
     arguments = parser()
     options = arguments.parse_args(argv)
     _validate_options(arguments, options)
+    if options.command == "index-tls":
+        from search.operations.deployment.k3s_tls import command
+
+        return command(options)
     if options.command == "notice" and options.kubeconfig is not None:
         return _run_k3s_notice(options)
     try:

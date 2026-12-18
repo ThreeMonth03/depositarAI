@@ -22,6 +22,8 @@ import socket
 import ssl
 import threading
 import time
+from contextlib import closing, contextmanager
+from typing import cast
 
 from search.catalog.index_name import (
     DIRECT_INDEX,
@@ -29,10 +31,9 @@ from search.catalog.index_name import (
     PHYSICAL_INDEX,
     QUERY_USER,
 )
-from search.serialization import strict_json
 from search.operations.shared import bounded_json, phase_timer, private_io
 from search.operations.shared.bounded_http import AbortableConnection
-
+from search.serialization import strict_json
 
 HOST = "opensearch-search"
 PORT = 9200
@@ -415,19 +416,8 @@ class OpenSearchClient:
             )
         return response.status, value
 
-    def request(
-        self,
-        method,
-        path,
-        payload=None,
-        *,
-        username=None,
-        password=None,
-        ndjson=False,
-    ):
-        body, auth = self._prepare_request(
-            method, path, payload, username, password, ndjson
-        )
+    @contextmanager
+    def _connection(self):
         remaining = self._remaining()
         connection = _PinnedHTTPSConnection(
             self._peer, context=self._context, timeout=remaining
@@ -438,33 +428,13 @@ class OpenSearchClient:
             expired.set()
             connection.abort()
 
-        # http.client header/readline and chunk framing may receive a slow drip
-        # indefinitely without hitting an inactivity timeout. A per-request
-        # absolute watchdog interrupts the underlying socket at the earlier of
-        # the fixed 20-second request cap and the total remaining budget.
+        # An absolute watchdog bounds TLS and HTTP, including slow-drip reads,
+        # by the earlier of the per-operation cap and the remaining budget.
         timer = threading.Timer(remaining, expire)
         timer.daemon = True
         timer.start()
-        response = None
         try:
-            connection.request(
-                method,
-                path,
-                body=body,
-                headers={
-                    "Authorization": "Basic " + auth.decode("ascii"),
-                    "Accept": "application/json",
-                    "Accept-Encoding": "identity",
-                    "Content-Type": "application/x-ndjson"
-                    if ndjson
-                    else "application/json",
-                },
-            )
-            channel = connection.sock
-            channel.settimeout(self._remaining())
-            response = connection.getresponse()
-            data = self._read_response(response, channel, expired)
-            return self._response_value(response, data, expired)
+            yield connection, expired
         except (
             OSError,
             ValueError,
@@ -480,6 +450,49 @@ class OpenSearchClient:
         finally:
             timer.cancel()
             timer.join(timeout=1)
-            if response is not None:
-                response.close()
             connection.finish()
+
+    def peer_certificates(self):
+        """Return the presented DER chain after the verified handshake."""
+        with self._connection() as (connection, expired):
+            connection.connect()
+            channel = cast(ssl.SSLSocket, connection.sock)
+            # The verified chain can also include locally trusted roots.
+            chain = channel.get_unverified_chain()
+            self._remaining()
+            if not chain or expired.is_set():
+                raise TransportError("catalog_transport_chain_unavailable")
+            return chain
+
+    def request(
+        self,
+        method,
+        path,
+        payload=None,
+        *,
+        username=None,
+        password=None,
+        ndjson=False,
+    ):
+        body, auth = self._prepare_request(
+            method, path, payload, username, password, ndjson
+        )
+        with self._connection() as (connection, expired):
+            connection.request(
+                method,
+                path,
+                body=body,
+                headers={
+                    "Authorization": "Basic " + auth.decode("ascii"),
+                    "Accept": "application/json",
+                    "Accept-Encoding": "identity",
+                    "Content-Type": "application/x-ndjson"
+                    if ndjson
+                    else "application/json",
+                },
+            )
+            channel = connection.sock
+            channel.settimeout(self._remaining())
+            with closing(connection.getresponse()) as response:
+                data = self._read_response(response, channel, expired)
+                return self._response_value(response, data, expired)

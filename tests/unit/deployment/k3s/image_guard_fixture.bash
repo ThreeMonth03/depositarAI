@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Stub the Python image-store guard when exercising the runbook commands.
 K3S_IMAGE_STORE='fixture image store'
+export KUBECONFIG=fixture-kubeconfig
 
 python3() {
+  if [[ $* == *search.operations.deployment.k3s_preflight* ]]; then
+    [[ $4 == --release-tls && -s $5 ]] || return 2
+    return "${tls_refusal:-0}"
+  fi
   local usage=${image_usage:-79}
   [[ $1 == -I && $2 == -B && $3 == */image-filesystem.py &&
      $4 == guard && $5 == "$K3S_IMAGE_STORE" ]] || return 2
@@ -10,4 +15,11 @@ python3() {
   (( usage < 80 )) || return 1
   shift 5
   "$@"
+}
+
+k3s_release_conditional_probe() {
+  local tls_refusal=1
+  if k3s_release fixture fixture; then
+    return 1
+  fi
 }

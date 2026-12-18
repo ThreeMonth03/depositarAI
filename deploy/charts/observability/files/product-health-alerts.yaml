@@ -1,0 +1,76 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: depositar-product-health
+    folder: DepositarAI
+    interval: 30s
+    rules:
+      - uid: depositar-certificate-expiry-warning
+        title: Product certificate expires within 30 days
+        condition: A
+        for: 0s
+        noDataState: NoData
+        execErrState: Error
+        data:
+          - &prometheus
+            refId: A
+            datasourceUid: observability-metrics
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              <<: &instant
+                refId: A
+                instant: true
+                range: false
+              expr: depositar_certificate_expiry_timestamp_seconds - time() <= bool 30 * 24 * 60 * 60
+        labels:
+          severity: warning
+        annotations:
+          summary: Schedule renewal of the certificate identified by the alert labels.
+      - uid: depositar-certificate-expiry-critical
+        title: Product certificate expires within 7 days
+        condition: A
+        for: 0s
+        noDataState: NoData
+        execErrState: Error
+        data:
+          - <<: *prometheus
+            model:
+              <<: *instant
+              expr: depositar_certificate_expiry_timestamp_seconds - time() <= bool 7 * 24 * 60 * 60
+        labels:
+          severity: critical
+        annotations:
+          summary: Renew the certificate identified by the alert labels before it interrupts service.
+      - uid: depositar-search-workload-unready
+        title: Search workload has unready or missing Pods
+        condition: A
+        for: 2m
+        noDataState: NoData
+        execErrState: Error
+        data:
+          - <<: *prometheus
+            model:
+              <<: *instant
+              expr: depositar_search_workload_ready == bool 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Check OpenSearch or conversation API Pod readiness and the Kubernetes API read.
+      - uid: depositar-search-edge-errors
+        title: Half or more of edge turn responses are 5xx
+        condition: A
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        data:
+          - <<: *prometheus
+            model:
+              <<: *instant
+              expr: >
+                sum(rate(depositar_edge_turn_responses_total{status_class="5"}[2m]))
+                / sum(rate(depositar_edge_turn_responses_total[2m]))
+                >= bool 0.5 or vector(0)
+        labels:
+          severity: critical
+        annotations:
+          summary: Check public entry failures and the search upstreams.

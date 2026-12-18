@@ -44,11 +44,51 @@ app.kubernetes.io/instance: {{ . -}}
     {{- fail "observability images require immutable references" -}}
   {{- end -}}
 {{- end -}}
-{{- if .Values.collectLogs -}}
 {{- $octet := "(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])" -}}
 {{- $address := toString .Values.apiServer.address -}}
 {{- $ipv4Host := printf "^%s\\.%s\\.%s\\.%s$" $octet $octet $octet $octet -}}
 {{- $excludedPrefix := "^(0|127|169\\.254|22[4-9]|23[0-9]|24[0-9]|25[0-5])\\." -}}
+{{- $health := .Values.productHealth -}}
+{{- if or (not (kindIs "slice" $health.secretNames)) (not (kindIs "slice" $health.edgeTargets)) -}}
+  {{- fail "productHealth.secretNames and productHealth.edgeTargets must be lists" -}}
+{{- end -}}
+{{- if and $health.edgeTargets (not $health.secretNames) -}}
+  {{- fail "edgeTargets require the product Secret inventory" -}}
+{{- end -}}
+{{- if $health.secretNames -}}
+{{- if or (not .Values.collectLogs) (not .Values.productNamespace) .Values.grafana.alertRulesConfigMap -}}
+  {{- fail "productHealth requires productNamespace, log collection and the bundled Grafana rule mount" -}}
+{{- end -}}
+{{- $label := "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?" -}}
+{{- $dnsName := printf "^%s(\\.%s)*$" $label $label -}}
+{{- $names := dict -}}
+{{- range $name := $health.secretNames -}}
+  {{- if or (not (kindIs "string" $name)) (gt (len (toString $name)) 253) (not (regexMatch $dnsName (toString $name))) (hasKey $names (toString $name)) -}}
+    {{- fail "productHealth.secretNames must contain unique Kubernetes Secret names" -}}
+  {{- end -}}
+  {{- $_ := set $names $name true -}}
+{{- end -}}
+{{- $targets := dict -}}
+{{- range $target := $health.edgeTargets -}}
+  {{- if not (kindIs "map" $target) -}}
+    {{- fail "each productHealth.edgeTargets entry must be a map" -}}
+  {{- end -}}
+  {{- if or (not (kindIs "string" $target.name)) (not (regexMatch (printf "^%s$" $label) (toString $target.name))) (hasKey $targets (toString $target.name)) -}}
+    {{- fail "productHealth.edgeTargets must have unique DNS label names" -}}
+  {{- end -}}
+  {{- if or (not (regexMatch $ipv4Host (toString $target.address))) (regexMatch $excludedPrefix (toString $target.address)) -}}
+    {{- fail "each productHealth edge address must be one unicast IPv4 host" -}}
+  {{- end -}}
+  {{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString $target.port))) (gt (int $target.port) 65535) -}}
+    {{- fail "each productHealth edge port must be valid" -}}
+  {{- end -}}
+  {{- if or (not (kindIs "string" $target.serverName)) (gt (len (toString $target.serverName)) 253) (not (regexMatch $dnsName (toString $target.serverName))) -}}
+    {{- fail "each productHealth edge serverName must be a DNS name" -}}
+  {{- end -}}
+  {{- $_ := set $targets $target.name true -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.collectLogs -}}
 {{- if or (not (regexMatch $ipv4Host $address)) (regexMatch $excludedPrefix $address) -}}
   {{- fail "apiServer.address must be the single-node k3s API backend address (one unicast IPv4 host)" -}}
 {{- end -}}

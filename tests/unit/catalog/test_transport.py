@@ -743,6 +743,23 @@ class RealTLSContracts(unittest.TestCase):
         ):
             client.request("POST", "/" + INDEX + "/_search", {})
 
+    @unittest.skipUnless(
+        hasattr(ssl.SSLSocket, "get_unverified_chain"), "requires Python 3.13"
+    )
+    def test_peer_certificates_require_a_verified_handshake(self):
+        client = transport.OpenSearchClient(PEER, self.ca, PASSWORD)
+        self.assertEqual(
+            [ssl.PEM_cert_to_DER_cert(self.ca.decode("ascii"))],
+            client.peer_certificates(),
+        )
+        with (
+            patch.object(transport, "HOST", "wrong-host"),
+            self.assertRaisesRegex(
+                ValueError, "catalog_transport_request_failed$"
+            ),
+        ):
+            client.peer_certificates()
+
     def assert_slow_framing_obeys_deadline(self, prefix, suffix):
         stopped = threading.Event()
 
