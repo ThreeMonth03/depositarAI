@@ -135,32 +135,9 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
         )
         prefix = "plugin-limit-count:v1:/routes/turn:1:"
         # Run as the gateway's own restricted Redis user.
-        shell = """set -eu
-redis-server --port 0 --unixsocket /tmp/redis.sock --unixsocketperm 700 \
- --save '' --appendonly no --dir /tmp --pidfile /tmp/redis.pid \
- --logfile /tmp/redis.log --daemonize yes
-for attempt in $(seq 50); do
- redis-cli -s /tmp/redis.sock ping >/dev/null 2>&1 && break
- sleep 0.1
-done
-admin() { redis-cli -s /tmp/redis.sock "$@"; }
-admin ACL SETUSER gateway on '>fixture' "~$2*" $3 >/dev/null
-admin SET "$2live" 3 EX 100 >/dev/null
-admin SET "$2$4" 2 EX 100 >/dev/null
-admin SET "$2empty" 0 EX 100 >/dev/null
-admin SET "$2forever" 5 >/dev/null
-admin SET "$2gone" 1 PX 1 >/dev/null
-sleep 0.05
-redis-cli -s /tmp/redis.sock --user gateway --pass fixture \
- --no-auth-warning EVAL "$1" 6 \
- "$2live" "$2$4" "$2empty" "$2forever" "$2gone" "$2missing"
-admin GET "$2live"
-admin GET "$2$4"
-admin GET "$2empty"
-admin GET "$2forever"
-admin EXISTS "$2gone" "$2missing"
-admin TTL "$2live"
-"""
+        shell = (Path(__file__).parent / "fixtures/quota_refund.sh").read_text(
+            encoding="utf-8"
+        )
         result = run(
             [
                 "--entrypoint",
@@ -171,10 +148,10 @@ admin TTL "$2live"
                 "refund-script",
                 script,
                 prefix,
-                rules,
                 # A source network's key carries the HMAC the adapter names
                 # it by.
                 "network:" + "c" * 64 + ":" + "b" * 64 + ":20000",
+                *rules.split(),
             ]
         )
         self.assertEqual(result.returncode, 0, result.stderr[-3000:])

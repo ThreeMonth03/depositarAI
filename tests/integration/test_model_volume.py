@@ -473,15 +473,9 @@ class ModelVolumeDockerTests(ModelFixture):
             identifier,
             "python",
             "-c",
-            "import errno, pathlib, sys\n"
-            "target = pathlib.Path('/models/nested/model')\n"
-            "assert target.read_text() == sys.argv[1]\n"
-            "try:\n"
-            "    target.chmod(0o600)\n"
-            "except OSError as error:\n"
-            "    assert error.errno == errno.EROFS\n"
-            "else:\n"
-            "    raise AssertionError('writable mount')\n",
+            (
+                Path(__file__).parent / "fixtures/model_readonly_probe.py"
+            ).read_text(encoding="utf-8"),
             f"{self.fixture}-embedding",
         )
         self.assertEqual(0, result.returncode)

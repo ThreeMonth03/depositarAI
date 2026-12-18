@@ -242,8 +242,9 @@ class GPUHostGatherTests(unittest.TestCase):
         probes = [call for call in runner.calls if call[0][0] == "python3"]
         self.assertEqual(len(probes), 1)
         self.assertEqual(probes[0][0][-1], "/catalog")
-        self.assertIn("path.lstat()", probes[0][0][-2])
-        self.assertNotIn("read_text", probes[0][0][-2])
+        program = Path(probes[0][0][-2]).read_text(encoding="utf-8")
+        self.assertIn("path.lstat()", program)
+        self.assertNotIn("read_text", program)
 
     def test_nonfinite_clock_or_total_deadline_rejected(self):
         for tick in (float("nan"), float("inf")):

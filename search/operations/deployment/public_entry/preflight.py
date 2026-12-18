@@ -518,19 +518,7 @@ def verify_entry_generation(call, entry, key):
     )
 
 
-TARGET_BFF_PROBE = """
-from http.client import HTTPConnection
-import json
-import sys
-authority, key, path, header = json.load(sys.stdin)
-connection = HTTPConnection("127.0.0.1", 8000, timeout=5)
-connection.request(
-    "GET", path, headers={"Host": authority, "X-Depositar-Edge-Key": key}
-)
-reply = connection.getresponse()
-if reply.status == 200:
-    print(reply.getheader(header, ""))
-"""
+TARGET_BFF_PROBE = Path(__file__).with_name("bff_generation_probe.py")
 
 
 def verify_native_generations(call, native_public, entry, target):
@@ -547,8 +535,10 @@ def verify_native_generations(call, native_public, entry, target):
             NATIVE_PUBLIC_HEADER,
         ]
     ).encode("ascii")
+    # This probe also runs in older images without the helper file.
+    probe = TARGET_BFF_PROBE.read_text(encoding="utf-8")
     response = call(
-        ["exec", "-i", target, "python", "-I", "-S", "-c", TARGET_BFF_PROBE],
+        ["exec", "-i", target, "python", "-I", "-S", "-c", probe],
         input_bytes=request,
     )
     _require(

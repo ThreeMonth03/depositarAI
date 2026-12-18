@@ -17,24 +17,13 @@ from tests.integration.network_fixture import compose_networks
 pytestmark = [pytest.mark.web, pytest.mark.web_intranet]
 
 
-HEALTH_SERVER = """from http.server import BaseHTTPRequestHandler, HTTPServer
-class Handler(BaseHTTPRequestHandler):
- def log_message(self, *args): pass
- def do_GET(self):
-  self.send_response(200); self.end_headers()
-  self.wfile.write(b'{"status":"ok"}')
-HTTPServer(('0.0.0.0', 8000), Handler).serve_forever()
-"""
+HEALTH_SERVER = (
+    Path(__file__).parent / "fixtures/intranet_health_server.py"
+).read_text(encoding="utf-8")
 
-CLIENT = """import http.client, json, sys
-connection = http.client.HTTPConnection('entry', 8080, timeout=5)
-connection.request('GET', sys.argv[1], headers=json.loads(sys.argv[2]))
-peer = connection.sock.getsockname()[0]
-response = connection.getresponse()
-print(json.dumps({'peer':peer, 'status':response.status,
-                 'body':response.read(4096).decode()}))
-connection.close()
-"""
+CLIENT = (Path(__file__).parent / "fixtures/intranet_client.py").read_text(
+    encoding="utf-8"
+)
 
 
 @unittest.skipUnless(
