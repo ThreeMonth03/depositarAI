@@ -697,10 +697,10 @@ def donor_lookup(context):
             exported=Path(service["donor_cache"]),
             bundle=bundle,
         )
-        _require(
-            donor is not None
-            and donor["manifest_sha256"] == service["donor_manifest_sha256"]
-        )
+        if donor is None or (
+            donor["manifest_sha256"] != service["donor_manifest_sha256"]
+        ):
+            raise RuntimeError("catalog_vector_reuse_evidence_invalid")
         donors = [donor]
     else:
         donors = _sources(context, profile)

@@ -134,12 +134,11 @@ class EdgeIdentity:
 
     def check_key(self, headers):
         values = [value for name, value in headers if name.lower() == EDGE_KEY]
+        secret = self.secret
         if (
-            not self.required
+            secret is None
             or len(values) != 1
-            or not secrets.compare_digest(
-                values[0], self.secret.encode("ascii")
-            )
+            or not secrets.compare_digest(values[0], secret.encode("ascii"))
         ):
             raise SessionError(401, "authentication_required")
 
@@ -192,7 +191,8 @@ class EdgeIdentity:
         :param headers: raw ASGI request headers.
         :return: the hex proof, or None without one valid entrance nonce.
         """
-        if not self.required:
+        secret = self.secret
+        if secret is None:
             return None
         nonces = [
             value for name, value in headers if name.lower() == QUOTA_NONCE
@@ -200,7 +200,7 @@ class EdgeIdentity:
         if len(nonces) != 1 or not re.fullmatch(rb"[0-9a-f]{32}", nonces[0]):
             return None
         return hmac.new(
-            self.secret.encode("ascii"),
+            secret.encode("ascii"),
             b"depositar-quota-refund:" + nonces[0],
             hashlib.sha256,
         ).hexdigest()

@@ -185,7 +185,9 @@ def _record_model_call(trace, stage, result, elapsed):
         if type(result.get(key)) is int and 0 <= result[key] < 2**63
     }
     reported = result.get("model_http_ms")
-    if type(reported) in (int, float) and 0 <= reported < 2**63:
+    if (type(reported) is int or type(reported) is float) and (
+        0 <= reported < 2**63
+    ):
         counts["model_http_ms"] = reported
     elif elapsed is not None:
         counts["model_http_ms"] = elapsed

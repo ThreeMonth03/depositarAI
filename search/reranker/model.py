@@ -125,7 +125,7 @@ class Ranker:
                     .tolist()
                 )
         finally:
-            if tick is not None:
+            if tick is not None and mask is not None:
                 elapsed = perf_counter_ns() - tick
                 count = mask.sum().item()
                 if type(count) is int:

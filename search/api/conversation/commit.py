@@ -56,7 +56,7 @@ from .notice_codes import coded, join_notices
 from .time import relative_literals, stated_day_offset
 
 if TYPE_CHECKING:
-    from .extract import TurnEvidence
+    from .extract import TextEvidence, TurnEvidence
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ class PreparedTurn:
     followup_notice: str | None = None
     file_browse_unverified: bool = False
     switch_topic: bool = False
-    evidence: "TurnEvidence | None" = None
+    evidence: "TurnEvidence[TextEvidence | None] | None" = None
 
 
 @dataclass(frozen=True)
@@ -366,6 +366,8 @@ def date_commit_question(request, state, calendar):
         )
     ):
         return f"「{named}」應如何納入搜尋期間？請確認日期或提供起訖。"
+    if time is None or time.start is None or time.end is None:
+        return None
     if modified and single_closed_year(time, low, high):
         named = named or f"{time.start[:4]} 年"
         return f"「{named}」應涵蓋哪一段期間？請提供起訖年份。"

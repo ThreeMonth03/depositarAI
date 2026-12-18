@@ -859,8 +859,12 @@ def answers_request(checked, ranges, question, cited):
         checked,
         (match for match, _ in ranges if _calendar_range(checked, match)),
     ).lower()
-    records = list(_supported_record_spans(text, cited, question))
-    if None in records or _STATED_VALUE.search(_omit_matches(text, records)):
+    records = []
+    for record in _supported_record_spans(text, cited, question):
+        if record is None:
+            return True
+        records.append(record)
+    if _STATED_VALUE.search(_omit_matches(text, records)):
         return True
     if not (values := list(_QUANTITY.finditer(text))):
         return False

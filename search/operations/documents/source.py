@@ -295,16 +295,18 @@ def acquire(cache_root, resource, *, refresh=False, now=None):
             record = cache.load(descriptor, key, identity)
             if record is not None and record["acquired_at"] > now:
                 raise SourceError("document_cache_clock_invalid")
-            hit = (
-                record is not None
-                and not refresh
-                and now - record["acquired_at"] < CACHE_TTL_SECONDS
-            )
-            if not hit:
+            if (
+                record is None
+                or refresh
+                or now - record["acquired_at"] >= CACHE_TTL_SECONDS
+            ):
+                hit = False
                 body, response = fetch(resource)
                 record = cache.store(
                     descriptor, key, identity, body, response, now
                 )
+            else:
+                hit = True
             return {
                 "local_path": root / cache.body_name(record["sha256"]),
                 "sha256": record["sha256"],

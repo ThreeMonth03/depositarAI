@@ -961,7 +961,11 @@ class RetrievalEngine:
                         ranking_deadline,
                     )
                     remaining()
-                    digests = value.pop("_reranker_digests", None)
+                    digests = (
+                        value.pop("_reranker_digests", None)
+                        if value is not None
+                        else None
+                    )
                     order, scores = validate_ranking(
                         value, len(payload["passages"])
                     )

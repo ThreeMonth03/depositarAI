@@ -69,10 +69,14 @@ class TraceSink:
         self._next_prune = 0.0
 
     def start(self):
-        if self.root is None or self._thread is not None or self._closed:
+        store = self.store
+        if store is None or self._thread is not None or self._closed:
             return
         self._thread = threading.Thread(
-            target=self._run, name="private-search-trace", daemon=True
+            target=self._run,
+            args=(store,),
+            name="private-search-trace",
+            daemon=True,
         )
         self._thread.start()
 
@@ -295,21 +299,21 @@ class TraceSink:
             self._condition.wait(0.1)
             return "idle", None
 
-    def _run(self):
+    def _run(self, store: TraceStore):
         while True:
             if time.monotonic() >= self._next_prune:
-                self._maintenance()
+                self._maintenance(store)
             operation, value = self._next()
             if operation == "stop":
                 return
             if operation == "seal":
-                self._seal()
+                self._seal(store)
                 with self._condition:
                     if not self._deletes:
                         return
                 continue
             try:
-                self._perform(operation, value)
+                self._perform(store, operation, value)
                 if operation != "idle":
                     self._healthy = True
             except (OSError, ValueError, TypeError, RecursionError):
@@ -321,31 +325,31 @@ class TraceSink:
                     self._inflight_size = 0
                     self._inflight = None
 
-    def _perform(self, operation, value):
+    def _perform(self, store: TraceStore, operation, value):
         if operation == "delete":
-            self._delete(value)
+            self._delete(store, value)
         elif operation == "gaps":
-            self._gaps(*value)
+            self._gaps(store, *value)
         elif operation == "event":
-            self._write(value)
+            self._write(store, value)
 
-    def _maintenance(self):
+    def _maintenance(self, store: TraceStore):
         try:
-            self.store.prune()
+            store.prune()
             self._healthy = True
             self._reap()
         except (OSError, ValueError, TypeError, RecursionError):
             self._healthy = False
         self._next_prune = time.monotonic() + 30
 
-    def _write(self, event):
+    def _write(self, store: TraceStore, event):
         identifier = event["test_session_id"]
         if not self._allowed(event):
             return
         write = (
-            self.store.attach_overview
+            store.attach_overview
             if "overview_update" in event
-            else self.store.append
+            else store.append
         )
         status = write(event, allowed=lambda: self._allowed(event))
         with self._condition:
@@ -366,17 +370,17 @@ class TraceSink:
                 ):
                     session.capture_status = "queued"
 
-    def _delete(self, identifier):
-        self.store.delete(identifier)
+    def _delete(self, store: TraceStore, identifier):
+        store.delete(identifier)
         with self._condition:
             self._sessions[identifier].deletion_status = "complete"
 
-    def _gaps(self, identifier, gaps):
+    def _gaps(self, store: TraceStore, identifier, gaps):
         for turn, status in gaps.items():
             with self._condition:
                 if self._sessions[identifier].deletion_status != "none":
                     return
-            self.store.gap(identifier, turn, status)
+            store.gap(identifier, turn, status)
 
     def _failure(self, operation, value):
         with self._condition:
@@ -403,7 +407,7 @@ class TraceSink:
                 and time.monotonic() < self._deadline
             )
 
-    def _seal(self):
+    def _seal(self, store: TraceStore):
         with self._condition:
             identifiers = [
                 (identifier, session.epoch)
@@ -418,7 +422,7 @@ class TraceSink:
             try:
                 with self._condition:
                     self._inflight = identifier
-                self.store.seal(
+                store.seal(
                     identifier,
                     allowed=lambda: self._seal_allowed(identifier, epoch),
                 )

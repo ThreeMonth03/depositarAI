@@ -366,7 +366,7 @@ class SearchTrace:
         plan = result.plan if result is not None else None
         if plan is None:
             missing.append("executed_plan")
-        if search is None:
+        if result is None or result.search is None:
             missing.append("catalog_identity")
         elif result.search.rerank_scores is None:
             missing.append("reranker_scores")

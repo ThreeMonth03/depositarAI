@@ -156,10 +156,8 @@ class Intents:
 
     def verify(self, identifier, document, *, compact=False):
         value = self.read(identifier)
-        _require(
-            value is not None and _digest(document) == value["sha256"],
-            "catalog_direct_readback_intent_mismatch",
-        )
+        if value is None or _digest(document) != value["sha256"]:
+            raise RuntimeError("catalog_direct_readback_intent_mismatch")
         if compact and "pending" in value:
             del value["pending"]
             self._write(identifier, value, replace=True)

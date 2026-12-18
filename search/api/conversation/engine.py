@@ -255,7 +255,7 @@ _AFFIRMATIVE = re.compile(
 )
 
 
-def confirmed_range(request):
+def confirmed_range(request: TurnRequest):
     """Return the scoped request, accepted bounds and coverage-only flag.
 
     The offer is either a reversed range in order or the range covering
@@ -1284,7 +1284,7 @@ def _pending_distance_query(request):
     return extract.cue_text(resumed, waived_time(resumed))
 
 
-def _resumable(request):
+def _resumable(request: TurnRequest):
     """Drop a pending reference that supplies no reusable search context.
 
     Read the reply on its own against the current state. A pending date
@@ -2245,7 +2245,7 @@ def _before_planning(request, calendar, waived, response, text):
 
 
 async def _plan(
-    request,
+    request: TurnRequest,
     request_id,
     call,
     response,

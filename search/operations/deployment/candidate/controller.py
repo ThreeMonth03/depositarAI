@@ -366,26 +366,29 @@ class Session:
         snapshot = self.provider.observe(self.members(), self.catalogs())
         self.provider._checkpoint_authorities()
         self.catalog_snapshots = snapshot["catalog_snapshots"]
-        if self.candidate is not None:
-            own = self.candidate.compose
+        record = self.record
+        if record is not None:
+            # attach_record verifies that the attached candidate and record
+            # describe the same Compose project before publishing either.
+            own = record["compose"]
             rows = snapshot["groups"][own["name"]]
             require(
                 {row["Id"] for row in rows}
-                == set(self.record["container_ids"].values()),
+                == set(record["container_ids"].values()),
                 "candidate_inventory_changed",
             )
             proof = snapshot["backend_proofs"][own["name"]]
-            if self.record.get("runtime") is not None:
+            if (expected := record.get("runtime")) is not None:
                 release_controller._same(
                     proof,
-                    self.record["runtime"],
+                    expected,
                     "shared_backend_candidate_runtime_changed",
                 )
             self.last_candidate = proof
             web = next(
                 row
                 for row in rows
-                if row["Id"] == self.record["container_ids"]["web"]
+                if row["Id"] == record["container_ids"]["web"]
             )
             self.candidate_endpoint = web["NetworkSettings"]["Networks"][
                 own["networks"]["website"]["name"]
@@ -779,10 +782,8 @@ def candidate_rows(docker, record, compose_file):
 
 
 def start(profile, store, record):
-    require(
-        record is not None and record["phase"] in {"prepared", "running"},
-        "candidate_not_prepared",
-    )
+    if record is None or record["phase"] not in {"prepared", "running"}:
+        raise SharedBackendError("shared_backend_candidate_not_prepared")
     disposable(profile, record)
     with live(profile, record) as session:
         if record["phase"] == "running":

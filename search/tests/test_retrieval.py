@@ -276,6 +276,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         for value, warning in (
             (BackendTimeout("PRIVATE"), "rerank_timeout"),
             (BackendFailure("PRIVATE"), "rerank_unavailable"),
+            (None, "rerank_unavailable"),
             (
                 {"order": [0, 1], "model_revision": MODEL_REVISION},
                 "rerank_unavailable",

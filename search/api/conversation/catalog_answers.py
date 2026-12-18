@@ -542,10 +542,9 @@ def _select_resources(output, evidence_rows, all_rows, question, lang):
         )[lang]
     else:
         message = ("目錄列出的資源", "Catalog resource entries")[lang]
-        if selection.order != "as_selected":
-            selected = _version_order(
-                selected, all_rows, selection.order == "latest"
-            )
+        order = selection.order if selection is not None else "as_selected"
+        if order != "as_selected":
+            selected = _version_order(selected, all_rows, order == "latest")
     return status, message, selected[:MAX_CITATIONS]
 
 

@@ -1,9 +1,11 @@
 """Validate and normalize user queries before planning or retrieval."""
 
+from __future__ import annotations
+
 import unicodedata
 
 
-def read_query(query):
+def read_query(query: object) -> tuple[str, None] | tuple[None, str]:
     """Return the normalized query or the reason it cannot be read."""
     if not isinstance(query, str) or not 1 <= len(query) <= 512:
         return None, "query length"
@@ -17,8 +19,8 @@ def read_query(query):
     return query, None
 
 
-def checked_query(query):
+def checked_query(query: object) -> str:
     normalized, error = read_query(query)
-    if error is not None:
+    if normalized is None:
         raise ValueError(error)
     return normalized

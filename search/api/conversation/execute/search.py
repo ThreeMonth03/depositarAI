@@ -176,8 +176,8 @@ async def _search_periods(
     load_bundle,
     load_withdrawals,
 ):
-    anchored = plan.time is not None and plan.action == "new_search"
-    if anchored and len(plan.period_selection.sides) == 1:
+    anchor = plan.time if plan.action == "new_search" else None
+    if anchor is not None and len(plan.period_selection.sides) == 1:
         return None
     bundle = await asyncio.to_thread(load_bundle, settings)
     excluded = load_withdrawals(settings).ids
@@ -188,13 +188,13 @@ async def _search_periods(
         bundle.condition_metadata,
         excluded,
     )
-    if anchored:
-        if not selected or selected[1][1].compile() != plan.time.compile():
+    if not selected:
+        return None
+    if anchor is not None:
+        if selected[1][1].compile() != anchor.compile():
             return None
         plan = without_time(plan)
         state = state.model_copy(update={"time": None})
-    if not selected:
-        return None
     if len(selected) == 1:
         key, period = selected[0]
         stated = bundle.condition_metadata[key].get("temporal", {})
