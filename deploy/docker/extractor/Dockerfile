@@ -1,9 +1,9 @@
-FROM eclipse-temurin:21-jdk-jammy@sha256:22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1 AS temurin
+FROM eclipse-temurin:21-jdk-jammy@sha256:22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1 AS temurin-base
 
 # Hosted builds can override this empty context with previously shipped JARs.
 FROM scratch AS extractor-jar-cache
 
-FROM temurin AS downloads
+FROM temurin-base AS downloads
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Retry HTTP failures and successful responses with incorrect bytes.
 # Install a JAR only after it matches the reviewed Maven checksum.
@@ -60,12 +60,12 @@ afae6c23a9d77349e3c8a2128903e8d4fabcdefdda0d865300556b23541ac8a3 https://repo.ma
 JAR_PINS
 SH
 
-FROM temurin AS compiler
+FROM temurin-base AS compiler
 COPY --from=downloads /lib-jars/ /lib-jars/
 COPY deploy/docker/extractor/Main.java /source/Main.java
 RUN --network=none javac --release 21 -proc:none -encoding UTF-8 -cp '/lib-jars/*' -d /classes /source/Main.java
 
-FROM temurin
+FROM temurin-base
 USER root
 COPY --from=downloads --chown=root:root /lib-jars/ /opt/depositarai-extractor/lib/
 COPY --from=compiler --chown=root:root /classes/ /opt/depositarai-extractor/classes/

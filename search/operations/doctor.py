@@ -17,6 +17,8 @@ import subprocess
 from functools import partial
 from pathlib import Path
 
+from search.operations import dockerfile
+
 from .config import (
     ROOT,
     ProductConfig,
@@ -34,10 +36,7 @@ from .shared.source_identity import (
     run_captured_command as subprocess_runner,
 )
 
-PROBE_IMAGE = (
-    "python:3.13.18-slim-bookworm@sha256:"
-    "f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3"
-)
+PROBE_IMAGE = dockerfile.base("deploy/docker/api/Dockerfile", "python-base")
 MAX_COMMAND_OUTPUT = 64 * 1024
 MAX_MANIFEST_BYTES = 128 * 1024
 USAGE_TIMEOUT_SECONDS = 5

@@ -2,11 +2,11 @@
 FROM scratch AS context-inventory
 COPY . /ctx/
 
-FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 AS uv-image
+FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 AS uv-base
 FROM scratch AS uv
-COPY --from=uv-image /uv /uv
+COPY --from=uv-base /uv /uv
 
-FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS base
+FROM python:3.13.18-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS python-base
 # Apply the Bookworm security updates until the pinned Python base includes them.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -22,10 +22,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-FROM base AS sources
+FROM python-base AS sources
 COPY search/ /app/search/
 
-FROM base AS runtime
+FROM python-base AS runtime
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
     uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api -o /tmp/api.lock \

@@ -321,7 +321,7 @@ class RuntimeDependencyTests(unittest.TestCase):
         self,
     ) -> None:
         source = (ROOT / API_DOCKERFILE).read_text()
-        _, source = source.split("FROM base AS runtime\n")
+        _, source = source.split("FROM python-base AS runtime\n")
         runtime, test_stage = source.split("FROM runtime AS tests\n")
         test_stage, production = test_stage.split(
             "FROM runtime AS production\n"

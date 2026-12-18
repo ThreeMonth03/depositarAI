@@ -155,8 +155,8 @@ API_PATTERNS = (
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        "dockerfile_sha256": "ddaff2791d85da283e5dbf614f87c8ed"
-        "2df32a0802ed8e0e713dcc9fb841972b",
+        "dockerfile_sha256": "059b3f3776b2f657d3aca5c24a287512"
+        "5ca8af3e3ac0eacf9252b0d13e5ae65d",
         "dockerignore_sha256": "f6533e0379c97168eb54af1f5"
         "fe4ec889133e517791373de82aa2e29c716bf51",
         "bases": (UV_BASE, PYTHON_BASE),
@@ -181,20 +181,20 @@ RECIPES = {
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
-        "dockerfile_sha256": "bebbe243b6f04630ca6f7925b6cda3aa"
-        "e9cfbb7ee1c7fd3b50d35826b34159a4",
+        "dockerfile_sha256": "f15615d885109aec557cb918a3a23a9a"
+        "c7d0648e1bae07f224beb74162780377",
         "bases": (UV_BASE, PYTHON_BASE),
     },
     "reranker": {
         "dockerfile": "deploy/docker/reranker/Dockerfile",
-        "dockerfile_sha256": "30d904b0d7c641f98b05f83b7c5590c5"
-        "7eee9495affd034d8e5df039020167ca",
+        "dockerfile_sha256": "44019111c7ddb088aa28695601d91c54"
+        "9d6d589dde510f59a5908f029d28e6fa",
         "bases": (UV_BASE, RERANKER_BASE),
     },
     "web-nginx": {
         "dockerfile": "deploy/docker/web-nginx/Dockerfile",
-        "dockerfile_sha256": "53464eeb746f833f78845ebe9f5c1d1c"
-        "8bfcff5fd07b6b42d295289c23d28c1a",
+        "dockerfile_sha256": "0c3d2b1f26fa6aa2f270d24376ca3341"
+        "03b95e275336a71066a5ab1338d19f99",
         "bases": (NODE_BASE, NGINX_BASE),
     },
 }

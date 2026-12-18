@@ -3,9 +3,9 @@
 FROM scratch AS context-inventory
 COPY . /ctx/
 
-FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 AS uv-image
+FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 AS uv-base
 FROM scratch AS uv
-COPY --from=uv-image /uv /uv
+COPY --from=uv-base /uv /uv
 
 FROM pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime@sha256:1262abc856a428933c0477b4be87079173a0b087b7691c47fcb396b7b5775c56 AS runtime-base
 # The CUDA 12.6 tag still ships the vulnerable Noble packages.

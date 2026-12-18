@@ -181,8 +181,9 @@ if (( run_common )); then
   begin_phase npm
 fi
 if [[ "$fixture_mode" == produce ]]; then begin_phase npm; fi
-node_image='mirror.gcr.io/library/node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8'
 if (( build_fixture || run_common )) || [[ "$suite" == browser && -n "${CI_WEB_VISUAL_BASE:-}" ]]; then
+  node_base=$(python3 -B -m search.operations.dockerfile deploy/docker/web-nginx/Dockerfile node-base)
+  node_image="mirror.gcr.io/library/$node_base"
   npm_cache_dir="${CI_NPM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depositar-ai/npm}"
   [[ "$npm_cache_dir" == /* && "$npm_cache_dir" != *,* && \
     "$npm_cache_dir" != *$'\n'* && "$npm_cache_dir" != *$'\r'* ]] || {

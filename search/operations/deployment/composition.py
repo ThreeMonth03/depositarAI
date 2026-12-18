@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from search import eligibility
-from search.operations import model_mount
+from search.operations import dockerfile, model_mount
 from search.operations.config import (
     GPUConfig,
     ProductConfig,
@@ -35,9 +35,8 @@ from search.transport.concurrency import CONCURRENCY_FIELD
 from search.web import site_notice
 from search.web.origin import NATIVE_PUBLIC_VERSION, validate_origin
 
-OLLAMA_IMAGE = (
-    "ollama/ollama:0.40.22@sha256:"
-    "d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06"
+OLLAMA_IMAGE = dockerfile.base(
+    "deploy/docker/ollama/Dockerfile", "scope-model-base"
 )
 # Ollama creates its v2 manifest directory alongside the legacy model files.
 # Give that directory temporary storage and retain the read-only model mount.
