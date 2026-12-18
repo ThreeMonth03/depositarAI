@@ -170,6 +170,19 @@ python3 -I -S -B scripts/ci/contribution.py \
   --input "$issue_event"
 ```
 
+## Shrinking CI baselines
+
+Run `make check-embedded-programs` when extracting retained inline code.
+Remove the corresponding entries from the shrink-only
+[embedded-program baseline](scripts/ci/programs-in-strings.md).
+
+Run `make typecheck` when changing Python files. If a changed or renamed
+file has entries in `.basedpyright/baseline.json` at the merge base, fix
+all of its type errors and remove its entries. Remove entries for deleted
+files too. The baseline may only lose entries, including for files outside
+the diff. CI also rejects new type errors. Both checks compare against the
+merge base of `PROGRAMS_BASE`, `BASE_SHA` or `origin/main`, in that order.
+
 ## Adopting a trained model
 
 Every adoption or deployment of a trained model version must satisfy the

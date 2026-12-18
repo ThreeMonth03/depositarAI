@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+python3 -I -S -B scripts/ci/typecheck-baseline.py \
+  --base="${PROGRAMS_BASE:-${BASE_SHA:-origin/main}}"
+
 baseline=.basedpyright/baseline.json
 temporary_baseline=$(mktemp)
 trap 'rm -f "$temporary_baseline"' EXIT
