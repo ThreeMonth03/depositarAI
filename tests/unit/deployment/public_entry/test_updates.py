@@ -759,9 +759,7 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         )
         shutil.copytree(source / "deploy/config", target / "deploy/config")
         shutil.copytree(source / "deploy/edge-tls", target / "deploy/edge-tls")
-        profile = (
-            target / "search/operations/deployment/public_entry/profile.py"
-        )
+        assets = target / "search/operations/deployment/edge_assets.py"
         template = (
             target / "deploy/config/public-entry/antibot/nginx.conf.template"
         )
@@ -771,7 +769,7 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             (controller, "const BLOCK_MS", "// Verify controller drift."),
             (plugin, "return _M", "-- Verify plugin drift."),
             (
-                profile,
+                assets,
                 '    route("public-help", "/help", ["GET", "HEAD"])',
                 '    route("new-route", "/new-route", ["GET"])',
             ),

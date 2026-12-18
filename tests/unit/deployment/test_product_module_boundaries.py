@@ -131,6 +131,7 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.deployment.composition",
     "search.operations.deployment.cutover",
     "search.operations.deployment.cutover_catalog",
+    "search.operations.deployment.edge_tls_config",
     "search.operations.deployment.first_activation",
     "search.operations.deployment.gateway",
     "search.operations.deployment.inference",
@@ -681,6 +682,12 @@ class ProductModuleBoundaryTests(unittest.TestCase):
 
 
 class K3sEntryPointBoundaryTests(unittest.TestCase):
+    def test_asset_renderer_excludes_compose_imports(self):
+        sources = ("search/operations/deployment/k3s_assets.py",)
+        self.assertEqual(
+            [], compose_import_chains(sources, COMPOSE_OPERATOR_MODULES)
+        )
+
     def test_retained_sources_exclude_compose_imports(self):
         for command, sources, _, extra_forbidden in K3S_ENTRY_POINTS:
             with self.subTest(command=command):

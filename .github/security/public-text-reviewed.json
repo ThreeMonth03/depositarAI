@@ -231,6 +231,11 @@
         "de3c2cd67db4e4ea228ec5a1601df26e7934484f6a9373569e11cb2b95fe2914"
       ]
     },
+    "search/operations/deployment/edge_assets.py": {
+      "host_port": [
+        "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615"
+      ]
+    },
     "search/operations/deployment/k3s_assets.py": {
       "host_port": [
         "11515a43036c9991300a4c652038d473dadd3a4c150186e07b080d98e3f69b8c",
@@ -248,11 +253,6 @@
       "host_port": [
         "a58eab094a8b62c0ae9b42eb848394e420608661567edb1ba0a2b406e5396f8d",
         "b0e735fa9ddca8685248619e7d82c54d2496a4fb668f0e685fb13a58e4ca08de"
-      ]
-    },
-    "search/operations/deployment/public_entry/profile.py": {
-      "host_port": [
-        "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615"
       ]
     },
     "search/operations/deployment/release/runtime.py": {
