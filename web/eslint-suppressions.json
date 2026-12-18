@@ -1,9 +1,4 @@
 {
-  "src/api.ts": {
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 1
-    }
-  },
   "src/condition-tools.tsx": {
     "@typescript-eslint/no-misused-promises": {
       "count": 3

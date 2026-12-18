@@ -220,11 +220,6 @@
         "6d9e1b6cdcfebd2386ddde145f55c1c10742edb8903c51cc7a1864458dd37be9"
       ]
     },
-    "scripts/test-search-web.sh": {
-      "host_port": [
-        "6c3ec6e9831d5808a5a24f826a51b1a7ac0e306f4428cb53069e245a9e3572f7"
-      ]
-    },
     "search/api/retrieval/index.py": {
       "host_port": [
         "1f903587813c048ae47b854a03f7f34c6aeddf8f4bc20c499e81ee636f430e18"
@@ -1138,13 +1133,6 @@
     "scripts/ci/web-browser.sh": {
       "host_port": [
         "6c3ec6e9831d5808a5a24f826a51b1a7ac0e306f4428cb53069e245a9e3572f7"
-      ]
-    }
-  },
-  "The browser CI health check uses loopback inside the Nginx fixture container.": {
-    "scripts/ci/web-browser.sh": {
-      "host_port": [
-        "f27521b091109ee63a10ed1c87521a01ccd62a43241f7fee6a4fb6943fd28303"
       ]
     }
   }

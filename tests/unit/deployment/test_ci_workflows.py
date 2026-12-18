@@ -210,6 +210,24 @@ class WorkflowSyntaxTests(unittest.TestCase):
             publish[enforcement:],
         )
 
+    def test_weekly_exception_review_only_runs_the_repository_report(self):
+        source = (WORKFLOWS / "exception-review.yml").read_text(
+            encoding="utf-8"
+        )
+        workflow = yaml.load(source, yaml.BaseLoader)
+        self.assertEqual({"schedule"}, workflow["on"].keys())
+        self.assertEqual(
+            {"contents": "read", "issues": "write"}, workflow["permissions"]
+        )
+        job = workflow["jobs"]["report"]
+        self.assertEqual(
+            f"{DRAFT_GATE} && github.event_name == 'schedule'", job["if"]
+        )
+        self.assertEqual(
+            ["/usr/bin/python3 -B -m scripts.ci.exception_report"],
+            [step["run"] for step in job["steps"] if "run" in step],
+        )
+
     def test_literal_run_blocks_are_valid_bash(self) -> None:
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
             blocks = literal_run_blocks(path.read_text(encoding="utf-8"))
