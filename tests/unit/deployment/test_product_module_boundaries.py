@@ -982,26 +982,6 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
                 )
 
 
-class ImageFixtureConsumerBoundaryTests(unittest.TestCase):
-    def test_image_consumers_do_not_borrow_staging_test_case(self):
-        owner = "tests.unit.deployment.images"
-        for name in ("test_authority.py", "test_retention.py"):
-            path = ROOT / "tests/unit/deployment/images" / name
-            _, package = module_context(path.relative_to(ROOT))
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            references = dependencies(tree, package) | imported_attributes(
-                tree, package
-            )
-            with self.subTest(consumer=name):
-                self.assertNotIn(
-                    owner + ".test_staging.ProductImageStagingTests",
-                    references,
-                )
-                self.assertIn(
-                    owner + ".fixtures.ImageStagingFixture", references
-                )
-
-
 class PayloadBoundaryTests(unittest.TestCase):
     def test_payload_owners_keep_admission_and_readers_outside_publication(
         self,

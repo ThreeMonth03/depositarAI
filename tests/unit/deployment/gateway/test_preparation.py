@@ -9,20 +9,23 @@ import json
 import os
 import tempfile
 import unittest
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 
 from search.operations.config import NativePublicEntry
 from search.operations.deployment import composition, tls
-from search.operations.deployment.gateway import bindings
+from search.operations.deployment.gateway import activation, bindings
 from search.operations.deployment.gateway import preparation as gateway
 from search.operations.deployment.release import runtime as release_runtime
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.unit.deployment.gateway.test_runtime import evidence
+from tests.unit.deployment.network_fixtures import NetworkCommands
 from tests.unit.deployment.release.test_host import (
     SnapshotDocker,
 )
@@ -715,3 +718,270 @@ class GatewayPreparationTests(unittest.TestCase):
             before, (prepared.stat().st_ino, prepared.read_bytes())
         )
         self.docker.call.assert_not_called()
+
+
+@unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
+def probe_report(identity, options):
+    """A successful native probe report with its sealed receipts."""
+    report = {
+        "schema_version": 1,
+        **identity,
+        "status": "ready",
+        "code": "ready",
+        "gateway_http_verified": True,
+        "model_warmup_verified": False,
+        "readiness_verified": False,
+        "private_release_acceptance_required": True,
+        "gateway_runtime_validation_required": True,
+        "confers_runtime_authority": False,
+        "active_changed": False,
+        "search_quality_verified": False,
+        "probe_runtime": {
+            "container_id": "f" * 64,
+            "run_id": options["run_id"],
+            "helper_removed_verified": True,
+            "host_network_verified": True,
+        },
+        "website": {
+            "schema_version": 1,
+            **identity,
+            "website_ready": True,
+            "two_turn_search_verified": True,
+            "session_reset_verified": True,
+            "search_quality_verified": False,
+            "code": "ready",
+            "turns": [
+                {"version": 1, "cards": 1, "elapsed_ms": 1},
+                {"version": 2, "cards": 1, "elapsed_ms": 1},
+            ],
+            "overview": {"status": "ok", "sentences": 1, "elapsed_ms": 1},
+        },
+    }
+    native_identity = {
+        "schema_version": 1,
+        **identity,
+        "run_id": options["run_id"],
+        "image_id": options["image_proof"]["image_id"],
+        "container_name": "depositar-ai-gateway-probe-" + options["run_id"],
+        "probe_sha256": activation.hashlib.sha256(
+            activation.gateway_probe_runtime.SCRIPT.encode()
+        ).hexdigest(),
+        "confers_runtime_authority": False,
+        "active_changed": False,
+    }
+    for filename, record in {
+        "intent.json": {**native_identity, "status": "probe_started"},
+        "container.json": {
+            **native_identity,
+            "status": "probe_created",
+            "container_id": "f" * 64,
+        },
+        "complete.json": {
+            **native_identity,
+            "status": "probe_complete",
+            "report": report,
+        },
+    }.items():
+        private_io.write_json(
+            options["directory_fd"], filename, record, max_bytes=16384
+        )
+    return report
+
+
+class GatewayActivationFixture:
+    prepare = GatewayPreparationTests.prepare
+    mock_source = GatewayPreparationTests.mock_source
+
+    def setUp(self, **options):
+        GatewayPreparationTests.setUp(self, **options)
+        self.private_proof = copy.deepcopy(self.values["release_proof"])
+        self.private_proof["lease_sha256"] = (
+            activation.execution.digest_record(self.lease)
+        )
+        self.completed.update(self.private_proof)
+        self.acceptance.return_value = {
+            **self.completed,
+            "runtime_reused": True,
+        }
+        with locked_state(self.config) as store:
+            descriptor = private_io.open_directory(self.slot)
+            try:
+                private_io.write_json(
+                    descriptor,
+                    "complete.json",
+                    self.completed,
+                    replace=True,
+                    max_bytes=1024**2,
+                )
+            finally:
+                os.close(descriptor)
+            store.write("release-candidate.json", self.completed, replace=True)
+        prepared = self.prepare()
+        self.prepared = {**prepared, "preparation_reused": True}
+        self.gateway_root = self.config.state_root / "gateway"
+        self.started = False
+        self.fail_phase = None
+        self.events = []
+        self.routed_proof = {
+            "container_ids": {
+                **self.private_proof["container_ids"],
+                "web-nginx": "d" * 64,
+            },
+            "start_identity_sha256": "a" * 64,
+        }
+        self.gpu_compose = {
+            "name": "depositar-ai-inference-" + "1" * 12,
+            "services": {
+                "scope-model": {},
+                "answer-model": {},
+                "reranker": {},
+            },
+            "networks": {},
+        }
+        self.gpu_images = {
+            "scope-model": {
+                **self.values["images"]["filtered-embedding"],
+                "Id": "sha256:" + "6" * 64,
+            },
+            "answer-model": {"Id": "sha256:" + "7" * 64},
+            "reranker": {"Id": "sha256:" + "8" * 64},
+        }
+        self.context = {
+            "plan": self.plan,
+            "bundle": SimpleNamespace(bundle_id=self.lease["bundle_id"]),
+        }
+        self.authority = {"fixture": "query-authority"}
+        self.key = {"fixture": "credential-authority"}
+        self.image_authority = {
+            "revision": self.revision,
+            "source_manifest_sha256": "e" * 64,
+            "images": {
+                "web-nginx": self.proof,
+                "conversation-api": self.values["image_proof"],
+                "web": {"image_id": self.values["images"]["web"]["Id"]},
+            },
+        }
+        patches = (
+            (activation.gateway, "read_prepared_gateway", self.prepared),
+            (activation.execution, "load_context", self.context),
+            (activation.execution, "operation_lock", nullcontext()),
+            (activation.query, "read_authority", self.authority),
+            (activation.credentials, "read_api_key_authority", self.key),
+            (
+                activation.image_evidence,
+                "read_completed_images",
+                self.image_authority,
+            ),
+            (activation.inference, "_authority", self.image_authority),
+            (activation.composition, "_inference", self.gpu_compose),
+            (activation.inference, "_images", self.gpu_images),
+            (
+                activation.release,
+                "_images",
+                {
+                    role: self.values["images"][role]
+                    for role in ("web", "conversation-api")
+                },
+            ),
+            (
+                activation.execution,
+                "load_images",
+                {
+                    "ollama-embedding": {
+                        "image_id": self.values["images"][
+                            "filtered-embedding"
+                        ]["Id"]
+                    },
+                },
+            ),
+            (
+                activation.composition,
+                "render_composition",
+                {"inference": self.gpu_compose},
+            ),
+            (
+                activation.inference,
+                "_runtime_identity",
+                {"fixture": "gpu-identity"},
+            ),
+            (activation.release, "_sealed_inference", lambda proof: None),
+            (activation.inference, "_gpu", None),
+            (activation.release.inference_runtime, "ownership_proofs", []),
+        )
+        for owner, name, value in patches:
+            if self.repo == self.root or name not in {
+                "read_prepared_gateway",
+                "read_completed_images",
+                "render_composition",
+                "_inference",
+            }:
+                mock.patch.object(owner, name, return_value=value).start()
+        mock.patch.object(
+            activation.release,
+            "_images",
+            side_effect=lambda *args: {
+                role: copy.deepcopy(self.values["images"][role])
+                for role in ("web", "conversation-api")
+            },
+        ).start()
+        mock.patch.object(
+            activation.inference, "_verified_models", side_effect=self.models
+        ).start()
+        mock.patch.object(
+            activation.runtime_docker,
+            "project_inventory",
+            side_effect=self.runtime_inventory,
+        ).start()
+        mock.patch.object(
+            activation.query, "verify_authority", side_effect=self.query
+        ).start()
+        self.pool = NetworkCommands()
+        self.pool.mock_routes(self)
+        self.docker.call.side_effect = self.command
+        self.docker.calls = 128 - activation.REMAINING_COMMANDS
+        self.docker.max_commands = 128
+        fixture = self
+
+        class Host:
+            def __init__(self, *args, **kwargs):
+                self.lease = None
+                self.last = None
+                self.routed = bool(kwargs)
+
+            def verify_gpu_ownership(self, config, runner):
+                pass
+
+            def observe(self, *args, **kwargs):
+                fixture.events.append(
+                    "routed-proof" if self.routed else "private-proof"
+                )
+                self.last = (
+                    {"fixture": "gpu-proof"},
+                    copy.deepcopy(
+                        fixture.routed_proof
+                        if self.routed
+                        else fixture.private_proof
+                    ),
+                )
+                return {}, [], {}
+
+        mock.patch.object(activation.release, "_Host", Host).start()
+        mock.patch.object(activation, "_RoutedHost", Host).start()
+        self.http = mock.Mock(side_effect=self.probe)
+
+    @contextmanager
+    def models(self, *args, **kwargs):
+        yield ({"api": {}, "embedding": {}, "reranker": {}}, lambda: None)
+
+    def runtime_inventory(self, docker, project):
+        self.assertEqual(composition.GATEWAY_PROJECT, project)
+        return (
+            (["d" * 64], {project + "_ingress"})
+            if self.started
+            else ([], set())
+        )
+
+    def query(self, context, *, observe_runtime):
+        observe_runtime()
+        observe_runtime()
+        return self.authority

@@ -38,7 +38,7 @@ from search.operations.deployment.release import runtime as release_runtime
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 from tests.unit.catalog.test_legacy_query import FESS_V8
-from tests.unit.deployment.gateway import test_activation as activation_tests
+from tests.unit.deployment.gateway import test_preparation as preparation_tests
 from tests.unit.deployment.gateway import test_switch as switch_tests
 from tests.unit.deployment.test_composition import catalog
 
@@ -108,12 +108,12 @@ def _write(parent_fd, records):
 
 @unittest.skipIf(os.geteuid() == 0, "gateway operator requires non-root")
 class SwitchRecoveryTests(unittest.TestCase):
-    prepare = activation_tests.GatewayActivationTests.prepare
-    mock_source = activation_tests.GatewayActivationTests.mock_source
-    models = activation_tests.GatewayActivationTests.models
-    query = activation_tests.GatewayActivationTests.query
+    prepare = preparation_tests.GatewayActivationFixture.prepare
+    mock_source = preparation_tests.GatewayActivationFixture.mock_source
+    models = preparation_tests.GatewayActivationFixture.models
+    query = preparation_tests.GatewayActivationFixture.query
     runtime_inventory = (
-        activation_tests.GatewayActivationTests.runtime_inventory
+        preparation_tests.GatewayActivationFixture.runtime_inventory
     )
     probe = switch_tests.GatewaySwitchTests.probe
     names = switch_tests.GatewaySwitchTests.names
