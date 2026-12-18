@@ -61,18 +61,6 @@
     ]
   },
   {
-    "images": ["filtered-embedding", "reranker", "reranker-base", "scope-model"],
-    "issue": 913,
-    "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2026-12-31",
-    "reason": "The vulnerability database added a shadow-utils advisory on 2026-12-17. Ubuntu has fixed login and passwd packages, but the pinned Ollama and CUDA 12.6 PyTorch runtime images were not rebuilt. Refresh the pinned digests or patch the packages in #913.",
-    "packages": [
-      {"type": "ubuntu", "name": "login", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]},
-      {"type": "ubuntu", "name": "passwd", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]}
-    ]
-  },
-  {
     "images": ["compose-redis", "session-redis"],
     "issue": 913,
     "owner": "ThreeMonth03",

@@ -131,19 +131,19 @@ timeoutSeconds: 5
 {{- $name := .name -}}
 {{- $c := .contract -}}
 {{- $imageKey := ternary "web" $name (eq $name "fixture-search") -}}
-{{- $image := default (get $root.Values.images $imageKey) $c.image -}}
+{{- $image := default (get $root.Values.images (default $imageKey $c.imageKey)) $c.image -}}
 {{- if and $root.Values.cpuOnly (hasKey $root.Values.images $imageKey) -}}
 {{- $image = get $root.Values.images $imageKey -}}
 {{- end -}}
 {{- if not (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" (toString $image)) -}}
 {{- fail (printf "an immutable image reference is required for %s" $name) -}}
 {{- end -}}
-{{- $image | quote -}}
+{{- $image -}}
 {{- end -}}
 
 {{- define "shadow.privateFiles" -}}
 - name: private-files
-  image: {{ include "shadow.image" . }}
+  image: {{ include "shadow.image" . | quote }}
   imagePullPolicy: Never
   command: [/bin/sh, -ec]
   {{- if .trace }}
@@ -185,7 +185,7 @@ timeoutSeconds: 5
 {{- $name := .name -}}
 {{- $c := .contract }}
 - name: {{ $name }}
-  image: {{ include "shadow.image" . }}
+  image: {{ include "shadow.image" . | quote }}
   imagePullPolicy: Never
   {{- if .sidecar }}
   restartPolicy: Always

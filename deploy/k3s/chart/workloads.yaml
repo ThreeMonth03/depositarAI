@@ -46,7 +46,6 @@ conversation-api:
       root-ca.pem: /run/index/root-ca.pem
     eligibility: /run/eligibility
 scope-model: &ollama_gpu
-  image: ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
   gpu: 1
   cpu: "8"
   memory: 16Gi
@@ -93,6 +92,7 @@ scope-model: &ollama_gpu
     modelCache: {api: /models}
 answer-model:
   <<: *ollama_gpu
+  imageKey: scope-model
   gpu: 2
   exec: [ollama, list]
 reranker:
@@ -105,7 +105,6 @@ reranker:
   mounts:
     modelCache: {reranker: /model}
 filtered-embedding:
-  image: &embedding_image ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
   cpu: "8"
   memory: 8Gi
   port: 11434
@@ -156,7 +155,7 @@ opensearch-search:
       node-key.pem: /usr/share/opensearch/config/node-key.pem
       internal_users.yml: /usr/share/opensearch/config/opensearch-security/internal_users.yml
 ollama-embedding:
-  image: *embedding_image
+  imageKey: filtered-embedding
   cpu: "12"
   memory: 8Gi
   tmp: 1Gi

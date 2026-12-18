@@ -231,14 +231,8 @@
     "owner": "ThreeMonth03",
     "reviewed": "2026-12-17",
     "expires": "2027-01-10",
-    "reason": "These are the upstream APISIX, Anubis, and Ollama images selected by the deployment inventory. The reviewed digest and container are required for each exception. Review replacement pins along with routing and inference parity.",
+    "reason": "These are the upstream APISIX and Anubis images selected by the deployment inventory. The reviewed digest and container are required for each exception. Review replacement pins along with routing and challenge parity.",
     "findings": [
-      {
-        "id": "KSV-0125",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
-        "image": "ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06",
-        "message": "Container answer-model in deployment answer-model (namespace: depositarai-shadow) uses an image from an untrusted registry."
-      },
       {
         "id": "KSV-0125",
         "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
@@ -247,33 +241,9 @@
       },
       {
         "id": "KSV-0125",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
-        "image": "ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd",
-        "message": "Container filtered-embedding in deployment filtered-embedding (namespace: depositarai-shadow) uses an image from an untrusted registry."
-      },
-      {
-        "id": "KSV-0125",
-        "profiles": ["k3s-staging"],
-        "image": "ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd",
-        "message": "Container ollama-embedding in job catalog-staging (namespace: depositarai-shadow) uses an image from an untrusted registry."
-      },
-      {
-        "id": "KSV-0125",
-        "profiles": ["k3s-eligibility", "k3s-full"],
-        "image": "ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd",
-        "message": "Container ollama-embedding in statefulset opensearch-search (namespace: depositarai-shadow) uses an image from an untrusted registry."
-      },
-      {
-        "id": "KSV-0125",
         "profiles": ["k3s-cpu", "k3s-cutover", "k3s-eligibility", "k3s-full"],
         "image": "apache/apisix:3.21.0-debian@sha256:1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380",
         "message": "Container public-entry in deployment public-edge (namespace: depositarai-shadow) uses an image from an untrusted registry."
-      },
-      {
-        "id": "KSV-0125",
-        "profiles": ["k3s-cutover", "k3s-eligibility", "k3s-full"],
-        "image": "ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06",
-        "message": "Container scope-model in deployment scope-model (namespace: depositarai-shadow) uses an image from an untrusted registry."
       }
     ]
   },

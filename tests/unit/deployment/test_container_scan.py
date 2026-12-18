@@ -13,7 +13,7 @@ from tests.unit.deployment.k3s.test_chart import plan_services, private_plans
 
 
 class InventoryTests(unittest.TestCase):
-    def test_every_compose_image_is_covered(self):
+    def test_compose_images_have_a_scan_or_a_patched_derivative(self):
         images = container_inventory.inventory()
         names = {image["name"] for image in images}
         self.assertEqual(len(images), len(names))
@@ -22,7 +22,7 @@ class InventoryTests(unittest.TestCase):
             len(names - container_scan.SARIF_EXCLUDED_IMAGES),
             20,
         )
-        pins = {image["pin"] for image in images if "pin" in image}
+        pins = {image.get("pin", image.get("base")) for image in images}
         builds = {image["name"] for image in images if "dockerfile" in image}
         services = plan_services(private_plans(self))
 

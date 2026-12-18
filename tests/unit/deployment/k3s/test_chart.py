@@ -618,11 +618,19 @@ class HelmTests(unittest.TestCase):
         compose = plan_services(private_plans(self))
         self.assertEqual(set(compose), set(self.containers))
         fixture = yaml.safe_load(FIXTURE.read_text())
+        model_image_keys = {
+            "scope-model": "scope-model",
+            "answer-model": "scope-model",
+            "filtered-embedding": "filtered-embedding",
+            "ollama-embedding": "filtered-embedding",
+        }
         for role, (pod, container) in self.containers.items():
             with self.subTest(role=role):
                 original = compose[role]
                 image = original["image"]
-                if role in fixture["images"]:
+                if role in model_image_keys:
+                    image = fixture["images"][model_image_keys[role]]
+                elif role in fixture["images"]:
                     override = fixture["images"][role]
                     self.assertEqual(
                         image.rsplit(":", 1)[0], override.split("@")[0]

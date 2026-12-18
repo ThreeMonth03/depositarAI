@@ -18,12 +18,13 @@
 {{- fail "catalog staging UID and GID must be nonzero integers" }}
 {{- end }}
 {{- end }}
-{{- $ollama := get (.Files.Get "workloads.yaml" | fromYaml) "ollama-embedding" }}
-{{- $ollamaImage := default $ollama.image (get .Values.images "ollama-embedding") }}
+{{- $contracts := .Files.Get "workloads.yaml" | fromYaml }}
+{{- $ollama := get $contracts "ollama-embedding" }}
+{{- $role := ternary "filtered-embedding" "ollama-embedding" $stage.useLiveEmbedding }}
+{{- $ollamaImage := include "shadow.image" (dict "root" . "name" $role "contract" (get $contracts $role)) }}
 {{- $env := merge (deepCopy $ollama.env) (dict "NVIDIA_VISIBLE_DEVICES" "void") }}
 {{- if $stage.useLiveEmbedding }}
-{{- $live := get (.Files.Get "workloads.yaml" | fromYaml) "filtered-embedding" }}
-{{- $ollamaImage = $live.image }}
+{{- $live := get $contracts "filtered-embedding" }}
 {{- $env = merge (deepCopy $live.env) (dict "NVIDIA_VISIBLE_DEVICES" "void") }}
 {{- end }}
 {{- $manifest := .Values.identity.embeddingManifest }}
