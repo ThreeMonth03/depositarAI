@@ -38,7 +38,13 @@ from ..commit import (
 from ..file_grounding import carries_time
 from ..planner_models import TurnPlan
 from ..public_replies import MESSAGES
-from ..time import literal_named_year, named_years, resolve_relative, time_only
+from ..time import (
+    literal_named_year,
+    named_years,
+    resolve_relative,
+    stated_open_year,
+    time_only,
+)
 from ..turn_replies import TurnResponse
 from ..wire_types import LunarTime
 from . import evidence as decision_evidence
@@ -258,8 +264,8 @@ def _intersect_lower_bound(start, previous):
 def _civil_interval(request, plan, calendar, text, relative_cues):
     if plan.lunar_time or relative_cues:
         return None
-    if calendar.edit_range:
-        start, end = calendar.edit_range
+    if bounds := calendar.edit_range or _initial_open_year(request, calendar):
+        start, end = bounds
         return Interval(start=start, end=end)
     previous = request.state.time if plan.action == "refine" else None
     if previous is not None:
@@ -282,6 +288,14 @@ def _civil_interval(request, plan, calendar, text, relative_cues):
         end,
     )
     return Interval(start=start, end=end)
+
+
+def _initial_open_year(request, calendar):
+    if not (
+        request.state.has_search or request.pending or calendar.lunar_date
+    ):
+        return stated_open_year(calendar.query)
+    return None
 
 
 def _refined_civil_interval(request, plan, previous, text):
@@ -660,6 +674,8 @@ def check_time(
         ]
     if bounds := confirmed or calendar.assumed_range:
         return with_confirmed_time(plan, bounds), []
+    if bounds := _initial_open_year(request, calendar):
+        return with_confirmed_time(plan, bounds), []
     if year := _recover_coverage_year(
         plan,
         request,
@@ -740,7 +756,16 @@ def keep_decided_time(original, legacy):
 
 
 def date_and_format_patch(text: extract.TextEvidence, calendar):
-    interval = text.closed_period(calendar) or text.whole_date_operand
+    bounds = (
+        stated_open_year(calendar.query)
+        if not (calendar.reason or calendar.lunar_date)
+        else None
+    )
+    interval = (
+        Interval(start=bounds[0], end=bounds[1])
+        if bounds
+        else text.closed_period(calendar) or text.whole_date_operand
+    )
     if not (interval or calendar.reason):
         ranges = tuple(stated_range_parts(calendar.query))
         if len(ranges) == 1 and (bounds := ranges[0][2]):

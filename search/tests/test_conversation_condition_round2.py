@@ -207,6 +207,32 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertEqual("reversed_time", result["reason"])
                 self.assertEqual(prior, result["state"])
 
+    def test_open_whole_years_replace_a_closed_planner_year(self):
+        for query, topic, upper in (
+            ("Seal counts for 2014 or earlier", "Seal counts", True),
+            ("Fire permits for 2014 or before", "Fire permits", True),
+            ("Rain totals for 2014 and earlier", "Rain totals", True),
+            ("Pollen readings up to 2014", "Pollen readings", True),
+            ("Tidal readings until 2014", "Tidal readings", True),
+            ("Taxi trips from 2014 or later", "Taxi trips", False),
+            ("School totals for 2014 and after", "School totals", False),
+            ("查2014年以前的候鳥清冊", "候鳥清冊", True),
+            ("找2014年之前的戲院統計", "戲院統計", True),
+            ("找2014年以後的公車班次", "公車班次", False),
+            ("查2014年之後的井水觀測", "井水觀測", False),
+            ("查診所名冊，到2014年為止", "診所名冊", True),
+        ):
+            with self.subTest(query=query):
+                state = self.planned_turn(
+                    query, topic=topic, time={"start": "2014", "end": "2014"}
+                )["state"]
+                interval = (
+                    {"start": None, "end": "2014"}
+                    if upper
+                    else {"start": "2014", "end": None}
+                )
+                self.assertEqual(interval, state["time"])
+
     def test_region_alias_applies_or_has_a_named_notice(self):
         for alias, region, topic in (
             ("北臺灣", "北部", "河口地形"),

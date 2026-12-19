@@ -507,11 +507,10 @@ _COVERAGE_WORDS = re.compile(
 _BROWSE_WORDS = re.compile(
     r"所涵[蓋盖]|可(?:以|供)?下[載载]|可用|下[載载]|提供|只列|只收|只接受"
     r"|目錄(?:中|裡|內)?|清單|資料集|數據集|紀錄|檔案|格式(?:[為为]|是)?"
-    r"|所|的|限|從|从|倒推到|涵蓋|期間|年份"
-    r"|\b(?:all|whatever|available|anything|downloadable|downloads?|list|"
-    r"catalog(?:ue)?|datasets?|data sets?|records?|files?|entries|format|"
-    r"inclusive|required|require|only|provided|its|will|do|please|fine|"
-    r"as|is|are|use|span|down\s+to|which|what|that|me|there|for|with|in|and)\b",
+    r"|所|的|限|從|从|倒推到|涵蓋|期間|年份|[以之][前後后]|[為为]止"
+    r"|\b(?:whatever|anything|downloadable|downloads?|catalog(?:ue)?|"
+    r"data sets?|entries|inclusive|required?|provided|its|will|fine|as|use|"
+    r"span|(?:down|up)\s+to|earlier|later|before|after|which|what|that|there)\b",
     re.I,
 )
 

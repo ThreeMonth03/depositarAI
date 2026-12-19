@@ -18,7 +18,11 @@ from search.planning.contract import checked_query
 from ..shared.schemas import StrictModel
 from .calendar import civil_time_only
 from .calendar_eras import FISCAL_YEAR, fiscal_year_offset, number
-from .calendar_masking import without_titled_fiscal_years, without_titles
+from .calendar_masking import (
+    without_quoted_titles,
+    without_titled_fiscal_years,
+    without_titles,
+)
 from .civil_dates import (
     YEAR_PART,
     modified_date_scope,
@@ -123,10 +127,21 @@ _OPEN_TIME_PREFIX = re.compile(
     r"|(?:before|after|since|until|from|starting(?: on)?|up to|as of)\s+",
     re.IGNORECASE,
 )
+_YEAR_BOUND_SUFFIX = (
+    r"(?P<upper>以前|之前|[為为]止|\b(?:or|and)\s+(?:earlier|before)\b)"
+    r"|以[後后]|之[後后]|\b(?:or|and)\s+(?:later|after)\b"
+)
 _OPEN_TIME_SUFFIX = re.compile(
-    r"\s*(?:以前|之前|以[後后]|之[後后]|至今|迄今|起|開始|开始|前|[後后])的?$"
-    r"|\s+(?:onwards?|or later|or earlier)$",
+    rf"\s*(?:{_YEAR_BOUND_SUFFIX}|(?P<earlier>前)|"
+    r"至今|迄今|起|開始|开始|[後后]|\bonwards?\b)的?$",
     re.IGNORECASE,
+)
+_YEAR_SUFFIX = re.compile(rf"\s*(?:{_YEAR_BOUND_SUFFIX})", re.I)
+_YEAR_PREFIX = re.compile(r"\b(?:up\s+to|until)\s+$", re.I)
+_NON_COVERAGE_BOUND = re.compile(
+    r"排除|不要|不含|發布|更新|\b(?:not|without|exclude|excluding|except|"
+    r"published|updated|released)\b",
+    re.I,
 )
 _TIME_RANGE = re.compile(
     r"\s*(?:到|至|~|〜|—|–|\s-\s|\b(?:to|through|until)\b)\s*",
@@ -202,14 +217,26 @@ def open_time_operand(text):
     if suffix := _OPEN_TIME_SUFFIX.search(text):
         phrase = text[: suffix.start()]
         if _time_endpoint(phrase):
-            upper = (
-                suffix[0]
-                .strip()
-                .lower()
-                .startswith(("以前", "之前", "前", "or earlier"))
-            )
-            return phrase, not upper
+            return phrase, not (suffix["upper"] or suffix["earlier"])
     return None
+
+
+def stated_open_year(query):
+    """Read one explicit open whole-year coverage bound outside titles."""
+    text = without_quoted_titles(without_titles(query))
+    dates = stated_years(text)
+    if len(dates) != 1:
+        return None
+    ((match, year),) = dates
+    if match["month"] or len(match["iso"] or "") > 4:
+        return None
+    prefix = re.split(r"[,;、，。!?]", text[: match.start()])[-1]
+    if _NON_COVERAGE_BOUND.search(prefix):
+        return None
+    value = f"{year:04d}"
+    if suffix := _YEAR_SUFFIX.match(text, match.end()):
+        return (None, value) if suffix["upper"] else (value, None)
+    return (None, value) if _YEAR_PREFIX.search(prefix) else None
 
 
 def time_only(query):
