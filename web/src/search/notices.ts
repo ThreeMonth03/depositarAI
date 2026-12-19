@@ -38,6 +38,10 @@ const regionKeys = {
   東部: "regionEast",
   離島: "regionIslands",
   西部: "regionWest",
+  東北部: "regionNortheast",
+  西北部: "regionNorthwest",
+  東南部: "regionSoutheast",
+  西南部: "regionSouthwest",
 } as const;
 type RegionMessages = Record<
   (typeof regionKeys)[keyof typeof regionKeys],

@@ -4,7 +4,6 @@ import re
 
 from search.catalog import spatial
 from search.catalog.query import MAX_QUERY_CHARS
-from search.planning.conditions import REGION_ALIASES
 from search.planning.contract import checked_query
 
 from . import cues, english_regions
@@ -31,6 +30,16 @@ DISTANCE_CONDITION = "附近或距離篩選"
 UNRESOLVED_PERIOD = "未能確定的搜尋期間"
 UNAPPLIED_FORMAT = "無法套用的檔案格式"
 UNCONFIRMED_EXTENSION = "無法確認的副檔名"
+
+
+def is_direction_omission(value):
+    if value == DIRECTION_CONDITION:
+        return True
+    return (
+        value is not None
+        and english_regions.stated_region_name(value)
+        in english_regions.UNSUPPORTED_REGIONS
+    )
 
 
 def _year_span(interval):
@@ -145,15 +154,8 @@ def _civil_values(value):
 def _omission_category(value):
     if category := _OMISSION_CATEGORIES.get(value):
         return category
-    if region := REGION_ALIASES.get(
-        value.removesuffix("地區").removesuffix("地区")
-    ):
+    if region := english_regions.stated_region_name(value):
         return f"region {region}"
-    if (
-        english_regions.stated_region_name(value)
-        == english_regions.WEST_REGION
-    ):
-        return f"region {english_regions.WEST_REGION}"
     prefix, _, operand = value.partition(" ")
     if operand and (category := _OMISSION_OPERANDS.get(prefix)):
         return f"{category} {operand}"
