@@ -3,19 +3,8 @@ name: Documentation
 on:
   push:
     branches: [main]
-    paths: &docs-paths
-      - docs/guide/**
-      - dependencies/**
-      - scripts/ci/install-*.sh
-      - scripts/ci/tools.env
-      - scripts/ci/github-env.sh
-      - mkdocs.yml
-      - Makefile
-      - scripts/ci/static-check.sh
-      - .github/workflows/docs.yml
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: *docs-paths
 
 permissions:
   contents: read
@@ -36,6 +25,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          # Compare the entire push, including pushes containing multiple commits.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
       - name: Record actual checkout
         run: |
           set -euo pipefail
@@ -45,11 +36,19 @@ jobs:
           printf 'DOCS_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
       - id: ci-tools
         run: bash scripts/ci/github-env.sh versions
+      - name: Select affected specialist gate
+        id: scope
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/ci/changed-scope.py docs >> "$GITHUB_OUTPUT"
       - name: Set up documentation Python
+        if: steps.scope.outputs.run != 'false'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ steps.ci-tools.outputs.python }}
       - name: Install locked documentation dependencies
+        if: steps.scope.outputs.run != 'false'
         run: |
           python -m venv "$RUNNER_TEMP/depositar-docs"
           docs_python="$RUNNER_TEMP/depositar-docs/bin/python"
@@ -65,6 +64,10 @@ jobs:
             --no-build-isolation --only-binary=:all: --no-binary=jieba \
             -r "$RUNNER_TEMP/doc-requirements.txt"
       - name: Build reader handbook
+        if: steps.scope.outputs.run != 'false'
         env:
           DOCS_PYTHON: ${{ runner.temp }}/depositar-docs/bin/python
         run: bash scripts/ci/ci.sh docs
+      - name: Report unaffected gate
+        if: steps.scope.outputs.run == 'false'
+        run: echo 'No handbook input changed.'

@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts.ci import (
     ci_image,
@@ -58,6 +59,16 @@ def checkout(tmp_path):
     [
         ("docs/guide/example.md", False, [], {"docs"}),
         ("web/src/App.tsx", True, ["scan-web"], set()),
+        (
+            "tests/integration/public_entry/test_product_health_alerts.py",
+            True,
+            [],
+            {
+                "observability-lint",
+                "observability-chart",
+                "observability-offline",
+            },
+        ),
         (
             "dependencies/uv.lock",
             True,
@@ -127,6 +138,56 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         assert stage not in local
 
 
+@pytest.mark.parametrize(
+    ("workflow", "event", "path", "expected"),
+    [
+        ("docs", "pull_request", "README.md", "false"),
+        ("docs", "pull_request", "docs/guide/new.md", "true"),
+        ("docs", "push", "README.md", "false"),
+        ("docs", "push", "docs/guide/new.md", "true"),
+        ("docs", "push", "scripts/ci/nested/install-new.sh", "false"),
+        ("docs", "push", "scripts/ci/install-new.sh", "true"),
+        ("observability-offline", "pull_request", "README.md", "false"),
+        (
+            "observability-offline",
+            "pull_request",
+            "search/http/new.py",
+            "true",
+        ),
+        ("observability-offline", "workflow_dispatch", "README.md", "true"),
+    ],
+)
+def test_workflow_scope_step(checkout, workflow, event, path, expected):
+    job = "build" if workflow == "docs" else workflow
+    root, base = checkout
+    changed = root / path
+    changed.parent.mkdir(parents=True, exist_ok=True)
+    changed.touch()
+    commit(root)
+    (root / "unrelated.md").touch()
+    head = commit(root)
+
+    definition = yaml.safe_load(
+        (root / ci_image_scope.WORKFLOWS / f"{workflow}.yml").read_text()
+    )
+    steps = definition["jobs"][job]["steps"]
+    scope = next(step for step in steps if step.get("id") == "scope")
+    output = root / "workflow-output"
+    subprocess.run(
+        ["bash", "-ec", scope["run"]],
+        cwd=root,
+        env={
+            **os.environ,
+            "CI_BASE_SHA": base,
+            "CI_HEAD_SHA": head,
+            "GITHUB_EVENT_NAME": event,
+            "GITHUB_OUTPUT": str(output),
+        },
+        check=True,
+    )
+    assert output.read_text() == f"run={expected}\n"
+
+
 def test_push_uses_full_container_inventory(checkout, monkeypatch):
     root, base = checkout
     monkeypatch.setattr(
@@ -168,12 +229,6 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
 
 def test_observability_lane_runs_shared_suite_with_frozen_assets():
     jobs = ci_job.manifest(ROOT)
-    workflow = ROOT / ci_image_scope.WORKFLOWS / "observability-offline.yml"
-    assert ci_image_scope.paths_trigger(
-        workflow,
-        "pull_request",
-        {"tests/integration/public_entry/test_product_health_alerts.py"},
-    )
     command = ci_image_dev.lane_command(
         ROOT, "observability-offline", jobs["observability-offline"]
     )

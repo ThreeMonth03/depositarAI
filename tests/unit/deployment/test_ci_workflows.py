@@ -163,22 +163,80 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     f"    if: always() && {DRAFT_GATE}\n", jobs[name]
                 )
 
-    def test_image_scan_and_publish_use_inventory(self) -> None:
-        source = (WORKFLOWS / "container-images.yml").read_text(
-            encoding="utf-8"
+    def test_required_checks_run_on_every_ready_pull_request(self):
+        pr_workflows = {
+            workflow: (options, jobs)
+            for workflow, event, options, jobs in pull_request_workflows()
+            if event == "pull_request"
+        }
+        for workflow, job, name in (
+            ("docs.yml", "build", "Build reader handbook"),
+            (
+                "observability-offline.yml",
+                "observability-offline",
+                "observability-offline",
+            ),
+            (
+                "container-images.yml",
+                "container-image-security",
+                "Container image security",
+            ),
+            ("duplication.yml", "jscpd", "Copy-paste ratchet"),
+        ):
+            with self.subTest(check=name):
+                options, jobs = pr_workflows[workflow]
+                self.assertEqual({"types"}, options.keys())
+                self.assertCountEqual(PR_ACTIVITY_TYPES, options["types"])
+                definition = jobs[job]
+                self.assertEqual(name, definition.get("name", job))
+                condition = DRAFT_GATE
+                if workflow == "container-images.yml":
+                    condition = f"always() && {condition}"
+                else:
+                    self.assertNotIn("needs", definition)
+                self.assertEqual(condition, definition["if"])
+
+    def test_scoped_required_checks_finish_successfully_when_unaffected(self):
+        for workflow, job, selector in (
+            ("docs", "build", "docs"),
+            (
+                "observability-offline",
+                "observability-offline",
+                "observability-offline",
+            ),
+        ):
+            with self.subTest(workflow=workflow):
+                steps = workflow_job_steps(workflow)[job]
+                index = next(
+                    i
+                    for i, step in enumerate(steps)
+                    if step.get("id") == "scope"
+                )
+                self.assertNotIn("if", steps[index])
+                self.assertEqual(
+                    f"python3 scripts/ci/changed-scope.py {selector}"
+                    ' >> "$GITHUB_OUTPUT"',
+                    steps[index]["run"],
+                )
+                for step in steps[index + 1 : -1]:
+                    self.assertEqual(
+                        "steps.scope.outputs.run != 'false'", step.get("if")
+                    )
+                report = steps[-1]
+                self.assertEqual(
+                    "steps.scope.outputs.run == 'false'", report.get("if")
+                )
+                self.assertTrue(report["run"].startswith("echo "))
+
+    def test_image_matrix_only_runs_when_images_are_selected(self) -> None:
+        scan = workflow_jobs("container-images")["scan"]
+        self.assertEqual("inventory", scan["needs"])
+        self.assertEqual(
+            f"{DRAFT_GATE} && needs.inventory.outputs.images != '[]'",
+            scan["if"],
         )
-        jobs = SourcePackageWorkflowTests.jobs(source)
-        self.assertIn(
-            "    needs: inventory\n"
-            f"    if: {DRAFT_GATE} && "
-            "needs.inventory.outputs.images != '[]'\n",
-            jobs["scan"],
-        )
-        self.assertIn("    needs: [inventory, scan]\n", jobs["publish"])
-        self.assertIn(
-            "!cancelled() && needs.inventory.result == 'success' &&",
-            jobs["publish"],
-        )
+        self.assertFalse(scan["strategy"]["fail-fast"])
+        self.assertFalse(scan.get("continue-on-error", False))
 
     def test_container_image_security_requires_the_selected_scans(self):
         workflow = ROOT / ".github/workflows/container-images.yml"
@@ -202,7 +260,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             aggregate,
         )
 
-    def test_sarif_publisher_only_downloads_and_uploads_prepared_reports(self):
+    def test_sarif_publisher_uploads_prepared_reports_then_checks_result(self):
         source = (WORKFLOWS / "container-images.yml").read_text()
         workflow = yaml.load(source, yaml.BaseLoader)
         self.assertEqual({"contents": "read"}, workflow["permissions"])
@@ -212,7 +270,15 @@ class WorkflowSyntaxTests(unittest.TestCase):
             {"contents": "read", "security-events": "write"},
             publisher["permissions"],
         )
-        download, upload = publisher["steps"]
+        self.assertEqual(
+            ["inventory", "container-image-security"], publisher["needs"]
+        )
+        self.assertEqual(
+            f"{DRAFT_GATE} && "
+            "!cancelled() && needs.inventory.result == 'success'",
+            publisher["if"],
+        )
+        download, upload, check = publisher["steps"]
         self.assertRegex(
             download["uses"], r"^actions/download-artifact@[0-9a-f]{40}$"
         )
@@ -223,6 +289,15 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertEqual(
             download["with"]["path"], upload["with"]["sarif_file"]
         )
+
+        self.assertEqual(
+            "${{ needs.container-image-security.result }}",
+            check["env"]["SECURITY_RESULT"],
+        )
+        self.assertNotIn("if", check)
+        self.assertNotIn("continue-on-error", check)
+        self.assertNotIn("continue-on-error", publisher)
+        self.assertEqual('test "$SECURITY_RESULT" = success', check["run"])
 
         inventory = jobs["inventory"]["steps"]
         emit_skipped, retain_skipped = inventory[-2:]
@@ -243,6 +318,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertTrue(retain["with"]["path"].endswith(".sarif"))
         self.assertTrue(raw["with"]["name"].startswith("container-scan-"))
         self.assertIn("container_scan gate", workflow_program(gate["run"]))
+        self.assertNotIn("continue-on-error", gate)
 
     def test_weekly_exception_review_only_runs_the_repository_report(self):
         source = (WORKFLOWS / "exception-review.yml").read_text(

@@ -6,9 +6,50 @@ import argparse
 import os
 import re
 import subprocess
+from fnmatch import fnmatchcase
 from pathlib import Path
 
-JOBS = frozenset({"private-website"})
+PATH_SCOPES = {
+    "docs": (
+        "docs/guide/**",
+        "dependencies/**",
+        "scripts/ci/install-*.sh",
+        "scripts/ci/tools.env",
+        "scripts/ci/github-env.sh",
+        "mkdocs.yml",
+        "Makefile",
+        "scripts/ci/static-check.sh",
+        ".github/workflows/docs.yml",
+    ),
+    "observability-offline": (
+        "deploy/charts/observability/**",
+        "deploy/k3s/values-metrics.yaml",
+        "deploy/k3s/values-observability.yaml",
+        "deploy/config/public-entry/antibot/**",
+        "deploy/config/public-entry/abuse.lua",
+        "search/http/**",
+        "search/api/shared/admission.py",
+        "dependencies/**",
+        "Makefile",
+        "scripts/ci/static-check.sh",
+        "scripts/ci/install-*.sh",
+        "scripts/ci/tools.env",
+        "scripts/ci/fetch-observability-fixtures.sh",
+        "scripts/ci/github-env.sh",
+        "scripts/ci/observability-fixtures.sh",
+        ".github/actions/checkout-tests/action.yml",
+        "search/operations/deployment/public_entry/**",
+        "tests/integration/public_entry/test_abuse_alerts.py",
+        "tests/integration/public_entry/test_image_filesystem_alerts.py",
+        "tests/integration/public_entry/test_product_health_alerts.py",
+        "tests/integration/public_entry/test_observability_pipeline.py",
+        "tests/unit/deployment/observability/**",
+        "web/src/privacy/**",
+        "docs/guide/operations.md",
+        ".github/workflows/observability-offline.yml",
+    ),
+}
+JOBS = frozenset({"private-website", *PATH_SCOPES})
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 # Exact core-host test code that the website runner neither runs nor imports.
 # The release/test_host fixture is imported by the website runner through
@@ -25,30 +66,42 @@ RAW_CHANGE = re.compile(
 )
 
 
+def _is_invalid_path(path: str) -> bool:
+    return (
+        not path
+        or path.startswith("/")
+        or any(part in {"", ".", ".."} for part in path.split("/"))
+        or any(ord(character) < 32 for character in path)
+    )
+
+
+def _matches_scope(paths: list[str], patterns: tuple[str, ...]) -> bool:
+    return any(
+        fnmatchcase(path, pattern)
+        and ("**" in pattern or path.count("/") == pattern.count("/"))
+        for pattern in patterns
+        for path in paths
+    )
+
+
 def required_jobs(
     paths: list[str], verified_content_edits: frozenset[str] = frozenset()
 ) -> frozenset[str]:
-    if not paths:
-        return JOBS
-    required = set()
+    required = set() if paths else {"private-website"}
     for path in paths:
-        if (
-            not path
-            or path.startswith("/")
-            or any(part in {"", ".", ".."} for part in path.split("/"))
-            or any(ord(character) < 32 for character in path)
-        ):
+        if _is_invalid_path(path):
             return JOBS
         if path == "README.md" or path.startswith("docs/"):
             continue
         if path in CORE_ONLY_TESTS and path in verified_content_edits:
             continue
-        if path.startswith("web/") or path == "scripts/test-search-web.sh":
-            required.add("private-website")
-        else:
-            # Shared Python, requirements, workflows, deployment and unknown
-            # paths conservatively keep every specialist gate.
-            return JOBS
+        # The website scope treats unknown paths as potential dependencies.
+        required.add("private-website")
+    required.update(
+        job
+        for job, patterns in PATH_SCOPES.items()
+        if _matches_scope(paths, patterns)
+    )
     return frozenset(required)
 
 
@@ -70,7 +123,8 @@ def content_edits(output: bytes) -> tuple[list[str], frozenset[str]] | None:
 
 
 def changed_jobs(environment: dict[str, str], *, cwd: Path) -> frozenset[str]:
-    if environment.get("GITHUB_EVENT_NAME") != "pull_request":
+    event = environment.get("GITHUB_EVENT_NAME")
+    if event not in {"pull_request", "push"}:
         return JOBS
     base = environment.get("CI_BASE_SHA", "")
     head = environment.get("CI_HEAD_SHA", "")
@@ -119,7 +173,9 @@ def changed_jobs(environment: dict[str, str], *, cwd: Path) -> frozenset[str]:
         changes = content_edits(diff.stdout)
         if changes is None or len(diff.stdout) > 1024 * 1024:
             return JOBS
-        return required_jobs(*changes)
+        required = required_jobs(*changes)
+        # Main pushes scope the handbook build and keep all other gates.
+        return required | (JOBS - {"docs"}) if event == "push" else required
     except (OSError, subprocess.SubprocessError, UnicodeError):
         # Missing shallow base or an unreadable diff must never skip checks.
         return JOBS

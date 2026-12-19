@@ -3,32 +3,6 @@ name: Observability offline
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - 'deploy/charts/observability/**'
-      - 'deploy/k3s/values-metrics.yaml'
-      - 'deploy/k3s/values-observability.yaml'
-      - 'deploy/config/public-entry/antibot/**'
-      - 'deploy/config/public-entry/abuse.lua'
-      - 'search/http/**'
-      - 'search/api/shared/admission.py'
-      - 'dependencies/**'
-      - 'Makefile'
-      - 'scripts/ci/static-check.sh'
-      - 'scripts/ci/install-*.sh'
-      - 'scripts/ci/tools.env'
-      - 'scripts/ci/fetch-observability-fixtures.sh'
-      - 'scripts/ci/github-env.sh'
-      - 'scripts/ci/observability-fixtures.sh'
-      - '.github/actions/checkout-tests/action.yml'
-      - 'search/operations/deployment/public_entry/**'
-      - 'tests/integration/public_entry/test_abuse_alerts.py'
-      - 'tests/integration/public_entry/test_image_filesystem_alerts.py'
-      - 'tests/integration/public_entry/test_product_health_alerts.py'
-      - 'tests/integration/public_entry/test_observability_pipeline.py'
-      - 'tests/unit/deployment/observability/**'
-      - 'web/src/privacy/**'
-      - 'docs/guide/operations.md'
-      - '.github/workflows/observability-offline.yml'
   workflow_dispatch:
 
 permissions:
@@ -49,16 +23,31 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select affected specialist gate
+        id: scope
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/ci/changed-scope.py observability-offline >> "$GITHUB_OUTPUT"
       - name: Prepare verified Helm and schema validator
+        if: steps.scope.outputs.run != 'false'
         run: |
           bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
           bash scripts/ci/install-kubeconform.sh "$RUNNER_TEMP"
       - name: Lint the observability chart
+        if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/ci.sh observability-lint
       - name: Validate with networking disabled
+        if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/ci.sh observability-chart
       - name: Install locked checkout test dependencies
+        if: steps.scope.outputs.run != 'false'
         # Load the action from the exact source checkout under a read-only token.
         uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Test the producer pipeline and alert queries offline
+        if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/ci.sh observability-offline
+      - name: Report unaffected gate
+        if: steps.scope.outputs.run == 'false'
+        run: echo 'No observability input changed.'
