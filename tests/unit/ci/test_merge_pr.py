@@ -232,11 +232,25 @@ def test_metadata_refused(fake, capsys, key, value, error):
         "bug priority:P2",
         "bug area:ci",
         "bug area:ci priority:P1 priority:P2",
+        "bug area:ci priority:P9",
+        "bug area:ci priority:",
+        "question area:ci priority:P2",
     ],
 )
 def test_labels_refused(fake, capsys, labels):
     fake.info["labels"] = [{"name": name} for name in labels.split()]
     assert "label" in result(capsys, 2)["error"]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["accessibility", "dependencies", "documentation", "refactor", "research"],
+)
+def test_every_type_label_merges(fake, capsys, kind):
+    fake.info["labels"] = [
+        {"name": name} for name in (kind, "area:ci", "priority:P3")
+    ]
+    assert result(capsys, 0)["merge_commit"] == MERGE
 
 
 @pytest.mark.parametrize(
