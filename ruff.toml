@@ -17,6 +17,7 @@ select = [
     "S102", "S113", "S307", "S602", "S604", "S608",
     "PLW0120", "PLW0642", "PLW1508", "PLW1509",
 ]
+# The changed-line gate checks loop-variable captures (B023).
 ignore = ["B023"]
 
 [lint.mccabe]

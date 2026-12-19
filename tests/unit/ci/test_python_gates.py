@@ -196,8 +196,6 @@ class PythonGateTests(unittest.TestCase):
         shutil.which("reviewdog"), "requires static lint tools"
     )
     def test_ruff_ratchet_uses_changed_lines(self):
-        for folder in ("scripts", "tests", "deploy"):
-            (self.repo / folder).mkdir()
         self.write(SOURCE, "def before(unused):\n    return 0\n")
         self.commit_base()
         self.write(SOURCE, "def before(unused):\n    return 1\n")
@@ -218,8 +216,6 @@ class PythonGateTests(unittest.TestCase):
         shutil.which("reviewdog"), "requires static lint tools"
     )
     def test_ruff_ratchet_selects_all_scoped_families(self):
-        for folder in ("scripts", "tests", "deploy"):
-            (self.repo / folder).mkdir()
         fixture = Path(__file__).with_name("fixtures") / "ruff-ratchet.py.txt"
         source = fixture.read_text(encoding="utf-8")
         self.write(SOURCE, source)
@@ -230,7 +226,34 @@ class PythonGateTests(unittest.TestCase):
             self.assertIn(code, output)
         self.assertNotIn("Failed to lint", output)
 
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_loop_variable_capture(self):
+        self.assert_changed_ruff_rule(
+            "B023",
+            "def callbacks(values):\n"
+            "    return [lambda: value for value in values]\n",
+        )
+
+    def assert_changed_ruff_rule(self, code, source):
+        self.write(SOURCE, source)
+        self.commit_base()
+        self.write(SOURCE, source + "\n# Unrelated edit.\n")
+        result = self.run_changed_ruff()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        self.write("search/new.py", source)
+        result = self.run_changed_ruff()
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn(code, output)
+        self.assertIn("search/new.py", output)
+        self.assertNotIn(SOURCE, output)
+
     def run_changed_ruff(self):
+        for folder in ("scripts", "tests", "deploy"):
+            (self.repo / folder).mkdir(exist_ok=True)
         script_dir = self.repo / "scripts/ci"
         script_dir.mkdir(exist_ok=True)
         for name in ("tools.env", "static-check.sh", "ruff-changed.toml"):

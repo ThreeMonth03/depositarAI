@@ -42,9 +42,9 @@ before editing and make style improvements in focused batches.
 Python lint uses Ruff and Vulture from the `lint` group in
 `dependencies/uv.lock`. CI also installs the `lint-ci` group.
 `ruff.toml` enables `E4`, `E7`, `E9`, `F`, `E501`, and flake8-bugbear (`B`).
-`B023` checks closures that capture loop variables. The first scan found 256
-hits that require individual review. Propose new rules separately and explain
-their benefit.
+The [changed-line gate](docs/guide/build-style.md#python-size-and-changed-line-checks)
+checks `B023` for closures that capture loop variables. Propose new rules
+separately and explain their benefit.
 
 `search/catalog/formats.py` reads `parts.port` to validate a URL port. Ruff
 ignores `B018` in that file. The next catalog recipe change should replace
