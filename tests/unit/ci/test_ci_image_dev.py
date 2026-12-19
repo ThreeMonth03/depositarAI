@@ -119,6 +119,7 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         "core-host-tests",
         "core-host-contracts",
         "core-host-runtime",
+        "search-tests",
     } <= local.keys()
     assert outcomes["core-host-runtime-docker"]["result"] == "hosted"
     for stage in ("api-images", "core-api"):

@@ -88,7 +88,6 @@ class SearchCIScopeTests(unittest.TestCase):
         self,
     ) -> None:
         style = (ROOT / "scripts/test-search-api.sh").read_text()
-        self.assertIn("-m 'image and not dedicated'", style)
         self.assertEqual(LINT_ROOTS, lint_roots(style))
         for relative in (
             "scripts/depositarai.py",
@@ -2084,6 +2083,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
             for key, value in os.environ.items()
             if key
             not in {
+                "COVERAGE_FILE",
                 "MAKEFLAGS",
                 "MAKELEVEL",
                 "MFLAGS",
@@ -2197,6 +2197,34 @@ class CorePhaseInvocationTests(unittest.TestCase):
             self.assertIn("never", args)
             self.assertNotIn("depositar-search-api:ci", args)
             self.assertNotIn("depositar-search-conversation:ci", args)
+
+    def test_api_search_uses_shared_pytest_selection(self):
+        result, consumer = self.invoke(
+            "make",
+            "test-api",
+            image_ids=f"sha256:{'a' * 64} sha256:{'b' * 64}",
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        command = consumer[-1]["argv"][-3:]
+        self.assertEqual(
+            ["bash", "scripts/ci/run-pytest.sh", "--search-image"], command
+        )
+        result, calls = self.invoke(*command)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            [
+                "-B",
+                "-m",
+                "pytest",
+                "-v",
+                "--durations=25",
+                "search/tests",
+                "--ignore=search/tests/test_shared_sessions.py",
+                "-m",
+                "image and not dedicated",
+            ],
+            calls[0]["argv"],
+        )
 
     def test_hosted_host_partition_preserves_the_local_module_inventory(self):
         for name in ("pyproject.toml", "conftest.py"):

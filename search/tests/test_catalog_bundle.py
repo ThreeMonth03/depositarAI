@@ -3,6 +3,7 @@ import contextlib
 import errno
 import gzip
 import hashlib
+import importlib.machinery
 import importlib.util
 import io
 import json
@@ -10,7 +11,6 @@ import os
 import stat
 import subprocess
 import sys
-import sysconfig
 import tempfile
 import unittest
 from datetime import date
@@ -1908,20 +1908,28 @@ class CatalogBundleTests(unittest.TestCase):
             imports.extend(name + "." + alias.name for alias in node.names)
         return imports
 
-    def assert_stdlib_import(self, name, module, standard_library):
-        spec = importlib.util.find_spec(name.split(".")[0])
+    def assert_stdlib_import(self, name, module, stdlib_paths):
+        top_level = name.split(".", 1)[0]
+        self.assertIn(top_level, sys.stdlib_module_names, (module, name))
+        spec = importlib.util.find_spec(top_level)
         self.assertIsNotNone(spec, (module, name))
         if spec.origin in ("built-in", "frozen"):
             return
         origin = Path(spec.origin).resolve()
-        self.assertIn(standard_library, origin.parents, (module, name))
+        expected = importlib.machinery.PathFinder.find_spec(
+            top_level, stdlib_paths
+        )
+        self.assertIsNotNone(expected, (module, name))
+        self.assertEqual(
+            Path(expected.origin).resolve(), origin, (module, name)
+        )
         self.assertFalse(
             {"site-packages", "dist-packages"} & set(origin.parts),
             (module, name),
         )
 
     def sealed_module_dependencies(
-        self, tree, module, sources, packages, standard_library
+        self, tree, module, sources, packages, stdlib_paths
     ):
         dependencies = set()
         package = module if module in packages else module.rpartition(".")[0]
@@ -1940,7 +1948,7 @@ class CatalogBundleTests(unittest.TestCase):
                         for count in range(1, len(parts) + 1)
                     )
                 else:
-                    self.assert_stdlib_import(name, module, standard_library)
+                    self.assert_stdlib_import(name, module, stdlib_paths)
         return dependencies
 
     @staticmethod
@@ -1959,14 +1967,27 @@ class CatalogBundleTests(unittest.TestCase):
     ):
         root = Path(__file__).resolve().parents[2]
         sources, packages = self.builder_source_modules()
-        standard_library = Path(sysconfig.get_path("stdlib")).resolve()
+        # An uninstalled interpreter can load its stdlib from the build tree.
+        # Isolated mode and -S exclude checkout, user and site paths.
+        probe = subprocess.check_output(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                "-c",
+                "import json\nimport sys\nprint(json.dumps(sys.path))",
+            ],
+            text=True,
+        )
+        stdlib_paths = json.loads(probe)
         graph = {
             module: self.sealed_module_dependencies(
                 ast.parse((root / path).read_bytes()),
                 module,
                 sources,
                 packages,
-                standard_library,
+                stdlib_paths,
             )
             for module, path in sources.items()
         }
