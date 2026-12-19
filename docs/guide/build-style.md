@@ -224,6 +224,10 @@ result. The receipt is advisory and includes skipped and hosted lanes.
 `tests/unit/ci/test_ci_image_dev.py` verifies scope, hosted deferrals and the
 clean-checkout requirement.
 
+After a successful bootstrap or run, the local CI cache evicts the least
+recently used unlocked environments to keep `CI_IMAGE_CACHE_KEEP` entries
+(default 8), always retaining the environment in use.
+
 The local `search-tests` lane uses the same `search/tests` pytest selection
 as `make test-api`. It runs in the pinned CI image with checkout dependencies.
 Hosted `core-api` runs that selection in the API test image.

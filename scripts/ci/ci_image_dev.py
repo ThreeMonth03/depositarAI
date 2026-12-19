@@ -12,14 +12,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 from time import monotonic
 
+from scripts.ci import ci_cache
 from scripts.ci.ci_image import (
     LOCKS,
     ROOT,
-    bootstrap,
     cache_dir,
     default_command,
     environment_key,
     mount,
+    provisioned_environment,
     require_image,
     run_command,
     tag,
@@ -280,13 +281,17 @@ def run_dev(source: Path, base: str, event: str) -> int:
             checkout = scratch / "source"
             snapshot(source, checkout, revision)
             provision = monotonic()
-            environment = bootstrap(
+            with provisioned_environment(
                 checkout, cache_dir(), identity, verify_hosted=True
-            )
-            report["environment_seconds"] = round(monotonic() - provision, 3)
-            status = run_lanes(
-                checkout, environment, scratch, identity, report, directory
-            )
+            ) as environment:
+                report["environment_seconds"] = round(
+                    monotonic() - provision, 3
+                )
+                status = run_lanes(
+                    checkout, environment, scratch, identity, report, directory
+                )
+                if status == 0:
+                    ci_cache.evict(environment)
             report["result"] = "fail" if status else "pass"
             return status
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
