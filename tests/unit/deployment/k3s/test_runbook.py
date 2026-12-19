@@ -154,6 +154,29 @@ kubectl() { printf '%s\n' "$@"; }
         self.assertEqual(0, result.returncode, result)
         self.assertEqual("", result.stdout)
 
+    def test_release_preserves_the_recorded_slot_or_blocks_upgrade(self):
+        stubs = r"""
+helm() { printf '%s %s\n' "$1" "${@: -1}" >&2; printf '%s\n' "$1"; }
+"""
+        for refusal in (0, 1):
+            with self.subTest(refusal=refusal):
+                result = run_at(
+                    "2026-12-15 19:36:59",
+                    stubs
+                    + IMAGE_GUARD_STUB
+                    + image_guard()
+                    + release_guard()
+                    + f"slot_refusal={refusal}\n"
+                    + "k3s_release fixture fixture fixture-refresh-root "
+                    "--set-string cutover.refreshSlot=seed\n",
+                )
+                self.assertEqual(refusal, result.returncode, result)
+                slot = "cutover.refreshSlot=0123456789abcdef"
+                expected = [f"template {slot}"]
+                if not refusal:
+                    expected.append(f"upgrade {slot}")
+                self.assertEqual(expected, result.stderr.splitlines())
+
     def test_documented_route_rollout_and_rollback(self):
         stubs = r"""
 SHADOW_VALUES=rehearsal.yaml

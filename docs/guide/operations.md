@@ -886,12 +886,25 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 舊 CA 仍有效時，先恢復雙根信任與 API 掛載，再復原舊葉憑證、
 重啟 OpenSearch 和驗證舊根，最後恢復原始信任。私有備份與索引資料均保留。
 
-#### Release 與 refresh 憑證預檢
+#### Release 檢查清單與 refresh 憑證預檢
 
-產品 release 使用下列函式代替直接執行 `helm upgrade`。傳入 release 名稱、
-namespace 與和部署相同的 values 或 `--set` 選項。使用目前的 `KUBECONFIG`
-和含 PyYAML 的管理者操作環境。函式依同一 chart render 讀取有掛載憑證
-key 的 Secret，以及未指定 `items` 的整卷 Secret。辨識副檔名 `.pem`、
+1. 已啟用 refresh 的站台須停用 timer、確認 writer 結束，並持有站台 lease
+   與同一 refresh root 的目錄鎖直到升級驗證完成。以持有 refresh root
+   的操作帳號執行，將現役 refresh 設定的 `root` 傳給下列函式。
+2. Release 的 `cutover.refreshSlot` 須與 refresh 紀錄的 `.active.slot` 及
+   現役 `conversation-api` Service 的 `depositarai-catalog-slot` selector
+   一致。函式從紀錄取值，使用同一組 Helm 選項渲染及升級。紀錄缺失、
+   含 `pending`、selector 無法讀取或 slot 不一致時，預檢回傳
+   `k3s_release_refresh_slot_mismatch`。停止升級並核對紀錄與路由；
+   有 `pending` 時先依 [refresh 復原流程](#k3s-refresh-retention) 處理。
+3. 憑證預檢通過後才執行 Helm。升級後讀回 Service selector，確認仍指向
+   同一現役 slot，再恢復 refresh 排程。
+
+傳入 release 名稱、namespace、refresh root 和部署所需的 values 或
+`--set` 選項。尚未啟用 refresh 的初次安裝或隔離演練，第三個參數傳入
+空字串。操作環境須備妥 `KUBECONFIG`、PyYAML 與 jq。憑證預檢依同一 chart
+render 讀取有掛載憑證 key 的 Secret，以及未指定 `items` 的整卷 Secret。
+辨識副檔名 `.pem`、
 `.crt`、`.cer`，略過私鑰檔與其他 credential keys，並檢查每個憑證 bundle。
 剩餘 14 天（含）或更短時拒絕，30 天（含）以內預警。只回報 Secret 名稱、
 key、憑證序號位置與到期時間。
@@ -900,13 +913,21 @@ key、憑證序號位置與到期時間。
 k3s_release() (
   set -euo pipefail
   umask 077
-  local release=$1 namespace=$2 render
-  shift 2
+  local release=$1 namespace=$2 refresh_root=$3 render slot
+  local -a slot_check=()
+  shift 3 || exit 1
+  if [[ -n $refresh_root ]]; then
+    slot=$(python3 -B -m search.operations.deployment.k3s_preflight \
+      --active-refresh-slot "$refresh_root") || { printf '%s\n' "$slot" >&2; exit 1; }
+    slot=$(jq -er '.slot' <<<"$slot") || exit 1
+    set -- "$@" --set-string "cutover.refreshSlot=$slot"
+    slot_check=(--refresh-root "$refresh_root")
+  fi
   render=$(mktemp) || exit 1
   trap 'rm -f -- "$render"' EXIT
   helm template "$release" deploy/k3s/chart --namespace "$namespace" "$@" >"$render" || exit 1
   python3 -B -m search.operations.deployment.k3s_preflight --release-tls "$render" \
-    --kubeconfig "$KUBECONFIG" --namespace "$namespace" || exit 1
+    --kubeconfig "$KUBECONFIG" --namespace "$namespace" "${slot_check[@]}" || exit 1
   guard_image_space helm upgrade --install "$release" deploy/k3s/chart \
     --namespace "$namespace" \
     --wait --timeout 5m --atomic "$@"
@@ -1472,7 +1493,7 @@ rm -f -- "$CPU_STATE/cordon.done"
    原始文件後才 Ready。關閉索引 slow log 與原始 request audit。
 
    ```bash
-   mutate 360 600 660 k3s_release shadow depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
+   mutate 360 600 660 k3s_release shadow depositarai-shadow "" -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --set indexOnly=true
    kubectl -n depositarai-shadow get pods,pvc,ingress
    kubectl -n depositarai-shadow port-forward --address 127.0.0.1 svc/opensearch-search 29200:9200
@@ -1497,7 +1518,7 @@ rm -f -- "$CPU_STATE/cordon.done"
      "$url/_settings?flat_settings=true" |
      jq -e --arg index "$index" \
        '.[$index].settings["index.blocks.write"] == "true"' >/dev/null
-   mutate 360 600 660 k3s_release shadow depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml
+   mutate 360 600 660 k3s_release shadow depositarai-shadow "" -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml
    kubectl -n depositarai-shadow get pods,services,ingress,cronjobs
    kubectl -n depositarai-shadow port-forward --address 127.0.0.1 deploy/web-nginx 28083:8080
    ```
@@ -1540,7 +1561,7 @@ rm -f -- "$CPU_STATE/cordon.done"
    測試結果及第 4 步命中證據通過後才掛路由。
 
    ```bash
-   mutate 360 600 720 k3s_release shadow depositarai-shadow -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
+   mutate 360 600 720 k3s_release shadow depositarai-shadow "" -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml \
      --set route.enabled=true
    kubectl -n depositarai-shadow get ingress
    ```
@@ -1824,7 +1845,7 @@ and `k3s_release` from [the certificate preflight](#k3s-internal-tls)
 before the Helm upgrade.
 
 ~~~bash
-k3s_release shadow depositarai-shadow \
+k3s_release shadow depositarai-shadow "" \
   -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
   --set cutover.office.precheck=true,cutover.office.enabled=false || exit 1
 kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
@@ -2037,8 +2058,7 @@ and require its mount before starting the refresh service.
 - 如果留下 `pending`，保持排程停用並從相同 checkout 執行
   `python3.13 -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --rollback`。
   清除 `pending` 前須確認 Service 只有原 API endpoint，且原 release、
-  manifest 與具認證的 readiness 皆通過。日後重渲染
-  Helm 前，將 `cutover.refreshSlot` 設為已驗證現役 slot，並核對差異。
+  manifest 與具認證的 readiness 皆通過。
   反向切回 Compose 前須停止 timer、等待 writer 結束並處理 pending。
 
 #### 最終冷切換與 Redis 單向複製
