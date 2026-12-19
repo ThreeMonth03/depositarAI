@@ -138,6 +138,35 @@ class LiteralConditionsTests(ConversationHTTPCase):
                 )
                 self.assertEqual([], second["notices"])
 
+    def test_direction_omission_identifies_localizable_category(self):
+        for query, subject in (
+            ("Find coastal erosion in northern Canada", "coastal erosion"),
+            ("找加拿大東部的海岸侵蝕", "海岸侵蝕"),
+        ):
+            with self.subTest(query=query):
+                reply = self.turn(query, subject)
+                self.assertIn("未套用的條件：地區篩選。", reply["notices"])
+                item = reply["notice_details"]["notices"][0]
+                self.assertEqual("conditions_omitted", item["code"])
+                self.assertIn(
+                    {"kind": "category", "value": "area_filter"},
+                    item["params"]["labels"],
+                )
+
+    def test_legacy_year_omission_carries_a_civil_value(self):
+        self.use_model_output(topic="noise measurements")
+        reply = self.send(
+            query="Find noise measurements for 2020 in CSV."
+        ).json()
+        self.assertEqual("ok", reply["status"])
+        labels = [
+            label
+            for item in reply["notice_details"]["notices"]
+            if item.get("code") == "conditions_omitted"
+            for label in item["params"]["labels"]
+        ]
+        self.assertIn({"kind": "category", "value": "period 2020"}, labels)
+
     def test_position_independent_place_names(self):
         for query, subject, place, code in (
             ("Find soil data in Taipei City", "soil", "Taipei City", "63000"),

@@ -2,6 +2,7 @@
 
 import re
 
+from search.catalog import spatial
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.contract import checked_query
 
@@ -24,6 +25,7 @@ from .file_grounding import (
 )
 from .notice_codes import coded
 
+DIRECTION_CONDITION = "地區篩選"
 DISTANCE_CONDITION = "附近或距離篩選"
 UNRESOLVED_PERIOD = "未能確定的搜尋期間"
 UNAPPLIED_FORMAT = "無法套用的檔案格式"
@@ -87,9 +89,74 @@ def _years_outside_title(text, topic):
     }
 
 
+_OMISSION_CATEGORIES = {
+    DIRECTION_CONDITION: "area_filter",
+    DISTANCE_CONDITION: "distance_filter",
+    UNRESOLVED_PERIOD: "unresolved_period",
+    UNAPPLIED_FORMAT: "unsupported_format",
+    UNCONFIRMED_EXTENSION: "unconfirmed_extension",
+    "地區": "place",
+    "附近地區": "nearby_area",
+    "指定期別": "specified_period",
+    "資料最後更新日期": "last_updated_date",
+    "資料上架或發布日期": "publication_date",
+    "無法確認的檔案格式": "unconfirmed_format",
+}
+
+
+_OMISSION_OPERANDS = {
+    "副檔名": "extension",
+    "納入格式": "include_format",
+    "排除格式": "exclude_format",
+    "撤回納入格式": "remove_included_format",
+    "撤回排除格式": "remove_excluded_format",
+    "變更格式模式為": "format_mode",
+    "納入副檔名": "include_extension",
+    "排除副檔名": "exclude_extension",
+    "撤回納入副檔名": "remove_included_extension",
+    "撤回排除副檔名": "remove_excluded_extension",
+    "變更副檔名模式為": "extension_mode",
+    "設定涵蓋期間起點為": "set_coverage_start",
+    "設定涵蓋期間終點為": "set_coverage_end",
+    "清除涵蓋期間起點": "clear_coverage_start",
+    "清除涵蓋期間終點": "clear_coverage_end",
+}
+_NOTICE_DATE = re.compile(
+    r"(\d{4})(?: 年)?(?: (\d{1,2}) 月(?: (\d{1,2}) 日)?)?"
+)
+
+
+def _civil_values(value):
+    parts = value.split("～")
+    matches = [_NOTICE_DATE.fullmatch(part) for part in parts]
+    if len(parts) > 2 or not all(matches) or "年" not in value:
+        return ""
+    return " ".join(
+        "-".join(part.zfill(2) for part in match.groups() if part)
+        for match in matches
+        if match is not None
+    )
+
+
+def _omission_category(value):
+    if category := _OMISSION_CATEGORIES.get(value):
+        return category
+    prefix, _, operand = value.partition(" ")
+    if operand and (category := _OMISSION_OPERANDS.get(prefix)):
+        return f"{category} {operand}"
+    if value.startswith("地區（") and value.endswith("）"):
+        return "area_list " + value.removeprefix("地區（").removesuffix("）")
+    if period := _civil_values(value.removeprefix("排除 ")):
+        category = "excluded_period" if prefix == "排除" else "period"
+        return f"{category} {period}"
+    return None
+
+
 def omission_labels(values):
     for value in values:
-        if value.startswith("排除"):
+        if category := _omission_category(value):
+            yield {"kind": "category", "value": category}
+        elif value.startswith("排除"):
             yield {"kind": "excluded", "value": value[2:].strip()}
         else:
             yield {"kind": "literal", "value": value}
@@ -109,6 +176,26 @@ def omitted_notice(values, explanation=None):
         + _OMISSION_EXPLANATIONS.get(explanation or "", ""),
         labels=list(omission_labels(values)),
         **({"explanation": explanation} if explanation else {}),
+    )
+
+
+def shared_town_notice(codes, labels):
+    if not all(len(code) == 8 for code in codes):
+        return None
+    names = {label[3:] for label in labels}
+    if len(names) != 1:
+        return None
+    name = names.pop()
+    counties = sorted({code[:5] for code in codes}, reverse=True)
+    labels = [spatial.area_name(code) for code in counties]
+    display_options = ("和" if len(labels) == 2 else "、").join(labels)
+    count = "兩" if len(labels) == 2 else f" {len(labels)} "
+    return name, coded(
+        "ambiguous_place",
+        f"{name}有{display_options}{count}處，可在地區選單指定",
+        value=name,
+        options=labels,
+        count=len(labels),
     )
 
 

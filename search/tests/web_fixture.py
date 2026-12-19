@@ -125,6 +125,13 @@ _FIXTURE_PLANS["For these results, CSV only"] = {
         "place": {"operation": "keep", "source": "previous", "text": "place"},
     },
 }
+_FIXTURE_PLANS["Find coastal erosion in northern Canada"] = _FIXTURE_PLANS[
+    "Find Yilan County coastal erosion"
+]
+_FIXTURE_PLANS["Find noise measurements for 2020 in CSV."] = {
+    **PLAN,
+    "topic": "noise measurements",
+}
 _FIXTURE_PLANS[_FILE_CARD_TOPIC] = {**PLAN, "topic": _FILE_CARD_TOPIC}
 _FIXTURE_PLANS["臺北市大安區的地圖土壤樣本"] = {
     **PLAN,

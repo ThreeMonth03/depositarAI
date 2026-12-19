@@ -29,7 +29,7 @@ class PlaceNotice:
 
 
 REGION = r"北部|中部|南部|東部|东部|離島|离岛|西部"
-DIRECTION_CONDITION = "地區篩選"
+DIRECTION_CONDITION = condition_notices.DIRECTION_CONDITION
 _DIRECTIONS = re.compile(REGION)
 _ADJACENT = r"附近|[鄰邻]近|周[邊边]|周遭"
 _NEAR = rf"{_ADJACENT}|一[帶带]"
@@ -678,29 +678,11 @@ def ambiguous_keyword(
     prefixed, tail = _administrative_prefix(query)
     codes = tuple(dict.fromkeys(choices or prefixed))
     if len(codes) < 2:
-        return "", PlaceNotice("未套用的條件：附近地區。")
+        return "", PlaceNotice(condition_notices.omitted_notice(["附近地區"]))
     labels = [spatial.area_name(code) for code in codes]
-    if all(len(code) == 8 for code in codes):
-        names = {label[3:] for label in labels}
-        if len(names) == 1:
-            name = names.pop()
-            labels = [
-                spatial.area_name(code)
-                for code in sorted({code[:5] for code in codes}, reverse=True)
-            ]
-            display_options = (
-                "和".join(labels) if len(labels) == 2 else "、".join(labels)
-            )
-            count = "兩" if len(labels) == 2 else f" {len(labels)} "
-            return name, PlaceNotice(
-                coded(
-                    "ambiguous_place",
-                    f"{name}有{display_options}{count}處，可在地區選單指定",
-                    value=name,
-                    options=labels,
-                    count=len(labels),
-                )
-            )
+    if shared := condition_notices.shared_town_notice(codes, labels):
+        name, notice = shared
+        return name, PlaceNotice(notice)
     if set(codes).issubset(prefixed):
         name = _administrative_text(query).removesuffix(tail).strip()
         options = "、".join(dict.fromkeys(labels))
