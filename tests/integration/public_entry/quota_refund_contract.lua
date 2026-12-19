@@ -98,8 +98,8 @@ local function respond(ctx, status, value, settings)
 end
 
 -- Rebuild exactly the counters limit-count reserved from its last key.
-local ctx = admit(native(prefix .. global))
-local state = assert(ctx.depositar_quota_refund)
+local first_request = admit(native(prefix .. global))
+local state = assert(first_request.depositar_quota_refund)
 assert(#state.nonce == 32 and not string.find(state.nonce, "[^0-9a-f]"))
 assert(headers["x-depositar-quota-nonce"] == state.nonce)
 local namespace = "plugin-limit-count:v1:" .. prefix
@@ -180,17 +180,18 @@ reused = 0
 -- The adapter names a network by an HMAC, so no address reaches Redis.
 for _, network in ipairs({string.rep("c", 64), string.rep("e", 64)}) do
     -- Here the global rule counts in 10-minute windows, the others hourly.
-    local global = "global:" .. bucket .. ":120003"
+    local short_global_key = "global:" .. bucket .. ":120003"
     local ctx = {var = request_var("20000", network)}
     ctx.var.http_x_depositar_global_period = "120003"
-    ctx.var.rate_limiting_info = native(prefix .. global)
+    ctx.var.rate_limiting_info = native(prefix .. short_global_key)
     headers, fixed_bytes = {}, nonce_bytes
     assert(plugin.access(conf, ctx) == nil)
     local keys = assert(ctx.depositar_quota_refund).keys
+    assert(headers["x-depositar-quota-nonce"] == nonce)
     local reserved = {
         namespace .. "individual:guest:" .. subject .. ":" .. bucket .. ":20000",
         namespace .. "network:" .. network .. ":" .. bucket .. ":20000",
-        namespace .. global,
+        namespace .. short_global_key,
     }
     assert(#conf.counters == #reserved and #keys == #reserved)
     for index, key in ipairs(reserved) do assert(keys[index] == key, keys[index]) end
@@ -208,18 +209,19 @@ local sessions = assert(json.decode(os.getenv("DEPOSITAR_TEST_SESSION_REFUND_CON
 do
     local route = "/routes/session-create:2193716452:"
     local network = string.rep("c", 64)
-    local global = "global:" .. bucket .. ":480"
+    local session_global_key = "global:" .. bucket .. ":480"
     local ctx = {var = request_var("20000", network)}
     ctx.var.http_x_depositar_session_period = "480"
-    ctx.var.rate_limiting_info = native(route .. global)
+    ctx.var.rate_limiting_info = native(route .. session_global_key)
     headers, fixed_bytes = {}, nonce_bytes
     assert(plugin.access(sessions, ctx) == nil)
     local keys = assert(ctx.depositar_quota_refund).keys
+    assert(headers["x-depositar-quota-nonce"] == nonce)
     local base = "plugin-limit-count:v1:" .. route
     local reserved = {
         base .. "individual:guest:" .. subject .. ":" .. bucket .. ":480",
         base .. "network:" .. network .. ":" .. bucket .. ":480",
-        base .. global,
+        base .. session_global_key,
     }
     assert(#sessions.counters == #reserved and #keys == #reserved)
     for index, key in ipairs(reserved) do assert(keys[index] == key, keys[index]) end

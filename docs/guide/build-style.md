@@ -149,6 +149,43 @@ For example, use `depositarai build-images --help` to see the existing
 image staging interface. `tests/unit/operations/test_cli.py` checks help,
 argument handling and dispatch without loading configuration for help.
 
+### YAML checks
+
+The shared lint job checks syntax, duplicate keys, anchors, and ambiguous
+boolean values in every tracked YAML file. The `truthy` rule checks values
+only because GitHub Actions uses the literal mapping key `on`. The check
+opts into those rules to keep existing formatting conventions.
+
+These paths contain Helm Go templates. The raw YAML pass skips their source
+and yamllint checks the chart fixture profiles after Helm renders them.
+
+- `deploy/charts/observability/templates/`
+- `deploy/charts/observability/files/loki.yaml`
+- `deploy/k3s/chart/templates/`
+
+The rendered pass also checks YAML stored in ConfigMap values, including
+both Loki configurations. The YAML fixtures enable trace storage and product
+health to cover those conditional templates. Every tracked plain YAML file
+is in scope.
+
+### Lua checks
+
+The shared lint job uses the pinned Luacheck release from the CI image to
+check every tracked Lua file against the OpenResty `ngx_lua` standard.
+Its installer verifies the source rock and unpacks the checksummed Ubuntu
+Lua 5.4, Argparse, and LuaFileSystem packages beside the launcher.
+
+### Shell checks
+
+The shared lint job runs these optional ShellCheck checks on changed
+shell files. Reviewdog blocks diagnostics on added lines, using the same
+base and diff filter as the Ruff import check.
+
+- `check-unassigned-uppercase` catches misspelled or uninitialized environment variable references.
+- `avoid-nullary-conditions` makes string tests explicit and catches missing comparisons.
+- `check-set-e-suppressed` exposes function and substitution contexts where Bash suppresses errexit.
+- `check-extra-masked-returns` catches failed commands whose status is hidden by an enclosing command.
+
 ### Programs belong in files
 
 Put a program longer than five lines in a file and call it from the

@@ -42,11 +42,12 @@ package.loaded["resty.session"] = {
         return current, nil, data ~= nil
     end,
 }
-_G.ngx = setmetatable({
+local test_ngx = setmetatable({
     time = real_ngx.time,
     decode_base64 = real_ngx.decode_base64,
     header = {}, arg = {}, status = 200,
 }, {__index = real_ngx})
+_G.ngx = test_ngx
 local identity = dofile("/source/search/operations/deployment/public_entry/identity.lua")
 package.loaded["depositar_identity"] = identity
 local admission = dofile("/source/deploy/config/public-entry/abuse.lua")
@@ -165,7 +166,7 @@ anonymous.internal_networks = {"not-a-network"}
 assert(guest(nil) == 503)
 anonymous.internal_networks = listed
 -- Each rule names and expires its own window.
-ngx.time = function() return 7 * 3600 + 650 end
+test_ngx.time = function() return 7 * 3600 + 650 end
 assert(guest(pass_a) == nil)
 for rule, expected in pairs({individual = {"7", "2950"}, network = {"7", "2950"},
     global = {"43", "550"}, session = {"7", "2950"}}) do
@@ -173,7 +174,7 @@ for rule, expected in pairs({individual = {"7", "2950"}, network = {"7", "2950"}
     assert(headers["x-depositar-" .. rule .. "-ttl"] == expected[2], rule)
 end
 assert(headers["x-depositar-pool-period"] == nil)
-ngx.time = real_ngx.time
+test_ngx.time = real_ngx.time
 
 local function filtered(prefix, kind, body, reset, chunk_size, others, conf)
     conf = conf or {translate = true}

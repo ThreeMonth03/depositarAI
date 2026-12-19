@@ -29,14 +29,20 @@ case "${1:?Select a static check}" in
       --output-format rdjson --exit-zero -- search scripts tests deploy |
       review_added "git diff -U0 --no-ext-diff --no-textconv --no-color $base --"
     ;;
+  yaml) bash "$(dirname -- "${BASH_SOURCE[0]}")/yaml-check.sh" ;;
+  lua)
+    git ls-files -z -- '*.lua' |
+      xargs -0 -r luacheck --no-default-config --no-config --std ngx_lua --codes --
+    ;;
+  shell)
+    base=$(base_commit)
+    bash scripts/ci/shellcheck-changed.sh "$base"
+    ;;
   type-baseline)
     base=$(base_commit)
     python3 -I -S -B scripts/ci/typecheck-baseline.py "$base"
     ;;
-  public-diff)
-    base=$(base_commit)
-    python3 -I -S -B scripts/ci/contribution.py --diff "$base" "$(git rev-parse HEAD)"
-    ;;
+  public-diff) base=$(base_commit); head=$(git rev-parse HEAD); python3 -I -S -B scripts/ci/contribution.py --diff "$base" "$head" ;;
   contribution)
     if [[ -n "${PR_EVENT:-}" ]]; then
       python3 -I -S -B scripts/ci/contribution.py --kind pull_request \
@@ -61,14 +67,8 @@ case "${1:?Select a static check}" in
     fi
     bash scripts/ci/source-package.sh "$STATIC_SOURCE_DIR" "$(git rev-parse HEAD)" "$scanner"
     ;;
-  duplication)
-    base=$(base_commit)
-    python3 -I -S -B scripts/ci/duplication.py --base "$base"
-    ;;
-  web-suppressions)
-    base=$(base_commit)
-    python3 -B -m scripts.ci.exception_lifecycle --eslint-baseline --base "$base"
-    ;;
+  duplication) base=$(base_commit); python3 -I -S -B scripts/ci/duplication.py --base "$base" ;;
+  web-suppressions) base=$(base_commit); python3 -B -m scripts.ci.exception_lifecycle --eslint-baseline --base "$base" ;;
   docs)
     scratch=$(mktemp -d)
     trap 'rm -rf -- "$scratch"' EXIT
