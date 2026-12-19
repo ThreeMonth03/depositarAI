@@ -32,6 +32,7 @@ PYTHON_LOCK_PATHS = {
     "deploy/docker/bake.json",
     "scripts/ci/ci_image_inventory.py",
     "scripts/ci/exception_lifecycle.py",
+    "scripts/ci/exception_registry.py",
     "scripts/ci/image_python_lock.py",
     "scripts/ci/install_python_profile.py",
     str(image_python_lock.REGISTRY),

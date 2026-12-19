@@ -12,7 +12,12 @@ from unittest.mock import Mock, patch
 
 import yaml
 
-from scripts.ci import dependency_versions, exception_lifecycle, tool_policy
+from scripts.ci import (
+    dependency_versions,
+    exception_lifecycle,
+    exception_registry,
+    tool_policy,
+)
 
 TODAY = date(2026, 12, 18)
 
@@ -101,13 +106,13 @@ class DependabotCoverageTests(unittest.TestCase):
 
 class DependencyVersionTests(unittest.TestCase):
     def test_python_fork_requires_exact_unexpired_registration(self):
-        repo = Mock(spec=exception_lifecycle.Repository)
+        repo = Mock(spec=exception_registry.Repository)
         repo.text.return_value = python_lock("1.0", "2.0")
         reviews = {}
-        source = exception_lifecycle.Source(
+        source = exception_registry.Source(
             "python-version-forks",
             dependency_versions.PYTHON_LOCK,
-            exception_lifecycle.TEMPORARY,
+            exception_registry.TEMPORARY,
             913,
             reviews=reviews,
         )
@@ -134,7 +139,7 @@ class DependencyVersionTests(unittest.TestCase):
         }
         self.assertEqual(
             [
-                exception_lifecycle.Entry(
+                exception_registry.Entry(
                     "example (1.0, 2.0)", 913, date(2027, 1, 17)
                 )
             ],
@@ -148,17 +153,17 @@ class DependencyVersionTests(unittest.TestCase):
             entries()
 
     def test_npm_forks_include_aliases_across_the_two_locks(self):
-        repo = Mock(spec=exception_lifecycle.Repository)
+        repo = Mock(spec=exception_registry.Repository)
         repo.text.return_value = python_lock("1.0")
         sources = [
-            exception_lifecycle.Source(
+            exception_registry.Source(
                 "python-version-forks",
                 dependency_versions.PYTHON_LOCK,
-                exception_lifecycle.TEMPORARY,
+                exception_registry.TEMPORARY,
                 913,
             ),
-            exception_lifecycle.Source(
-                "npm-version-forks", ".", exception_lifecycle.POLICY, 913
+            exception_registry.Source(
+                "npm-version-forks", ".", exception_registry.POLICY, 913
             ),
         ]
         repo.read.side_effect = [

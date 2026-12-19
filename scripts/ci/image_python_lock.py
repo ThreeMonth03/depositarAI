@@ -18,7 +18,11 @@ from tempfile import TemporaryDirectory
 
 import tomllib
 
-from scripts.ci import ci_image_inventory, install_python_profile
+from scripts.ci import (
+    ci_image_inventory,
+    exception_registry,
+    install_python_profile,
+)
 
 BAKE = "deploy/docker/bake.json"
 REGISTRY = Path("scripts/ci/exception-registry.toml")
@@ -116,30 +120,25 @@ def pinned_packages(pins: list[str]) -> dict[str, str]:
 
 
 def review_image(image: str, row: dict, today: date, *, strict: bool):
-    from scripts.ci import exception_lifecycle as lifecycle
-
     if image not in PROFILES:
         raise ValueError(f"{SOURCE}: unknown image {image}")
     packages = pinned_packages(row["packages"])
-    return lifecycle.temporary(image, row, today, strict=strict), packages
+    entry = exception_registry.temporary(image, row, today, strict=strict)
+    return entry, packages
 
 
 def lifecycle_entries(repo, source, today: date, strict: bool, base):
-    from scripts.ci import exception_lifecycle as lifecycle
-
-    previous = lifecycle.previous_reviews(repo, base, source.name)
+    previous = exception_registry.previous_reviews(repo, base, source.name)
     for image, review in source.reviews.items():
         row = {**review, "issue": source.issue}
         entry, packages = review_image(image, row, today, strict=strict)
-        lifecycle.check_renewal(row, previous.get(image, {}))
-        yield lifecycle.Entry(
+        exception_registry.check_renewal(row, previous.get(image, {}))
+        yield exception_registry.Entry(
             entry.key, entry.issue, entry.expires, len(packages)
         )
 
 
 def registered_packages(registry: Path, image: str) -> dict[str, str]:
-    from scripts.ci import exception_lifecycle as lifecycle
-
     sources = [
         source
         for source in tomllib.loads(registry.read_text())["source"]
@@ -148,7 +147,7 @@ def registered_packages(registry: Path, image: str) -> dict[str, str]:
     if not sources:
         return {}
     (source,) = sources
-    if source["kind"] != lifecycle.TEMPORARY:
+    if source["kind"] != exception_registry.TEMPORARY:
         raise ValueError(f"{SOURCE}: expected temporary risk acceptance")
     reviews = source["reviews"]
     if image not in reviews:

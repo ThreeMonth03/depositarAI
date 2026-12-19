@@ -11,6 +11,7 @@ import pytest
 import tomllib
 
 from scripts.ci import exception_lifecycle as lifecycle
+from scripts.ci import exception_registry as registry
 from scripts.ci import exception_report as weekly
 
 pytestmark = pytest.mark.unit
@@ -24,7 +25,7 @@ def test_repository_exception_lifecycle():
         base = event["pull_request"]["base"]["sha"]
         assert re.fullmatch(r"[a-f0-9]{40}", base)
     _, errors = lifecycle.collect(
-        lifecycle.Repository(lifecycle.ROOT),
+        registry.Repository(registry.ROOT),
         datetime.now(UTC).date(),
         base=base,
     )
@@ -46,14 +47,14 @@ def test_ruff_suppressions_still_match():
             "tests",
             "deploy",
         ],
-        cwd=lifecycle.ROOT,
+        cwd=registry.ROOT,
         check=True,
         timeout=30,
     )
 
 
 def test_globally_ignored_ruff_rules_still_match():
-    config = lifecycle.ROOT / "ruff.toml"
+    config = registry.ROOT / "ruff.toml"
     ignored = tomllib.loads(config.read_text())["lint"].get("ignore", [])
     if ignored:
         result = subprocess.run(
@@ -75,7 +76,7 @@ def test_globally_ignored_ruff_rules_still_match():
                 "tests",
                 "deploy/docker",
             ],
-            cwd=lifecycle.ROOT,
+            cwd=registry.ROOT,
             check=True,
             capture_output=True,
             timeout=30,
@@ -92,8 +93,8 @@ def test_extension_requires_fresh_review():
     }
     extended = original | {"expires": "2027-01-05", "reviewed": "2026-12-07"}
     with pytest.raises(ValueError, match="fresh review"):
-        lifecycle.check_renewal(extended, original)
-    lifecycle.check_renewal(
+        registry.check_renewal(extended, original)
+    registry.check_renewal(
         extended | {"reason": "Update failed parity"}, original
     )
 
@@ -118,9 +119,9 @@ def test_temporary_requires_current_review(change, error):
         "expires": "2027-01-16",
     }
     with pytest.raises(ValueError, match=error):
-        lifecycle.temporary("test", acceptance | change, TODAY, strict=True)
+        registry.temporary("test", acceptance | change, TODAY, strict=True)
     assert (
-        lifecycle.temporary("test", acceptance, TODAY, strict=True).issue == 10
+        registry.temporary("test", acceptance, TODAY, strict=True).issue == 10
     )
 
 
@@ -142,7 +143,7 @@ def test_temporary_ruff_ignore_requires_exact_current_review(repo):
     add(repo, path, "state = {}\n")
     config = '[lint.per-file-ignores]\n"tests/fixture.py" = ["RUF024"]\n'
     add(repo, "ruff.toml", config)
-    tracked = lifecycle.Repository(repo)
+    tracked = registry.Repository(repo)
     key = f"{path} RUF024"
     review = {
         "owner": "fixture-reviewer",
@@ -150,16 +151,16 @@ def test_temporary_ruff_ignore_requires_exact_current_review(repo):
         "expires": "2027-01-15",
         "reason": "Retirement stack owns this file.",
     }
-    source = lifecycle.Source(
+    source = registry.Source(
         "ruff-temporary",
         "ruff.toml",
-        lifecycle.TEMPORARY,
+        registry.TEMPORARY,
         710,
         reviews={key: review},
     )
     assert list(
         lifecycle.ruff_temporary_entries(tracked, source, TODAY, True, None)
-    ) == [lifecycle.Entry(key, 710, date(2027, 1, 15))]
+    ) == [registry.Entry(key, 710, date(2027, 1, 15))]
     with pytest.raises(ValueError, match="expired acceptance"):
         list(
             lifecycle.ruff_temporary_entries(
@@ -202,9 +203,9 @@ def test_pytest_warning_filter_requires_matching_review(repo):
         f"filterwarnings = ['error', '{selector}']\n"
     )
     add(repo, "pyproject.toml", config)
-    tracked = lifecycle.Repository(repo)
-    source = lifecycle.Source(
-        "pytest-warnings", "pyproject.toml", lifecycle.TEMPORARY, 913
+    tracked = registry.Repository(repo)
+    source = registry.Source(
+        "pytest-warnings", "pyproject.toml", registry.TEMPORARY, 913
     )
     with pytest.raises(ValueError, match="match pytest warning filters"):
         list(
@@ -225,8 +226,8 @@ def test_pytest_warning_filter_requires_matching_review(repo):
 def test_discover_unknown_file_and_inline_family(repo):
     add(repo, "scripts/ci/example-allowlist.json", "[]")
     add(repo, "script.sh", "# shellcheck disable=SC2086\n")
-    tracked = lifecycle.Repository(repo)
-    errors = lifecycle.discover(tracked, [], lifecycle.directives(tracked))
+    tracked = registry.Repository(repo)
+    errors = registry.discover(tracked, [], lifecycle.directives(tracked))
     assert len(errors) == 2
     assert any("shellcheck disable" in error for error in errors)
     assert any("example-allowlist.json" in error for error in errors)
@@ -236,16 +237,16 @@ def test_zizmor_review_tracks_matching_fingerprints_and_counts(repo):
     path = ".github/workflows/fixture.yml"
     line = "run: make lint # zizmor: ignore[github-env]"
     add(repo, path, f"{line}\n")
-    tracked = lifecycle.Repository(repo)
+    tracked = registry.Repository(repo)
     digest = lifecycle.public_text.line_digest(line)
     key = f"{path} github-env {digest}"
-    source = lifecycle.Source(
-        "zizmor: ignore", ".", lifecycle.TEMPORARY, 10, reviews={key: 1}
+    source = registry.Source(
+        "zizmor: ignore", ".", registry.TEMPORARY, 10, reviews={key: 1}
     )
-    review = lifecycle.Entry("zizmor", 10, TODAY)
+    review = registry.Entry("zizmor", 10, TODAY)
     rows = lifecycle.directives(tracked)[source.name]
     entries = list(lifecycle.zizmor_entries(tracked, source, rows, review))
-    assert entries == [lifecycle.Entry(key, 10, TODAY)]
+    assert entries == [registry.Entry(key, 10, TODAY)]
     for changed in ([], rows * 2):
         with pytest.raises(ValueError, match="zizmor fingerprints"):
             list(lifecycle.zizmor_entries(tracked, source, changed, review))
@@ -260,7 +261,7 @@ def test_python_audit_registry_rejects_stale_pins(repo):
         'source = {registry = "https://pypi.org/simple"}\n',
     )
     path = "scripts/ci/python-audit-allowlist.json"
-    source = lifecycle.Source("python-audit", path, lifecycle.TEMPORARY, 10)
+    source = registry.Source("python-audit", path, registry.TEMPORARY, 10)
     row = {
         "issue": 10,
         "owner": "fixture-reviewer",
@@ -272,9 +273,9 @@ def test_python_audit_registry_rejects_stale_pins(repo):
         ],
     }
     add(repo, path, json.dumps([row]))
-    tracked = lifecycle.Repository(repo)
+    tracked = registry.Repository(repo)
     entries = list(lifecycle.audit_entries(tracked, source, TODAY, None, True))
-    assert entries == [lifecycle.Entry("group 1", 10, date(2027, 1, 16))]
+    assert entries == [registry.Entry("group 1", 10, date(2027, 1, 16))]
     row["packages"][0]["version"] = "2.0"
     add(repo, path, json.dumps([row]))
     with pytest.raises(ValueError, match="stale Python audit pin"):
@@ -315,11 +316,11 @@ def test_stale_public_text_review(repo):
             }
         ),
     )
-    source = lifecycle.Source(
-        "public-text", baseline, lifecycle.FALSE_POSITIVE, 10
+    source = registry.Source(
+        "public-text", baseline, registry.FALSE_POSITIVE, 10
     )
     with pytest.raises(ValueError, match="stale public-text review"):
-        list(lifecycle.public_text_entries(lifecycle.Repository(repo), source))
+        list(lifecycle.public_text_entries(registry.Repository(repo), source))
 
 
 def test_weekly_report_against_recorded_issue_responses():
@@ -335,17 +336,17 @@ def test_weekly_report_against_recorded_issue_responses():
     states = {
         int(key): val["state"] for key, val in fixture["tracking"].items()
     }
-    pending = lifecycle.Source("pending", ".", lifecycle.TEMPORARY, 10)
-    layout = lifecycle.Source("layout", ".", lifecycle.DEBT, 11)
+    pending = registry.Source("pending", ".", registry.TEMPORARY, 10)
+    layout = registry.Source("layout", ".", registry.DEBT, 11)
     entries = (
-        lifecycle.Entry("expires soon", 10, TODAY + timedelta(days=14)),
-        lifecycle.Entry("later", 11, TODAY + timedelta(days=15)),
-        lifecycle.Entry("expired", 10, TODAY - timedelta(days=1)),
+        registry.Entry("expires soon", 10, TODAY + timedelta(days=14)),
+        registry.Entry("later", 11, TODAY + timedelta(days=15)),
+        registry.Entry("expired", 10, TODAY - timedelta(days=1)),
     )
     report = weekly.render(
         {
             "pending": (pending, entries),
-            "layout": (layout, (lifecycle.Entry("fixture", 11),)),
+            "layout": (layout, (registry.Entry("fixture", 11),)),
         },
         states,
         previous,

@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from scripts.ci import exception_lifecycle as lifecycle
+from scripts.ci.exception_registry import Repository
 
 MINIMUM = 80
 EXCLUDED = (
@@ -69,7 +70,7 @@ def changed_summary(report):
 
 
 def active_reviews(base, pull, today):
-    repo = lifecycle.Repository(Path.cwd())
+    repo = Repository(Path.cwd())
     source = next(
         (
             item

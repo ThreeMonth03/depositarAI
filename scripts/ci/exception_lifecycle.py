@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import ast
 import json
-import os
 import re
 import subprocess
 import sys
 import tokenize
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from fnmatch import fnmatchcase
 from io import BytesIO
@@ -33,26 +31,28 @@ from scripts.ci import (
     python_size,
 )
 from scripts.ci.exception_debt import debt_keys, exact, require
+from scripts.ci.exception_registry import (
+    DEBT,
+    KINDS,
+    POLICY,
+    REGISTRY,
+    ROOT,
+    TEMPORARY,
+    Entry,
+    Repository,
+    Source,
+    base_blob,
+    check_renewal,
+    discover,
+    issue_number,
+    previous_reviews,
+    reason,
+    source_review,
+    temporary,
+)
 from search.operations.shared import source_artifact
 
-ROOT = Path(__file__).resolve().parents[2]
-REGISTRY = "scripts/ci/exception-registry.toml"
-TEMPORARY = "temporary risk acceptance"
-FALSE_POSITIVE = "confirmed false positive"
-POLICY = "confirmed policy exception"
-DEBT = "debt baseline"
-KINDS = {TEMPORARY, FALSE_POSITIVE, POLICY, DEBT}
 WILDCARD = re.compile(r"[*?\[\]{}|]")
-SUPPRESSION_FILE = re.compile(
-    r"(?:^|[-_.])(?:allowlist|reviewed|baseline|suppressions?|waivers?|"
-    r"exceptions?|ignored)(?:[-_.]|$)",
-    re.I,
-)
-SUPPRESSION_FIELD = re.compile(
-    r"(?m)^\s*(?:ignore(?:s|_imports|-paths|-deps)?|per-file-ignores|"
-    r"extend-ignore|extend-per-file-ignores|skipLibCheck|allowlist|"
-    r"suppressions?|extend-unsafe-fixes)\s*[:=]"
-)
 INLINE = re.compile(
     r"^(noqa|ruff:\s*noqa|flake8:\s*noqa|eslint-disable(?:-(?:next-)?line)?|"
     r"type:\s*ignore|pyright:\s*ignore|@ts-(?:ignore|expect-error)|"
@@ -60,23 +60,6 @@ INLINE = re.compile(
     r"yamllint\s+disable(?:-line)?|nosec|pragma:\s*no cover)\b(.*)"
 )
 CHART_PROFILES = re.compile(r"^(?:k3s|observability) ([a-z0-9-]+)\b", re.M)
-CONFIG_SECTIONS = {
-    "ruff.toml": {"ruff", "ruff-recipe-imports", "ruff-temporary"},
-    "pyproject.toml": {
-        "import-linter",
-        "basedpyright-scope",
-        "pytest-warnings",
-    },
-    ".github/dependabot.yml": {"dependabot-holds", "dependabot-policy"},
-    "web/tsconfig.json": {"typescript-scope"},
-    ".yamllint.yml": {"yamllint-scope"},
-    ".hadolint.yaml": {"hadolint"},
-    "web/knip.json": {"knip-scope"},
-    "web/eslint.config.js": {"eslint-scope"},
-    "web/.prettierignore": {"prettier-scope"},
-    "scripts/ci/python-unused.sh": {"vulture"},
-    "scripts/ci/contribution.py": {"dependabot-description"},
-}
 SHELL_LIMIT = 100
 TIMED_SOURCES = {
     "ci-platform",
@@ -91,106 +74,6 @@ TIMED_SOURCES = {
     "ruff-temporary",
     "zizmor: ignore",
 }
-
-
-@dataclass(frozen=True)
-class Source:
-    name: str
-    path: str
-    kind: str
-    issue: int
-    reason: str = ""
-    reviews: dict = field(default_factory=dict)
-    review: dict = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class Entry:
-    key: str
-    issue: int
-    expires: date | None = None
-    count: int = 1
-
-
-class Repository:
-    def __init__(self, root: Path):
-        self.root = root.resolve()
-        files = self.git("ls-files", "--stage", "-z").split(b"\0")[:-1]
-        self.paths = {
-            os.fsdecode(row.split(b"\t", 1)[1])
-            for row in files
-            if row.startswith(b"100")
-            and row.split(b"\t", 1)[0].endswith(b" 0")
-        }
-
-    def git(self, *args: str) -> bytes:
-        return subprocess.run(
-            ["git", *args],
-            cwd=self.root,
-            capture_output=True,
-            check=True,
-            timeout=20,
-        ).stdout
-
-    def read(self, path: str) -> bytes:
-        target = self.root / path
-        require(
-            path in self.paths and target.resolve() == target, "stale path"
-        )
-        return target.read_bytes()
-
-    def text(self, path: str) -> str:
-        return self.read(path).decode("utf-8", errors="surrogateescape")
-
-
-def issue_number(value: object) -> bool:
-    return type(value) is int and value > 0
-
-
-def reason(value: object) -> bool:
-    return isinstance(value, str) and bool(value.strip())
-
-
-def temporary(key: str, row: dict, today: date, *, strict: bool) -> Entry:
-    require(issue_number(row.get("issue")), "add a tracking Issue")
-    require(reason(row.get("reason")), "add a reason")
-    require(reason(row.get("owner")), "add an owner")
-    exact(row["owner"])
-    for date_field in ("reviewed", "expires"):
-        require(
-            re.fullmatch(
-                r"[0-9]{4}-[0-9]{2}-[0-9]{2}", row.get(date_field, "")
-            ),
-            f"add an ISO date for {date_field}",
-        )
-    reviewed, expires = (
-        date.fromisoformat(row[field]) for field in ("reviewed", "expires")
-    )
-    require(
-        reviewed <= today
-        and reviewed <= expires
-        and (expires - reviewed).days <= 30,
-        "review and expiry must define a window of at most 30 days",
-    )
-    if strict:
-        require(today <= expires, "expired acceptance; remove or review it")
-    return Entry(key, row["issue"], expires)
-
-
-def check_renewal(row: dict, previous: dict) -> None:
-    # Older native allowlists predate the lifecycle fields.
-    if previous.get("reviewed") and row["expires"] > previous["expires"]:
-        require(
-            row["reviewed"] > previous["reviewed"]
-            and row["reason"].strip() != previous["reason"].strip(),
-            "renewal needs a fresh review date and reason",
-        )
-
-
-def base_blob(repo: Repository, base: str | None, path: str) -> bytes | None:
-    if base and repo.git("ls-tree", base, "--", path):
-        return repo.git("show", f"{base}:{path}")
-    return None
 
 
 def inventory(repo: Repository) -> set[str]:
@@ -316,24 +199,6 @@ def audit_entries(
             if key in previous:
                 check_renewal(row, previous[key])
         yield entry
-
-
-def source_review(
-    repo: Repository,
-    source: Source,
-    today: date,
-    base: str | None,
-    strict: bool,
-) -> Entry:
-    row = {**source.review, "issue": source.issue}
-    review = temporary(source.name, row, today, strict=strict)
-    blob = base_blob(repo, base, REGISTRY)
-    if blob:
-        for old in tomllib.loads(blob.decode())["source"]:
-            if old["name"] == source.name:
-                check_renewal(row, old.get("review", {}))
-                break
-    return review
 
 
 def platform_entries(
@@ -581,20 +446,6 @@ def inline_entries(repo: Repository, source: Source, rows) -> Iterator[Entry]:
     require(
         observed == source.reviews.keys(),
         "stale directive fingerprint; remove or review it",
-    )
-
-
-def previous_reviews(repo: Repository, base: str | None, name: str) -> dict:
-    raw_base = base_blob(repo, base, REGISTRY)
-    return next(
-        (
-            row.get("reviews", {})
-            for row in tomllib.loads(
-                raw_base.decode() if raw_base else ""
-            ).get("source", [])
-            if row["name"] == name
-        ),
-        {},
     )
 
 
@@ -892,47 +743,6 @@ def verify_scope(repo: Repository, name: str, key: str) -> None:
         for candidate in repo.paths
     )
     require(matched, f"stale scope {key}; remove it")
-
-
-def discover(
-    repo: Repository, sources: list[Source], inline: dict
-) -> list[str]:
-    paths = {REGISTRY, *(source.path for source in sources)}
-    names = {source.name for source in sources}
-    missing = set(inline) - names
-    for path in repo.paths:
-        file = Path(path)
-        missing.update(CONFIG_SECTIONS.get(path, set()) - names)
-        if path not in paths and is_candidate(file, repo):
-            missing.add(path)
-        if file.name == "eslint.config.js" and re.search(
-            r":\s*(?:\[\s*)?['\"]off['\"]", repo.text(path)
-        ):
-            missing.add(f"{path} rule overrides")
-    return [
-        f"unregistered exception source {name}; register and validate it"
-        for name in sorted(missing)
-    ]
-
-
-def is_candidate(file: Path, repo: Repository) -> bool:
-    if file.name in {
-        ".gitleaksignore",
-        ".trivyignore",
-        ".eslintignore",
-        ".hadolint.yaml",
-        ".semgrepignore",
-        ".shellcheckrc",
-    }:
-        return True
-    if file.suffix not in {".json", ".yaml", ".yml", ".toml", ".txt"}:
-        return False
-    if not str(file).startswith(
-        ".github/workflows/"
-    ) and SUPPRESSION_FILE.search(file.name):
-        return True
-    config = file.name.startswith(".") or "config" in file.stem
-    return config and bool(SUPPRESSION_FIELD.search(repo.text(str(file))))
 
 
 def debt_entries(
