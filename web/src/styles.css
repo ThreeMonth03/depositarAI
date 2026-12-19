@@ -684,6 +684,7 @@ button:disabled {
   align-items: flex-end;
   gap: var(--space-3);
   padding: var(--space-2);
+  box-shadow: var(--shadow);
 }
 
 .composer,
@@ -691,10 +692,6 @@ button:disabled {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
-}
-
-.composer {
-  box-shadow: var(--shadow);
 }
 
 .composer:focus-within,
