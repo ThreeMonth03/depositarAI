@@ -2,13 +2,40 @@
 extend = "../../ruff.toml"
 
 [lint]
+# ARG002, ARG005 flag deliberate overrides and callback signatures.
+# ARG003 and ARG004 already run across the tree.
 # SIM117 needs separate review. Include only the selected stable SIM codes.
+# UP keeps the shared Python 3.9 floor and per-file targets.
+# UP031, UP034: percent formatting and grouping can be deliberate.
+# UP040, UP042: alias evaluation and enum string behavior can change.
+# UP046, UP047: type parameter rewrites can change variance or resolution.
+# UP048, UP051, UP052: wait for these preview rules to stabilize.
+# S606 flags deliberate exec calls that replace the current process.
+# S607 flags tools intentionally resolved through the configured PATH.
+# PLW0108: wrappers can defer evaluation of the callable expression.
+# PLW0131, PLW3301: equivalent syntax without a project convention.
+# PLW0603, PLW1641, PLW2901: intentional shared state, unhashability
+# and in-place normalization are valid.
+# PLW1510: callers often handle the result themselves.
+# PLW0244, PLW0717, PLW1514, PLW3201: wait for stable rule definitions.
+# PLW0120, PLW0642, PLW1508, PLW1509 already run across the tree.
 select = [
-    "ARG001", "B023", "PERF401", "PTH", "TRY", "UP022", "UP035",
+    "ARG001", "B023", "N804", "N805", "N818", "PERF401", "PTH", "S605",
+    "TRY", "UP",
+    "PLW0127", "PLW0128", "PLW0129", "PLW0133", "PLW0177", "PLW0211",
+    "PLW0245", "PLW0406", "PLW0602", "PLW0604", "PLW0711", "PLW1501",
+    "PLW1507", "PLW2101",
     "SIM101", "SIM102", "SIM103", "SIM105", "SIM107", "SIM108", "SIM109",
     "SIM110", "SIM112", "SIM113", "SIM114", "SIM115", "SIM116", "SIM118",
     "SIM201", "SIM202", "SIM208", "SIM210", "SIM211", "SIM212", "SIM220",
     "SIM221", "SIM222", "SIM223", "SIM300", "SIM401", "SIM905", "SIM910",
     "SIM911",
 ]
-ignore = ["PTH208", "TRY003", "TRY301"]
+ignore = [
+    "PTH208", "TRY003", "TRY301",
+    "UP031", "UP034", "UP040", "UP042", "UP046", "UP047",
+]
+
+[lint.pyupgrade]
+# Deferred annotations can still be evaluated at runtime on Python 3.9.
+keep-runtime-typing = true

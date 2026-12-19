@@ -382,12 +382,13 @@ to its commit.
 - Ruff `ARG003` and `ARG004` check unused class and static method parameters
   across the tree.
 - Reviewdog checks Ruff diagnostics on added or edited lines for
-  `ARG001`, `B023` (loop-variable capture), `PERF401` (list-building loops),
-  `PTH`, and selected `SIM`, `TRY` and `UP` rules. `UP022` simplifies
-  subprocess output capture and `UP035` checks for deprecated imports using
-  the targets in `ruff.toml`. The selection lives in
-  `scripts/ci/ruff-changed.toml` and excludes `SIM117`, `PTH208`, `TRY003`
-  and `TRY301`.
+  `ARG001`, `B023` (loop-variable capture), `N804`/`N805`/`N818` (method
+  receiver and exception names), `PERF401` (list-building loops), `PTH`,
+  `S605` (starting a process with a shell), and selected `PLW`, `SIM`,
+  `TRY` and `UP` rules. Pyupgrade uses the Python 3.9 default and per-file
+  targets in `ruff.toml` and preserves annotations that need runtime
+  typing on Python 3.9. The selection and rule exclusions live in
+  `scripts/ci/ruff-changed.toml`.
 
 The cognitive-complexity and module-length baselines record inherited
 scores and line counts. Lower the recorded value when an entry shrinks

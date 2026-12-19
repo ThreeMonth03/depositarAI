@@ -250,6 +250,28 @@ class PythonGateTests(unittest.TestCase):
     @unittest.skipUnless(
         shutil.which("reviewdog"), "requires static lint tools"
     )
+    def test_ruff_ratchet_checks_deprecated_generic_annotations(self):
+        self.assert_changed_ruff_rule(
+            "UP006", "from typing import List\n\nvalues: List[str] = []\n"
+        )
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_preserves_python39_runtime_annotations(self):
+        self.write(
+            SOURCE,
+            "from __future__ import annotations\n"
+            "from typing import Optional, Union\n"
+            "\n"
+            "value: Optional[Union[int, str]] = None\n",
+        )
+        result = self.run_changed_ruff()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
     def test_ruff_ratchet_checks_list_building(self):
         self.assert_changed_ruff_rule(
             "PERF401",
@@ -258,6 +280,53 @@ class PythonGateTests(unittest.TestCase):
             "    for value in values:\n"
             "        cleaned.append(value.strip())\n"
             "    return cleaned\n",
+        )
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_processes_started_with_a_shell(self):
+        self.assert_changed_ruff_rule(
+            "S605", 'import os\n\nos.system("true")\n'
+        )
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_exceptions_that_are_never_raised(self):
+        self.assert_changed_ruff_rule(
+            "PLW0133", 'def validate():\n    ValueError("invalid value")\n'
+        )
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_class_method_receiver_names(self):
+        self.assert_changed_ruff_rule(
+            "N804",
+            "class Example:\n"
+            "    @classmethod\n"
+            "    def create(klass):\n"
+            "        return klass()\n",
+        )
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_instance_method_receiver_names(self):
+        self.assert_changed_ruff_rule(
+            "N805",
+            "class Example:\n"
+            "    def describe(instance):\n"
+            "        return type(instance).__name__\n",
+        )
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_exception_names(self):
+        self.assert_changed_ruff_rule(
+            "N818", "class InvalidInput(ValueError):\n    pass\n"
         )
 
     def assert_changed_ruff_rule(self, code, source):
