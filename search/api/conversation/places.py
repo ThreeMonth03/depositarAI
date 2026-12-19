@@ -825,10 +825,12 @@ _WEB_VIEW = re.compile(
 
 def area_update(query):
     """Resolve a closed replacement clause without consuming the subject."""
-    if not (match := _AREA_UPDATE.search(query)):
-        return None
-    name = match["place"]
-    codes = _query_area_codes(name) or _query_area_codes(f"{name}鄉")
+    if match := _AREA_UPDATE.search(query):
+        name = match["place"]
+        codes = _query_area_codes(name) or _query_area_codes(f"{name}鄉")
+    else:
+        name = cues.place_replacement_target(query) or ""
+        codes = _english_admin(name)
     if len(codes) == 1:
         return name, "prefer:" + codes[0]
     return None
@@ -1005,7 +1007,7 @@ def _literal_place_result(request, state, area, omitted, choices):
     if choices or (keyword and not area):
         state = with_keyword(state, keyword)
         return _place_result(state, None, None), notice
-    if area or omitted or cues.place_replacement(request.query):
+    if area or omitted or cues.place_replacement_target(request.query):
         state = _place_result(state, area, None)
     return state, omitted
 

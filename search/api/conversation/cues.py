@@ -670,18 +670,18 @@ def refers_to_known_item(query):
     return bool(_KNOWN_ITEM.search(_without_quoted_text(_normalized(query))))
 
 
-def place_replacement(text):
-    """Recognize a bare request to change the place in a committed search."""
+def place_replacement_target(text):
+    """Read the place in a bare request to change a committed area."""
     foreign = _FOREIGN_QUALIFIER.pattern
-    return bool(
-        re.fullmatch(rf"改(?:成|[為为])\s*(?:{_PLACE}|{foreign})", text, re.I)
-        or re.fullmatch(
-            rf"(?:change|switch)\s+(?:it\s+)?to\s+"
-            rf"(?:{_ENGLISH_PLACE.pattern}|{foreign})",
-            text,
-            re.I,
-        )
+    text = text.rstrip(" .!?。！？")
+    match = re.fullmatch(
+        rf"改(?:成|[為为])\s*({_PLACE}|{foreign})", text, re.I
+    ) or re.fullmatch(
+        rf"(?i)(?:change|switch)\s+(?:it\s+)?to\s+"
+        rf"({_ENGLISH_PLACE.pattern}|{foreign})(?:\s+instead)?",
+        text,
     )
+    return match[1] if match else None
 
 
 def school_grade(query):

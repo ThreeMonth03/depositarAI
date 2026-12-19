@@ -51,10 +51,10 @@ def keep_nearby_refinement(
 def preserve_search_subject(request, plan, text: extract.TextEvidence):
     if isinstance(request, ChoiceTurn) or request.pending:
         return plan
-    query, previous = request.query, request.state.topic
+    previous = request.state.topic
     topic = plan.topic
     if previous and (update := _read_value(text.area_update)):
-        topic = places.area_update_topic(query, previous, topic, update)
+        topic = _updated_area_subject(request, topic, update)
         plan = plan.model_copy(update={"action": "refine"})
     elif previous and (plan.time_op == "set" or plan.formats != "keep"):
         if updated := _read_value(text.updated_object):
@@ -72,6 +72,13 @@ def preserve_search_subject(request, plan, text: extract.TextEvidence):
     if topic != plan.topic and topic and len(topic) <= MAX_QUERY_CHARS:
         return replace_plan_topic(plan, topic)
     return plan
+
+
+def _updated_area_subject(request, topic, update):
+    previous = request.state.topic
+    if update[0].isascii():
+        return ranking_subject(previous, request.state.place) or previous
+    return places.area_update_topic(request.query, previous, topic, update)
 
 
 def without_exclusions(topic, found: cues.Cues):
@@ -112,7 +119,7 @@ def commit_place(request, plan, base, candidate, supported):
     if supported and (
         places._turn_area(request)[0]
         or places._listed_areas(request.query)
-        or cues.place_replacement(request.query)
+        or cues.place_replacement_target(request.query)
         or places.relative_location(request.query)
     ):
         return place, []

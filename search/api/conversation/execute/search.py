@@ -322,20 +322,20 @@ async def _retrieval_text(request, committed, planned, has_title):
     titles = topic_check.quoted_titles(getattr(request, "query", "")) + (
         topic_check.quoted_titles(getattr(request, "pending", None) or "")
     )
-    if isinstance(request, ConditionEditRequest):
+    replay = isinstance(request, ConditionEditRequest)
+    prior_area = (
+        request.state.place if replay or plan.action == "refine" else None
+    )
+    strip_place = partial(
+        _strip_rank_places,
+        areas=tuple(dict.fromkeys((prior_area, state.place))),
+        titles=titles,
+    )
+    if replay:
         previous = request.retrieval_text or RetrievalText(
             query=place_check.state_query(request.state)
         )
-        strip_place = partial(
-            _strip_replayed_places,
-            areas=tuple(dict.fromkeys((request.state.place, state.place))),
-            titles=titles,
-        )
         return await _clean_retrieval_text(previous, strip_place, has_title)
-
-    strip_place = partial(
-        place_check.ranking_subject, area=state.place, titles=titles
-    )
     if planned.followup_notice:
         return await _clean_retrieval_text(
             request.previous_search, strip_place, has_title
@@ -386,7 +386,7 @@ async def _rank_subject(topic, strip_place, has_title):
     return cleaned
 
 
-def _strip_replayed_places(
+def _strip_rank_places(
     topic, areas, titles, *, source_subject=None, qualifiers_only=False
 ):
     for area in areas:

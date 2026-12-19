@@ -1076,7 +1076,7 @@ def _read_clauses(request, cue_query):
             cues.research_subjects(query, pending=request.pending)
         ),
         open_direction=cues.open_direction_subject(query),
-        place_replacement=cues.place_replacement(query),
+        place_replacement=bool(cues.place_replacement_target(query)),
     )
 
 
