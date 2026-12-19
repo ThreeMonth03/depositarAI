@@ -6,6 +6,8 @@ from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 from heapq import nlargest
 
+from search.catalog.errors import BundleError, ProtocolError
+from search.eligibility import EligibilityError
 from search.planning.conditions import classify_parts, supplemental_formats
 from search.planning.predicates import combine, date_bounds, project
 
@@ -499,12 +501,23 @@ def _updated_at(row):
         return datetime.min.replace(tzinfo=timezone.utc)
 
 
+class BrowseAreaUnavailableError(ValueError):
+    """The catalog is readable but browse area membership is unavailable."""
+
+
+def _browse_area_members(settings, place):
+    try:
+        return area_members(settings, place)
+    except (BundleError, EligibilityError, ProtocolError, OSError, ValueError):
+        raise BrowseAreaUnavailableError from None
+
+
 def browse_search(settings, request, state, request_id, context):
     """Select the newest catalog matches before applying the card limit."""
     bundle = sealed_bundle(settings)
     conditions = executable_conditions(public_conditions(state.model_dump()))
     place = conditions.get("place")
-    area_ids = area_members(settings, place) if place else None
+    area_ids = _browse_area_members(settings, place) if place else None
     excluded = withdrawals(settings).ids
     metadata = bundle.condition_metadata
     candidates = (

@@ -20,7 +20,7 @@ from .. import notices as condition_notices
 from ..check import files as files_check
 from ..check import place as place_check
 from ..check import topic as topic_check
-from ..commit import with_confirmed_time, without_time
+from ..commit import replace_plan_topic, with_confirmed_time, without_time
 from ..condition_edits import ConditionEditRequest
 from ..planner_models import CatalogConditionPlan
 from ..public_replies import UNAVAILABLE
@@ -56,9 +56,14 @@ async def execute_search(
     file_browse_unverified = planned.file_browse_unverified
     evidence = planned.evidence
     if state.browse:
-        return await _browse_results(
-            settings, request, request_id, plan, state, notices, response
+        result = await _initial_browse(
+            settings, request, request_id, committed, notices, response
         )
+        if not isinstance(result, tuple):
+            return result
+        committed, notices = result
+        plan, state = committed.plan, committed.state
+        file_browse_unverified = True
     retrieval_text = await _retrieval_text(
         request, committed, planned, partial(catalog_has_exact_title, settings)
     )
@@ -78,16 +83,7 @@ async def execute_search(
         )
         if selection is not None:
             return selection
-        position = plan.period_selection.sides[0].position
-        if plan.time is not None and position <= len(
-            request.previous_dataset_ids
-        ):
-            omit_dataset = request.previous_dataset_ids[position - 1]
-        else:
-            notices = [
-                *notices,
-                condition_notices.omitted_notice(["指定期別"]),
-            ]
+        omit_dataset, notices = _period_fallback(plan, request, notices)
     query = RetrievalRequest(
         **retrieval_text.model_dump(),
         top_k=request.top_k,
@@ -119,15 +115,12 @@ async def execute_search(
     timing.update({"search_" + k: v for k, v in result["timing_ms"].items()})
     if result["status"] != "ok":
         LOGGER.warning(
-            ("conversation_failed request_id=%s stage=retrieval_pipeline"),
+            "conversation_failed request_id=%s stage=retrieval_pipeline",
             request_id,
         )
-        return response(
-            "unavailable",
-            UNAVAILABLE,
-            plan=plan,
-        )
+        return response("unavailable", UNAVAILABLE, plan=plan)
     # Keep the ordinary search if planning already lacked catalog evidence.
+    browse = None
     if not file_browse_unverified:
         (
             browse,
@@ -145,8 +138,8 @@ async def execute_search(
             browse_plan,
             catalog_subject,
         )
-        if browse:
-            return browse
+    if browse:
+        return browse
     if file_browse_unverified:
         search.warnings.append("file_browse_verification_unavailable")
     search = await link_resources(
@@ -162,6 +155,13 @@ async def execute_search(
         retrieval_text=retrieval_text,
         followup_notice=followup,
     )
+
+
+def _period_fallback(plan, request, notices):
+    position = plan.period_selection.sides[0].position
+    if plan.time is not None and position <= len(request.previous_dataset_ids):
+        return request.previous_dataset_ids[position - 1], notices
+    return None, [*notices, condition_notices.omitted_notice(["指定期別"])]
 
 
 async def _search_periods(
@@ -284,6 +284,33 @@ async def _browse_below_relevance(
                 return result, False
         return None, verified is None
     return None, False
+
+
+async def _initial_browse(
+    settings, request, request_id, committed, notices, response
+):
+    plan, state = committed.plan, committed.state
+    try:
+        return await _browse_results(
+            settings, request, request_id, plan, state, notices, response
+        )
+    except periods.BrowseAreaUnavailableError:
+        if state.has_map_area or not isinstance(request, TurnRequest):
+            return response("unavailable", UNAVAILABLE)
+    notices = [
+        *notices,
+        condition_notices.omitted_notice(
+            [place_check.area_omission_label(state.place)]
+        ),
+    ]
+    state = place_check.without_browse_area(state, request.query)
+    if state.browse:
+        return await _browse_results(
+            settings, request, request_id, plan, state, notices, response
+        )
+    return replace(
+        committed, plan=replace_plan_topic(plan, state.topic), state=state
+    ), notices
 
 
 async def _browse_results(

@@ -10,7 +10,6 @@ from .. import cues, extract, places
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..extract import read_planning_value as _read_value
 from ..planner_models import TurnPlan
-from ..public_replies import UNAVAILABLE
 from ..wire_types import TurnRequest
 from . import evidence as decision_evidence
 from . import topic as topic_check
@@ -130,7 +129,7 @@ def commit_place(request, plan, base, candidate, supported):
     value = place[1].key if place[0] == previous[0] and place[1] else place[0]
     if not value:
         return previous, ["地區"]
-    return previous, [_place_omission_label(value)]
+    return previous, [area_omission_label(value)]
 
 
 def _derived_anchor(place, previous):
@@ -145,7 +144,7 @@ def _derived_anchor(place, previous):
     )
 
 
-def _place_omission_label(key):
+def area_omission_label(key):
     kind, _, value = key.partition(":")
     if kind in {"county", "prefer", "near"}:
         return places.area_label(f"county:{value}")
@@ -186,7 +185,7 @@ def checked_area(
             return state.with_place(manual, source="map"), None
         if edit[0] == "clear" or supports_place:
             return state.with_place(edit[1]), None
-        return state, _place_omission_label(edit[1])
+        return state, area_omission_label(edit[1])
     listed = places.listed_place(request, state, supports_place)
     if listed is not None:
         area_state = listed
@@ -196,7 +195,11 @@ def checked_area(
         and not request.map_area
         and (area := initial_browse_area(request))
     ):
-        return _commit_browse_area(plan, state, area, response, supports_place)
+        if supports_place:
+            return state.with_place(area), None
+        return without_browse_area(state, request.query), area_omission_label(
+            area
+        )
     elif plan.decisions and plan.decisions.place and not request.map_area:
         area_state = places.decided_place(
             plan,
@@ -217,12 +220,10 @@ def checked_area(
     return area_state
 
 
-def _commit_browse_area(plan, state, area, response, supported):
-    if supported:
-        return state.with_place(area), None
-    if not plan.has_browse_filter:
-        return response("unavailable", UNAVAILABLE)
-    return state, _place_omission_label(area)
+def without_browse_area(state, query):
+    if state.formats or state.extensions or state.time:
+        return state.with_place(None)
+    return places.with_keyword(state, places.without_distance(query).strip())
 
 
 def initial_browse_area(request):

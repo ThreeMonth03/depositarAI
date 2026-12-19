@@ -72,3 +72,29 @@ class ConversationReviewTests(ConversationHTTPCase):
                 self.assertEqual("county:63000", state["place"])
                 changed = self.planned(change, previous=state)["state"]
                 self.assertEqual("county:63000", changed["place"])
+
+    def test_f2_initial_area_browse_falls_back_with_notice(self):
+        for query, label in (
+            ("列出台北市的資料集", "臺北市"),
+            ("列出台北市的数据集", "臺北市"),
+            ("List datasets in southern Taiwan", "南部"),
+        ):
+            for metadata in (False, True):
+                with self.subTest(query=query, metadata=metadata):
+                    with (
+                        patch.object(
+                            RetrievalEngine, "supports_place", metadata
+                        ),
+                        patch(
+                            "search.api.conversation.periods.area_members",
+                            side_effect=OSError(
+                                "fixture membership unavailable"
+                            ),
+                        ),
+                    ):
+                        result = self.planned(
+                            query, action="clarify", reason="missing_topic"
+                        )
+                    self.assertEqual(query, result["state"]["topic"])
+                    self.assertIsNone(result["state"].get("place"))
+                    self.assertIn(label, " ".join(result["notices"]))
