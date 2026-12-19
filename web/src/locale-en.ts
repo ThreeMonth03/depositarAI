@@ -727,6 +727,10 @@ const en: Messages = {
   regionEast: "Eastern Taiwan",
   regionIslands: "Outlying islands",
   regionWest: "Western Taiwan",
+  regionNortheast: "Northeastern Taiwan",
+  regionNorthwest: "Northwestern Taiwan",
+  regionSoutheast: "Southeastern Taiwan",
+  regionSouthwest: "Southwestern Taiwan",
   counties: {
     "09007": "Lienchiang County",
     "09020": "Kinmen County",

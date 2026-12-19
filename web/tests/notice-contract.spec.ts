@@ -229,3 +229,20 @@ test("Western Taiwan is rendered in the page language", async ({ page }) => {
     await expect(page.locator(".condition-caption").last()).toHaveText(text);
   }
 });
+
+test("an unsupported intercardinal region follows the page language", async ({
+  page,
+}) => {
+  for (const [locale, text] of [
+    ["zh-TW", "未套用：東北部"],
+    ["en", "Not applied: Northeastern Taiwan"],
+  ]) {
+    await page.goto(`/?lang=${locale}`);
+    const response = await submit(
+      page,
+      "Find kite launch counts in Northeastern Taiwan",
+    );
+    expect(response.ok()).toBe(true);
+    await expect(page.locator(".condition-caption").last()).toHaveText(text);
+  }
+});

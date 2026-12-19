@@ -303,7 +303,11 @@ async def _initial_browse(
             [place_check.area_omission_label(state.place)]
         ),
     ]
-    state = place_check.without_browse_area(state, request.query)
+    state = (
+        state.with_place(None)
+        if place_check.state_area_edit(request)
+        else place_check.without_browse_area(state, request.query)
+    )
     if state.browse:
         return await _browse_results(
             settings, request, request_id, plan, state, notices, response

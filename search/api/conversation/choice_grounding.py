@@ -274,6 +274,7 @@ _KEEP_SWITCH_AREA = re.compile(
     r"[\s.!?。]*$",
     re.I,
 )
+_HAN_RESOLUTION = rf"每(?:{NUMBER_WORD})?(?:小[時时]|[日天週周月年])"
 _RESULT_REFERENCE = re.compile(
     r"(?:(?:[\w-]+\s+)*ones|(?:only\s+)?"
     r"(?:(?:the|this|that)\s+(?:[\w-]+\s+)*)?one)"
@@ -282,9 +283,15 @@ _RESULT_REFERENCE = re.compile(
     r"|(?:only\s+)?(?:english|chinese)(?:[- ]language)?"
     r"\s+(?:data\s*sets?|files?)"
     rf"|(?:只[看找要]\s*)?(?:(?:最|更|比?[較较])?[新舊旧](?:一[點点])?"
-    rf"|每(?:{NUMBER_WORD})?(?:小[時时]|[日天週周月年])"
+    rf"|{_HAN_RESOLUTION}"
     r"|(?:英|中)(?:文|[語语])(?:版(?:本)?)?)"
     r"的?(?:[資资]料集?|[數数][據据](?:集)?)?",
+    re.I,
+)
+_RESULT_RESOLUTION = re.compile(
+    r"(?:only\s+)?(?:the\s+)?(hourly|daily|weekly|monthly|yearly|annual)"
+    r"\s+ones?|"
+    rf"(?:只[看找要]\s*)?({_HAN_RESOLUTION})的?",
     re.I,
 )
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
@@ -332,6 +339,14 @@ def _result_subset_target(query):
 
 def refers_to_result_subset(query):
     return is_result_reference(_result_subset_target(query))
+
+
+def stated_result_resolution(query):
+    """Read a standalone data resolution from a result refinement."""
+    target = _result_subset_target(query).strip(" .!?。！？")
+    if match := _RESULT_RESOLUTION.fullmatch(target):
+        return match[1] or match[2]
+    return None
 
 
 def names_result_subject(query):
