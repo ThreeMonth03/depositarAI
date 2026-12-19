@@ -36,6 +36,7 @@ from ..file_grounding import (
     cross_field_alternatives,
     discard_mistaken_format_extensions,
     extension_filter_operand,
+    file_format_filter,
     file_request_residual,
     file_request_words,
     format_parse_within_budget,
@@ -836,6 +837,37 @@ def literal_extension_edits(plan, state, clauses):
         }
     )
     return ExtensionCheck(plan, omitted_clauses=tuple(omitted))
+
+
+def edit_coverage_files(plan, state, clauses):
+    suffixes, formats, omitted = [], [], []
+    for clause in clauses:
+        if names_extension(clause) or _group_commands((clause,), "extensions"):
+            suffixes.append(clause)
+        elif file_format_filter(clause) or literal_format_patch(clause, state):
+            formats.append(clause)
+        else:
+            omitted.append(clause)
+    if suffixes:
+        request = TurnRequest(query=", ".join(suffixes), state=state)
+        checked = check_extensions(plan, request, (request.query,))
+        plan = checked.plan
+        omitted.extend(
+            f"副檔名 {clause}"
+            for clause in suffixes
+            if not (
+                _suffix_operation(clause)[2]
+                or _group_commands((clause,), "extensions")
+                or clause in checked.omitted_clauses
+            )
+        )
+        omitted = list(dict.fromkeys([*omitted, *checked.omitted_clauses]))
+    notices = []
+    if formats:
+        plan, notices = browse_formats(", ".join(formats), state, plan)
+    if omitted:
+        notices.append(condition_notices.other_clause_notice(omitted))
+    return plan, notices
 
 
 def coverage_extensions(plan, request, calendar):

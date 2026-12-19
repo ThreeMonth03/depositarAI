@@ -23,9 +23,10 @@ from .calendar_eras import (
 )
 from .calendar_masking import without_quoted_titles, without_titles
 from .calendar_ranges import (
-    _excluded_range,
     _period_edit_text,
     english_month_text,
+    excluded_open_bound,
+    excludes_period,
     month_or_season_edit,
     range_text,
     reversed_range_message,
@@ -56,6 +57,7 @@ from .civil_dates import (
     _reversed_range,
     _year_part_bounds,
     date_edit_text,
+    exclusion_lower_bound,
     modified_date_scope,
     stated_coverage_dates,
     time_qualifier,
@@ -165,7 +167,7 @@ def ordered_range(query: str) -> RangeCorrection | None:
         return None
     query = calendar.query
     (low, high), start, end = calendar.reversed_range
-    if _excluded_range(query[:low], query[high:]):
+    if excludes_period(query[:low], query[high:]):
         return None
     first, last = (v + ("年" if len(v) == 4 else "") for v in (start, end))
     try:
@@ -274,17 +276,26 @@ def _inferred_calendar_notice(notice: str) -> str:
     return text
 
 
+def _excluded_bounds(calendar):
+    if calendar.lunar_date:
+        return None
+    for before, after, bounds in stated_range_parts(calendar.query):
+        if bounds and excludes_period(before, after):
+            return tuple(sorted(bounds, key=date_bounds))
+    if not calendar.reason and not exclusion_lower_bound(calendar):
+        return excluded_open_bound(calendar.query)
+    return None
+
+
 def search_calendar(query, coverage_years):
     """Resolve the safe readings of a search period and describe any change."""
     calendar = calendar_text(query)
-    if not calendar.lunar_date:
-        for before, after, bounds in stated_range_parts(calendar.query):
-            if bounds and _excluded_range(before, after):
-                return replace(
-                    calendar,
-                    reason=calendar.reason or "ambiguous_time",
-                    excluded_range=tuple(sorted(bounds, key=date_bounds)),
-                )
+    if excluded := _excluded_bounds(calendar):
+        return replace(
+            calendar,
+            reason=calendar.reason or "ambiguous_time",
+            excluded_range=excluded,
+        )
     if calendar.reason == "reversed_time" and (
         ordered := ordered_range(query)
     ):

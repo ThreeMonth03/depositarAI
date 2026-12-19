@@ -12,6 +12,20 @@ QUOTED_TITLE = re.compile(
     r"|‘.*?’(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])'.*?'(?![a-zA-Z0-9]))"
 )
 
+_CATALOG_DATE_ROLE = re.compile(
+    r"更新|發布|发布|上架|建立|出版|"
+    r"\b(?:published|released|updated|modified|created|publication)\b",
+    re.IGNORECASE,
+)
+DATE_CLAUSE = re.compile(r"[,;、。!?！？；，]|\.(?=\s|$)")
+
+
+def catalog_date_clause(before, after):
+    """Recognize a catalog date role anywhere in the date's own clause."""
+    prefix = DATE_CLAUSE.split(before)[-1]
+    suffix = DATE_CLAUSE.split(after, maxsplit=1)[0]
+    return bool(_CATALOG_DATE_ROLE.search(prefix + " " + suffix))
+
 
 # Short classifiers can also begin a subject after a bare calendar year.
 _RECORD_UNIT = (

@@ -12,8 +12,8 @@ from ..calendar import closed_range_edit, literal_interval
 from ..calendar_masking import quantity_only_evidence
 from ..calendar_ranges import (
     covering_range,
+    excluded_range_label,
     period_touches,
-    range_text,
     stated_range_parts,
 )
 from ..civil_dates import (
@@ -130,10 +130,6 @@ def _commit_period(request, plan, before, proposed, calendar):
     if edit := coverage_edit_guard(query, before):
         interval, clause = edit
         return interval or before, None if interval else clause
-    if calendar.excluded_range:
-        if start := exclusion_lower_bound(calendar):
-            return _intersect_lower_bound(start, before), None
-        return before, "排除 " + range_text(*calendar.excluded_range)
     if cues.before_final_time_clear(query) is not None or any(
         cues.grounds_time_clear(query, clause)
         for clause in extract.query_clauses(query)
@@ -186,10 +182,14 @@ def _grounded_endpoints(previous, proposed, periods):
 
 def commit_coverage(request, plan, before, proposed, calendar):
     """Check changed endpoints and retain coverage on unresolved edits."""
-    if plan.lunar_time or plan.period_selection:
-        return proposed, []
     calendar = calendar or extract.calendar_for_search(request.query)
-    if calendar.lunar_fallback_query:
+    if calendar.excluded_range:
+        return before, [excluded_range_label(calendar.excluded_range)]
+    if (
+        plan.lunar_time
+        or plan.period_selection
+        or calendar.lunar_fallback_query
+    ):
         return proposed, []
     expected, omission = _commit_period(
         request, plan, before, proposed, calendar

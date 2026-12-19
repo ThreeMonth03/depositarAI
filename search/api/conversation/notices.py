@@ -280,7 +280,8 @@ def add_stated_notices(notices, state, calendar, query, *, decisions=None):
         else []
     )
     span_years = set()
-    excluded = {int(value[:4]) for value in calendar.excluded_range or ()}
+    years = filter(None, calendar.excluded_range or ())
+    excluded = {int(value[:4]) for value in years}
     if periods:
         generic = omitted_notice([UNRESOLVED_PERIOD])
         notices = [notice for notice in notices if notice != generic]

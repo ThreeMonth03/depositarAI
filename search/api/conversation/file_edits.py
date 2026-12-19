@@ -99,9 +99,10 @@ _REPLACE_EXCLUSION = (
     rf"\s*+(?:{REPLACEMENT})"
 )
 _ADD_EXCLUSION = (
-    r"排除|剔除|不含|不要|不包括|不包含|不需要|不用|除了"
-    r"|\b(?:exclud(?:e|ing)|except(?:\s++for)?|without|omit|skip|"
-    r"no|not|(?:do not|don['’]t)\s+(?:include|use|want|need))\b"
+    r"排除|剔除|略過|略过|跳過|跳过|不含|不要(?!只)|不包括|不包含|"
+    r"不需要|不用|除了|\b(?:exclud(?:e|es|ing)|except(?:\s++for)?|without|"
+    r"omit(?:ting)?|skip(?:ping)?|no|not(?!\s+(?:only|just|limited\s+to)\b)|"
+    r"(?:do not|don['’]t)\s+(?:include|use|want|need))\b"
 )
 _EXCLUSION_START = rf"{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_ADD_EXCLUSION}"
 _EXCLUSION_END = (

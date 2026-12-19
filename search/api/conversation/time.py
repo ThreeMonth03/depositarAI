@@ -19,13 +19,19 @@ from ..shared.schemas import StrictModel
 from .calendar import civil_time_only
 from .calendar_eras import FISCAL_YEAR, fiscal_year_offset, number
 from .calendar_masking import (
+    catalog_date_clause,
     without_quoted_titles,
     without_titled_fiscal_years,
     without_titles,
 )
+from .calendar_ranges import (
+    OPEN_BOUND_SUFFIX,
+    OPEN_TIME_PREFIX,
+    excludes_period,
+    open_bound_parts,
+    upper_bound,
+)
 from .civil_dates import (
-    CATALOG_DATE_ROLE,
-    DATE_CLAUSE,
     YEAR_PART,
     modified_date_scope,
     stated_civil_periods,
@@ -124,28 +130,7 @@ _FISCAL_YEAR_QUALIFIER = re.compile(
     re.IGNORECASE,
 )
 _CURRENT_FISCAL_YEAR = re.compile(r"本\s*年\s*度")
-_OPEN_TIME_PREFIX = re.compile(
-    r"(?:從|从|自|截至|截止[至於于]|晚於|早於)\s*"
-    r"|(?:before|after|since|until|from|starting(?: on)?|up to|as of)\s+",
-    re.IGNORECASE,
-)
-_YEAR_BOUND_SUFFIX = (
-    r"(?P<upper>以前|之前|[為为]止|\b(?:or|and)\s+(?:earlier|before)\b)"
-    r"|以[後后]|之[後后]|\b(?:or|and)\s+(?:later|after)\b"
-)
-_OPEN_TIME_SUFFIX = re.compile(
-    rf"\s*(?:{_YEAR_BOUND_SUFFIX}|(?P<earlier>前)|"
-    r"至今|迄今|起|開始|开始|[後后]|\bonwards?\b)的?$",
-    re.IGNORECASE,
-)
-_YEAR_SUFFIX = re.compile(rf"\s*(?:{_YEAR_BOUND_SUFFIX})", re.I)
-_YEAR_PREFIX = re.compile(r"\b(?:up\s+to|until)\s+$", re.I)
-_NON_COVERAGE_BOUND = re.compile(
-    r"排除|除外|不要|不含|不[計计]|不包括|不包含|以外|"
-    r"\b(?:not|without|exclud(?:e|es|ed|ing)|except|omit(?:ted)?|"
-    r"skip(?:ped)?)\b",
-    re.I,
-)
+_OPEN_TIME_SUFFIX = re.compile(rf"{OPEN_BOUND_SUFFIX}$", re.I)
 _TIME_RANGE = re.compile(
     r"\s*(?:到|至|~|〜|—|–|\s-\s|\b(?:to|through|until)\b)\s*",
     re.IGNORECASE,
@@ -209,30 +194,20 @@ def _time_endpoint(text):
 def open_time_operand(text):
     """Return the endpoint phrase and whether it bounds the start."""
     text = text.rstrip(" .!?。")
-    if prefix := _OPEN_TIME_PREFIX.match(text):
+    if prefix := OPEN_TIME_PREFIX.match(text):
         phrase = text[prefix.end() :]
-        word = prefix[0].strip().lower()
         if _time_endpoint(phrase):
-            upper = word.startswith(
-                ("截至", "截止", "早於", "before", "until", "up to", "as of")
-            )
-            return phrase, not upper
+            return phrase, not upper_bound(prefix)
     if suffix := _OPEN_TIME_SUFFIX.search(text):
         phrase = text[: suffix.start()]
         if _time_endpoint(phrase):
-            return phrase, not (suffix["upper"] or suffix["earlier"])
+            return phrase, not upper_bound(suffix)
     return None
 
 
-def _year_clause(text, match):
-    prefix = DATE_CLAUSE.split(text[: match.start()])[-1]
-    suffix = DATE_CLAUSE.split(text[match.end() :], maxsplit=1)[0]
-    return prefix, suffix
-
-
-def _affirms_year_coverage(clause):
+def _affirms_year_coverage(before, after):
     return not (
-        CATALOG_DATE_ROLE.search(clause) or _NON_COVERAGE_BOUND.search(clause)
+        catalog_date_clause(before, after) or excludes_period(before, after)
     )
 
 
@@ -245,13 +220,15 @@ def stated_open_year(query):
     ((match, year),) = dates
     if match["month"] or len(match["iso"] or "") > 4:
         return None
-    prefix, suffix = _year_clause(text, match)
-    if not _affirms_year_coverage(prefix + " " + suffix):
+    before, after = text[: match.start()], text[match.end() :]
+    prefix, suffix = open_bound_parts(before, after)
+    tail = after[suffix.end() :] if suffix else after
+    if not _affirms_year_coverage(before, tail):
         return None
     value = f"{year:04d}"
-    if suffix := _YEAR_SUFFIX.match(text, match.end()):
-        return (None, value) if suffix["upper"] else (value, None)
-    return (None, value) if _YEAR_PREFIX.search(prefix) else None
+    if suffix and suffix["year_bound"]:
+        return (None, value) if upper_bound(suffix) else (value, None)
+    return (None, value) if prefix and prefix["inclusive_upper"] else None
 
 
 def time_only(query):
@@ -262,7 +239,7 @@ def time_only(query):
     if text.lower().startswith("between "):
         parts = re.split(r"\s+and\s+", text[8:], flags=re.IGNORECASE)
         return len(parts) == 2 and all(map(_time_endpoint, parts))
-    core = _OPEN_TIME_PREFIX.sub("", text, count=1)
+    core = OPEN_TIME_PREFIX.sub("", text, count=1)
     if core != text and _time_endpoint(core):
         return True
     core = _OPEN_TIME_SUFFIX.sub("", core).rstrip()
@@ -336,7 +313,9 @@ def literal_named_year(query, context):
     named = _NAMED.get(match[0].lower())
     if not named or named[0] != "year" or modified_date_scope(query, matches):
         return None
-    if not _affirms_year_coverage(" ".join(_year_clause(query, match))):
+    if not _affirms_year_coverage(
+        query[: match.start()], query[match.end() :]
+    ):
         return None
     spec = RelativeTime(
         kind="relative",

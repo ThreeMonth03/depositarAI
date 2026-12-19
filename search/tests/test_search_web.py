@@ -2054,6 +2054,34 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertEqual("2023-11", reply.state.time.end)
                 self.assertIsNone(session.pending)
 
+    def test_confirmed_mixed_coverage_edit_replays_the_pending_suffixes(self):
+        backend = self.use_conversation_engine()
+        previous = self.start_reference_session(backend, "CSV")
+        session = self.store.get(self.token)
+        session.pending = checked_query(
+            "把期間改成2022年6月回溯至2016年，加入 .tab，略過 .svg；優先 .dat"
+        )
+        backend.scope = {"decision": "out_of_scope"}
+        backend.plan = {**PLAN, "topic": "土地登記", "formats": "clear"}
+        backend.calls.clear()
+
+        reply = self.reference_turn("是", 1)
+        self.assertEqual(previous.topic, reply.state.topic)
+        self.assertEqual(previous.formats, reply.state.formats)
+        self.assertEqual("2016", reply.state.time.start)
+        self.assertEqual("2022-06", reply.state.time.end)
+        self.assertEqual(["tab"], reply.state.extensions.include)
+        self.assertEqual(["svg"], reply.state.extensions.exclude)
+        applied = reply.search.applied_conditions
+        self.assertEqual(reply.state.formats, applied.formats)
+        self.assertEqual(reply.state.extensions, applied.extensions)
+        self.assertIn("優先 .dat", "".join(reply.notices))
+        self.assertEqual(reply.state, session.state)
+        self.assertIsNone(session.pending)
+        self.assertNotIn(
+            "conversation_plan", [op for op, _, _ in backend.calls]
+        )
+
     def test_half_year_refines_the_committed_alternative_approximation(self):
         backend = self.use_conversation_engine()
         self.start_reference_session(backend, "CSV")
