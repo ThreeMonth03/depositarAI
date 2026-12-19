@@ -16,6 +16,7 @@ import re
 import stat
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal, overload
 
 from search.catalog.bundle import CatalogBundle
 from search.operations import model_mount, model_volume
@@ -474,6 +475,18 @@ def load_images(context):
     return _verify_images_receipt(
         context, read_record(context["root"], "images.json")
     )
+
+
+@overload
+def inspect_runtime(
+    context, images, *, include_snapshot: Literal[False] = False
+) -> dict[str, object]: ...
+
+
+@overload
+def inspect_runtime(
+    context, images, *, include_snapshot: Literal[True]
+) -> tuple[dict[str, object], list[dict], dict]: ...
 
 
 def inspect_runtime(context, images, *, include_snapshot=False):

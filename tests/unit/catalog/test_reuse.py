@@ -21,6 +21,7 @@ from search.operations.catalog import (
     execution,
     projection,
     reuse,
+    vector_dependencies,
 )
 from search.operations.shared import private_io
 from tests.unit.catalog.fixtures import host_context
@@ -51,6 +52,66 @@ def write_record(root, name, value):
         )
     finally:
         os.close(descriptor)
+
+
+class DonorDependencyTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        (self.root / "vector-reuse").mkdir(mode=0o700)
+        self.target = {
+            "project": "catalog-target",
+            "revision": "a" * 40,
+            "manifest_sha256": "b" * 64,
+            "compose_sha256": "c" * 64,
+            "security_material_sha256": "d" * 64,
+            "bundle_id": "e" * 64,
+        }
+        self.plan = {
+            **self.target,
+            "bundle_path": "sha256-" + self.target["bundle_id"],
+        }
+        self.hit = {
+            "dataset_id": "target",
+            "source_slot": "aaaaaaaabbbb-ccccccccdddd",
+            "source_manifest_sha256": "f" * 64,
+            "source_dataset_id": "donor",
+            "record_sha256": "0" * 64,
+        }
+
+    def write_intent(self, hits):
+        write_record(
+            self.root / "vector-reuse",
+            "started.json",
+            {
+                "schema_version": 1,
+                "target": self.target,
+                "hits": hits,
+                "metadata_sha256": {"target": "1" * 64},
+            },
+        )
+
+    def test_verified_donor_is_retained_while_first_pass_is_unfinished(self):
+        self.write_intent([self.hit])
+        self.assertEqual(
+            vector_dependencies.unfinished_donors(self.root, self.plan),
+            {(self.hit["source_slot"], self.hit["source_manifest_sha256"])},
+        )
+
+    def test_malformed_donor_intent_fails_closed(self):
+        for hits in (
+            [{**self.hit, "source_slot": "../unexpected"}],
+            [{**self.hit, "dataset_id": "different"}],
+            [self.hit, self.hit],
+        ):
+            with self.subTest(hits=hits):
+                self.write_intent(hits)
+                with self.assertRaisesRegex(
+                    reuse.RuntimeError,
+                    "^catalog_vector_reuse_evidence_invalid$",
+                ):
+                    vector_dependencies.unfinished_donors(self.root, self.plan)
 
 
 class VectorReuseTests(unittest.TestCase):
