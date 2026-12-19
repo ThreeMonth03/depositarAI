@@ -41,18 +41,20 @@ def _same(left, right):
 
 
 def _plan(gateway, release, lease, image_proof):
-    _require(
-        type(gateway) is dict
-        and set(gateway)
-        == {"name", "services", "networks", "x-depositar-plan"},
-        "plan_invalid",
-    )
-    _require(
-        gateway["name"] == composition.GATEWAY_PROJECT
-        and type(gateway["services"]) is dict
-        and set(gateway["services"]) == {ROLE},
-        "plan_invalid",
-    )
+    if type(gateway) is not dict or set(gateway) != {
+        "name",
+        "services",
+        "networks",
+        "x-depositar-plan",
+    }:
+        raise GatewayRuntimeError("gateway_runtime_plan_invalid")
+    services = gateway["services"]
+    if (
+        gateway["name"] != composition.GATEWAY_PROJECT
+        or type(services) is not dict
+        or set(services) != {ROLE}
+    ):
+        raise GatewayRuntimeError("gateway_runtime_plan_invalid")
     _require(
         type(image_proof) is dict
         and set(image_proof) == client_lease.IMAGE_FIELDS
@@ -102,9 +104,7 @@ def _plan(gateway, release, lease, image_proof):
         "volumes": composition.gateway_mounts(route_root, native_public),
         "healthcheck": composition.gateway_health(),
     }
-    _require(
-        _same(gateway["services"][ROLE], expected), "service_plan_invalid"
-    )
+    _require(_same(services[ROLE], expected), "service_plan_invalid")
     alias = release["name"] + "-web"
     _require(
         _same(
@@ -138,15 +138,16 @@ def _validated(shared_clients):
 
 
 def _gateway(row, service, image, proof, container_id, *, starting=False):
-    _require(
-        type(row) is dict
-        and all(
-            type(row.get(key)) is dict
-            for key in ("Config", "HostConfig", "State", "NetworkSettings")
-        ),
-        "container_invalid",
-    )
-    config, host = row["Config"], row["HostConfig"]
+    if type(row) is not dict:
+        raise GatewayRuntimeError("gateway_runtime_container_invalid")
+    config, host = row.get("Config"), row.get("HostConfig")
+    if (
+        type(config) is not dict
+        or type(host) is not dict
+        or type(row.get("State")) is not dict
+        or type(row.get("NetworkSettings")) is not dict
+    ):
+        raise GatewayRuntimeError("gateway_runtime_container_invalid")
     labels = config.get("Labels")
     _require(
         row.get("Id") == container_id
@@ -165,16 +166,16 @@ def _gateway(row, service, image, proof, container_id, *, starting=False):
         ),
         "identity_changed",
     )
+    built = image.get("Config") if type(image) is dict else None
+    if type(built) is not dict:
+        raise GatewayRuntimeError("gateway_runtime_image_identity_changed")
     _require(
-        type(image) is dict
-        and type(image.get("Config")) is dict
-        and image.get("Id")
+        image.get("Id")
         == proof["image_id"]
         == row.get("Image")
         == config.get("Image"),
         "image_identity_changed",
     )
-    built = image["Config"]
     _require(
         public_contract_supported(service, built), "public_contract_changed"
     )
@@ -205,8 +206,9 @@ def _gateway(row, service, image, proof, container_id, *, starting=False):
     )
     release_runtime._running(row, starting=starting)
     release_runtime._runtime_resources(row, service, RESOURCE_PROFILE)
+    mounts = row.get("Mounts")
     _require(
-        type(row.get("Mounts")) is list
+        type(mounts) is list
         and all(
             type(mount) is dict
             and (
@@ -214,7 +216,7 @@ def _gateway(row, service, image, proof, container_id, *, starting=False):
                 if mount.get("Type") == "tmpfs"
                 else mount.get("RW") is False
             )
-            for mount in row["Mounts"]
+            for mount in mounts
         ),
         "mount_request_changed",
     )
@@ -376,6 +378,63 @@ def _ports(row, service, built):
     )
 
 
+def _network_ids(policies, expected_ids, client_ids, private_id):
+    for name, (_, role, _, _, _) in policies.items():
+        if role == "private":
+            _require(
+                type(private_id) is str
+                and policy.CONTAINER_ID.fullmatch(private_id)
+                and private_id
+                not in set(expected_ids.values()) | set(client_ids),
+                "network_identity_changed",
+            )
+            expected_ids[name] = private_id
+    return expected_ids
+
+
+def _network_inventory(networks, expected_ids):
+    by_network = {}
+    for network in networks:
+        _require(
+            type(network) is dict
+            and network.get("Name") in expected_ids
+            and network["Name"] not in by_network
+            and network.get("Id") == expected_ids[network["Name"]],
+            "network_identity_changed",
+        )
+        by_network[network["Name"]] = network
+    _require(set(by_network) == set(expected_ids), "network_identity_changed")
+    return by_network
+
+
+def _verify_attachments(
+    gateway, by_network, expected_ids, gateway_container_id
+):
+    attachments = gateway["NetworkSettings"].get("Networks")
+    if (
+        gateway["HostConfig"].get("NetworkMode") not in expected_ids
+        or type(attachments) is not dict
+        or set(attachments) != set(expected_ids)
+    ):
+        raise GatewayRuntimeError("gateway_runtime_network_attachment_changed")
+    for name, attachment in attachments.items():
+        if type(attachment) is not dict:
+            raise GatewayRuntimeError(
+                "gateway_runtime_network_attachment_changed"
+            )
+        endpoint = attachment.get("EndpointID")
+        _require(
+            attachment.get("NetworkID") == expected_ids[name]
+            and type(endpoint) is str
+            and policy.CONTAINER_ID.fullmatch(endpoint)
+            and by_network[name]["Containers"][gateway_container_id].get(
+                "EndpointID"
+            )
+            == endpoint,
+            "network_attachment_changed",
+        )
+
+
 def validate_runtime(
     compose,
     images,
@@ -467,59 +526,25 @@ def validate_runtime(
             gateway_container_id,
             starting=gateway_starting,
         )
-        expected_ids = {
-            website: client["network_ids"][website],
-            ingress: ingress_network_id,
-        }
         policies = _network_policies(gateway_compose, compose)
-        for name, (_, role, _, _, _) in policies.items():
-            if role == "private":
-                _require(
-                    type(private_network_id) is str
-                    and policy.CONTAINER_ID.fullmatch(private_network_id)
-                    and private_network_id
-                    not in set(expected_ids.values())
-                    | set(client["network_ids"].values()),
-                    "network_identity_changed",
-                )
-                expected_ids[name] = private_network_id
-        by_network = {}
-        for network in networks:
-            _require(
-                type(network) is dict
-                and network.get("Name") in expected_ids
-                and network["Name"] not in by_network
-                and network.get("Id") == expected_ids[network["Name"]],
-                "network_identity_changed",
-            )
-            by_network[network["Name"]] = network
-        _require(
-            set(by_network) == set(expected_ids), "network_identity_changed"
+        expected_ids = _network_ids(
+            policies,
+            {
+                website: client["network_ids"][website],
+                ingress: ingress_network_id,
+            },
+            client["network_ids"].values(),
+            private_network_id,
         )
-        release_ids = set(current_release["container_ids"].values())
+        by_network = _network_inventory(networks, expected_ids)
+        release_ids = {row["Id"] for row in by_role.values()}
         for name, network in by_network.items():
             _check_network(
                 network, policies[name], gateway_container_id, release_ids
             )
-        attachments = gateway["NetworkSettings"].get("Networks")
-        _require(
-            gateway["HostConfig"].get("NetworkMode") in expected_ids
-            and type(attachments) is dict
-            and set(attachments) == set(expected_ids),
-            "network_attachment_changed",
+        _verify_attachments(
+            gateway, by_network, expected_ids, gateway_container_id
         )
-        for name, attachment in attachments.items():
-            _require(
-                type(attachment) is dict
-                and attachment.get("NetworkID") == expected_ids[name]
-                and type(attachment.get("EndpointID")) is str
-                and policy.CONTAINER_ID.fullmatch(attachment["EndpointID"])
-                and by_network[name]["Containers"][gateway_container_id].get(
-                    "EndpointID"
-                )
-                == attachment["EndpointID"],
-                "network_attachment_changed",
-            )
         all_roles = by_role | {ROLE: gateway}
         return {
             "container_ids": {

@@ -41,6 +41,9 @@ SERVICES = frozenset({"web", "conversation-api", "filtered-embedding"})
 class ReleaseProbeError(ValueError):
     """Fixed diagnostics without captured subprocess or HTTP output."""
 
+    command_timeout: bool
+    acceptance_failure: dict[str, str | int]
+
 
 _DIAGNOSTIC_SCRIPT = (
     f"ERROR_CODES = {sorted(diagnostics.CODES)!r}\n"
@@ -842,6 +845,16 @@ def verify_private_release(
             )
         return value
 
+    return {
+        "schema_version": 1,
+        "revision": revision,
+        "bundle_id": bundle_id,
+        "manifest_sha256": manifest_sha256,
+        **_probe_acceptance(run, search),
+    }
+
+
+def _probe_acceptance(run, search):
     warmup, api, website = None, None, None
     if search:
         warmup = run(
@@ -852,7 +865,8 @@ def verify_private_release(
             WARMUP_SECONDS,
             _warmup,
         )
-    if not search or warmup["model_warmup_verified"]:
+    warmup_verified = bool(warmup and warmup["model_warmup_verified"])
+    if not search or warmup_verified:
         api = run(
             "release_readiness",
             "api_readiness",
@@ -871,18 +885,14 @@ def verify_private_release(
             _web,
         )
     return {
-        "schema_version": 1,
-        "revision": revision,
-        "bundle_id": bundle_id,
-        "manifest_sha256": manifest_sha256,
         "status": "ready"
         if api
         and api["backend_ready"]
-        and (not search or website["code"] == "ready")
+        and (
+            not search or (website is not None and website["code"] == "ready")
+        )
         else "blocked",
-        "model_warmup_verified": bool(
-            warmup and warmup["model_warmup_verified"]
-        ),
+        "model_warmup_verified": warmup_verified,
         "readiness_verified": bool(api and api["backend_ready"]),
         "search_requested": search,
         "two_turn_search_verified": bool(

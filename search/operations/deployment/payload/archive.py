@@ -79,15 +79,16 @@ def _classic_layers(config, layers, digests):
     rootfs = config.get("rootfs", {})
     diff_ids = rootfs.get("diff_ids") if type(rootfs) is dict else None
     if (
-        type(layers) is not list
-        or type(diff_ids) is not list
-        or len(layers) != len(diff_ids)
+        type(layers) is list
+        and type(diff_ids) is list
+        and len(layers) == len(diff_ids)
     ):
+        for layer, digest in zip(layers, diff_ids, strict=True):
+            contract.hash_value(digest, source_bundle.IMAGE_ID)
+            if digests.get(contract.relative(layer)) != digest[7:]:
+                contract.fail("archive_layer_digest_mismatch")
+    else:
         contract.fail("archive_layers_invalid")
-    for layer, digest in zip(layers, diff_ids):
-        contract.hash_value(digest, source_bundle.IMAGE_ID)
-        if digests.get(contract.relative(layer)) != digest[7:]:
-            contract.fail("archive_layer_digest_mismatch")
 
 
 def _check_classic(digests, small, images):
@@ -123,7 +124,7 @@ def _check_blob_names(digests):
             contract.fail("archive_blob_digest_mismatch")
 
 
-def _blob(descriptor, digests, sizes, small, *, json_value=False):
+def _blob_name(descriptor, digests, sizes):
     if type(descriptor) is not dict or not {
         "digest",
         "size",
@@ -141,7 +142,7 @@ def _blob(descriptor, digests, sizes, small, *, json_value=False):
         or sizes.get(name) != descriptor["size"]
     ):
         contract.fail("archive_descriptor_missing")
-    return image_build._json(small.get(name)) if json_value else name
+    return name
 
 
 def _oci_roots(small, images):
@@ -178,7 +179,9 @@ def _oci_manifest(descriptor, digests, sizes, small):  # noqa: RET503
         "application/vnd.docker.distribution.manifest.v2+json",
     }
     for _ in range(8):
-        value = _blob(descriptor, digests, sizes, small, json_value=True)
+        value = image_build._json(
+            small.get(_blob_name(descriptor, digests, sizes))
+        )
         if type(value) is not dict or value.get("schemaVersion") != 2:
             contract.fail("archive_descriptor_invalid")
         if descriptor["mediaType"] in manifests:
@@ -202,7 +205,7 @@ def _oci_manifest(descriptor, digests, sizes, small):  # noqa: RET503
     contract.fail("archive_descriptor_depth")
 
 
-def _oci_layers(value, config, digests, sizes, small):
+def _oci_layers(value, config, digests, sizes):
     layer_types = {
         "application/vnd.oci.image.layer.v1.tar",
         "application/vnd.oci.image.layer.v1.tar+gzip",
@@ -221,7 +224,7 @@ def _oci_layers(value, config, digests, sizes, small):
         contract.fail("archive_layers_invalid")
     for layer, diff_id in zip(layers, rootfs["diff_ids"]):
         contract.hash_value(diff_id, source_bundle.IMAGE_ID)
-        _blob(layer, digests, sizes, small)
+        _blob_name(layer, digests, sizes)
         if layer["mediaType"] not in layer_types:
             contract.fail("archive_layer_type_unsupported")
         if (
@@ -238,9 +241,11 @@ def _oci_layers(value, config, digests, sizes, small):
 
 def _oci_image(value, root, expected, digests, sizes, small):
     config_descriptor = value.get("config")
-    config = _blob(config_descriptor, digests, sizes, small, json_value=True)
+    config = image_build._json(
+        small.get(_blob_name(config_descriptor, digests, sizes))
+    )
     _check_config_identity(config, expected[root["digest"]])
-    layers = _oci_layers(value, config, digests, sizes, small)
+    layers = _oci_layers(value, config, digests, sizes)
     return (
         config_descriptor["digest"][7:],
         tuple(layer["digest"][7:] for layer in layers),

@@ -137,6 +137,12 @@ class SessionStoreTests(unittest.TestCase):
             mock.patch.object(session_store, "LOCK_ROOT", self.runtime.parent)
         )
 
+    def test_recorded_store_requires_a_sessions_network(self):
+        self.provision()
+        self.release["networks"].clear()
+        with self.assertRaises(session_store.SessionStoreError):
+            session_store.recorded(self.release)
+
     def provision(self):
         fd = private_io.open_child_directory(
             self.store.fd, session_store.DIRECTORY, create=True
