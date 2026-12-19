@@ -402,7 +402,7 @@
     },
     "search/tests/test_conversation_retrieval.py": {
       "ConversationRetrievalTests::test_confirmed_matches_rank_before_unconfirmed_results": 16,
-      "ConversationRetrievalTests::test_relevant_results_precede_weaker_ones_then_confirmed_matches": 32
+      "ConversationRetrievalTests::test_relevant_results_precede_weaker_ones_then_confirmed_matches": 29
     },
     "search/tests/test_conversation_turn_replies.py": {
       "ConversationHTTPTests::test_review_condition_turns": 21

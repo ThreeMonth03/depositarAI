@@ -1733,8 +1733,9 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("ok", after.status)
         self.assertEqual(6, after.search.candidate_count)
         self.assertEqual(4, after.search.relevant_count)
+        # Condition evidence cannot move a weaker card across a score gap.
         self.assertEqual(
-            [IDS[i] for i in (4, 6, 1, 0, 5, 2)],
+            [IDS[i] for i in (4, 6, 1, 0, 2, 5)],
             [card.dataset_id for card in after.search.cards],
         )
         for calls in (old_calls, new_calls):
@@ -2194,9 +2195,10 @@ class ConversationRetrievalTests(unittest.TestCase):
         self.assertTrue(0 < count < len(ids))
         self.assertTrue(all(i in relevant for i in ids[:count]))
         self.assertFalse(any(i in relevant for i in ids[count:]))
-        for group in (ids[:count], ids[count:]):
-            flags = [i in unknown for i in group]
-            self.assertEqual(flags, sorted(flags))
+        # These scores are more than a tie band apart, so the strongest
+        # card stays first even though its condition is unverified.
+        self.assertIn(ids[0], unknown)
+        self.assertEqual(ids[0], order[0])
         self.assertEqual("applied", search["rerank_status"])
         # Each card keeps the score the reranker gave its passage.
         expected = {
