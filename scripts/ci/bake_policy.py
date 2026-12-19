@@ -67,6 +67,13 @@ def load(root: Path) -> dict:
     )
 
 
+def _add_workload_image_field(name: str, fields: dict, line: str) -> None:
+    match = IMAGE_FIELD.fullmatch(line)
+    if match is None or match[1] in fields:
+        raise ValueError(f"{name}: invalid chart image field")
+    fields[match[1]] = match[2]
+
+
 def workload_fields(source: str):
     """Read image fields from the chart's block-style workload mapping."""
     name, anchor = "", None
@@ -83,10 +90,7 @@ def workload_fields(source: str):
             name, anchor = match.groups()
             fields = {}
         elif line.startswith(("  image:", "  imageKey:", "  <<:")):
-            match = IMAGE_FIELD.fullmatch(line)
-            if match is None or match[1] in fields:
-                raise ValueError(f"{name}: invalid chart image field")
-            fields[match[1]] = match[2]
+            _add_workload_image_field(name, fields, line)
     if name:
         yield name, anchor, fields
 

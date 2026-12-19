@@ -9,6 +9,7 @@ import pytest
 
 from scripts.ci import coverage_gate as gate
 from scripts.ci import exception_lifecycle as lifecycle
+from scripts.ci import exception_registry as registry
 
 TODAY = date(2026, 12, 19)
 PATH = "search/live.py"
@@ -46,7 +47,7 @@ def test_summary_and_status(
 
 
 def test_review_only_excludes_its_file(monkeypatch, tmp_path):
-    entry = lifecycle.Entry(f"42 {PATH}", 913, TODAY)
+    entry = registry.Entry(f"42 {PATH}", 913, TODAY)
     monkeypatch.setattr(
         gate, "active_reviews", lambda *_: {PATH: (entry, "Live host only")}
     )
@@ -102,10 +103,10 @@ def test_review_binds_pr_path_blob_and_expiry(monkeypatch, tmp_path):
         "expires": "2026-12-20",
         "blob": git("hash-object", PATH),
     }
-    source = lifecycle.Source(
+    source = registry.Source(
         "python-coverage",
-        lifecycle.REGISTRY,
-        lifecycle.TEMPORARY,
+        registry.REGISTRY,
+        registry.TEMPORARY,
         913,
         reviews={key: review},
     )

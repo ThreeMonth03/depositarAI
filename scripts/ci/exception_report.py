@@ -8,7 +8,8 @@ import subprocess
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from scripts.ci.exception_lifecycle import DEBT, ROOT, Repository, collect
+from scripts.ci.exception_lifecycle import collect
+from scripts.ci.exception_registry import DEBT, ROOT, Repository
 
 TITLE = "Weekly exception review"
 MARKER = "<!-- depositarai-exception-review -->"

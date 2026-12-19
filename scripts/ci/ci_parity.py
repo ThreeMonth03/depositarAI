@@ -101,7 +101,7 @@ def combine_checks(hosted: list[dict]) -> dict:
     return {"lanes": lanes}
 
 
-def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
+def _required_checks(jobs: dict) -> set[str]:
     required = {
         name
         for name, job in jobs.items()
@@ -109,6 +109,11 @@ def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
     }
     if not required:
         raise ValueError("manifest has no migrated Docker-free checks")
+    return required
+
+
+def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
+    required = _required_checks(jobs)
     hosted_only = {
         name
         for name, job in jobs.items()
