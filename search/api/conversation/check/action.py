@@ -11,7 +11,11 @@ from ...shared.stages import (
     stage_status,
 )
 from .. import cues, extract
-from ..choice_grounding import is_result_reference, refers_to_result_subset
+from ..choice_grounding import (
+    is_result_reference,
+    names_result_subject,
+    refers_to_result_subset,
+)
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..file_grounding import stated_formats
 from ..planner_models import PlannerTurnPlan, TurnPlan
@@ -189,11 +193,7 @@ def _matches_committed_search(previous, state):
 
 
 async def ground_search_action(plan, request, text, translate, clauses, cue):
-    if (
-        request.state.has_search
-        and not isinstance(request, ChoiceTurn)
-        and refers_to_result_subset(request.query)
-    ):
+    if _narrows_results(plan, request):
         return _refine_result_subset(plan, request)
     # The full switch cue deliberately stops at explicit continuity wording.
     if not cue and clauses.retained_switch and plan.action == "refine":
@@ -217,15 +217,35 @@ async def ground_search_action(plan, request, text, translate, clauses, cue):
     return ground_topic(plan, request, text, switch_cue=cue, forms=forms)
 
 
+def _narrows_results(plan, request):
+    if (
+        not request.state.has_search
+        or isinstance(request, ChoiceTurn)
+        or not refers_to_result_subset(request.query)
+    ):
+        return False
+    # "The ones about earthquakes" can also replace the subject. A new search
+    # for another subject stays one; naming the current subject narrows it.
+    return (
+        plan.action != "new_search"
+        or not names_result_subject(request.query)
+        or _names_committed_topic(plan, request)
+    )
+
+
+def _names_committed_topic(plan, request):
+    words = _topic_words(plan.topic) + _topic_words(plan.topic_zh)
+    return any(
+        _topic_contains(words, prior) for prior in _committed_topics(request)
+    )
+
+
 def _refine_result_subset(plan, request):
     plan = plan.model_copy(update={"action": "refine"})
     if not plan.topic or is_result_reference(plan.topic):
         return replace_plan_topic(plan, None)
     old = request.state.topic
-    words = _topic_words(plan.topic) + _topic_words(plan.topic_zh)
-    if old and not any(
-        _topic_contains(words, prior) for prior in _committed_topics(request)
-    ):
+    if old and not _names_committed_topic(plan, request):
         topic = extract.join_fallback_topic((old, plan.topic), separator=" ")
         if topic != old:
             return replace_plan_topic(plan, topic)

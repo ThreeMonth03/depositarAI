@@ -277,7 +277,7 @@ _KEEP_SWITCH_AREA = re.compile(
 _RESULT_REFERENCE = re.compile(
     r"(?:(?:[\w-]+\s+)*ones|(?:only\s+)?"
     r"(?:(?:the|this|that)\s+(?:[\w-]+\s+)*)?one)"
-    r"(?:\s+(?:about|from|before|after|in|with|without)\s+.+)?"
+    r"(?:\s+(?P<relation>about|from|before|after|in|with|without)\s+.+)?"
     r"(?:\s+please)?"
     r"|(?:only\s+)?(?:english|chinese)(?:[- ]language)?"
     r"\s+(?:data\s*sets?|files?)"
@@ -315,16 +315,34 @@ def keeps_switch_filters(query):
     )
 
 
-def is_result_reference(text):
+def _result_reference(text):
     target = without_quoted_titles(text).strip(" .!?。！？")
-    return _RESULT_REFERENCE.fullmatch(target) is not None
+    return _RESULT_REFERENCE.fullmatch(target)
+
+
+def is_result_reference(text):
+    return _result_reference(text) is not None
+
+
+def _result_subset_target(query):
+    return switch_operand(query) or (
+        query if query.startswith(("只看", "只找", "只要")) else ""
+    )
 
 
 def refers_to_result_subset(query):
-    target = switch_operand(query) or (
-        query if query.startswith(("只看", "只找", "只要")) else ""
-    )
-    return is_result_reference(target)
+    return is_result_reference(_result_subset_target(query))
+
+
+def names_result_subject(query):
+    """Whether a result reference names a subject, as in "the ones about X".
+
+    Such wording can narrow the results or replace them, so the planner's
+    action decides. Other references only narrow the current results.
+    """
+    match = _result_reference(_result_subset_target(query))
+    relation = match and match["relation"]
+    return bool(relation) and relation.casefold() in {"about", "with"}
 
 
 def replacement_subject(query):

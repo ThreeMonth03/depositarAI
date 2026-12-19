@@ -313,7 +313,6 @@ class ConversationReviewTests(ConversationHTTPCase):
         monthly = "monthly air quality"
         with_coords = "the ones with station coordinates"
         coords = "air quality station coordinates"
-        pm = "PM2.5"
         for query, prior, topic, expected in (
             ("Instead find the newest ones", air, "the newest ones", air),
             ("Instead find more ones", air, "more ones", air),
@@ -332,7 +331,6 @@ class ConversationReviewTests(ConversationHTTPCase):
             ("Instead find the hourly ones", "", "hourly", "hourly"),
             ("只要每小時的", zh, "每小時空氣品質", "每小時空氣品質"),
             ("改找每月的", zh, "每月空氣品質", "每月空氣品質"),
-            (f"Instead find the ones about {pm}", air, pm, f"{air} {pm}"),
         ):
             previous = SearchState(topic=prior, browse=not prior, **FILTERS)
             refined = SearchState(topic=expected, **FILTERS).model_dump()
@@ -345,6 +343,35 @@ class ConversationReviewTests(ConversationHTTPCase):
                         action=action,
                     )["state"]
                     self.assertEqual(refined, state)
+
+    def test_r4_subject_references_keep_the_planner_action(self):
+        air = "air quality"
+        csv = {"formats": FILTERS["formats"]}
+        for query, topic, kept in (
+            ("Instead find the ones about PM2.5", "PM2.5", {}),
+            ("Instead find the ones about earthquakes", "earthquakes", {}),
+            ("Show me the ones about rainfall instead", "rainfall", {}),
+            ("Instead find the CSV ones about rainfall", "rainfall", csv),
+            ("Instead find the one about typhoons", "typhoons", {}),
+            (
+                "Instead find the ones with earthquake records",
+                "earthquake records",
+                {},
+            ),
+        ):
+            for action, expected in (
+                ("new_search", SearchState(topic=topic, **kept)),
+                ("refine", SearchState(topic=f"{air} {topic}", **FILTERS)),
+            ):
+                with self.subTest(query=query, action=action):
+                    prior = SearchState(topic=air, **FILTERS).model_dump()
+                    state = self.planned(
+                        query, previous=prior, topic=topic, action=action
+                    )["state"]
+                    self.assertEqual(expected.model_dump(), state)
+        prior = SearchState(topic="空氣品質", **FILTERS).model_dump()
+        state = self.new_search("改找關於地震的", "地震", prior)
+        self.assertEqual(SearchState(topic="地震").model_dump(), state)
 
     def test_r4_csv_reference_changes_only_the_format(self):
         previous = SearchState(
