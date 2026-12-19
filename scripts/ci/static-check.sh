@@ -56,6 +56,10 @@ case "${1:?Select a static check}" in
     base=$(base_commit)
     python3 -I -S -B scripts/ci/duplication.py --base "$base"
     ;;
+  web-suppressions)
+    base=$(base_commit)
+    python3 -B -m scripts.ci.exception_lifecycle --eslint-baseline --base "$base"
+    ;;
   docs)
     scratch=$(mktemp -d)
     trap 'rm -rf -- "$scratch"' EXIT

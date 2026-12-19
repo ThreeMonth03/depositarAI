@@ -91,6 +91,7 @@ export function boxIssue(bounds: Bounds) {
       text: (messages: Messages) =>
         messages.mapBoxLatitudeSpan(MAX_BOX_DEGREES),
     };
+  return undefined;
 }
 
 export function boxKey(bounds: Bounds): string | undefined {

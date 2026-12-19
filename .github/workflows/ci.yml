@@ -146,6 +146,8 @@ jobs:
       - *provision-ci-env
       - *save-ci-env
       - id: web-static
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh web-static
       - *write-ci-receipt
       - *upload-ci-receipt

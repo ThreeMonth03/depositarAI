@@ -73,6 +73,7 @@ function anonymousQuotaMessage(
     case "global_quota_exceeded":
       return (m) => m.siteQuota;
   }
+  return undefined;
 }
 
 // Recovery describes the user's next step once any automatic retries ended.
