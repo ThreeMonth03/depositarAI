@@ -23,9 +23,6 @@
       "command_sites": 16,
       "python_commands": 23
     },
-    "scripts/ci/merge_pr.py": {
-      "wait_checks": 18
-    },
     "scripts/ci/programs_in_strings.py": {
       "python_strings": 17,
       "shell_heredocs": 24
