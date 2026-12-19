@@ -885,6 +885,7 @@ export function useSearchSession(showHelp: boolean) {
       setWaiting(null);
       setRunning(false);
     }
+    return undefined;
   }
 
   function setOverview(id: string, overview: OverviewView) {

@@ -911,7 +911,11 @@ function OverviewPanel({
               {overview.retry && onRetry && (
                 <>
                   {" "}
-                  <button className="text-button" onClick={onRetry}>
+                  <button
+                    className="overview-retry"
+                    type="button"
+                    onClick={onRetry}
+                  >
                     {m.overviewRetry}
                   </button>
                 </>

@@ -10,6 +10,7 @@
     "test": "playwright test",
     "lint": "npm run lint:eslint && knip --include exports,types",
     "lint:eslint": "eslint --max-warnings 0 src tests acceptance \"*.js\" \"*.ts\"",
+    "test:lint": "node --test lint-gates.test.js",
     "test:typecheck": "tsc --project tsconfig.test.json"
   },
   "dependencies": {
@@ -30,8 +31,10 @@
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "eslint": "10.17.0",
+    "eslint-plugin-jsx-a11y-x": "0.2.1",
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-simple-import-sort": "14.0.0",
+    "eslint-plugin-sonarjs": "4.2.3",
     "globals": "17.15.0",
     "json-schema-to-typescript": "16.0.0",
     "knip": "6.56.0",

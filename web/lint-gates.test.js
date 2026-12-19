@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+
+import { ESLint } from "eslint";
+
+const eslint = new ESLint();
+
+async function ruleErrors(source, filePath, rule) {
+  const [{ messages }] = await eslint.lintText(source, { filePath });
+  return messages.filter(
+    ({ ruleId, severity }) => ruleId === rule && severity === 2,
+  );
+}
+
+function cognitiveFixture(extraBranch = "") {
+  // Five nested ifs score 1 + 2 + 3 + 4 + 5. A sibling if adds one.
+  const depth = 5;
+  const conditions = Array.from(
+    { length: depth },
+    (_, i) => "if (flags[" + i + "]) {\n",
+  );
+  return (
+    "export function check(flags: boolean[]) {\n" +
+    conditions.join("") +
+    "return true;\n" +
+    "}\n".repeat(depth) +
+    extraBranch +
+    "return false;\n}"
+  );
+}
+
+function cyclomaticFixture(cases) {
+  const branches = Array.from(
+    { length: cases },
+    (_, i) => "case " + i + ": return " + i + ";\n",
+  );
+  return (
+    "export function check(value: number) { switch (value) {\n" +
+    branches.join("") +
+    "default: return -1;\n} }"
+  );
+}
+
+for (const [rule, atLimit, overLimit] of [
+  [
+    "sonarjs/cognitive-complexity",
+    cognitiveFixture(),
+    cognitiveFixture("if (flags[5]) return true;\n"),
+  ],
+  ["complexity", cyclomaticFixture(9), cyclomaticFixture(10)],
+]) {
+  test(rule + " accepts its limit and rejects one more branch", async () => {
+    const file = "src/api/errors.ts";
+    assert.equal((await ruleErrors(atLimit, file, rule)).length, 0);
+    assert.equal((await ruleErrors(overLimit, file, rule)).length, 1);
+  });
+}
+
+test("strict type checking rejects interpolating a possibly undefined string", async () => {
+  const rule = "@typescript-eslint/restrict-template-expressions";
+  const file = "src/api/errors.ts";
+  assert.equal(
+    (
+      await ruleErrors(
+        "export const check = (value?: string) => `${value}`;",
+        file,
+        rule,
+      )
+    ).length,
+    1,
+  );
+});
+
+test("JSX lint catches missing keyboard handlers and shortcut conflicts", async () => {
+  const filePath = "src/search-results.tsx";
+  const [{ messages }] = await eslint.lintText(
+    'export const fixture = <div accessKey="s" onClick={() => {}} onMouseOver={() => {}}>Open</div>;',
+    { filePath },
+  );
+  assert.deepEqual(
+    messages
+      .filter(
+        ({ ruleId, severity }) =>
+          ruleId?.startsWith("jsx-a11y/") && severity === 2,
+      )
+      .map(({ ruleId }) => ruleId)
+      .sort(),
+    [
+      "jsx-a11y/click-events-have-key-events",
+      "jsx-a11y/mouse-events-have-key-events",
+      "jsx-a11y/no-access-key",
+    ],
+  );
+});
+
+test("production TypeScript rejects a missing return path", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "web-typecheck-"));
+  context.after(() => rmSync(directory, { recursive: true }));
+  const config = join(directory, "tsconfig.json");
+  const source = join(directory, "fixture.ts");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      extends: resolve("tsconfig.json"),
+      include: ["fixture.ts"],
+    }),
+  );
+  writeFileSync(
+    source,
+    "export function check(flag: boolean) { if (flag) return 1; }",
+  );
+  const run = spawnSync(
+    process.execPath,
+    [
+      "node_modules/typescript-native/bin/tsc",
+      "--project",
+      config,
+      "--pretty",
+      "false",
+    ],
+    { encoding: "utf8" },
+  );
+  assert.ifError(run.error);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /fixture\.ts.*\berror TS7030:/);
+});

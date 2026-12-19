@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -76,6 +77,12 @@ CONFIG_SECTIONS = {
     "scripts/ci/contribution.py": {"dependabot-description"},
 }
 SHELL_LIMIT = 100
+# Issue #913 enrolls this measured baseline when the web rules are enabled.
+ESLINT_PRE_ENROLLMENT_CONFIG = b"d4b648a2de33c10446edd7d305b19292403543da"
+ESLINT_ENROLLMENT = (
+    "922b8a56f97e6ab59a0131790443f874a597351abc1e0cd36fc6b5c0af715534",
+    "37e32467bbb46ef4daaf256e0b99ea187f4dbbe5c94614ce6b4200beb33bf23f",
+)
 TIMED_SOURCES = {
     "ci-platform",
     "container",
@@ -516,7 +523,8 @@ def baseline(
     repo: Repository, source: Source, base: str | None
 ) -> Iterator[Entry]:
     current = Counter()
-    for path, key, count in debt_keys(source.name, repo.read(source.path)):
+    data = repo.read(source.path)
+    for path, key, count in debt_keys(source.name, data):
         require(type(count) is int and count > 0, "provide a positive count")
         check_debt_target(repo, source.name, path, key)
         current[path, key] += count
@@ -529,16 +537,35 @@ def baseline(
             previous[path, key] += count
         added = current - previous
         if added:
-            # The duplication scan proves that seeded clones exist on the base.
             require(
-                source.name == "jscpd"
-                and duplication.is_expansion_base(repo.root, base)
-                and all(
-                    duplication.is_expanded_scope(Path(path))
-                    for path, _ in added
+                (
+                    source.name == "eslint-bulk"
+                    and eslint_enrollment(repo, base, blob, data)
+                )
+                or (
+                    source.name == "jscpd"
+                    and duplication.is_expansion_base(repo.root, base)
+                    and all(
+                        duplication.is_expanded_scope(Path(path))
+                        for path, _ in added
+                    )
                 ),
                 "baseline grew; fix the new debt",
             )
+
+
+def eslint_enrollment(
+    repo: Repository, base: str, previous: bytes, current: bytes
+) -> bool:
+    files = (
+        hashlib.sha256(previous).hexdigest(),
+        hashlib.sha256(current).hexdigest(),
+    )
+    return (
+        files == ESLINT_ENROLLMENT
+        and repo.git("rev-parse", f"{base}:web/eslint.config.js").strip()
+        == ESLINT_PRE_ENROLLMENT_CONFIG
+    )
 
 
 def check_debt_target(
@@ -1144,9 +1171,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base")
     parser.add_argument("--dependency-versions", action="store_true")
+    parser.add_argument("--eslint-baseline", action="store_true")
     args = parser.parse_args()
     if args.dependency_versions:
         return dependency_version_check(Repository(ROOT), args.base)
+    if args.eslint_baseline:
+        if not args.base:
+            parser.error("--eslint-baseline requires --base")
+        return check_eslint_baseline(Repository(ROOT), args.base)
     values, errors = collect(
         Repository(ROOT), datetime.now(UTC).date(), base=args.base
     )
@@ -1162,6 +1194,19 @@ def main() -> int:
     for error in errors:
         print(error)
     return bool(errors)
+
+
+def check_eslint_baseline(repo: Repository, base: str) -> int:
+    source = next(
+        row for row in load_sources(repo) if row.name == "eslint-bulk"
+    )
+    try:
+        count = sum(row.count for row in baseline(repo, source, base))
+    except ValueError as error:
+        print(f"{source.path}: {error}")
+        return 1
+    print(f"ESLint bulk suppressions: {count}")
+    return 0
 
 
 if __name__ == "__main__":

@@ -134,14 +134,19 @@ local preview after editing. See the development guide for commands.
 
 Run `npm run lint` in `web/` to check product source, tests, acceptance
 scripts, and top-level JS and TS configuration. `web/eslint.config.js` uses
-the recommended ESLint, typescript-eslint, and React Hooks rules. ESLint
-uses TypeScript 6 APIs for syntax checks. TypeScript 7 and Vite build the app.
-The same CI website job runs `npm run format:check` with Prettier and
-`npm run lint`.
+the recommended ESLint, typescript-eslint, and React Hooks rules. Product
+TypeScript also uses `strictTypeChecked`, a cyclomatic complexity limit of
+10, and a cognitive complexity limit of 15. Existing findings are recorded in
+`web/eslint-suppressions.json`. Fix new findings and prune unused entries
+with `npm run lint:eslint -- --prune-suppressions`. Product JSX checks keyboard
+handlers for custom click and mouse handlers and disallows access keys.
+ESLint uses TypeScript 6 APIs. TypeScript 7 and Vite build the app.
 
-The source settings in `web/tsconfig.json` enable `noUnusedLocals` and
-`noUnusedParameters`. Verify whether exported entry points are still needed
-by checking their callers.
+The source settings in `web/tsconfig.json` enable `noImplicitReturns`,
+`noUnusedLocals`, and `noUnusedParameters`. Verify whether exported entry points
+are still needed by checking their callers. `make static-web` runs lint,
+Prettier, the web gate tests, both TypeScript checks, and the build in local
+and hosted CI.
 
 ## Commits and verification
 

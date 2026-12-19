@@ -83,8 +83,10 @@ static-duplication:
 
 static-web:
 	python3 -B -m scripts.ci.web_contrast
+	bash scripts/ci/static-check.sh web-suppressions
 	npm --prefix web run format:check
 	npm --prefix web run lint
+	npm --prefix web run test:lint
 	bash -o pipefail -ec 'python3 -B -m scripts.ci.export_web_schema | (cd web && node generate-contract.js /dev/stdin --check)'
 	npm --prefix web run test:typecheck
 	bash scripts/ci/static-check.sh web-build
