@@ -160,7 +160,7 @@
       "build_bundle": 16
     },
     "search/catalog/build/normalize.py": {
-      "fess_document": 20
+      "fess_document": 19
     },
     "search/catalog/bundle.py": {
       "title_coverage": 17

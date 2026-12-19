@@ -6,11 +6,12 @@ diagnostics. It does not download metadata, lock caches or authorize catalog
 promotion.
 """
 
+from dataclasses import dataclass
 from pathlib import Path
 
+from search.catalog.build import builder
 from search.operations.metadata import source
 from search.operations.shared import private_io
-
 
 MAX_RECORD_BYTES = 4 * 1024**2
 
@@ -19,6 +20,21 @@ class SyncError(ValueError):
     """A cache boundary failed; callers must not promote any intermediate
     data.
     """
+
+
+@dataclass(frozen=True)
+class CatalogTarget:
+    """Select the cache and producer identity for metadata sync."""
+
+    cache_root: Path
+    recipe_version: int | None = None
+
+    def build(self, snapshot, **context):
+        if self.recipe_version is not None:
+            context["recipe_version"] = self.recipe_version
+        return builder.build_bundle(
+            snapshot, self.cache_root / "bundles", **context
+        )
 
 
 def real_path(path):

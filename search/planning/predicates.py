@@ -102,7 +102,7 @@ def checked_bbox(value):
 
 
 def project(document):
-    """Flat research metadata for Haystack; never writes back to the corpus.
+    """Project conservative condition fields for the search index.
 
     Declared coverage comes first. Only when neither date is declared does
     a period the title names stand in, with ``time_source`` "title"; one
@@ -435,7 +435,7 @@ def _query_years(low, high):
     return date.fromordinal(low).year, date.fromordinal(high).year
 
 
-def _time_filters(low, high):
+def _time_filters(low, high, *, partial_endpoints=False):
     c, logic = _comparison, _logic
     match = logic(
         "AND",
@@ -443,6 +443,18 @@ def _time_filters(low, high):
         c("start_hi", "<=", high),
         c("end_lo", ">=", low),
     )
+    if partial_endpoints:
+        endpoints = (
+            logic(
+                "AND",
+                c("time_status", "in", ["complete", "partial"]),
+                c(side + "_known", "==", True),
+                c(side + "_lo", ">=", low),
+                c(side + "_hi", "<=", high),
+            )
+            for side in ("start", "end")
+        )
+        match = logic("OR", match, *endpoints)
     outside = logic(
         "AND",
         c("time_status", "in", ["complete", "partial"]),
@@ -568,14 +580,19 @@ def _catalog_state(meta, field, include, exclude):
 
 def compile_filters(conditions):
     """Produce disjoint match/outside filters; unknown is their complement."""
-    query = validate_conditions(conditions)
+    return _compile_filters(validate_conditions(conditions), _format_terms)
+
+
+def _compile_filters(query, format_terms, *, partial_endpoints=False):
     parts = []
     if "time" in query:
-        parts.append(_time_filters(*query["time"]))
+        parts.append(
+            _time_filters(*query["time"], partial_endpoints=partial_endpoints)
+        )
     if "bbox" in query:
         parts.append(_bbox_filters(query["bbox"]))
     if "formats" in query:
-        parts.append(_group_filters(_format_terms, *query["formats"]))
+        parts.append(_group_filters(format_terms, *query["formats"]))
     if "extensions" in query:
         parts.append(_group_filters(_extension_terms, *query["extensions"]))
     parts.extend(
@@ -604,7 +621,7 @@ def combine(states):
     return "unknown" if "unknown" in states else "match"
 
 
-def _time_state(meta, low, high):
+def _time_state(meta, low, high, *, partial_endpoints=False):
     if meta["time_status"] not in ("complete", "partial"):
         return "unknown"
     if (meta["start_known"] and meta["start_lo"] > high) or (
@@ -621,6 +638,15 @@ def _time_state(meta, low, high):
         meta["time_status"] == "complete"
         and meta["start_hi"] <= high
         and meta["end_lo"] >= low
+    ):
+        return "match"
+    # An endpoint entirely within the query proves overlap even when the
+    # other endpoint is unknown.
+    if partial_endpoints and any(
+        meta[side + "_known"]
+        and low <= meta[side + "_lo"]
+        and meta[side + "_hi"] <= high
+        for side in ("start", "end")
     ):
         return "match"
     return "unknown"
@@ -665,16 +691,23 @@ def _group_state(state_of, mode, include, exclude):
 
 def classify_parts(meta, conditions):
     """Per-condition states: imperative, independent of the filter AST."""
-    query = validate_conditions(conditions)
+    return _classify_parts(
+        meta,
+        validate_conditions(conditions),
+        lambda name: format_state(meta, name),
+    )
+
+
+def _classify_parts(meta, query, format_of, *, partial_endpoints=False):
     parts = {}
     if "time" in query:
-        parts["time"] = _time_state(meta, *query["time"])
+        parts["time"] = _time_state(
+            meta, *query["time"], partial_endpoints=partial_endpoints
+        )
     if "bbox" in query:
         parts["bbox"] = _bbox_state(meta, query["bbox"])
     if "formats" in query:
-        parts["formats"] = _group_state(
-            lambda name: format_state(meta, name), *query["formats"]
-        )
+        parts["formats"] = _group_state(format_of, *query["formats"])
     if "extensions" in query:
         parts["extensions"] = _group_state(
             lambda value: extension_state(meta, value), *query["extensions"]

@@ -2,6 +2,12 @@ ARG OPENSEARCH_BASE_IMAGE=ghcr.io/codelibs/fess-opensearch:3.10.1@sha256:d8475fc
 FROM ${OPENSEARCH_BASE_IMAGE}
 
 USER root
+# The pinned upstream base predates the Amazon Linux shadow-utils update.
+RUN dnf -y --releasever=2023.12.20261215 upgrade \
+        'shadow-utils-2:4.9-12.amzn2023.0.5' \
+    && test "$(rpm -q --qf '%{EPOCHNUM}:%{VERSION}-%{RELEASE}' shadow-utils)" \
+        = '2:4.9-12.amzn2023.0.5' \
+    && dnf clean all
 COPY --chown=root:root opensearch_healthcheck.py /usr/local/bin/depositar-opensearch-healthcheck.py
 # OpenSearch's startup wrapper otherwise tries to create this file under
 # config. Bake an empty keystore into the immutable image so the runtime root

@@ -15,6 +15,7 @@ from ipaddress import IPv4Address
 from pathlib import Path
 from uuid import uuid4
 
+from search.catalog.build.identity import RECIPE_VERSION
 from search.catalog.bundle import CatalogBundle
 from search.catalog.index_name import catalog_index, scoped_query_user
 from search.operations import refresh_policy
@@ -35,6 +36,7 @@ from search.operations.deployment.k3s_refresh_record import (
     read_record,
 )
 from search.operations.metadata import sync
+from search.operations.metadata.storage import CatalogTarget
 from search.operations.shared import private_io, source_identity
 from search.secrets import read_secret
 from search.serialization import strict_json
@@ -461,7 +463,7 @@ def refresh_once(
     cache = root / "cache"
     progress.stage = "sync_source"
     report = sync.sync(
-        cache,
+        CatalogTarget(cache, RECIPE_VERSION),
         baseline=(active["bundle_path"], active["manifest"]),
         force=True,
         carry_profiles=True,
@@ -478,7 +480,9 @@ def refresh_once(
     progress.stage = "prepare_candidate"
     bundle_path = Path(report["bundle_path"])
     bundle = CatalogBundle.load(
-        bundle_path, expected_manifest_sha256=report["manifest_sha256"]
+        bundle_path,
+        expected_manifest_sha256=report["manifest_sha256"],
+        expected_recipe_version=RECIPE_VERSION,
     )
     generation = uuid4().hex[:16]
     candidate = {

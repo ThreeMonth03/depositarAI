@@ -11,11 +11,15 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID
 
+from search.catalog.build import identity
 from search.operations import cli
 from search.operations.metadata import source, sync
 from tests.unit.operations.metadata.test_source import Response, dataset, wire
 
 FIXTURE = Path(__file__).with_name("sync_parity.json")
+FIXTURE_BUILDER_SHA256 = (
+    "dc9beb08d6b53d81c702161310f6c175bc0d5ca6b8939c63ee78789d1fcc92f0"
+)
 
 
 class ReplayConnection(source._PageConnection):
@@ -80,6 +84,11 @@ def replay_sync(responses, outer_deadline):
         # Use the retry-enabled sync from staging and the CLI's real output
         # and exit handling.
         with (
+            # Keep the recorded bundle and receipt IDs stable across
+            # source edits. The catalog tests verify the real source closure.
+            patch.object(
+                identity, "source_digest", return_value=FIXTURE_BUILDER_SHA256
+            ),
             patch.object(source, "_PageConnection", replay.connect),
             patch.object(
                 source.socket,

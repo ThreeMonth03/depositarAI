@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from itertools import chain
 from typing import (
     Any,
     Dict,
@@ -12,7 +13,6 @@ from typing import (
     Sequence,
 )
 
-from . import policy
 from search.catalog import formats
 from search.catalog import resources as resource_contract
 from search.catalog.metadata import (
@@ -23,10 +23,14 @@ from search.catalog.metadata import (
 )
 from search.catalog.policy import inferred_region_text
 
+from . import policy
 
 # Scrub each complete at-sign token; varied public text must not leak
 # email-like addresses.
-_EMAIL_TOKEN_RE = re.compile(r"\S*@\S*")
+_EMAIL_TOKEN_RE = re.compile(r"(?<!\S)\S*@\S*")
+# Allow headroom for whitespace and email substitutions while capping the
+# text we assemble and scan for each projected field.
+_MAX_JOIN_CHARS = 512_000
 
 
 def _redact_emails(value: str, counters: MutableMapping[str, Any]) -> str:
@@ -43,9 +47,11 @@ def _bound_fess_text(
     limit_name: str,
     counters: MutableMapping[str, Any],
     counter_name: str,
+    *,
+    clipped: bool = False,
 ) -> str:
     limit = policy.STRING_LIMITS[limit_name]
-    if len(value) > limit:
+    if clipped or len(value) > limit:
         marker = "...[truncated]"
         value = value[: limit - len(marker)] + marker
         _increment(counters, counter_name)
@@ -72,10 +78,31 @@ def _bounded_join(
     counters: MutableMapping[str, Any],
     counter_name: str,
 ) -> str:
-    joined = _WHITESPACE_RE.sub(
-        " ", " \n ".join(value for value in values if value)
-    ).strip()
-    return _redacted_fess_text(joined, limit_name, counters, counter_name)
+    parts = []
+    remaining = _MAX_JOIN_CHARS
+    clipped = False
+    for value in filter(None, values):
+        remaining = max(0, remaining - bool(parts))
+        if len(value) > remaining:
+            # Never expose a partial token, which may contain an at-sign
+            # just beyond the work limit.
+            end = remaining
+            while end > 0 and not value[end].isspace():
+                end -= 1
+            if end:
+                parts.append(value[:end])
+            clipped = True
+            break
+        parts.append(value)
+        remaining -= len(value)
+    joined = _WHITESPACE_RE.sub(" ", " ".join(parts)).strip()
+    return _bound_fess_text(
+        _redact_emails(joined, counters),
+        limit_name,
+        counters,
+        counter_name,
+        clipped=clipped,
+    )
 
 
 def resource_profile_content(
@@ -320,49 +347,48 @@ def fess_document(
             "" if bbox["y_max"] is None else bbox["y_max"],
         ),
     ]
-    important_parts.extend(item["name"] for item in resources)
-    important_parts.extend(item["format"] for item in resources)
+
+    def important_text():
+        yield from important_parts
+        yield from (item["name"] for item in resources)
+        yield from (item["format"] for item in resources)
+
     # Fess's ChunkVectorHelper embeds `content`, not `important_content`.
     # Repeat the bounded discovery metadata here so every public dataset has a
     # non-empty semantic representation even when its narrative description is
     # blank.  The lexical importance field remains separate for BM25 ranking.
-    resource_parts = [
-        "%s %s %s"
-        % (
-            entry["context"]["name"],
-            entry["context"]["format"],
-            entry["index_text"],
-        )
-        for entry in resource_context
-    ]
-    # Reserve the leading budget for resource text. Large resource/tag metadata
-    # must not erase the selected profiles before Fess creates its vectors.
-    content_parts: List[str] = (
-        [corpus["title"], *resource_parts, *important_parts]
-        if resource_parts
-        else list(important_parts)
-    )
-    content_parts.extend(
-        [corpus["notes"], corpus["remarks"], corpus["process_step"]]
-    )
-    content_parts.extend(item["description"] for item in resources)
-    if region_text := inferred_region_text(corpus.get("inferred_regions", [])):
-        important_parts.insert(0, region_text)
-        content_parts.insert(0, region_text)
+    # Reserve the leading budget for resource text. Keep the parts lazy so
+    # the field budget applies before materializing their concatenation.
+    def content_text():
+        if resource_context:
+            yield corpus["title"]
+            for entry in resource_context:
+                yield entry["context"]["name"]
+                yield entry["context"]["format"]
+                yield entry["index_text"]
+        yield from important_text()
+        yield corpus["notes"]
+        yield corpus["remarks"]
+        yield corpus["process_step"]
+        yield from (item["description"] for item in resources)
 
+    region_text = inferred_region_text(corpus.get("inferred_regions", []))
     title = _redacted_fess_text(
         corpus["title"] or corpus["name"] or corpus["dataset_id"],
         "title",
         counters,
     )
     important = _bounded_join(
-        important_parts,
+        chain((region_text,), important_text()),
         "fess_important_content",
         counters,
         "fess_important_content_truncated",
     )
     content = _bounded_join(
-        content_parts, "fess_content", counters, "fess_content_truncated"
+        chain((region_text,), content_text()),
+        "fess_content",
+        counters,
+        "fess_content_truncated",
     )
 
     def safe_list(values: Iterable[str]) -> List[str]:
