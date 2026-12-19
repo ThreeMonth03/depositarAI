@@ -18,7 +18,8 @@ extend = "../../ruff.toml"
 # PLW0244, PLW0717, PLW1514, PLW3201: wait for stable rule definitions.
 # PLW0120, PLW0642, PLW1508, PLW1509 already run across the tree.
 select = [
-    "ARG001", "B023", "PERF401", "PTH", "S605", "TRY", "UP",
+    "ARG001", "B023", "N804", "N805", "N818", "PERF401", "PTH", "S605",
+    "TRY", "UP",
     "PLW0127", "PLW0128", "PLW0129", "PLW0133", "PLW0177", "PLW0211",
     "PLW0245", "PLW0406", "PLW0602", "PLW0604", "PLW0711", "PLW1501",
     "PLW1507", "PLW2101",

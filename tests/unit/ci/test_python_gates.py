@@ -298,6 +298,37 @@ class PythonGateTests(unittest.TestCase):
             "PLW0133", 'def validate():\n    ValueError("invalid value")\n'
         )
 
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_class_method_receiver_names(self):
+        self.assert_changed_ruff_rule(
+            "N804",
+            "class Example:\n"
+            "    @classmethod\n"
+            "    def create(klass):\n"
+            "        return klass()\n",
+        )
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_instance_method_receiver_names(self):
+        self.assert_changed_ruff_rule(
+            "N805",
+            "class Example:\n"
+            "    def describe(instance):\n"
+            "        return type(instance).__name__\n",
+        )
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_exception_names(self):
+        self.assert_changed_ruff_rule(
+            "N818", "class InvalidInput(ValueError):\n    pass\n"
+        )
+
     def assert_changed_ruff_rule(self, code, source):
         self.write(SOURCE, source)
         self.commit_base()
