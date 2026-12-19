@@ -148,9 +148,7 @@ class CatalogBootstrapTests(unittest.TestCase):
         return values
 
     @staticmethod
-    def prepare_security(
-        root: Path, values: dict[str, str], schema: int
-    ) -> None:
+    def prepare_security(root: Path, schema: int) -> None:
         config = root / "opensearch" / "config"
         config.mkdir(parents=True, mode=0o700)
         templates = REPOSITORY / "deploy" / "config" / "opensearch"
@@ -587,8 +585,8 @@ exit 46
             "deleted-committed-secret-set"
         )
         self.prepare_managed_root(root)
-        values = self.prepare_secrets(root)
-        self.prepare_security(root, values, schema=2)
+        self.prepare_secrets(root)
+        self.prepare_security(root, schema=2)
         secret_dir = root / "secrets"
         for name in SECRET_NAMES:
             (secret_dir / name).unlink()
@@ -781,7 +779,7 @@ exit 46
         project, root, fake_bin = self.workspace("schema-one-rejected")
         self.prepare_managed_root(root)
         values = self.prepare_secrets(root)
-        self.prepare_security(root, values, schema=1)
+        self.prepare_security(root, schema=1)
         self.write_fake_openssl(fake_bin)
         manifest = root / "opensearch/config/security-material.sha256"
         original = manifest.read_bytes()
@@ -797,8 +795,8 @@ exit 46
     def model_workspace(self, name: str) -> tuple[Path, Path, Path, Path]:
         project, root, fake_bin = self.workspace(name)
         self.prepare_managed_root(root)
-        values = self.prepare_secrets(root)
-        self.prepare_security(root, values, schema=2)
+        self.prepare_secrets(root)
+        self.prepare_security(root, schema=2)
         model_root = self.prepare_model(root)
         self.write_fake_openssl(fake_bin)
         self.write_model_sha256_wrapper(fake_bin)
@@ -851,8 +849,8 @@ exit 46
     ) -> None:
         project, root, fake_bin = self.workspace("model-source-seeding")
         self.prepare_managed_root(root)
-        values = self.prepare_secrets(root)
-        self.prepare_security(root, values, schema=2)
+        self.prepare_secrets(root)
+        self.prepare_security(root, schema=2)
         self.write_fake_openssl(fake_bin)
         allocated = self.base / "allocated-model-source"
         allocated.mkdir(mode=0o1770)

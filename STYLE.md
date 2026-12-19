@@ -79,7 +79,8 @@ The limit also applies to catalog recipe files (`DATA_FILES` in
 existing catalogs incompatible, so bundle structural cleanup with a recipe
 change. `make lint` reports C901 violations with the other Ruff diagnostics.
 
-Ruff checks unused imports and locals with `F401` and `F841`.
+Ruff checks unused imports and locals with `F401` and `F841`, and unused class
+and static method parameters with `ARG003` and `ARG004`.
 `bash scripts/ci/python-unused.sh` runs pinned Vulture and rejects unused
 parameters and unreachable code at 100% confidence. For overrides and
 callbacks whose signatures the standard library requires, the script lists

@@ -272,6 +272,8 @@ to its commit.
 - Ruff `PLR0913` limits new or expanded signatures to seven parameters
   using Ruff's parameter-counting rules. Group related inputs or split
   the operation.
+- Ruff `ARG003` and `ARG004` check unused class and static method parameters
+  across the tree.
 - Reviewdog checks Ruff diagnostics on added or edited lines for
   `ARG001`, `B023` (loop-variable capture), `PTH`, and selected `SIM`, `TRY`
   and `UP` rules. `UP022` simplifies subprocess output capture and `UP035`
