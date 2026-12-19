@@ -764,7 +764,7 @@ def reconcile_period(request, plan, proposed):
         or plan.period_selection
     ):
         return proposed, []
-    decision = plan.decisions.time
+    decision = getattr(plan.decisions, "time", None)
     if plan.action == "new_search" and (
         decision is None or decision.operation in {"keep", "clear"}
     ):

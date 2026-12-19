@@ -222,18 +222,8 @@ def reconcile_place(request, plan, state, supported):
         if not _covers_place(state.place, options)
         and not _covers_place(anchor_key, options)
     }
-    listed = places._listed_areas(request.query)
-    if (
-        listed
-        and places._exact_list_area(listed) == state.place
-        and state.place
-    ):
-        missing = {
-            name: options
-            for name, options in missing.items()
-            if name not in listed
-        }
-    decision = plan.decisions.place
+    missing = _unlisted_mentions(request.query, state.place, missing)
+    decision = getattr(plan.decisions, "place", None)
     if (
         missing
         and supported
@@ -256,3 +246,14 @@ def reconcile_place(request, plan, state, supported):
             if not _covers_place(key, options)
         }
     return state, list(missing)
+
+
+def _unlisted_mentions(query, area, missing):
+    listed = places._listed_areas(query)
+    if area and listed and places._exact_list_area(listed) == area:
+        return {
+            name: options
+            for name, options in missing.items()
+            if name not in listed
+        }
+    return missing

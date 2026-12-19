@@ -2128,7 +2128,7 @@ def _checked_commit(request, base, committed, calendar, supports_place):
         }
     )
     literal_omissions = ()
-    if committed.plan.decisions:
+    if action_check.checks_literal_switch(committed.plan, latest):
         state, literal_omissions = _reconcile_literal_conditions(
             latest, committed.plan, state, supports_place
         )

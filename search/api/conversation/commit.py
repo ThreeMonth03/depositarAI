@@ -475,30 +475,53 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
             committed.omissions, omitted, committed_notices, cue_notices
         )
         if decisions.time and decisions.format and decisions.place:
-            carried_notices = (
-                notice
-                for notice in cue_notices
-                if calendar
-                and calendar.reason
-                or "目前無法依此篩選，未套用" in notice
-            )
-            notices = list(
-                dict.fromkeys(
-                    (
-                        *carried_notices,
-                        *committed_notices,
-                        *notices,
-                        *range_notices,
-                    )
-                )
-            )
-            return notices, outcomes
+            return _decided_notices(
+                calendar,
+                cue_notices,
+                committed_notices,
+                notices,
+                range_notices,
+            ), outcomes
         cue_notices = (*cue_notices, *notices)
-    notices = [*cue_notices, *committed_notices]
+    else:
+        committed_notices = _literal_omission_notices(
+            committed.omissions, (), committed_notices, cue_notices
+        )
+    notices = _finish_legacy_notices(
+        [*cue_notices, *committed_notices],
+        committed,
+        request,
+        calendar,
+        range_notices,
+        outcomes,
+        distance_omitted,
+    )
+    return notices, outcomes
+
+
+def _decided_notices(calendar, cues, committed, decisions, ranges):
+    carried = (
+        notice
+        for notice in cues
+        if calendar and calendar.reason or "目前無法依此篩選，未套用" in notice
+    )
+    return list(dict.fromkeys((*carried, *committed, *decisions, *ranges)))
+
+
+def _finish_legacy_notices(
+    notices,
+    committed,
+    request,
+    calendar,
+    range_notices,
+    outcomes,
+    distance_omitted,
+):
+    state, decisions = committed.state, committed.plan.decisions
     query = places.without_distance(request.query)
     if not (decisions and decisions.place):
         omitted = _legacy_place_notice(
-            notices, state, outcomes, area_omission, distance_omitted
+            notices, state, outcomes, committed.area_omission, distance_omitted
         )
         if omitted:
             outcomes.append(omitted)
@@ -506,7 +529,7 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
     if not (decisions and decisions.time):
         notices.extend(_legacy_time_notices(outcomes, calendar))
     if calendar is None:
-        return notices, outcomes
+        return notices
     notices.extend(range_notices)
     query = calendar.condition_text or query
     notices = list(dict.fromkeys(notices))
@@ -514,10 +537,9 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
         notices = condition_notices.named_format_notices(notices, query)
     if len(notices) > 4:
         notices[3:] = [join_notices(notices[3:])]
-    notices = condition_notices.add_stated_notices(
+    return condition_notices.add_stated_notices(
         notices, state, calendar, query, decisions=decisions
     )
-    return notices, outcomes
 
 
 def _literal_omission_notices(omissions, omitted, notices, cues):

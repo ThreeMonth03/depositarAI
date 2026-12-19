@@ -16,6 +16,7 @@ from ..file_grounding import file_request_words
 from ..planner_models import PlannerTurnPlan, TurnPlan
 from ..public_replies import MESSAGES
 from ..turn_replies import TurnResponse
+from . import topic as topic_check
 
 
 def recover_retained_switch(output, request, scope_search, clauses):
@@ -185,13 +186,29 @@ def ground_topic(plan, request, text, *, switch_cue, forms=()):
         return plan.model_copy(update={"action": "refine"})
     if clauses.place_replacement:
         return plan
+    if (
+        switch_cue
+        and (target := clauses.topic_switch)
+        and cues._TITLE_OR_QUOTE.match(target)
+    ):
+        return replace_plan_topic(
+            plan.model_copy(update={"action": "new_search"}), target
+        )
+    plan = _topic_candidate(plan, request, clauses, switch_cue)
+    return _checked_topic(plan, request, text, switch_cue, forms)
+
+
+def _topic_candidate(plan, request, clauses, switch_cue):
     if plan.action == "refine" and not plan.topic:
         if focus := cues.refinement_subject(request.query):
-            plan = replace_plan_topic(plan, focus)
+            return replace_plan_topic(plan, focus)
     if switch_cue and not plan.topic and clauses.topic_switch:
-        if old in clauses.topic_switch:
-            return plan
-        plan = replace_plan_topic(plan, clauses.topic_switch)
+        if request.state.topic not in clauses.topic_switch:
+            return replace_plan_topic(plan, clauses.topic_switch)
+    return plan
+
+
+def _checked_topic(plan, request, text, switch_cue, forms):
     residual = _topic_words(extract.topic_residual(text))
     candidates = tuple(map(_topic_words, (plan.topic, plan.topic_zh, *forms)))
     committed = tuple(_committed_topics(request))
@@ -203,17 +220,43 @@ def ground_topic(plan, request, text, *, switch_cue, forms=()):
     ):
         grounded = True
     same = any(words and words in committed for words in candidates)
+    focus_update = plan.action == "refine" and _focus_update(request, text)
+    if not (focus_update or latest and plan.topic and not same):
+        if recovered := _recover_requested_topic(
+            plan, request, text, committed
+        ):
+            return recovered
     return _related_topic(
         plan,
-        old,
+        request.state.topic,
         candidates,
         committed,
         grounded and not same,
         switch_cue=switch_cue,
-        narrows=not latest
-        or (plan.action == "refine" and _focus_update(request, text)),
+        narrows=not latest or focus_update,
         requested=_requests_subject(request, candidates, committed),
     )
+
+
+def _recover_requested_topic(plan, request, text, committed):
+    if topic_check.has_resolved_scope(plan, request, text):
+        if subject := _independent_request_subject(request, committed):
+            return replace_plan_topic(
+                plan.model_copy(update={"action": "new_search"}), subject
+            )
+    return None
+
+
+def _independent_request_subject(request, committed):
+    for subject in topic_check.stated_search_subjects(request.query):
+        words = _topic_words(subject)
+        if (
+            words
+            and not topic_check.refers_to_result(subject, request)
+            and all(_unrelated(words, prior) for prior in committed)
+        ):
+            return subject
+    return None
 
 
 _SAME_SUBJECT = re.compile(
@@ -443,3 +486,14 @@ def record_check(plan, *, status=None):
     if action is not None:
         stage_status("Check", "executed")
         record_planning("Check", {"action": action, "fields": fields})
+
+
+def checks_literal_switch(plan, request):
+    # Decided plans already account for each literal condition. Full legacy
+    # search requests also need this after replacing the committed subject.
+    return bool(
+        plan.decisions
+        or plan.action == "new_search"
+        and request.state.topic
+        and next(topic_check.stated_search_subjects(request.query), None)
+    )

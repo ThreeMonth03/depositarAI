@@ -1,0 +1,88 @@
+"""Read the literal subject of a new search request."""
+
+import re
+
+from .. import cues, extract, places
+from ..time import resolve_relative
+
+_REQUEST_FILLER = re.compile(
+    r"^(?:(?:the|these|those|same|all)\b\s*|(?:這些|那些|相同的|同樣的)\s*|的\s*)+"
+    r"|(?:(?:\b(?:data(?:sets?)?|records?|ones?|instead|please|in|near|within"
+    r"|from|across|of|for)\b|[資资]料(?:集)?|[紀记記][錄录]|這些|那些|的)"
+    r"[\s,.]*)+$",
+    re.I,
+)
+
+
+_DATE_CONNECTOR = re.compile(r"(?<!\S)(?:起|止|至|到|開始|為止)(?!\S)")
+_SHOWN_ORDINAL = re.compile(rf"^第\s*{cues.NUMBER_WORD}\s*[個个筆笔份項项]")
+
+
+def refers_to_result(subject, request):
+    return bool(request.previous_dataset_ids and _SHOWN_ORDINAL.match(subject))
+
+
+def strip_stated_places(text, *, covers=None):
+    """Remove only positive place mentions outside quoted titles."""
+    named = places.stated_places(text)
+    eligible = (
+        name
+        for name, keys in named.items()
+        if keys and (covers is None or covers(keys))
+    )
+    for name in sorted(eligible, key=len, reverse=True):
+        text = _remove_place_span(text, name)
+    return text
+
+
+def _remove_place_span(text, name):
+    spelling = re.escape(name)
+    if name.isascii():
+        spelling = rf"(?<![\w-]){spelling}(?![\w-])"
+    pattern = re.compile(
+        rf"{cues._TITLE_OR_QUOTE.pattern}|(?P<place>{spelling})", re.I
+    )
+    return pattern.sub(lambda match: " " if match["place"] else match[0], text)
+
+
+def clean_subject(text):
+    cleaned = " ".join(text.split()).strip(" ,，。.!?、")
+    return _REQUEST_FILLER.sub("", cleaned).strip(" ,，。.!?、")
+
+
+def stated_search_subjects(query):
+    for clause in extract.query_clauses(query):
+        if text := cues.search_request_object(clause):
+            subject = _search_subject(clause, text)
+            if subject:
+                yield subject
+
+
+def _search_subject(clause, text):
+    if cues._TITLE_OR_QUOTE.search(clause):
+        return ""
+    unquoted = cues._without_quoted_text(text).strip()
+    if unquoted in {"", "書名", "书名", "書目", "书目"}:
+        return ""
+    residual = extract.coverage_subject(text)
+    return clean_subject(
+        strip_stated_places(_DATE_CONNECTOR.sub(" ", residual))
+    )
+
+
+def has_resolved_scope(plan, request, text):
+    """Leave existing title and unresolved time handling in charge."""
+    calendar = extract.read_planning_value(text.calendar)
+    if calendar.reason:
+        return False
+    if plan.relative_time is None:
+        return True
+    try:
+        resolve_relative(
+            plan.relative_time,
+            request.context.model_dump() if request.context else None,
+            text.temporal_query,
+        )
+    except (ValueError, OverflowError):
+        return False
+    return True
