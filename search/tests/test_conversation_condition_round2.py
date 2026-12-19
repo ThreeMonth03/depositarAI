@@ -171,6 +171,19 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertIsNone(state["time"])
                 self.assertIsNone(state["formats"])
 
+    def test_spelled_format_names_commit_canonical_extensions(self):
+        for query, topic, extension in (
+            ("只列出 Keyhole Markup Language 格式的資料", "", "KML"),
+            ("渡輪班次，OpenDocument Spreadsheet 格式", "渡輪班次", "ODS"),
+            ("Show hymns in Tape Archive format.", "hymns", "TAR"),
+            ("Find snowfall in GPS Exchange Format.", "snowfall", "GPX"),
+            ("Rainfall in Tab-Separated Values format", "rainfall", "TSV"),
+        ):
+            with self.subTest(query=query):
+                state = self.planned_turn(query, topic=topic or "KML")["state"]
+                self.assertEqual(topic, state["topic"])
+                self.assertEqual([extension], state["formats"]["include"])
+
     def test_region_alias_applies_or_has_a_named_notice(self):
         for alias, region, topic in (
             ("北臺灣", "北部", "河口地形"),

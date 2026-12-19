@@ -6,7 +6,7 @@ from typing import Annotated, Literal, TypeVar, overload
 from pydantic import Field, field_validator
 
 from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
-from search.planning.conditions import FormatName
+from search.planning.conditions import FORMAT_SPELLINGS, FormatName
 
 from ..retrieval.schemas import (
     CatalogCondition,
@@ -16,6 +16,42 @@ from ..retrieval.schemas import (
 from ..shared.schemas import StrictModel
 
 MAX_FORMAT_VALUES = 4
+
+FORMAT_FULL_NAMES = {
+    # https://www.ogc.org/standards/kml/
+    "KEYHOLE MARKUP LANGUAGE": "KML",
+    # https://www.ogc.org/standards/gml/
+    "GEOGRAPHY MARKUP LANGUAGE": "GML",
+    # https://www.topografix.com/gpx.asp
+    "GPS EXCHANGE FORMAT": "GPX",
+    # https://learn.microsoft.com/en-us/office/compatibility/office-file-format-reference
+    "OPENDOCUMENT SPREADSHEET": "ODS",
+    # https://www.loc.gov/preservation/digital/formats/fdd/fdd000398.shtml
+    "OFFICE OPEN XML SPREADSHEET": "XLSX",
+    # https://www.rfc-editor.org/info/rfc4180
+    "COMMA SEPARATED VALUES": "CSV",
+    # https://www.iana.org/assignments/media-types/text/tab-separated-values
+    "TAB SEPARATED VALUES": "TSV",
+    # https://www.rfc-editor.org/info/rfc8259
+    "JAVASCRIPT OBJECT NOTATION": "JSON",
+    # https://www.loc.gov/preservation/digital/formats/fdd/fdd000531.shtml
+    "TAPE ARCHIVE": "TAR",
+    # https://www.loc.gov/preservation/digital/formats/fdd/fdd000450.shtml
+    "ROSHAL ARCHIVE": "RAR",
+}
+FORMAT_ALIASES = {
+    **FORMAT_SPELLINGS,
+    **FORMAT_FULL_NAMES,
+    "JPG": "JPEG",
+    "TIF": "TIFF",
+    "HTM": "HTML",
+    "YML": "YAML",
+    "SHAPEFILE": "SHP",
+    "EXCEL": "XLSX",
+    "WORD": "DOCX",
+    "逗號分隔": "CSV",
+    "逗号分隔": "CSV",
+}
 
 
 REPLACEMENT = r"改成|改[為为]|改拿|[換换]成"

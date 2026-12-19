@@ -17,6 +17,8 @@ from .calendar import calendar_text
 from .civil_dates import stated_civil_periods
 from .condition_edits import ConditionChoice
 from .file_edits import (
+    FORMAT_ALIASES,
+    FORMAT_FULL_NAMES,
     MAX_FORMAT_VALUES,
     NEGATIVE_OPERATION,
     REPLACEMENT,
@@ -107,6 +109,7 @@ def _format_tokens(names):
     return "(?=[" + "".join(groups) + "])(?:" + alternatives + ")"
 
 
+_FULL_FORMAT_WORDS = _format_tokens(FORMAT_FULL_NAMES).replace(" ", r"[-\s]++")
 _FORMAT_NAME = (
     rf"(?<![a-z0-9])(?:{_format_tokens((*FORMATS, *FORMAT_SPELLINGS))})"
     r"(?![a-z0-9])"
@@ -140,19 +143,6 @@ def extension_filter_operand(text):
     return values, negated
 
 
-_FORMAT_ALIASES = {
-    **FORMAT_SPELLINGS,
-    "JPG": "JPEG",
-    "TIF": "TIFF",
-    "HTM": "HTML",
-    "YML": "YAML",
-    "SHAPEFILE": "SHP",
-    "EXCEL": "XLSX",
-    "WORD": "DOCX",
-    "逗號分隔": "CSV",
-    "逗号分隔": "CSV",
-    "COMMA SEPARATED VALUES": "CSV",
-}
 _OFFICE_SUFFIX = (
     r"\s*(?:的(?=\s*(?:[版檔档]|[文表]件|有[嗎吗]|[/,;。!?]|$))|"
     r"[版檔档]|格式|[紀記纪记][錄录]|[文表]件|表格|"
@@ -166,9 +156,9 @@ _OFFICE_WORD = (
 )
 _OFFICE_FORMAT = re.compile(rf"(?<![a-z0-9.])(?:{_OFFICE_WORD})", re.I)
 _FORMAT_WORD = re.compile(
-    rf"(?<!\.){_FORMAT_NAME}"
+    rf"(?<![a-z0-9.]){_FULL_FORMAT_WORDS}(?![a-z0-9])"
+    rf"|(?<!\.){_FORMAT_NAME}"
     r"|(?<![a-z0-9.])(?:JPG|TIF|HTM|YML|SHAPEFILE|逗[號号]分隔"
-    r"|COMMA(?:-|\s++)SEPARATED\s++VALUES"
     rf"|{_OFFICE_WORD})(?![a-z0-9])"
     rf"|(?<![a-z0-9.])(?:{_format_tokens((*FORMATS, *FORMAT_SPELLINGS))}"
     r"|JPG|TIF|HTM|YML|SHAPEFILE)s(?![a-z0-9])",
@@ -266,10 +256,10 @@ def _format_values(word: str) -> tuple[str, ...]:
     if (
         word.endswith("S")
         and word not in FORMATS
-        and (word[:-1] in FORMATS or word[:-1] in _FORMAT_ALIASES)
+        and (word[:-1] in FORMATS or word[:-1] in FORMAT_ALIASES)
     ):
         word = word[:-1]
-    return (_FORMAT_ALIASES.get(word, word),)
+    return (FORMAT_ALIASES.get(word, word),)
 
 
 def ungrounded_formats(plan, state, texts):
@@ -531,7 +521,7 @@ def required_together(text):
     if text is None:
         return frozenset()
     return frozenset(
-        _FORMAT_ALIASES.get(name.upper(), name.upper())
+        FORMAT_ALIASES.get(name.upper(), name.upper())
         for match in _ALL_FORMATS.finditer(text)
         for name in re.findall(_FORMAT_NAME, match[0], re.IGNORECASE)
     )
@@ -1016,7 +1006,7 @@ def stated_format_conditions(query):
 
 _NEW_FILE_WORD = re.compile(
     rf"(?<![a-z0-9.])(?:PNG|DOCX|TIFF?|GEOTIFF?|GPKG|GEOPACKAGE"
-    rf"|SHAPEFILE|{_OFFICE_WORD})"
+    rf"|SHAPEFILE|{_OFFICE_WORD}|{_FULL_FORMAT_WORDS})"
     r"(?![a-z0-9])",
     re.I,
 )
@@ -1089,7 +1079,7 @@ def omitted_file_formats(query):
     """Read named file requirements with no corresponding format filter."""
     text = _QUOTED.sub(" ", _file_format_text(query))
     names = (
-        set(_other_format_names(text)) - set(FORMATS) - _FORMAT_ALIASES.keys()
+        set(_other_format_names(text)) - set(FORMATS) - FORMAT_ALIASES.keys()
     )
     names.update(
         name[1].upper()
@@ -1142,7 +1132,7 @@ _FILE_REQUEST_ZH = (
     r"[請请][問问]|[請请]|麻[煩烦]|可不可以|能不能|是否|可以|能否|可否|"
     r"有[沒没]有|有哪些|哪[些種种]|有什[麼么]|"
     r"我?想[要看找拿]?|希望|我要|[給给]我看?|[幫帮]我|我|你|您|"
-    r"[謝谢][謝谢]|提供|[顯显]示|列出|"
+    r"[謝谢][謝谢]|提供|[顯显]示|只?列出|"
     r"查找|[尋寻]找|找|搜尋|搜索|查詢|查看|[關关][於于]|有[關关]|"
     r"所有|全部|任[何一]|只要|都要|都可以|就好|就行|也行|"
     r"下載|下载|"
@@ -1363,7 +1353,7 @@ def _format_spellings(query):
         mentioned.update(stated)
     aliases = {
         key.lower()
-        for key, name in _FORMAT_ALIASES.items()
+        for key, name in FORMAT_ALIASES.items()
         if name in mentioned
     }
     for name, spellings in (
