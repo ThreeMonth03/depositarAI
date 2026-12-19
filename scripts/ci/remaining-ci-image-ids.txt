@@ -13,7 +13,6 @@ core-syntax
 core-unit
 docs
 duplication
-exception-review
 inventory
 inventory-sarif
 k3s-fixtures

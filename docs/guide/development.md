@@ -386,6 +386,14 @@ contribution body and GitHub's closing references against standalone
 `Closes #123` lines in the Issue section. It refuses third-party PRs,
 Dependabot included; the maintainer handles those.
 
+Before rebasing and again before squashing, the helper checks the latest
+completed push or scheduled run on `main` for each required workflow listed
+in `scripts/ci/main-workflows.json`. A failure or timeout holds the PR with
+`main_red` and the failing run URLs in the JSON `runs` list. The PR that
+restores `main` may carry `status:fixes-main` to bypass this gate.
+Keep that list and the alert workflow's trigger in sync with required jobs
+when branch protection changes.
+
 Use the helper to mark a draft ready. It requires a passing `make ci-dev`
 receipt for the exact head tree and current comparison base. If the helper
 publishes a rebased draft and reports a missing receipt, fetch that draft
@@ -406,6 +414,10 @@ for each PR records `patch_id_before` and `patch_id_after` as they become
 available. It records the accepted `receipt_basis` as `head` when the helper
 checks a draft receipt or the ready head is already current. A ready PR
 rebased with the same change reports `base_only_rebase`.
+After merging, verify the closing references and the merge commit's workflow
+results. Check the results for that exact commit SHA and confirm the required
+workflows that run on `main` have passed.
+
 The batch continues after a refusal or failure, then exits with the first
 nonzero result or 0 when all PRs merge.
 
@@ -415,6 +427,7 @@ nonzero result or 0 when all PRs merge.
 | 1 | A required hosted check failed |
 | 2 | Invalid usage, gate refusal, or merge verification failure |
 | 3 | Rebase conflict, with the branch untouched |
+| 5 | `main_red`. Hold the PR until the required workflows recover |
 
 ### Dependency security updates
 

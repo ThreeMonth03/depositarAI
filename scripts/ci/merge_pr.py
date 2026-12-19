@@ -14,7 +14,7 @@ from urllib.parse import quote
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.ci import ci_parity, contribution
+from scripts.ci import ci_parity, contribution, main_workflows
 from scripts.ci.ci_image_dev import TEMP_ROOT
 from scripts.ci.ci_image_receipt import GIT_OID, load_receipt, validate_receipt
 
@@ -34,6 +34,7 @@ TYPES = {
 }
 PRIORITIES = {"priority:P1", "priority:P2", "priority:P3"}
 PASSING = {"success", "skipped", "neutral"}
+PUSH_VISIBILITY_POLLS = 24
 ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError)
 PR_FIELDS = (
     "state,baseRefName,isDraft,isCrossRepository,labels,"
@@ -47,6 +48,10 @@ class Conflict(ValueError):
 
 class ChecksFailed(ValueError):
     """A required hosted check failed."""
+
+
+class MainRed(ValueError):
+    """A required workflow on main failed."""
 
 
 def command(*args, cwd=None, stdin=None, text=True):
@@ -139,6 +144,20 @@ def candidate(number):
         raise ValueError("move closing directives from the title to Issue")
     check_closing_references(info)
     return info
+
+
+def require_green_main(info):
+    if any(row["name"] == "status:fixes-main" for row in info["labels"]):
+        return
+    failed = []
+    for workflow in main_workflows.workflows():
+        run = main_workflows.latest_completed(
+            lambda path: json.loads(api(path)), workflow
+        )
+        if run and run["conclusion"] in main_workflows.FAILED:
+            failed.append(run["html_url"])
+    if failed:
+        raise MainRed(failed)
 
 
 def fetch_main():
@@ -344,16 +363,36 @@ def verify_commit_messages(base, head, allowed):
             raise ValueError("commit message would close an undeclared issue")
 
 
+def reread_after_push(number, info, head):
+    """Re-read the PR once GitHub reports the pushed head."""
+    expected = info | {"headRefOid": head}
+    # The PR view can report the old head for several seconds after a push.
+    for _attempt in range(PUSH_VISIBILITY_POLLS):
+        current = candidate(number)
+        if current["headRefOid"] == head:
+            changed = sorted(
+                key for key in expected if current[key] != expected[key]
+            )
+            if changed:
+                fields = ", ".join(changed)
+                raise ValueError(
+                    f"rebased PR metadata changed ({fields}); retry"
+                )
+            return current
+        if current["headRefOid"] != info["headRefOid"]:
+            raise ValueError("PR head moved after the rebase push; retry")
+        time.sleep(5)
+    raise ValueError("pushed PR head not visible on GitHub; retry")
+
+
 def merge(number, required, result):
     info = candidate(number)
+    require_green_main(info)
     base = fetch_main()
     head = update_head(number, info, base, result)
     rebased = head != info["headRefOid"]
     if rebased:
-        expected = info | {"headRefOid": head}
-        info = candidate(number)
-        if info != expected:
-            raise ValueError("rebased PR metadata changed; retry")
+        info = reread_after_push(number, info, head)
     if info["isDraft"]:
         tree = require_receipt(head, base)
         result["receipt_basis"] = "head"
@@ -375,6 +414,7 @@ def merge(number, required, result):
         raise ValueError("PR metadata changed while waiting for checks")
     if fetch_main() != base or required_checks() != required:
         raise ValueError("main or its required checks changed; retry")
+    require_green_main(info)
     return squash(number, info, head, tree)
 
 
@@ -415,6 +455,8 @@ def batch(numbers):
             result.update(code=1, error=detail(exc))
         except Conflict as exc:
             result.update(code=3, error=detail(exc))
+        except MainRed as exc:
+            result.update(code=5, error="main_red", runs=exc.args[0])
         except ERRORS as exc:
             result.update(code=2, error=detail(exc))
         print(json.dumps(result), flush=True)
