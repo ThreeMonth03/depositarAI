@@ -275,7 +275,9 @@ _KEEP_SWITCH_AREA = re.compile(
     re.I,
 )
 _RESULT_REFERENCE = re.compile(
-    r"(?:[\w-]+\s+)*ones?(?:\s+(?:from|before|after|in|with|without)\s+.+)?"
+    r"(?:(?:[\w-]+\s+)*ones|(?:only\s+)?"
+    r"(?:(?:the|this|that)\s+(?:[\w-]+\s+)*)?one)"
+    r"(?:\s+(?:about|from|before|after|in|with|without)\s+.+)?"
     r"(?:\s+please)?"
     r"|(?:only\s+)?(?:english|chinese)(?:[- ]language)?"
     r"\s+(?:data\s*sets?|files?)"
@@ -313,14 +315,16 @@ def keeps_switch_filters(query):
     )
 
 
-def refers_to_switch_results(query):
-    target = switch_operand(query)
-    return bool(
-        target
-        and _RESULT_REFERENCE.fullmatch(
-            without_quoted_titles(target).strip(" .!?。！？")
-        )
+def is_result_reference(text):
+    target = without_quoted_titles(text).strip(" .!?。！？")
+    return _RESULT_REFERENCE.fullmatch(target) is not None
+
+
+def refers_to_result_subset(query):
+    target = switch_operand(query) or (
+        query if query.startswith(("只看", "只找", "只要")) else ""
     )
+    return is_result_reference(target)
 
 
 def replacement_subject(query):
@@ -336,15 +340,8 @@ def replacement_subject(query):
     if clause_break := _SWITCH_CLAUSE_BREAK.search(unquoted):
         if _RETAIN_CONDITIONS.search(unquoted, clause_break.end()):
             return None
-        target, unquoted = (
-            target[: clause_break.start()],
-            unquoted[: clause_break.start()],
-        )
-    return (
-        None
-        if _RESULT_REFERENCE.fullmatch(unquoted.strip(" .!?。！？"))
-        else target.strip()
-    )
+        target = target[: clause_break.start()]
+    return None if is_result_reference(target) else target.strip()
 
 
 def retains_conditions(query):

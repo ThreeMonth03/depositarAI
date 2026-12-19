@@ -104,29 +104,6 @@ app.kubernetes.io/name: depositarai-shadow
 app.kubernetes.io/component: {{ . }}
 {{- end -}}
 
-{{- define "shadow.conversationContract" -}}19{{- end -}}
-
-{{- define "shadow.checkConversationUpgrade" -}}
-{{- if and .Release.IsUpgrade (not .Values.cpuOnly) -}}
-{{- $contract := include "shadow.conversationContract" . -}}
-{{- range $kind := list "Deployment" "Pod" -}}
-  {{- $version := ternary "apps/v1" "v1" (eq $kind "Deployment") -}}
-  {{- range (lookup $version $kind $.Release.Namespace "").items -}}
-    {{- $labels := .metadata.labels | default dict -}}
-    {{- $component := get $labels "app.kubernetes.io/component" -}}
-    {{- if and (eq (get $labels "app.kubernetes.io/name") "depositarai-shadow")
-        (has $component (list "conversation-api" "web")) -}}
-      {{- $metadata := ternary (dig "spec" "template" "metadata" (dict) .) .metadata (eq $kind "Deployment") -}}
-      {{- if and (ne (dig "annotations" "io.depositar.ai.conversation.version" "" $metadata) $contract)
-          (or (eq $kind "Pod") (ne (int (dig "spec" "replicas" 1 .)) 0)) -}}
-        {{- fail (printf "drain incompatible conversation workload before upgrade: %s %s" $kind .metadata.name) -}}
-      {{- end -}}
-    {{- end -}}
-  {{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-
 {{- define "shadow.probe" -}}
 {{- $c := . -}}
 {{- if $c.exec }}

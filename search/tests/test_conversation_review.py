@@ -307,23 +307,44 @@ class ConversationReviewTests(ConversationHTTPCase):
                     "conditions_omitted", str(reply["notice_details"])
                 )
 
-    def test_r4_switch_references_keep_the_prior_search(self):
-        for query, prior in (
-            ("Instead find the newest ones", "air quality"),
-            ("Instead find more recent ones", "air quality"),
-            ("Instead find the CSV ones", "air quality"),
-            ("Find the newer ones instead", "air quality"),
-            ("Show me the hourly ones instead", "air quality"),
-            ("改找比較新的", "空氣品質"),
-            ("改找更新的資料", "空氣品質"),
-            ("改找英文的", "空氣品質"),
-            ("改找每小時的", "空氣品質"),
+    def test_r4_result_references_refine_the_prior_search(self):
+        air, zh = "air quality", "空氣品質"
+        hourly = "hourly air quality"
+        monthly = "monthly air quality"
+        with_coords = "the ones with station coordinates"
+        coords = "air quality station coordinates"
+        pm = "PM2.5"
+        for query, prior, topic, expected in (
+            ("Instead find the newest ones", air, "the newest ones", air),
+            ("Instead find more ones", air, "more ones", air),
+            ("Instead find more recent ones", air, None, air),
+            ("Instead find the CSV ones", air, None, air),
+            ("Find the newer ones instead", air, None, air),
+            ("Show me the hourly ones instead", air, None, air),
+            ("改找比較新的", zh, None, zh),
+            ("改找更新的資料", zh, None, zh),
+            ("改找英文的", zh, None, zh),
+            ("改找每小時的", zh, None, zh),
+            ("Instead find only the hourly ones", air, hourly, hourly),
+            ("Show me the hourly ones instead", air, hourly, hourly),
+            ("Instead find the monthly ones", air, monthly, monthly),
+            (f"Instead find {with_coords}", air, coords, coords),
+            ("Instead find the hourly ones", "", "hourly", "hourly"),
+            ("只要每小時的", zh, "每小時空氣品質", "每小時空氣品質"),
+            ("改找每月的", zh, "每月空氣品質", "每月空氣品質"),
+            (f"Instead find the ones about {pm}", air, pm, f"{air} {pm}"),
         ):
-            with self.subTest(query=query):
-                previous = SearchState(topic=prior, **FILTERS).model_dump()
-                self.assertEqual(
-                    previous, self.planned(query, previous=previous)["state"]
-                )
+            previous = SearchState(topic=prior, browse=not prior, **FILTERS)
+            refined = SearchState(topic=expected, **FILTERS).model_dump()
+            for action in ("new_search", "refine") if topic else ("refine",):
+                with self.subTest(query=query, action=action, topic=topic):
+                    state = self.planned(
+                        query,
+                        previous=previous.model_dump(),
+                        topic=topic,
+                        action=action,
+                    )["state"]
+                    self.assertEqual(refined, state)
 
     def test_r4_csv_reference_changes_only_the_format(self):
         previous = SearchState(
@@ -342,6 +363,8 @@ class ConversationReviewTests(ConversationHTTPCase):
     def test_r4_subject_switch_carries_only_requested_conditions(self):
         for query, topic, kept in (
             ("Instead find earthquake data", "earthquake", ()),
+            ("Switch to phase one", "phase one", ()),
+            ("Switch to Chapter One", "Chapter One", ()),
             ("改找空氣品質", "空氣品質", ()),
             (
                 "Instead find earthquakes, keep the same filters",

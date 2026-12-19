@@ -914,7 +914,7 @@ k3s_release() (
   set -euo pipefail
   umask 077
   local release=$1 namespace=$2 refresh_root=$3 render slot
-  local -a slot_check=() rollback_flags=(--atomic)
+  local -a slot_check=()
   shift 3 || exit 1
   if [[ -n $refresh_root ]]; then
     slot=$(python3 -B -m search.operations.deployment.k3s_preflight \
@@ -928,26 +928,11 @@ k3s_release() (
   helm template "$release" deploy/k3s/chart --namespace "$namespace" "$@" >"$render" || exit 1
   python3 -B -m search.operations.deployment.k3s_preflight --release-tls "$render" \
     --kubeconfig "$KUBECONFIG" --namespace "$namespace" "${slot_check[@]}" || exit 1
-  if [[ ${K3S_CONTRACT_CHANGE:-0} == 1 ]]; then
-    rollback_flags=()
-  fi
   guard_image_space helm upgrade --install "$release" deploy/k3s/chart \
     --namespace "$namespace" \
-    --wait --timeout 5m "${rollback_flags[@]}" "$@"
+    --wait --timeout 5m --atomic "$@"
 )
 ```
-
-For a conversation contract change, check that both candidate image version
-labels match the chart's contract and schedule a maintenance window.
-Pause refresh and incoming traffic. Scale all `web` and `conversation-api`
-Deployments, including any refresh standby, to zero. Wait for their Pods to
-terminate, then upgrade with `K3S_CONTRACT_CHANGE=1 k3s_release ...` and the
-matched API and BFF images. Helm rejects an upgrade while incompatible
-workloads are running. Its normal rolling updates and readiness checks do
-not order the pair. Verify both rollouts, the image versions, and a private
-turn before reopening traffic or rebuilding the standby. For rollback, drain
-both sides again and deploy the old pair. Keep automatic Helm rollback disabled
-during this transition so the failed candidate can be drained first.
 
 Refresh 預檢檢查設定中 `ca` 檔的每張憑證，沿用 refresh 的索引連線驗證
 索引主機名與 CA 信任，再檢查索引送出的葉憑證與其餘 chain。使用相同的

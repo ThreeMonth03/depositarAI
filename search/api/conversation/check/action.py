@@ -11,6 +11,7 @@ from ...shared.stages import (
     stage_status,
 )
 from .. import cues, extract
+from ..choice_grounding import is_result_reference, refers_to_result_subset
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..file_grounding import stated_formats
 from ..planner_models import PlannerTurnPlan, TurnPlan
@@ -191,11 +192,9 @@ async def ground_search_action(plan, request, text, translate, clauses, cue):
     if (
         request.state.has_search
         and not isinstance(request, ChoiceTurn)
-        and cues.refers_to_switch_results(request.query)
+        and refers_to_result_subset(request.query)
     ):
-        return plan.model_copy(
-            update={"action": "refine", "topic": None, "topic_zh": None}
-        )
+        return _refine_result_subset(plan, request)
     # The full switch cue deliberately stops at explicit continuity wording.
     if not cue and clauses.retained_switch and plan.action == "refine":
         if clauses.carries_time and plan.decisions and plan.decisions.subject:
@@ -216,6 +215,21 @@ async def ground_search_action(plan, request, text, translate, clauses, cue):
     if english and forms:
         plan = language_check.with_topic_zh(plan, forms[0])
     return ground_topic(plan, request, text, switch_cue=cue, forms=forms)
+
+
+def _refine_result_subset(plan, request):
+    plan = plan.model_copy(update={"action": "refine"})
+    if not plan.topic or is_result_reference(plan.topic):
+        return replace_plan_topic(plan, None)
+    old = request.state.topic
+    words = _topic_words(plan.topic) + _topic_words(plan.topic_zh)
+    if old and not any(
+        _topic_contains(words, prior) for prior in _committed_topics(request)
+    ):
+        topic = extract.join_fallback_topic((old, plan.topic), separator=" ")
+        if topic != old:
+            return replace_plan_topic(plan, topic)
+    return plan
 
 
 def ground_topic(plan, request, text, *, switch_cue, forms=()):
@@ -413,7 +427,7 @@ def browse_followup(plan, request, text: extract.TextEvidence):
         plan.action == "refine"
         and not plan.topic
         and not request.pending
-        and not cues.refers_to_switch_results(request.query)
+        and not refers_to_result_subset(request.query)
     ):
         subjects, _ = text.fallback
         if subjects:
