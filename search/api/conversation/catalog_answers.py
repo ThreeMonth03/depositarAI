@@ -6,6 +6,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
+from itertools import groupby
 from typing import Literal
 
 from pydantic import Field, ValidationError
@@ -33,10 +34,12 @@ from ..retrieval.metadata import (
     derived_summary,
     file_urls,
 )
-from ..retrieval.schemas import ResourceLink
+from ..retrieval.ranking import score_bands
+from ..retrieval.schemas import Conditions, ResourceLink
 from . import cues
 from .calendar import calendar_text
 from .file_grounding import stated_formats
+from .public_replies import MESSAGES
 from .time import (
     RelativeTime,
     literal_spec,
@@ -697,14 +700,9 @@ def _reorder_cards(search, order):
         for rank, index in enumerate(order, 1)
     ]
     scores = search.rerank_scores
-    count = search.relevant_count
-    # The response can describe relevance only as a prefix of the cards.
-    if count is not None and any(source >= count for source in order[:count]):
-        count = scores = None
     return search.model_copy(
         update={
             "cards": cards,
-            "relevant_count": count,
             "rerank_scores": None
             if scores is None
             else [scores[i] for i in order],
@@ -712,18 +710,53 @@ def _reorder_cards(search, order):
     )
 
 
-def order_by_area(search, outside):
-    pinned = getattr(search, "_pinned_first", None)
-    count = search.relevant_count
-    order = sorted(
-        range(len(search.cards)),
-        key=lambda index: (
-            pinned is not None and search.cards[index].dataset_id != pinned,
-            pinned is not None and count is not None and index >= count,
-            search.cards[index].dataset_id in outside,
-        ),
-    )
+def order_by_area(search, matched):
+    if not matched or search.rerank_scores is None:
+        return search
+    bands = score_bands(dict(enumerate(search.rerank_scores)))
+    count = search.relevant_count or 0
+
+    def band(index):
+        return (
+            search.cards[index].dataset_id == search._pinned_first,
+            index < count,
+            bands[index],
+        )
+
+    def in_area(index):
+        return search.cards[index].dataset_id in matched
+
+    # Recency can interleave score bands. Promote only in contiguous runs
+    # so this preference cannot move a card across a different score band.
+    order = [
+        index
+        for _, group in groupby(range(len(search.cards)), key=band)
+        for index in sorted(group, key=in_area, reverse=True)
+    ]
     return _reorder_cards(search, order)
+
+
+async def publish_area_preference(search, place, preferred_area_matches):
+    matched = (
+        await preferred_area_matches(
+            place, (card.dataset_id for card in search.cards)
+        )
+        if search.cards
+        else set()
+    )
+    # A missing catalog cannot establish coverage for the returned cards.
+    notices = (
+        [MESSAGES["no_preferred_area_match"]]
+        if matched is not None and not matched
+        else []
+    )
+    search = order_by_area(search, matched)
+    applied = search.applied_conditions or Conditions()
+    return search.model_copy(
+        update={
+            "applied_conditions": applied.model_copy(update={"place": place})
+        }
+    ), notices
 
 
 def _resource_month(text, request):

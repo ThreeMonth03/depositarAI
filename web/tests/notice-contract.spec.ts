@@ -32,6 +32,8 @@ const copy = {
   file_contents_unavailable: "I can’t read or calculate values from the files.",
   language_unapplied: "Language filters aren’t applied to this search.",
   preference_unapplied: "Preferences weren’t applied as filters.",
+  no_preferred_area_match:
+    "No result has confirmed coverage of the preferred area.",
   time_unapplied:
     "The date filter wasn’t applied and results aren’t sorted by date.",
   time_edit_unapplied: "The new date filter wasn’t applied.",
@@ -102,6 +104,20 @@ for (const [code, expected] of Object.entries(copy)) {
     }
   });
 }
+
+test("no preferred area match is visible in Traditional Chinese", async ({
+  page,
+}) => {
+  await page.goto("/?lang=zh-TW");
+  const http = await submit(page, "Notice fixture no_preferred_area_match");
+  const value: unknown = await http.json();
+  if (!isPublicTurnReply(value))
+    throw new Error("Invalid public fixture reply");
+  expect(replyHasCode(value.result, "no_preferred_area_match")).toBe(true);
+  await expect(
+    page.getByText("沒有結果可確認涵蓋優先指定的地區。", { exact: true }),
+  ).toBeVisible();
+});
 
 test("a carried county preference has no omission in the public turn", async ({
   page,

@@ -647,7 +647,7 @@ class RetrievalEngine:
         metadata = self._facet_metadata
         return bool(metadata and "extent" in next(iter(metadata.values())))
 
-    async def outside_preferred_area(self, key, identifiers):
+    async def preferred_area_matches(self, key, identifiers):
         from .index import code_area_members, place_state
 
         metadata = self._facet_metadata
@@ -657,7 +657,7 @@ class RetrievalEngine:
                     catalog.sealed_bundle, self.settings
                 )
             except (BundleError, OSError):
-                return set()
+                return None
             metadata = bundle.condition_metadata
         candidates = {
             key: metadata[key] for key in identifiers if key in metadata
@@ -666,7 +666,7 @@ class RetrievalEngine:
         return {
             identifier
             for identifier, row in candidates.items()
-            if place_state(identifier, row, members, key) == "outside"
+            if place_state(identifier, row, members, key) == "match"
         }
 
     def candidate_limit(self, request):
