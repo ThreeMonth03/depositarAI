@@ -197,6 +197,7 @@ export default function MapSearch({
             onClick={() => setMode(mode === "draw" ? "pan" : "draw")}
             disabled={disabled || status !== "ready"}
           >
+            {mode === "draw" && <span aria-hidden="true">✓ </span>}
             {mode === "draw" ? m.mapCancelDraw : m.mapDraw}
           </button>
           <button

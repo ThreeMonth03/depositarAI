@@ -123,9 +123,19 @@ class EnglishSentenceTests(unittest.TestCase):
                     [], self.check(sentence(draft, 1), datasets=datasets)
                 )
 
+    def test_fallback_preserves_nested_curly_quotes_in_the_cited_title(self):
+        title = "潮位觀測 “Harbor Station”"
+        self.assertEqual(
+            [sentence(f"Dataset “{title}” provides CSV.", 1)],
+            self.check(
+                datasets=[model_input(title=title, formats=["CSV"])],
+                fill_from_metadata=True,
+            ),
+        )
+
     def test_english_length_limit_includes_the_title(self):
         title = DATASETS[0]["title"]
-        head = f"Dataset 〈{title}〉 provides"
+        head = f"Dataset “{title}” provides"
         end = " CSV."
         full = head + " " * (200 - len(head + end)) + end
         self.assertEqual([sentence(full, 1)], self.check(sentence(full, 1)))
@@ -138,11 +148,10 @@ class EnglishSentenceTests(unittest.TestCase):
         self.assertEqual(
             [
                 sentence(
-                    "Dataset 〈Harbor tide observations〉 "
-                    "provides CSV and ZIP.",
+                    "Dataset “Harbor tide observations” provides CSV and ZIP.",
                     1,
                 ),
-                sentence("Dataset 〈港區潮位觀測 Ａ〉 provides PDF.", 2),
+                sentence("Dataset “港區潮位觀測 Ａ” provides PDF.", 2),
             ],
             self.check(fill_from_metadata=True),
         )
@@ -150,12 +159,10 @@ class EnglishSentenceTests(unittest.TestCase):
             [
                 sentence(
                     "Chinese, English and Japanese dataset "
-                    "〈Harbor tide observations〉 provides CSV and ZIP.",
+                    "“Harbor tide observations” provides CSV and ZIP.",
                     1,
                 ),
-                sentence(
-                    "French dataset 〈港區潮位觀測 Ａ〉 provides PDF.", 2
-                ),
+                sentence("French dataset “港區潮位觀測 Ａ” provides PDF.", 2),
             ],
             self.check(
                 fill_from_metadata=True,

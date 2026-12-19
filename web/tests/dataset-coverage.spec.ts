@@ -99,12 +99,12 @@ const cases: { name: string; coverage: TemporalCoverage; label: string }[] = [
   {
     name: "missing end does not mean ongoing",
     coverage: { start: "2020", end: null, status: "partial" },
-    label: "2020 年～結束未提供",
+    label: "2020 年起（未註明結束）",
   },
   {
     name: "missing start",
     coverage: { start: null, end: "2025-02", status: "partial" },
-    label: "起始未提供～2025 年 2 月",
+    label: "（未註明起始）至 2025 年 2 月",
   },
   {
     name: "missing coverage does not use the modification date",

@@ -107,7 +107,7 @@ test("a selected version links to its resource without a content preview", async
   await expect(
     page.getByRole("link", { name: "水質樣本_v20260801.csv" }),
   ).toHaveAttribute("href", csv.url);
-  await expect(page.getByLabel("檔案內容節錄")).toHaveCount(0);
+  await expect(page.getByLabel("資料檔案")).toHaveCount(0);
 });
 
 test("catalog answers retain the earlier card and link to verified resources", async ({
@@ -117,9 +117,10 @@ test("catalog answers retain the earlier card and link to verified resources", a
   await mockSearch(page, [], undefined, { name, url, format });
   await ask(page);
   const card = page.locator(".result-card");
-  await expect(
-    card.getByLabel("符合搜尋的資源").getByRole("link"),
-  ).toHaveAttribute("href", url);
+  await expect(card.getByLabel("資料檔案").getByRole("link")).toHaveAttribute(
+    "href",
+    url,
+  );
   const query = page.getByRole("textbox", { name: "搜尋或追問" });
   await query.fill("這張卡的資料表是幾個位元組？");
   await page.getByRole("button", { name: "送出搜尋" }).click();
@@ -132,33 +133,58 @@ test("catalog answers retain the earlier card and link to verified resources", a
   await expect(page.locator(".turn-notice")).toHaveCount(0);
 });
 
-async function ask(page: Page) {
+async function ask(page: Page, query = "河川水質") {
   await page.goto("/");
-  await page.getByRole("textbox", { name: "搜尋或追問" }).fill("河川水質");
+  await page.getByRole("textbox", { name: "搜尋或追問" }).fill(query);
   await page.getByRole("button", { name: "送出搜尋" }).click();
 }
 
 test("CSV columns and PDF excerpts keep one dataset card and escape source text", async ({
   page,
 }) => {
-  await mockSearch(page, [csv, pdf]);
+  const { name, url, format } = csv;
+  await mockSearch(page, [csv, pdf], undefined, { name, url, format });
   await ask(page);
   const card = page.locator(".result-card");
   await expect(card).toHaveCount(1);
   await expect(card.getByRole("heading", { level: 3 })).toHaveText(
     "河川水質資料集↗",
   );
-  const files = card.getByLabel("檔案內容節錄");
+  const files = card.getByLabel("資料檔案");
   const link = files.getByRole("link", { name: /河川水質.csv/ });
+  await expect(link).toHaveCount(1);
   await expect(link).toHaveAttribute("href", csv.url);
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(files.getByText("採樣日期", { exact: true })).toBeHidden();
   await files.getByText("CSV 欄位（節錄）", { exact: true }).click();
   await expect(files.locator("code")).toHaveText(csv.columns);
-  await expect(files).toContainText(`檔案摘錄：${pdf.excerpt}`);
+  const excerpt = files.getByText(pdf.excerpt, { exact: true });
+  await expect(excerpt).toBeHidden();
+  await files.getByText("檔案摘錄", { exact: true }).click();
+  await expect(excerpt).toBeVisible();
   await expect(card.locator("img, script")).toHaveCount(0);
   await expect(card).not.toContainText("命中理由");
+});
+
+test("displays a plain snippet and marks a capped excerpt from the API", async ({
+  page,
+}) => {
+  const reply = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/turn" && response.ok(),
+  );
+  await ask(page, "檔案呈現樣本");
+  const { result } = await (await reply).json();
+  const fromAPI = result.search.cards[0];
+  expect(fromAPI.snippet).toMatch(/^研究摘要: 合成觀測資料 .*…$/u);
+  expect(fromAPI.resource_context[0].excerpt).toHaveLength(320);
+  const card = page.locator(".result-card").first();
+  await expect(card.locator(".excerpt")).toHaveText(fromAPI.snippet);
+  const excerpt = card.getByText(/ report…$/u);
+  await expect(excerpt).toBeHidden();
+  await card.getByText("檔案摘錄", { exact: true }).click();
+  await expect(excerpt).toBeVisible();
 });
 
 test("metadata-only datasets keep their card without inventing file contents", async ({
@@ -167,7 +193,7 @@ test("metadata-only datasets keep their card without inventing file contents", a
   await mockSearch(page, []);
   await ask(page);
   await expect(page.locator(".result-card")).toHaveCount(1);
-  await expect(page.getByLabel("檔案內容節錄")).toHaveCount(0);
+  await expect(page.getByLabel("資料檔案")).toHaveCount(0);
 });
 
 test("resource source URLs cannot become script or external links", async ({
@@ -178,7 +204,7 @@ test("resource source URLs cannot become script or external links", async ({
     { ...pdf, url: "https://untrusted.example/report.pdf" },
   ]);
   await ask(page);
-  const files = page.getByLabel("檔案內容節錄");
+  const files = page.getByLabel("資料檔案");
   await expect(files).toContainText(csv.name);
   await expect(files).toContainText(pdf.name);
   await expect(files.getByRole("link")).toHaveCount(0);
@@ -203,7 +229,7 @@ test("bounded file context fits a narrow screen at the supported limits", async 
     },
   ]);
   await ask(page);
-  const files = page.getByLabel("檔案內容節錄");
+  const files = page.getByLabel("資料檔案");
   await expect(files.locator(".resource-context")).toHaveCount(3);
   await files.getByText("CSV 欄位（節錄）", { exact: true }).first().click();
   await expect(files.locator("code:visible")).toHaveCount(32);

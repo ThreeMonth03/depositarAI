@@ -259,7 +259,7 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   const api = await installAPI(page);
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
-  await expect(traceDisclosure(page)).toHaveText("協助改進搜尋");
+  await expect(traceDisclosure(page)).toHaveAccessibleName("協助改進搜尋");
   await expect(choice(page)).toBeHidden();
   await traceDisclosure(page).focus();
   await page.keyboard.press("Enter");
@@ -344,7 +344,7 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
   await openTrace(page);
   await choice(page).check();
   await submit(page, "氣候 2024 CSV");
-  await expect(traceDisclosure(page)).toHaveText("已同意提供紀錄");
+  await expect(traceDisclosure(page)).toHaveAccessibleName("已同意提供紀錄");
   const brand = page.getByRole("link", { name: "depositar AI 首頁" });
   await expect(brand.getByText("depositar AI")).toBeVisible();
   await expect(brand.locator("img")).toBeInViewport({ ratio: 1 });

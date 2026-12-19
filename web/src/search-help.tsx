@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 
 import type { Access } from "./api/endpoints";
 import searchSymbol from "./assets/search-symbol.svg?no-inline";
+import searchSymbolDark from "./assets/search-symbol-dark.svg?no-inline";
 import { setLocale, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
 
@@ -24,7 +25,13 @@ export function BrandMark({
       aria-label={m.homeLink}
       onClick={onClick}
     >
-      <img src={searchSymbol} alt="" width="64" height="64" />
+      <picture>
+        <source
+          media="(prefers-color-scheme: dark)"
+          srcSet={searchSymbolDark}
+        />
+        <img src={searchSymbol} alt="" width="64" height="64" />
+      </picture>
       <span id={nameId}>
         depositar <span className="brand-accent">AI</span>
       </span>
@@ -58,13 +65,14 @@ export function LocaleToggle() {
       <button
         type="button"
         className="locale-toggle"
-        lang="en"
         aria-label={toChinese ? messages.languageSwitch : undefined}
         title={toChinese ? undefined : messages.languageSwitch}
         aria-busy={busy || undefined}
         onClick={() => void switchLanguage()}
       >
-        {messages.languageTarget}
+        <span lang={toChinese ? "zh-Hant-TW" : "en"}>
+          {messages.languageTarget}
+        </span>
       </button>
       {failed && (
         <span className="sr-only" role="alert">

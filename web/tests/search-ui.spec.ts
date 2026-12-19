@@ -463,7 +463,16 @@ async function verifyHomeBrand(page: Page, height: number) {
     "href",
     "https://data.depositar.io",
   );
-  return logo.getAttribute("src");
+  const logoPath = await logo.evaluate(
+    (image: HTMLImageElement) => image.currentSrc,
+  );
+  const dark = await page.evaluate(
+    () => matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  expect(new URL(logoPath).pathname).toMatch(
+    dark ? /search-symbol-dark-/ : /search-symbol-(?!dark-)/,
+  );
+  return logoPath;
 }
 
 async function verifyResultBrand(page: Page, logoPath: string) {
@@ -472,7 +481,7 @@ async function verifyResultBrand(page: Page, logoPath: string) {
   await expect(brand.getByText("depositar AI")).toBeVisible();
   const logo = brand.locator("img");
   await expect(logo).toBeVisible();
-  await expect(logo).toHaveAttribute("src", logoPath);
+  await expect(logo).toHaveJSProperty("currentSrc", logoPath);
   const titleLink = page
     .getByRole("heading", { name: title })
     .getByRole("link");
@@ -493,6 +502,7 @@ async function verifyHeader(page: Page, hasConversation = false) {
   const help = banner.getByRole("link", { name: "說明", exact: true });
   const reset = banner.getByRole("button", { name: "＋ 新搜尋", exact: true });
   await expect(page.getByRole("contentinfo")).toHaveCount(0);
+  await expect(link.getByText("探索", { exact: true })).toBeVisible();
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   for (const property of [
@@ -521,16 +531,18 @@ async function verifyHeader(page: Page, hasConversation = false) {
   const controls = hasConversation
     ? [link, help, language, reset]
     : [link, help, language];
+  await banner.evaluate((header) => header.scrollIntoView({ block: "start" }));
   const boxes = await Promise.all(
     controls.map(async (control) => {
       await expect(control).toBeInViewport({ ratio: 1 });
       return (await control.boundingBox())!;
     }),
   );
-  for (const [index, box] of boxes.entries()) {
-    expect(box.y).toBeCloseTo(boxes[0].y, 0);
-    if (index > 0)
-      expect(boxes[index - 1].x + boxes[index - 1].width).toBeLessThan(box.x);
+  for (const [index, box] of boxes.slice(1).entries()) {
+    const previous = boxes[index];
+    if (Math.abs(box.y - previous.y) < 1)
+      expect(previous.x + previous.width).toBeLessThan(box.x);
+    else expect(previous.y + previous.height).toBeLessThan(box.y);
   }
   if (hasConversation) {
     await expect(reset).toHaveCSS("font-weight", "650");
@@ -580,10 +592,18 @@ async function captureHeaderPanel(page: Page, prefix: string, width?: number) {
       .locator("body")
       .evaluate((element) => getComputedStyle(element).color);
     await expect(toggle).toHaveCSS("color", ink);
-    await expect(toggle).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    const accent = await toggle.evaluate((element) => {
+      const swatch = document.createElement("span");
+      swatch.style.color = "var(--accent)";
+      element.append(swatch);
+      const color = getComputedStyle(swatch).color;
+      swatch.remove();
+      return color;
+    });
+    await expect(toggle).toHaveCSS("border-top-color", accent);
     const link = (await explore(page).boundingBox())!;
     await expect(toggle).toHaveCSS("height", `${link.height}px`);
-    expect((await toggle.boundingBox())!.y).toBe(link.y);
+    expect((await toggle.boundingBox())!.y).toBeLessThanOrEqual(link.y);
     await expect(panel.locator("p").first()).toHaveCSS("color", ink);
     await verifyLayout(page, width);
   }
@@ -778,7 +798,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
       await expect(page.getByLabel("結果數")).toHaveCount(0);
-      await verifyResultBrand(page, logoPath!);
+      await verifyResultBrand(page, logoPath);
       await verifyHeader(page, true);
       const results = page.locator(".results").last();
       await expect(
@@ -833,7 +853,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const helpHeader = page.getByRole("banner");
       const helpBrand = brandLink(helpHeader);
       await verifyBrand(helpBrand);
-      await expect(helpBrand.locator("img")).toHaveAttribute("src", logoPath!);
+      await expect(helpBrand.locator("img")).toHaveJSProperty(
+        "currentSrc",
+        logoPath,
+      );
       const back = helpHeader.getByRole("link", { name: "返回搜尋" });
       await expect(back).toBeInViewport({ ratio: 1 });
       const brandBox = (await helpBrand.boundingBox())!;

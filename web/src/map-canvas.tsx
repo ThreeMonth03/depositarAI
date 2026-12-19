@@ -20,7 +20,6 @@ const panOffsets: Record<string, [number, number]> = {
 };
 const highlight = {
   className: "map-selection",
-  color: "#16644d",
   weight: 2,
   fillOpacity: 0.24,
 };
@@ -139,17 +138,15 @@ export default function MapCanvas({
             const id = String(feature?.id);
             if (/^\d{8}$/.test(id))
               return {
-                color: "#9aaea2",
+                className: "map-land map-boundary",
                 weight: 0.75,
-                fillColor: "#f2f4e8",
                 fillOpacity: 1,
               };
             if (/^\d{5}$/.test(id))
-              return { color: "#607d70", weight: 1.3, fill: false };
+              return { className: "map-boundary", weight: 1.3, fill: false };
             return {
-              color: "#607d70",
+              className: "map-land map-boundary",
               weight: 1.2,
-              fillColor: "#f2f4e8",
               fillOpacity: 1,
             };
           },

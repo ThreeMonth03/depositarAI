@@ -108,7 +108,7 @@ async function visitStates(
     await page
       .getByRole("button", { name: "查看其他 3 筆可能相關的結果" })
       .click();
-    await expect(page.getByRole("region", { name: "關聯較弱" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "可能相關" })).toBeVisible();
     await inspect("weaker results expanded");
 
     overview.release();
@@ -219,6 +219,13 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
       await page.emulateMedia({ colorScheme });
       await visitStates(page, async (state) => {
+        if (state === "results") {
+          // Bring the results into view above the sticky composer before
+          // judging the size of the targets in this part of the page.
+          await page
+            .locator(".results")
+            .evaluate((results) => results.scrollIntoView({ block: "start" }));
+        }
         await audit(page, state, info);
         await checkStructure(page, state);
         expect.soft(await sizeFailures(page), state).toEqual([]);

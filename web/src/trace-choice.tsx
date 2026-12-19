@@ -86,19 +86,19 @@ export function TraceChoice({
       }}
     >
       <summary>
-        <span
-          className="trace-indicator"
-          aria-hidden="true"
-          data-active={selected || trace?.enabled || undefined}
-        />
-        <span className="trace-label">
+        <span>
           {error
             ? m.traceNeedsAttention
             : trace?.enabled
               ? m.traceSharingOn
-              : hasTrace
-                ? m.traceStatus
-                : m.helpImprove}
+              : selected && !hasTrace
+                ? m.traceSharingSelected
+                : hasTrace
+                  ? m.traceStatus
+                  : m.helpImprove}
+        </span>
+        <span className="disclosure-caret" aria-hidden="true">
+          ▾
         </span>
       </summary>
       <div className="header-panel">

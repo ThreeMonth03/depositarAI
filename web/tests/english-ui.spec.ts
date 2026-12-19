@@ -114,7 +114,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await expect(advance(page)).toBeEnabled();
         await capture("home");
         const trace = banner(page).locator(".trace-choice > summary");
-        await expect(trace).toHaveText("Help improve search");
+        await expect(trace).toHaveAccessibleName("Help improve search");
         await trace.press("Enter");
         await expect(
           page.getByRole("checkbox", { name: /I understand and agree/ }),
@@ -167,13 +167,13 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const first = latest(page).locator(".result-card").first();
         await expect(first).toBeVisible();
         await expect(
-          first.getByRole("button", { name: "Mark as not relevant" }),
-        ).toHaveText("Not relevant");
+          first.getByRole("button", { name: "Mark not relevant" }),
+        ).toHaveText("Mark not relevant");
         await expect(
           latest(page).getByRole("region", { name: "AI summary" }),
         ).toContainText("The datasets track");
         await expect(latest(page).locator(".result-total")).toContainText(
-          "2 highly relevant results",
+          "2 strong matches",
         );
         await expect(latest(page).locator(".result-card:visible")).toHaveCount(
           2,

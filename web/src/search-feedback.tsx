@@ -109,7 +109,6 @@ export function CardFeedback({ dataset_id, rank }: CardTarget) {
     <div className="card-feedback">
       <button
         type="button"
-        aria-label={sent ? undefined : messages.feedbackReportIrrelevant}
         aria-disabled={sent || state?.status === "pending"}
         onClick={() =>
           void feedback.submit({ action: "not_relevant", dataset_id, rank })

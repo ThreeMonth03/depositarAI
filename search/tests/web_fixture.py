@@ -71,6 +71,9 @@ _DIRECTION_PLANS = {
 }
 
 
+_FILE_CARD_TOPIC = "檔案呈現樣本"
+
+
 _FIXTURE_PLANS = _DIRECTION_PLANS | {
     query: {"action": "needs_file_contents", "record_rank": None}
     for query in (
@@ -94,6 +97,7 @@ _FIXTURE_PLANS["找宜蘭縣的海岸侵蝕"] = {
         },
     },
 }
+_FIXTURE_PLANS[_FILE_CARD_TOPIC] = {**PLAN, "topic": _FILE_CARD_TOPIC}
 _FIXTURE_PLANS["臺北市大安區的地圖土壤樣本"] = {
     **PLAN,
     "topic": "地圖土壤樣本",
@@ -339,6 +343,24 @@ def _catalog_report(payload, ids):
     return envelope
 
 
+def _file_card_report(payload):
+    envelope = report(payload["query"], 1, conditions=payload["conditions"])
+    row = envelope["results"][0]
+    resource_id = "11111111-1111-4111-8111-111111111111"
+    row["notes"] = "##研究摘要: **合成觀測資料** " + "水質" * 1_100
+    row["resource_context"] = [
+        {
+            "resource_id": resource_id,
+            "name": "sample.pdf",
+            "format": "PDF",
+            "url": row["url"] + "/resource/" + resource_id,
+            "columns": [],
+            "excerpt": "字" * 307 + " report incom",
+        }
+    ]
+    return envelope
+
+
 def _catalog_fixture(operation, payload, built, metadata):
     if (
         operation == "retrieve"
@@ -351,6 +373,8 @@ def _catalog_fixture(operation, payload, built, metadata):
         if built is not None and payload["query"] == LANGUAGE_TOPIC:
             value = language_report(built, payload)
             return {**value, "manifest_sha256": "b" * 64}
+        if payload["query"] == _FILE_CARD_TOPIC:
+            return _file_card_report(payload)
         if payload["query"] == SHOW_MORE_TOPIC:
             return report(
                 SHOW_MORE_TOPIC, 20, conditions=payload["conditions"]

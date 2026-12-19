@@ -38,6 +38,12 @@ MAX_RETRIEVED = 2 * MAX_TOP_K
 
 MAX_SNIPPET_CHARS = 2_000
 
+_MARKDOWN_HEADING = re.compile(r"(?m)^\s{0,3}#{1,6}[ \t]*(?=\w)")
+_MARKDOWN_LINK = re.compile(r"!?(?<!\\)\[([^\]\n]+)\]\([^()\n]+\)")
+_MARKDOWN_EMPHASIS = re.compile(
+    r"(?<!\w)(\*{1,3}|_{1,3}|~~|`)(?=\S)(.+?)(?<=\S)\1(?!\w)"
+)
+
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -289,13 +295,25 @@ def _validated_rows(
     return copied
 
 
+def _card_snippet(notes: str) -> str:
+    text = _MARKDOWN_HEADING.sub("", notes)
+    text = _MARKDOWN_LINK.sub(r"\1", text)
+    text = _MARKDOWN_EMPHASIS.sub(r"\2", text).strip()
+    if len(text) <= MAX_SNIPPET_CHARS:
+        return text
+    cut = text[: MAX_SNIPPET_CHARS - 1]
+    if re.fullmatch(r"[a-zA-Z0-9]{2}", text[len(cut) - 1 : len(cut) + 1]):
+        cut = re.sub(r"(?<=\s)[a-zA-Z0-9]{1,32}$", "", cut)
+    return cut.rstrip() + "…"
+
+
 def _card(row: Mapping[str, Any], rank: int) -> dict[str, Any]:
     card = {
         "rank": rank,
         "dataset_id": row["dataset_id"],
         "title": row["title"],
         "url": row["url"],
-        "snippet": row["notes"][:MAX_SNIPPET_CHARS],
+        "snippet": _card_snippet(row["notes"]),
         "organization_title": row["organization_title"],
         "resource_formats": list(row["resource_formats"]),
         "metadata_modified": row["metadata_modified"],

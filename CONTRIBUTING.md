@@ -184,6 +184,29 @@ for the model type. Record the exact checkpoint SHA-256, the base or
 incumbent artifact identity and the serving artifact SHA-256 when it
 differs from the training checkpoint.
 
+## Frontend design review
+
+Run the Apple Design review for PRs that change layout or styling under
+`web/`. Install it at user level from [dickwu/apple-design-skill][apple-design]
+at commit `eb3fb3a0dccdd957c53a48a28c258cd9163d942b`. Check out that exact
+commit and verify the copied files against its Git tree. Copy `SKILL.md`,
+`LICENSE`, `NOTICE.md` and the web-relevant HIG references listed in the
+[#1015 AC-1 review][design-skill-review] into your reviewer's user skills
+directory. Disable automatic invocation and review any new pin before use.
+
+Invoke the skill explicitly in **review mode** with read and search tools
+only. Run the review without network access or script execution. Paraphrase
+the guidance and cite the HIG page and heading for each finding.
+
+In the PR's **Results**, give each finding's severity and decision, with the
+reason for any deferral. Use sanitized screenshots from the CI browser lane
+to show the affected screens. The lane builds its visual baseline from the PR
+base SHA and uploads the comparison screenshots for review. Keep the existing
+axe checks in `web/tests/accessibility.spec.ts`.
+
+[apple-design]: https://github.com/dickwu/apple-design-skill
+[design-skill-review]: https://github.com/ThreeMonth03/depositarAI/issues/1015#issuecomment-7853240408
+
 ## Finish and close
 
 Reconcile every required Plan outcome with an acceptance criterion and actual,

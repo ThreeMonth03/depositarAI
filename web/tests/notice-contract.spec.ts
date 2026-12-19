@@ -129,7 +129,7 @@ test("a recovered refusal follows the UI locale", async ({ page }) => {
     page.getByText(copy.off_topic, { exact: false }).first(),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: "Switch to Chinese", exact: true })
+    .getByRole("button", { name: "Switch to Chinese, 中文", exact: true })
     .click();
   await expect(
     page.getByText("請描述你想找的公開資料集。", { exact: true }),

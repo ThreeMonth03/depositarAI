@@ -165,7 +165,7 @@ def _metadata_sentence(dataset, source, formats, *, allow_digits, english):
     if title is None or not names:
         return None
     text = (
-        f"Dataset 〈{title}〉 provides {_english_list(names)}."
+        f"Dataset “{title}” provides {_english_list(names)}."
         if english
         else f"資料集〈{title}〉提供 {'、'.join(names)}。"
     )

@@ -14,7 +14,7 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
   --space-10: 2.5rem;
-  --text-xs: 0.75rem;
+  --text-xs: 0.8125rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
   --text-lg: 1.125rem;
@@ -55,7 +55,6 @@
     color-scheme: dark;
     --canvas: #141b18;
     --home-glow: #1e362c;
-    --logo-surface: #9abbab;
     --surface: #1d2823;
     --tint: #23372e;
     --subtle: #29342e;
@@ -103,6 +102,16 @@ select {
 a {
   color: var(--accent);
   text-underline-offset: 0.18em;
+}
+
+button,
+summary,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+a:active {
+  text-decoration: underline;
 }
 
 button,
@@ -250,7 +259,6 @@ button:disabled {
 
 .explore:hover,
 .header-disclosure > summary:hover,
-.header-disclosure[open] > summary,
 .help-link:hover,
 .locale-toggle:hover,
 .examples button:hover:not(:disabled),
@@ -262,10 +270,29 @@ button:disabled {
 
 .header-disclosure > summary {
   display: flex;
+  border-color: var(--line-strong);
   align-items: center;
   gap: var(--space-2);
   list-style: none;
   white-space: nowrap;
+}
+
+.disclosure-caret {
+  display: inline-block;
+}
+
+:is([aria-expanded="true"], details[open] > summary) > .disclosure-caret {
+  transform: rotate(180deg);
+}
+
+.header-disclosure[open] > summary,
+.condition-action:is([aria-expanded="true"], [aria-pressed="true"]),
+.condition-control button[aria-expanded="true"],
+.more-results-toggle[aria-expanded="true"],
+.result-export[open] > summary {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--tint);
 }
 
 .header-disclosure > summary::-webkit-details-marker {
@@ -325,7 +352,7 @@ button:disabled {
 
   .header-actions > :is(.locale-toggle, .explore, .help-link, .reset),
   .header-disclosure > summary {
-    grid-row: var(--header-action-row, 1);
+    grid-row: 1;
   }
 
   .wordmark {
@@ -359,7 +386,7 @@ button:disabled {
   }
 
   .header-disclosure[open]::details-content {
-    grid-row: calc(var(--header-action-row, 1) + 1);
+    grid-row: 2;
     grid-column: 1 / -1;
     justify-self: end;
     width: min(100%, 29rem);
@@ -562,35 +589,6 @@ button:disabled {
     grid-template-columns: 1fr;
     gap: 0;
   }
-}
-
-.trace-indicator {
-  display: inline-flex;
-  align-items: center;
-  width: 1.625rem;
-  height: 1rem;
-  padding-inline: 2px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  background: var(--subtle);
-}
-
-.trace-indicator::before {
-  content: "";
-  width: 0.625rem;
-  height: 0.625rem;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.trace-indicator[data-active="true"] {
-  justify-content: end;
-  border-color: var(--action);
-  background: var(--action);
-}
-
-.trace-indicator[data-active="true"]::before {
-  background: var(--on-action);
 }
 
 .trace-opt-in {
@@ -1102,6 +1100,7 @@ button:disabled {
 
 .more-results-toggle {
   margin-inline: auto;
+  border-radius: var(--radius-pill);
 }
 
 .more-results-section {
@@ -1135,7 +1134,8 @@ button:disabled {
   position: absolute;
 }
 
-.answer-feedback button {
+.answer-feedback button,
+.overview-toggle {
   min-height: var(--space-8);
   padding-inline: var(--space-3);
   border: 1px solid var(--line-strong);
@@ -1146,7 +1146,9 @@ button:disabled {
 
 .answer-feedback button:not([aria-disabled="true"]):hover,
 .answer-feedback button:focus-visible,
-.answer-feedback button[aria-pressed="true"] {
+.answer-feedback button[aria-pressed="true"],
+.overview-toggle:hover,
+.overview-toggle:focus-visible {
   border-color: var(--accent);
   background: var(--tint);
   color: var(--accent);
@@ -1158,9 +1160,8 @@ button:disabled {
 
 .card-feedback {
   display: grid;
-  justify-items: end;
-  max-width: 100%;
-  margin-inline-start: auto;
+  justify-items: start;
+  margin-block-start: var(--space-2);
   color: var(--muted);
   font-size: var(--text-xs);
 }
@@ -1212,8 +1213,7 @@ button:disabled {
 }
 
 .resource-name > span,
-.resource-context summary,
-.resource-context p > strong {
+.resource-context summary {
   color: var(--muted);
 }
 
@@ -1353,18 +1353,19 @@ button:disabled {
 }
 
 .overview-toggle {
-  min-block-size: var(--space-8);
   font-size: var(--text-sm);
 }
 
+/* The fixed slot holds the note, the feedback row and about two lines of a
+   clamped summary, so the card keeps its height when the overview arrives. */
 .overview-preview {
-  block-size: 8rem;
+  block-size: 10rem;
   overflow: auto;
 }
 
 @media (max-width: 42rem) {
   .overview-preview {
-    block-size: 13.75rem;
+    block-size: 15.5rem;
   }
 }
 
@@ -1373,8 +1374,24 @@ button:disabled {
   overflow: visible;
 }
 
+/* A clamped summary shrinks only its text, so the note and feedback stay
+   whole. The percentage cap resolves only while the slot has a fixed
+   height. */
 .overview-content {
-  display: flow-root;
+  display: flex;
+  flex-direction: column;
+  max-block-size: 100%;
+}
+
+.overview-content > * {
+  flex-shrink: 0;
+}
+
+.overview-preview[data-clamped="true"] .overview-clip {
+  flex-shrink: 1;
+  min-block-size: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 calc(100% - 1.5em), transparent);
 }
 
 .overview-text {
@@ -1625,12 +1642,60 @@ button:disabled {
 
 @media (max-width: 36rem) {
   .site-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     min-height: 4rem;
     gap: var(--space-1);
   }
 
+  .site-header .wordmark {
+    margin-inline-end: auto;
+  }
+
+  /* The actions stay one right-aligned group on their own row. Lines fill
+     from the end, so a group too wide for one line moves its leading
+     controls up and keeps the primary action with its neighbours. The
+     reversed order keeps the visual order the same as the DOM order. */
   .header-actions {
+    display: flex;
+    flex: 1 1 100%;
+    flex-flow: row-reverse wrap-reverse;
     gap: var(--space-1);
+  }
+
+  .header-actions > .reset {
+    order: 1;
+  }
+
+  .header-actions > .locale-toggle {
+    order: 2;
+  }
+
+  .header-actions > .help-link {
+    order: 3;
+  }
+
+  .header-actions > .explore {
+    order: 4;
+  }
+
+  .header-actions > .header-disclosure,
+  .header-disclosure > summary {
+    order: 5;
+  }
+
+  @supports selector(details::details-content) {
+    /* The first line is drawn last, so the open panel sits below the group. */
+    .header-disclosure[open]::details-content {
+      flex: 0 0 100%;
+      order: 0;
+    }
+
+    .header-panel {
+      width: min(100%, 29rem);
+      margin-inline-start: auto;
+    }
   }
 
   .header-disclosure > summary,
@@ -1639,7 +1704,6 @@ button:disabled {
   .explore,
   .reset {
     padding-inline: var(--space-2);
-    font-size: var(--text-xs);
   }
 
   .wordmark {
@@ -1647,12 +1711,9 @@ button:disabled {
     font-size: var(--text-sm);
   }
 
-  .explore-prefix {
-    display: none;
-  }
-
   .home .site-notice-slot {
     min-height: clamp(var(--space-8), 11.5dvh, 14rem);
+    margin-block-end: var(--space-1);
   }
 
   .site-notice {
@@ -1676,27 +1737,6 @@ button:disabled {
   .card-title {
     font-size: var(--text-lg);
   }
-
-  .site-header:has(.wordmark),
-  .site-header:lang(en):has(.trace-choice) {
-    --header-action-row: 2;
-    flex-wrap: wrap;
-  }
-
-  .site-header:has(.wordmark) .trace-choice > summary,
-  .site-header:lang(en) .trace-choice > summary {
-    grid-row: 1;
-    grid-column: 2 / -1;
-    justify-self: end;
-  }
-
-  .site-header:has(.trace-choice) .header-actions {
-    flex-wrap: wrap;
-  }
-
-  .trace-indicator {
-    flex: none;
-  }
 }
 
 @media (max-width: 22rem) {
@@ -1708,17 +1748,6 @@ button:disabled {
 
   .help-content h2 {
     scroll-margin-block-start: var(--space-6);
-  }
-
-  .site-header:has(.trace-choice) {
-    --header-action-row: 2;
-    flex-wrap: wrap;
-  }
-
-  .site-header .trace-choice > summary {
-    grid-row: 1;
-    grid-column: 2 / -1;
-    justify-self: end;
   }
 }
 
@@ -1757,7 +1786,15 @@ button:disabled {
   color: var(--warning-ink);
 }
 
+.condition-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 .condition-join {
+  white-space: nowrap;
   color: var(--muted);
   font-size: var(--text-sm);
 }
@@ -1789,6 +1826,7 @@ button:disabled {
 }
 
 .condition-control button:hover:not(:disabled),
+.condition-control button:active:not(:disabled),
 .condition-cancel:hover {
   text-decoration: underline;
 }
@@ -1821,6 +1859,30 @@ button:disabled {
 
 .condition-cancel {
   border-color: transparent;
+}
+
+:is(
+    .explore,
+    .help-link,
+    .locale-toggle,
+    .examples button,
+    .header-disclosure > summary,
+    .result-export > summary,
+    .answer-feedback button,
+    .overview-toggle,
+    .show-more-results,
+    .more-results-toggle,
+    .condition-action:not(.condition-apply)
+  ):active:not(:disabled):not([aria-disabled="true"]) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--tint);
+}
+
+:is(.reset, .primary-action, .composer button, .condition-apply):active:not(
+    :disabled
+  ) {
+  background: var(--action-hover);
 }
 
 .condition-fields :is(select, input) {
@@ -1952,9 +2014,57 @@ button:disabled {
     padding-inline: var(--space-1);
   }
 
+  .card-title a,
+  .condition-action,
+  .condition-tools .condition-chip,
+  .condition-control button,
+  .answer-feedback button,
+  .overview-toggle,
+  .card-feedback button,
+  .resource-contexts .resource-name a,
+  .result-export > summary {
+    min-height: var(--target);
+  }
+
+  .overview-header {
+    min-block-size: var(--target);
+  }
+
+  .card-title a {
+    align-content: center;
+  }
+
+  .resource-contexts .resource-name a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
   .condition-control .condition-remove {
     min-width: var(--target);
+  }
+
+  .result-overview {
     min-height: var(--target);
+  }
+
+  .result-export > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .overview-cite {
+    min-width: 2rem;
+    min-height: 2rem;
+  }
+
+  .overview-citations {
+    gap: var(--space-2);
+  }
+
+  .excerpt {
+    font-size: 0.9375rem;
   }
 
   .condition-tools .condition-action {
