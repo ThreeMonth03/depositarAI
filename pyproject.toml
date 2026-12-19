@@ -109,7 +109,8 @@ ignore_imports = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "search/tests"]
-addopts = "--strict-markers -p no:cacheprovider"
+addopts = "--strict-config --strict-markers -p no:cacheprovider"
+xfail_strict = true
 filterwarnings = [
     "error",
     # #913 tracks replacing the model I/O worker's fork with a fresh process.
