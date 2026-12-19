@@ -846,34 +846,24 @@ def _range_endpoint(query, match, other):
     return value
 
 
-def _reversed_range(query: str) -> _ReversedRange | None:
-    """Return (span, start, end) of the first range written later first.
+_REVERSED_LINK = re.compile(rf"{_RANGE_LINK.pattern}|\s+and\s+", re.I)
 
-    The span covers both dates; start and end are the Gregorian endpoints
-    in the order the user most likely meant. Invalid dates are left to the
-    ordinary date checks.
-    """
-    for first, second in _range_pairs(query):
-        try:
-            later = _range_endpoint(query, first, second)
-            earlier = _range_endpoint(query, second, first)
-        except ValueError:
-            continue
+
+def _reversed_range(query: str) -> _ReversedRange | None:
+    """Return the span and ordered endpoints of a descending civil range."""
+    for first, second in _linked_date_pairs(query, _REVERSED_LINK):
         connector = " ".join(
             query[first.end() : second.start()].lower().split()
         )
-        if connector in {"back to", "down to"}:
-            later, earlier = _stated_range_bounds(query, first, second) or (
-                None,
-                None,
-            )
-        if (
-            later
-            and earlier
-            and date_bounds(later)[0] > date_bounds(earlier)[1]
+        if connector == "and" and not re.search(
+            r"\bbetween\s*$", query[: first.start()], re.I
+        ):
+            continue
+        if (bounds := _stated_range_bounds(query, first, second)) and (
+            date_bounds(bounds[0])[0] > date_bounds(bounds[1])[1]
         ):
             return _ReversedRange(
-                (first.start(), second.end()), earlier, later
+                (first.start(), second.end()), bounds[1], bounds[0]
             )
     return None
 

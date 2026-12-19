@@ -2545,7 +2545,11 @@ def _search_first_notice(request, calendar, reason):
     if calendar.reason:
         return [_date_omission(calendar, request.query)]
     if reason in {"ambiguous_time", "reversed_time"}:
-        return [_time_omission(request)]
+        return (
+            list(calendar.notices)
+            if calendar.assumed_range
+            else [_time_omission(request)]
+        )
     if reason == "location_not_supported":
         if request.query and not (
             place_check.distance_omitted(
@@ -2698,11 +2702,19 @@ def _closed_search_edit(request, calendar):
 
 
 async def _admit_shown_record(request, call, response):
-    if not request.previous_dataset_ids:
+    if not (request.previous_dataset_ids or request.state.time):
         return None
     calendar = extract.calendar_for_search(request.query)
+    correction = calendar.range_correction
+    if request.state.time and correction and correction.coverage_only:
+        return response(
+            "clarification_required",
+            reversed_range_message(*correction.bounds),
+            reason="reversed_time",
+        )
     if (
-        _closed_search_edit(request, calendar)
+        not request.previous_dataset_ids
+        or _closed_search_edit(request, calendar)
         or not request.record_question
         and _closed_question(request)
     ):

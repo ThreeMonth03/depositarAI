@@ -1084,7 +1084,7 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 "2016-01-01",
                 "2023-10-31",
                 [],
-                "已改為 2016 年～2023 年 10 月。",
+                None,
             ),
             (
                 "Change the coverage from September 2024 through 2019 "
@@ -1097,14 +1097,22 @@ class SearchFirstHTTPTests(unittest.TestCase):
         )
         for query, start, end, excluded, notice in cases:
             with self.subTest(query=query):
-                value = self.search(query, state=state)
+                if notice is None:
+                    offer = self.fixture.turn(query=query, state=state).json()
+                    self.assertEqual("clarification_required", offer["status"])
+                    self.assertEqual("reversed_time", offer["reason"])
+                    for field, retained in state.items():
+                        self.assertEqual(retained, offer["state"][field])
+                    value = self.search("yes", state=state, pending=query)
+                else:
+                    value = self.search(query, state=state)
+                    self.assertEqual([notice], value["notices"])
                 self.assertEqual(state["topic"], value["state"]["topic"])
                 applied = value["search"]["applied_conditions"]
                 self.assertEqual(["PDF"], applied["formats"]["include"])
                 self.assertEqual(excluded, applied["formats"]["exclude"])
                 self.assertEqual(start, applied["time"]["start"])
                 self.assertEqual(end, applied["time"]["end"])
-                self.assertEqual([notice], value["notices"])
 
     def test_reversed_exclusion_is_not_an_inclusive_filter(self):
         self.backend.plan = {

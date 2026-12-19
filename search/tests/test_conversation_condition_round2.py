@@ -184,6 +184,29 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertEqual(topic, state["topic"])
                 self.assertEqual([extension], state["formats"]["include"])
 
+    def test_descending_date_only_edit_confirms_and_preserves_search(self):
+        prior = SearchState(
+            topic="river levels",
+            formats={"mode": "any", "include": ["CSV"]},
+            time={"start": "2001", "end": "2003"},
+        ).model_dump()
+        for query in (
+            "Set coverage to 2018 through 2014.",
+            "期間改成2018年至2014年",
+        ):
+            with self.subTest(query=query):
+                result = self.send(
+                    query=query,
+                    state=prior,
+                    clarification=True,
+                    previous_dataset_ids=[
+                        "00000000-0000-0000-0000-000000000001"
+                    ],
+                ).json()
+                self.assertEqual("clarification_required", result["status"])
+                self.assertEqual("reversed_time", result["reason"])
+                self.assertEqual(prior, result["state"])
+
     def test_region_alias_applies_or_has_a_named_notice(self):
         for alias, region, topic in (
             ("北臺灣", "北部", "河口地形"),
