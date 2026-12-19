@@ -455,6 +455,7 @@ const CONDITION_NOTICE_CODES = new Set([
   "conditions_partially_applied",
   "radius_out_of_range",
   "ambiguous_place",
+  "no_preferred_area_match",
 ]);
 
 function ResultNotices({

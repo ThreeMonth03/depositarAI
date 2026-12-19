@@ -122,6 +122,7 @@ const notices: NoticeCatalog = {
     "我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。",
   language_unapplied: () => "目前不支援依語言篩選，結果可能包含其他語言。",
   preference_unapplied: () => "偏好未作為篩選條件，可在資料集頁面確認。",
+  no_preferred_area_match: () => "沒有結果可確認涵蓋優先指定的地區。",
   time_unapplied: () => "未套用時間條件，也未依新舊排序。",
   time_edit_unapplied: () => "未套用新的時間條件。仍沿用原本的期間。",
   recency_order: () =>

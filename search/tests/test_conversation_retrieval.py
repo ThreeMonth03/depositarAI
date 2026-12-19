@@ -1013,20 +1013,87 @@ class ColleagueSearchTests(unittest.TestCase):
         search = reply["search"]
         self.assertEqual("none", search["filter_scope"])
         self.assertEqual(4, search["candidate_count"])
+        # Unknown locations do not qualify, and a verified weak card
+        # stays below the strong prefix.
         self.assertEqual(
-            [IDS[i] for i in (1, 3, 0, 2)],
+            IDS[:4],
             [card["dataset_id"] for card in search["cards"]],
         )
         self.assertEqual(
             [1, 2, 3, 4], [card["rank"] for card in search["cards"]]
         )
-        self.assertIsNone(search["relevant_count"])
+        self.assertEqual(3, search["relevant_count"])
+        self.assertEqual([4, 3, 2, -13], search["rerank_scores"])
         retrieval = next(
             p for op, p, _ in self.backend.calls if op == "retrieve"
         )
         self.assertEqual({}, retrieval["conditions"])
         self.assertEqual(
             1, sum(op == "rerank" for op, *_ in self.backend.calls)
+        )
+
+    def test_verified_area_promotes_only_within_relevance_band(self):
+        for topic in ("Tidal gauges", "潮位測站"):
+            with self.subTest(topic=topic):
+                reply = self.preferred_area_turn(topic, "10015010")
+                self.assert_preference_order(reply, (0, 3, 1, 2, 4))
+                self.assertNotIn(
+                    MESSAGES["no_preferred_area_match"], reply["notices"]
+                )
+
+    def test_no_verified_area_keeps_topic_order_and_emits_notice(self):
+        for topic in ("Tidal gauges", "潮位測站"):
+            with self.subTest(topic=topic):
+                reply = self.preferred_area_turn(topic, "10002040")
+                self.assert_preference_order(reply, (0, 1, 2, 3, 4))
+                self.assertIn(
+                    "no_preferred_area_match",
+                    [
+                        item.get("code")
+                        for item in reply["notice_details"]["notices"]
+                    ],
+                )
+
+    preference_scores = (4.03, -3.75, -3.85, -3.90, -4.00)
+
+    def preferred_area_turn(self, topic, match_code):
+        outside = {"provenance": "geometry", "codes": ["10002040"]}
+        inside = {"provenance": "geometry", "codes": [match_code]}
+        unknown = {"provenance": "unknown"}
+        metadata = {
+            key: {"extent": extent}
+            for key, extent in zip(
+                IDS[:5],
+                (outside, unknown, outside, inside, inside),
+                strict=True,
+            )
+        }
+        with patch.object(
+            catalog, "read_facet_metadata", return_value=metadata
+        ):
+            self.fixture = ConversationHTTPFixture(self)
+            self.backend = self.fixture.backend
+            self.backend.plan = {**PLAN, "action": "refine", "topic": topic}
+            self.backend.retrieval = report(topic, count=5)
+            self.score(self.preference_scores)
+            return self.turn(
+                topic,
+                state={"topic": topic, "place": TAIPEI_PREFERENCE},
+                top_k=5,
+            )
+
+    def assert_preference_order(self, reply, order):
+        search = reply["search"]
+        self.assertEqual(
+            TAIPEI_PREFERENCE, search["applied_conditions"]["place"]
+        )
+        self.assertEqual(4, search["relevant_count"])
+        self.assertEqual(
+            [IDS[i] for i in order],
+            [card["dataset_id"] for card in search["cards"]],
+        )
+        self.assertEqual(
+            [self.preference_scores[i] for i in order], search["rerank_scores"]
         )
 
     def test_relevant_unknown_survives_candidate_truncation(self):
@@ -1087,6 +1154,8 @@ class ColleagueSearchTests(unittest.TestCase):
                 "topic": "河川水質",
             }
             fixture.backend.retrieval = report("河川水質", 3)
+            self.backend = fixture.backend
+            self.score([4, 3, 2.9])
             self.assertTrue(read_attempted.wait(2))
             response = fixture.turn(
                 query="改找河川水質",
@@ -1096,8 +1165,10 @@ class ColleagueSearchTests(unittest.TestCase):
         self.assertEqual(200, response.status_code, response.text)
         reply = response.json()
         self.assertEqual("prefer:10015", reply["state"]["place"])
+        # The verified match can pass a close unknown card but stays
+        # behind the stronger out-of-area card.
         self.assertEqual(
-            [IDS[1], IDS[2], IDS[0]],
+            [IDS[0], IDS[2], IDS[1]],
             [card["dataset_id"] for card in reply["search"]["cards"]],
         )
 
@@ -1733,8 +1804,9 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("ok", after.status)
         self.assertEqual(6, after.search.candidate_count)
         self.assertEqual(4, after.search.relevant_count)
+        # Condition evidence cannot move a weaker card across a score gap.
         self.assertEqual(
-            [IDS[i] for i in (4, 6, 1, 0, 5, 2)],
+            [IDS[i] for i in (4, 6, 1, 0, 2, 5)],
             [card.dataset_id for card in after.search.cards],
         )
         for calls in (old_calls, new_calls):
@@ -2194,9 +2266,10 @@ class ConversationRetrievalTests(unittest.TestCase):
         self.assertTrue(0 < count < len(ids))
         self.assertTrue(all(i in relevant for i in ids[:count]))
         self.assertFalse(any(i in relevant for i in ids[count:]))
-        for group in (ids[:count], ids[count:]):
-            flags = [i in unknown for i in group]
-            self.assertEqual(flags, sorted(flags))
+        # These scores are more than a tie band apart, so the strongest
+        # card stays first even though its condition is unverified.
+        self.assertIn(ids[0], unknown)
+        self.assertEqual(ids[0], order[0])
         self.assertEqual("applied", search["rerank_status"])
         # Each card keeps the score the reranker gave its passage.
         expected = {
@@ -2726,6 +2799,9 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
 
 
 AT = "2026-12-05T12:00:00Z"
+# Area keys pair a mode with a county code, so name the code once.
+TAIPEI_CITY = "10015"
+TAIPEI_PREFERENCE = f"prefer:{TAIPEI_CITY}"
 
 
 class RankedIndex(ConversationFixture):

@@ -88,6 +88,7 @@ export type Code1 =
   | "file_contents_unavailable"
   | "language_unapplied"
   | "preference_unapplied"
+  | "no_preferred_area_match"
   | "time_unapplied"
   | "time_edit_unapplied"
   | "recency_order"

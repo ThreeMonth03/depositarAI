@@ -27,7 +27,6 @@ from search.planning.predicates import (
 
 from ..retrieval.engine import RetrievalEngine
 from ..retrieval.schemas import (
-    Conditions,
     RetrievalRequest,
     RetrievalResponse,
     RetrievalText,
@@ -2820,7 +2819,7 @@ def _applied_place_label(plan, state, search):
     return None
 
 
-async def _search_answer(request, result, outside_preferred_area):
+async def _search_answer(request, result, preferred_area_matches):
     """Expose limitations and apply a requested order to returned cards."""
     if result.status != "ok" or result.search is None:
         return result
@@ -2852,9 +2851,10 @@ async def _search_answer(request, result, outside_preferred_area):
         followup = MESSAGES["recency_order"]
         notices = [n for n in notices if n != MESSAGES["time_unapplied"]]
     if is_area_preference(result.state.place):
-        search = await _publish_area_preference(
-            search, result.state.place, outside_preferred_area
+        search, area_notices = await catalog_answers.publish_area_preference(
+            search, result.state.place, preferred_area_matches
         )
+        notices.extend(area_notices)
     return result.model_copy(
         update={
             "search": search,
@@ -2865,21 +2865,6 @@ async def _search_answer(request, result, outside_preferred_area):
             )
             if isinstance(request, TurnRequest)
             else result.comparison_visible_count,
-        }
-    )
-
-
-async def _publish_area_preference(search, place, outside_preferred_area):
-    if search.cards:
-        outside = await outside_preferred_area(
-            place, (card.dataset_id for card in search.cards)
-        )
-        search = catalog_answers.order_by_area(search, outside)
-    # Publish the preference only after card conditions have been evaluated.
-    applied = search.applied_conditions or Conditions()
-    return search.model_copy(
-        update={
-            "applied_conditions": applied.model_copy(update={"place": place})
         }
     )
 
@@ -3085,7 +3070,7 @@ class ConversationEngine:
         except TimeoutError:
             pass
         return await _search_answer(
-            request, result, self.search.outside_preferred_area
+            request, result, self.search.preferred_area_matches
         )
 
     async def _validate_catalog_edit(self, evidence):

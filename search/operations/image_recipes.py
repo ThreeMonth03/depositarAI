@@ -97,7 +97,7 @@ API = (
     | _paths(
         "search/api/retrieval/",
         "__init__.py engine.py index.py metadata.py pipeline.py query.py "
-        "results.py schemas.py worker.py",
+        "ranking.py results.py schemas.py worker.py",
     )
     | _paths(
         "search/api/shared/",

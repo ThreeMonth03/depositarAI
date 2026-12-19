@@ -265,7 +265,7 @@
       "title": "Coded",
       "type": "object"
     },
-    "Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_": {
+    "Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____no_preferred_area_match____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_": {
       "additionalProperties": false,
       "properties": {
         "code": {
@@ -280,6 +280,7 @@
             "file_contents_unavailable",
             "language_unapplied",
             "preference_unapplied",
+            "no_preferred_area_match",
             "time_unapplied",
             "time_edit_unapplied",
             "recency_order",
@@ -2061,7 +2062,7 @@
         "message": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
+              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____no_preferred_area_match____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
             },
             {
               "$ref": "#/$defs/Coded_Literal__applied_area____invalid_date____period_unapplied____conditions_partially_applied___Value_"
@@ -2113,7 +2114,7 @@
           "items": {
             "anyOf": [
               {
-                "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
+                "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____no_preferred_area_match____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
               },
               {
                 "$ref": "#/$defs/Coded_Literal__applied_area____invalid_date____period_unapplied____conditions_partially_applied___Value_"
@@ -2154,7 +2155,7 @@
         "followup_notice": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
+              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____no_preferred_area_match____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
             },
             {
               "$ref": "#/$defs/Coded_Literal__applied_area____invalid_date____period_unapplied____conditions_partially_applied___Value_"
@@ -2206,7 +2207,7 @@
         "condition_warning": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
+              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____no_preferred_area_match____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
             },
             {
               "$ref": "#/$defs/Coded_Literal__applied_area____invalid_date____period_unapplied____conditions_partially_applied___Value_"

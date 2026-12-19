@@ -155,6 +155,8 @@ const notices: NoticeCatalog = {
     "Language filters aren’t applied to this search. Results may include other languages.",
   preference_unapplied: () =>
     "Preferences weren’t applied as filters. Check them on the dataset page.",
+  no_preferred_area_match: () =>
+    "No result has confirmed coverage of the preferred area.",
   time_unapplied: () =>
     "The date filter wasn’t applied and results aren’t sorted by date.",
   time_edit_unapplied: () =>

@@ -9,7 +9,7 @@
       "<module>": 1428
     },
     "search/api/conversation/engine.py": {
-      "<module>": 3538
+      "<module>": 3523
     },
     "search/api/conversation/extract.py": {
       "<module>": 1176
@@ -24,7 +24,7 @@
       "<module>": 1142
     },
     "search/api/retrieval/engine.py": {
-      "<module>": 1247
+      "<module>": 1230
     },
     "search/catalog/bundle.py": {
       "<module>": 1585

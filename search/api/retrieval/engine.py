@@ -66,6 +66,7 @@ from ..shared.backend_contract import (
 )
 from ..shared.catalog import withdrawals
 from ..shared.stages import current_trace, stage_status
+from .ranking import ordered_rows
 from .results import RANKING, ValidatedSearch, add_card_area
 
 # True while a plain search runs: CPU retrieval in its own slots, never the
@@ -577,31 +578,13 @@ def _guard_ranked_first(request, result, rows, literal_query, exact_ids):
         pinned = None
     relevant = result.get("_relevant")
     if relevant is not None and not relevant and not pinned:
-        first = _ordered_rows(rows, result)[0]
+        first = ordered_rows(rows, result)[0]
         if _verified_subject(request, result, first, rows, literal):
             pinned = first["dataset_id"]
     if pinned:
         result["_pinned_first"] = pinned
         if relevant is not None:
             relevant.add(pinned)
-
-
-def _ordered_rows(rows, result):
-    states = result.get("_condition_states", {})
-    relevant = result.get("_relevant")
-    parts = result.get("_condition_parts", {})
-    pinned = result.get("_pinned_first")
-
-    # Preserve ranked order within each relevance and condition group.
-    return sorted(
-        rows,
-        key=lambda row: (
-            pinned is not None and row["dataset_id"] != pinned,
-            relevant is not None and row["dataset_id"] not in relevant,
-            parts.get(row["dataset_id"], {}).get("place") == "unknown",
-            states.get(row["dataset_id"]) == "unknown",
-        ),
-    )
 
 
 class RetrievalEngine:
@@ -664,7 +647,7 @@ class RetrievalEngine:
         metadata = self._facet_metadata
         return bool(metadata and "extent" in next(iter(metadata.values())))
 
-    async def outside_preferred_area(self, key, identifiers):
+    async def preferred_area_matches(self, key, identifiers):
         from .index import code_area_members, place_state
 
         metadata = self._facet_metadata
@@ -674,7 +657,7 @@ class RetrievalEngine:
                     catalog.sealed_bundle, self.settings
                 )
             except (BundleError, OSError):
-                return set()
+                return None
             metadata = bundle.condition_metadata
         candidates = {
             key: metadata[key] for key in identifiers if key in metadata
@@ -683,7 +666,7 @@ class RetrievalEngine:
         return {
             identifier
             for identifier, row in candidates.items()
-            if place_state(identifier, row, members, key) == "outside"
+            if place_state(identifier, row, members, key) == "match"
         }
 
     def candidate_limit(self, request):
@@ -1029,7 +1012,7 @@ class RetrievalEngine:
         rows = found.rows
         place = request.conditions.place
         if place or result.get("_pinned_first"):
-            rows = _ordered_rows(rows, result)
+            rows = ordered_rows(rows, result)
         if is_map_area(place):
             rows = _keep_map_candidates(
                 rows, result["_condition_parts"], request.top_k
@@ -1204,7 +1187,7 @@ class RetrievalEngine:
         return finish()
 
     def render_cards(self, request, result, found, *, keep_pin=False):
-        rows = _ordered_rows(found.rows, result)[: request.top_k]
+        rows = ordered_rows(found.rows, result)[: request.top_k]
         if not keep_pin:
             result.pop("_pinned_first", None)
         relevant = result.get("_relevant")

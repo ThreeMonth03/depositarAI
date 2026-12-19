@@ -2699,7 +2699,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			},
 			"message": {
 				"anyOf": [
-					{ "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_" },
+					{ "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____no_preferred_area_match____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_" },
 					{ "$ref": "#/$defs/Coded_Literal__applied_area____invalid_date____period_unapplied____conditions_partially_applied___Value_" },
 					{ "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_" },
 					{ "$ref": "#/$defs/Coded_Literal__degraded____plan_unavailable___Labels_" },
@@ -2717,7 +2717,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			"timing_ms": { "$ref": "#/$defs/PublicTiming" },
 			"notices": {
 				"items": { "anyOf": [
-					{ "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_" },
+					{ "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____no_preferred_area_match____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_" },
 					{ "$ref": "#/$defs/Coded_Literal__applied_area____invalid_date____period_unapplied____conditions_partially_applied___Value_" },
 					{ "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_" },
 					{ "$ref": "#/$defs/Coded_Literal__degraded____plan_unavailable___Labels_" },
@@ -2737,7 +2737,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			},
 			"followup_notice": {
 				"anyOf": [
-					{ "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_" },
+					{ "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____no_preferred_area_match____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_" },
 					{ "$ref": "#/$defs/Coded_Literal__applied_area____invalid_date____period_unapplied____conditions_partially_applied___Value_" },
 					{ "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_" },
 					{ "$ref": "#/$defs/Coded_Literal__degraded____plan_unavailable___Labels_" },
@@ -2765,7 +2765,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 			},
 			"condition_warning": {
 				"anyOf": [
-					{ "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_" },
+					{ "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____identifying_detail____missing_topic____direction_narrow____radius_out_of_range____followup_not_answered____file_contents_unavailable____language_unapplied____preference_unapplied____no_preferred_area_match____time_unapplied____time_edit_unapplied____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_" },
 					{ "$ref": "#/$defs/Coded_Literal__applied_area____invalid_date____period_unapplied____conditions_partially_applied___Value_" },
 					{ "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_" },
 					{ "$ref": "#/$defs/Coded_Literal__degraded____plan_unavailable___Labels_" },
@@ -2810,6 +2810,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 					"file_contents_unavailable",
 					"language_unapplied",
 					"preference_unapplied",
+					"no_preferred_area_match",
 					"time_unapplied",
 					"time_edit_unapplied",
 					"recency_order",
@@ -2870,7 +2871,7 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 						}];
 						return false;
 					}
-					if (!(data0 === "off_topic" || data0 === "unsafe" || data0 === "identifying_detail" || data0 === "missing_topic" || data0 === "direction_narrow" || data0 === "radius_out_of_range" || data0 === "followup_not_answered" || data0 === "file_contents_unavailable" || data0 === "language_unapplied" || data0 === "preference_unapplied" || data0 === "time_unapplied" || data0 === "time_edit_unapplied" || data0 === "recency_order" || data0 === "value_not_answered" || data0 === "lunar_time_unapplied" || data0 === "direct_value_unavailable" || data0 === "version_excluded")) {
+					if (!(data0 === "off_topic" || data0 === "unsafe" || data0 === "identifying_detail" || data0 === "missing_topic" || data0 === "direction_narrow" || data0 === "radius_out_of_range" || data0 === "followup_not_answered" || data0 === "file_contents_unavailable" || data0 === "language_unapplied" || data0 === "preference_unapplied" || data0 === "no_preferred_area_match" || data0 === "time_unapplied" || data0 === "time_edit_unapplied" || data0 === "recency_order" || data0 === "value_not_answered" || data0 === "lunar_time_unapplied" || data0 === "direct_value_unavailable" || data0 === "version_excluded")) {
 						validate38.errors = [{
 							instancePath: instancePath + "/code",
 							schemaPath: "#/properties/code/enum",

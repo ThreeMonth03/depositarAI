@@ -19,6 +19,7 @@ from search.api.retrieval.engine import (
     rank_when_free,
     ranking_calls,
 )
+from search.api.retrieval.ranking import ordered_rows
 from search.api.retrieval.schemas import (
     Conditions,
     RetrievalRequest,
@@ -53,6 +54,30 @@ from search.tests.fixtures import (
 
 CSV = {"formats": {"include": ["CSV"]}}
 SESSION = ScoreSession("d" * 64, int(time.time() * 1000) + 600_000)
+
+
+class ConditionTieTests(unittest.TestCase):
+    def test_verified_conditions_break_only_close_ties(self):
+        for topic in ("Tidal gauges", "潮位測站"):
+            with self.subTest(topic=topic):
+                rows = [
+                    {"dataset_id": key, "title": f"{topic} {key}"}
+                    for key in "abcd"
+                ]
+                match = dict.fromkeys(("place", "time", "formats"), "match")
+                result = {
+                    "_scores": {"a": 2.5, "b": 2.3, "c": 2.1, "d": -1.5},
+                    "_relevant": set("abcd"),
+                    "_condition_states": dict.fromkeys("bcd", "match")
+                    | {"a": "unknown"},
+                    "_condition_parts": dict.fromkeys("bcd", match)
+                    | {"a": dict.fromkeys(match, "unknown")},
+                }
+                # c is close to b only. It cannot chain past a via b.
+                self.assertEqual(
+                    list("bacd"),
+                    [row["dataset_id"] for row in ordered_rows(rows, result)],
+                )
 
 
 class ConditionSchemaTests(unittest.IsolatedAsyncioTestCase):
