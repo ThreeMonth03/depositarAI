@@ -7,13 +7,15 @@ from search.planning.conditions import REGION_ALIASES
 
 from . import cues
 
+WEST_REGION = "西部"
+
 _DIRECTIONS = {
     "北部": "north(?:ern)?",
     "中部": "central|center|centre",
     "南部": "south(?:ern)?",
     "東部": "east(?:ern)?",
     # Recognize unsupported directions so the reply can name them.
-    "西部": "west(?:ern)?",
+    WEST_REGION: "west(?:ern)?",
     "東北部": "north[- ]?east(?:ern)?",
     "西北部": "north[- ]?west(?:ern)?",
     "東南部": "south[- ]?east(?:ern)?",
@@ -61,15 +63,20 @@ def region_key(match):
     return f"region:{region}" if region in spatial.regions() else ""
 
 
-def stated_region_key(text):
+def stated_region_name(text):
     if match := TAIWAN_REGION.fullmatch(text):
-        return region_key(match)
-    spelling = text.removesuffix("地區").removesuffix("地区")
-    name = REGION_ALIASES.get(spelling)
+        return match.lastgroup
+    return REGION_ALIASES.get(text.removesuffix("地區").removesuffix("地区"))
+
+
+def stated_region_key(text):
+    name = stated_region_name(text)
     return f"region:{name}" if name in spatial.regions() else ""
 
 
-def unsupported_name(text):
+def unsupported_name(text, region):
+    if region == WEST_REGION:
+        return region
     match = TAIWAN_REGION.search(cues._without_quoted_text(text))
     return match[0] if match and not region_key(match) else None
 

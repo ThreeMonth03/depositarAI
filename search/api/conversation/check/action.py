@@ -11,7 +11,13 @@ from ...shared.stages import (
     stage_status,
 )
 from .. import cues, extract
+from ..choice_grounding import (
+    is_result_reference,
+    names_result_subject,
+    refers_to_result_subset,
+)
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
+from ..file_grounding import stated_formats
 from ..planner_models import PlannerTurnPlan, TurnPlan
 from ..public_replies import MESSAGES
 from ..translation import needs_translation
@@ -187,6 +193,8 @@ def _matches_committed_search(previous, state):
 
 
 async def ground_search_action(plan, request, text, translate, clauses, cue):
+    if _narrows_results(plan, request):
+        return _refine_result_subset(plan, request)
     # The full switch cue deliberately stops at explicit continuity wording.
     if not cue and clauses.retained_switch and plan.action == "refine":
         if clauses.carries_time and plan.decisions and plan.decisions.subject:
@@ -207,6 +215,41 @@ async def ground_search_action(plan, request, text, translate, clauses, cue):
     if english and forms:
         plan = language_check.with_topic_zh(plan, forms[0])
     return ground_topic(plan, request, text, switch_cue=cue, forms=forms)
+
+
+def _narrows_results(plan, request):
+    if (
+        not request.state.has_search
+        or isinstance(request, ChoiceTurn)
+        or not refers_to_result_subset(request.query)
+    ):
+        return False
+    # "The ones about earthquakes" can also replace the subject. A new search
+    # for another subject stays one; naming the current subject narrows it.
+    return (
+        plan.action != "new_search"
+        or not names_result_subject(request.query)
+        or _names_committed_topic(plan, request)
+    )
+
+
+def _names_committed_topic(plan, request):
+    words = _topic_words(plan.topic) + _topic_words(plan.topic_zh)
+    return any(
+        _topic_contains(words, prior) for prior in _committed_topics(request)
+    )
+
+
+def _refine_result_subset(plan, request):
+    plan = plan.model_copy(update={"action": "refine"})
+    if not plan.topic or is_result_reference(plan.topic):
+        return replace_plan_topic(plan, None)
+    old = request.state.topic
+    if old and not _names_committed_topic(plan, request):
+        topic = extract.join_fallback_topic((old, plan.topic), separator=" ")
+        if topic != old:
+            return replace_plan_topic(plan, topic)
+    return plan
 
 
 def ground_topic(plan, request, text, *, switch_cue, forms=()):
@@ -390,9 +433,22 @@ def _related_topic(
 
 
 def browse_followup(plan, request, text: extract.TextEvidence):
+    clauses = extract.read_planning_value(text.clauses)
+    if (
+        plan.topic
+        and plan.action in {"new_search", "refine"}
+        and clauses.topic_switch
+        and not isinstance(request, ChoiceTurn)
+    ):
+        return plan.model_copy(update={"action": "new_search"})
     if plan.topic and plan.action == "new_search":
         return plan.model_copy(update={"action": "refine"})
-    if plan.action == "refine" and not plan.topic and not request.pending:
+    if (
+        plan.action == "refine"
+        and not plan.topic
+        and not request.pending
+        and not refers_to_result_subset(request.query)
+    ):
         subjects, _ = text.fallback
         if subjects:
             return replace_plan_topic(plan, ", ".join(subjects))
@@ -521,12 +577,30 @@ def record_check(plan, *, status=None):
         record_planning("Check", {"action": action, "fields": fields})
 
 
+def carries_named_format(request, decisions):
+    decision = decisions.format if decisions else None
+    current = request.state.formats
+    if not current or not decision or decision.operation != "keep":
+        return False
+    quote = decision.text
+    return (
+        decision.source == "turn"
+        and quote in extract.without_titles(request.query)
+        and re.match(r"只(?:看|用|要)\s*原[來来本]的?\s*", quote)
+        and set(current.include) == stated_formats(quote)
+    )
+
+
 def checks_literal_switch(plan, request):
     # Decided plans already account for each literal condition. Full legacy
     # search requests also need this after replacing the committed subject.
     return bool(
         plan.decisions
         or plan.action == "new_search"
-        and request.state.topic
-        and next(topic_check.stated_search_subjects(request.query), None)
+        and (
+            request.state.browse
+            and cues.switches_topic(request.query, "")
+            or request.state.topic
+            and next(topic_check.stated_search_subjects(request.query), None)
+        )
     )

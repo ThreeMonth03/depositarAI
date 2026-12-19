@@ -89,6 +89,10 @@ spec:
       {{- end }}
   template:
     metadata:
+      {{- if and (not $.Values.cpuOnly) (has $group (list "conversation-api" "web")) }}
+      annotations:
+        io.depositar.ai.conversation.version: "19"
+      {{- end }}
       labels:
         {{- include "shadow.selector" $group | nindent 8 }}
         {{- if $refreshAPI }}

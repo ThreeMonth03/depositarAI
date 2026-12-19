@@ -1,18 +1,26 @@
 """Translate search topics for retrieval, ranking and session reuse."""
 
+import asyncio
 import json
 import unittest
 from time import time as wall_time
 from typing import ClassVar
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
 from search.api.conversation import translation
-from search.api.conversation.engine import TRANSLATION_DEADLINE_S
+from search.api.conversation.engine import (
+    TRANSLATION_DEADLINE_S,
+    ConversationEngine,
+)
 from search.api.conversation.wire_types import SearchState
 from search.api.conversation.worker import ConversationBackend
-from search.api.shared.admission import SESSION_EXPIRY_HEADER, SESSION_HEADER
+from search.api.shared.admission import (
+    SESSION_EXPIRY_HEADER,
+    SESSION_HEADER,
+    Busy,
+)
 from search.api.shared.backend import BackendFailure, BackendTimeout
 from search.api.shared.stages import capture_stages
 from search.reranker.contract import rank_scores
@@ -29,6 +37,55 @@ pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationHTTPTests(ConversationHTTPCase):
+    def test_raw_translation_adapter_failure_keeps_original_query(self):
+        original = self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "conversation_translate":
+                raise self.error
+            return await original(operation, payload, timeout)
+
+        self.backend.call = call
+        for query, topic in (
+            ("Find coral reef surveys", "coral reef surveys"),
+            ("找珊瑚礁监测", "珊瑚礁监测"),
+        ):
+            self.backend.plan = {**PLAN, "topic": topic}
+            for self.error in (TimeoutError, RuntimeError, OSError):
+                with self.subTest(query=query, error=self.error):
+                    response = self.send(query=query)
+                    self.assertEqual(200, response.status_code, response.text)
+                    self.assertEqual(
+                        {"query": topic, "query_zh": None, "query_en": []},
+                        response.json()["retrieval_text"],
+                    )
+
+    def test_f12_translation_does_not_hide_admission_or_programming_errors(
+        self,
+    ):
+        original = self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "conversation_translate":
+                raise Busy("fixture admission")
+            return await original(operation, payload, timeout)
+
+        for query, topic in (
+            ("Find coral reef surveys", "coral reef surveys"),
+            ("找珊瑚礁監測", "珊瑚礁監測"),
+            ("找珊瑚礁监测", "珊瑚礁监测"),
+        ):
+            self.backend.plan = {**PLAN, "topic": topic}
+            with self.subTest(query=query, error="admission"):
+                with patch.object(self.backend, "call", call):
+                    self.assertEqual(503, self.send(query=query).status_code)
+            with self.subTest(query=query, error="validation"):
+                with patch(
+                    "search.api.conversation.engine.checked_forms",
+                    side_effect=AttributeError("fixture programming error"),
+                ):
+                    self.assertEqual(500, self.send(query=query).status_code)
+
     def test_english_topic_ranks_chinese_metadata_with_its_chinese_topic(
         self,
     ):
@@ -471,6 +528,16 @@ class ChineseTopicTests(unittest.TestCase):
         self.assertEqual(
             ["coral reef", "mangrove", "sea temperature", "mangrove"],
             translated,
+        )
+
+
+def test_topic_translation_propagates_cancellation():
+    engine = Mock()
+    engine.search._score_session_active.return_value = False
+    call = AsyncMock(side_effect=asyncio.CancelledError)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            ConversationEngine.topic_forms(engine, "reef", call, "r", None)
         )
 
 

@@ -226,6 +226,11 @@ class PlanningRuleTests(unittest.TestCase):
                     {
                         **previous,
                         "place": expected,
+                        **(
+                            {"place_source": "text"}
+                            if expected.startswith("county:")
+                            else {}
+                        ),
                         "place_anchor": anchor(expected),
                     },
                     reply["state"],

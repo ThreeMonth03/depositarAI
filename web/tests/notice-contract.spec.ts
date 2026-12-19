@@ -209,3 +209,23 @@ test("a recovered refusal follows the UI locale", async ({ page }) => {
     page.getByText("請描述你想找的公開資料集。", { exact: true }),
   ).toBeVisible();
 });
+
+test("Western Taiwan is rendered in the page language", async ({ page }) => {
+  for (const [locale, query, text] of [
+    ["zh-TW", "Find kite launch counts in Western Taiwan", "未套用：西部"],
+    ["en", "找台湾西部的纸鸢放飞次数", "Not applied: Western Taiwan"],
+  ]) {
+    await page.goto(`/?lang=${locale}`);
+    const response = await submit(page, query);
+    expect(response.ok()).toBe(true);
+    const reply: unknown = await response.json();
+    if (!isPublicTurnReply(reply)) throw new Error("Invalid public reply");
+    expect(reply.result.notices).toContainEqual(
+      expect.objectContaining({
+        code: "conditions_omitted",
+        params: { labels: [{ kind: "category", value: "region 西部" }] },
+      }),
+    );
+    await expect(page.locator(".condition-caption").last()).toHaveText(text);
+  }
+});

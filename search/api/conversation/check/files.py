@@ -61,8 +61,10 @@ from ..file_grounding import (
     without_file_description,
 )
 from ..planner_models import TurnPlan
+from ..time import without_named_year_coverage
 from ..wire_types import SearchState, TurnRequest
 from . import evidence as decision_evidence
+from . import place as place_check
 from . import time as time_check
 
 _OPEN_SUBJECT = re.compile(
@@ -194,17 +196,25 @@ def date_and_format_search(
 ):
     if request.state.has_search or request.pending:
         return None
+    original = request.model_copy(update={"query": text.original_query})
+    area = place_check.initial_browse_area(original)
+    named_year = time_check.first_turn_named_year(
+        plan, request, text, calendar
+    )
     residual, open_subject = _OPEN_SUBJECT.subn(" ", calendar.query)
-    if extract.coverage_subject(residual, browse=True):
+    if named_year:
+        residual = without_named_year_coverage(residual)
+    residual = place_check.ranking_subject(residual, area)
+    if extract.coverage_subject(residual, browse=True, numeric=bool(area)):
         return None
     stated = required_format_edit(request.query) or stated_format_edit(
         request.query, include_standard=True
     )
-    time_patch = time_check.date_and_format_patch(text, calendar)
+    time_patch = time_check.date_and_format_patch(text, calendar, named_year)
     if not (
         open_subject
         or time_patch["time"]
-        or stated
+        or (area or stated)
         and not text.has_raw_time
         or omitted_file_formats(request.query)
         or stated_format_exclusions(request.query)

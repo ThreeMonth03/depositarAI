@@ -303,6 +303,48 @@ def named_years(query):
     ]
 
 
+_FROM_YEAR = re.compile(r"\bfrom\s*$|[從从]\s*$", re.I)
+_STARTING_FROM = re.compile(
+    r"\b(?:start|begin)(?:ing|s)?\s*$|(?:開始|开始)\s*$", re.I
+)
+_PRESENT_YEAR_END = re.compile(
+    r"\s*(?:(?:to|until|through)\s+(?:now|(?:the\s+)?present)\b"
+    r"|on(?=\s*(?:[,.!?;]|$))|(?:到|至)\s*[現现]在|至今)",
+    re.I,
+)
+
+
+def _year_to_present(query, match):
+    if _FROM_YEAR.search(query, 0, match.start()):
+        return _PRESENT_YEAR_END.match(query, match.end())
+    return None
+
+
+def without_named_year_coverage(query):
+    """Remove the verified named-year wording from a browse candidate."""
+    (match,) = _NAMED_RE.finditer(without_quoted_titles(query))
+    if end := _year_to_present(query, match):
+        start = _FROM_YEAR.search(query, 0, match.start())
+        assert start is not None
+        return query[: start.start()] + " " + query[end.end() :]
+    return re.sub(rf"{re.escape(match[0])}(?:['’]s\b)?", " ", query, count=1)
+
+
+def _modified_named_year(query, match):
+    if _year_to_present(query, match):
+        return False
+    before = query[: match.start()]
+    connector = _FROM_YEAR.search(before)
+    if connector and not _STARTING_FROM.search(before[: connector.start()]):
+        query = (
+            before[: connector.start()].ljust(len(before))
+            + query[match.start() :]
+        )
+    return bool(_TIME_RANGE.match(query, match.end())) or modified_date_scope(
+        query, (match,)
+    )
+
+
 def literal_named_year(query, context):
     """Resolve a single whole calendar year with a verified caller clock."""
     query = without_quoted_titles(query)
@@ -311,7 +353,7 @@ def literal_named_year(query, context):
         return None
     (match,) = matches
     named = _NAMED.get(match[0].lower())
-    if not named or named[0] != "year" or modified_date_scope(query, matches):
+    if not named or named[0] != "year" or _modified_named_year(query, match):
         return None
     if not _affirms_year_coverage(
         query[: match.start()], query[match.end() :]
@@ -419,7 +461,12 @@ def resolve_relative(spec, context, query):
         # Do not select one date out of a comparison/range/compound request.
         raise ValueError("relative selection incomplete or ambiguous")
     match = matches[0]
-    if re.match(
+    to_present = (
+        spec.mode == "calendar"
+        and spec.unit == "year"
+        and _year_to_present(query, match)
+    )
+    if not to_present and re.match(
         r"\s*(?:半|多|左右|以前|以後|以后|之前|之後|之后|以上|以下|起|至|到)",
         query[match.end() :],
     ):
@@ -430,6 +477,14 @@ def resolve_relative(spec, context, query):
     if clock is None:
         raise ValueError("relative date requires reference clock")
     today = date.fromisoformat(clock["reference_date"])
+    start, end = _relative_bounds(spec, today)
+    return {
+        "start": start.isoformat(),
+        "end": (today if to_present else end).isoformat(),
+    }
+
+
+def _relative_bounds(spec, today):
     value, unit = spec.value, spec.unit
     if spec.mode == "rolling":
         if unit in {"year", "month"}:
@@ -449,7 +504,7 @@ def resolve_relative(spec, context, query):
     else:
         start, _ = period(today, unit)
         end = today
-    return {"start": start.isoformat(), "end": end.isoformat()}
+    return start, end
 
 
 RELATIVE_POLICY = (

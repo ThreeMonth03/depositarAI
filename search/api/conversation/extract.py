@@ -514,7 +514,7 @@ _BROWSE_WORDS = re.compile(
 )
 
 
-def coverage_subject(query, *, browse=False):
+def coverage_subject(query, *, browse=False, numeric=False):
     """Find subject text after removing civil dates and file operands."""
     if browse and cues.titled_lookup(query, title_only=True):
         return query
@@ -525,9 +525,8 @@ def coverage_subject(query, *, browse=False):
     if browse:
         text = _BROWSE_WORDS.sub(" ", without_file_description(text))
     parts = map(file_request_words, query_clauses(text))
-    return " ".join(
-        part for part in parts if any(char.isalpha() for char in part)
-    )
+    accepts = str.isalnum if numeric else str.isalpha
+    return " ".join(part for part in parts if any(map(accepts, part)))
 
 
 def topic_residual(text):
@@ -1076,7 +1075,7 @@ def _read_clauses(request, cue_query):
             cues.research_subjects(query, pending=request.pending)
         ),
         open_direction=cues.open_direction_subject(query),
-        place_replacement=cues.place_replacement(query),
+        place_replacement=bool(cues.place_replacement_target(query)),
     )
 
 

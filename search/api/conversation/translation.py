@@ -18,6 +18,7 @@ from search.planning.model import LocalPlanner
 from search.serialization import strict_json
 
 from ..retrieval.engine import _chinese
+from ..shared.backend_contract import BackendFailure
 from ..shared.model_transport import ModelTransport
 from ..shared.stages import measure_model_call
 
@@ -97,6 +98,19 @@ _ENGLISH = re.compile("[ -~]*[A-Za-z][ -~]*")
 _PLACEHOLDERS = frozenset({"null", "none", "n/a", "unknown"})
 
 
+class TranslationReplyError(ValueError):
+    """A translation reply has an unexpected shape."""
+
+
+async def call_adapter(call, payload, timeout):
+    try:
+        return await call("conversation_translate", payload, timeout)
+    except (RuntimeError, OSError) as error:
+        if type(error) is RuntimeError or isinstance(error, OSError):
+            raise BackendFailure("translation adapter unavailable") from None
+        raise
+
+
 def needs_translation(topic):
     """Whether a searched topic is not Chinese, by the ranking's own test."""
     return not _chinese(topic)
@@ -111,12 +125,12 @@ def checked_translation(value):
     :raises ValueError: when the reply is not ``{"topic_zh": str | None}``.
     """
     if type(value) is not dict or set(value) != {"topic_zh"}:
-        raise ValueError("invalid translation reply")
+        raise TranslationReplyError("invalid translation reply")
     text = value["topic_zh"]
     if text is None:
         return None
     if type(text) is not str:
-        raise ValueError("invalid translation reply")
+        raise TranslationReplyError("invalid translation reply")
     try:
         text = checked_query(text)
     except ValueError:
@@ -152,14 +166,14 @@ def checked_english(value):
         with at most ``MAX_ALTERNATES`` phrases.
     """
     if type(value) is not dict or set(value) != {"topic_en"}:
-        raise ValueError("invalid translation reply")
+        raise TranslationReplyError("invalid translation reply")
     texts = value["topic_en"]
     if (
         type(texts) is not list
         or len(texts) > MAX_ALTERNATES
         or any(type(text) is not str for text in texts)
     ):
-        raise ValueError("invalid translation reply")
+        raise TranslationReplyError("invalid translation reply")
     forms = {}
     for index, text in enumerate(texts):
         text = _english(text)

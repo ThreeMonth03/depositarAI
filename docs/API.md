@@ -60,12 +60,14 @@ The API provides no public Swagger UI. See
 [overview responses](../search/api/conversation/public_replies.py), and
 [retrieval results](../search/api/retrieval/schemas.py) for the wire types.
 
-The API and BFF share strict response types. Deploy or roll back the pair
-together when changing the contract. Treat response validation failures
-after a one-sided update as a contract mismatch.
+Deploy or roll back the API and web BFF together for a contract change. Verify
+the matched version at `/v1/version` before reopening traffic. Mixed pairs
+reject requests during the rollout. On rollback, an older BFF discards v19
+session sidecars carrying `place_source`, losing their saved area and extended
+conditions.
 
 The integer `conversation_contract_version` in `/v1/version` is currently
-`18` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
+`19` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
 added `degraded`. Version 12 added `source` to card `temporal_coverage`.
 Format, publisher, data type, and language use the `{mode, include, exclude}`
 groups below. Dataset cards must include `temporal_coverage`,
@@ -82,6 +84,8 @@ A BFF using contract 18 can preserve the user's original answer as
 `submitted_query` when it resolves a choice. Degraded search uses that
 original text. On success, it commits a new search state with empty
 conditions.
+
+Contract 19 adds optional `state.place_source` for map and typed areas.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results

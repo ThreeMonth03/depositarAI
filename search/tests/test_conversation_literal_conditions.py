@@ -6,6 +6,7 @@ from search.api.retrieval.engine import RetrievalEngine, executable_conditions
 from search.tests.conversation_test_support import ConversationHTTPCase
 from search.tests.fixtures import formats, include
 from search.tests.test_conversation_decisions import coverage, decision
+from search.web.public_reply import _browser_notices
 
 
 class LiteralConditionsTests(ConversationHTTPCase):
@@ -151,6 +152,30 @@ class LiteralConditionsTests(ConversationHTTPCase):
                 self.assertIn(
                     {"kind": "category", "value": "area_filter"},
                     item["params"]["labels"],
+                )
+
+    def test_western_taiwan_notice_keeps_canonical_region_through_bff(self):
+        for query, topic in (
+            (
+                "Find kite launch counts in Western Taiwan",
+                "kite launch counts",
+            ),
+            ("Find kite launch counts in Taiwan's west", "kite launch counts"),
+            ("找西臺灣的紙鳶放飛次數", "紙鳶放飛次數"),
+            ("找台湾西部的纸鸢放飞次数", "纸鸢放飞次数"),
+        ):
+            with self.subTest(query=query):
+                self.use_model_output(topic=topic)
+                reply = self.send(query=query).json()
+                self.assertEqual("ok", reply["status"], reply)
+                self.assertIsNone(reply["state"].get("place"))
+                notices = reply["notice_details"]["notices"]
+                _browser_notices(reply)
+                self.assertEqual(notices, reply["notices"])
+                self.assertEqual("conditions_omitted", notices[0]["code"])
+                self.assertEqual(
+                    [{"kind": "category", "value": "region 西部"}],
+                    notices[0]["params"]["labels"],
                 )
 
     def test_legacy_year_omission_carries_a_civil_value(self):

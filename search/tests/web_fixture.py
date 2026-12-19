@@ -128,6 +128,11 @@ _FIXTURE_PLANS["For these results, CSV only"] = {
 _FIXTURE_PLANS["Find coastal erosion in northern Canada"] = _FIXTURE_PLANS[
     "Find Yilan County coastal erosion"
 ]
+_FIXTURE_PLANS["Find kite launch counts in Western Taiwan"] = {
+    **PLAN,
+    "topic": "kite launch counts",
+}
+_FIXTURE_PLANS["找台湾西部的纸鸢放飞次数"] = {**PLAN, "topic": "纸鸢放飞次数"}
 _FIXTURE_PLANS["Find noise measurements for 2020 in CSV."] = {
     **PLAN,
     "topic": "noise measurements",

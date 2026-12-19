@@ -33,6 +33,11 @@ from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.conditions import CHINESE_REGIONS, FORMATS
 
 from .check import language_cues
+from .choice_grounding import keeps_switch_area as keeps_switch_area
+from .choice_grounding import keeps_switch_filters as keeps_switch_filters
+from .choice_grounding import replacement_subject
+from .choice_grounding import retains_conditions as retains_conditions
+from .choice_grounding import switch_operand as switch_operand
 
 # Question or operation wording only: a dataset request may name a statistic
 # ("平均雨量資料") without asking for its value.
@@ -490,16 +495,6 @@ _CLUE_FILLER = re.compile(
     rf"named|official|{_RECENCY_EN})\b",
     re.IGNORECASE,
 )
-_TOPIC_SWITCH = re.compile(
-    r"^(?:(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
-    r"|(?:please\s+)?(?:switch to|search instead for|look instead for)\s+)",
-    re.I,
-)
-_SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
-_RETAIN_CONDITIONS = re.compile(
-    r"沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]|照之前"
-    r"|(?:之前|先前|上次|前次|原[本先])[^,。;]{0,30}(?:一[樣样]|相同|一致)"
-)
 _SWITCH_CONDITION_SUFFIX = re.compile(r"\s*的?\s*(?:版本?|[資资]料(?:集)?)$")
 _SWITCH_REQUEST_END = re.compile(r"\s*(?:[嗎吗吧]|即可|就好)?[\s.!?。]*$")
 _VERSION_ONLY = re.compile(
@@ -670,18 +665,18 @@ def refers_to_known_item(query):
     return bool(_KNOWN_ITEM.search(_without_quoted_text(_normalized(query))))
 
 
-def place_replacement(text):
-    """Recognize a bare request to change the place in a committed search."""
+def place_replacement_target(text):
+    """Read the place in a bare request to change a committed area."""
     foreign = _FOREIGN_QUALIFIER.pattern
-    return bool(
-        re.fullmatch(rf"改(?:成|[為为])\s*(?:{_PLACE}|{foreign})", text, re.I)
-        or re.fullmatch(
-            rf"(?:change|switch)\s+(?:it\s+)?to\s+"
-            rf"(?:{_ENGLISH_PLACE.pattern}|{foreign})",
-            text,
-            re.I,
-        )
+    text = text.rstrip(" .!?。！？")
+    match = re.fullmatch(
+        rf"改(?:成|[為为])\s*({_PLACE}|{foreign})", text, re.I
+    ) or re.fullmatch(
+        rf"(?i)(?:change|switch)\s+(?:it\s+)?to\s+"
+        rf"({_ENGLISH_PLACE.pattern}|{foreign})(?:\s+instead)?",
+        text,
     )
+    return match[1] if match else None
 
 
 def school_grade(query):
@@ -1135,31 +1130,18 @@ def _condition_target(target):
 
 def condition_switch_target(query):
     """Return a whole switch operand that names a condition or version."""
-    match = _TOPIC_SWITCH.match(query)
-    if match:
-        return _condition_target(query[match.end() :])
+    if target := switch_operand(query):
+        return _condition_target(target)
     return None
 
 
 def topic_switch_target(query, topic):
-    """Return the explicit replacement topic apart from trailing conditions."""
-    match = _TOPIC_SWITCH.match(query)
-    if not match:
-        return None
-    target = query[match.end() :]
-    unquoted = _without_quoted_text(target)
-    if clause_break := _SWITCH_CLAUSE_BREAK.search(unquoted):
-        if _RETAIN_CONDITIONS.search(unquoted, clause_break.end()):
-            return None
-        target = target[: clause_break.start()]
-    rest = target.replace(topic, "", 1) if topic else target
-    if _condition_target(rest) is None and searchable_clue(rest):
-        return target.strip()
+    target = replacement_subject(query)
+    if target:
+        rest = (target.replace(topic, "", 1) if topic else target).strip()
+        if _condition_target(rest) is None and searchable_clue(rest):
+            return target
     return None
-
-
-def retains_conditions(query):
-    return bool(_RETAIN_CONDITIONS.search(_without_quoted_text(query)))
 
 
 def switches_topic(query, topic):

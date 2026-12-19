@@ -176,7 +176,14 @@ def _applied_state(plan, request, calendar, time_omission):
     notices: list[str] = (
         [condition_notices.omitted_notice(labels)] if labels else []
     )
-    state = plan.apply(request.state)
+    application = plan
+    if (
+        plan.topic
+        and plan.action == Action.NEW_SEARCH
+        and cues.keeps_switch_filters(request.query)
+    ):
+        application = plan.model_copy(update={"action": "refine"})
+    state = application.apply(request.state)
     if (
         calendar is not None
         and not (plan.decisions and plan.decisions.time)

@@ -17,7 +17,7 @@ from search.api.shared import catalog
 from search.catalog.bundle import CatalogBundle
 from search.planning.conditions import REGION_ALIASES
 from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
-from search.tests.fixtures import KEY, report
+from search.tests.fixtures import KEY, PLAN, report
 
 TAIPEI_CODE = "63000"
 TAIPEI = f"prefer:{TAIPEI_CODE}"
@@ -370,6 +370,55 @@ class RankReplayTests(ConversationHTTPCase):
                 self.assertTrue(reply["followup_notice"])
                 self.assertEqual(
                     prior["retrieval_text"], reply["retrieval_text"]
+                )
+
+    def test_plain_text_place_change_cleans_both_rank_languages(self):
+        for query, topic, followup, subject, chinese, english in (
+            (
+                "Find Taipei City river water quality monitoring",
+                "Taipei City river water quality monitoring",
+                "Switch to Kaohsiung City instead",
+                "river water quality monitoring",
+                "河川水質監測",
+                [],
+            ),
+            (
+                "找台北市的河川水质监测数据",
+                "台北市的河川水质监测",
+                "改成高雄市",
+                "河川水质监测",
+                None,
+                ["river water quality monitoring"],
+            ),
+        ):
+            with self.subTest(followup=followup):
+                self.backend.plan = {**PLAN, "topic": topic}
+                first = self.send(query=query).json()
+                self.assertEqual(TAIPEI, first["state"]["place"])
+                self.backend.plan = {**PLAN, "action": "refine", "topic": None}
+                self.backend.translation = {
+                    "topic_zh": "台北市 高雄市的河川水質監測"
+                }
+                self.backend.english = {
+                    "topic_en": [
+                        "Taipei City river water quality monitoring "
+                        "in Kaohsiung City"
+                    ]
+                }
+                reply = self.send(
+                    query=followup,
+                    state=first["state"],
+                    previous_search=first["retrieval_text"],
+                ).json()
+                self.assertEqual("ok", reply["status"], reply)
+                self.assertEqual(KAOHSIUNG, reply["state"].get("place"))
+                self.assertEqual(
+                    {
+                        "query": subject,
+                        "query_zh": chinese,
+                        "query_en": english,
+                    },
+                    reply["retrieval_text"],
                 )
 
     def test_condition_replay_cleans_former_and_final_area(self):

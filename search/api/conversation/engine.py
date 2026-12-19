@@ -124,7 +124,6 @@ from .file_grounding import (
     paired_conditions,
     request_extension_operand,
     stated_format_edit,
-    stated_formats,
     without_file_description,
 )
 from .notice_codes import NoticeText, coded
@@ -139,7 +138,12 @@ from .time import (
     relative_literals,
     time_only,
 )
-from .translation import checked_forms, needs_translation
+from .translation import (
+    TranslationReplyError,
+    call_adapter,
+    checked_forms,
+    needs_translation,
+)
 from .turn_replies import TurnResponse
 from .wire_types import PlanRequest, SearchState, TurnRequest
 
@@ -688,7 +692,7 @@ def _applied_format_clause(clause, plan):
 def _switches_topic(request, clauses=None):
     return (
         not isinstance(request, ChoiceTurn)
-        and bool(request.state.topic or request.pending)
+        and bool(request.state.has_search or request.pending)
         and closed_range_edit(request.query, None) is None
         and (
             clauses.topic_switch is not None
@@ -1971,6 +1975,9 @@ async def _ground_action(plan, request, text, translate):
 
 def _switch_base(request, plan):
     """Expose only conditions explicitly carried into the new search."""
+    if cues.keeps_switch_filters(request.query):
+        state = request.state.model_copy(update={"topic": "", "browse": False})
+        return request.model_copy(update={"state": state})
     decisions = plan.decisions
     remainder = request.query.replace(plan.topic or "", "", 1)
     kept = set()
@@ -1991,9 +1998,11 @@ def _switch_base(request, plan):
         kept.add("place")
     if cues.retains_conditions(remainder):
         kept.update(_lexical_carries(remainder))
-    if _carries_named_format(request, decisions):
+    if action_check.carries_named_format(request, decisions):
         kept.add("format")
-    if places.relative_location(request.query):
+    if places.relative_location(request.query) or cues.keeps_switch_area(
+        remainder
+    ):
         kept.add("place")
     state = SearchState()
     for group in kept:
@@ -2001,6 +2010,7 @@ def _switch_base(request, plan):
             **decision_evidence.STATE_FIELD_IDS,
             "format": ("formats",),
             "extensions": ("extensions",),
+            "place": ("place", "place_anchor", "place_source"),
         }[group]:
             setattr(state, name, getattr(request.state, name))
     return request.model_copy(update={"state": state})
@@ -2030,20 +2040,6 @@ def _lexical_carries(query):
     ):
         if re.search(names, query):
             yield group
-
-
-def _carries_named_format(request, decisions):
-    decision = decisions.format if decisions else None
-    current = request.state.formats
-    if not current or not decision or decision.operation != "keep":
-        return False
-    quote = decision.text
-    return (
-        decision.source == "turn"
-        and quote in extract.without_titles(request.query)
-        and re.match(r"只(?:看|用|要)\s*原[來来本]的?\s*", quote)
-        and set(current.include) == stated_formats(quote)
-    )
 
 
 def _check_search_request(request, plan):
@@ -2093,7 +2089,7 @@ def _checked_commit(request, base, committed, calendar, supports_place):
     extensions, suffix_misses = files_check.commit_file_group(
         file_query, base, committed.plan, state.extensions, "extensions"
     )
-    (place, anchor), place_misses = place_check.commit_place(
+    (place, anchor, source), place_misses = place_check.commit_place(
         request, committed.plan, base, state, supports_place
     )
     state = SearchState.model_validate(
@@ -2105,6 +2101,7 @@ def _checked_commit(request, base, committed, calendar, supports_place):
             "extensions": extensions,
             "place": place,
             "place_anchor": anchor,
+            "place_source": source,
         }
     )
     literal_omissions = ()
@@ -2166,7 +2163,7 @@ def _guard_coverage_edit(planned, request):
         return planned
     if planned.switch_topic or _switches_topic(request) or request.pending:
         return planned
-    edit = time_check.coverage_edit_guard(request.query, request.state.time)
+    edit = time_check.checked_coverage_edit(request.query, request.state.time)
     if edit is None:
         return planned
     interval, clause = edit
@@ -2885,7 +2882,12 @@ class _TurnContext:
         self.stage = key = timed or operation
         tick = time.monotonic()
         try:
-            reply = await self.engine.backend.call(operation, payload, timeout)
+            call = self.engine.backend.call
+            reply = (
+                await call_adapter(call, payload, timeout)
+                if operation == "conversation_translate"
+                else await call(operation, payload, timeout)
+            )
             self.exact_ids = _scope_exact_ids(
                 operation,
                 payload,
@@ -3003,7 +3005,7 @@ class ConversationEngine:
                     TRANSLATION_DEADLINE_S,
                 ),
             )
-        except (BackendFailure, ValueError, TypeError) as error:
+        except (BackendFailure, TimeoutError, TranslationReplyError) as error:
             LOGGER.warning(
                 "conversation_translation_failed request_id=%s kind=%s",
                 request_id,
@@ -3181,15 +3183,12 @@ class ConversationEngine:
             return await _file_rows_reply(request, call, response)
         if prepared := await _series_refinement(request, self.settings):
             return prepared
+        if not isinstance(request, ChoiceTurn) and place_check.state_area_edit(
+            request
+        ):
+            return PreparedTurn(plan=place_check.area_edit_plan(request))
         if _keeps_explicit_time_for_latest(request):
-            plan = TurnPlan(
-                action="refine",
-                topic=None,
-                time_op="keep",
-                time=None,
-                formats="keep",
-                reason="none",
-            )
+            plan = place_check.area_refinement()
             plan, translate = language_check.prepare_translation(
                 request, plan, cues.read(request.query), translate
             )

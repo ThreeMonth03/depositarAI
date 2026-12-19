@@ -7,7 +7,7 @@ from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
 from search.catalog import spatial
 from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
-from search.tests.fixtures import KEY, include
+from search.tests.fixtures import IDS, KEY, include
 from search.tests.test_conversation_decisions import coverage, decision
 
 
@@ -125,7 +125,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 ).compile()
                 self.assertEqual("", plan.apply(SearchState()).topic)
 
-    def test_literal_topics_survive_fallback_and_session_resume(self):
+    def test_literal_topics_survive_fallback_and_edits(self):
         for topic in ("Keep", "ＣＬＥＡＲ"):
             with self.subTest(topic=topic):
                 self.use_model_output(topic=None)
@@ -163,6 +163,100 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     {"start": "2012", "end": "2016"}, state["time"]
                 )
                 self.assertEqual([excluded], state["formats"]["exclude"])
+
+    def test_initial_browse_keeps_written_area_and_year(self):
+        self.enterContext(
+            patch(
+                "search.api.conversation.periods.area_members",
+                return_value={IDS[0]},
+            )
+        )
+        for query, place, bounds, csv in (
+            (
+                "List datasets in southern Taiwan "
+                "from 2012 to 2014, CSV only.",
+                "region:南部",
+                ("2012", "2014"),
+                True,
+            ),
+            (
+                "找2012年至2014年的南台湾 CSV 数据集",
+                "region:南部",
+                ("2012", "2014"),
+                True,
+            ),
+            ("Browse datasets in southern Taiwan", "region:南部", None, False),
+            ("列出南台湾的数据集", "region:南部", None, False),
+            (
+                "List CSV datasets last year",
+                None,
+                ("2025-01-01", "2025-12-31"),
+                True,
+            ),
+            (
+                "Browse last year’s CSV datasets",
+                None,
+                ("2025-01-01", "2025-12-31"),
+                True,
+            ),
+            (
+                "列出去年所有 CSV 数据集",
+                None,
+                ("2025-01-01", "2025-12-31"),
+                True,
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                reply = self.planned_turn(
+                    query, action="clarify", topic=None, reason="missing_topic"
+                )
+                state = reply["state"]
+                self.assertTrue(state.get("browse"), reply)
+                self.assertEqual("", state["topic"])
+                self.assertEqual(place, state.get("place"))
+                if place:
+                    self.assertEqual(
+                        place, reply["search"]["applied_conditions"]["place"]
+                    )
+                self.assertEqual(
+                    dict(zip(("start", "end"), bounds, strict=True))
+                    if bounds
+                    else None,
+                    state["time"],
+                )
+                self.assertEqual(
+                    ["CSV"] if csv else None,
+                    state["formats"]["include"] if state["formats"] else None,
+                )
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
+
+    def test_browse_subject_switch_clears_prior_conditions(self):
+        prior = SearchState(
+            browse=True,
+            place="region:北部",
+            formats={"include": ["CSV"]},
+            time={"start": "2010", "end": "2012"},
+        ).model_dump()
+        for query, topic, action in (
+            (
+                "Instead find kite launch counts",
+                "kite launch counts",
+                "new_search",
+            ),
+            ("改找纸鸢放飞次数", "纸鸢放飞次数", "refine"),
+        ):
+            with self.subTest(query=query):
+                self.use_model_output(topic=topic, action=action)
+                reply = self.send(query=query, state=prior).json()
+                self.assertEqual("ok", reply["status"], reply)
+                state = reply["state"]
+                self.assertEqual(topic, state["topic"])
+                self.assertFalse(state.get("browse"))
+                for field in ("place", "time", "formats"):
+                    self.assertIsNone(state.get(field), state)
 
     def test_unsupported_file_requirement_browses_with_notice(self):
         for query in ("List data in DBF format.", "列出 DBF 格式的資料"):
@@ -760,9 +854,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
             self.assertEqual(f"region:{region}", reply["state"].get("place"))
 
     def test_unsupported_english_region_names_appear_in_omission_notices(self):
-        self.assert_region_aliases(
-            None, ("West Taiwan", "Taiwan’s northeastern region")
-        )
+        self.assert_region_aliases(None, ("Taiwan’s northeastern region",))
 
     def test_repeated_area_and_years_do_not_join_distinct_subjects(self):
         for name, old, subject, query, key in (

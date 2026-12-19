@@ -9,6 +9,8 @@ from search.planning.conditions import is_area_preference
 from .. import cues, extract, places
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..extract import read_planning_value as _read_value
+from ..file_edits import FormatConflict
+from ..file_grounding import file_format_filter, literal_format_patch
 from ..planner_models import TurnPlan
 from ..wire_types import TurnRequest
 from . import evidence as decision_evidence
@@ -51,10 +53,10 @@ def keep_nearby_refinement(
 def preserve_search_subject(request, plan, text: extract.TextEvidence):
     if isinstance(request, ChoiceTurn) or request.pending:
         return plan
-    query, previous = request.query, request.state.topic
+    previous = request.state.topic
     topic = plan.topic
     if previous and (update := _read_value(text.area_update)):
-        topic = places.area_update_topic(query, previous, topic, update)
+        topic = _updated_area_subject(request, topic, update)
         plan = plan.model_copy(update={"action": "refine"})
     elif previous and (plan.time_op == "set" or plan.formats != "keep"):
         if updated := _read_value(text.updated_object):
@@ -72,6 +74,13 @@ def preserve_search_subject(request, plan, text: extract.TextEvidence):
     if topic != plan.topic and topic and len(topic) <= MAX_QUERY_CHARS:
         return replace_plan_topic(plan, topic)
     return plan
+
+
+def _updated_area_subject(request, topic, update):
+    previous = request.state.topic
+    if update[0].isascii():
+        return ranking_subject(previous, request.state.place) or previous
+    return places.area_update_topic(request.query, previous, topic, update)
 
 
 def without_exclusions(topic, found: cues.Cues):
@@ -94,13 +103,12 @@ def distance_omitted(
 
 
 def commit_place(request, plan, base, candidate, supported):
-    place = candidate.place, candidate.place_anchor
-    previous = base.place, base.place_anchor
+    place = candidate.place, candidate.place_anchor, candidate.place_source
+    source = "map" if base.has_map_area else base.place_source
+    previous = base.place, base.place_anchor, source
     if place == previous or _derived_anchor(place, previous):
         return previous, []
-    if candidate.browse and place[0] in places._standalone_areas(
-        request.query
-    ):
+    if _literal_area_change(request, candidate, supported):
         return place, []
     decision = plan.decisions.place if plan.decisions else None
     if (
@@ -109,37 +117,124 @@ def commit_place(request, plan, base, candidate, supported):
         or (decision and decision.operation in {"set", "relax"})
     ):
         return place, []
-    if supported and (
+    value = place[1].key if place[0] == previous[0] and place[1] else place[0]
+    if value:
+        return previous, [area_omission_label(value)]
+    return previous, [] if cues.keeps_switch_area(request.query) else ["地區"]
+
+
+def _literal_area_change(request, candidate, supported):
+    if state_area_edit(request):
+        return True
+    if candidate.browse and (
+        candidate.place in places._standalone_areas(request.query)
+        or candidate.place == initial_browse_area(request)
+    ):
+        return True
+    return supported and (
         places._turn_area(request)[0]
         or places._listed_areas(request.query)
-        or cues.place_replacement(request.query)
+        or cues.place_replacement_target(request.query)
         or places.relative_location(request.query)
-    ):
-        return place, []
-    value = place[1].key if place[0] == previous[0] and place[1] else place[0]
-    if not value:
-        return previous, ["地區"]
-    return previous, [_place_omission_label(value)]
+    )
 
 
 def _derived_anchor(place, previous):
-    area, anchor = place
+    area, anchor, source = place
     return (
         area == previous[0]
         and anchor is not None
         and anchor.source == "committed_area"
         and anchor.key == area
         and previous[1] is None
+        and source == previous[2]
     )
 
 
-def _place_omission_label(key):
+def area_omission_label(key):
     kind, _, value = key.partition(":")
     if kind in {"county", "prefer", "near"}:
         return places.area_label(f"county:{value}")
     if kind == "region":
         return value
     return "地區"
+
+
+_AREA_CLEAR = re.compile(
+    r"不限地[區区]|(?:清除|取消)地[區区](?:篩選|筛选)?|"
+    r"any (?:area|region)|(?:clear|remove) (?:the )?(?:area|region) filter",
+    re.I,
+)
+_AREA_ONLY = re.compile(
+    r"^(?:只看|只查|[僅仅]限|only\b|(?:focus on|narrow to)\s+)\s*", re.I
+)
+_AREA_CHANGE = re.compile(r"^change (?:it )?to\s+", re.I)
+
+
+def _area_edit(query):
+    """Read a whole area change, including an explicit clear."""
+    text = query.strip(" .!?。！？")
+    if _AREA_CLEAR.fullmatch(text):
+        return "clear", None
+    target = _AREA_ONLY.sub("", text)
+    if update := places.area_update(target, whole=True):
+        return "set", update[1].replace("prefer:", "county:", 1)
+    target = cues.switch_operand(target) or target
+    if change := places._AREA_UPDATE.fullmatch(target):
+        target = change["place"]
+    target = _AREA_CHANGE.sub("", target)
+    target = re.sub(r"的(?:[資资]料集?|[數数][據据]集?)$", "", target)
+    target = re.sub(r"\s+instead$", "", target, flags=re.I)
+    if area := places.filter_operand(target):
+        return "set", area
+    if places.ambiguous_area_operand(target):
+        return "ambiguous", target
+    return None
+
+
+def _area_clauses(query):
+    clauses = tuple(extract.query_clauses(query))
+    if len(clauses) == 2 and file_format_filter(clauses[1]):
+        return clauses
+    return query, ""
+
+
+def state_area_edit(request):
+    if (
+        not isinstance(request, TurnRequest)
+        or isinstance(request, ChoiceTurn)
+        or request.pending
+        or not request.state.has_search
+    ):
+        return None
+    area, _ = _area_clauses(request.query)
+    edit = _area_edit(area)
+    if edit and (request.state.browse or edit[0] == "clear"):
+        return edit
+    return None
+
+
+def area_refinement():
+    return TurnPlan(
+        action="refine",
+        topic=None,
+        time_op="keep",
+        time=None,
+        formats="keep",
+        reason="none",
+    )
+
+
+def area_edit_plan(request):
+    plan = area_refinement()
+    _, formats = _area_clauses(request.query)
+    try:
+        edit = (
+            literal_format_patch(formats, request.state) if formats else None
+        )
+    except FormatConflict:
+        return plan
+    return plan.model_copy(update={"formats": edit}) if edit else plan
 
 
 def checked_area(
@@ -154,9 +249,26 @@ def checked_area(
     unavailable,
 ):
     """Select the existing area policy after the other filters apply."""
+    if edit := state_area_edit(request):
+        return _apply_area_edit(
+            edit,
+            request,
+            state,
+            response,
+            supports_place,
+            clears_all,
+            unavailable,
+        )
     listed = places.listed_place(request, state, supports_place)
     if listed is not None:
         area_state = listed
+    elif (
+        state.browse
+        and isinstance(request, TurnRequest)
+        and not request.map_area
+        and (area := initial_browse_area(request))
+    ):
+        return _commit_browse_area(state, area, request.query, supports_place)
     elif plan.decisions and plan.decisions.place and not request.map_area:
         area_state = places.decided_place(
             plan,
@@ -175,6 +287,45 @@ def checked_area(
             unavailable=unavailable,
         )
     return area_state
+
+
+def _apply_area_edit(
+    edit, request, state, response, supports_place, clears_all, unavailable
+):
+    area = places.manual_area(request, clears_all)
+    if area and not supports_place:
+        return response("unavailable", unavailable)
+    if area:
+        return state.with_place(area, source="map"), None
+    if edit[0] == "ambiguous":
+        return state, edit[1]
+    key = edit[1]
+    if key is None or supports_place:
+        return state.with_place(key), None
+    return state, area_omission_label(key)
+
+
+def _commit_browse_area(state, area, query, supported):
+    if supported:
+        return state.with_place(area), None
+    return without_browse_area(state, query), area_omission_label(area)
+
+
+def without_browse_area(state, query):
+    if state.formats or state.extensions or state.time:
+        return state.with_place(None)
+    return places.with_keyword(state, places.without_distance(query).strip())
+
+
+def initial_browse_area(request):
+    if request.state.has_search or request.pending:
+        return None
+    mentioned = places.stated_places(request.query)
+    area = _literal_place_key(request, mentioned) if mentioned else None
+    # A subjectless catalog browse has no relevance ranking to prefer an area.
+    if area is not None and is_area_preference(area):
+        return area.replace("prefer:", "county:", 1)
+    return area
 
 
 _ANCHOR_WORDING = re.compile(
@@ -377,7 +528,7 @@ def reconcile_place(request, plan, state, supported):
         and (key := _literal_place_key(request, mentioned))
     ):
         # A broad region has no supported preference mode.
-        state = places._place_result(state, key, None)
+        state = state.with_place(key)
         missing = {
             name: options
             for name, options in missing.items()

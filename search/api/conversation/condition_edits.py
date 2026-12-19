@@ -260,13 +260,9 @@ class ConditionEditRequest(StrictModel):
         if isinstance(edit, SetCondition) and isinstance(
             edit.value, SetMapArea
         ):
-            return state.model_copy(
-                update={"place": edit.value.area, "place_anchor": None}
-            )
+            return state.with_place(edit.value.area, source="map")
         if isinstance(edit, RemoveCondition) and edit.group == "place":
-            return state.model_copy(
-                update={"place": None, "place_anchor": None}
-            )
+            return state.with_place(None)
         return state
 
     def plan(self) -> TurnPlan:
