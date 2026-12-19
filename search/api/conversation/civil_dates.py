@@ -103,7 +103,7 @@ _ERA_QUALIFIERS = re.compile(_EXACT_ERA_QUALIFIERS, re.I)
 _DATE_PREFIX = re.compile(
     r"(?:起|至|(?<![得不縮缩改換换])到|從|从|自|始[於于]|截至|截止[於于]|"
     r"排除|取消|移除|清除|去掉|以外|"
-    r"\b(?:before|after|since|until|from|between|except|not)|"
+    r"\b(?i:before|after|since|until|from|between|except|not)|"
     r"(?:最早|最[晚遲迟]|起算(?:年|日)?|起[點点])\s*(?:是|[為为]|在|:)?|"
     r"不(?:受)?限(?:制|定)?\s*[於于在]?|"
     r"(?:不[要必用須须需]|[別别]|毋[須须]|无需)\s*"

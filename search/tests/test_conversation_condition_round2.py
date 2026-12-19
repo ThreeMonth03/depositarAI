@@ -167,6 +167,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
             ("中部", "前年", "2024"),
             ("Northern Taiwan", "this year", "2026"),
             ("Central Taiwan", "since last year", None),
+            ("Central Taiwan", "Not last year", None),
         ):
             topic = "fire permits" if region.isascii() else "漁獲"
             query = (
@@ -174,6 +175,8 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 if region.isascii()
                 else f"找{phrase}的{region}{topic}，CSV 或 JSON 皆可"
             )
+            if phrase.startswith("Not "):
+                query = f"{phrase}. Find {topic} in {region}, JSON or CSV."
             with self.subTest(query=query):
                 result = self.planned_turn(
                     query,
@@ -194,9 +197,8 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     ["CSV", "JSON"], conditions["formats"]["include"]
                 )
                 self.assertTrue(conditions["place"].startswith("region:"))
-                omitted = phrase.removeprefix("since ") in " ".join(
-                    result["notices"]
-                )
+                named = phrase.removeprefix("since ").removeprefix("Not ")
+                omitted = named in " ".join(result["notices"])
                 self.assertNotEqual(bool(applied), omitted, result)
                 self.assertEqual(
                     coverage(f"{year}-01-01") | {"end": f"{year}-12-31"}
