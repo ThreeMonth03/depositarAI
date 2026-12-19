@@ -222,13 +222,36 @@ test("a public overview that stays busy can be retried by hand", async ({
   await page.route("**/api/overview", (route) =>
     ++calls > 4 ? route.continue() : busyOverview(route),
   );
-  await page.goto("/");
-  await ask(page, "颱風路徑");
-  await expect(overview(page)).toContainText("AI 摘要目前忙碌。");
+  await page.goto("/?lang=en");
+  await page
+    .getByRole("textbox", { name: "Search or ask a follow-up" })
+    .fill("颱風路徑");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const panel = page.getByRole("region", { name: "AI summary" });
+  await expect(panel).toContainText("AI summaries are busy.");
   expect(calls).toBe(4);
-  await overview(page).getByRole("button", { name: "再試一次" }).click();
-  await expect(overview(page)).toContainText(
-    "兩筆資料都整理了颱風路徑的觀測紀錄。",
+  const retry = panel.getByRole("button", { name: "Try again" });
+  await expect(retry).toHaveCSS("border-radius", "999px");
+  for (const [device, viewport] of Object.entries({
+    desktop: { width: 1280, height: 900 },
+    mobile: { width: 390, height: 844 },
+  })) {
+    await page.setViewportSize(viewport);
+    if (device === "mobile") {
+      await expect(retry).toHaveCSS("min-width", "44px");
+      await expect(retry).toHaveCSS("min-height", "44px");
+    }
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await panel.screenshot({
+        path: `test-results/ui-preview/overview-error-${device}-${colorScheme}.png`,
+        animations: "disabled",
+      });
+    }
+  }
+  await retry.press("Enter");
+  await expect(panel).toContainText(
+    "Both datasets contain observations of typhoon tracks.",
   );
 });
 

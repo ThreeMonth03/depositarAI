@@ -1132,7 +1132,8 @@ button:disabled {
 }
 
 .answer-feedback button,
-.overview-toggle {
+.overview-toggle,
+.overview-retry {
   min-height: var(--space-8);
   padding-inline: var(--space-3);
   border: 1px solid var(--line-strong);
@@ -1145,7 +1146,9 @@ button:disabled {
 .answer-feedback button:focus-visible,
 .answer-feedback button[aria-pressed="true"],
 .overview-toggle:hover,
-.overview-toggle:focus-visible {
+.overview-toggle:focus-visible,
+.overview-retry:hover,
+.overview-retry:focus-visible {
   border-color: var(--accent);
   background: var(--tint);
   color: var(--accent);
@@ -1164,6 +1167,7 @@ button:disabled {
 }
 
 .card-feedback button {
+  min-width: var(--space-6);
   min-height: var(--space-6);
   padding-inline: var(--space-1);
   border: 0;
@@ -1472,12 +1476,6 @@ button:disabled {
 
 .previous-results > .results {
   margin-block-start: var(--space-2);
-}
-
-.overview-status .text-button,
-.card-feedback button {
-  min-width: var(--space-6);
-  min-height: var(--space-6);
 }
 
 .result-export {
@@ -1867,6 +1865,7 @@ button:disabled {
     .result-export > summary,
     .answer-feedback button,
     .overview-toggle,
+    .overview-retry,
     .show-more-results,
     .more-results-toggle,
     .condition-action:not(.condition-apply)
@@ -2017,10 +2016,15 @@ button:disabled {
   .condition-control button,
   .answer-feedback button,
   .overview-toggle,
+  .overview-retry,
   .card-feedback button,
   .resource-contexts .resource-name a,
   .result-export > summary {
     min-height: var(--target);
+  }
+
+  .overview-retry {
+    min-width: var(--target);
   }
 
   .overview-header {
