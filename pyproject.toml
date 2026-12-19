@@ -109,7 +109,13 @@ ignore_imports = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "search/tests"]
-addopts = "--strict-markers -p no:cacheprovider"
+addopts = "--strict-config --strict-markers -p no:cacheprovider"
+xfail_strict = true
+filterwarnings = [
+    "error",
+    # #913 tracks replacing the model I/O worker's fork with a fresh process.
+    'ignore:^This process \(pid=[0-9]+\) is multi-threaded, use of fork\(\) may lead to deadlocks in the child\.$:DeprecationWarning:^search\.operations\.model_integrity$',
+]
 markers = [
     "unit: fast checkout tests",
     "integration: checkout contracts and runtime fixtures",

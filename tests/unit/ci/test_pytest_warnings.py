@@ -1,0 +1,51 @@
+"""Exercise warning escalation through the checkout's pytest entry point."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+
+ROOT = Path(__file__).resolve().parents[3]
+FIXTURES = Path(__file__).with_name("fixtures")
+
+
+def run_probe(name, *options, **extra_env):
+    env = os.environ.copy()
+    env.pop("PYTEST_ADDOPTS", None)
+    env.pop("PYTHONWARNINGS", None)
+    env.update(extra_env)
+    return subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", *options, str(FIXTURES / name)],
+        cwd=ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def test_first_party_deprecation_fails_pytest():
+    result = run_probe("warnings_probe.py", "-q")
+    assert result.returncode == pytest.ExitCode.TESTS_FAILED, result.stdout
+    assert "DeprecationWarning: First-party warning policy probe" in (
+        result.stdout
+    )
+
+
+def test_property_tests_pass_without_a_usable_example_database(tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    # Verbose output prints the changed settings, which reads the default
+    # database location even when the active profile disables it.
+    result = run_probe(
+        "hypothesis_probe.py",
+        "-v",
+        HYPOTHESIS_STORAGE_DIRECTORY=str(blocker / "store"),
+    )
+    assert result.returncode == pytest.ExitCode.OK, result.stdout

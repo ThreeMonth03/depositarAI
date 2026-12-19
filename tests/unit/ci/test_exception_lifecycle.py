@@ -182,6 +182,46 @@ def test_temporary_ruff_ignore_requires_exact_current_review(repo):
         )
 
 
+@pytest.mark.parametrize(
+    "selector",
+    [
+        r"ignore:^.*$:DeprecationWarning:^fixture\.warnings$",
+        r"ignore:^Legacy API\.$:Warning:^fixture\.warnings$",
+        r"ignore:^Legacy API\.$:DeprecationWarning:fixture\..*",
+    ],
+)
+def test_pytest_warning_review_rejects_blanket_selectors(selector):
+    with pytest.raises(ValueError, match="warning"):
+        lifecycle.validate_pytest_warning(selector)
+
+
+def test_pytest_warning_filter_requires_matching_review(repo):
+    selector = r"ignore:^Legacy API\.$:DeprecationWarning:^fixture\.warnings$"
+    config = (
+        "[tool.pytest.ini_options]\n"
+        f"filterwarnings = ['error', '{selector}']\n"
+    )
+    add(repo, "pyproject.toml", config)
+    tracked = lifecycle.Repository(repo)
+    source = lifecycle.Source(
+        "pytest-warnings", "pyproject.toml", lifecycle.TEMPORARY, 913
+    )
+    with pytest.raises(ValueError, match="match pytest warning filters"):
+        list(
+            lifecycle.pytest_warning_entries(
+                tracked, source, TODAY, True, None
+            )
+        )
+    add(repo, "pyproject.toml", config.replace(f", '{selector}'", ""))
+    source.reviews[selector] = {}
+    with pytest.raises(ValueError, match="match pytest warning filters"):
+        list(
+            lifecycle.pytest_warning_entries(
+                tracked, source, TODAY, True, None
+            )
+        )
+
+
 def test_discover_unknown_file_and_inline_family(repo):
     add(repo, "scripts/ci/example-allowlist.json", "[]")
     add(repo, "script.sh", "# shellcheck disable=SC2086\n")
