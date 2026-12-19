@@ -103,6 +103,29 @@ for (const [code, expected] of Object.entries(copy)) {
   });
 }
 
+test("a carried county preference has no omission in the public turn", async ({
+  page,
+}) => {
+  await page.goto("/?lang=en");
+  expect((await submit(page, "Find Yilan County coastal erosion")).ok()).toBe(
+    true,
+  );
+  const response = await submit(page, "For these results, CSV only");
+  expect(response.ok()).toBe(true);
+  const reply: unknown = await response.json();
+  if (!isPublicTurnReply(reply)) throw new Error("Invalid public reply");
+  const result = reply.result;
+  expect(result.search?.applied_conditions?.place).toBe(`prefer:${10002}`);
+  await expect(
+    page.getByText("Applied area: Yilan County (ranked first).").last(),
+  ).toBeVisible();
+  await expect(page.getByText(/^Not applied:/)).toHaveCount(0);
+  expect(replyHasCode(result, "conditions_omitted")).toBe(false);
+  expect(JSON.stringify(result.notices ?? [])).not.toMatch(
+    /(?:prefer|county|near):|10002/,
+  );
+});
+
 test("a recovered refusal follows the UI locale", async ({ page }) => {
   await page.goto("/?lang=en");
   await page.route(

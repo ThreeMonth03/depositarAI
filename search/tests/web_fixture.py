@@ -97,6 +97,34 @@ _FIXTURE_PLANS["找宜蘭縣的海岸侵蝕"] = {
         },
     },
 }
+_FIXTURE_PLANS["Find Yilan County coastal erosion"] = {
+    **PLAN,
+    "topic": "coastal erosion",
+    "decisions": {
+        name: {
+            "operation": "set" if name == "subject" else "clear",
+            "source": "turn",
+            "text": "coastal erosion",
+        }
+        for name in ("subject", "time", "format", "place")
+    },
+}
+_FIXTURE_PLANS["For these results, CSV only"] = {
+    **PLAN,
+    "action": "refine",
+    "topic": None,
+    "formats": include("CSV"),
+    "decisions": {
+        "subject": {
+            "operation": "keep",
+            "source": "previous",
+            "text": "topic",
+        },
+        "time": {"operation": "keep", "source": "turn", "text": "CSV only"},
+        "format": {"operation": "set", "source": "turn", "text": "CSV only"},
+        "place": {"operation": "keep", "source": "previous", "text": "place"},
+    },
+}
 _FIXTURE_PLANS[_FILE_CARD_TOPIC] = {**PLAN, "topic": _FILE_CARD_TOPIC}
 _FIXTURE_PLANS["臺北市大安區的地圖土壤樣本"] = {
     **PLAN,

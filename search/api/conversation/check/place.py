@@ -93,8 +93,8 @@ def distance_omitted(
 def commit_place(request, plan, base, candidate, supported):
     place = candidate.place, candidate.place_anchor
     previous = base.place, base.place_anchor
-    if place == previous:
-        return place, []
+    if place == previous or _derived_anchor(place, previous):
+        return previous, []
     if candidate.browse and place[0] in places._standalone_areas(
         request.query
     ):
@@ -113,11 +113,30 @@ def commit_place(request, plan, base, candidate, supported):
         or places.relative_location(request.query)
     ):
         return place, []
-    value = place[0] or (place[1].key if place[1] else None)
+    value = place[1].key if place[0] == previous[0] and place[1] else place[0]
     if not value:
-        value = previous[0] or previous[1].key
-        return previous, [f"清除地區 {value}"]
-    return previous, [f"設定地區 {value}"]
+        return previous, ["地區"]
+    return previous, [_place_omission_label(value)]
+
+
+def _derived_anchor(place, previous):
+    area, anchor = place
+    return (
+        area == previous[0]
+        and anchor is not None
+        and anchor.source == "committed_area"
+        and anchor.key == area
+        and previous[1] is None
+    )
+
+
+def _place_omission_label(key):
+    kind, _, value = key.partition(":")
+    if kind in {"county", "prefer", "near"}:
+        return places.area_label(f"county:{value}")
+    if kind == "region":
+        return value
+    return "地區"
 
 
 def checked_area(

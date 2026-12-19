@@ -104,6 +104,40 @@ class LiteralConditionsTests(ConversationHTTPCase):
             all("place" not in conditions for conditions in checks)
         )
 
+    def test_carried_preference_without_anchor_has_no_omission(self):
+        key = f"prefer:{10002}"
+        for query, subject, followup in (
+            (
+                "Find Yilan County coastal erosion",
+                "coastal erosion",
+                "CSV only",
+            ),
+            ("找宜蘭縣的海岸侵蝕", "海岸侵蝕", "只要 CSV"),
+        ):
+            with self.subTest(query=query):
+                first = self.turn(query, subject)
+                self.assertEqual(key, first["state"]["place"])
+                self.assertIsNone(first["state"].get("place_anchor"))
+                self.use_model_output(
+                    action="refine",
+                    topic=None,
+                    formats=include("CSV"),
+                    decisions={
+                        "subject": decision(
+                            "keep", "topic", source="previous"
+                        ),
+                        "time": decision("keep", followup),
+                        "format": decision("set", followup),
+                        "place": decision("keep", "place", source="previous"),
+                    },
+                )
+                second = self.send(query=followup, state=first["state"]).json()
+                self.assertEqual("ok", second["status"], second)
+                self.assertEqual(
+                    key, second["search"]["applied_conditions"]["place"]
+                )
+                self.assertEqual([], second["notices"])
+
     def test_position_independent_place_names(self):
         for query, subject, place, code in (
             ("Find soil data in Taipei City", "soil", "Taipei City", "63000"),
