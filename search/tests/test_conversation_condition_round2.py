@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 from search.api.retrieval.engine import RetrievalEngine
+from search.catalog import spatial
 from search.tests.conversation_test_support import ConversationHTTPCase
 from search.tests.fixtures import include
 from search.tests.test_conversation_decisions import coverage, decision
@@ -218,3 +219,76 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     self.assertEqual(
                         ["CSV"], result["state"]["formats"]["include"]
                     )
+
+    def test_english_region_aliases_account_for_all_catalog_groups(self):
+        regions = {
+            "北部": (
+                "North Taiwan",
+                "Taiwan’s north",
+                "the north of Taiwan",
+                "the northern part of Taiwan",
+            ),
+            "中部": (
+                "Central Taiwan",
+                "Taiwan’s central region",
+                "the center of Taiwan",
+                "central Taiwanese counties",
+            ),
+            "南部": (
+                "South Taiwan",
+                "Taiwan’s south coast",
+                "the south of Taiwan",
+                "the southern part of Taiwan",
+            ),
+            "東部": (
+                "East Taiwan",
+                "Taiwan’s eastern region",
+                "the east of Taiwan",
+                "the eastern part of Taiwan",
+            ),
+            "離島": (
+                "Taiwan’s offshore islands",
+                "outlying islands of Taiwan",
+                "islands off Taiwan",
+                "Taiwan offshore islands",
+            ),
+        }
+        self.assertEqual(set(spatial.regions()), set(regions))
+        for region, aliases in regions.items():
+            self.assert_region_aliases(region, aliases)
+
+    def assert_region_aliases(self, region, aliases):
+        for alias in aliases:
+            for operation, options in (
+                (None, {}),
+                ("keep", {}),
+                ("clear", {}),
+                ("set", {"reference": "named", "role": "area"}),
+                ("set", {"reference": "named", "role": "preference"}),
+                ("set", {"reference": "named", "role": "anchor"}),
+                ("set", {"reference": "unresolved", "role": "area"}),
+            ):
+                with self.subTest(alias=alias, operation=operation, **options):
+                    self.assert_region_alias(region, alias, operation, options)
+
+    def assert_region_alias(self, region, alias, operation, options):
+        fields = {}
+        if operation:
+            fields["decisions"] = decisions(
+                "lichen counts",
+                date=decision("clear", "lichen counts"),
+                file=decision("clear", "lichen counts"),
+                place=decision(operation, alias, **options),
+            )
+        reply = self.planned_turn(
+            f"Find lichen counts in {alias}.", topic="lichen counts", **fields
+        )
+        if region is None or options.get("reference") == "unresolved":
+            self.assertIn(alias, " ".join(reply["notices"]))
+        else:
+            self.assertEqual(f"region:{region}", reply["state"].get("place"))
+
+    def test_unsupported_english_region_names_appear_in_omission_notices(self):
+        self.assert_region_aliases(
+            None, ("West Taiwan", "Taiwan’s northeastern region")
+        )
