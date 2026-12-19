@@ -34,6 +34,7 @@ TYPES = {
 }
 PRIORITIES = {"priority:P1", "priority:P2", "priority:P3"}
 PASSING = {"success", "skipped", "neutral"}
+PUSH_VISIBILITY_POLLS = 24
 ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError)
 PR_FIELDS = (
     "state,baseRefName,isDraft,isCrossRepository,labels,"
@@ -344,16 +345,35 @@ def verify_commit_messages(base, head, allowed):
             raise ValueError("commit message would close an undeclared issue")
 
 
+def reread_after_push(number, info, head):
+    """Re-read the PR once GitHub reports the pushed head."""
+    expected = info | {"headRefOid": head}
+    # The PR view can report the old head for several seconds after a push.
+    for _attempt in range(PUSH_VISIBILITY_POLLS):
+        current = candidate(number)
+        if current["headRefOid"] == head:
+            changed = sorted(
+                key for key in expected if current[key] != expected[key]
+            )
+            if changed:
+                fields = ", ".join(changed)
+                raise ValueError(
+                    f"rebased PR metadata changed ({fields}); retry"
+                )
+            return current
+        if current["headRefOid"] != info["headRefOid"]:
+            raise ValueError("PR head moved after the rebase push; retry")
+        time.sleep(5)
+    raise ValueError("pushed PR head not visible on GitHub; retry")
+
+
 def merge(number, required, result):
     info = candidate(number)
     base = fetch_main()
     head = update_head(number, info, base, result)
     rebased = head != info["headRefOid"]
     if rebased:
-        expected = info | {"headRefOid": head}
-        info = candidate(number)
-        if info != expected:
-            raise ValueError("rebased PR metadata changed; retry")
+        info = reread_after_push(number, info, head)
     if info["isDraft"]:
         tree = require_receipt(head, base)
         result["receipt_basis"] = "head"
