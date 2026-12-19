@@ -197,6 +197,67 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     (result["state"].get("place") or "").startswith("region:")
                 )
 
+    def test_first_turn_named_year_with_region_and_alternative_formats(self):
+        for query, phrase, year, topic, region in (
+            (
+                "找去年的花東漁獲，CSV 或 JSON 皆可",
+                "去年",
+                "2025",
+                "漁獲",
+                "花東",
+            ),
+            (
+                "找前年中部的候診人數，CSV 或 JSON",
+                "前年",
+                "2024",
+                "候診人數",
+                "中部",
+            ),
+            (
+                "Find fire permits in Northern Taiwan this year, JSON or CSV.",
+                "this year",
+                "2026",
+                "fire permits",
+                "Northern Taiwan",
+            ),
+            (
+                "Find footpath maps in Central Taiwan since last year, "
+                "CSV or JSON.",
+                "last year",
+                None,
+                "footpath maps",
+                "Central Taiwan",
+            ),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(
+                    query,
+                    topic=topic,
+                    formats=include("CSV", "JSON"),
+                    decisions=decisions(
+                        topic,
+                        date=decision("clear", topic),
+                        file=decision("set", "CSV"),
+                        place=decision(
+                            "set", region, reference="named", role="area"
+                        ),
+                    ),
+                )
+                applied = result["state"]["time"]
+                conditions = result["search"]["applied_conditions"]
+                self.assertEqual(
+                    ["CSV", "JSON"], conditions["formats"]["include"]
+                )
+                self.assertTrue(conditions["place"].startswith("region:"))
+                omitted = phrase in " ".join(result["notices"])
+                self.assertNotEqual(bool(applied), omitted, result)
+                self.assertEqual(
+                    coverage(f"{year}-01-01") | {"end": f"{year}-12-31"}
+                    if year
+                    else None,
+                    applied,
+                )
+
     def test_home_page_switch_recovers_the_written_subject(self):
         for (
             first_query,

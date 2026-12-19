@@ -21,6 +21,7 @@ from .calendar_eras import FISCAL_YEAR, fiscal_year_offset, number
 from .calendar_masking import without_titled_fiscal_years, without_titles
 from .civil_dates import (
     YEAR_PART,
+    modified_date_scope,
     stated_civil_periods,
     stated_days,
     stated_year_parts,
@@ -266,6 +267,38 @@ def _has_civil_anchor(query, relative):
 def relative_literals(query):
     """Return the temporal spans that use the relative-time planner."""
     return [match[0] for match in _relative_matches(query)]
+
+
+def named_years(query):
+    """Read named civil years outside dataset titles."""
+    return [
+        word
+        for word in relative_literals(without_titles(query))
+        if _NAMED.get(word.lower(), ("", 0))[0] == "year"
+    ]
+
+
+def literal_named_year(query, context):
+    """Resolve a single whole calendar year with a verified caller clock."""
+    query = without_titles(query)
+    matches = _relative_matches(query)
+    if len(matches) != 1 or stated_civil_periods(query):
+        return None
+    (match,) = matches
+    named = _NAMED.get(match[0].lower())
+    if not named or named[0] != "year" or modified_date_scope(query, matches):
+        return None
+    spec = RelativeTime(
+        kind="relative",
+        mode="calendar",
+        unit="year",
+        value=named[1],
+        text=match[0],
+    )
+    try:
+        return resolve_relative(spec, context, query)
+    except (ValueError, OverflowError):
+        return None
 
 
 def _fiscal_year_conflict(query, match):

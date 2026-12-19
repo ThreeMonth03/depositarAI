@@ -38,7 +38,7 @@ from ..commit import (
 from ..file_grounding import carries_time
 from ..planner_models import TurnPlan
 from ..public_replies import MESSAGES
-from ..time import resolve_relative, time_only
+from ..time import literal_named_year, named_years, resolve_relative, time_only
 from ..turn_replies import TurnResponse
 from ..wire_types import LunarTime
 from . import evidence as decision_evidence
@@ -134,7 +134,8 @@ def _commit_period(request, plan, before, proposed, calendar):
     ):
         return None, None
     if proposed is None:
-        return before, None
+        missed = named_years(query) if not request.state.has_search else []
+        return before, "、".join(missed) or None
     if bounds := calendar.assumed_range or pending_half_year(request):
         return Interval(start=bounds[0], end=bounds[1]), None
     if proposed == before:
@@ -605,7 +606,9 @@ def _recover_coverage_year(plan, request, planner_text, calendar, dates):
     if calendar.edit_range or plan.period_selection:
         return None
     year = planner_text.explicit_coverage_year
-    if year is None or plan.time_op == "keep":
+    if year is None:
+        return _first_turn_named_year(plan, request, planner_text, calendar)
+    if plan.time_op == "keep":
         return year
     decision = plan.decisions.time if plan.decisions else None
     if decision and decision.operation == "relax":
@@ -622,6 +625,19 @@ def _recover_coverage_year(plan, request, planner_text, calendar, dates):
     ):
         return year
     return None
+
+
+def _first_turn_named_year(plan, request, text, calendar):
+    if (
+        request.state.has_search
+        or plan.relative_time
+        or calendar.lunar_date
+        or text.explicit_time_clear
+        or request.context is None
+    ):
+        return None
+    bounds = literal_named_year(request.query, request.context.model_dump())
+    return Interval.model_validate(bounds) if bounds else None
 
 
 def check_time(
