@@ -89,6 +89,7 @@ TIMED_SOURCES = {
     "charts",
     "dependabot-holds",
     "python-audit",
+    "python-coverage",
     "python-version-forks",
     "pytest-warnings",
     "ruff-temporary",
@@ -716,6 +717,33 @@ def python_fork_entries(
     require(not stale, f"remove stale Python fork reviews: {sorted(stale)}")
 
 
+def coverage_entries(
+    repo: Repository,
+    source: Source,
+    today: date,
+    strict: bool,
+    base: str | None,
+) -> Iterator[Entry]:
+    previous = previous_reviews(repo, base, source.name)
+    for key, review in source.reviews.items():
+        pull, _, path = key.partition(" ")
+        require(
+            re.fullmatch(r"[1-9][0-9]*", pull),
+            "specify an exact pull request number",
+        )
+        exact(path)
+        require(
+            path.startswith(("scripts/", "search/")) and path.endswith(".py"),
+            "specify one Python source path",
+        )
+        repo.read(path)
+        blob = repo.git("hash-object", "--", path).decode().strip()
+        require(blob == review.get("blob"), "stale coverage source blob")
+        row = {"issue": source.issue, **review}
+        yield temporary(key, row, today, strict=strict)
+        check_renewal(row, previous.get(key, {}))
+
+
 def npm_forks(repo: Repository) -> dict[str, tuple[str, ...]]:
     return dependency_versions.multi_versions(
         pair
@@ -1020,6 +1048,7 @@ def entries_for(
         "ci-platform": platform_entries,
         "container": scanner_entries,
         "charts": scanner_entries,
+        "python-coverage": coverage_entries,
         "ruff-temporary": ruff_temporary_entries,
         "pytest-warnings": pytest_warning_entries,
     }.get(name)

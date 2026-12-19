@@ -21,9 +21,11 @@ for lint_action in check format; do
     "$test_image" ruff "$lint_action" "${lint_options[@]}" "${lint_roots[@]}"
   printf 'CI_API_CHECK check=ruff-%s image=%s\n' "$lint_action" "$test_image"
 done
+source scripts/ci/run-pytest.sh
+pytest_selection --api-checkout
 docker run --rm --pull never --network none --user "$(id -u):$(id -g)" --workdir /source \
   --mount "type=bind,src=$project_dir,dst=/source,readonly" \
-  "$test_image" python -m pytest -v --durations=25 tests -m api_checkout
+  "$test_image" python -m pytest -v --durations=25 "${pytest_args[@]}"
 printf 'CI_API_CHECK check=checkout-tests image=%s\n' "$test_image"
 # Use the hosted archive when supplied and the local source tree otherwise.
 staging_source="${CI_CATALOG_STAGING_SOURCE:-$project_dir}"

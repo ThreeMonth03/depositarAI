@@ -659,7 +659,7 @@ class PythonLintWorkflowTests(unittest.TestCase):
         self.assertIn(
             "needs: [lint, core-source, core-host, "
             "core-host-contracts, core-api, web-static, "
-            "image-policy, k3s-offline]",
+            "image-policy, k3s-offline, python-coverage]",
             validate,
         )
         self.assertIn("if: always()", validate)
@@ -686,6 +686,7 @@ class PythonLintWorkflowTests(unittest.TestCase):
                         "WEB_STATIC_RESULT": "success",
                         "IMAGE_POLICY_RESULT": "success",
                         "K3S_RESULT": "success",
+                        "COVERAGE_RESULT": "success",
                     },
                     capture_output=True,
                     timeout=5,

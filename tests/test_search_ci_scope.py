@@ -27,6 +27,9 @@ pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Coverage measurement of child processes adds start-up time to every Python
+# process the web script starts, so widen this hang guard while it runs.
+WEB_SCRIPT_TIMEOUT = 40 if "COVERAGE_PROCESS_CONFIG" in os.environ else 8
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 WEBSITE_SUITES = {
     "private-website-fixture": "oss-policy-common",
@@ -768,7 +771,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             set(jobs),
         )
         validate = jobs["validate"]
-        self.assertCountEqual(validate_dependencies, validate["needs"])
+        self.assertCountEqual(
+            [*validate_dependencies, "python-coverage"], validate["needs"]
+        )
         self.assertEqual(AGGREGATE_GUARD, validate["if"])
         results = next(
             step
@@ -782,6 +787,14 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             self.assertIn(
                 f'test "${variable}" = success', results["run"].splitlines()
             )
+        self.assertEqual(
+            "${{ github.event_name != 'pull_request' && 'success' || "
+            "needs.python-coverage.result }}",
+            results["env"]["COVERAGE_RESULT"],
+        )
+        self.assertIn(
+            'test "$COVERAGE_RESULT" = success', results["run"].splitlines()
+        )
         source_job = jobs["core-source"]
         self.assertEqual("prepare-ci-image", source_job["needs"])
         self.assertIn(
@@ -1406,7 +1419,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 env=client_environment,
                 capture_output=True,
                 text=True,
-                timeout=8,
+                timeout=WEB_SCRIPT_TIMEOUT,
                 check=False,
             )
             calls = (

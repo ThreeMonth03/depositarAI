@@ -217,6 +217,45 @@ with `DOCS_PYTHON` set to the locked handbook interpreter. It runs MkDocs
 in strict mode with navigation and link validation. See
 [Preview the handbook](development.md#preview-handbook).
 
+### Python coverage collection
+
+The hosted coverage job combines source-matched shards from checkout unit,
+core integration, host contract, and runtime tests with CPU-only selections
+from the search image, API checkout, and website common suites. It also
+measures the offline k3s fixtures with the pinned schemas. The search and
+website search-test selections run together so tests in both run once.
+
+Python subprocesses inherit coverage where supported. Docker-backed CI image
+network and lock provisioning probes and the website's image-backed runtime
+checks remain outside these shards. The isolated launcher tests run a copy
+of the source against a fixture manifest and leave those hits unattributed.
+The opt-in area-membership test needs frozen data. The embedded release probe
+uses a synthetic filename that cannot contribute source hits. Lines reached
+only by these checks count as uncovered.
+
+### Changed-line Python coverage
+
+The hosted `python-coverage` job compares the tested PR merge preview
+with the PR base and requires 80% line coverage on eligible changes.
+Diff-cover counts executable Python lines present in the Cobertura report
+and added or modified by the PR. Tests, fixtures, generated Python files,
+and lines omitted by coverage.py are outside this calculation. A PR with
+zero eligible lines passes. The PR summary and Cobertura artifact are
+available on coverage failures.
+
+When available CI fixtures cannot exercise the changed lines in a source file,
+record a temporary risk acceptance in the `python-coverage` reviews in
+`scripts/ci/exception-registry.toml`. Use a key of the form
+`"<PR number> <source path>"` and record the exact `blob` from
+`git hash-object <source path>`, the tracking `issue`, `owner`, `reason`,
+`reviewed` date, and `expires` date. The review can last up to 30 days.
+The gate still checks the remaining eligible lines and the summary states
+which files were excepted. Remove the entry once the coverage gap is resolved.
+
+`make ci-dev` runs the local unit, offline integration, contract, and
+offline runtime lanes and the CPU-only coverage collection. Hosted PR CI
+applies the coverage gate after downloading the host and contract shards.
+
 ## Adding something new
 
 - **Python dependency.** Add it to the consuming group in

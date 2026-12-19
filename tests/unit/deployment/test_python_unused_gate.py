@@ -30,7 +30,7 @@ class PythonUnusedGateWiringTests(unittest.TestCase):
         for command in (
             '"$test_image" bash scripts/ci/python-unused.sh',
             '"$test_image" python -m pytest -v',
-            "-m api_checkout",
+            "pytest_selection --api-checkout",
         ):
             with self.subTest(command=command):
                 self.assertIn(command, source)
