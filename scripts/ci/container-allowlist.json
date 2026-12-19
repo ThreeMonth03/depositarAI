@@ -3,9 +3,9 @@
     "images": ["observability-grafana"],
     "issue": 976,
     "owner": "coordinator",
-    "reviewed": "2026-12-18",
-    "expires": "2027-01-01",
-    "reason": "The Grafana 13.4 Alpine images still carry the affected BusyBox packages. Keep the provisioning runtime on the current variant until an upstream build contains the fix.",
+    "reviewed": "2026-12-19",
+    "expires": "2027-01-18",
+    "reason": "The latest stable Grafana 13.4.0 Alpine image still carries the affected BusyBox packages. The published Ubuntu variant carries fixable HIGH glibc and shadow findings. Keep the Alpine variant pending an upstream rebuild.",
     "packages": [
       {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
       {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-124747"]},
@@ -54,7 +54,7 @@
     "images": ["opensearch-base", "opensearch-search"],
     "issue": 913,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
+    "reviewed": "2026-12-19",
     "expires": "2027-01-10",
     "reason": "The published OpenSearch 3.10.1 image still carries these Amazon Linux packages. A patched base needs catalog, TLS and query parity in #913.",
     "packages": [
@@ -62,8 +62,8 @@
         "CVE-2026-102633", "CVE-2026-113351", "CVE-2026-115506",
         "CVE-2026-117610", "CVE-2026-118370", "CVE-2026-124317",
         "CVE-2026-128241", "CVE-2026-137992", "CVE-2026-139881",
-        "CVE-2026-141595", "CVE-2026-76641", "CVE-2026-76956",
-        "CVE-2026-77214", "CVE-2026-93990"
+        "CVE-2026-141595", "CVE-2026-141596", "CVE-2026-76641",
+        "CVE-2026-76956", "CVE-2026-77214", "CVE-2026-93990"
       ]},
       {"type": "amazon", "name": "glibc", "version": "2.34-231.amzn2023.0.6", "advisories": [
         "CVE-2026-136270", "CVE-2026-84243"
@@ -614,9 +614,9 @@
     "owner": "ThreeMonth03",
     "issue": 714,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2026-12-31",
-    "reason": "The pinned upstream Alloy v1.22.1 image ships Ubuntu shadow packages at 1:4.13+dfsg1-4ubuntu3.2. Refresh the pin once the upstream image uses the fixed 1:4.13+dfsg1-4ubuntu3.4 or later, and verify pod discovery, log redaction and end-to-end collection.",
+    "reviewed": "2026-12-19",
+    "expires": "2027-01-18",
+    "reason": "The latest stable Alloy v1.23.0 image still ships Ubuntu shadow packages at 1:4.13+dfsg1-4ubuntu3.2. Review the next stable build for the fix in 1:4.13+dfsg1-4ubuntu3.4.",
     "packages": [
       {"type": "ubuntu", "name": "login", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]},
       {"type": "ubuntu", "name": "passwd", "version": "1:4.13+dfsg1-4ubuntu3.2", "advisories": ["CVE-2026-150246"]}
@@ -626,22 +626,12 @@
     "images": ["observability-alloy"],
     "issue": 714,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "The Go and OpenTelemetry Collector fixes require an Alloy rebuild or upstream update. Verify Kubernetes pod discovery, access-log redaction, and end-to-end collection before switching the runtime.",
+    "reviewed": "2026-12-19",
+    "expires": "2027-01-18",
+    "reason": "The latest stable Alloy v1.23.0 image clears the Go standard library and OpenTelemetry Collector findings. Its x/net v0.63.0 still needs the fixes in v0.64.0.",
     "packages": [
-      {"type": "gobinary", "name": "go.opentelemetry.io/collector/config/configgrpc", "version": "v1.70.0", "advisories": [
-        "GHSA-vf52-ppm4-c35w"
-      ]},
-      {"type": "gobinary", "name": "go.opentelemetry.io/collector/config/confighttp", "version": "v0.164.0", "advisories": [
-        "GHSA-vf52-ppm4-c35w"
-      ]},
-      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
+      {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
         "CVE-2026-97044", "CVE-2026-97047"
-      ]},
-      {"type": "gobinary", "name": "stdlib", "version": "v1.27.4", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047", "CVE-2026-97048", "CVE-2026-97049",
-        "CVE-2026-97050", "CVE-2026-97053"
       ]}
     ]
   },
@@ -651,9 +641,9 @@
     "owner": "ThreeMonth03",
     "issue": 714,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2026-12-31",
-    "reason": "The pinned upstream Grafana 13.4.0 image ships Alpine BusyBox 1.37.0-r31. Refresh the pin once an upstream image includes Alpine's fixed 1.37.0-r33 or later, and verify dashboard provisioning, authentication and alert rules.",
+    "reviewed": "2026-12-19",
+    "expires": "2027-01-18",
+    "reason": "The latest stable Grafana 13.4.0 Alpine image still ships BusyBox 1.37.0-r31. The published Ubuntu variant carries fixable HIGH glibc and shadow findings. Review the next Alpine build for BusyBox 1.37.0-r33 or later.",
     "packages": [
       {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]},
       {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": ["CVE-2026-38754"]},
@@ -664,9 +654,9 @@
     "images": ["observability-grafana"],
     "issue": 714,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "The Alpine package fixes and the Go and Tempo updates require an upstream refresh or a rebuild. Verify dashboard provisioning, authentication and alert rules with the patched image.",
+    "reviewed": "2026-12-19",
+    "expires": "2027-01-18",
+    "reason": "The latest stable Grafana 13.4.0 Alpine image still reports fixable BusyBox, OpenSSL, Go and Tempo findings. The published Ubuntu variant shares the Go and Tempo findings and carries fixable HIGH glibc and shadow findings.",
     "packages": [
       {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": [
         "CVE-2026-140044"
@@ -706,9 +696,9 @@
     "images": ["observability-loki"],
     "issue": 714,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "The fixes are in the Go runtime and x/net linked into Loki. Verify ingestion, query behavior, and per-tenant retention against the patched image before changing the storage workload.",
+    "reviewed": "2026-12-19",
+    "expires": "2027-01-18",
+    "reason": "The latest stable Loki 3.7.11 image still links Go 1.26.10 and x/net v0.62.0. The upstream Go and x/net fixes require a new Loki build.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
         "CVE-2026-97044", "CVE-2026-97047"
@@ -723,9 +713,9 @@
     "images": ["observability-prometheus"],
     "issue": 714,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "The fixes are in the Go runtime and x/net linked into Prometheus. Verify scrape and alert-rule behavior and TSDB compatibility with the patched image.",
+    "reviewed": "2026-12-19",
+    "expires": "2027-01-18",
+    "reason": "The latest stable Prometheus v3.17.0 image still links Go 1.27.4 and x/net v0.63.0. The upstream Go and x/net fixes require a new Prometheus build.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
         "CVE-2026-97044", "CVE-2026-97047"
@@ -740,64 +730,10 @@
     "images": ["observability-python"],
     "issue": 714,
     "owner": "ThreeMonth03",
-    "reviewed": "2026-12-17",
-    "expires": "2027-01-10",
-    "reason": "The shipped Python helper image needs the fixed Debian packages and Python dependencies. Verify filesystem quota checks, retention updates, and volume compatibility with the refreshed image.",
+    "reviewed": "2026-12-19",
+    "expires": "2027-01-18",
+    "reason": "The refreshed CPython 3.13.18-slim-bookworm digest clears the Debian findings. The current Bookworm and Trixie slim builds still carry the same five bundled Python package findings.",
     "packages": [
-      {"type": "debian", "name": "bsdutils", "version": "1:2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libblkid1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libc-bin", "version": "2.36-9+deb12u14", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "debian", "name": "libc6", "version": "2.36-9+deb12u14", "advisories": [
-        "CVE-2026-136270"
-      ]},
-      {"type": "debian", "name": "libmount1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libpam-modules", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libpam-modules-bin", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libpam-runtime", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libpam0g", "version": "1.5.2-6+deb12u2", "advisories": [
-        "CVE-2025-6020"
-      ]},
-      {"type": "debian", "name": "libsmartcols1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libuuid1", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "libzstd1", "version": "1.5.4+dfsg2-5", "advisories": [
-        "CVE-2026-124851"
-      ]},
-      {"type": "debian", "name": "login", "version": "1:4.13+dfsg1-1+deb12u2", "advisories": [
-        "CVE-2026-150246"
-      ]},
-      {"type": "debian", "name": "mount", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "passwd", "version": "1:4.13+dfsg1-1+deb12u2", "advisories": [
-        "CVE-2026-150246"
-      ]},
-      {"type": "debian", "name": "util-linux", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "util-linux-extra", "version": "2.38.1-5+deb12u3", "advisories": [
-        "CVE-2026-53613"
-      ]},
-      {"type": "debian", "name": "zlib1g", "version": "1:1.2.13.dfsg-1", "advisories": [
-        "CVE-2026-85091"
-      ]},
       {"type": "python-pkg", "name": "msgpack", "version": "1.1.2", "advisories": [
         "CVE-2026-114613", "GHSA-6v7p-g79w-8964"
       ]},
