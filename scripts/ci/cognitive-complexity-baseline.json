@@ -67,7 +67,6 @@
       "_grounded_omissions": 16
     },
     "search/api/conversation/check/files.py": {
-      "date_and_format_search": 17,
       "recover_named_condition": 16,
       "_ground_named_formats": 20,
       "_suffix_patch": 21,
@@ -101,7 +100,7 @@
       "_model_plan": 19,
       "_edit_coverage_files": 16,
       "_clue_fallback": 16,
-      "_before_planning": 20,
+      "_before_planning": 17,
       "_plan": 25,
       "_search_instead": 21
     },

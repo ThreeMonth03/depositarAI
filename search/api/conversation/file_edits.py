@@ -52,6 +52,27 @@ FORMAT_ALIASES = {
     "逗號分隔": "CSV",
     "逗号分隔": "CSV",
 }
+FORMAT_SPECIFIER = re.compile(
+    r"(?:\s|[,，:：–—-]|\bfiles?\b|[檔档]案?|格式)*"
+    r"(?:\bspecifically\b|\bnamely\b|i\.e\.|具體[為为]|指定|也就是)?"
+    r"[\s,:：]*",
+    re.I,
+)
+
+
+def specifies_spreadsheet(family, member):
+    return (
+        family == {"CSV", "XLSX"}
+        and len(member) == 1
+        and member
+        <= {
+            "CSV",
+            "XLSX",
+            "XLS",
+            "ODS",
+            "TSV",
+        }
+    )
 
 
 REPLACEMENT = r"改成|改[為为]|改拿|[換换]成"

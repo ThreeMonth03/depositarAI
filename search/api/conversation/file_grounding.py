@@ -19,6 +19,7 @@ from .condition_edits import ConditionChoice
 from .file_edits import (
     FORMAT_ALIASES,
     FORMAT_FULL_NAMES,
+    FORMAT_SPECIFIER,
     MAX_FORMAT_VALUES,
     NEGATIVE_OPERATION,
     REPLACEMENT,
@@ -33,6 +34,7 @@ from .file_edits import (
     canonical_format_edit,
     exclusion_pattern,
     remove_excluded_inclusion,
+    specifies_spreadsheet,
 )
 from .planner_models import TurnPlan
 from .time import literal_spec, relative_literals
@@ -210,14 +212,14 @@ def _format_evidence(text: str) -> tuple[set[str], set[str]]:
         zip(mentions, mentions[1:], strict=False)
     ):
         between = text[first.end() : second.start()].strip()
-        if between not in {"", ")"} and not (
-            between == "(" and text[second.end() :].lstrip().startswith(")")
-        ):
+        if between == "(" and text[second.end() :].lstrip().startswith(")"):
+            between = ""
+        if between != ")" and not FORMAT_SPECIFIER.fullmatch(between):
             continue
-        if right < left:
+        if specifies_spreadsheet(left, right):
             narrowed.add(index)
             alternatives.update(left - right)
-        if left < right:
+        if specifies_spreadsheet(right, left):
             narrowed.add(index + 1)
             alternatives.update(right - left)
     stated = {
@@ -1122,7 +1124,7 @@ _FILE_REQUEST_EN = re.compile(
     r"\b(?:if (?:available|possible)|for download|search for|look for|"
     r"i['’](?:d|m)|you['’]d|"
     r"a|an|the|i|me|you|we|us|can|could|would|may|do|is|are|there|what|which|"
-    r"please|kindly|thanks|want|need|like|to|have|give|show|list|find|search|"
+    r"please|kindly|specifically|thanks|want|need|like|to|have|give|show|list|find|search|"
     r"get|see|view|help|provide|download|available|all|any|some|only|and|"
     r"or|of|in|on|with|as|about|for|regarding|"
     r"every|files?|formats?|documents?|datasets?|data|records?|versions?)\b",

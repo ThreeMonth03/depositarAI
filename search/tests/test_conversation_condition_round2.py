@@ -2,6 +2,10 @@
 
 from unittest.mock import patch
 
+from pydantic import ValidationError
+
+from search.api.conversation.planner_models import ModelTurnPlan
+from search.api.conversation.wire_types import TOPIC_SENTINELS, SearchState
 from search.api.retrieval.engine import RetrievalEngine
 from search.catalog import spatial
 from search.tests.conversation_test_support import ConversationHTTPCase
@@ -149,28 +153,6 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertTrue(result["state"]["browse"])
                 self.assertIn("DBF", " ".join(result["notices"]))
 
-    def test_condition_words_in_dataset_titles_remain_subject_text(self):
-        for title in (
-            "DBF adoption by libraries",
-            "The Tape Archive Survey",
-            "Ice Cores 2021 to 2017",
-            "Ferry timetables until 2014",
-            "DBF 檔案的館藏演變",
-            "OpenDocument Spreadsheet 教學調查",
-            "2019年至2012年劇團年鑑",
-            "2014年以前的劇院",
-        ):
-            with self.subTest(title=title):
-                query = (
-                    f'Find the dataset "{title}".'
-                    if title.isascii()
-                    else f"找《{title}》資料集"
-                )
-                state = self.planned_turn(query, topic=title)["state"]
-                self.assertEqual(title, state["topic"])
-                self.assertIsNone(state["time"])
-                self.assertIsNone(state["formats"])
-
     def test_spelled_format_names_commit_canonical_extensions(self):
         for query, topic, extension in (
             ("只列出 Keyhole Markup Language 格式的資料", "", "KML"),
@@ -232,6 +214,57 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     else {"start": "2014", "end": None}
                 )
                 self.assertEqual(interval, state["time"])
+
+    def test_condition_words_in_dataset_titles_remain_subject_text(self):
+        for title in (
+            "DBF adoption by libraries",
+            "The Tape Archive Survey",
+            "Ice Cores 2021 to 2017",
+            "Ferry timetables until 2014",
+            "DBF 檔案的館藏演變",
+            "OpenDocument Spreadsheet 教學調查",
+            "2019年至2012年劇團年鑑",
+            "2014年以前的劇院",
+        ):
+            with self.subTest(title=title):
+                query = (
+                    f'Find the dataset "{title}".'
+                    if title.isascii()
+                    else f"找《{title}》資料集"
+                )
+                state = self.planned_turn(query, topic=title)["state"]
+                self.assertEqual(title, state["topic"])
+                self.assertIsNone(state["time"])
+                self.assertIsNone(state["formats"])
+
+    def test_specific_format_overrides_neighboring_family(self):
+        for query, family, expected in (
+            (
+                "Fares: spreadsheets, XLSX specifically",
+                "spreadsheets",
+                ["XLSX"],
+            ),
+            ("種苗: 試算表，指定 ODS 格式", "試算表", ["ODS"]),
+            ("Runoff: spreadsheets or XLSX", "spreadsheets", ["CSV", "XLSX"]),
+            ("港口: 試算表或 XLSX 都可", "試算表", ["CSV", "XLSX"]),
+        ):
+            with self.subTest(query=query):
+                topic = query.split(":", 1)[0]
+                result = self.planned_turn(
+                    query,
+                    topic=topic,
+                    formats=include("CSV", "XLSX"),
+                    decisions=decisions(
+                        topic,
+                        date=None,
+                        file=decision("set", family),
+                        place=None,
+                    ),
+                )
+                self.assertEqual(
+                    expected, result["state"]["formats"]["include"]
+                )
+                self.assertFalse(result["notices"])
 
     def test_region_alias_applies_or_has_a_named_notice(self):
         for alias, region, topic in (
