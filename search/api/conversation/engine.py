@@ -134,12 +134,16 @@ from .planner_models import (
     TurnPlan,
 )
 from .public_replies import MESSAGES, UNAVAILABLE
-from .switch_cues import keeps_switch_area
 from .time import (
     relative_literals,
     time_only,
 )
-from .translation import checked_forms, needs_translation
+from .translation import (
+    TranslationReplyError,
+    call_adapter,
+    checked_forms,
+    needs_translation,
+)
 from .turn_replies import TurnResponse
 from .wire_types import PlanRequest, SearchState, TurnRequest
 
@@ -1991,9 +1995,11 @@ def _switch_base(request, plan):
         kept.add("place")
     if cues.retains_conditions(remainder):
         kept.update(_lexical_carries(remainder))
-    if files_check.carries_named_format(request, decisions):
+    if action_check.carries_named_format(request, decisions):
         kept.add("format")
-    if places.relative_location(request.query) or keeps_switch_area(remainder):
+    if places.relative_location(request.query) or cues.keeps_switch_area(
+        remainder
+    ):
         kept.add("place")
     state = SearchState()
     for group in kept:
@@ -2873,7 +2879,12 @@ class _TurnContext:
         self.stage = key = timed or operation
         tick = time.monotonic()
         try:
-            reply = await self.engine.backend.call(operation, payload, timeout)
+            call = self.engine.backend.call
+            reply = (
+                await call_adapter(call, payload, timeout)
+                if operation == "conversation_translate"
+                else await call(operation, payload, timeout)
+            )
             self.exact_ids = _scope_exact_ids(
                 operation,
                 payload,
@@ -2991,7 +3002,7 @@ class ConversationEngine:
                     TRANSLATION_DEADLINE_S,
                 ),
             )
-        except Exception as error:  # noqa: BLE001
+        except (BackendFailure, TimeoutError, TranslationReplyError) as error:
             LOGGER.warning(
                 "conversation_translation_failed request_id=%s kind=%s",
                 request_id,
@@ -3174,14 +3185,7 @@ class ConversationEngine:
         ):
             return PreparedTurn(plan=place_check.area_refinement())
         if _keeps_explicit_time_for_latest(request):
-            plan = TurnPlan(
-                action="refine",
-                topic=None,
-                time_op="keep",
-                time=None,
-                formats="keep",
-                reason="none",
-            )
+            plan = place_check.area_refinement()
             plan, translate = language_check.prepare_translation(
                 request, plan, cues.read(request.query), translate
             )
