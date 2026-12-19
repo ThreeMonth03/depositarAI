@@ -112,6 +112,26 @@ def issue_change(current, body):
     return "PATCH", f"/{current['number']}", {"body": body, "state": "open"}
 
 
+def tracking_issues(values):
+    return {row.issue for _, rows in values.values() for row in rows}
+
+
+def fixture_report(values, fixture_path, today):
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    current = rolling_issue(fixture["issue_pages"])
+    states = {
+        int(key): row["state"] for key, row in fixture["tracking"].items()
+    }
+    missing = tracking_issues(values) - states.keys()
+    if missing:
+        numbers = ", ".join(f"#{number}" for number in sorted(missing))
+        raise SystemExit(
+            f"Add recorded tracking Issues to --fixture: {numbers}"
+        )
+    previous = previous_counts(current["body"]) if current else {}
+    return render(values, states, previous, today)
+
+
 def publish(values, today, repo):
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo, flags=re.ASCII):
         raise ValueError("Expected a GitHub repository in owner/name form")
@@ -123,9 +143,7 @@ def publish(values, today, repo):
     )
     current = rolling_issue(pages)
     previous = previous_counts(current["body"]) if current else {}
-    tracking = sorted(
-        {row.issue for _, rows in values.values() for row in rows}
-    )
+    tracking = sorted(tracking_issues(values))
     states = {
         number: github(f"{endpoint}/{number}")["state"] for number in tracking
     }
@@ -142,20 +160,22 @@ def main():
         type=Path,
         help="render offline from recorded issue responses",
     )
+    parser.add_argument(
+        "--fixture-root",
+        type=Path,
+        help="read the tracked registry from a fixture Git checkout",
+    )
     parser.add_argument("--date", type=date.fromisoformat)
     args = parser.parse_args()
+    if args.fixture_root and not args.fixture:
+        parser.error("--fixture-root requires --fixture")
     today = args.date or datetime.now(UTC).date()
-    values, errors = collect(Repository(ROOT), today, strict=False)
+    root = args.fixture_root or ROOT
+    values, errors = collect(Repository(root), today, strict=False)
     if errors:
         raise SystemExit("\n".join(errors))
     if args.fixture:
-        fixture = json.loads(args.fixture.read_text())
-        current = rolling_issue(fixture["issue_pages"])
-        states = {
-            int(key): val["state"] for key, val in fixture["tracking"].items()
-        }
-        previous = previous_counts(current["body"]) if current else {}
-        print(render(values, states, previous, today), end="")
+        print(fixture_report(values, args.fixture, today), end="")
     else:
         publish(values, today, os.environ["GITHUB_REPOSITORY"])
 
