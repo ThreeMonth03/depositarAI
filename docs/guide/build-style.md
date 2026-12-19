@@ -256,6 +256,31 @@ which files were excepted. Remove the entry once the coverage gap is resolved.
 offline runtime lanes and the CPU-only coverage collection. Hosted PR CI
 applies the coverage gate after downloading the host and contract shards.
 
+### Python size and changed-line checks
+
+Run `make static-lint` from the locked CI lint environment. The same `lint`
+job uses the comparison base in the `ci-dev` receipt locally and the PR
+base SHA on GitHub. To reproduce a specific comparison, set `BASE_SHA`
+to its commit.
+
+- Complexipy limits cognitive complexity to 15 per Python function.
+  Extract an independent decision into a helper or use guard clauses to
+  reduce nesting.
+- Production Python modules under `search/`, `scripts/` and `deploy/`
+  have a 1,000-line ceiling. Move an independent responsibility to a
+  separate module when a file exceeds its ceiling.
+- Ruff `PLR0913` limits new or expanded signatures to seven parameters
+  using Ruff's parameter-counting rules. Group related inputs or split
+  the operation.
+- Reviewdog checks Ruff diagnostics on added or edited lines for
+  `ARG001`, the selected stable `SIM` codes, `PTH` and `TRY`. The
+  selection lives in `scripts/ci/ruff-changed.toml` and excludes
+  `SIM117`, `PTH208`, `TRY003` and `TRY301`.
+
+The cognitive-complexity and module-length baselines record inherited
+scores and line counts. Lower the recorded value when an entry shrinks
+and remove it once it meets the limit. CI rejects new or growing debt.
+
 ## Adding something new
 
 - **Python dependency.** Add it to the consuming group in

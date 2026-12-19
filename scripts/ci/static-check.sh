@@ -11,14 +11,23 @@ base_commit() {
   fi
 }
 
+review_added() {
+  reviewdog -f=rdjson -filter-mode=added -fail-level=any -reporter=local -diff="$1"
+}
+
 case "${1:?Select a static check}" in
   imports)
     base=$(base_commit)
     ruff check --config ruff.toml --config 'lint.per-file-ignores = {}' \
       --no-cache --select I --exit-zero --output-format rdjson \
       search scripts tests deploy |
-      reviewdog -f=rdjson -filter-mode=added -fail-level=any \
-        -diff="git diff --no-ext-diff --no-color $base HEAD --"
+      review_added "git diff --no-ext-diff --no-color $base HEAD --"
+    ;;
+  ruff-changed)
+    base=$(base_commit)
+    ruff check --config scripts/ci/ruff-changed.toml --no-cache \
+      --output-format rdjson --exit-zero -- search scripts tests deploy |
+      review_added "git diff -U0 --no-ext-diff --no-textconv --no-color $base --"
     ;;
   type-baseline)
     base=$(base_commit)

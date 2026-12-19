@@ -1,0 +1,14 @@
+# Families that `static-check.sh ruff-changed` reviews on added lines only.
+extend = "../../ruff.toml"
+
+[lint]
+# SIM117 needs separate review. Include only the selected stable SIM codes.
+select = [
+    "ARG001", "PTH", "TRY",
+    "SIM101", "SIM102", "SIM103", "SIM105", "SIM107", "SIM108", "SIM109",
+    "SIM110", "SIM112", "SIM113", "SIM114", "SIM115", "SIM116", "SIM118",
+    "SIM201", "SIM202", "SIM208", "SIM210", "SIM211", "SIM212", "SIM220",
+    "SIM221", "SIM222", "SIM223", "SIM300", "SIM401", "SIM905", "SIM910",
+    "SIM911",
+]
+ignore = ["PTH208", "TRY003", "TRY301"]

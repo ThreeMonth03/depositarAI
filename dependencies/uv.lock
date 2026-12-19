@@ -267,6 +267,32 @@ wheels = [
 ]
 
 [[package]]
+name = "complexipy"
+version = "8.3.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/84/04/b473a547aba2a1971315bd30ec720645ec1cf5a6df39d3271fd9dab7f4c7/complexipy-8.3.0.tar.gz", hash = "sha256:dff07395a875a3410a8ced2edbd8fc611c349b88f05f339c0b64f08bcac366c1", size = 239890, upload-time = "2026-10-27T04:59:13.569Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1f/c5/eab5867f8ff3e68f8c7929f952e4ff9f9208758925c2981c671844665ea3/complexipy-8.3.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:c9d2de9352c1237b1ca3e3ee6b99d52f8926c30cb63569d46e502b2c04a3a795", size = 4816131, upload-time = "2026-10-27T04:56:17.842Z" },
+    { url = "https://files.pythonhosted.org/packages/18/c0/230eb4cad384799b4a2035d4c58fc435f8523006be1aafb2109ab1665890/complexipy-8.3.0-cp310-cp310-musllinux_1_2_x86_64.whl", hash = "sha256:74364e4c0095594469dc761a510c970bf9ab1e51285099205fa64e8ad526dbb1", size = 5180370, upload-time = "2026-10-27T04:56:23.008Z" },
+    { url = "https://files.pythonhosted.org/packages/34/0d/10d20e78d32aadf3ad7f560b42f4e420ee9ebe97eb1374fa520562280f26/complexipy-8.3.0-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:f52c686059eead320d4d6a53929480a37241e66f5838bc3264fdd4e16d4e8a0c", size = 4815641, upload-time = "2026-10-27T04:56:38.841Z" },
+    { url = "https://files.pythonhosted.org/packages/87/f8/005a1633db4d2149263429ac64ecc6cc97d45448c7b634d3a93cbc2a2dcd/complexipy-8.3.0-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:1dfadf5071a1cdd31f0dcac5222cff9a54edd2507fc7ba01108e4a9fa9f08d15", size = 5180123, upload-time = "2026-10-27T04:56:43.751Z" },
+    { url = "https://files.pythonhosted.org/packages/74/fd/5a0010d3c47362967e9f839f5845333e4326efdfa3092162ad36b770475f/complexipy-8.3.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:197e37a0d64f2f455f4d4443118cf24d6cabfbf4eaec056a2cb2913bfd64f18c", size = 4812854, upload-time = "2026-10-27T04:57:00.072Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/92/a904bd4690172e15f248b5f1f60683cb25c4ed2430a7b2c313e2d3c76f50/complexipy-8.3.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:c8dd369bced4d60331774239c1d86b707131f1addbdeb22edfba9c92173c39f1", size = 5176515, upload-time = "2026-10-27T04:57:04.804Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/1d/c4a04505ade6e0c768b8725bf52ca90b7be0cf7858b528dcbd3c8028bdda/complexipy-8.3.0-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:e0faf8e2ddf619a1b36ec19f3d0be0dba7c38e88060c81f39485fcf72ea3ccb7", size = 4812261, upload-time = "2026-10-27T04:57:21.224Z" },
+    { url = "https://files.pythonhosted.org/packages/07/14/5f7cbad24b2b8533590f56f8e766670cf113be32c25e3dd42d04d57f9242/complexipy-8.3.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:42fc18b724296d237ca82a3447acceedffdb19a3632d82fd7dccbb643343873b", size = 5176034, upload-time = "2026-10-27T04:57:25.955Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/5e/35c4591ad2e89c8d6511ac0d3f96d95d0c8440c72305bf64fd56ce2f4a47/complexipy-8.3.0-cp314-cp314-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:f0e4ba28ada6408fec44e37131d1ca51e7d9909f74addb39a45b739992c321e6", size = 4814237, upload-time = "2026-10-27T04:57:42.767Z" },
+    { url = "https://files.pythonhosted.org/packages/ae/e6/1c1a56115728cdd1be3cbecf67165676bc50a65ed0408882353029ae9aeb/complexipy-8.3.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:e654ee4d9b08024089a2ec1a0e1a349c7cf79d9719d38f3fbf15348bf22c31ea", size = 5178365, upload-time = "2026-10-27T04:57:47.728Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/06/f87b23f776a7d21e070ca1b2f98ba4aee0bc4ebdd146f1c65ef41765d83d/complexipy-8.3.0-cp314-cp314t-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:f569d0ed8d7323c9fa4d35cc8768bee7dfbebb27a97853e0cb4bda8282401180", size = 4810123, upload-time = "2026-10-27T04:58:00.271Z" },
+    { url = "https://files.pythonhosted.org/packages/28/3d/1ac3cd0e18568a7b0b317608ef82796452f2d5a3b2339aba0b686b384454/complexipy-8.3.0-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:0135dda3be1af1b0ee33ba006cfebca91b38258fb176e0e6d23f15cc36fc280d", size = 5174520, upload-time = "2026-10-27T04:58:05.657Z" },
+    { url = "https://files.pythonhosted.org/packages/93/10/6388c2b9ae72cd62df1e9360e9e28b2939eaf4de242761fabc7515dbbc68/complexipy-8.3.0-cp315-cp315-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:8915a337042f1153ea841304907e28ab61685a51ac7f08775a4c010dd3c11810", size = 4814766, upload-time = "2026-10-27T04:58:12.814Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/f9/f094cdb3bd6334ceb5137c363a8ae49e8c90677d4c56595d710c7c9cc7ff/complexipy-8.3.0-cp315-cp315t-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:f5bb34c3f6b602a405edc86c0db607bf905d5cc7662b10f64d399b4489f665b0", size = 4810689, upload-time = "2026-10-27T04:58:19.112Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/3b/082492b7b12c2e7ae1799b490cb0c6fc1af247e4daa5e30dc29991a5c93b/complexipy-8.3.0-cp39-cp39-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:2156fb611929cc9e7747bb1133295637bb845710d40a2c381f071b09c35959a1", size = 4817989, upload-time = "2026-10-27T04:58:49.564Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/eb/af05f7fe39d4c95035d729bbdb2d907abcf93ea3e0b3b906a22ac1f704c3/complexipy-8.3.0-cp39-cp39-musllinux_1_2_x86_64.whl", hash = "sha256:99caa873b4942addff2d625a6d87d085716dbcf9e35c54d59ba2c4121c8ffc77", size = 5184251, upload-time = "2026-10-27T04:58:54.203Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/dd/28932b32dafa1847d7ccf91e36341e46db92d67882bf2466bf6eace8c5ca/complexipy-8.3.0-pp311-pypy311_pp73-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:10247b4b7a1470a549aee98e79387e37020c77c5b4fb7038e50c369c75249c7f", size = 4819095, upload-time = "2026-10-27T04:59:07.198Z" },
+    { url = "https://files.pythonhosted.org/packages/46/ac/91bf8775f44b1ef656c45c028c12a72595cfec07b883f8429684294d25c7/complexipy-8.3.0-pp311-pypy311_pp73-musllinux_1_2_x86_64.whl", hash = "sha256:510cb2cd2b7bcc06db61eb1c386acff2ccee608137b128ed1adc4dc1600fce6c", size = 5186029, upload-time = "2026-10-27T04:59:11.862Z" },
+]
+
+[[package]]
 name = "coverage"
 version = "7.18.0"
 source = { registry = "https://pypi.org/simple" }
@@ -353,6 +379,7 @@ checkout = [
     { name = "anyio", marker = "python_full_version == '3.13.*'" },
     { name = "asgi-lifespan", marker = "python_full_version == '3.13.*'" },
     { name = "certifi", marker = "python_full_version == '3.13.*'" },
+    { name = "complexipy", marker = "python_full_version == '3.13.*'" },
     { name = "coverage", marker = "python_full_version == '3.13.*'" },
     { name = "django", marker = "python_full_version == '3.13.*'" },
     { name = "djangorestframework", marker = "python_full_version == '3.13.*'" },
@@ -414,6 +441,7 @@ docs = [
     { name = "watchdog", marker = "python_full_version >= '3.10'" },
 ]
 lint = [
+    { name = "complexipy" },
     { name = "ruff" },
     { name = "tomli", marker = "python_full_version < '3.11' or (extra == 'group-24-depositarai-dependencies-api' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-api-test' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-checkout' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-coverage-report' and extra == 'group-24-depositarai-dependencies-docs') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-lint-ci') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-reranker') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-typecheck') or (extra == 'group-24-depositarai-dependencies-docs' and extra == 'group-24-depositarai-dependencies-web')" },
     { name = "vulture" },
@@ -502,6 +530,7 @@ checkout = [
     { name = "anyio", marker = "python_full_version == '3.13.*'", specifier = "==4.16.0" },
     { name = "asgi-lifespan", marker = "python_full_version == '3.13.*'", specifier = "==2.1.0" },
     { name = "certifi", marker = "python_full_version == '3.13.*'", specifier = "==2026.11.20" },
+    { name = "complexipy", marker = "python_full_version == '3.13.*'", specifier = "==8.3.0" },
     { name = "coverage", marker = "python_full_version == '3.13.*'", specifier = "==7.18.0" },
     { name = "django", marker = "python_full_version == '3.13.*'", specifier = "==5.2.20" },
     { name = "djangorestframework", marker = "python_full_version == '3.13.*'", specifier = "==3.18.3" },
@@ -564,6 +593,7 @@ docs = [
     { name = "watchdog", marker = "python_full_version >= '3.10'", specifier = "==6.0.0" },
 ]
 lint = [
+    { name = "complexipy", specifier = "==8.3.0" },
     { name = "ruff", specifier = "==0.17.7" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = "==2.5.0" },
     { name = "vulture", specifier = "==2.16" },
