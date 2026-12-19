@@ -2,14 +2,12 @@
 
 from unittest.mock import patch
 
-from pydantic import ValidationError
-
 from search.api.conversation.planner_models import ModelTurnPlan
-from search.api.conversation.wire_types import TOPIC_SENTINELS, SearchState
+from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
 from search.catalog import spatial
-from search.tests.conversation_test_support import ConversationHTTPCase
-from search.tests.fixtures import include
+from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
+from search.tests.fixtures import KEY, include
 from search.tests.test_conversation_decisions import coverage, decision
 
 
@@ -115,8 +113,8 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 applied = result["state"]["formats"] or {}
                 self.assertNotIn("PDF", applied.get("exclude", []))
 
-    def test_topic_sentinels_cannot_reach_committed_state(self):
-        for sentinel in sorted(TOPIC_SENTINELS):
+    def test_model_topic_sentinels_are_omitted(self):
+        for sentinel in ("clear", "keep", " Ｋｅｅｐ ", "ＣＬＥＡＲ"):
             with self.subTest(sentinel=sentinel):
                 plan = ModelTurnPlan(
                     action="new_search",
@@ -126,8 +124,29 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     reason="none",
                 ).compile()
                 self.assertEqual("", plan.apply(SearchState()).topic)
-                with self.assertRaises(ValidationError):
-                    SearchState(topic=sentinel)
+
+    def test_literal_topics_survive_fallback_and_session_resume(self):
+        for topic in ("Keep", "ＣＬＥＡＲ"):
+            with self.subTest(topic=topic):
+                self.use_model_output(topic=None)
+                fresh = self.send(query=topic)
+                self.assertEqual(200, fresh.status_code, fresh.text)
+                self.assertEqual("degraded", fresh.json()["status"])
+                state = {"topic": topic, "formats": {"include": ["CSV"]}}
+                for edit in (
+                    {"op": "repeat"},
+                    {"op": "remove", "group": "formats_include"},
+                ):
+                    reply = self.client.post(
+                        "/v1/turn",
+                        headers={"Authorization": "Bearer " + KEY},
+                        json={"state": state, "edit": edit, "context": CLOCK},
+                    )
+                    self.assertEqual(200, reply.status_code, reply.text)
+                    self.assertEqual(
+                        SearchState(topic=topic).topic,
+                        reply.json()["state"]["topic"],
+                    )
 
     def test_topicless_fallback_keeps_written_conditions(self):
         for query, excluded in (

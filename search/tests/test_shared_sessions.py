@@ -47,6 +47,7 @@ from search.web.redis_sessions import (
     _READ_TURN,
     _UPDATE,
     KEY_PREFIX,
+    SCHEMA,
     RedisSessions,
     _decode,
     _encode,
@@ -103,6 +104,33 @@ class SessionSchemaTests(unittest.TestCase):
             self.assertEqual(schema, json.loads(encoded)["schema_version"])
             self.assertEqual(session.state, _decode(encoded).state)
             self.assertEqual(pending_choice, _decode(encoded).pending_choice)
+
+    def test_literal_topic_words_survive_a_stored_record(self):
+        # Planner sentinels are dropped at model admission; a user who
+        # searches for the same words keeps them through a session resume.
+        for topic in ("Keep", "ＣＬＥＡＲ"):
+            with self.subTest(topic=topic):
+                saved = {
+                    "schema_version": SCHEMA,
+                    "owner": "a" * 64,
+                    "client": "a" * 32,
+                    "version": 1,
+                    "state": {"topic": topic, "formats": {"include": ["CSV"]}},
+                    **dict.fromkeys(
+                        (
+                            "network",
+                            "pending",
+                            "overview",
+                            "overview_version",
+                            "last_attempt",
+                            "snapshot_id",
+                        )
+                    ),
+                }
+                self.assertEqual(
+                    SearchState(topic=topic).topic,
+                    _decode(json.dumps(saved).encode()).state.topic,
+                )
 
     def test_anchor_only_state_restores_from_rollback_bound_catalog_state(
         self,
