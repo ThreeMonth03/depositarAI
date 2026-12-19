@@ -282,6 +282,14 @@ class PythonGateTests(unittest.TestCase):
             "    return cleaned\n",
         )
 
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_processes_started_with_a_shell(self):
+        self.assert_changed_ruff_rule(
+            "S605", 'import os\n\nos.system("true")\n'
+        )
+
     def assert_changed_ruff_rule(self, code, source):
         self.write(SOURCE, source)
         self.commit_base()

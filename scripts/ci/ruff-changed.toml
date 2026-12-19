@@ -8,8 +8,10 @@ extend = "../../ruff.toml"
 # UP040, UP042: alias evaluation and enum string behavior can change.
 # UP046, UP047: type parameter rewrites can change variance or resolution.
 # UP048, UP051, UP052: wait for these preview rules to stabilize.
+# S606 flags deliberate exec calls that replace the current process.
+# S607 flags tools intentionally resolved through the configured PATH.
 select = [
-    "ARG001", "B023", "PERF401", "PTH", "TRY", "UP",
+    "ARG001", "B023", "PERF401", "PTH", "S605", "TRY", "UP",
     "SIM101", "SIM102", "SIM103", "SIM105", "SIM107", "SIM108", "SIM109",
     "SIM110", "SIM112", "SIM113", "SIM114", "SIM115", "SIM116", "SIM118",
     "SIM201", "SIM202", "SIM208", "SIM210", "SIM211", "SIM212", "SIM220",
