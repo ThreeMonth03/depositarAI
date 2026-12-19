@@ -6,7 +6,7 @@ from typing import Annotated, Literal, TypeVar, overload
 from pydantic import Field, field_validator
 
 from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
-from search.planning.conditions import FORMAT_SPELLINGS, FormatName
+from search.planning.conditions import FORMAT_SPELLINGS, FORMATS, FormatName
 
 from ..retrieval.schemas import (
     CatalogCondition,
@@ -58,6 +58,23 @@ FORMAT_SPECIFIER = re.compile(
     r"[\s,:：]*",
     re.I,
 )
+_FORMAT_NAME_SPACING = re.compile(r"[-\s]+")
+
+
+def format_word_values(word: str) -> tuple[str, ...]:
+    """Map a matched format word to its canonical values."""
+    word = _FORMAT_NAME_SPACING.sub(" ", word.upper())
+    if word.startswith("SPREADSHEET") or word.endswith(("試算表", "试算表")):
+        return ("CSV", "XLSX")
+    if word.startswith(("可編輯", "可编辑", "EDITABLE ")):
+        return ("DOCX",)
+    if (
+        word.endswith("S")
+        and word not in FORMATS
+        and (word[:-1] in FORMATS or word[:-1] in FORMAT_ALIASES)
+    ):
+        word = word[:-1]
+    return (FORMAT_ALIASES.get(word, word),)
 
 
 def specifies_spreadsheet(family, member):
