@@ -2058,6 +2058,27 @@ class CutoverChartTests(unittest.TestCase):
         self.assertEqual("seed", seed["template"]["metadata"]["labels"][key])
         self.assertEqual("0123456789abcdef", api["Service"]["selector"][key])
 
+    def test_refresh_slot_release_preserves_the_seed_deployment(self):
+        def api_objects(slot):
+            result = self.render("--set-string", f"cutover.refreshSlot={slot}")
+            self.assertEqual(0, result.returncode, result.stderr)
+            return {
+                row["kind"]: row
+                for row in yaml.safe_load_all(result.stdout)
+                if row and row["metadata"]["name"] == "conversation-api"
+            }
+
+        slot = "0123456789012345"
+        seed = api_objects("seed")
+        promoted = api_objects(slot)
+        key = "depositarai-catalog-slot"
+        self.assertEqual(slot, promoted["Service"]["spec"]["selector"][key])
+        self.assertEqual(seed["Deployment"], promoted["Deployment"])
+        self.assertEqual(
+            "seed",
+            promoted["Deployment"]["spec"]["selector"]["matchLabels"][key],
+        )
+
     def test_cutover_starts_with_gpu_redis_and_office_disabled(self):
         result = self.render()
         self.assertEqual(0, result.returncode, result.stderr)

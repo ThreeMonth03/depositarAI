@@ -3,15 +3,20 @@
 import argparse
 import json
 import os
+import re
 import stat
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from search.operations.deployment import k3s_certificates, k3s_tls
+from search.operations.deployment import (
+    k3s_certificates,
+    k3s_refresh_record,
+    k3s_tls,
+)
 from search.operations.deployment.k3s_affinity import check_affinity
-from search.operations.shared import persistent_usage
+from search.operations.shared import persistent_usage, private_io
 from search.operations.shared.gpu_identity import GPU_UUID
 from search.operations.shared.paths import paths_overlap
 from search.serialization import strict_json
@@ -20,6 +25,7 @@ HARD_LIMIT = persistent_usage.MODEL_CACHE_BYTES
 MAX_AGE = 120
 MAX_INPUT = 4 * 1024**2
 RUNTIMES = ("kubernetes", "docker", "host")
+REFRESH_SLOT_REFUSAL = "k3s_release_refresh_slot_mismatch"
 
 
 @dataclass(frozen=True)
@@ -352,6 +358,17 @@ def main(argv=None):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--cpu-storage", action="store_true")
     modes.add_argument("--release-tls", action="store_true")
+    modes.add_argument(
+        "--active-refresh-slot",
+        type=Path,
+        metavar="REFRESH_ROOT",
+        help="read the committed active slot from the refresh root",
+    )
+    parser.add_argument(
+        "--refresh-root",
+        type=Path,
+        help="check the rendered and live Service slots during release",
+    )
     parser.add_argument("--kubeconfig", type=Path)
     parser.add_argument("--namespace")
     modes.add_argument(
@@ -365,8 +382,16 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.release_tls:
         return release_tls_preflight(parser, args)
-    if args.kubeconfig is not None or args.namespace is not None:
-        parser.error("--kubeconfig and --namespace require --release-tls")
+    if any(
+        value is not None
+        for value in (args.kubeconfig, args.namespace, args.refresh_root)
+    ):
+        parser.error(
+            "--kubeconfig, --namespace and --refresh-root "
+            "require --release-tls"
+        )
+    if args.active_refresh_slot is not None:
+        return active_slot_preflight(parser, args)
     if args.pod_affinity:
         if args.evidence or args.private_refusal:
             parser.error("--pod-affinity takes no evidence or refusal file")
@@ -395,8 +420,67 @@ def main(argv=None):
     return storage_preflight(args)
 
 
+def _active_refresh_slot(root):
+    try:
+        fd = private_io.open_directory(root)
+        try:
+            state = k3s_refresh_record.read_record(fd)
+        finally:
+            os.close(fd)
+        if "pending" not in state:
+            slot = state["active"]["slot"]
+            if re.fullmatch(r"seed|[0-9a-f]{16}", slot):
+                return slot
+    except (KeyError, OSError, RecursionError, TypeError, ValueError):
+        return None
+    return None
+
+
+def _slot_refusal():
+    return {"status": "blocked", "code": REFRESH_SLOT_REFUSAL}
+
+
+def active_slot_preflight(parser, args):
+    if args.evidence or args.private_refusal:
+        parser.error("--active-refresh-slot takes only the refresh root")
+    slot = _active_refresh_slot(args.active_refresh_slot)
+    report = (
+        _slot_refusal()
+        if slot is None
+        else {"status": "ready", "code": "ok", "slot": slot}
+    )
+    print(json.dumps(report))
+    return int(slot is None)
+
+
+def _refresh_slot_matches(workloads, root, get_resource):
+    slot = _active_refresh_slot(root)
+    if slot is None:
+        return False
+    api, label = k3s_refresh_record.API, k3s_refresh_record.SLOT
+    try:
+        [candidate] = [
+            row
+            for row in workloads
+            if row["kind"] == "Service" and row["metadata"]["name"] == api
+        ]
+        if candidate["spec"]["selector"][label] != slot:
+            return False
+        live = get_resource("service", api)
+        return live["spec"]["selector"][label] == slot
+    except (
+        KeyError,
+        OSError,
+        RecursionError,
+        TypeError,
+        ValueError,
+        subprocess.SubprocessError,
+    ):
+        return False
+
+
 def release_tls_preflight(parser, args):
-    """Check Secret references from the chart render about to be released."""
+    """Check release certificate references and the slot on refresh sites."""
     if not all((args.evidence, args.kubeconfig, args.namespace)):
         parser.error(
             "--release-tls requires rendered YAML, kubeconfig and namespace"
@@ -404,7 +488,7 @@ def release_tls_preflight(parser, args):
     if args.private_refusal is not None:
         parser.error("--release-tls does not take --private-refusal")
 
-    def get_secret(name):
+    def get_resource(kind, name):
         result = subprocess.run(
             [
                 "kubectl",
@@ -413,7 +497,7 @@ def release_tls_preflight(parser, args):
                 "--namespace",
                 args.namespace,
                 "get",
-                "secret",
+                kind,
                 name,
                 "-o",
                 "json",
@@ -427,7 +511,14 @@ def release_tls_preflight(parser, args):
 
     try:
         workloads = _release_workloads(args.evidence, args.namespace)
-        report = k3s_certificates.inspect(workloads, get_secret)
+        if args.refresh_root is not None and not _refresh_slot_matches(
+            workloads, args.refresh_root, get_resource
+        ):
+            report = _slot_refusal()
+        else:
+            report = k3s_certificates.inspect(
+                workloads, lambda name: get_resource("secret", name)
+            )
     except (OSError, TypeError, ValueError, KeyError, RecursionError):
         report = {"status": "blocked", "code": "k3s_tls_release_input_invalid"}
     print(json.dumps(report))

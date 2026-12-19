@@ -5,7 +5,15 @@ export KUBECONFIG=fixture-kubeconfig
 
 python3() {
   if [[ $* == *search.operations.deployment.k3s_preflight* ]]; then
+    if [[ $4 == --active-refresh-slot && $5 == fixture-refresh-root ]]; then
+      printf '%s\n' '{"slot":"0123456789abcdef"}'
+      return 0
+    fi
     [[ $4 == --release-tls && -s $5 ]] || return 2
+    if [[ ${10:-} == --refresh-root ]]; then
+      [[ ${11:-} == fixture-refresh-root ]] || return 2
+      return "${slot_refusal:-0}"
+    fi
     return "${tls_refusal:-0}"
   fi
   local usage=${image_usage:-79}
@@ -19,7 +27,7 @@ python3() {
 
 k3s_release_conditional_probe() {
   local tls_refusal=1
-  if k3s_release fixture fixture; then
+  if k3s_release fixture fixture ""; then
     return 1
   fi
 }

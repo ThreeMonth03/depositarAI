@@ -27,6 +27,13 @@ from search.operations.catalog import (
 )
 from search.operations.catalog.transport import MAX_CA_BYTES, OpenSearchClient
 from search.operations.deployment import k3s_certificates, k3s_tls
+from search.operations.deployment.k3s_refresh_record import (
+    API,
+    MAX_BYTES,
+    SLOT,
+    STATE,
+    read_record,
+)
 from search.operations.metadata import sync
 from search.operations.shared import private_io, source_identity
 from search.secrets import read_secret
@@ -35,9 +42,6 @@ from search.transport.http import HTTPRequest, UrllibTransport
 from search.transport.version import verify_ready
 
 NAMESPACE = "depositarai-shadow"
-API = "conversation-api"
-SLOT = "depositarai-catalog-slot"
-STATE = "refresh.json"
 VERIFY_RESERVE = 120
 ROLLBACK_RESERVE = 60
 READINESS_RETRY_DELAY = 3
@@ -541,9 +545,7 @@ def refresh_once(
 
 def _read_state(cluster, cfg, fd, *, rollback=False):
     try:
-        return strict_json(
-            private_io.read_file(fd, STATE, mode=0o600, max_bytes=32768)
-        )
+        return read_record(fd)
     except FileNotFoundError:
         check(not rollback)
         return {
@@ -596,7 +598,7 @@ def run(cfg, *, rollback=False, progress=None):
         def save():
             private_io.verify_directory(fd, root)
             private_io.write_json(
-                fd, STATE, state, replace=True, max_bytes=32768
+                fd, STATE, state, replace=True, max_bytes=MAX_BYTES
             )
 
         cluster = Cluster(

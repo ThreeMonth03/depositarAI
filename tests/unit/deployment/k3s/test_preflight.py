@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -12,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.operations.deployment import k3s_preflight as preflight
+from search.operations.deployment import k3s_refresh_record as refresh_record
 
 NOW = 2_000_000_000
 GIB = 1024**3
@@ -298,3 +300,135 @@ class PreflightTests(unittest.TestCase):
             with self.subTest(extra=extra):
                 inventory["host"] = {**row, **extra}
                 self.check("preflight_evidence_incomplete")
+
+
+class ReleaseSlotTests(unittest.TestCase):
+    promoted = "0123456789abcdef"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.record = self.root / refresh_record.STATE
+        self.render = self.root / "release.yaml"
+        self.kubectl = self.enterContext(patch.object(subprocess, "run"))
+        self.tls = self.enterContext(
+            patch.object(
+                preflight.k3s_certificates,
+                "inspect",
+                return_value={"status": "ready", "code": "ok"},
+            )
+        )
+        self.write_record(self.promoted)
+
+    def write_record(self, slot, **extra):
+        record = {"active": {"slot": slot}, "service_uid": "fixture", **extra}
+        self.record.write_text(json.dumps(record))
+        self.record.chmod(0o600)
+
+    @staticmethod
+    def service(slot):
+        selector = {} if slot is None else {refresh_record.SLOT: slot}
+        return {
+            "kind": "Service",
+            "metadata": {"name": refresh_record.API, "namespace": "fixture"},
+            "spec": {"selector": selector},
+        }
+
+    def release(self, candidate, live):
+        self.render.write_text(json.dumps(self.service(candidate)))
+        self.kubectl.return_value.stdout = json.dumps(
+            self.service(live)
+        ).encode()
+        return self.invoke(
+            "--release-tls",
+            str(self.render),
+            "--kubeconfig",
+            "fixture-kubeconfig",
+            "--namespace",
+            "fixture",
+            "--refresh-root",
+            str(self.root),
+        )
+
+    def invoke(self, *args):
+        output = StringIO()
+        with redirect_stdout(output):
+            status = preflight.main(args)
+        return status, json.loads(output.getvalue())
+
+    def assert_slot_refusal(self, result):
+        self.assertEqual(
+            (
+                1,
+                {
+                    "status": "blocked",
+                    "code": "k3s_release_refresh_slot_mismatch",
+                },
+            ),
+            result,
+        )
+
+    def test_matching_slots_allow_certificate_preflight(self):
+        self.assertEqual(
+            (0, {"status": "ready", "code": "ok"}),
+            self.release(self.promoted, self.promoted),
+        )
+        self.kubectl.assert_called_once_with(
+            [
+                "kubectl",
+                "--kubeconfig",
+                "fixture-kubeconfig",
+                "--namespace",
+                "fixture",
+                "get",
+                "service",
+                "conversation-api",
+                "-o",
+                "json",
+            ],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=15,
+            check=True,
+        )
+        self.tls.assert_called_once()
+
+    def test_seed_candidate_after_promotion_is_blocked(self):
+        self.assert_slot_refusal(self.release("seed", self.promoted))
+        self.tls.assert_not_called()
+
+    def test_stale_record_is_blocked_even_when_candidate_matches_it(self):
+        self.write_record("seed")
+        self.assert_slot_refusal(self.release("seed", self.promoted))
+        self.kubectl.assert_called_once()
+
+    def test_pending_record_is_blocked_even_when_slots_agree(self):
+        self.write_record(self.promoted, pending={"slot": "f" * 16})
+        self.assert_slot_refusal(self.release(self.promoted, self.promoted))
+
+    def test_missing_record_is_blocked_even_when_slots_agree(self):
+        self.record.unlink()
+        self.assert_slot_refusal(self.release("seed", "seed"))
+
+    def test_missing_selector_is_blocked(self):
+        for candidate, live in (
+            (None, self.promoted),
+            (self.promoted, None),
+        ):
+            with self.subTest(candidate=candidate, live=live):
+                self.assert_slot_refusal(self.release(candidate, live))
+
+    def test_live_service_read_failure_is_blocked(self):
+        self.kubectl.side_effect = subprocess.CalledProcessError(1, "kubectl")
+        self.assert_slot_refusal(self.release(self.promoted, self.promoted))
+
+    def test_active_slot_output_requires_a_committed_record(self):
+        args = ("--active-refresh-slot", str(self.root))
+        self.assertEqual(
+            (0, {"status": "ready", "code": "ok", "slot": self.promoted}),
+            self.invoke(*args),
+        )
+        self.write_record(self.promoted, pending={"slot": "f" * 16})
+        self.assert_slot_refusal(self.invoke(*args))
+        self.kubectl.assert_not_called()
