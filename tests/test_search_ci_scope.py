@@ -71,9 +71,12 @@ def covered_by_roots(relative: str, roots: tuple[str, ...]) -> bool:
 class SearchCIScopeTests(unittest.TestCase):
     def test_private_runtime_components_are_in_the_product_gate(self) -> None:
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-        self.assertIn(
-            "run: bash scripts/ci/ci.sh core-contracts-runtime", workflow
-        )
+        for check in (
+            "core-host-contracts",
+            "core-host-runtime",
+            "core-host-runtime-docker",
+        ):
+            self.assertIn(f"run: bash scripts/ci/ci.sh {check}", workflow)
         self.assertIn("run: bash scripts/ci/ci.sh core-api", workflow)
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertIn("product-up-private", makefile)
@@ -131,7 +134,7 @@ class SearchCIScopeTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(
             encoding="utf-8"
         )
-        for check_id in ("core-host", "api-images", "core-api"):
+        for check_id in ("core-host-tests", "api-images", "core-api"):
             self.assertIn(f"run: bash scripts/ci/ci.sh {check_id}", workflow)
         self.assertNotIn("research-components:", workflow)
         self.assertNotIn("calendar-research:", workflow)
@@ -754,6 +757,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             "core-source": "SOURCE_RESULT",
             "core-host": "HOST_RESULT",
             "core-host-contracts": "HOST_CONTRACTS_RESULT",
+            "core-host-docker": "HOST_DOCKER_RESULT",
             "core-api": "API_RESULT",
             "web-static": "WEB_STATIC_RESULT",
             "image-policy": "IMAGE_POLICY_RESULT",
@@ -804,25 +808,6 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 for step in source_job["steps"]
             ],
         )
-        for name, phase in (
-            ("core-host", "make test-integration SUITE=core"),
-            (
-                "core-host-contracts",
-                "make test-integration SUITE=contracts\n"
-                "make test-integration SUITE=runtime",
-            ),
-            ("core-api", "make test-api"),
-        ):
-            job = jobs[name]
-            self.assertEqual(["core-source"], job["needs"])
-            self.assertIn(
-                phase,
-                next(
-                    workflow_program(step["run"])
-                    for step in job["steps"]
-                    if step.get("id") == "check"
-                ),
-            )
         for name, suite in WEBSITE_SUITES.items():
             with self.subTest(job=name):
                 self.assert_website_job(name, suite, jobs[name])

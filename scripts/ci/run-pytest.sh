@@ -23,6 +23,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
 
   python_cmd=(python3 -B)
   if [[ -n "${COVERAGE_FILE:-}" ]]; then
+    mkdir -p -- "$(dirname -- "$COVERAGE_FILE")"
     python_cmd+=(-m coverage run --parallel-mode)
   fi
   exec "${python_cmd[@]}" -m pytest -v --durations=25 "$@"

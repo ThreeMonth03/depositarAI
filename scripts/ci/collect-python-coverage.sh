@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
+: "${CI_ENV:?CI_ENV must name the provisioned CI environment}" "${RUNNER_TEMP:?RUNNER_TEMP must name the job temporary directory}"
 
 source scripts/ci/start-python-coverage.sh "$RUNNER_TEMP/python-coverage-checkout"
+measure() {
+  local selection=$1
+  shift
+  local base="$COVERAGE_FILE.$selection"
+  COVERAGE_FILE="$base" "$@"
+  compgen -G "$base.*" >/dev/null
+  printf 'Coverage shard: %s\n' "$selection"
+}
+
 for selection in search-and-web api-checkout web-contract web-trace; do
-  bash scripts/ci/run-pytest.sh "--$selection"
+  measure "$selection" bash scripts/ci/run-pytest.sh "--$selection"
 done
-K3S_STAGING_SCHEMAS="$CI_ENV/fixtures/k3s-staging-schemas" make static-k3s-fixtures
+K3S_STAGING_SCHEMAS="$CI_ENV/fixtures/k3s-staging-schemas" \
+  measure k3s-fixtures make static-k3s-fixtures

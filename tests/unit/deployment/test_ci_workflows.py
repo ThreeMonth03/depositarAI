@@ -481,8 +481,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         ci = workflow_job_steps("ci")
         package = workflow_job_steps("package")
         for job in (
-            "core-host",
-            "core-host-contracts",
+            "core-host-docker",
             *(
                 f"private-website-{suite}"
                 for suite, _ in WEBSITE_SUITES
@@ -500,6 +499,8 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 self.assertIn(installer, commands)
         for job in (
             "core-api",
+            "core-host",
+            "core-host-contracts",
             "private-website-fixture",
             "private-website-browser",
         ):
@@ -514,13 +515,35 @@ class WorkflowSyntaxTests(unittest.TestCase):
             self.assertIn(
                 installer, [step.get("run") for step in package[job]]
             )
-        for steps in (ci["core-host"], package["validate"]):
-            checkout = next(
-                step
-                for step in steps
-                if step.get("uses") == "./.github/actions/checkout-tests"
-            )
-            self.assertEqual(checkout["with"]["extra-group"], "lint-ci")
+        checkout = next(
+            step
+            for step in package["validate"]
+            if step.get("uses") == "./.github/actions/checkout-tests"
+        )
+        self.assertEqual(checkout["with"]["extra-group"], "lint-ci")
+
+    def test_hosted_ci_image_product_tests_run_as_ci(self) -> None:
+        jobs = workflow_job_steps("ci")
+        coverage_steps = (
+            ("core-host", "core-unit", "python-coverage"),
+            ("core-host", "core-host-tests", "python-coverage"),
+            ("core-host-contracts", "core-host-contracts", "python-coverage"),
+            ("core-host-contracts", "core-host-runtime", "python-coverage"),
+            (
+                "python-coverage",
+                "python-coverage-tests",
+                "python-coverage-checkout",
+            ),
+        )
+        for job, check, shard in coverage_steps:
+            with self.subTest(check=check):
+                step = next(
+                    step for step in jobs[job] if step.get("id") == check
+                )
+                self.assertEqual(
+                    f"bash scripts/ci/run-as-ci-user.sh {shard} {{0}}",
+                    step["shell"],
+                )
 
     def test_new_ci_helpers_are_in_the_core_syntax_and_unit_checks(
         self,
@@ -530,6 +553,8 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         for required in (
             "scripts/ci/check-core-shell.sh",
+            "scripts/ci/run-as-ci-user.sh",
+            "scripts/ci/start-python-coverage.sh",
             "scripts/ci/install-compose.sh",
             "scripts/ci/install-test-engine.sh",
             "scripts/ci/install-registry-mirror.sh",
@@ -662,7 +687,10 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         installer = 'bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"'
         engine = 'bash scripts/ci/install-test-engine.sh "$RUNNER_TEMP"'
         for job, gate in (
-            (ci["core-host"], "make test-integration SUITE=core"),
+            (
+                ci["core-host-docker"],
+                "make test-integration SUITE=runtime-docker",
+            ),
             (package["validate"], "make ci SUITE=core"),
             (package["private-website"], "make test-web"),
             *(
@@ -1284,15 +1312,24 @@ CORE_JOBS = (
 
 
 CORE_PHASES = (
-    ("core-host", "make test-integration SUITE=core"),
-    ("core-host-contracts", "make test-integration SUITE=contracts"),
-    ("core-api", "make test-api"),
+    (
+        "core-host",
+        "core-host-tests",
+        "make test-integration SUITE=core-offline",
+    ),
+    (
+        "core-host-contracts",
+        "core-host-runtime",
+        "make test-integration SUITE=runtime-offline",
+    ),
+    ("core-api", "check", "make test-api"),
 )
 
 STATIC_GATE_JOBS = (
     ("web-static", "WEB_STATIC"),
     ("image-policy", "IMAGE_POLICY"),
     ("k3s-offline", "K3S"),
+    ("core-host-docker", "HOST_DOCKER"),
 )
 
 
@@ -1354,8 +1391,8 @@ class CoreAggregateTests(unittest.TestCase):
         validate = self.jobs["validate"]
         self.assertIn(
             "needs: [lint, core-source, core-host, "
-            "core-host-contracts, core-api, web-static, "
-            "image-policy, k3s-offline, python-coverage]",
+            "core-host-contracts, core-host-docker, core-api, "
+            "web-static, image-policy, k3s-offline, python-coverage]",
             validate,
         )
         self.assertIn("if: always()", validate)
@@ -1397,14 +1434,15 @@ class CoreAggregateTests(unittest.TestCase):
                     + " }}",
                     validate,
                 )
-        for name, phase in CORE_PHASES:
+        for name, check_id, phase in CORE_PHASES:
             job = self.job_config[name]
-            self.assertEqual(job["needs"], ["core-source"])
+            self.assertIn("core-source", job["needs"])
             self.assertEqual(
-                job["outputs"]["gate_outcome"], "${{ steps.check.outcome }}"
+                job["outputs"]["gate_outcome"],
+                "$" + "{{ steps." + check_id + ".outcome }}",
             )
             check = next(
-                step for step in job["steps"] if step.get("id") == "check"
+                step for step in job["steps"] if step.get("id") == check_id
             )
             self.assertNotIn("if", check)
             self.assertNotIn("continue-on-error", check)
@@ -1510,11 +1548,13 @@ class CoreAggregateTests(unittest.TestCase):
                     "EXPECTED_TREE": tree,
                     "SOURCE_GATE_OUTCOME": "success",
                     "GITHUB_OUTPUT": str(output),
+                    "RUNNER_TEMP": raw,
                 }
                 result = self.execute(block, values, cwd=ROOT)
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual(
-                    f"sha={sha}\ntree={tree}\n", output.read_text()
+                    f"sha={sha}\ntree={tree}\nrunner_temp={raw}\n",
+                    output.read_text(),
                 )
                 for key, wrong in (
                     ("SOURCE_GATE_OUTCOME", "skipped"),

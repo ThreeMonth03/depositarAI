@@ -142,6 +142,8 @@ def test_ci_image_jobs_include_the_migrated_checks():
         "web-static",
         "image-policy",
         "core-source",
+        "core-host",
+        "core-host-contracts",
         "python-coverage",
     } <= set(ci_image_jobs())
 
@@ -176,6 +178,63 @@ def test_workflow_provisioning_matches_local_probe(job):
     assert provision["env"]["ENV_CACHE_HIT"] == (
         "${{ steps.ci-env-cache.outputs.cache-hit }}"
     )
+
+
+@pytest.mark.parametrize("job", ci_image_jobs())
+def test_container_jobs_keep_tmp_on_local_disk(job):
+    # Like the disk-backed /tmp of local lanes: the model-volume tests admit
+    # /tmp through the product's local-storage check, which rejects overlay.
+    container = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["container"]
+    assert container["volumes"] == ["/tmp"]
+
+
+RUNTIME_TEMP = "${{ steps.source.outputs.runner_temp }}"
+
+
+@pytest.mark.parametrize(
+    "job", ["core-host", "core-host-contracts", "core-host-docker"]
+)
+def test_coverage_shards_use_the_runtime_runner_temp(job):
+    # runner.temp names the host path even in a container job. A shard upload
+    # that named it on two lines lost `source` and nested the coverage files.
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
+    ids = [step.get("id") for step in steps]
+    source = steps[ids.index("source")]
+    record = 'printf \'runner_temp=%s\\n\' "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"'
+    assert record in source["run"].splitlines()
+    measured = [
+        index
+        for index, step in enumerate(steps)
+        if "COVERAGE_FILE" in step.get("env", {})
+    ]
+    assert measured
+    assert ids.index("source") < measured[0]
+    for index in measured:
+        assert steps[index]["env"]["COVERAGE_FILE"] == (
+            "${{ github.event_name == 'pull_request' && "
+            "format('{0}/python-coverage/coverage', "
+            "steps.source.outputs.runner_temp) || '' }}"
+        )
+    upload = next(
+        step
+        for step in steps
+        if step.get("name") == "Upload Python coverage data"
+    )
+    assert upload["with"]["path"].splitlines() == [
+        f"{RUNTIME_TEMP}/python-coverage/coverage.*",
+        f"{RUNTIME_TEMP}/python-coverage/source",
+    ]
+
+
+@pytest.mark.parametrize("job", ci_image_jobs())
+def test_container_jobs_name_runner_temp_only_in_single_line_values(job):
+    # The runner maps the host runner.temp prefix once per value, so a later
+    # line of a multi-line input or variable keeps a path the container lacks.
+    for step in yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]:
+        inputs, variables = step.get("with", {}), step.get("env", {})
+        for value in (*inputs.values(), *variables.values()):
+            if isinstance(value, str) and "runner.temp" in value:
+                assert "\n" not in value.strip(), step.get("name")
 
 
 @pytest.mark.parametrize(
@@ -255,7 +314,8 @@ def test_run_keeps_argument_boundaries():
 
 
 def test_container_lane_classification():
-    assert ci_image.container_lane("core-host-contracts")
+    assert ci_image.container_lane("core-host-runtime-docker")
+    assert not ci_image.container_lane("core-host-contracts")
     assert ci_image.container_lane("private-website-browser")
     assert ci_image.container_lane("scan-web")
     assert not ci_image.container_lane("private-website")

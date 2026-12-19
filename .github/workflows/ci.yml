@@ -60,6 +60,9 @@ jobs:
         password: ${{ github.token }}
       # The runner owns the mounted workspace and action file commands.
       options: --user 0
+      # Product storage checks reject the overlay root, so keep /tmp on disk.
+      volumes:
+        - /tmp
       env:
         CI_ENV: /opt/ci-env
     timeout-minutes: 12
@@ -175,6 +178,9 @@ jobs:
       - name: Check rendered chart policy
         id: image-chart-policy
         run: bash scripts/ci/ci.sh image-chart-policy
+      - name: Lint the k3s chart
+        id: k3s-lint
+        run: bash scripts/ci/ci.sh k3s-lint
       - *write-ci-receipt
       - *upload-ci-receipt
 
@@ -188,14 +194,12 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Fetch and verify Helm and kubeconform before the offline tests
+      - name: Fetch and verify Helm and kubeconform for the offline fixtures
         run: |
           bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
           bash scripts/ci/install-kubeconform.sh "$RUNNER_TEMP"
       - name: Fetch and verify staging API schemas
         run: bash scripts/ci/github-env.sh fetch-k3s-schemas "$RUNNER_TEMP/k3s-staging-schemas"
-      - name: Lint the k3s chart
-        run: bash scripts/ci/ci.sh k3s-lint
       - name: Run fixtures with networking disabled
         run: bash scripts/ci/ci.sh k3s-fixtures
 
@@ -207,8 +211,8 @@ jobs:
     container: *ci-image
     timeout-minutes: 12
     outputs:
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
+      source_sha: &source_sha ${{ steps.source.outputs.sha }}
+      source_tree: &source_tree ${{ steps.source.outputs.tree }}
       gate_outcome: ${{ steps.core-source.outcome }}
     steps:
       - *checkout-ci-image-source
@@ -251,24 +255,24 @@ jobs:
       - *upload-ci-receipt
 
   core-host:
-    needs: [core-source]
+    needs: &source-and-image [core-source, prepare-ci-image]
     runs-on: ubuntu-24.04
+    permissions: *ci-image-read
+    container: *ci-image
     timeout-minutes: 25
-    outputs: &core-check-outputs
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
-      gate_outcome: ${{ steps.check.outcome }}
+    outputs:
+      source_sha: *source_sha
+      source_tree: *source_tree
+      gate_outcome: ${{ steps.core-host-tests.outcome }}
     steps:
-      - &core-checkout
-        name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
+      - *checkout-ci-image-source
+      - *restore-ci-env
+      - *provision-ci-env
+      - *save-ci-env
       - &require-core-source
         name: Require checked source before product checks
         id: source
+        shell: bash
         env:
           SOURCE_GATE_OUTCOME: ${{ needs.core-source.outputs.gate_outcome }}
           EXPECTED_SHA: ${{ needs.core-source.outputs.source_sha }}
@@ -282,69 +286,111 @@ jobs:
           [[ "$SOURCE_GATE_OUTCOME" == success ]]
           [[ "$source_sha" == "$EXPECTED_SHA" && "$source_tree" == "$EXPECTED_TREE" ]]
           printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
+          printf 'runner_temp=%s\n' "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
           printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - &setup-compose
-        name: Install verified Docker Compose
-        run: bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
-      - &configure-pull-mirror
-        name: Configure the Docker Hub pull mirror
-        run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
-      - &core-test-deps
-        name: Install checkout test dependencies and ShellCheck
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-        with:
-          extra-group: lint-ci
-      - name: Run host checks
-        id: check
-        env:
-          REPORT_COVERAGE: ${{ github.event_name == 'pull_request' }}
-        run: bash scripts/ci/ci.sh core-host
-      - name: Upload host coverage data
+      - name: Run checkout unit tests
+        id: core-unit
+        shell: &core-image-shell bash scripts/ci/run-as-ci-user.sh python-coverage {0}
+        # In a container job, runner.temp is the host path, and the runner maps
+        # only a leading host prefix of each value. Use the runtime RUNNER_TEMP
+        # that the source step records.
+        env: &core-coverage
+          COVERAGE_FILE: ${{ github.event_name == 'pull_request' && format('{0}/python-coverage/coverage', steps.source.outputs.runner_temp) || '' }}
+        run: bash scripts/ci/ci.sh core-unit
+      - name: Check core shell scripts
+        id: core-shell
+        run: bash scripts/ci/ci.sh core-shell
+      - name: Check core Python syntax
+        id: core-syntax
+        run: bash scripts/ci/ci.sh core-syntax
+      - name: Run offline host tests
+        id: core-host-tests
+        shell: *core-image-shell
+        env: *core-coverage
+        run: bash scripts/ci/ci.sh core-host-tests
+      - &upload-python-coverage
+        name: Upload Python coverage data
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: python-coverage-host
+          name: python-coverage-${{ github.job }}
+          # Both lines share the shard directory, which becomes the artifact root.
           path: |
-            ${{ runner.temp }}/python-coverage/coverage.*
-            ${{ runner.temp }}/python-coverage/source
+            ${{ steps.source.outputs.runner_temp }}/python-coverage/coverage.*
+            ${{ steps.source.outputs.runner_temp }}/python-coverage/source
           if-no-files-found: error
           overwrite: true
           retention-days: 7
+      - *write-ci-receipt
+      - *upload-ci-receipt
 
   core-host-contracts:
+    needs: *source-and-image
+    runs-on: ubuntu-24.04
+    permissions: *ci-image-read
+    container: *ci-image
+    timeout-minutes: 25
+    outputs:
+      source_sha: *source_sha
+      source_tree: *source_tree
+      gate_outcome: ${{ steps.core-host-runtime.outcome }}
+    steps:
+      - *checkout-ci-image-source
+      - *restore-ci-env
+      - *provision-ci-env
+      - *save-ci-env
+      - *require-core-source
+      - name: Run host contract tests
+        id: core-host-contracts
+        shell: *core-image-shell
+        env: *core-coverage
+        run: bash scripts/ci/ci.sh core-host-contracts
+      - name: Run offline runtime tests
+        id: core-host-runtime
+        shell: *core-image-shell
+        env: *core-coverage
+        run: bash scripts/ci/ci.sh core-host-runtime
+      - *upload-python-coverage
+      - *write-ci-receipt
+      - *upload-ci-receipt
+
+  core-host-docker:
     needs: [core-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    outputs: *core-check-outputs
     steps:
-      - *core-checkout
-      - *require-core-source
-      - *setup-compose
-      - *configure-pull-mirror
-      - *core-test-deps
-      - name: Run host contract and runtime checks
-        id: check
-        env:
-          REPORT_COVERAGE: ${{ github.event_name == 'pull_request' }}
-        run: bash scripts/ci/ci.sh core-contracts-runtime
-      - name: Upload contracts coverage data
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - &core-checkout
+        name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: python-coverage-contracts
-          path: |
-            ${{ runner.temp }}/python-coverage/coverage.*
-            ${{ runner.temp }}/python-coverage/source
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 7
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - *require-core-source
+      - name: Install verified Docker Compose
+        run: bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
+      - name: Configure the Docker Hub pull mirror
+        run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
+      - name: Install checkout test dependencies
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
+      - name: Validate the catalog Compose model
+        id: catalog-compose
+        run: bash scripts/ci/ci.sh catalog-compose
+      - name: Run Docker runtime tests
+        id: core-host-runtime-docker
+        env: *core-coverage
+        run: bash scripts/ci/ci.sh core-host-runtime-docker
+      - *upload-python-coverage
 
   core-api:
     needs: [core-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    outputs: *core-check-outputs
+    outputs:
+      source_sha: *source_sha
+      source_tree: *source_tree
+      gate_outcome: ${{ steps.check.outcome }}
     steps:
       - *core-checkout
       - *require-core-source
@@ -399,7 +445,7 @@ jobs:
 
   python-coverage:
     if: github.event_name == 'pull_request'
-    needs: [core-host, core-host-contracts, prepare-ci-image]
+    needs: [core-host, core-host-contracts, core-host-docker, prepare-ci-image]
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
     container: *ci-image
@@ -439,7 +485,7 @@ jobs:
   validate:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'validate (draft)' || 'validate' }}
-    needs: [lint, core-source, core-host, core-host-contracts, core-api, web-static, image-policy, k3s-offline, python-coverage]
+    needs: [lint, core-source, core-host, core-host-contracts, core-host-docker, core-api, web-static, image-policy, k3s-offline, python-coverage]
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -450,6 +496,7 @@ jobs:
           SOURCE_RESULT: ${{ needs.core-source.result }}
           HOST_RESULT: ${{ needs.core-host.result }}
           HOST_CONTRACTS_RESULT: ${{ needs.core-host-contracts.result }}
+          HOST_DOCKER_RESULT: ${{ needs.core-host-docker.result }}
           API_RESULT: ${{ needs.core-api.result }}
           WEB_STATIC_RESULT: ${{ needs.web-static.result }}
           IMAGE_POLICY_RESULT: ${{ needs.image-policy.result }}
@@ -461,6 +508,7 @@ jobs:
           test "$SOURCE_RESULT" = success
           test "$HOST_RESULT" = success
           test "$HOST_CONTRACTS_RESULT" = success
+          test "$HOST_DOCKER_RESULT" = success
           test "$API_RESULT" = success
           test "$WEB_STATIC_RESULT" = success
           test "$IMAGE_POLICY_RESULT" = success

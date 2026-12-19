@@ -5,7 +5,9 @@ set -e
 git cat-file -e "$BASE_SHA^{commit}"
 report_dir="$RUNNER_TEMP/python-coverage-report"
 shard_dir="$RUNNER_TEMP/python-coverage-shards"
-shards=("$shard_dir/python-coverage-host" "$shard_dir/python-coverage-contracts"
+shards=("$shard_dir/python-coverage-core-host"
+  "$shard_dir/python-coverage-core-host-contracts"
+  "$shard_dir/python-coverage-core-host-docker"
   "$RUNNER_TEMP/python-coverage-checkout")
 [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA:?Missing tested source SHA}" ]]
 for shard in "${shards[@]}"; do

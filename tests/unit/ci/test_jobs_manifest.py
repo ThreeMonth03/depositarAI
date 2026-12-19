@@ -38,7 +38,7 @@ SETUP_RUNS = {
     "Provision or link the lock environment",
     "Write CI receipt",
     "ci-tools",
-    "Fetch and verify Helm and kubeconform before the offline tests",
+    "Fetch and verify Helm and kubeconform for the offline fixtures",
     "Fetch and verify staging API schemas",
     "Install verified Helm and Trivy",
     "Install and self-test the verified secret scanner",
@@ -156,6 +156,22 @@ def check_manifest(workflows, jobs):
 
 def test_manifest_covers_hosted_check_steps_in_both_directions():
     check_manifest(ROOT / WORKFLOWS, manifest(ROOT))
+
+
+def test_migrated_core_and_k3s_checks_use_the_same_local_command():
+    jobs = manifest(ROOT)
+    for name in (
+        "core-unit",
+        "core-shell",
+        "core-syntax",
+        "core-host-tests",
+        "core-host-contracts",
+        "core-host-runtime",
+        "k3s-lint",
+    ):
+        entry = jobs[name]
+        assert entry["environment"] == "ci-image", name
+        assert entry.get("local", entry)["command"] == entry["command"], name
 
 
 def docker_free(jobs):
