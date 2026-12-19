@@ -14,6 +14,11 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci.baseline_git import changed_paths, merge_base
+
 BASELINE = Path("scripts/ci/jscpd/baseline.json")
 JSCPD = Path(__file__).resolve().with_name("jscpd") / (
     "node_modules/jscpd/run-jscpd.js"
@@ -300,10 +305,7 @@ def original_line(line: int, edits: list[tuple[int, ...]]) -> int | None:
 def touched_occurrences(
     repo: Path, revisions: str, occurrences: set[Occurrence]
 ) -> list[tuple[Occurrence, set[int]]]:
-    paths = git(
-        repo, "diff", "--name-only", "-z", "--no-renames", revisions, "--"
-    )
-    changed = {os.fsdecode(path) for path in paths.split(b"\0")[:-1]}
+    changed = changed_paths(repo, revisions)
     edits = {
         path: edits_for(repo, revisions, path)
         for path in changed & {clone.path for clone in occurrences}
@@ -390,7 +392,7 @@ def base_occurrences(
 
 
 def check(repo: Path, base: str, *, prune: bool) -> int:
-    base = git(repo, "merge-base", "--", base, "HEAD").decode().strip()
+    base = merge_base(repo, base)
     _, head = scan(repo, "HEAD")
     head_counts = Counter(clone.key for clone in head)
     touched = touched_occurrences(repo, f"{base}...HEAD", head)

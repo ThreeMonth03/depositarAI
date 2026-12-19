@@ -21,6 +21,8 @@ from typing import Iterator
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
+from scripts.ci.baseline_git import git, merge_base
+
 BASELINE = Path("scripts/ci/programs-in-strings.json")
 ISSUE = 913
 PROGRAM_LINES = 5
@@ -84,12 +86,6 @@ class Snippet:
 class Entry:
     count: int
     findings: frozenset[str]
-
-
-def git(repo: Path, *args: str) -> bytes:
-    return subprocess.run(
-        ["git", *args], cwd=repo, check=True, capture_output=True
-    ).stdout
 
 
 def program_length(source: str) -> int:
@@ -385,7 +381,7 @@ def read_baseline(data: bytes) -> dict[Key, Entry]:
 def inherited(
     repo: Path, ref: str, listed: dict[Key, Entry]
 ) -> dict[Key, Entry]:
-    base = git(repo, "merge-base", "--", ref, "HEAD").decode().strip()
+    base = merge_base(repo, ref)
     if git(repo, "ls-tree", base, "--", BASELINE.as_posix()):
         entries = read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
         adopt_checkout_program(repo, base, listed, entries)
