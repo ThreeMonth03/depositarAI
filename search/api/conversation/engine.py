@@ -3003,7 +3003,7 @@ class ConversationEngine:
                     TRANSLATION_DEADLINE_S,
                 ),
             )
-        except (BackendFailure, ValueError, TypeError) as error:
+        except Exception as error:  # noqa: BLE001
             LOGGER.warning(
                 "conversation_translation_failed request_id=%s kind=%s",
                 request_id,

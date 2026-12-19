@@ -1,15 +1,19 @@
 """Translate search topics for retrieval, ranking and session reuse."""
 
+import asyncio
 import json
 import unittest
 from time import time as wall_time
 from typing import ClassVar
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
 from search.api.conversation import translation
-from search.api.conversation.engine import TRANSLATION_DEADLINE_S
+from search.api.conversation.engine import (
+    TRANSLATION_DEADLINE_S,
+    ConversationEngine,
+)
 from search.api.conversation.wire_types import SearchState
 from search.api.conversation.worker import ConversationBackend
 from search.api.shared.admission import SESSION_EXPIRY_HEADER, SESSION_HEADER
@@ -29,6 +33,29 @@ pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationHTTPTests(ConversationHTTPCase):
+    def test_raw_translation_adapter_failure_keeps_original_query(self):
+        original = self.backend.call
+
+        async def call(operation, payload, timeout):
+            if operation == "conversation_translate":
+                raise self.error
+            return await original(operation, payload, timeout)
+
+        self.backend.call = call
+        for query, topic in (
+            ("Find coral reef surveys", "coral reef surveys"),
+            ("找珊瑚礁监测", "珊瑚礁监测"),
+        ):
+            self.backend.plan = {**PLAN, "topic": topic}
+            for self.error in (TimeoutError, RuntimeError):
+                with self.subTest(query=query, error=self.error):
+                    response = self.send(query=query)
+                    self.assertEqual(200, response.status_code, response.text)
+                    self.assertEqual(
+                        {"query": topic, "query_zh": None, "query_en": []},
+                        response.json()["retrieval_text"],
+                    )
+
     def test_english_topic_ranks_chinese_metadata_with_its_chinese_topic(
         self,
     ):
@@ -471,6 +498,16 @@ class ChineseTopicTests(unittest.TestCase):
         self.assertEqual(
             ["coral reef", "mangrove", "sea temperature", "mangrove"],
             translated,
+        )
+
+
+def test_topic_translation_propagates_cancellation():
+    engine = Mock()
+    engine.search._score_session_active.return_value = False
+    call = AsyncMock(side_effect=asyncio.CancelledError)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            ConversationEngine.topic_forms(engine, "reef", call, "r", None)
         )
 
 
