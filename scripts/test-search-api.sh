@@ -34,7 +34,7 @@ docker run --rm --pull never --network none --read-only --cap-drop ALL \
   --tmpfs /tmp:rw,nosuid,nodev,size=64m,mode=1777 \
   --mount "type=bind,src=$staging_source,dst=/source,readonly" \
   -e CI_CATALOG_STAGING_REVISION \
-  "$runtime_image" python -B -m unittest -v \
+  "$runtime_image" python -B -m scripts.ci.unittest_proof catalog-staging -v \
     tests.unit.catalog.test_existing_service
 printf 'CI_API_CHECK check=catalog-staging image=%s\n' "$runtime_image"
 docker run --rm --pull never --network none --user "$(id -u):$(id -g)" --workdir /source \

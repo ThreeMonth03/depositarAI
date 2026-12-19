@@ -12,6 +12,7 @@ pytest_selection() {
     --web-trace) pytest_args=(tests/unit/trace) ;;
     *) return 1 ;;
   esac
+  pytest_args=("--ci-test-suite=${1#--}" "${pytest_args[@]}")
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

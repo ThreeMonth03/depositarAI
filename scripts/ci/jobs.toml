@@ -6,8 +6,18 @@
 # scope defaults to the workflow's event/path selector. Matrix scopes expand
 # against the selected image inventory. needs lists offline artifact producers.
 # hosted explains checks that need services, platform actions or job data.
+# suites lists required runner/suite records. local.suites can override it.
 
 [jobs.lint]
+suites = [
+  "unittest/tool-policy",
+  "unittest/dependency-versions",
+  "unittest/python-gates",
+  "unittest/shellcheck-changed",
+  "unittest/yaml-lint",
+  "unittest/lua-lint",
+  "node/office-smoke",
+]
 environment = "ci-image"
 workflow = "ci"
 job = "lint"
@@ -17,6 +27,7 @@ container = false
 profile = "lint"
 
 [jobs.embedded-programs]
+suites = ["unittest/embedded-programs"]
 environment = "ci-image"
 workflow = "ci"
 job = "lint"
@@ -35,6 +46,7 @@ container = false
 profile = "typecheck"
 
 [jobs.web-static]
+suites = ["node/web-lint"]
 environment = "ci-image"
 workflow = "ci"
 job = "web-static"
@@ -43,6 +55,7 @@ container = false
 prepare = "web"
 
 [jobs.image-policy]
+suites = ["unittest/image-policy"]
 environment = "ci-image"
 workflow = "ci"
 job = "image-policy"
@@ -76,6 +89,7 @@ command = "make static-k3s-lint"
 container = false
 
 [jobs.k3s-fixtures]
+suites = ["unittest/k3s-fixtures"]
 workflow = "ci"
 job = "k3s-offline"
 step = "Run fixtures with networking disabled"
@@ -113,6 +127,7 @@ container = false
 # The hosted workflow uses run-as-ci-user.sh for privileges and coverage
 # setup. The test commands also run directly as the local CI user.
 [jobs.core-unit]
+suites = ["pytest/core-unit"]
 environment = "ci-image"
 workflow = "ci"
 job = "core-host"
@@ -145,6 +160,7 @@ command = "make test-integration SUITE=catalog-compose"
 container = false
 
 [jobs.core-host-tests]
+suites = ["pytest/host-core"]
 environment = "ci-image"
 workflow = "ci"
 job = "core-host"
@@ -153,6 +169,7 @@ command = "make test-integration SUITE=core-offline"
 container = false
 
 [jobs.core-host-contracts]
+suites = ["pytest/host-contracts"]
 environment = "ci-image"
 workflow = "ci"
 job = "core-host-contracts"
@@ -161,6 +178,7 @@ command = "make test-integration SUITE=contracts"
 container = false
 
 [jobs.core-host-runtime]
+suites = ["pytest/runtime-offline"]
 environment = "ci-image"
 workflow = "ci"
 job = "core-host-contracts"
@@ -169,6 +187,7 @@ command = "make test-integration SUITE=runtime-offline"
 container = false
 
 [jobs.core-host-runtime-docker]
+suites = ["pytest/runtime-docker"]
 workflow = "ci"
 job = "core-host-docker"
 step = "Run Docker runtime tests"
@@ -184,6 +203,7 @@ hosted = "GitHub BuildKit cache setup"
 command = "bash -e scripts/ci/setup-api-builder.sh"
 
 [jobs.api-images]
+suites = ["unittest/runtime-tls"]
 workflow = "ci"
 job = "core-api"
 step = "Verify API images"
@@ -191,6 +211,7 @@ command = "bash -e scripts/ci/check-api-images.sh"
 container = true
 
 [jobs.core-api]
+suites = ["pytest/api-checkout", "unittest/catalog-staging", "pytest/search-image"]
 workflow = "ci"
 job = "core-api"
 step = "Run API code tests"
@@ -198,6 +219,7 @@ command = "bash -e scripts/ci/run-core-api.sh"
 container = true
 
 [jobs.search-tests]
+suites = ["pytest/search-image"]
 covered_by = "core-api"
 container = false
 local = { command = "bash scripts/ci/run-pytest.sh --search-image" }
@@ -211,6 +233,13 @@ hosted = "GitHub BuildKit cache export"
 command = "bash -e scripts/ci/export-api-cache.sh"
 
 [jobs.python-coverage-tests]
+suites = [
+  "pytest/search-and-web",
+  "pytest/api-checkout",
+  "pytest/web-contract",
+  "pytest/web-trace",
+  "unittest/k3s-fixtures",
+]
 environment = "ci-image"
 workflow = "ci"
 job = "python-coverage"
@@ -255,6 +284,16 @@ container = true
 scope = "website"
 
 [jobs.private-website-oss-policy-common]
+suites = [
+  "pytest/web-contract",
+  "pytest/web-common",
+  "pytest/web-trace",
+  "pytest/web-intranet",
+  "unittest/shared-sessions",
+  "unittest/session-checkpoint-write",
+  "unittest/session-checkpoint-read",
+  "pytest/web-bootstrap",
+]
 workflow = "ci"
 job = "private-website-oss-policy-common"
 step = "Common website checks, intranet runtime, shared sessions and native bootstrap"
@@ -263,6 +302,7 @@ container = true
 scope = "website"
 
 [jobs.private-website-oss-policy]
+suites = ["pytest/web-public-entry"]
 workflow = "ci"
 job = "private-website-oss-policy"
 step = "OSS policy runtime tests"
@@ -271,6 +311,7 @@ container = true
 scope = "website"
 
 [jobs.private-website-oss-policy-native]
+suites = ["pytest/web-public-entry"]
 workflow = "ci"
 job = "private-website-oss-policy-native"
 step = "Native authorization policy checks"
@@ -279,6 +320,7 @@ container = true
 scope = "website"
 
 [jobs.private-website-oss-policy-runtime]
+suites = ["pytest/web-public-entry"]
 workflow = "ci"
 job = "private-website-oss-policy-runtime"
 step = "Public runtime policy checks"
@@ -287,6 +329,7 @@ container = true
 scope = "website"
 
 [jobs.private-website-oss-gateway]
+suites = ["pytest/web-public-entry"]
 workflow = "ci"
 job = "private-website-oss-gateway"
 step = "OSS gateway shard A runtime tests"
@@ -295,6 +338,7 @@ container = true
 scope = "website"
 
 [jobs.private-website-oss-gateway-b]
+suites = ["pytest/web-public-entry"]
 workflow = "ci"
 job = "private-website-oss-gateway-b"
 step = "Gateway integration checks, shard B"
@@ -303,6 +347,7 @@ container = true
 scope = "website"
 
 [jobs.private-website-browser]
+suites = ["playwright/browser"]
 workflow = "ci"
 job = "private-website-browser"
 step = "Real HTTP browser tests"
@@ -327,12 +372,13 @@ hosted = "GitHub website job results and source evidence"
 command = "bash -e scripts/ci/validate-website-evidence.sh"
 
 [jobs.inventory]
+suites = ["unittest/inventory"]
 workflow = "container-images"
 job = "inventory"
 step = "Validate scan policy and select deployment images"
 command = "bash -e scripts/ci/select-scan-images.sh"
 container = false
-local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" make static-image-policy IMAGE_SCOPE_ARGS=--local-comparison' }
+local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" make static-image-policy IMAGE_SCOPE_ARGS=--local-comparison', suites = ["unittest/image-policy"] }
 
 [jobs.inventory-sarif]
 workflow = "container-images"
@@ -428,11 +474,13 @@ container = false
 hosted = "GitHub SARIF upload"
 
 [jobs.contribution-fixtures]
+suites = ["unittest/contribution-fixtures"]
 command = "make static-contribution-fixtures"
 container = false
 covered_by = "contribution"
 
 [jobs.contribution]
+suites = ["unittest/contribution-fixtures"]
 workflow = "contribution"
 job = "description"
 step = "Test bounded validation and scan PR metadata"
@@ -466,6 +514,7 @@ scope = "docs"
 profile = "docs"
 
 [jobs.duplication]
+suites = ["pytest/duplication"]
 workflow = "duplication"
 job = "jscpd"
 step = "Test the ratchet fixtures and check added lines"
@@ -498,6 +547,7 @@ scope = "observability-offline"
 local = { command = "make static-observability-lint" }
 
 [jobs.observability-chart]
+suites = ["unittest/observability-chart"]
 workflow = "observability-offline"
 job = "observability-offline"
 step = "Validate with networking disabled"
@@ -507,6 +557,7 @@ scope = "observability-offline"
 local = { command = "make static-observability-fixtures" }
 
 [jobs.observability-offline]
+suites = ["unittest/observability-pipeline"]
 workflow = "observability-offline"
 job = "observability-offline"
 step = "Test the producer pipeline and alert queries offline"
@@ -517,6 +568,16 @@ match = "bash scripts/ci/observability-fixtures.sh"
 local = { command = 'bash scripts/ci/observability-fixtures.sh "$CI_ENV/fixtures/observability"' }
 
 [jobs.package-validation]
+suites = [
+  "pytest/core-unit",
+  "pytest/host-core",
+  "pytest/host-contracts",
+  "pytest/all",
+  "unittest/runtime-tls",
+  "pytest/api-checkout",
+  "unittest/catalog-staging",
+  "pytest/search-image",
+]
 workflow = "package"
 job = "validate"
 step = "Validate search, API and runtime packages"
@@ -524,6 +585,18 @@ command = "make ci SUITE=core"
 container = true
 
 [jobs.package-website]
+suites = [
+  "pytest/web-contract",
+  "pytest/web-common",
+  "pytest/web-trace",
+  "pytest/web-intranet",
+  "pytest/web-public-entry",
+  "unittest/shared-sessions",
+  "unittest/session-checkpoint-write",
+  "unittest/session-checkpoint-read",
+  "pytest/web-bootstrap",
+  "playwright/browser",
+]
 workflow = "package"
 job = "private-website"
 step = "Unit, TypeScript, build and real HTTP browser tests"

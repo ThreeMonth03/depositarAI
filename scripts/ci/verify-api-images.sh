@@ -31,7 +31,8 @@ printf 'CI_API_CHECK check=production-payload image=%s\n' "$runtime_image"
 docker run --rm --pull never --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges \
   --mount "type=bind,src=$project_dir/search/tests/test_runtime_tls_defaults.py,dst=/app/search/tests/test_runtime_tls_defaults.py,readonly" \
-  "$runtime_image" python -B -m unittest -v search.tests.test_runtime_tls_defaults
+  --mount "type=bind,src=$project_dir/scripts/ci/unittest_proof.py,dst=/app/unittest_proof.py,readonly" \
+  "$runtime_image" python -B /app/unittest_proof.py runtime-tls -v search.tests.test_runtime_tls_defaults
 printf 'CI_API_CHECK check=runtime-tls image=%s\n' "$runtime_image"
 python3 -B scripts/ci/registry.py build "${build_cache[@]}" --iidfile "$verification_dir/tests" --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
 test_image=$(< "$verification_dir/tests")
