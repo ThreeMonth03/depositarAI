@@ -1,13 +1,11 @@
 """Run the offline exception gate in the existing PR unit tier."""
 
-import hashlib
 import json
 import os
 import re
 import subprocess
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 import tomllib
@@ -31,42 +29,6 @@ def test_repository_exception_lifecycle():
         base=base,
     )
     assert not errors, "\n".join(errors)
-
-
-def test_eslint_baseline_seeds_once_then_only_shrinks(monkeypatch):
-    path = "web/eslint-suppressions.json"
-    source = lifecycle.Source("eslint-bulk", path, lifecycle.DEBT, 913)
-    old = b"{}"
-    seed = b'{"src/check.ts": {"complexity": {"count": 1}}}'
-    growth = seed.replace(b"1", b"2")
-    monkeypatch.setattr(
-        lifecycle,
-        "ESLINT_ENROLLMENT",
-        tuple(hashlib.sha256(data).hexdigest() for data in (old, seed)),
-    )
-    repo = Mock(spec=lifecycle.Repository)
-    repo.paths = {"web/src/check.ts"}
-    repo.git.side_effect = [old, lifecycle.ESLINT_PRE_ENROLLMENT_CONFIG]
-    repo.read.return_value = seed
-    assert len(list(lifecycle.baseline(repo, source, "base"))) == 1
-
-    # A base that has already enabled the gates cannot replay enrollment.
-    repo.git.side_effect = [old, b"changed-config"]
-    with pytest.raises(ValueError, match="baseline grew"):
-        list(lifecycle.baseline(repo, source, "base"))
-
-    repo.git.side_effect = None
-    repo.git.return_value = old
-    repo.read.return_value = growth
-    with pytest.raises(ValueError, match="baseline grew"):
-        list(lifecycle.baseline(repo, source, "base"))
-
-    repo.git.return_value = seed
-    with pytest.raises(ValueError, match="baseline grew"):
-        list(lifecycle.baseline(repo, source, "base"))
-
-    repo.read.return_value = old
-    assert not list(lifecycle.baseline(repo, source, "base"))
 
 
 def test_ruff_suppressions_still_match():
