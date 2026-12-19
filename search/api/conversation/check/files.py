@@ -196,7 +196,8 @@ def date_and_format_search(
 ):
     if request.state.has_search or request.pending:
         return None
-    area = place_check.initial_browse_area(request)
+    original = request.model_copy(update={"query": text.original_query})
+    area = place_check.initial_browse_area(original)
     named_year = time_check.first_turn_named_year(
         plan, request, text, calendar
     )
@@ -207,7 +208,7 @@ def date_and_format_search(
             rf"{re.escape(wording)}(?:['’]s\b)?", " ", residual, count=1
         )
     residual = place_check.ranking_subject(residual, area)
-    if extract.coverage_subject(residual, browse=True):
+    if extract.coverage_subject(residual, browse=True, numeric=bool(area)):
         return None
     stated = required_format_edit(request.query) or stated_format_edit(
         request.query, include_standard=True

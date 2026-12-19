@@ -219,3 +219,32 @@ class ConversationReviewTests(ConversationHTTPCase):
                     query, previous=BROWSE, topic=topic, action="new_search"
                 )["state"]
                 self.assertEqual(SearchState(topic=topic).model_dump(), state)
+
+    def test_f6_place_and_numeric_subject_remain_a_search(self):
+        for query, topic in (
+            ("找台北101的資料", "台北101"),
+            ("找台北101的数据", "台北101"),
+            ("Find Taipei 101 datasets", "Taipei 101"),
+        ):
+            with self.subTest(query=query):
+                state = self.planned(query, topic=topic, action="new_search")[
+                    "state"
+                ]
+                self.assertIn("101", state["topic"])
+                self.assertFalse(state.get("browse"))
+
+    def test_f7_unresolved_distance_keeps_place_in_search_topic(self):
+        for query, place in (
+            ("列出台北附近的資料集", "台北"),
+            ("列出台北附近的数据集", "台北"),
+            ("List datasets near Taipei City within 10 km", "Taipei"),
+        ):
+            with self.subTest(query=query):
+                result = self.planned(
+                    query, action="clarify", reason="missing_topic"
+                )
+                state = result["state"]
+                self.assertFalse(state.get("browse"))
+                self.assertIn(place, state["topic"])
+                self.assertIsNone(state.get("place"))
+                self.assertIn("distance_filter", str(result["notice_details"]))
