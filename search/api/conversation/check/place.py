@@ -1,8 +1,10 @@
 """Check place and distance against the selected wording and prior place."""
 
 import re
+from dataclasses import replace
 
 from search.catalog.query import MAX_QUERY_CHARS
+from search.planning.conditions import is_area_preference
 
 from .. import cues, extract, places
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
@@ -10,6 +12,7 @@ from ..extract import read_planning_value as _read_value
 from ..planner_models import TurnPlan
 from ..wire_types import TurnRequest
 from . import evidence as decision_evidence
+from . import topic as topic_check
 
 
 def record_anchor_patch(plan, planning_request):
@@ -93,8 +96,8 @@ def distance_omitted(
 def commit_place(request, plan, base, candidate, supported):
     place = candidate.place, candidate.place_anchor
     previous = base.place, base.place_anchor
-    if place == previous:
-        return place, []
+    if place == previous or _derived_anchor(place, previous):
+        return previous, []
     if candidate.browse and place[0] in places._standalone_areas(
         request.query
     ):
@@ -113,11 +116,30 @@ def commit_place(request, plan, base, candidate, supported):
         or places.relative_location(request.query)
     ):
         return place, []
-    value = place[0] or (place[1].key if place[1] else None)
+    value = place[1].key if place[0] == previous[0] and place[1] else place[0]
     if not value:
-        value = previous[0] or previous[1].key
-        return previous, [f"清除地區 {value}"]
-    return previous, [f"設定地區 {value}"]
+        return previous, ["地區"]
+    return previous, [_place_omission_label(value)]
+
+
+def _derived_anchor(place, previous):
+    area, anchor = place
+    return (
+        area == previous[0]
+        and anchor is not None
+        and anchor.source == "committed_area"
+        and anchor.key == area
+        and previous[1] is None
+    )
+
+
+def _place_omission_label(key):
+    kind, _, value = key.partition(":")
+    if kind in {"county", "prefer", "near"}:
+        return places.area_label(f"county:{value}")
+    if kind == "region":
+        return value
+    return "地區"
 
 
 def checked_area(
@@ -172,6 +194,34 @@ def _covers_place(key, options):
     return key in options
 
 
+def without_applied_area(topic, area, titles=()):
+    """Remove area filters from the topic and keep ranking preferences."""
+    if not topic or not area or is_area_preference(area):
+        return topic
+    stripped = topic_check.strip_stated_places(
+        topic, covers=lambda keys: _covers_place(area, keys), titles=titles
+    )
+    if stripped == topic:
+        return topic
+    return " ".join(stripped.strip(" ,，、").split()) or topic
+
+
+def clean_committed_topic(committed, state, query):
+    titles = topic_check.quoted_titles(query)
+    topic = without_applied_area(state.topic, state.place, titles)
+    topic_zh = without_applied_area(
+        committed.plan.topic_zh, state.place, titles
+    )
+    state = state.model_copy(update={"topic": topic})
+    plan = committed.plan.model_copy(
+        update={
+            "topic": topic if committed.plan.topic else None,
+            "topic_zh": topic_zh,
+        }
+    )
+    return replace(committed, state=state, plan=plan)
+
+
 def _literal_place_key(request, mentioned):
     key, omitted, choices = places._turn_area(request)
     if key and all(
@@ -203,18 +253,8 @@ def reconcile_place(request, plan, state, supported):
         if not _covers_place(state.place, options)
         and not _covers_place(anchor_key, options)
     }
-    listed = places._listed_areas(request.query)
-    if (
-        listed
-        and places._exact_list_area(listed) == state.place
-        and state.place
-    ):
-        missing = {
-            name: options
-            for name, options in missing.items()
-            if name not in listed
-        }
-    decision = plan.decisions.place
+    missing = _unlisted_mentions(request.query, state.place, missing)
+    decision = getattr(plan.decisions, "place", None)
     if (
         missing
         and supported
@@ -237,3 +277,14 @@ def reconcile_place(request, plan, state, supported):
             if not _covers_place(key, options)
         }
     return state, list(missing)
+
+
+def _unlisted_mentions(query, area, missing):
+    listed = places._listed_areas(query)
+    if area and listed and places._exact_list_area(listed) == area:
+        return {
+            name: options
+            for name, options in missing.items()
+            if name not in listed
+        }
+    return missing

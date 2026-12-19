@@ -43,6 +43,11 @@ function civilRange(start: string, end: string) {
     : civilDate(start) + "～" + civilDate(end);
 }
 
+function noticePeriod(value: string) {
+  const [start, end = start] = value.split(" ");
+  return civilRange(start, end);
+}
+
 const notices: NoticeCatalog = {
   off_topic: () => "請描述你想找的公開資料集。",
   unsafe: () => "無法處理這個要求。請描述你想找的公開資料集。",
@@ -153,6 +158,16 @@ const zhTW = {
   conditionsUnknown: "本輪條件套用狀態未確認",
   lunarDate: "農曆日期",
   omittedNames: {
+    area_filter: "地區篩選",
+    distance_filter: "附近或距離篩選",
+    unresolved_period: "未能確定的搜尋期間",
+    unsupported_format: "無法套用的檔案格式",
+    unconfirmed_extension: "無法確認的副檔名",
+    nearby_area: "附近地區",
+    specified_period: "指定期別",
+    last_updated_date: "資料最後更新日期",
+    publication_date: "資料上架或發布日期",
+    unconfirmed_format: "無法確認的檔案格式",
     place: "地區",
     time: "時間",
     unapplied_time: "農曆日期",
@@ -168,6 +183,28 @@ const zhTW = {
     偏好: "偏好",
     時間: "時間",
     新時間: "新時間",
+  },
+  omittedOperands: {
+    extension: (value: string) => `副檔名 ${value}`,
+    include_format: (value: string) => `納入格式 ${value}`,
+    exclude_format: (value: string) => `排除格式 ${value}`,
+    remove_included_format: (value: string) => `撤回納入格式 ${value}`,
+    remove_excluded_format: (value: string) => `撤回排除格式 ${value}`,
+    include_extension: (value: string) => `納入副檔名 ${value}`,
+    exclude_extension: (value: string) => `排除副檔名 ${value}`,
+    remove_included_extension: (value: string) => `撤回納入副檔名 ${value}`,
+    remove_excluded_extension: (value: string) => `撤回排除副檔名 ${value}`,
+    set_coverage_start: (value: string) => `設定涵蓋期間起點為 ${value}`,
+    set_coverage_end: (value: string) => `設定涵蓋期間終點為 ${value}`,
+    clear_coverage_start: (value: string) => `清除涵蓋期間起點 ${value}`,
+    clear_coverage_end: (value: string) => `清除涵蓋期間終點 ${value}`,
+    area_list: (value: string) => `地區（${value}）`,
+    excluded_period: (value: string) => `排除${noticePeriod(value)}`,
+    format_mode: (value: string) =>
+      `變更格式模式為${value === "all" ? "全部" : "任一"}`,
+    extension_mode: (value: string) =>
+      `變更副檔名模式為${value === "all" ? "全部" : "任一"}`,
+    period: noticePeriod,
   },
   locationExcluded: (label: string) => `排除${label}`,
   exclusionUnsupported: "目前不支援排除地點，結果可能包含這些地點。",

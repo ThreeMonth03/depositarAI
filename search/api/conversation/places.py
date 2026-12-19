@@ -12,7 +12,7 @@ from search.catalog.regions import current_place_code, lookup_query_place
 from search.planning.conditions import FORMATS, is_area_preference, is_map_area
 
 from ..shared.stages import ConditionOutcome
-from . import cues
+from . import cues, english_regions
 from . import notices as condition_notices
 from .calendar_eras import number
 from .check import ConditionResult
@@ -29,7 +29,7 @@ class PlaceNotice:
 
 
 REGION = r"北部|中部|南部|東部|东部|離島|离岛|西部"
-DIRECTION_CONDITION = "地區篩選"
+DIRECTION_CONDITION = condition_notices.DIRECTION_CONDITION
 _DIRECTIONS = re.compile(REGION)
 _ADJACENT = r"附近|[鄰邻]近|周[邊边]|周遭"
 _NEAR = rf"{_ADJACENT}|一[帶带]"
@@ -61,20 +61,6 @@ _YEAR = re.compile(r"(?:民國\s*)?\d{2,4}\s*年\s*的?\s*")
 _FILE_FORMATS = frozenset((*FORMATS, *EXTENSION_FORMATS.values()))
 _AREA_PARENS = re.compile(r"[（(]([^）)]+)[）)]")
 _QUALIFIER = re.compile(r"^(?:[臺台][灣湾](?:地[區区])?\s*的?\s*)?$")
-_REGION_EN = re.compile(
-    r"\b(northern|central|southern|eastern)\s+"
-    r"([\w-]+)",
-    re.I,
-)
-_EN_REGION_CUE = re.compile(
-    r"\b(?:in|across|throughout|around|near|within)\s+(?:the\s+)?$", re.I
-)
-_EN_LABELS = {
-    "northern": "北部",
-    "central": "中部",
-    "southern": "南部",
-    "eastern": "東部",
-}
 _NEAR_BEFORE = re.compile(
     rf"(?<![^{_CLAUSE_SEPARATOR}])(?P<prefix>[^{_CLAUSE_SEPARATOR}]*)"
     rf"(?:{_NEAR})"
@@ -223,21 +209,16 @@ def _qualified_region(lead, tail):
 
 
 def _english_region(text):
-    for match in _REGION_EN.finditer(text):
-        if match[2].lower() != "taiwan":
-            if cues._FOREIGN_QUALIFIER.match(
-                text, match.start(2)
-            ) or _EN_REGION_CUE.search(text[: match.start()]):
-                return ""
-            continue
-        lead = _CLAUSE_BREAK.split(text[: match.end(2)])[-1]
-        tail = _CLAUSE_BREAK.split(text[match.end(2) :], maxsplit=1)[0]
-        if cues._FOREIGN_QUALIFIER.search(lead + tail) or _qualified_region(
-            "", tail
-        ):
-            return ""
-        return "region:" + _EN_LABELS[match[1].lower()]
-    return None
+    match = english_regions.TAIWAN_REGION.search(text)
+    if not match:
+        return "" if english_regions.foreign_direction(text) else None
+    lead = _CLAUSE_BREAK.split(text[: match.end()])[-1]
+    tail = _CLAUSE_BREAK.split(text[match.end() :], maxsplit=1)[0]
+    if cues._FOREIGN_QUALIFIER.search(lead + tail) or _qualified_region(
+        "", tail
+    ):
+        return ""
+    return english_regions.region_key(match)
 
 
 def _broad_region(text):
@@ -273,8 +254,7 @@ def _turn_place_names():
     aliases = "|".join(sorted({name[:-1] for name in towns if len(name) > 2}))
     return re.compile(
         rf"(?P<town>(?:{cues._KNOWN_PLACE})?(?:{names}))(?!域|間|间|段)|"
-        rf"(?P<region>\b(?:northern|central|southern|eastern|western)"
-        rf"\s+taiwan\b|{REGION})|"
+        rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|{REGION})|"
         rf"{cues._ENGLISH_PLACE.pattern}|{cues._KNOWN_PLACE}|"
         rf"(?:{aliases})(?=$|[\s、的]|附近|一[帶带]|周[邊边])",
         re.I,
@@ -295,13 +275,11 @@ def _unexcluded_place_text(query):
 
 
 def _stated_place_options(match):
-    name = match[0]
-    if match["region"]:
-        if region := _REGION_EN.fullmatch(name):
-            return (f"region:{_EN_LABELS[region[1].casefold()]}",)
-        name = name.replace("东", "東").replace("离岛", "離島")
-        return (f"region:{name}",) if name in spatial.regions() else ()
-    return _list_name(name)
+    return (
+        english_regions.stated_region(match[0])
+        if match["region"]
+        else _list_name(match[0])
+    )
 
 
 def stated_places(query):
@@ -678,29 +656,11 @@ def ambiguous_keyword(
     prefixed, tail = _administrative_prefix(query)
     codes = tuple(dict.fromkeys(choices or prefixed))
     if len(codes) < 2:
-        return "", PlaceNotice("未套用的條件：附近地區。")
+        return "", PlaceNotice(condition_notices.omitted_notice(["附近地區"]))
     labels = [spatial.area_name(code) for code in codes]
-    if all(len(code) == 8 for code in codes):
-        names = {label[3:] for label in labels}
-        if len(names) == 1:
-            name = names.pop()
-            labels = [
-                spatial.area_name(code)
-                for code in sorted({code[:5] for code in codes}, reverse=True)
-            ]
-            display_options = (
-                "和".join(labels) if len(labels) == 2 else "、".join(labels)
-            )
-            count = "兩" if len(labels) == 2 else f" {len(labels)} "
-            return name, PlaceNotice(
-                coded(
-                    "ambiguous_place",
-                    f"{name}有{display_options}{count}處，可在地區選單指定",
-                    value=name,
-                    options=labels,
-                    count=len(labels),
-                )
-            )
+    if shared := condition_notices.shared_town_notice(codes, labels):
+        name, notice = shared
+        return name, PlaceNotice(notice)
     if set(codes).issubset(prefixed):
         name = _administrative_text(query).removesuffix(tail).strip()
         options = "、".join(dict.fromkeys(labels))
@@ -830,16 +790,29 @@ def _resolve_literal_area(text):
     if _COORD_LEAD.search(text):
         return None, "附近或距離篩選", ()
     broad = _broad_region(text)
-    if (word := _near_place(text)) is not None:
-        # Named places use adjacency. A radius needs a point.
-        choices = _english_admin(word) if _radius(text) is None else ()
-        if len(choices) == 1:
-            return "near:" + choices[0], None, ()
-        if choices or not broad:
-            return None, "附近或距離篩選", choices
+    if (word := _near_place(text)) is not None and (
+        near := _nearby_area(text, word, broad)
+    ):
+        return near
+    if broad:
+        return broad, None, ()
     if broad is not None:
-        return (broad, None, ()) if broad else (None, DIRECTION_CONDITION, ())
+        return (
+            None,
+            english_regions.unsupported_name(text) or DIRECTION_CONDITION,
+            (),
+        )
     return _preferred_area(text), None, ()
+
+
+def _nearby_area(text, word, broad):
+    # Named places use adjacency. A radius needs a point.
+    choices = _english_admin(word) if _radius(text) is None else ()
+    if len(choices) == 1:
+        return "near:" + choices[0], None, ()
+    if choices or not broad:
+        return None, "附近或距離篩選", choices
+    return None
 
 
 _AREA_UPDATE = re.compile(
@@ -1108,7 +1081,7 @@ def _apply_place_decision(plan, request, state, supported, keeps_condition):
     return _place_result(state, previous.place, saved), decision.text
 
 
-def _set_decided_place(decision, state, saved, record, supported):
+def _decided_place_operand(decision, saved, record):
     area, choices = None, ()
     if decision.reference == "previous" and saved:
         area = saved.key
@@ -1118,17 +1091,19 @@ def _set_decided_place(decision, state, saved, record, supported):
         area = record.key
     elif decision.reference == "named":
         area, choices = named_area(decision.text or "", decision.role)
+    return area, choices
+
+
+def _set_decided_place(decision, state, saved, record, supported):
+    area, choices = _decided_place_operand(decision, saved, record)
     if (
         choices
         or decision.reference == "unresolved"
         or (not area and decision.reference in {"previous", "record"})
     ):
-        keyword, notice = ambiguous_keyword(decision.text or "", choices)
-        place_name = _turn_place_names().search(decision.text or "")
-        if not keyword and place_name and place_name["region"]:
-            notice = PlaceNotice(
-                condition_notices.omitted_notice([decision.text])
-            )
+        keyword, notice = _unresolved_place(
+            decision.text, state.topic, choices
+        )
         return with_keyword(_place_result(state, None, None), keyword), notice
     anchor = (saved if decision.reference == "previous" else record) or (
         PlaceAnchor(key=area, source="turn") if area else None
@@ -1140,6 +1115,20 @@ def _set_decided_place(decision, state, saved, record, supported):
         decision.text if not applied and decision.role == "area" else None
     )
     return _place_result(state, applied, anchor), omitted
+
+
+def _unresolved_place(text, topic, choices):
+    keyword, notice = ambiguous_keyword(text or "", choices)
+    if (
+        not keyword
+        and text
+        and (
+            _turn_place_names().search(text)
+            or text.casefold() in topic.casefold()
+        )
+    ):
+        notice = PlaceNotice(condition_notices.omitted_notice([text]))
+    return keyword, notice
 
 
 def _applied_area(area, role):

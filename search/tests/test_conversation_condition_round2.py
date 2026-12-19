@@ -1,0 +1,489 @@
+"""Replay independently grounded condition and topic turns through the API."""
+
+from unittest.mock import patch
+
+from search.api.retrieval.engine import RetrievalEngine
+from search.catalog import spatial
+from search.tests.conversation_test_support import ConversationHTTPCase
+from search.tests.fixtures import include
+from search.tests.test_conversation_decisions import coverage, decision
+
+
+def decisions(topic, *, date, file, place):
+    return {
+        "subject": decision(
+            "set" if topic else "keep",
+            topic or "topic",
+            source="turn" if topic else "previous",
+        ),
+        "time": date,
+        "format": file,
+        "place": place,
+    }
+
+
+def foreign_decision(operation, place):
+    if operation == "keep":
+        return decision("keep", "place", source="previous")
+    if operation == "set":
+        return decision("set", place, reference="unresolved", role="area")
+    return decision("clear", place)
+
+
+class ConditionRoundTwoTests(ConversationHTTPCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(
+            patch.object(RetrievalEngine, "supports_place", True)
+        )
+
+    def planned_turn(self, query, previous=None, **fields):
+        self.use_model_output(**fields)
+        request = {}
+        if previous:
+            request.update(
+                state=previous["state"],
+                previous_search=previous["retrieval_text"],
+            )
+        response = self.send(query=query, **request)
+        self.assertEqual(200, response.status_code, response.text)
+        result = response.json()
+        self.assertEqual("ok", result["status"], result)
+        return result
+
+    def test_home_page_switch_recovers_the_written_subject(self):
+        for (
+            first_query,
+            first_topic,
+            period,
+            region,
+            second_query,
+            topic,
+            city,
+        ) in (
+            (
+                "Find northern Taiwan soil samples for 2024, CSV only.",
+                "northern Taiwan soil samples",
+                coverage("2024"),
+                "northern Taiwan",
+                "Find Taipei City river water quality monitoring data for "
+                "2024, CSV only.",
+                "river water quality monitoring",
+                "Taipei City",
+            ),
+            (
+                "找北部從 2020 到 2025 年的土壤樣本 CSV",
+                "土壤樣本",
+                {"start": "2020", "end": "2025"},
+                "北部",
+                "找 2024 年臺北市的河川水質監測 CSV",
+                "河川水質監測",
+                "臺北市",
+            ),
+        ):
+            first = self.planned_turn(
+                first_query,
+                topic=first_topic,
+                time=period,
+                formats=include("CSV"),
+                decisions=decisions(
+                    first_topic,
+                    date=decision(
+                        "set",
+                        "2020 到 2025 年" if region == "北部" else "2024",
+                    ),
+                    file=decision("set", "CSV"),
+                    place=decision(
+                        "set", region, reference="named", role="area"
+                    ),
+                ),
+            )
+            self.assertEqual(
+                "region:北部", first["search"]["applied_conditions"]["place"]
+            )
+            for action, proposed, role in (
+                ("refine", None, None),
+                ("refine", None, "preference"),
+                ("refine", None, "area"),
+                (
+                    "refine",
+                    "河川水質監測"
+                    if city == "Taipei City"
+                    else "rail schedules",
+                    "area",
+                ),
+                (
+                    "new_search",
+                    "臺北市 河川水質監測"
+                    if city == "Taipei City"
+                    else "rail schedules",
+                    "area",
+                ),
+            ):
+                with self.subTest(
+                    query=second_query,
+                    proposed=proposed,
+                    action=action,
+                    role=role,
+                ):
+                    fields = {}
+                    if role:
+                        fields["decisions"] = decisions(
+                            None,
+                            date=decision("keep", "2024"),
+                            file=decision("keep", "CSV"),
+                            place=decision(
+                                "set", city, reference="named", role=role
+                            ),
+                        )
+                    reply = self.planned_turn(
+                        second_query,
+                        first,
+                        action=action,
+                        topic=proposed,
+                        **fields,
+                    )
+                    applied = reply["search"]["applied_conditions"]
+                    self.assertEqual("new_search", reply["plan"]["action"])
+                    self.assertEqual(topic, reply["state"]["topic"])
+                    self.assertEqual(topic, reply["retrieval_text"]["query"])
+                    self.assertEqual(coverage("2024"), reply["state"]["time"])
+                    self.assertEqual("2024-01-01", applied["time"]["start"])
+                    self.assertEqual("2024-12-31", applied["time"]["end"])
+                    self.assertIn(
+                        applied["place"],
+                        {f"county:{63000}", f"prefer:{63000}"},
+                    )
+                    self.assertEqual(["CSV"], applied["formats"]["include"])
+
+    def test_foreign_place_switch_never_carries_the_prior_county(self):
+        for first_query, first_topic, old_place, query, topic, place in (
+            (
+                "Find Hsinchu City noise measurements",
+                "noise measurements",
+                "Hsinchu City",
+                "Find Portugal cork export data for 2017 in CSV.",
+                "Portugal cork export",
+                "Portugal",
+            ),
+            (
+                "找新竹市的噪音監測",
+                "噪音監測",
+                "新竹市",
+                "找葡萄牙的軟木出口資料，2017 年，CSV",
+                "葡萄牙的軟木出口",
+                "葡萄牙",
+            ),
+        ):
+            first = self.planned_turn(
+                first_query,
+                topic=first_topic,
+                decisions=decisions(
+                    first_topic,
+                    date=decision("clear", first_topic),
+                    file=decision("clear", first_topic),
+                    place=decision(
+                        "set", old_place, reference="named", role="preference"
+                    ),
+                ),
+            )
+            for action, proposed, operation in (
+                ("refine", None, None),
+                (
+                    "new_search",
+                    "出口 葡萄牙" if place == "Portugal" else "cork exports",
+                    None,
+                ),
+                ("refine", None, "clear"),
+                ("refine", None, "keep"),
+                ("refine", None, "set"),
+            ):
+                with self.subTest(
+                    query=query, action=action, operation=operation
+                ):
+                    fields = {}
+                    if operation:
+                        fields["decisions"] = decisions(
+                            None,
+                            date=decision("keep", "2017"),
+                            file=decision("keep", "CSV"),
+                            place=foreign_decision(operation, place),
+                        )
+                    result = self.planned_turn(
+                        query, first, action=action, topic=proposed, **fields
+                    )
+                    self.assertEqual("new_search", result["plan"]["action"])
+                    self.assertEqual(topic, result["state"]["topic"])
+                    self.assertIsNone(result["state"].get("place"))
+                    self.assertEqual(coverage("2017"), result["state"]["time"])
+                    self.assertEqual(
+                        ["CSV"], result["state"]["formats"]["include"]
+                    )
+
+    def test_english_region_aliases_account_for_all_catalog_groups(self):
+        regions = {
+            "北部": (
+                "North Taiwan",
+                "Taiwan’s north",
+                "the north of Taiwan",
+                "the northern part of Taiwan",
+            ),
+            "中部": (
+                "Central Taiwan",
+                "Taiwan’s central region",
+                "the center of Taiwan",
+                "central Taiwanese counties",
+            ),
+            "南部": (
+                "South Taiwan",
+                "Taiwan’s south coast",
+                "the south of Taiwan",
+                "the southern part of Taiwan",
+            ),
+            "東部": (
+                "East Taiwan",
+                "Taiwan’s eastern region",
+                "the east of Taiwan",
+                "the eastern part of Taiwan",
+            ),
+            "離島": (
+                "Taiwan’s offshore islands",
+                "outlying islands of Taiwan",
+                "islands off Taiwan",
+                "Taiwan offshore islands",
+            ),
+        }
+        self.assertEqual(set(spatial.regions()), set(regions))
+        for region, aliases in regions.items():
+            self.assert_region_aliases(region, aliases)
+
+    def assert_region_aliases(self, region, aliases):
+        for alias in aliases:
+            for operation, options in (
+                (None, {}),
+                ("keep", {}),
+                ("clear", {}),
+                ("set", {"reference": "named", "role": "area"}),
+                ("set", {"reference": "named", "role": "preference"}),
+                ("set", {"reference": "named", "role": "anchor"}),
+                ("set", {"reference": "unresolved", "role": "area"}),
+            ):
+                with self.subTest(alias=alias, operation=operation, **options):
+                    self.assert_region_alias(region, alias, operation, options)
+
+    def assert_region_alias(self, region, alias, operation, options):
+        fields = {}
+        if operation:
+            fields["decisions"] = decisions(
+                "lichen counts",
+                date=decision("clear", "lichen counts"),
+                file=decision("clear", "lichen counts"),
+                place=decision(operation, alias, **options),
+            )
+        reply = self.planned_turn(
+            f"Find lichen counts in {alias}.", topic="lichen counts", **fields
+        )
+        if region is None or options.get("reference") == "unresolved":
+            self.assertIn(alias, " ".join(reply["notices"]))
+        else:
+            self.assertEqual(f"region:{region}", reply["state"].get("place"))
+
+    def test_unsupported_english_region_names_appear_in_omission_notices(self):
+        self.assert_region_aliases(
+            None, ("West Taiwan", "Taiwan’s northeastern region")
+        )
+
+    def test_repeated_area_and_years_do_not_join_distinct_subjects(self):
+        for name, old, subject, query, key in (
+            (
+                "Yilan County",
+                "coastal erosion",
+                "library accessibility",
+                "Find Yilan County library accessibility for 2019 "
+                "to 2021 in JSON.",
+                f"prefer:{10002}",
+            ),
+            (
+                "eastern Taiwan",
+                "truck counts",
+                "reef species inventories",
+                "Find eastern Taiwan reef species inventories for 2019 "
+                "to 2021 in JSON.",
+                "region:東部",
+            ),
+            (
+                "屏東縣",
+                "潮汐觀測",
+                "鄉鎮醫療量能",
+                "找屏東縣 2019 到 2021 年的鄉鎮醫療量能 JSON",
+                f"prefer:{10013}",
+            ),
+        ):
+            self.assert_repeated_area_switch(name, old, subject, query, key)
+
+    def assert_repeated_area_switch(self, name, old, subject, query, key):
+        previous = {
+            "state": {
+                "topic": f"{name} {old}",
+                "place": key,
+                "time": {"start": "2019", "end": "2021"},
+            },
+            "retrieval_text": {"query": f"{name} {old}"},
+        }
+        compact = f"{name}{subject}" if "找" in query else f"{name} {subject}"
+        role = "area" if key.startswith("region:") else "preference"
+        date = "2019 到 2021 年" if "找" in query else "2019 to 2021"
+        for action, planned, where in (
+            ("refine", f"{name} {subject}", None),
+            ("refine", compact, "set"),
+            ("refine", f"{name} {subject}", "keep"),
+            ("new_search", compact, "set"),
+        ):
+            with self.subTest(
+                query=query, planned=planned, action=action, where=where
+            ):
+                fields = {}
+                if where:
+                    fields["decisions"] = decisions(
+                        subject,
+                        date=decision("keep", date),
+                        file=decision("keep", "JSON"),
+                        place=decision(
+                            where,
+                            name,
+                            **(
+                                {"reference": "named", "role": role}
+                                if where == "set"
+                                else {}
+                            ),
+                        ),
+                    )
+                reply = self.planned_turn(
+                    query, previous, action=action, topic=planned, **fields
+                )
+                self.assertEqual("new_search", reply["plan"]["action"])
+                self.assertNotIn(old, reply["state"]["topic"])
+                self.assertIn(subject, reply["state"]["topic"])
+                self.assertEqual(key, reply["state"]["place"])
+                self.assertEqual(
+                    previous["state"]["time"], reply["state"]["time"]
+                )
+                self.assertEqual(
+                    ["JSON"], reply["state"]["formats"]["include"]
+                )
+
+    def test_area_filters_leave_the_topic_while_preferences_keep_recall(self):
+        cases = (
+            (
+                "Find East Taiwan marine species counts",
+                "eastern Taiwan marine species counts",
+                "East Taiwan",
+                "region:東部",
+                "marine species counts",
+            ),
+            (
+                "找東部的漁獲統計",
+                "東部的漁獲統計",
+                "東部",
+                "region:東部",
+                "漁獲統計",
+            ),
+            (
+                "Find Yilan County well levels",
+                "Yilan well levels",
+                "Yilan County",
+                f"prefer:{10002}",
+                "Yilan well levels",
+            ),
+            (
+                "找花蓮縣的河岸監測",
+                "花蓮的河岸監測",
+                "花蓮縣",
+                f"prefer:{10015}",
+                "花蓮的河岸監測",
+            ),
+        )
+        for query, proposed, name, key, wanted in cases:
+            for legacy in (False, True):
+                with self.subTest(query=query, legacy=legacy):
+                    reply = self.area_topic_turn(
+                        query, proposed, name, key, legacy
+                    )
+                    self.assertEqual(
+                        key, reply["search"]["applied_conditions"]["place"]
+                    )
+                    self.assertEqual(wanted, reply["state"]["topic"])
+                    self.assertEqual(wanted, reply["retrieval_text"]["query"])
+        title = "Taipei City river samples"
+        quoted = self.area_topic_turn(
+            f'Find "{title}" in Taipei City',
+            title,
+            "Taipei City",
+            f"prefer:{63000}",
+            False,
+        )
+        self.assertEqual(f"prefer:{63000}", quoted["state"]["place"])
+        self.assertIn(title, quoted["state"]["topic"])
+
+    def area_topic_turn(self, query, proposed, name, key, legacy):
+        fields = {}
+        if not legacy:
+            fields["decisions"] = decisions(
+                query,
+                date=decision("clear", query),
+                file=decision("clear", query),
+                place=decision(
+                    "set",
+                    name,
+                    reference="named",
+                    role="area" if key.startswith("region:") else "preference",
+                ),
+            )
+        return self.planned_turn(query, topic=proposed, **fields)
+
+    def test_english_subject_uses_grounded_quote_form_or_request(self):
+        query = (
+            "Find Hsinchu City municipal noise measurements for 2020 in CSV."
+        )
+        for quote, forms, wanted in (
+            (
+                "municipal noise measurements",
+                ["noise measurements"],
+                "municipal noise measurements",
+            ),
+            (None, ["noise measurements"], "noise measurements"),
+            (None, ["urban acoustics"], "municipal noise measurements"),
+            (None, [], "municipal noise measurements"),
+        ):
+            with self.subTest(quote=quote, forms=forms):
+                fields = {}
+                if quote:
+                    fields["decisions"] = decisions(
+                        quote,
+                        date=decision("set", "2020"),
+                        file=decision("set", "CSV"),
+                        place=decision(
+                            "set",
+                            "Hsinchu City",
+                            reference="named",
+                            role="preference",
+                        ),
+                    )
+                self.backend.english = {"topic_en": forms}
+                reply = self.planned_turn(
+                    query,
+                    topic="新竹市 噪音監測",
+                    time=coverage("2020"),
+                    formats=include("CSV"),
+                    **fields,
+                )
+                self.assertEqual(wanted, reply["state"]["topic"])
+                self.assertEqual(wanted, reply["retrieval_text"]["query"])
+                self.assertEqual(
+                    "新竹市 噪音監測", reply["retrieval_text"]["query_zh"]
+                )
+                self.assertEqual(f"prefer:{10018}", reply["state"]["place"])
+                self.assertEqual(coverage("2020"), reply["state"]["time"])
+                self.assertEqual(["CSV"], reply["state"]["formats"]["include"])
+        chinese = self.planned_turn("找 PM2.5 濃度資料", topic="PM2.5 濃度")
+        self.assertEqual("PM2.5 濃度", chinese["state"]["topic"])

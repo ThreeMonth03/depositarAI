@@ -103,6 +103,64 @@ for (const [code, expected] of Object.entries(copy)) {
   });
 }
 
+test("a carried county preference has no omission in the public turn", async ({
+  page,
+}) => {
+  await page.goto("/?lang=en");
+  expect((await submit(page, "Find Yilan County coastal erosion")).ok()).toBe(
+    true,
+  );
+  const response = await submit(page, "For these results, CSV only");
+  expect(response.ok()).toBe(true);
+  const reply: unknown = await response.json();
+  if (!isPublicTurnReply(reply)) throw new Error("Invalid public reply");
+  const result = reply.result;
+  expect(result.search?.applied_conditions?.place).toBe(`prefer:${10002}`);
+  await expect(
+    page.getByText("Applied area: Yilan County (ranked first).").last(),
+  ).toBeVisible();
+  await expect(page.getByText(/^Not applied:/)).toHaveCount(0);
+  expect(replyHasCode(result, "conditions_omitted")).toBe(false);
+  expect(JSON.stringify(result.notices ?? [])).not.toMatch(
+    /(?:prefer|county|near):|10002/,
+  );
+});
+
+test("the English turn renders every notice label in English", async ({
+  baseURL,
+  browser,
+}) => {
+  for (const [query, label] of [
+    ["Find coastal erosion in northern Canada", "area filter"],
+    ["Find noise measurements for 2020 in CSV.", "2020"],
+  ]) {
+    const page = await browser.newPage({ baseURL });
+    try {
+      await page.goto("/?lang=en");
+      const response = await submit(page, query);
+      expect(response.ok()).toBe(true);
+      const about = page
+        .getByText("About these results", { exact: true })
+        .last();
+      await about.click();
+      const notices = page.locator(
+        ".condition-caption, .result-details .calendar-note",
+      );
+      expect(await notices.count()).toBeGreaterThan(0);
+      // Neither turn contains CJK user values or place names.
+      for (const text of await notices.allTextContents())
+        expect(text).not.toMatch(
+          /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u,
+        );
+      await expect(page.locator(".condition-caption").last()).toContainText(
+        label,
+      );
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test("a recovered refusal follows the UI locale", async ({ page }) => {
   await page.goto("/?lang=en");
   await page.route(

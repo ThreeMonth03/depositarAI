@@ -865,7 +865,7 @@ def reconcile_formats(query, plan, formats):
     )
     if not missing:
         return formats, omitted
-    decision = plan.decisions.format
+    decision = getattr(plan.decisions, "format", None)
     if (
         plan.action == "new_search"
         and (decision is None or decision.operation in {"keep", "clear"})

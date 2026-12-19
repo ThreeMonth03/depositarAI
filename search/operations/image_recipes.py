@@ -75,16 +75,16 @@ API = (
         "__init__.py app.py calendar.py calendar_cache.py calendar_eras.py "
         "calendar_masking.py calendar_ranges.py catalog_answers.py "
         "catalog_edits.py choice_grounding.py civil_dates.py commit.py "
-        "condition_edits.py cues.py decisions.py engine.py extract.py "
-        "file_edits.py file_grounding.py notice_codes.py notices.py "
-        "periods.py places.py planner_models.py planner_schema.py propose.py "
-        "public_replies.py rules.py time.py translation.py turn_replies.py "
-        "wire_types.py worker.py",
+        "condition_edits.py cues.py decisions.py engine.py english_regions.py "
+        "extract.py file_edits.py file_grounding.py notice_codes.py "
+        "notices.py periods.py places.py planner_models.py planner_schema.py "
+        "propose.py public_replies.py rules.py time.py translation.py "
+        "turn_replies.py wire_types.py worker.py",
     )
     | _paths(
         "search/api/conversation/check/",
         "__init__.py action.py evidence.py files.py language.py "
-        "language_cues.py place.py time.py",
+        "language_cues.py place.py time.py topic.py",
     )
     | _paths(
         "search/api/conversation/execute/",

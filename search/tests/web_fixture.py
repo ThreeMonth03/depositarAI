@@ -97,6 +97,41 @@ _FIXTURE_PLANS["找宜蘭縣的海岸侵蝕"] = {
         },
     },
 }
+_FIXTURE_PLANS["Find Yilan County coastal erosion"] = {
+    **PLAN,
+    "topic": "coastal erosion",
+    "decisions": {
+        name: {
+            "operation": "set" if name == "subject" else "clear",
+            "source": "turn",
+            "text": "coastal erosion",
+        }
+        for name in ("subject", "time", "format", "place")
+    },
+}
+_FIXTURE_PLANS["For these results, CSV only"] = {
+    **PLAN,
+    "action": "refine",
+    "topic": None,
+    "formats": include("CSV"),
+    "decisions": {
+        "subject": {
+            "operation": "keep",
+            "source": "previous",
+            "text": "topic",
+        },
+        "time": {"operation": "keep", "source": "turn", "text": "CSV only"},
+        "format": {"operation": "set", "source": "turn", "text": "CSV only"},
+        "place": {"operation": "keep", "source": "previous", "text": "place"},
+    },
+}
+_FIXTURE_PLANS["Find coastal erosion in northern Canada"] = _FIXTURE_PLANS[
+    "Find Yilan County coastal erosion"
+]
+_FIXTURE_PLANS["Find noise measurements for 2020 in CSV."] = {
+    **PLAN,
+    "topic": "noise measurements",
+}
 _FIXTURE_PLANS[_FILE_CARD_TOPIC] = {**PLAN, "topic": _FILE_CARD_TOPIC}
 _FIXTURE_PLANS["臺北市大安區的地圖土壤樣本"] = {
     **PLAN,
@@ -398,7 +433,12 @@ def _catalog_fixture(operation, payload, built, metadata):
 
 MAP_TOPIC = "地圖土壤樣本"
 WATER_TOPIC = "河川水質監測"
-_GEO_TOPICS = {MAP_TOPIC, WATER_TOPIC}
+_GEO_TOPICS = {
+    MAP_TOPIC: MAP_TOPIC,
+    WATER_TOPIC: WATER_TOPIC,
+    "soil samples": MAP_TOPIC,
+    "river water quality monitoring": WATER_TOPIC,
+}
 _MAP_ROWS = {
     result(i, 1 / i)["dataset_id"]: {
         **result(i, 1 / i),
@@ -457,7 +497,11 @@ def _map_fixture(operation, payload):
     place = conditions.get("place")
     if operation == "retrieve":
         topic = payload["query"]
-        ids = _MAP_IDS[-1:] if topic == WATER_TOPIC else _MAP_IDS[:-1]
+        ids = (
+            _MAP_IDS[-1:]
+            if _GEO_TOPICS[topic] == WATER_TOPIC
+            else _MAP_IDS[:-1]
+        )
         envelope = report(topic, 0, conditions=conditions)
         envelope["results"] = [
             _MAP_ROWS[key]

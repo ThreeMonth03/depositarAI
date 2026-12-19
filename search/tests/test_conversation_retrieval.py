@@ -601,26 +601,26 @@ class ColleagueSearchTests(unittest.TestCase):
         topic = "潮間帶調查"
         self.backend.plan = {**PLAN, "topic": topic}
         self.backend.retrieval = report(topic, count=4)
-        for row, month in zip(
-            self.backend.retrieval["results"],
-            ("02", "08", "05", "11"),
-            strict=True,
-        ):
+        rows = self.backend.retrieval["results"]
+        for row, month in zip(rows, ("02", "08", "05", "11"), strict=True):
             row["temporal_coverage"] = {
                 "start": f"2026-{month}",
                 "end": f"2026-{month}",
                 "status": "complete",
             }
         self.score([4, 2, -13, -14])
+        notice = MESSAGES["recency_order"]
         for query in (
             "潮間帶調查的最新一期在哪裡？",
             "Where is the latest issue of the intertidal survey?",
         ):
             with self.subTest(query=query):
+                if query.startswith("Where"):
+                    self.backend.retrieval["query_sha256"] = report(
+                        "intertidal survey"
+                    )["query_sha256"]
                 reply = self.turn(query, top_k=4)
-                self.assertEqual(
-                    MESSAGES["recency_order"], reply["followup_notice"]
-                )
+                self.assertEqual(notice, reply["followup_notice"])
                 self.assertEqual(
                     [IDS[i] for i in (1, 0, 3, 2)],
                     [card["dataset_id"] for card in reply["search"]["cards"]],

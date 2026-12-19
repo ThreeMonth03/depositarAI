@@ -67,6 +67,11 @@ const clarification: Record<string, string> = {
   update_date_unsupported:
     "You can filter by the dates the data covers. Which period should I search?",
 };
+function noticePeriod(value: string) {
+  const [start, end = start] = value.split(" ");
+  return start === end ? start : `${start}–${end}`;
+}
+
 const notices: NoticeCatalog = {
   off_topic: () => en.describePublicDataset,
   unsafe: () =>
@@ -190,6 +195,16 @@ const en: Messages = {
   conditionsUnknown: "We couldn’t confirm which filters were applied",
   lunarDate: "lunar date",
   omittedNames: {
+    area_filter: "area filter",
+    distance_filter: "nearby or distance filter",
+    unresolved_period: "unresolved date range",
+    unsupported_format: "unsupported file format",
+    unconfirmed_extension: "unconfirmed file extension",
+    nearby_area: "nearby area",
+    specified_period: "specified period",
+    last_updated_date: "last updated date",
+    publication_date: "listing or publication date",
+    unconfirmed_format: "unconfirmed file format",
     place: "area",
     time: "date range",
     unapplied_time: "lunar date",
@@ -205,6 +220,32 @@ const en: Messages = {
     偏好: "preferences",
     時間: "time",
     新時間: "new time filter",
+  },
+  omittedOperands: {
+    extension: (value: string) => `file extension ${value}`,
+    include_format: (value: string) => `include file format ${value}`,
+    exclude_format: (value: string) => `exclude file format ${value}`,
+    remove_included_format: (value: string) =>
+      `remove included format ${value}`,
+    remove_excluded_format: (value: string) =>
+      `remove excluded format ${value}`,
+    include_extension: (value: string) => `include file extension ${value}`,
+    exclude_extension: (value: string) => `exclude file extension ${value}`,
+    remove_included_extension: (value: string) =>
+      `remove included extension ${value}`,
+    remove_excluded_extension: (value: string) =>
+      `remove excluded extension ${value}`,
+    set_coverage_start: (value: string) => `set coverage start to ${value}`,
+    set_coverage_end: (value: string) => `set coverage end to ${value}`,
+    clear_coverage_start: (value: string) => `clear coverage start ${value}`,
+    clear_coverage_end: (value: string) => `clear coverage end ${value}`,
+    area_list: (value: string) => `areas (${value.split("、").join(", ")})`,
+    excluded_period: (value: string) => `exclude ${noticePeriod(value)}`,
+    format_mode: (value: string) =>
+      `match ${value === "all" ? "all" : "any"} formats`,
+    extension_mode: (value: string) =>
+      `match ${value === "all" ? "all" : "any"} extensions`,
+    period: noticePeriod,
   },
   locationExcluded: (label: string) => `exclude ${label}`,
   exclusionUnsupported:
