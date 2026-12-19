@@ -7,7 +7,7 @@ from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
 from search.catalog import spatial
 from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
-from search.tests.fixtures import KEY, include
+from search.tests.fixtures import IDS, KEY, include
 from search.tests.test_conversation_decisions import coverage, decision
 
 
@@ -163,6 +163,75 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     {"start": "2012", "end": "2016"}, state["time"]
                 )
                 self.assertEqual([excluded], state["formats"]["exclude"])
+
+    def test_initial_browse_keeps_written_area_and_year(self):
+        self.enterContext(
+            patch(
+                "search.api.conversation.periods.area_members",
+                return_value={IDS[0]},
+            )
+        )
+        for query, place, bounds, csv in (
+            (
+                "List datasets in southern Taiwan "
+                "from 2012 to 2014, CSV only.",
+                "region:南部",
+                ("2012", "2014"),
+                True,
+            ),
+            (
+                "找2012年至2014年的南台湾 CSV 数据集",
+                "region:南部",
+                ("2012", "2014"),
+                True,
+            ),
+            ("Browse datasets in southern Taiwan", "region:南部", None, False),
+            ("列出南台湾的数据集", "region:南部", None, False),
+            (
+                "List CSV datasets last year",
+                None,
+                ("2025-01-01", "2025-12-31"),
+                True,
+            ),
+            (
+                "Browse last year’s CSV datasets",
+                None,
+                ("2025-01-01", "2025-12-31"),
+                True,
+            ),
+            (
+                "列出去年所有 CSV 数据集",
+                None,
+                ("2025-01-01", "2025-12-31"),
+                True,
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                reply = self.planned_turn(
+                    query, action="clarify", topic=None, reason="missing_topic"
+                )
+                state = reply["state"]
+                self.assertTrue(state.get("browse"), reply)
+                self.assertEqual("", state["topic"])
+                self.assertEqual(place, state.get("place"))
+                if place:
+                    self.assertEqual(
+                        place, reply["search"]["applied_conditions"]["place"]
+                    )
+                self.assertEqual(
+                    dict(zip(("start", "end"), bounds, strict=True))
+                    if bounds
+                    else None,
+                    state["time"],
+                )
+                self.assertEqual(
+                    ["CSV"] if csv else None,
+                    state["formats"]["include"] if state["formats"] else None,
+                )
+                self.assertNotIn(
+                    "retrieve", [op for op, _, _ in self.backend.calls]
+                )
 
     def test_browse_subject_switch_clears_prior_conditions(self):
         prior = SearchState(

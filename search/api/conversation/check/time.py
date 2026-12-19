@@ -647,7 +647,7 @@ def _recover_coverage_year(plan, request, planner_text, calendar, dates):
         return None
     year = planner_text.explicit_coverage_year
     if year is None:
-        return _first_turn_named_year(plan, request, planner_text, calendar)
+        return first_turn_named_year(plan, request, planner_text, calendar)
     if plan.time_op == "keep":
         return year
     decision = plan.decisions.time if plan.decisions else None
@@ -667,7 +667,7 @@ def _recover_coverage_year(plan, request, planner_text, calendar, dates):
     return None
 
 
-def _first_turn_named_year(plan, request, text, calendar):
+def first_turn_named_year(plan, request, text, calendar):
     if (
         request.state.has_search
         or plan.time_op != "keep"
@@ -784,7 +784,7 @@ def keep_decided_time(original, legacy):
     )
 
 
-def date_and_format_patch(text: extract.TextEvidence, calendar):
+def date_and_format_patch(text: extract.TextEvidence, calendar, named_year):
     bounds = (
         stated_open_year(calendar.query)
         if not (calendar.reason or calendar.lunar_date)
@@ -793,7 +793,9 @@ def date_and_format_patch(text: extract.TextEvidence, calendar):
     interval = (
         Interval(start=bounds[0], end=bounds[1])
         if bounds
-        else text.closed_period(calendar) or text.whole_date_operand
+        else named_year
+        or text.closed_period(calendar)
+        or text.whole_date_operand
     )
     if not (interval or calendar.reason):
         ranges = tuple(stated_range_parts(calendar.query))

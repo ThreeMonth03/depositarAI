@@ -10,6 +10,7 @@ from .. import cues, extract, places
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..extract import read_planning_value as _read_value
 from ..planner_models import TurnPlan
+from ..public_replies import UNAVAILABLE
 from ..wire_types import TurnRequest
 from . import evidence as decision_evidence
 from . import topic as topic_check
@@ -105,8 +106,9 @@ def commit_place(request, plan, base, candidate, supported):
     previous = base.place, base.place_anchor
     if place == previous or _derived_anchor(place, previous):
         return previous, []
-    if candidate.browse and place[0] in places._standalone_areas(
-        request.query
+    if candidate.browse and (
+        place[0] in places._standalone_areas(request.query)
+        or place[0] == initial_browse_area(request)
     ):
         return place, []
     decision = plan.decisions.place if plan.decisions else None
@@ -164,6 +166,13 @@ def checked_area(
     listed = places.listed_place(request, state, supports_place)
     if listed is not None:
         area_state = listed
+    elif (
+        state.browse
+        and isinstance(request, TurnRequest)
+        and not request.map_area
+        and (area := initial_browse_area(request))
+    ):
+        return _commit_browse_area(plan, state, area, response, supports_place)
     elif plan.decisions and plan.decisions.place and not request.map_area:
         area_state = places.decided_place(
             plan,
@@ -182,6 +191,25 @@ def checked_area(
             unavailable=unavailable,
         )
     return area_state
+
+
+def _commit_browse_area(plan, state, area, response, supported):
+    if supported:
+        return places._place_result(state, area, None), None
+    if not plan.has_browse_filter:
+        return response("unavailable", UNAVAILABLE)
+    return state, _place_omission_label(area)
+
+
+def initial_browse_area(request):
+    if request.state.has_search or request.pending:
+        return None
+    mentioned = places.stated_places(request.query)
+    area = _literal_place_key(request, mentioned) if mentioned else None
+    # A subjectless catalog browse has no relevance ranking to prefer an area.
+    if area is not None and is_area_preference(area):
+        return area.replace("prefer:", "county:", 1)
+    return area
 
 
 _ANCHOR_WORDING = re.compile(
