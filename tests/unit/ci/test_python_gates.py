@@ -247,6 +247,19 @@ class PythonGateTests(unittest.TestCase):
             '    yield "entry"\n',
         )
 
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_list_building(self):
+        self.assert_changed_ruff_rule(
+            "PERF401",
+            "def normalize(values):\n"
+            "    cleaned = []\n"
+            "    for value in values:\n"
+            "        cleaned.append(value.strip())\n"
+            "    return cleaned\n",
+        )
+
     def assert_changed_ruff_rule(self, code, source):
         self.write(SOURCE, source)
         self.commit_base()
