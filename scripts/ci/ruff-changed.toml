@@ -2,6 +2,8 @@
 extend = "../../ruff.toml"
 
 [lint]
+# ARG002, ARG005 flag deliberate overrides and callback signatures.
+# ARG003 and ARG004 already run across the tree.
 # SIM117 needs separate review. Include only the selected stable SIM codes.
 # UP keeps the shared Python 3.9 floor and per-file targets.
 # UP031, UP034: percent formatting and grouping can be deliberate.
