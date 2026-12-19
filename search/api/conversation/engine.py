@@ -2001,6 +2001,7 @@ def _switch_base(request, plan):
             **decision_evidence.STATE_FIELD_IDS,
             "format": ("formats",),
             "extensions": ("extensions",),
+            "place": ("place", "place_anchor", "place_source"),
         }[group]:
             setattr(state, name, getattr(request.state, name))
     return request.model_copy(update={"state": state})
@@ -2093,7 +2094,7 @@ def _checked_commit(request, base, committed, calendar, supports_place):
     extensions, suffix_misses = files_check.commit_file_group(
         file_query, base, committed.plan, state.extensions, "extensions"
     )
-    (place, anchor), place_misses = place_check.commit_place(
+    (place, anchor, source), place_misses = place_check.commit_place(
         request, committed.plan, base, state, supports_place
     )
     state = SearchState.model_validate(
@@ -2105,6 +2106,7 @@ def _checked_commit(request, base, committed, calendar, supports_place):
             "extensions": extensions,
             "place": place,
             "place_anchor": anchor,
+            "place_source": source,
         }
     )
     literal_omissions = ()
@@ -3181,6 +3183,10 @@ class ConversationEngine:
             return await _file_rows_reply(request, call, response)
         if prepared := await _series_refinement(request, self.settings):
             return prepared
+        if not isinstance(request, ChoiceTurn) and places.state_area_edit(
+            request
+        ):
+            return PreparedTurn(plan=place_check.area_refinement())
         if _keeps_explicit_time_for_latest(request):
             plan = TurnPlan(
                 action="refine",

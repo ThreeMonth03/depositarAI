@@ -125,7 +125,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 ).compile()
                 self.assertEqual("", plan.apply(SearchState()).topic)
 
-    def test_literal_topics_survive_fallback_and_session_resume(self):
+    def test_literal_topics_survive_fallback_and_edits(self):
         for topic in ("Keep", "ＣＬＥＡＲ"):
             with self.subTest(topic=topic):
                 self.use_model_output(topic=None)

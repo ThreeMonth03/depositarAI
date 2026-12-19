@@ -15,20 +15,22 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError, ResponseError
 
 from search.api.conversation.condition_edits import ConditionChoice
-from search.api.conversation.decisions import PlaceAnchor
 from search.api.conversation.file_edits import MAX_FORMAT_VALUES
 from search.api.conversation.planner_models import ClarificationOptions
 from search.api.conversation.public_replies import OverviewRequest
-from search.api.conversation.wire_types import DatasetId, SearchState
+from search.api.conversation.wire_types import (
+    PLACE_FIELDS,
+    DatasetId,
+    SearchState,
+    StoredConditions,
+)
 from search.api.retrieval.schemas import (
-    CatalogConditions,
     FormatCondition,
     RetrievalText,
 )
 from search.api.shared.schemas import Feedback, StrictModel
 from search.catalog.policy import CATALOG_FIELDS
 from search.http.abuse import mark_event
-from search.planning.conditions import PLACE_KEY
 from search.serialization import canonical_json, strict_json
 from search.web.session_limits import (
     MAX_SESSION_STATE_BYTES,
@@ -340,18 +342,12 @@ class _TurnMetadata(StrictModel):
     )
 
 
-class _CatalogState(CatalogConditions):
+class _CatalogState(StoredConditions):
     client: TurnId
     version: int = Field(ge=1, le=20)
     generation: TurnId
     commit_id: TurnId
     visible_digest: Digest
-    place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    place_anchor: PlaceAnchor | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
     formats: FormatCondition | None = None
     condition_choices: list[ConditionChoice] = Field(
         default_factory=list, max_length=MAX_FORMAT_VALUES
@@ -404,8 +400,7 @@ def _encode_catalog(session, claim, generation):
             generation=generation,
             commit_id=claim,
             visible_digest=_visible_digest(_legacy_state(state)),
-            place=state.place,
-            place_anchor=state.place_anchor,
+            **state.model_dump(include=set(PLACE_FIELDS)),
             formats=formats,
             condition_choices=choices,
             **facets,
@@ -430,7 +425,7 @@ def _restore_catalog(session, raw, generation):
         return False
     additions = {
         field: getattr(extra, field)
-        for field in (*CATALOG_FIELDS, "place", "place_anchor")
+        for field in (*CATALOG_FIELDS, *PLACE_FIELDS)
     }
     if extra.formats is not None:
         additions["formats"] = extra.formats
@@ -472,7 +467,7 @@ def _restore_metadata(session, raw):
 def _legacy_state(state):
     return state.model_copy(
         update={
-            **dict.fromkeys((*CATALOG_FIELDS, "place", "place_anchor")),
+            **dict.fromkeys((*CATALOG_FIELDS, *PLACE_FIELDS)),
             "formats": _legacy_formats(state.formats),
         }
     )

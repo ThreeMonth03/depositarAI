@@ -102,10 +102,12 @@ def distance_omitted(
 
 
 def commit_place(request, plan, base, candidate, supported):
-    place = candidate.place, candidate.place_anchor
-    previous = base.place, base.place_anchor
+    place = candidate.place, candidate.place_anchor, candidate.place_source
+    previous = base.place, base.place_anchor, base.place_source
     if place == previous or _derived_anchor(place, previous):
         return previous, []
+    if places.state_area_edit(request):
+        return place, []
     if candidate.browse and (
         place[0] in places._standalone_areas(request.query)
         or place[0] == initial_browse_area(request)
@@ -132,13 +134,14 @@ def commit_place(request, plan, base, candidate, supported):
 
 
 def _derived_anchor(place, previous):
-    area, anchor = place
+    area, anchor, source = place
     return (
         area == previous[0]
         and anchor is not None
         and anchor.source == "committed_area"
         and anchor.key == area
         and previous[1] is None
+        and source == previous[2]
     )
 
 
@@ -149,6 +152,17 @@ def _place_omission_label(key):
     if kind == "region":
         return value
     return "地區"
+
+
+def area_refinement():
+    return TurnPlan(
+        action="refine",
+        topic=None,
+        time_op="keep",
+        time=None,
+        formats="keep",
+        reason="none",
+    )
 
 
 def checked_area(
@@ -163,6 +177,16 @@ def checked_area(
     unavailable,
 ):
     """Select the existing area policy after the other filters apply."""
+    if isinstance(request, TurnRequest) and (
+        edit := places.state_area_edit(request)
+    ):
+        if manual := places.manual_area(request, clears_all):
+            if not supports_place:
+                return response("unavailable", unavailable)
+            return state.with_place(manual, source="map"), None
+        if edit[0] == "clear" or supports_place:
+            return state.with_place(edit[1]), None
+        return state, _place_omission_label(edit[1])
     listed = places.listed_place(request, state, supports_place)
     if listed is not None:
         area_state = listed
@@ -195,7 +219,7 @@ def checked_area(
 
 def _commit_browse_area(plan, state, area, response, supported):
     if supported:
-        return places._place_result(state, area, None), None
+        return state.with_place(area), None
     if not plan.has_browse_filter:
         return response("unavailable", UNAVAILABLE)
     return state, _place_omission_label(area)
@@ -412,7 +436,7 @@ def reconcile_place(request, plan, state, supported):
         and (key := _literal_place_key(request, mentioned))
     ):
         # A broad region has no supported preference mode.
-        state = places._place_result(state, key, None)
+        state = state.with_place(key)
         missing = {
             name: options
             for name, options in missing.items()

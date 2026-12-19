@@ -6,7 +6,7 @@ import json
 
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.clock import normalize_context
-from search.planning.conditions import FORMATS, is_area_preference, is_map_area
+from search.planning.conditions import FORMATS, is_area_preference
 from search.planning.model import LocalPlanner
 from search.serialization import strict_json
 
@@ -715,10 +715,8 @@ def plan(payload):
         if not calendar_text(request.query).lunar_date
         else ()
     )
-    excluded_state: set[str] = set(CATALOG_FIELDS)
-    if is_area_preference(request.state.place) or is_map_area(
-        request.state.place
-    ):
+    excluded_state: set[str] = {*CATALOG_FIELDS, "place_source"}
+    if is_area_preference(request.state.place) or request.state.has_map_area:
         excluded_state.add("place")
     result = LocalPlanner(ModelTransport("answer", keep_alive=-1)).generate(
         prompt,

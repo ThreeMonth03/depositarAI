@@ -42,7 +42,7 @@ from search.tests.web_support import (
     plain_search,
 )
 from search.trace.contract import NOTICE_VERSION
-from search.web.app import _session_store, create_app
+from search.web.app import UserTurn, _session_store, _upstream_turn, create_app
 from search.web.redis_sessions import (
     _READ_TURN,
     _UPDATE,
@@ -130,6 +130,38 @@ class SessionSchemaTests(unittest.TestCase):
                 self.assertEqual(
                     SearchState(topic=topic).topic,
                     _decode(json.dumps(saved).encode()).state.topic,
+                )
+
+    def test_area_provenance_survives_old_and_new_sessions(self):
+        claim, generation = "1" * 32, "2" * 32
+        county = f"county:{63000}"
+        box = "bbox:121.5000000,25.0000000,121.6000000,25.1000000"
+        for area, source in (
+            (county, None),
+            (county, "map"),
+            (county, "text"),
+            (box, None),
+        ):
+            with self.subTest(area=area, source=source):
+                state = SearchState(browse=True).with_place(
+                    area, source=source
+                )
+                saved = Session(0, state=state, version=1, snapshot_id=claim)
+                record = _encode(saved)
+                extra = _encode_catalog(saved, claim, generation)
+                self.assertNotIn(b"place_source", record)
+                self.assertEqual(source is not None, b"place_source" in extra)
+                restored = _decode(record)
+                self.assertTrue(
+                    _restore_catalog(restored, extra, generation.encode())
+                )
+                self.assertEqual(state, restored.state)
+                manual = area == box or source == "map"
+                self.assertEqual(manual, restored.state.has_map_area)
+                payload = UserTurn(query="Only Kaohsiung City", version=1)
+                turn = _upstream_turn(payload, restored, None, None)
+                self.assertEqual(
+                    source, turn.model_dump()["state"].get("place_source")
                 )
 
     def test_anchor_only_state_restores_from_rollback_bound_catalog_state(

@@ -41,15 +41,29 @@ MapArea = Annotated[
 ]
 
 
-class SearchState(CatalogConditions):
-    topic: str = Field(default="", max_length=512)
-    browse: bool = Field(default=False, exclude_if=lambda value: not value)
+PlaceSource = Literal["map", "text"]
+
+
+PLACE_FIELDS = ("place", "place_anchor", "place_source")
+
+
+class StoredConditions(CatalogConditions):
+    """Catalog conditions shared with the session sidecar."""
+
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    place_source: PlaceSource | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     place_anchor: PlaceAnchor | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+
+
+class SearchState(StoredConditions):
+    topic: str = Field(default="", max_length=512)
+    browse: bool = Field(default=False, exclude_if=lambda value: not value)
     time: Interval | None = None
     formats: FormatCondition | None = None
     extensions: ExtensionCondition | None = None
@@ -58,6 +72,26 @@ class SearchState(CatalogConditions):
     @property
     def has_search(self):
         return bool(self.topic or self.browse)
+
+    @property
+    def has_map_area(self):
+        # Boxes came from the map even in records without provenance.
+        return (self.place or "").startswith("bbox:") or (
+            self.place_source == "map" and is_map_area(self.place)
+        )
+
+    def with_place(
+        self, area, anchor=None, *, source: PlaceSource | None = "text"
+    ):
+        """Replace the area and its provenance together."""
+        return SearchState.model_validate(
+            {
+                **self.model_dump(),
+                "place": area,
+                "place_anchor": anchor,
+                "place_source": source if is_map_area(area) else None,
+            }
+        )
 
     @model_validator(mode="after")
     def exclusive_time(self):
