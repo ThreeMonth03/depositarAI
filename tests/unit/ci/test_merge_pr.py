@@ -5,65 +5,110 @@ from itertools import count
 
 import pytest
 
-from scripts.ci import merge_pr
+from scripts.ci import ci_image_dev, merge_pr
 
 pytestmark = pytest.mark.unit
-BASE, HEAD, REBASED = (digit * 40 for digit in "abc")
-URL = "https://depositarai.test/jobs/1"
+BASE, HEAD, REBASED, TREE, MERGE, OLD_BASE = (digit * 40 for digit in "abcdef")
+PATCH_ID, CHANGED_PATCH_ID = "1" * 40, "2" * 40
+BODY = (
+    "## Issue\nCloses #42\n\n## Motivation\nDocument the case.\n\n"
+    "## Method\nUse fixtures.\n\n## Results\nThe fixture passed.\n"
+)
+MANIFEST = '[jobs.lint]\nworkflow = "ci"\ncontainer = false'
 
 
 class Commands:
     def __init__(self, directory):
         self.directory = directory
-        self.head = HEAD
         self.calls = []
-        self.number = self.ready = None
         self.fetched = BASE
-        self.behind = self.dependabot = None
-        self.reject = False
+        self.behind = self.conflict = False
+        self.messages = ""
         self.policy = {
             "strict": True,
             "enabled": True,
             "contexts": ["validate"],
         }
-        self.runs = [self.run(1)]
-        self.before = []
-        self.checks = [[self.check(1)]]
+        self.info = {
+            "state": "OPEN",
+            "baseRefName": "main",
+            "isCrossRepository": False,
+            "isDraft": True,
+            "headRefOid": HEAD,
+            "headRefName": "topic",
+            "author": {"login": merge_pr.OWNER},
+            "labels": [
+                {"name": name} for name in ("bug", "area:ci", "priority:P2")
+            ],
+            "title": "Test change",
+            "body": BODY,
+            "closingIssuesReferences": [
+                {"url": f"https://github.com/{merge_pr.REPO}/issues/42"}
+            ],
+        }
+        self.checks = [self.check(1, "failure"), self.check(2)]
+        self.merge_tree = TREE
+        self.patch_ids = {HEAD: PATCH_ID, REBASED: PATCH_ID}
+        self.paths = dict.fromkeys((HEAD, REBASED), b"change.py\0")
+        self.pending_rebased_polls = 0
 
-    def run(self, suite, *, number=42, status="completed"):
+    def run(self, suite):
         return {
             "id": suite,
+            "workflow_id": 100,
+            "created_at": "2026-01-01",
             "check_suite_id": suite,
-            "head_sha": self.head,
+            "head_sha": HEAD,
             "head_branch": "topic",
-            "pull_requests": [{"number": number}],
-            "status": status,
-            "conclusion": "success",
+            "head_repository": {"full_name": merge_pr.REPO},
+            "pull_requests": [],
+            "status": "completed",
         }
 
     def check(self, suite, conclusion="success"):
         return {
+            "id": suite,
             "name": "validate",
-            "head_sha": self.head,
+            "head_sha": HEAD,
+            "app": {"id": 10, "slug": "github-actions"},
             "status": "completed",
             "check_suite": {"id": suite},
             "conclusion": conclusion,
-            "html_url": URL,
+            "html_url": "https://example.test/jobs/1",
         }
 
-    def git(self, args):
+    def diff(self, args):
+        base, head = args[-2].split("..")
+        expected = OLD_BASE if self.behind and head == HEAD else BASE
+        assert base == expected
+        return self.paths[head] if "-z" in args else head.encode()
+
+    def git(self, args, stdin):
         if args[0] == "rev-parse":
             revisions = {"HEAD": REBASED, "FETCH_HEAD": self.fetched}
-            return revisions.get(args[1], str(self.directory))
+            for sha, tree in ((HEAD, TREE), (REBASED, MERGE)):
+                revisions.update(
+                    {sha + "^{commit}": sha, sha + "^{tree}": tree}
+                )
+            return revisions.get(args[-1], str(self.directory))
         if args[0] == "fetch":
-            self.fetched = BASE if args[-1] == "refs/heads/main" else self.head
+            self.fetched = BASE if args[-1] == "refs/heads/main" else HEAD
         if args[0] == "merge-base":
-            return HEAD if self.behind == self.number else BASE
+            return OLD_BASE if self.behind else BASE
+        if args[0] == "diff" and args[-1] == "--":
+            return self.diff(args)
+        if args[0] == "patch-id":
+            assert args == ("patch-id", "--stable")
+            return f"{self.patch_ids[stdin.decode()]} {'0' * 40}\n".encode()
         if args[0] == "push":
-            self.head = REBASED
-            self.runs = [self.run(1)]
-            self.checks = [[self.check(1)]]
-        return ""
+            self.info["headRefOid"] = REBASED
+        if args[0] == "-c" and self.conflict:
+            raise subprocess.CalledProcessError(1, "git")
+        return {
+            "diff": "conflicted.py",
+            "show": MANIFEST,
+            "log": self.messages,
+        }.get(args[0], "")
 
     def api(self, path):
         if path.endswith("/protection"):
@@ -71,152 +116,257 @@ class Commands:
                 "required_status_checks": self.policy,
                 "enforce_admins": self.policy,
             }
+        head = self.info["headRefOid"]
         if "/actions/runs?" in path:
-            assert f"head_sha={self.head}" in path
+            assert f"head_sha={head}" in path
+            suites = [1] if self.info["isDraft"] else [1, 2]
+            if head == REBASED:
+                suites = [3]
             return [
                 {
-                    "workflow_runs": self.runs
-                    if self.ready == self.number
-                    else self.before
+                    "workflow_runs": [
+                        self.run(suite) | {"head_sha": head}
+                        for suite in suites
+                    ]
                 }
             ]
         if "/check-runs?" in path:
-            assert f"/commits/{self.head}/" in path
-            rows = (
-                self.checks.pop(0) if len(self.checks) > 1 else self.checks[0]
-            )
-            return [{"check_runs": rows}]
-        assert path.endswith("/cancel")
-        return ""
+            assert f"/commits/{head}/" in path
+            if head == REBASED:
+                check = self.check(3) | {"head_sha": REBASED}
+                if self.pending_rebased_polls:
+                    self.pending_rebased_polls -= 1
+                    check.update(status="in_progress", conclusion=None)
+                return [{"check_runs": [*self.checks, check]}]
+            return [{"check_runs": self.checks}]
+        assert path.endswith(f"/git/commits/{MERGE}")
+        return {"tree": {"sha": self.merge_tree}}
 
     def pr(self, action, number, *flags):
         if action == "view":
-            self.number = number
-            bot = self.dependabot == number
-            labels = [
-                {"name": name} for name in ("bug", "area:ci", "priority:P2")
-            ]
-            return {
-                "state": "OPEN",
-                "baseRefName": "main",
-                "isCrossRepository": False,
-                "isDraft": self.ready != number,
-                "headRefOid": self.head,
-                "headRefName": "topic",
-                "author": {"login": "app/dependabot" if bot else "worker"},
-                "labels": [] if bot else labels,
-            }
-        if action == "ready":
-            self.ready = None if "--undo" in flags else number
-        if action == "merge" and self.reject:
-            self.runs.append(self.run(2, status="queued"))
-            raise subprocess.CalledProcessError(
-                1, "gh", stderr="head SHA changed"
+            if flags[-1] == "state,mergeCommit":
+                return {"state": "MERGED", "mergeCommit": {"oid": MERGE}}
+            return (
+                self.info if number == 42 else self.info | {"state": "CLOSED"}
             )
+        if action == "ready":
+            self.info["isDraft"] = "--undo" in flags
         return ""
 
-    def __call__(self, args, **_kwargs):
+    def __call__(self, *args, cwd=None, stdin=None, text=True):
+        if cwd is not None:
+            assert args[0] == "git"
         self.calls.append(args)
         if args[0] == "git":
-            data = self.git(args[3:])
-        elif args[1] == "api":
-            data = self.api(args[2])
-        else:
-            assert args[:2] == ("gh", "pr")
-            data = self.pr(args[2], int(args[3]), *args[6:])
-        stdout = data if isinstance(data, str) else json.dumps(data)
-        return subprocess.CompletedProcess(args, 0, stdout, "")
+            output = self.git(args[3:], stdin)
+            assert isinstance(output, str if text else bytes)
+            return output
+        if args[1] == "api":
+            return json.dumps(self.api(args[2]))
+        return json.dumps(self.pr(args[2], int(args[3]), *args[6:]))
 
 
 @pytest.fixture
 def fake(tmp_path, monkeypatch):
     commands = Commands(tmp_path)
-    monkeypatch.setattr(subprocess, "run", commands)
+    monkeypatch.setattr(merge_pr, "command", commands)
+    monkeypatch.setattr(merge_pr, "TEMP_ROOT", tmp_path)
     monkeypatch.setattr(merge_pr.time, "sleep", lambda _delay: None)
     monkeypatch.setattr(merge_pr.time, "monotonic", count(0, 1000).__next__)
+    directory = tmp_path / "depositarai-ci-fixture"
+    directory.mkdir()
+    report = ci_image_dev.receipt(
+        ci_image_dev.ROOT,
+        {"commit": HEAD, "tree": TREE, "base": BASE},
+        "pull_request",
+        "sha256:" + "b" * 64,
+    )
+    commands.receipt = report | {
+        "result": "pass",
+        "lanes": {
+            name: {"result": "pass"} for name in ("lint", "network-probe")
+        },
+    }
+    commands.receipt_dir = directory
+    ci_image_dev.write_receipt(directory, commands.receipt)
     return commands
 
 
+def result(capsys, code):
+    assert merge_pr.main(["42"]) == code
+    return json.loads(capsys.readouterr().out)
+
+
 @pytest.mark.parametrize("field", ["strict", "enabled", "contexts"])
-def test_weak_protection(fake, field):
-    fake.policy[field] = None
-    assert merge_pr.main(["42"]) == 1
+def test_weak_protection(fake, capsys, field):
+    fake.policy[field] = [] if field == "contexts" else False
+    assert result(capsys, 2)["error"].startswith("main")
     assert not any(call[:2] == ("gh", "pr") for call in fake.calls)
 
 
-def test_rebase_before_ready(fake):
-    fake.behind = 42
-    assert merge_pr.main(["42"]) == 0
+@pytest.mark.parametrize(
+    ("key", "value", "error"),
+    [
+        ("state", "CLOSED", "open PR"),
+        ("baseRefName", "release", "targeting main"),
+        ("headRefName", "main", "cannot update main"),
+        ("author", {"login": "contributor"}, "repository owner"),
+        ("author", {"login": "app/dependabot"}, "repository owner"),
+        ("isCrossRepository", True, "repository owner"),
+        ("body", "Closes #42", "PR description"),
+        ("title", "Fixes #42", "directives from the title"),
+        ("closingIssuesReferences", [], "closing references differ"),
+    ],
+)
+def test_metadata_refused(fake, capsys, key, value, error):
+    fake.info[key] = value
+    assert error in result(capsys, 2)["error"]
+    assert fake.info["isDraft"]
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        "area:ci priority:P2",
+        "bug enhancement area:ci priority:P2",
+        "bug priority:P2",
+        "bug area:ci",
+        "bug area:ci priority:P1 priority:P2",
+    ],
+)
+def test_labels_refused(fake, capsys, labels):
+    fake.info["labels"] = [{"name": name} for name in labels.split()]
+    assert "label" in result(capsys, 2)["error"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("tree", MERGE),
+        ("base", HEAD),
+        ("result", "fail"),
+        ("dirty", True),
+        ("event", "push"),
+        ("lanes", {}),
+    ],
+)
+def test_receipt_refused(fake, capsys, field, value):
+    ci_image_dev.write_receipt(fake.receipt_dir, fake.receipt | {field: value})
+    assert "no passing make ci-dev receipt" in result(capsys, 2)["error"]
+    assert fake.info["isDraft"]
+
+
+def test_stray_commit_directive(fake, capsys):
+    fake.messages = "Fixes #43"
+    assert "undeclared issue" in result(capsys, 2)["error"]
+
+
+def test_draft_rebase_requires_receipt_for_new_tree(fake, capsys):
+    fake.behind = True
+    assert REBASED in result(capsys, 2)["error"]
     (push,) = [call for call in fake.calls if call[3:4] == ("push",)]
     assert f"--force-with-lease=refs/heads/topic:{HEAD}" in push
     assert push[-1] == f"{REBASED}:refs/heads/topic"
-    actions = [call[3] if call[0] == "git" else call[2] for call in fake.calls]
-    assert (
-        actions.index("rebase")
-        < actions.index("push")
-        < actions.index("ready")
-    )
-    assert fake.calls[-1][-3:] == ("--squash", "--match-head-commit", REBASED)
+    assert fake.info["isDraft"]
+    assert not any(call[:3] == ("gh", "pr", "ready") for call in fake.calls)
 
 
-@pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
-def test_first_failure(fake, capsys, conclusion):
-    fake.runs += [
-        fake.run(2, status="in_progress"),
-        fake.run(3, number=43),
+def test_ready_base_only_rebase_waits_for_exact_head(fake, capsys):
+    fake.behind = True
+    fake.info["isDraft"] = False
+    fake.merge_tree = MERGE
+    fake.pending_rebased_polls = 1
+    outcome = result(capsys, 0)
+    assert outcome["receipt_basis"] == "base_only_rebase"
+    assert outcome["patch_id_before"] == outcome["patch_id_after"] == PATCH_ID
+    assert outcome["head"] == REBASED
+    checks = [
+        index
+        for index, call in enumerate(fake.calls)
+        if f"/commits/{REBASED}/check-runs?" in call[2]
     ]
-    fake.checks = [[fake.check(1, conclusion)], [fake.check(3)]]
-    assert merge_pr.main(["42", "43"]) == 1
-    assert f"validate ({conclusion}) {URL}" in capsys.readouterr().err
-    (cancel,) = [call for call in fake.calls if "POST" in call]
-    assert cancel[2].endswith("/actions/runs/2/cancel")
-    undo = ("gh", "pr", "ready", "42", "-R", merge_pr.REPO, "--undo")
-    assert fake.calls.index(cancel) < fake.calls.index(undo)
-    assert fake.calls[-1][:4] == ("gh", "pr", "merge", "43")
+    (merge_index,) = [
+        index
+        for index, call in enumerate(fake.calls)
+        if call[:3] == ("gh", "pr", "merge")
+    ]
+    assert len(checks) == 2
+    assert checks[-1] < merge_index
+    assert fake.calls[merge_index][6:9] == (
+        "--squash",
+        "--match-head-commit",
+        REBASED,
+    )
+    assert not any(call[:3] == ("gh", "pr", "ready") for call in fake.calls)
 
 
-def test_skipped_draft_does_not_pass_ready_head(fake):
-    fake.before = [fake.run(2)]
-    fake.runs += [fake.run(2), fake.run(3)]
-    skipped = [fake.check(2, "skipped"), fake.check(3, "skipped")]
-    wrong_head = fake.check(1) | {"head_sha": BASE}
-    fake.checks = [[*skipped, wrong_head], [*skipped, fake.check(1)]]
-    assert merge_pr.main(["42"]) == 0
-    assert len(fake.checks) == 1
+@pytest.mark.parametrize("changed", ["patch_id", "paths"])
+def test_ready_rebase_refuses_changed_patch_or_paths(fake, capsys, changed):
+    fake.behind = True
+    fake.info["isDraft"] = False
+    if changed == "patch_id":
+        fake.patch_ids[REBASED] = CHANGED_PATCH_ID
+    else:
+        fake.paths[REBASED] = b"other.py\0"
+    outcome = result(capsys, 2)
+    assert outcome["error"] == "receipt_stale_after_rebase"
+    assert outcome["patch_id_before"] == PATCH_ID
+    assert outcome["patch_id_after"] == fake.patch_ids[REBASED]
+    assert fake.info["headRefOid"] == HEAD
+    assert fake.info["isDraft"] is False
+    assert not any(call[3:4] == ("push",) for call in fake.calls)
+    assert not any(call[:3] == ("gh", "pr", "merge") for call in fake.calls)
 
 
-def test_match_head_rejection_is_final(fake, capsys):
-    fake.reject = True
-    assert merge_pr.main(["42"]) == 1
+def test_conflict_preserves_branch(fake, capsys):
+    fake.behind = fake.conflict = True
+    assert "rebase conflict" in result(capsys, 3)["error"]
+    assert any(call[3:5] == ("worktree", "remove") for call in fake.calls)
+    assert fake.info["headRefOid"] == HEAD
+
+
+@pytest.mark.parametrize(
+    "slug", ["github-actions", "github-advanced-security"]
+)
+def test_required_failure(fake, capsys, slug):
+    fake.checks[1]["conclusion"] = "failure"
+    fake.checks[1]["app"]["slug"] = slug
+    assert "validate: failure" in result(capsys, 1)["error"]
+    assert not any(call[:3] == ("gh", "pr", "merge") for call in fake.calls)
+
+
+def test_missing_required_app(fake, capsys):
+    fake.policy["checks"] = [{"context": "validate", "app_id": 99}]
+    assert "timed out" in result(capsys, 2)["error"]
+
+
+def test_tree_mismatch_after_merge(fake, capsys):
+    fake.merge_tree = BASE
+    assert MERGE in result(capsys, 2)["error"]
+
+
+def test_queue_continues_and_merges_exact_head(fake, capsys):
+    assert merge_pr.main(["41", "42"]) == 2
+    first, second = map(json.loads, capsys.readouterr().out.splitlines())
+    assert first["code"] == 2
+    assert second == {
+        "pr": 42,
+        "code": 0,
+        "head": HEAD,
+        "merge_commit": MERGE,
+        "patch_id_after": PATCH_ID,
+        "patch_id_before": PATCH_ID,
+        "receipt_basis": "head",
+        "tree": TREE,
+    }
     (merge,) = [
         call for call in fake.calls if call[:3] == ("gh", "pr", "merge")
     ]
-    assert merge[-3:] == ("--squash", "--match-head-commit", HEAD)
-    assert fake.calls[-2][2].endswith("/actions/runs/2/cancel")
-    assert fake.calls[-1][-1] == "--undo"
-    assert "head SHA changed" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("outcome", ["merge", "failure", "comment"])
-def test_dependabot(fake, capsys, outcome):
-    fake.ready = fake.dependabot = 42
-    fake.behind = 42 if outcome == "comment" else None
-    fake.runs.append(fake.run(3, number=43))
-    conclusion = "failure" if outcome == "failure" else "success"
-    fake.checks = [[fake.check(1, conclusion), fake.check(3)]]
-    assert merge_pr.main(["42", "43"]) == (outcome != "merge")
-    assert not any(call[3:4] == ("push",) for call in fake.calls)
-    calls = [call for call in fake.calls if call[3:5] == ("42", "-R")]
-    expected = [] if outcome == "failure" else [outcome]
-    assert [call[2] for call in calls[1:]] == expected
-    if outcome == "comment":
-        assert calls[-1][-2:] == ("--body", "@dependabot rebase")
-        assert "waiting for Dependabot to rebase" in capsys.readouterr().err
-    assert fake.calls[-1][:4] == ("gh", "pr", "merge", "43")
+    assert merge[6:9] == ("--squash", "--match-head-commit", HEAD)
 
 
 def test_lock_refuses_second_invocation(fake):
     with (fake.directory / "merge-pr.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        assert merge_pr.main(["42"]) == 1
+        assert merge_pr.main(["42"]) == 2
     assert not any(call[0] == "gh" for call in fake.calls)

@@ -378,15 +378,43 @@ workflow. Measure the time savings on a later fixture-only PR.
 python3 -B scripts/ci/merge_pr.py 42 43
 ```
 
-From a trusted clone with authenticated GitHub CLI, pass approved
-same-repository drafts in merge order. The helper checks strict protection
-and labels, rebases with a lease, and waits for exact-head Actions checks.
-A failed check reports the job URL and cancels sibling runs. Share one clone
-for the lock and coordinate PR edits and reruns.
+Use this command from a trusted clone with Python 3.11 or newer and
+authenticated GitHub CLI. Pass one approved PR or a batch in merge order.
+Share one clone for the queue lock and coordinate edits and reruns.
+The helper checks that the repository owner wrote the PR, then its labels,
+contribution body and GitHub's closing references against standalone
+`Closes #123` lines in the Issue section. It refuses third-party PRs,
+Dependabot included; the maintainer handles those.
 
-Worker PRs return to draft after a failed check or rejected merge. The helper
-also accepts ready same-repository Dependabot PRs and requests a rebase by
-comment when they are behind.
+Use the helper to mark a draft ready. It requires a passing `make ci-dev`
+receipt for the exact head tree and current comparison base. If the helper
+publishes a rebased draft and reports a missing receipt, fetch that draft
+head in the worker checkout, run `make ci-dev` there, then repeat the merge
+command. The receipt is advisory because workers and the coordinator share
+the same account.
+
+A ready PR can rebase onto current `main` using its readiness approval.
+The helper compares the stable Git patch ID and the set of changed paths
+between each head and its merge base. When both match, the helper pushes
+the rebased head with a lease and waits for its hosted checks. A difference
+returns code 2 with `receipt_stale_after_rebase` before publishing the
+rebase. Return the PR to draft before preparing and checking a changed patch.
+
+The helper waits for the required hosted checks on the verified head, pins
+the squash merge to that SHA, and confirms the merge tree. The JSON line
+for each PR records `patch_id_before` and `patch_id_after` as they become
+available. It records the accepted `receipt_basis` as `head` when the helper
+checks a draft receipt or the ready head is already current. A ready PR
+rebased with the same change reports `base_only_rebase`.
+The batch continues after a refusal or failure, then exits with the first
+nonzero result or 0 when all PRs merge.
+
+| Code | Result |
+| --- | --- |
+| 0 | Merged and tree verified |
+| 1 | A required hosted check failed |
+| 2 | Invalid usage, gate refusal, or merge verification failure |
+| 3 | Rebase conflict, with the branch untouched |
 
 ### Dependency security updates
 

@@ -3,6 +3,7 @@
 import argparse
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from textwrap import fill
@@ -62,15 +63,14 @@ def hosted_receipts(directory: Path) -> list[dict]:
     return [load_receipt(path) for path in paths]
 
 
-def source(commit: str) -> tuple[str, dict]:
+def source(commit: str, *, read_git=None) -> tuple[str, dict]:
+    if read_git is None:
+        read_git = partial(git, ROOT)
     try:
-        if (
-            git(ROOT, "rev-parse", "--verify", f"{commit}^{{commit}}")
-            != commit
-        ):
+        if read_git("rev-parse", "--verify", f"{commit}^{{commit}}") != commit:
             raise ValueError("receipt commit does not name a Git commit")
-        tree = git(ROOT, "rev-parse", f"{commit}^{{tree}}")
-        jobs = tomllib.loads(git(ROOT, "show", f"{commit}:{MANIFEST}"))["jobs"]
+        tree = read_git("rev-parse", f"{commit}^{{tree}}")
+        jobs = tomllib.loads(read_git("show", f"{commit}:{MANIFEST}"))["jobs"]
     except subprocess.CalledProcessError as error:
         raise ValueError("receipt commit or manifest unavailable") from error
     return tree, jobs

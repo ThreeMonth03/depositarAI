@@ -224,6 +224,9 @@ exploratory fixups into clean logical commits before merging. History changes
 create a new PR head: rerun required CI on that final SHA and merge only after it
 passes. Use squash merge to deliver the PR.
 
+The coordinator uses the [merge helper](docs/guide/development.md#coordinator-merge-helper)
+for every approved PR and for ordered batches.
+
 ```text
 work -> failed CI -> fix -> squash fixups -> final-head CI -> squash merge
 ```

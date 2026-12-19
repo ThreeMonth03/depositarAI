@@ -296,6 +296,17 @@ def regression_references(body):
     return _regression_metadata(prose)[0]
 
 
+def planned_closures(body):
+    """Return issue numbers on standalone Closes lines in the Issue section."""
+    _, _, prose = _sections(body, 2)
+    pattern = re.compile(rf" {{0,3}}Closes[ \t]+#({ISSUE_NUMBER})[ \t]*")
+    return {
+        int(match[1])
+        for section, line in prose
+        if section == "issue" and (match := pattern.fullmatch(line))
+    }
+
+
 def _pr_directive_issues(prose, repository, dependabot):
     issues = []
     if _invalid_closing(prose, repository, allow_explicit=not dependabot):
