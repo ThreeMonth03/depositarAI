@@ -250,6 +250,28 @@ class PythonGateTests(unittest.TestCase):
     @unittest.skipUnless(
         shutil.which("reviewdog"), "requires static lint tools"
     )
+    def test_ruff_ratchet_checks_deprecated_generic_annotations(self):
+        self.assert_changed_ruff_rule(
+            "UP006", "from typing import List\n\nvalues: List[str] = []\n"
+        )
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_preserves_python39_runtime_annotations(self):
+        self.write(
+            SOURCE,
+            "from __future__ import annotations\n"
+            "from typing import Optional, Union\n"
+            "\n"
+            "value: Optional[Union[int, str]] = None\n",
+        )
+        result = self.run_changed_ruff()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
     def test_ruff_ratchet_checks_list_building(self):
         self.assert_changed_ruff_rule(
             "PERF401",

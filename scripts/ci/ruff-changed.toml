@@ -3,12 +3,24 @@ extend = "../../ruff.toml"
 
 [lint]
 # SIM117 needs separate review. Include only the selected stable SIM codes.
+# UP keeps the shared Python 3.9 floor and per-file targets.
+# UP031, UP034: percent formatting and grouping can be deliberate.
+# UP040, UP042: alias evaluation and enum string behavior can change.
+# UP046, UP047: type parameter rewrites can change variance or resolution.
+# UP048, UP051, UP052: wait for these preview rules to stabilize.
 select = [
-    "ARG001", "B023", "PERF401", "PTH", "TRY", "UP022", "UP035",
+    "ARG001", "B023", "PERF401", "PTH", "TRY", "UP",
     "SIM101", "SIM102", "SIM103", "SIM105", "SIM107", "SIM108", "SIM109",
     "SIM110", "SIM112", "SIM113", "SIM114", "SIM115", "SIM116", "SIM118",
     "SIM201", "SIM202", "SIM208", "SIM210", "SIM211", "SIM212", "SIM220",
     "SIM221", "SIM222", "SIM223", "SIM300", "SIM401", "SIM905", "SIM910",
     "SIM911",
 ]
-ignore = ["PTH208", "TRY003", "TRY301"]
+ignore = [
+    "PTH208", "TRY003", "TRY301",
+    "UP031", "UP034", "UP040", "UP042", "UP046", "UP047",
+]
+
+[lint.pyupgrade]
+# Deferred annotations can still be evaluated at runtime on Python 3.9.
+keep-runtime-typing = true
