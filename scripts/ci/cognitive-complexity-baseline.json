@@ -411,8 +411,7 @@
       "WebHTTPTests::test_followups_after_a_dropped_disjoint_period": 16
     },
     "search/tests/web_fixture.py": {
-      "_conversation_plan": 20,
-      "_catalog_fixture": 20
+      "_conversation_plan": 20
     },
     "search/trace/quality.py": {
       "capture": 16
@@ -582,12 +581,6 @@
     },
     "tests/unit/ci/test_jobs_manifest.py": {
       "check_environments": 16
-    },
-    "scripts/ci/bake_policy.py": {
-      "workload_fields": 18
-    },
-    "scripts/ci/ci_parity.py": {
-      "check_rows": 16
     }
   }
 }
