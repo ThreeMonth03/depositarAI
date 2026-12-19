@@ -33,10 +33,7 @@ case "${1:?Select a static check}" in
     base=$(base_commit)
     python3 -I -S -B scripts/ci/typecheck-baseline.py "$base"
     ;;
-  public-diff)
-    base=$(base_commit)
-    python3 -I -S -B scripts/ci/contribution.py --diff "$base" "$(git rev-parse HEAD)"
-    ;;
+  public-diff) base=$(base_commit); head=$(git rev-parse HEAD); python3 -I -S -B scripts/ci/contribution.py --diff "$base" "$head" ;;
   contribution)
     if [[ -n "${PR_EVENT:-}" ]]; then
       python3 -I -S -B scripts/ci/contribution.py --kind pull_request \
@@ -61,14 +58,8 @@ case "${1:?Select a static check}" in
     fi
     bash scripts/ci/source-package.sh "$STATIC_SOURCE_DIR" "$(git rev-parse HEAD)" "$scanner"
     ;;
-  duplication)
-    base=$(base_commit)
-    python3 -I -S -B scripts/ci/duplication.py --base "$base"
-    ;;
-  web-suppressions)
-    base=$(base_commit)
-    python3 -B -m scripts.ci.exception_lifecycle --eslint-baseline --base "$base"
-    ;;
+  duplication) base=$(base_commit); python3 -I -S -B scripts/ci/duplication.py --base "$base" ;;
+  web-suppressions) base=$(base_commit); python3 -B -m scripts.ci.exception_lifecycle --eslint-baseline --base "$base" ;;
   docs)
     scratch=$(mktemp -d)
     trap 'rm -rf -- "$scratch"' EXIT
