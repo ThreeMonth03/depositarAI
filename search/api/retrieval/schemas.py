@@ -34,6 +34,7 @@ from search.planning.clock import normalize_context
 from search.planning.conditions import (
     PLACE_KEY,
     FormatName,
+    is_area_preference,
     validate_conditions,
 )
 from search.planning.predicates import (
@@ -251,7 +252,7 @@ class Conditions(CatalogConditions):
         value = {}
         if self.time is not None:
             value["time"] = self.time.model_dump(include={"start", "end"})
-        if self.place is not None:
+        if self.place is not None and not is_area_preference(self.place):
             value["place"] = self.place
         for name in ("formats", "extensions", *CATALOG_FIELDS):
             if getattr(self, name) is not None:
@@ -294,6 +295,13 @@ class RetrievalText(StrictModel):
 class RetrievalRequest(RetrievalText):
     top_k: int = Field(default=5, ge=1, le=20)
     conditions: Conditions = Field(default_factory=Conditions)
+
+    @field_validator("conditions")
+    @classmethod
+    def executable_place(cls, conditions):
+        if is_area_preference(conditions.place):
+            raise ValueError("place preferences are for display")
+        return conditions
 
 
 class ConditionCounts(StrictModel):
@@ -553,6 +561,7 @@ class RetrievalResponse(StrictModel):
                 name
                 for name in get_args(ConditionName)
                 if getattr(applied, name) is not None
+                and (name != "place" or not is_area_preference(applied.place))
             }
         )
         for card in self.cards:

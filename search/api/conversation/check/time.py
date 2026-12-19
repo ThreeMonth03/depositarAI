@@ -22,6 +22,7 @@ from ..civil_dates import (
     date_edit_text,
     exclusion_lower_bound,
     modified_date_scope,
+    stated_coverage_dates,
     stated_date_literals,
     time_qualifier,
 )
@@ -732,3 +733,49 @@ def date_and_format_patch(text: extract.TextEvidence, calendar):
         "period_selection": None,
         "time_clear_text": None,
     }
+
+
+def _switch_literal_period(request, calendar):
+    if calendar.reason or calendar.excluded_range:
+        return None
+    query = calendar.query
+    if not tuple(stated_coverage_dates(query)):
+        return None
+    if period := extract.literal_search_time(query, request, calendar):
+        return period
+    ranges = tuple(stated_range_parts(query))
+    if len(ranges) == 1 and (bounds := ranges[0][2]):
+        start, end = bounds
+        try:
+            return Interval(start=start, end=end)
+        except ValidationError:
+            return None
+    return None
+
+
+def reconcile_period(request, plan, proposed):
+    """Apply switch operands and name remaining literal coverage omissions."""
+    query = request.query
+    calendar = extract.calendar_for_search(query)
+    if (
+        cues.before_final_time_clear(query) is not None
+        or calendar.excluded_range
+        or calendar.lunar_date
+        or plan.period_selection
+    ):
+        return proposed, []
+    decision = plan.decisions.time
+    if plan.action == "new_search" and (
+        decision is None or decision.operation in {"keep", "clear"}
+    ):
+        proposed = _switch_literal_period(request, calendar) or proposed
+    return proposed, _unapplied_periods(query, proposed)
+
+
+def _unapplied_periods(query, proposed):
+    low, high = effective_date_bounds(proposed)
+    return [
+        match[0]
+        for match, (start, end) in stated_coverage_dates(query)
+        if proposed is None or not (low <= start and end <= high)
+    ]

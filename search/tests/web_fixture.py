@@ -78,6 +78,22 @@ _FIXTURE_PLANS = _DIRECTION_PLANS | {
         "裡面有寫到怎麼用 pandas 嗎?",
     )
 }
+_FIXTURE_PLANS["找宜蘭縣的海岸侵蝕"] = {
+    **PLAN,
+    "topic": "海岸侵蝕",
+    "decisions": {
+        "subject": {"operation": "set", "source": "turn", "text": "海岸侵蝕"},
+        "time": {"operation": "clear", "source": "turn", "text": "海岸侵蝕"},
+        "format": {"operation": "clear", "source": "turn", "text": "海岸侵蝕"},
+        "place": {
+            "operation": "set",
+            "source": "turn",
+            "text": "宜蘭縣",
+            "role": "preference",
+            "reference": "named",
+        },
+    },
+}
 _FIXTURE_PLANS["臺北市大安區的地圖土壤樣本"] = {
     **PLAN,
     "topic": "地圖土壤樣本",

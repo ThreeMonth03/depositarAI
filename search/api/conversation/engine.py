@@ -27,6 +27,7 @@ from search.planning.predicates import (
 
 from ..retrieval.engine import RetrievalEngine
 from ..retrieval.schemas import (
+    Conditions,
     RetrievalRequest,
     RetrievalResponse,
     RetrievalText,
@@ -2090,6 +2091,7 @@ def _checked_commit(request, base, committed, calendar, supports_place):
         _CLEAR_ALL.fullmatch(request.query)
     ):
         return committed, []
+    latest = request
     request, _, _ = confirmed_range(_resumable(request))
     waived = waived_time(request)
     file_query = (
@@ -2125,6 +2127,11 @@ def _checked_commit(request, base, committed, calendar, supports_place):
             "place_anchor": anchor,
         }
     )
+    literal_omissions = ()
+    if committed.plan.decisions:
+        state, literal_omissions = _reconcile_literal_conditions(
+            latest, committed.plan, state, supports_place
+        )
     omissions = tuple(
         ConditionResult(
             field, ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
@@ -2141,8 +2148,38 @@ def _checked_commit(request, base, committed, calendar, supports_place):
         dict.fromkeys(label for result in omissions for label in result.labels)
     )
     return replace(
-        committed, state=state, omissions=(*committed.omissions, *omissions)
+        committed,
+        state=state,
+        omissions=(*committed.omissions, *omissions, *literal_omissions),
     ), missed
+
+
+def _reconcile_literal_conditions(request, plan, state, supported):
+    """Account for stated operands after the planner and commit decisions."""
+    state, place_misses = place_check.reconcile_place(
+        request, plan, state, supported
+    )
+    time, date_misses = time_check.reconcile_period(request, plan, state.time)
+    formats, format_misses = files_check.reconcile_formats(
+        request.query, plan, state.formats
+    )
+    return state.model_copy(
+        update={
+            "time": time,
+            "unapplied_time": state.unapplied_time if time is None else None,
+            "formats": formats,
+        }
+    ), tuple(
+        ConditionResult(
+            field, ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
+        )
+        for field, labels in (
+            ("place", place_misses),
+            ("time", date_misses),
+            ("formats", format_misses),
+        )
+        if labels
+    )
 
 
 def _guard_coverage_edit(planned, request):
@@ -2827,11 +2864,10 @@ async def _search_answer(request, result, outside_preferred_area):
         search = catalog_answers.order_by_recency(search)
         followup = MESSAGES["recency_order"]
         notices = [n for n in notices if n != MESSAGES["time_unapplied"]]
-    if is_area_preference(result.state.place) and search.cards:
-        outside = await outside_preferred_area(
-            result.state.place, (card.dataset_id for card in search.cards)
+    if is_area_preference(result.state.place):
+        search = await _publish_area_preference(
+            search, result.state.place, outside_preferred_area
         )
-        search = catalog_answers.order_by_area(search, outside)
     return result.model_copy(
         update={
             "search": search,
@@ -2842,6 +2878,21 @@ async def _search_answer(request, result, outside_preferred_area):
             )
             if isinstance(request, TurnRequest)
             else result.comparison_visible_count,
+        }
+    )
+
+
+async def _publish_area_preference(search, place, outside_preferred_area):
+    if search.cards:
+        outside = await outside_preferred_area(
+            place, (card.dataset_id for card in search.cards)
+        )
+        search = catalog_answers.order_by_area(search, outside)
+    # Publish the preference only after card conditions have been evaluated.
+    applied = search.applied_conditions or Conditions()
+    return search.model_copy(
+        update={
+            "applied_conditions": applied.model_copy(update={"place": place})
         }
     )
 

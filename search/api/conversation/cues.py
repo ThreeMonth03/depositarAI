@@ -408,13 +408,15 @@ _VERSION_EXCLUSION = re.compile(
     r"(?=\s*(?:$|[,;.!?。]|的|版|\b(?:versions?|builds?|releases?)\b))",
     re.I,
 )
-_RECENCY_SEARCH_START = re.compile(
-    rf"^(?:(?:[請请]|[幫帮]我|(?:我)?想(?:要)?|要)\s*)*"
+_SEARCH_REQUEST_LEAD = r"^(?:(?:[請请]|[幫帮]我|(?:我)?想(?:要)?|要)\s*)*"
+_SEARCH_REQUEST_VERB = (
     rf"(?:(?:找找|[尋寻]找|{_SEARCH_VERB}|查查?)\s*|"
-    r"(?:please\s+)?(?:find|search for|look for|show me|give me)\s+)?"
-    r"(?:the\s+)?",
-    re.I,
+    r"(?:please\s+)?(?:find|search for|look for|show me|give me)\s+)"
 )
+_RECENCY_SEARCH_START = re.compile(
+    rf"{_SEARCH_REQUEST_LEAD}{_SEARCH_REQUEST_VERB}?(?:the\s+)?", re.I
+)
+_SEARCH_REQUEST = re.compile(_SEARCH_REQUEST_LEAD + _SEARCH_REQUEST_VERB, re.I)
 _DATA_TOPIC = re.compile(
     rf"(?:(?:請|请|想)\s*)?{_SEARCH_VERB}\s*"
     r"(.+?)(?:資料集|资料集|資料|资料|數據|数据)"
@@ -1180,6 +1182,14 @@ def refinement_subject(query):
         subject = match[1].strip()
         if searchable_clue(subject):
             return subject
+    return None
+
+
+def search_request_object(clause):
+    """Return what a clause asks to find when it opens with a search verb."""
+    text = _normalized(clause).strip()
+    if match := _SEARCH_REQUEST.match(text):
+        return text[match.end() :]
     return None
 
 

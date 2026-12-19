@@ -52,6 +52,7 @@ from ..file_grounding import (
     stated_format_conditions,
     stated_format_edit,
     stated_format_mode,
+    stated_format_operands,
     stated_formats,
     ungrounded_extensions,
     ungrounded_formats,
@@ -846,3 +847,35 @@ def browse_extensions(
     except (FormatConflict, ValidationError):
         return ExtensionCheck(plan, invalid_values=(*includes, *excludes))
     return ExtensionCheck(plan.model_copy(update={"extensions": edit}))
+
+
+def reconcile_formats(query, plan, formats):
+    """Account for affirmative formats after the executable edits."""
+    written, excluded = stated_format_operands(query)
+    missing_excluded = excluded.difference(formats.exclude if formats else ())
+    omitted = [
+        *omitted_file_formats(query),
+        *(f"排除 {name}" for name in sorted(missing_excluded)),
+    ]
+    if not written:
+        return formats, omitted
+    values = written["values"]
+    missing = set(values).difference(
+        formats.include if formats else (), stated_formats(plan.topic or "")
+    )
+    if not missing:
+        return formats, omitted
+    decision = plan.decisions.format
+    if (
+        plan.action == "new_search"
+        and (decision is None or decision.operation in {"keep", "clear"})
+        and not _group_commands((query,), "formats")
+        and missing
+        == set(values).difference(formats.include if formats else ())
+    ):
+        try:
+            edit = FormatEdit(include=IncludeEdit(**written), exclude="keep")
+            return apply_format_edit(formats, edit), omitted
+        except FormatConflict:
+            pass
+    return formats, [*omitted, *sorted(missing)]

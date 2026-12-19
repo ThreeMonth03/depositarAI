@@ -14,6 +14,7 @@ import {
   safeDatasetUrl,
 } from "../api/endpoints";
 import { PUBLIC_WARNINGS } from "../generated/public-types";
+import { isAreaPreference } from "../map-area";
 
 export const MAX_EXPORT_BYTES = 1024 * 1024;
 
@@ -141,11 +142,25 @@ function conditions(value: unknown): SearchConditions {
   }
   return {
     time,
-    place: source.place,
+    place: isAreaPreference(source.place) ? null : source.place,
     formats: formats(source.formats),
     ...extensions(source.extensions),
     ...catalogConditions(source),
   };
+}
+
+function appliedConditions(value: unknown): SearchConditions | null {
+  if (value === null) return null;
+  const filters = conditions(value);
+  if (
+    isAreaPreference(record(value).place) &&
+    !filters.time &&
+    !filters.formats &&
+    !filters.extensions &&
+    !catalogFields.some((field) => filters[field])
+  )
+    return null;
+  return filters;
 }
 
 // Keep the extension group exactly when the reply carried the field.
@@ -271,10 +286,7 @@ export function createResultExport(
         result_count: items.length,
         state: state(result.state),
         parsed_conditions: conditions(search.parsed_conditions),
-        applied_conditions:
-          search.applied_conditions === null
-            ? null
-            : conditions(search.applied_conditions),
+        applied_conditions: appliedConditions(search.applied_conditions),
         warnings: search.warnings.filter((code) =>
           PUBLIC_WARNINGS.includes(code),
         ),
@@ -346,8 +358,7 @@ export function serializeResultExport(
     result_count: source.result_count,
     state: state(source.state),
     parsed_conditions: conditions(source.parsed_conditions),
-    applied_conditions:
-      source.applied_conditions && conditions(source.applied_conditions),
+    applied_conditions: appliedConditions(source.applied_conditions),
     warnings: source.warnings,
     data_version: source.data_version,
     query_context: {

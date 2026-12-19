@@ -1274,6 +1274,29 @@ def without_file_description(query):
     )
 
 
+_NON_REQUIRED_FORMAT = re.compile(
+    r"(?:確認|看看|查一下)(?:是否|有沒有|有没有)|"
+    r"\b(?:check (?:if|whether)|do not require|don['’]t require|"
+    r"not required|optional|(?:documents?|files?) about)\b",
+    re.I,
+)
+
+
+def stated_format_operands(query):
+    """Read current format requirements and exclusions."""
+    clauses = _split_clauses(_file_format_text(query))
+    text = ",".join(
+        _REPLACE_NAMED_FORMAT.sub(
+            r"\g<value>", _REMOVE_INCLUDED_FORMAT.sub(" ", clause)
+        )
+        for clause in clauses
+        if not _NON_REQUIRED_FORMAT.search(clause)
+    )
+    included = stated_format_edit(text, include_standard=True)
+    excluded = _apply_exclusion_clauses([], _exclusion_clauses(text))
+    return included, set(excluded)
+
+
 def stated_format_edit(query, *, include_standard=False):
     text = _file_format_text(query)
     parts = list(_split_clauses(text))
