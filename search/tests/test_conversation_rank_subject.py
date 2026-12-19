@@ -13,8 +13,8 @@ from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.engine import RetrievalEngine, ranking_queries
 from search.planning.conditions import REGION_ALIASES
-from search.tests.conversation_test_support import ConversationHTTPCase
-from search.tests.fixtures import report
+from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
+from search.tests.fixtures import KEY, report
 
 TAIPEI_CODE = "63000"
 TAIPEI = f"prefer:{TAIPEI_CODE}"
@@ -22,6 +22,7 @@ NORTH = "region:北部"
 SOUTH = "region:南部"
 KAOHSIUNG_CODE = "64000"
 KAOHSIUNG = f"prefer:{KAOHSIUNG_CODE}"
+KAOHSIUNG_FILTER = f"county:{KAOHSIUNG_CODE}"
 
 
 def rank_text(query, topic, area, forms, *, chinese=None, catalog=False):
@@ -349,3 +350,62 @@ class RankReplayTests(ConversationHTTPCase):
                 self.assertEqual(
                     prior["retrieval_text"], reply["retrieval_text"]
                 )
+
+    def test_condition_replay_cleans_former_and_final_area(self):
+        for topic, subject, zh, en in (
+            (
+                "kite launch counts in Northern Taiwan",
+                "kite launch counts",
+                "臺灣的紙鳶放飛次數",
+                [],
+            ),
+            (
+                "北台湾的纸鸢放飞次数",
+                "纸鸢放飞次数",
+                None,
+                ["kite launch counts in Northern Taiwan"],
+            ),
+        ):
+            state = {"topic": topic, "place": NORTH}
+            previous = {"query": topic, "query_zh": zh, "query_en": en}
+            expected_zh = "紙鳶放飛次數" if zh else None
+            expected_en = ["kite launch counts"] if en else []
+            for edit, area in (
+                (
+                    {
+                        "op": "update",
+                        "value": {"group": "place", "area": KAOHSIUNG_FILTER},
+                    },
+                    KAOHSIUNG_FILTER,
+                ),
+                ({"op": "remove", "group": "place"}, None),
+                ({"op": "repeat"}, NORTH),
+            ):
+                for saved, chinese, english in (
+                    (None, None, []),
+                    (previous, expected_zh, expected_en),
+                ):
+                    with self.subTest(
+                        topic=topic, edit=edit, saved=bool(saved)
+                    ):
+                        reply = self.client.post(
+                            "/v1/turn",
+                            headers={"Authorization": "Bearer " + KEY},
+                            json={
+                                "context": CLOCK,
+                                "edit": edit,
+                                "state": state,
+                                "retrieval_text": saved,
+                            },
+                        )
+                        self.assertEqual(200, reply.status_code, reply.text)
+                        result = reply.json()
+                        self.assertEqual(area, result["state"].get("place"))
+                        self.assertEqual(
+                            {
+                                "query": subject,
+                                "query_zh": chinese,
+                                "query_en": english,
+                            },
+                            result["retrieval_text"],
+                        )

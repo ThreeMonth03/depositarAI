@@ -321,16 +321,22 @@ async def _retrieval_text(request, committed, planned, catalog_subject):
     titles = topic_check.quoted_titles(getattr(request, "query", "")) + (
         topic_check.quoted_titles(getattr(request, "pending", None) or "")
     )
-    strip_place = partial(
-        place_check.ranking_subject, area=state.place, titles=titles
-    )
     if isinstance(request, ConditionEditRequest):
         previous = request.retrieval_text or RetrievalText(
             query=place_check.state_query(request.state)
         )
+        strip_place = partial(
+            _strip_replayed_places,
+            areas=tuple(dict.fromkeys((request.state.place, state.place))),
+            titles=titles,
+        )
         return await _clean_retrieval_text(
             previous, strip_place, catalog_subject
         )
+
+    strip_place = partial(
+        place_check.ranking_subject, area=state.place, titles=titles
+    )
     if planned.followup_notice:
         return await _clean_retrieval_text(
             request.previous_search, strip_place, catalog_subject
@@ -382,11 +388,22 @@ async def _rank_subject(topic, strip_place, catalog_subject):
     return cleaned
 
 
+def _strip_replayed_places(topic, areas, titles, *, source_subject=None):
+    for area in areas:
+        topic = place_check.ranking_subject(
+            topic,
+            area,
+            titles,
+            source_subject=source_subject,
+        )
+    return topic
+
+
 async def _clean_retrieval_text(previous, strip_place, catalog_subject):
+    query = await _rank_subject(previous.query, strip_place, catalog_subject)
+    clean_form = partial(strip_place, source_subject=query)
     return RetrievalText(
-        query=await _rank_subject(
-            previous.query, strip_place, catalog_subject
-        ),
-        query_zh=strip_place(previous.query_zh) or None,
-        query_en=_english_forms(previous.query_en, strip_place),
+        query=query,
+        query_zh=clean_form(previous.query_zh) or None,
+        query_en=_english_forms(previous.query_en, clean_form),
     )
