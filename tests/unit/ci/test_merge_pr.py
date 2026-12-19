@@ -2,6 +2,7 @@ import fcntl
 import json
 import subprocess
 from itertools import count
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -53,6 +54,46 @@ class Commands:
         self.pending_rebased_polls = 0
         self.stale_views = 0
         self.after_push = {}
+        self.main_runs = []
+
+    def main_workflow_runs(self, path):
+        route = urlsplit(path)
+        workflow = route.path.split("/")[-2]
+        filters = parse_qs(route.query)
+        assert filters == {
+            "per_page": ["1"],
+            "branch": ["main"],
+            "status": ["completed"],
+            "event": filters["event"],
+        }
+        return {
+            "workflow_runs": [
+                run
+                for filename, run in reversed(self.main_runs)
+                if filename == workflow
+                and run["event"] in filters["event"]
+                and run["status"] == "completed"
+            ][:1]
+        }
+
+    def main_run(self, workflow, event, conclusion, *, status="completed"):
+        run_id = 100 + len(self.main_runs)
+        url = f"https://example.test/actions/runs/{run_id}"
+        self.main_runs.append(
+            (
+                workflow,
+                self.run(run_id)
+                | {
+                    "run_attempt": 1,
+                    "event": event,
+                    "status": status,
+                    "conclusion": conclusion,
+                    "head_branch": "main",
+                    "html_url": url,
+                },
+            )
+        )
+        return url
 
     def run(self, suite):
         return {
@@ -114,6 +155,8 @@ class Commands:
         }.get(args[0], "")
 
     def api(self, path):
+        if "/actions/workflows/" in path:
+            return self.main_workflow_runs(path)
         if path.endswith("/protection"):
             return {
                 "required_status_checks": self.policy,
@@ -201,6 +244,42 @@ def fake(tmp_path, monkeypatch):
 def result(capsys, code):
     assert merge_pr.main(["42"]) == code
     return json.loads(capsys.readouterr().out)
+
+
+def test_red_main_stops_before_rebase(fake, capsys):
+    image = fake.main_run("container-images.yml", "schedule", "timed_out")
+    ci = fake.main_run("ci.yml", "push", "failure")
+    assert result(capsys, 5) == {
+        "pr": 42,
+        "code": 5,
+        "error": "main_red",
+        "runs": [ci, image],
+    }
+    assert not any(call[3:4] == ("fetch",) for call in fake.calls)
+
+
+def test_green_main_merges(fake, capsys):
+    fake.main_run("ci.yml", "push", "failure")
+    fake.main_run("ci.yml", "push", "success")
+    assert result(capsys, 0)["merge_commit"] == MERGE
+
+
+def test_main_fix_is_exempt(fake, capsys):
+    fake.main_run("ci.yml", "push", "failure")
+    fake.info["labels"].append({"name": "status:fixes-main"})
+    assert result(capsys, 0)["merge_commit"] == MERGE
+
+
+def test_latest_completed_main_run_across_events(fake, capsys):
+    image = "container-images.yml"
+    fake.main_run(image, "push", "success")
+    failure = fake.main_run(image, "schedule", "failure")
+    fake.main_run(image, "push", None, status="in_progress")
+    fake.main_run(image, "workflow_dispatch", "success")
+    fake.main_run(image, "pull_request", "success")
+    assert result(capsys, 5)["runs"] == [failure]
+    fake.main_run(image, "push", "success")
+    assert result(capsys, 0)["merge_commit"] == MERGE
 
 
 @pytest.mark.parametrize("field", ["strict", "enabled", "contexts"])

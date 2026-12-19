@@ -14,7 +14,7 @@ from urllib.parse import quote
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.ci import ci_parity, contribution
+from scripts.ci import ci_parity, contribution, main_workflows
 from scripts.ci.ci_image_dev import TEMP_ROOT
 from scripts.ci.ci_image_receipt import GIT_OID, load_receipt, validate_receipt
 
@@ -48,6 +48,10 @@ class Conflict(ValueError):
 
 class ChecksFailed(ValueError):
     """A required hosted check failed."""
+
+
+class MainRed(ValueError):
+    """A required workflow on main failed."""
 
 
 def command(*args, cwd=None, stdin=None, text=True):
@@ -140,6 +144,20 @@ def candidate(number):
         raise ValueError("move closing directives from the title to Issue")
     check_closing_references(info)
     return info
+
+
+def require_green_main(info):
+    if any(row["name"] == "status:fixes-main" for row in info["labels"]):
+        return
+    failed = []
+    for workflow in main_workflows.workflows():
+        run = main_workflows.latest_completed(
+            lambda path: json.loads(api(path)), workflow
+        )
+        if run and run["conclusion"] in main_workflows.FAILED:
+            failed.append(run["html_url"])
+    if failed:
+        raise MainRed(failed)
 
 
 def fetch_main():
@@ -369,6 +387,7 @@ def reread_after_push(number, info, head):
 
 def merge(number, required, result):
     info = candidate(number)
+    require_green_main(info)
     base = fetch_main()
     head = update_head(number, info, base, result)
     rebased = head != info["headRefOid"]
@@ -395,6 +414,7 @@ def merge(number, required, result):
         raise ValueError("PR metadata changed while waiting for checks")
     if fetch_main() != base or required_checks() != required:
         raise ValueError("main or its required checks changed; retry")
+    require_green_main(info)
     return squash(number, info, head, tree)
 
 
@@ -435,6 +455,8 @@ def batch(numbers):
             result.update(code=1, error=detail(exc))
         except Conflict as exc:
             result.update(code=3, error=detail(exc))
+        except MainRed as exc:
+            result.update(code=5, error="main_red", runs=exc.args[0])
         except ERRORS as exc:
             result.update(code=2, error=detail(exc))
         print(json.dumps(result), flush=True)

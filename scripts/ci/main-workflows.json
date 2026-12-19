@@ -1,0 +1,8 @@
+{
+  "ci.yml": "CI",
+  "container-images.yml": "Container image security",
+  "contribution.yml": "Contribution",
+  "docs.yml": "Documentation",
+  "duplication.yml": "Duplication",
+  "observability-offline.yml": "Observability offline"
+}

@@ -455,6 +455,14 @@ command = "/usr/bin/python3 -B -m scripts.ci.exception_report"
 container = false
 hosted = "Scheduled GitHub issue update"
 
+[jobs.main-alert]
+workflow = "main-alert"
+job = "report"
+step = "Update the main failure Issue"
+command = "/usr/bin/python3 -B -m scripts.ci.main_alert"
+container = false
+hosted = "GitHub workflow completion and issue update"
+
 [jobs.observability-lint]
 workflow = "observability-offline"
 job = "observability-offline"

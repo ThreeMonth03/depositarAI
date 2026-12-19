@@ -170,6 +170,19 @@ def remaining_ids(source):
     return {line for line in source.splitlines() if line and line[0] != "#"}
 
 
+def issue_publishers(jobs, definitions, eligible):
+    locations = {
+        location
+        for location, definition in definitions.items()
+        if definition.get("permissions", {}).get("issues") == "write"
+    }
+    return {
+        name
+        for name in eligible
+        if (jobs[name].get("workflow"), jobs[name].get("job")) in locations
+    }
+
+
 def check_environments(jobs, definitions, remaining, previous):
     eligible = docker_free(jobs)
     migrated = set()
@@ -200,7 +213,11 @@ def check_environments(jobs, definitions, remaining, previous):
         assert entry.get("environment") == expected, (
             f"{name}: environment drift"
         )
-    assert remaining == eligible - migrated, "update remaining CI image IDs"
+    # Issue publication is hosted infrastructure outside the CI migration.
+    pending = (
+        eligible - migrated - issue_publishers(jobs, definitions, eligible)
+    )
+    assert remaining == pending, "update remaining CI image IDs"
     assert remaining <= previous, "remaining CI image IDs must only shrink"
 
 
