@@ -2017,8 +2017,11 @@ class WebHTTPTests(unittest.TestCase):
 
                 backend.scope = {"decision": "out_of_scope"}
                 backend.calls.clear()
-                reply = self.reference_turn(query, 1)
-                self.assertIn("已改為 2018 年～2024 年 9 月。", reply.notices)
+                offer = self.reference_turn(query, 1, "clarification_required")
+                self.assertEqual("reversed_time", offer.reason)
+                self.assertEqual(previous, offer.state)
+                self.assertEqual(checked_query(query), session.pending)
+                reply = self.reference_turn("yes", 2)
                 self.assertEqual(previous.topic, reply.state.topic)
                 self.assertEqual(previous.formats, reply.state.formats)
                 self.assertEqual("2018", reply.state.time.start)

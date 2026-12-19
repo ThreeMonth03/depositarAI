@@ -785,7 +785,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 )
                 self.assertEqual([], value["notices"])
 
-    def test_explicit_exclusions_still_check_group_conflicts_and_limits(self):
+    def test_explicit_exclusions_override_inclusion_within_limits(self):
         self.backend.plan = {**PLAN, "action": "refine", "topic": None}
         for query in ("排除 ZIP", "排除 PDF、CSV、JSON、SHP、XLSX"):
             with self.subTest(query=query):
@@ -795,8 +795,15 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 ).model_dump()
                 value = self.send(query=query, state=state).json()
                 self.assertEqual("ok", value["status"])
-                self.assertIn("檔案格式", "".join(value["notices"]))
-                self.assertEqual(state, value["state"])
+                if query == "排除 ZIP":
+                    self.assertEqual(
+                        format_state(exclude=["ZIP"]),
+                        value["state"]["formats"],
+                    )
+                    self.assertNotIn("ZIP", "".join(value["notices"]))
+                else:
+                    self.assertIn("檔案格式", "".join(value["notices"]))
+                    self.assertEqual(state, value["state"])
                 self.assertIn(
                     "retrieve", [op for op, _, _ in self.backend.calls]
                 )

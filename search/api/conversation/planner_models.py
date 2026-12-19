@@ -1,8 +1,9 @@
 """Represent planner actions and apply validated search plans."""
 
+import unicodedata
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import BeforeValidator, Field, field_validator, model_validator
 
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.contract import checked_query
@@ -28,6 +29,21 @@ from .file_edits import (
 )
 from .time import RelativeTime
 from .wire_types import LunarTime, SearchState
+
+_TOPIC_SENTINELS = frozenset({"keep", "clear"})
+
+
+def _model_topic(value):
+    if (
+        isinstance(value, str)
+        and unicodedata.normalize("NFKC", value).strip().casefold()
+        in _TOPIC_SENTINELS
+    ):
+        return None
+    return value
+
+
+ModelTopic = Annotated[str | None, BeforeValidator(_model_topic)]
 
 
 class ClarificationOptions(StrictModel):
@@ -297,7 +313,7 @@ class ModelTurnPlan(StrictModel):
             "committed search. Use new_search for an independent subject."
         )
     )
-    topic: str | None = Field(max_length=256)
+    topic: ModelTopic = Field(max_length=256)
     time: Literal["keep", "clear"] | Interval | LunarTime | RelativeTime
     decisions: ConditionDecisions | None = None
     period_selection: PeriodSelection | None = None

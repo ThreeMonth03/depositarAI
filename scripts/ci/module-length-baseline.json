@@ -2,26 +2,23 @@
   "kind": "debt baseline",
   "tracking_issue": 913,
   "entries": {
-    "search/api/conversation/civil_dates.py": {
-      "<module>": 1010
-    },
     "search/api/conversation/cues.py": {
-      "<module>": 1428
+      "<module>": 1427
     },
     "search/api/conversation/engine.py": {
-      "<module>": 3523
+      "<module>": 3521
     },
     "search/api/conversation/extract.py": {
-      "<module>": 1176
+      "<module>": 1175
     },
     "search/api/conversation/file_grounding.py": {
-      "<module>": 1599
+      "<module>": 1598
     },
     "search/api/conversation/overview/sentences.py": {
       "<module>": 1127
     },
     "search/api/conversation/places.py": {
-      "<module>": 1142
+      "<module>": 1140
     },
     "search/api/retrieval/engine.py": {
       "<module>": 1230

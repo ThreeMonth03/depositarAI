@@ -18,9 +18,16 @@ from search.planning.contract import checked_query
 from ..shared.schemas import StrictModel
 from .calendar import civil_time_only
 from .calendar_eras import FISCAL_YEAR, fiscal_year_offset, number
-from .calendar_masking import without_titled_fiscal_years, without_titles
+from .calendar_masking import (
+    without_quoted_titles,
+    without_titled_fiscal_years,
+    without_titles,
+)
 from .civil_dates import (
+    CATALOG_DATE_ROLE,
+    DATE_CLAUSE,
     YEAR_PART,
+    modified_date_scope,
     stated_civil_periods,
     stated_days,
     stated_year_parts,
@@ -122,10 +129,22 @@ _OPEN_TIME_PREFIX = re.compile(
     r"|(?:before|after|since|until|from|starting(?: on)?|up to|as of)\s+",
     re.IGNORECASE,
 )
+_YEAR_BOUND_SUFFIX = (
+    r"(?P<upper>以前|之前|[為为]止|\b(?:or|and)\s+(?:earlier|before)\b)"
+    r"|以[後后]|之[後后]|\b(?:or|and)\s+(?:later|after)\b"
+)
 _OPEN_TIME_SUFFIX = re.compile(
-    r"\s*(?:以前|之前|以[後后]|之[後后]|至今|迄今|起|開始|开始|前|[後后])的?$"
-    r"|\s+(?:onwards?|or later|or earlier)$",
+    rf"\s*(?:{_YEAR_BOUND_SUFFIX}|(?P<earlier>前)|"
+    r"至今|迄今|起|開始|开始|[後后]|\bonwards?\b)的?$",
     re.IGNORECASE,
+)
+_YEAR_SUFFIX = re.compile(rf"\s*(?:{_YEAR_BOUND_SUFFIX})", re.I)
+_YEAR_PREFIX = re.compile(r"\b(?:up\s+to|until)\s+$", re.I)
+_NON_COVERAGE_BOUND = re.compile(
+    r"排除|除外|不要|不含|不[計计]|不包括|不包含|以外|"
+    r"\b(?:not|without|exclud(?:e|es|ed|ing)|except|omit(?:ted)?|"
+    r"skip(?:ped)?)\b",
+    re.I,
 )
 _TIME_RANGE = re.compile(
     r"\s*(?:到|至|~|〜|—|–|\s-\s|\b(?:to|through|until)\b)\s*",
@@ -201,14 +220,38 @@ def open_time_operand(text):
     if suffix := _OPEN_TIME_SUFFIX.search(text):
         phrase = text[: suffix.start()]
         if _time_endpoint(phrase):
-            upper = (
-                suffix[0]
-                .strip()
-                .lower()
-                .startswith(("以前", "之前", "前", "or earlier"))
-            )
-            return phrase, not upper
+            return phrase, not (suffix["upper"] or suffix["earlier"])
     return None
+
+
+def _year_clause(text, match):
+    prefix = DATE_CLAUSE.split(text[: match.start()])[-1]
+    suffix = DATE_CLAUSE.split(text[match.end() :], maxsplit=1)[0]
+    return prefix, suffix
+
+
+def _affirms_year_coverage(clause):
+    return not (
+        CATALOG_DATE_ROLE.search(clause) or _NON_COVERAGE_BOUND.search(clause)
+    )
+
+
+def stated_open_year(query):
+    """Read one explicit open whole-year coverage bound outside titles."""
+    text = without_quoted_titles(without_titles(query))
+    dates = stated_years(text)
+    if len(dates) != 1:
+        return None
+    ((match, year),) = dates
+    if match["month"] or len(match["iso"] or "") > 4:
+        return None
+    prefix, suffix = _year_clause(text, match)
+    if not _affirms_year_coverage(prefix + " " + suffix):
+        return None
+    value = f"{year:04d}"
+    if suffix := _YEAR_SUFFIX.match(text, match.end()):
+        return (None, value) if suffix["upper"] else (value, None)
+    return (None, value) if _YEAR_PREFIX.search(prefix) else None
 
 
 def time_only(query):
@@ -233,9 +276,15 @@ def _relative_matches(query):
     # Longest spans own their substrings: 今年截至今天 is not independent
     # 今年 + 今天.
     cue_text = without_titled_fiscal_years(query)
+    unquoted = without_quoted_titles(query)
     spans = []
-    for pattern in (_TO_DATE, _ROLLING, FISCAL_YEAR, _NAMED_RE):
-        for match in pattern.finditer(cue_text):
+    for pattern, source in (
+        (_TO_DATE, cue_text),
+        (_ROLLING, cue_text),
+        (FISCAL_YEAR, cue_text),
+        (_NAMED_RE, unquoted),
+    ):
+        for match in pattern.finditer(source):
             if match[0] in _PREVIOUS_MONTH and _has_civil_anchor(query, match):
                 continue
             if not any(
@@ -266,6 +315,40 @@ def _has_civil_anchor(query, relative):
 def relative_literals(query):
     """Return the temporal spans that use the relative-time planner."""
     return [match[0] for match in _relative_matches(query)]
+
+
+def named_years(query):
+    """Read named civil years outside dataset titles."""
+    return [
+        word
+        for word in relative_literals(without_quoted_titles(query))
+        if _NAMED.get(word.lower(), ("", 0))[0] == "year"
+    ]
+
+
+def literal_named_year(query, context):
+    """Resolve a single whole calendar year with a verified caller clock."""
+    query = without_quoted_titles(query)
+    matches = _relative_matches(query)
+    if len(matches) != 1 or stated_civil_periods(query):
+        return None
+    (match,) = matches
+    named = _NAMED.get(match[0].lower())
+    if not named or named[0] != "year" or modified_date_scope(query, matches):
+        return None
+    if not _affirms_year_coverage(" ".join(_year_clause(query, match))):
+        return None
+    spec = RelativeTime(
+        kind="relative",
+        mode="calendar",
+        unit="year",
+        value=named[1],
+        text=match[0],
+    )
+    try:
+        return resolve_relative(spec, context, query)
+    except (ValueError, OverflowError):
+        return None
 
 
 def _fiscal_year_conflict(query, match):

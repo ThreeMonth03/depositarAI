@@ -38,7 +38,13 @@ from ..commit import (
 from ..file_grounding import carries_time
 from ..planner_models import TurnPlan
 from ..public_replies import MESSAGES
-from ..time import resolve_relative, time_only
+from ..time import (
+    literal_named_year,
+    named_years,
+    resolve_relative,
+    stated_open_year,
+    time_only,
+)
 from ..turn_replies import TurnResponse
 from ..wire_types import LunarTime
 from . import evidence as decision_evidence
@@ -134,7 +140,8 @@ def _commit_period(request, plan, before, proposed, calendar):
     ):
         return None, None
     if proposed is None:
-        return before, None
+        missed = named_years(query) if not request.state.has_search else []
+        return before, "、".join(missed) or None
     if bounds := calendar.assumed_range or pending_half_year(request):
         return Interval(start=bounds[0], end=bounds[1]), None
     if proposed == before:
@@ -257,8 +264,10 @@ def _intersect_lower_bound(start, previous):
 def _civil_interval(request, plan, calendar, text, relative_cues):
     if plan.lunar_time or relative_cues:
         return None
-    if calendar.edit_range:
-        start, end = calendar.edit_range
+    if bounds := calendar.edit_range or _initial_open_year(
+        plan, request, calendar
+    ):
+        start, end = bounds
         return Interval(start=start, end=end)
     previous = request.state.time if plan.action == "refine" else None
     if previous is not None:
@@ -281,6 +290,38 @@ def _civil_interval(request, plan, calendar, text, relative_cues):
         end,
     )
     return Interval(start=start, end=end)
+
+
+def _can_recover_year(plan, query):
+    decision = plan.decisions.time if plan.decisions else None
+    return not plan.period_selection and (
+        decision is None
+        or decision.operation == "keep"
+        or decision.operation == "clear"
+        and not cues.grounds_time_clear(query, decision.text)
+    )
+
+
+def _initial_open_year(plan, request, calendar):
+    if (
+        request.state.has_search
+        or request.pending
+        or calendar.lunar_date
+        or not _can_recover_year(plan, request.query)
+    ):
+        return None
+    bounds = stated_open_year(calendar.query)
+    if not bounds or plan.time_op == "keep":
+        return bounds
+    # A planner can mistake the written endpoint for a closed whole year.
+    year = bounds[0] or bounds[1]
+    if (
+        plan.time
+        and plan.time.role == "coverage"
+        and plan.time.compile() == Interval(start=year, end=year).compile()
+    ):
+        return bounds
+    return None
 
 
 def _refined_civil_interval(request, plan, previous, text):
@@ -605,7 +646,9 @@ def _recover_coverage_year(plan, request, planner_text, calendar, dates):
     if calendar.edit_range or plan.period_selection:
         return None
     year = planner_text.explicit_coverage_year
-    if year is None or plan.time_op == "keep":
+    if year is None:
+        return _first_turn_named_year(plan, request, planner_text, calendar)
+    if plan.time_op == "keep":
         return year
     decision = plan.decisions.time if plan.decisions else None
     if decision and decision.operation == "relax":
@@ -622,6 +665,20 @@ def _recover_coverage_year(plan, request, planner_text, calendar, dates):
     ):
         return year
     return None
+
+
+def _first_turn_named_year(plan, request, text, calendar):
+    if (
+        request.state.has_search
+        or plan.time_op != "keep"
+        or not _can_recover_year(plan, request.query)
+        or calendar.lunar_date
+        or text.explicit_time_clear
+        or request.context is None
+    ):
+        return None
+    bounds = literal_named_year(request.query, request.context.model_dump())
+    return Interval.model_validate(bounds) if bounds else None
 
 
 def check_time(
@@ -643,6 +700,10 @@ def check_time(
             date_omission(calendar, request.query),
         ]
     if bounds := confirmed or calendar.assumed_range:
+        return with_confirmed_time(plan, bounds), []
+    if plan.time and plan.time.role != "coverage":
+        return carried_time(plan, request.state), [time_omission(request)]
+    if bounds := _initial_open_year(plan, request, calendar):
         return with_confirmed_time(plan, bounds), []
     if year := _recover_coverage_year(
         plan,
@@ -724,7 +785,22 @@ def keep_decided_time(original, legacy):
 
 
 def date_and_format_patch(text: extract.TextEvidence, calendar):
-    interval = text.closed_period(calendar) or text.whole_date_operand
+    bounds = (
+        stated_open_year(calendar.query)
+        if not (calendar.reason or calendar.lunar_date)
+        else None
+    )
+    interval = (
+        Interval(start=bounds[0], end=bounds[1])
+        if bounds
+        else text.closed_period(calendar) or text.whole_date_operand
+    )
+    if not (interval or calendar.reason):
+        ranges = tuple(stated_range_parts(calendar.query))
+        if len(ranges) == 1 and (bounds := ranges[0][2]):
+            start, end = bounds
+            if date_bounds(start)[0] <= date_bounds(end)[1]:
+                interval = Interval(start=start, end=end)
     return {
         "time_op": "set" if interval else "keep",
         "time": interval,

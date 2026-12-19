@@ -2,10 +2,12 @@
 
 from unittest.mock import patch
 
+from search.api.conversation.planner_models import ModelTurnPlan
+from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
 from search.catalog import spatial
-from search.tests.conversation_test_support import ConversationHTTPCase
-from search.tests.fixtures import include
+from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
+from search.tests.fixtures import KEY, include
 from search.tests.test_conversation_decisions import coverage, decision
 
 
@@ -50,6 +52,475 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
         result = response.json()
         self.assertEqual("ok", result["status"], result)
         return result
+
+    def test_negated_formats_keep_their_polarity(self):
+        for action, query, topic, included, excluded in (
+            ("first", "Find kelp surveys with no PDFs.", "kelp", [], "PDF"),
+            ("first", "找玻璃回收不需要 ZIP 壓縮檔", "玻璃回收", [], "ZIP"),
+            ("refine", "Not PDF documents.", "harbor depths", ["CSV"], "PDF"),
+            ("refine", "不含 PDF 文件", "harbor depths", ["CSV"], "PDF"),
+            ("switch", "Find ore, CSV but not PDFs.", "ore", ["CSV"], "PDF"),
+            ("switch", "改找米價 CSV，除了 ZIP 以外", "米價", ["CSV"], "ZIP"),
+            ("first", "Find fares without Parquets.", "fares", [], "PARQUET"),
+            ("first", "找樹冠影像，排除 WEBP 圖檔", "樹冠影像", [], "WEBP"),
+        ):
+            with self.subTest(query=query):
+                self.assert_negated_format(
+                    action, query, topic, included, excluded
+                )
+
+    def assert_negated_format(self, action, query, topic, included, excluded):
+        prior = None
+        if action != "first":
+            prior = self.planned_turn(
+                "Find harbor depths in CSV or PDF",
+                topic="harbor depths",
+                formats=include("CSV", "PDF"),
+            )
+        result = self.planned_turn(
+            query,
+            prior,
+            action="refine" if action == "refine" else "new_search",
+            topic=None if action == "refine" else topic,
+            formats=include(excluded)
+            if excluded in {"ZIP", "PDF"}
+            else "keep",
+            decisions=decisions(
+                None if action == "refine" else topic,
+                date=decision("keep", "time", source="previous"),
+                file=decision("keep", "formats", source="previous"),
+                place=decision("clear", topic),
+            ),
+        )
+        self.assertEqual(topic, result["state"]["topic"])
+        applied = (result["search"]["applied_conditions"] or {}).get("formats")
+        self.assertEqual(applied, result["state"]["formats"])
+        self.assertEqual(included, (applied or {}).get("include", []))
+        committed = excluded in (applied or {}).get("exclude", [])
+        omitted = excluded in " ".join(result["notices"])
+        self.assertNotEqual(committed, omitted, result)
+        self.assertEqual(excluded in {"ZIP", "PDF"}, committed)
+
+    def test_format_in_title_or_not_only_is_not_excluded(self):
+        for query, topic in (
+            ('Find the dataset "No PDFs in Archives".', "No PDFs in Archives"),
+            ("找《不要 PDF 的印刷史》資料集", "不要 PDF 的印刷史"),
+            ("Find bicycle counts in CSV, not only PDFs.", "bicycle counts"),
+            ("找公園人流資料，不只 PDF，也要 CSV", "公園人流"),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(query, topic=topic)
+                applied = result["state"]["formats"] or {}
+                self.assertNotIn("PDF", applied.get("exclude", []))
+
+    def test_model_topic_sentinels_are_omitted(self):
+        for sentinel in ("clear", "keep", " Ｋｅｅｐ ", "ＣＬＥＡＲ"):
+            with self.subTest(sentinel=sentinel):
+                plan = ModelTurnPlan(
+                    action="new_search",
+                    topic=sentinel,
+                    time="keep",
+                    formats=include("CSV"),
+                    reason="none",
+                ).compile()
+                self.assertEqual("", plan.apply(SearchState()).topic)
+
+    def test_literal_topics_survive_fallback_and_session_resume(self):
+        for topic in ("Keep", "ＣＬＥＡＲ"):
+            with self.subTest(topic=topic):
+                self.use_model_output(topic=None)
+                fresh = self.send(query=topic)
+                self.assertEqual(200, fresh.status_code, fresh.text)
+                self.assertEqual("degraded", fresh.json()["status"])
+                state = {"topic": topic, "formats": {"include": ["CSV"]}}
+                for edit in (
+                    {"op": "repeat"},
+                    {"op": "remove", "group": "formats_include"},
+                ):
+                    reply = self.client.post(
+                        "/v1/turn",
+                        headers={"Authorization": "Bearer " + KEY},
+                        json={"state": state, "edit": edit, "context": CLOCK},
+                    )
+                    self.assertEqual(200, reply.status_code, reply.text)
+                    self.assertEqual(
+                        SearchState(topic=topic).topic,
+                        reply.json()["state"]["topic"],
+                    )
+
+    def test_topicless_fallback_keeps_written_conditions(self):
+        for query, excluded in (
+            ("Browse coverage 2012 to 2016 without TIFF.", "TIFF"),
+            ("主題不拘，涵蓋2012年至2016年，不含 PDF 文件", "PDF"),
+        ):
+            with self.subTest(query=query):
+                state = self.planned_turn(
+                    query, action="clarify", topic=None, reason="missing_topic"
+                )["state"]
+                self.assertEqual("", state["topic"])
+                self.assertTrue(state["browse"])
+                self.assertEqual(
+                    {"start": "2012", "end": "2016"}, state["time"]
+                )
+                self.assertEqual([excluded], state["formats"]["exclude"])
+
+    def test_unsupported_file_requirement_browses_with_notice(self):
+        for query in ("List data in DBF format.", "列出 DBF 格式的資料"):
+            with self.subTest(query=query):
+                result = self.planned_turn(query, topic="DBF")
+                self.assertEqual("", result["state"]["topic"])
+                self.assertTrue(result["state"]["browse"])
+                self.assertIn("DBF", " ".join(result["notices"]))
+
+    def test_spelled_format_names_commit_canonical_extensions(self):
+        for query, topic, extension in (
+            ("只列出 Keyhole Markup Language 格式的資料", "", "KML"),
+            ("渡輪班次，OpenDocument Spreadsheet 格式", "渡輪班次", "ODS"),
+            ("Show hymns in Tape Archive format.", "hymns", "TAR"),
+            ("Find snowfall in GPS Exchange Format.", "snowfall", "GPX"),
+            ("Rainfall in Tab-Separated Values format", "rainfall", "TSV"),
+        ):
+            with self.subTest(query=query):
+                state = self.planned_turn(query, topic=topic or "KML")["state"]
+                self.assertEqual(topic, state["topic"])
+                self.assertEqual([extension], state["formats"]["include"])
+
+    def test_descending_date_only_edit_confirms_and_preserves_search(self):
+        prior = SearchState(
+            topic="river levels",
+            formats={"mode": "any", "include": ["CSV"]},
+            time={"start": "2001", "end": "2003"},
+        ).model_dump()
+        for query in (
+            "Set coverage to 2018 through 2014.",
+            "期間改成2018年至2014年",
+        ):
+            with self.subTest(query=query):
+                result = self.send(
+                    query=query,
+                    state=prior,
+                    clarification=True,
+                    previous_dataset_ids=[
+                        "00000000-0000-0000-0000-000000000001"
+                    ],
+                ).json()
+                self.assertEqual("clarification_required", result["status"])
+                self.assertEqual("reversed_time", result["reason"])
+                self.assertEqual(prior, result["state"])
+
+    def test_open_whole_years_replace_a_closed_planner_year(self):
+        for query, topic, upper in (
+            ("Seal counts for 2014 or earlier", "Seal counts", True),
+            ("Fire permits for 2014 or before", "Fire permits", True),
+            ("Rain totals for 2014 and earlier", "Rain totals", True),
+            ("Pollen readings up to 2014", "Pollen readings", True),
+            ("Tidal readings until 2014", "Tidal readings", True),
+            ("Taxi trips from 2014 or later", "Taxi trips", False),
+            ("School totals for 2014 and after", "School totals", False),
+            ("查2014年以前的候鳥清冊", "候鳥清冊", True),
+            ("找2014年之前的戲院統計", "戲院統計", True),
+            ("找2014年以後的公車班次", "公車班次", False),
+            ("查2014年之後的井水觀測", "井水觀測", False),
+            ("查診所名冊，到2014年為止", "診所名冊", True),
+        ):
+            with self.subTest(query=query):
+                state = self.planned_turn(
+                    query, topic=topic, time={"start": "2014", "end": "2014"}
+                )["state"]
+                interval = (
+                    {"start": None, "end": "2014"}
+                    if upper
+                    else {"start": "2014", "end": None}
+                )
+                self.assertEqual(interval, state["time"])
+
+    def test_named_year_role_and_quotes(self):
+        for query, topic, omitted in (
+            (
+                "Find kite launch counts without last year's records",
+                "kite launch counts",
+                True,
+            ),
+            (
+                "Find kite launch counts published last year",
+                "kite launch counts",
+                True,
+            ),
+            ("查去年發布的潮位觀測", "潮位觀測", True),
+            ("查询雨量，不要去年的记录", "雨量", True),
+            (
+                'Find "Last Year" book catalogs',
+                "Last Year book catalogs",
+                False,
+            ),
+            ("查「去年」劇團典藏", "去年 劇團典藏", False),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(query, topic=topic)
+                self.assertIsNone(result["state"]["time"])
+                self.assertEqual(omitted, bool(result["notices"]), result)
+
+    def test_open_year_role_and_postposed_negation(self):
+        for query, topic in (
+            ("找2014年之前發布的紙鳶放飛次數", "紙鳶放飛次數"),
+            ("查询2014年以前发布的纸鸢放飞次数", "纸鸢放飞次数"),
+            ("找2020年以後更新的雨量資料", "雨量"),
+            ("查询2018年以后上架的降雨报告", "降雨报告"),
+            ("找雨量資料，2020年以前的不要", "雨量"),
+            ("查询流量记录，2016年以前的排除", "流量记录"),
+            ("Find rainfall data, 2020 or earlier excluded", "rainfall"),
+            ("Find river levels, 2018 or later omitted", "river levels"),
+            ("Find rainfall data updated in 2020 or later", "rainfall"),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(query, topic=topic)
+                self.assertIsNone(result["state"]["time"])
+                self.assertTrue(result["notices"], result)
+
+    def test_open_year_respects_planner_time_role(self):
+        query = "Find rainfall data for 2020 or earlier"
+        for requested in (
+            {"start": None, "end": "2020", "role": "published"},
+            {"start": None, "end": "2020", "role": "modified"},
+        ):
+            with self.subTest(requested=requested):
+                result = self.planned_turn(
+                    query, topic="rainfall", time=requested
+                )
+                self.assertIsNone(result["state"]["time"])
+                self.assertTrue(result["notices"], result)
+
+    def test_postposed_format_exclusions_are_additive(self):
+        for query, topic in (
+            ("找紙鳶放飛次數，CSV 不要、PDF 不要", "紙鳶放飛次數"),
+            ("查询纸鸢放飞次数，CSV 不选、PDF 不用", "纸鸢放飞次数"),
+            ("Find kite launch counts, no CSV, no PDF", "kite launch counts"),
+        ):
+            with self.subTest(query=query):
+                state = self.planned_turn(query, topic=topic)["state"]
+                self.assertEqual([], state["formats"]["include"])
+                self.assertCountEqual(
+                    ["CSV", "PDF"], state["formats"]["exclude"]
+                )
+        for query in ("PDF 不要", "PDF 不用", "No PDF"):
+            with self.subTest(query=query):
+                self.use_model_output(action="refine", topic=None)
+                state = self.send(
+                    query=query,
+                    state={
+                        "topic": "紙鳶放飛次數",
+                        "formats": {"include": ["CSV"], "exclude": ["SHP"]},
+                    },
+                ).json()["state"]
+                self.assertEqual(["CSV"], state["formats"]["include"])
+                self.assertCountEqual(
+                    ["SHP", "PDF"], state["formats"]["exclude"]
+                )
+
+    def test_oversized_exclusion_preserves_required_format(self):
+        for query in (
+            "排除 PDF、CSV、JSON、SHP、XLSX",
+            "Exclude PDF, CSV, JSON, SHP and XLSX",
+        ):
+            with self.subTest(query=query):
+                self.use_model_output(action="refine", topic=None)
+                result = self.send(
+                    query=query,
+                    state={
+                        "topic": "紙鳶放飛次數",
+                        "formats": {"include": ["CSV"]},
+                    },
+                ).json()
+                self.assertEqual(
+                    ["CSV"], result["state"]["formats"]["include"]
+                )
+                self.assertEqual([], result["state"]["formats"]["exclude"])
+                self.assertTrue(result["notices"], result)
+
+    def test_concessive_format_clauses_preserve_planner_inclusion(self):
+        for query, topic, names in (
+            ("找空氣品質資料，除了CSV也要JSON", "空氣品質", ("CSV", "JSON")),
+            (
+                "查询空气质量，除了 CSV 之外还要 XLSX",
+                "空气质量",
+                ("CSV", "XLSX"),
+            ),
+            ("找雨量資料，CSV 優先，不是 CSV 也沒關係", "雨量", ("CSV",)),
+            ("找雨量資料，CSV優先，不是CSV也可以", "雨量", ("CSV",)),
+            (
+                "Find air quality data in CSV, whether or not JSON exists",
+                "air quality",
+                ("CSV",),
+            ),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(
+                    query, topic=topic, formats=include(*names)
+                )
+                self.assertCountEqual(
+                    names, result["state"]["formats"]["include"]
+                )
+                self.assertEqual([], result["state"]["formats"]["exclude"])
+
+    def test_region_aliases_inside_named_subjects(self):
+        for topic in (
+            "南臺灣科技大學的太陽能發電",
+            "花東縱谷的稻米產量",
+            "東臺灣研究會的期刊",
+            "中臺灣科學園區的用水",
+            "南台湾科技大学的发电量",
+        ):
+            with self.subTest(topic=topic):
+                state = self.planned_turn(f"找{topic}", topic=topic)["state"]
+                self.assertIsNone(state.get("place"))
+                self.assertEqual(topic, state["topic"])
+
+    def test_condition_words_in_dataset_titles_remain_subject_text(self):
+        for title in (
+            "DBF adoption by libraries",
+            "The Tape Archive Survey",
+            "Ice Cores 2021 to 2017",
+            "Ferry timetables until 2014",
+            "DBF 檔案的館藏演變",
+            "OpenDocument Spreadsheet 教學調查",
+            "2019年至2012年劇團年鑑",
+            "2014年以前的劇院",
+        ):
+            with self.subTest(title=title):
+                query = (
+                    f'Find the dataset "{title}".'
+                    if title.isascii()
+                    else f"找《{title}》資料集"
+                )
+                state = self.planned_turn(query, topic=title)["state"]
+                self.assertEqual(title, state["topic"])
+                self.assertIsNone(state["time"])
+                self.assertIsNone(state["formats"])
+
+    def test_specific_format_overrides_neighboring_family(self):
+        for query, family, expected in (
+            (
+                "Fares: spreadsheets, XLSX specifically",
+                "spreadsheets",
+                ["XLSX"],
+            ),
+            ("種苗: 試算表，指定 ODS 格式", "試算表", ["ODS"]),
+            ("Runoff: spreadsheets or XLSX", "spreadsheets", ["CSV", "XLSX"]),
+            ("港口: 試算表或 XLSX 都可", "試算表", ["CSV", "XLSX"]),
+        ):
+            with self.subTest(query=query):
+                topic = query.split(":", 1)[0]
+                result = self.planned_turn(
+                    query,
+                    topic=topic,
+                    formats=include("CSV", "XLSX"),
+                    decisions=decisions(
+                        topic,
+                        date=None,
+                        file=decision("set", family),
+                        place=None,
+                    ),
+                )
+                self.assertEqual(
+                    expected, result["state"]["formats"]["include"]
+                )
+                self.assertFalse(result["notices"])
+
+    def test_region_alias_applies_or_has_a_named_notice(self):
+        for alias, region, topic in (
+            ("北臺灣", "北部", "河口地形"),
+            ("台湾中部", "中部", "山崩紀錄"),
+            ("南台灣", "南部", "農地租金"),
+            ("花东地区", "東部", "茶園土壤"),
+            ("外島", "離島", "候鳥調查"),
+            ("金马澎", "離島", "渡輪班次"),
+            ("西臺灣", None, "潮間帶樣點"),
+            ("Taiwanese outlying islands", "離島", "seabird nests"),
+            ("Taiwan east region", "東部", "orchard acreage"),
+        ):
+            with self.subTest(alias=alias):
+                query = (
+                    f"Find {topic} across {alias}"
+                    if alias.isascii()
+                    else f"找{alias}的{topic}"
+                )
+                result = self.planned_turn(
+                    query,
+                    topic=f"{alias} {topic}",
+                    decisions=decisions(
+                        topic,
+                        date=decision("clear", topic),
+                        file=decision("clear", topic),
+                        place=decision("clear", alias),
+                    ),
+                )
+                applied = result["search"]["applied_conditions"] or {}
+                committed = bool(
+                    region and applied.get("place") == f"region:{region}"
+                )
+                omitted = alias in " ".join(result["notices"])
+                self.assertNotEqual(committed, omitted, result)
+                self.assertEqual(region is not None, committed, result)
+                if committed:
+                    self.assertNotIn(alias, result["state"]["topic"])
+
+    def test_country_and_county_names_are_not_macro_regions(self):
+        for query, topic in (
+            ("Find legislative records from Taiwan", "legislative records"),
+            ("找臺灣的職業訓練課程", "職業訓練課程"),
+            ("找台東縣的古道調查", "古道調查"),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(query, topic=topic)
+                self.assertFalse(
+                    (result["state"].get("place") or "").startswith("region:")
+                )
+
+    def test_first_turn_named_year_with_region_and_alternative_formats(self):
+        for region, phrase, year in (
+            ("花東", "去年", "2025"),
+            ("中部", "前年", "2024"),
+            ("Northern Taiwan", "this year", "2026"),
+            ("Central Taiwan", "since last year", None),
+            ("Central Taiwan", "Not last year", None),
+        ):
+            topic = "fire permits" if region.isascii() else "漁獲"
+            query = (
+                f"Find {topic} in {region} {phrase}, JSON or CSV."
+                if region.isascii()
+                else f"找{phrase}的{region}{topic}，CSV 或 JSON 皆可"
+            )
+            if phrase.startswith("Not "):
+                query = f"{phrase}. Find {topic} in {region}, JSON or CSV."
+            with self.subTest(query=query):
+                result = self.planned_turn(
+                    query,
+                    topic=topic,
+                    formats=include("CSV", "JSON"),
+                    decisions=decisions(
+                        topic,
+                        date=decision("clear", topic),
+                        file=decision("set", "CSV"),
+                        place=decision(
+                            "set", region, reference="named", role="area"
+                        ),
+                    ),
+                )
+                applied = result["state"]["time"]
+                conditions = result["search"]["applied_conditions"]
+                self.assertEqual(
+                    ["CSV", "JSON"], conditions["formats"]["include"]
+                )
+                self.assertTrue(conditions["place"].startswith("region:"))
+                named = phrase.removeprefix("since ").removeprefix("Not ")
+                omitted = named in " ".join(result["notices"])
+                self.assertNotEqual(bool(applied), omitted, result)
+                self.assertEqual(
+                    coverage(f"{year}-01-01") | {"end": f"{year}-12-31"}
+                    if year
+                    else None,
+                    applied,
+                )
 
     def test_home_page_switch_recovers_the_written_subject(self):
         for (

@@ -357,17 +357,19 @@ class DecisionTests(unittest.TestCase):
 
     def test_subjectless_planner_proposal_browses_newest_matches(self):
         self.use_browse_catalog()
-        for query, dates, file in (
+        for query, dates, file, planner_calls in (
             (
                 "麻煩列出涵蓋2019年至2021年的PDF資料集，主題不限。",
                 "2019年至2021年",
                 "PDF資料集",
+                0,
             ),
             (
                 "Across all subjects, list PDF documents with coverage "
                 "from 2019 through 2021.",
                 "2019 through 2021",
                 "PDF documents",
+                1,
             ),
         ):
             with self.subTest(query=query):
@@ -417,7 +419,9 @@ class DecisionTests(unittest.TestCase):
                 )
                 self.assertEqual([], reply["notices"])
                 operations = [op for op, _, _ in self.fixture.backend.calls]
-                self.assertEqual(1, operations.count("conversation_plan"))
+                self.assertEqual(
+                    planner_calls, operations.count("conversation_plan")
+                )
                 self.assertNotIn("retrieve", operations)
 
     def test_topicless_planner_contract_needs_conditions_and_no_subject(self):

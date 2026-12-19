@@ -30,7 +30,7 @@ from search.api.conversation.time import (
     time_only,
 )
 from search.catalog.formats import EXTENSION_FORMATS
-from search.planning.conditions import FORMATS
+from search.planning.conditions import CHINESE_REGIONS, FORMATS
 
 from .check import language_cues
 
@@ -210,12 +210,11 @@ _FILE_FOLLOWUP_SEARCH = re.compile(
     re.IGNORECASE,
 )
 
-# Known Taiwanese places and regions. Never geocoded.
 _KNOWN_PLACE = (
+    rf"{CHINESE_REGIONS}|本島|本岛|"
     r"(?:臺北|台北|新北|桃園|臺中|台中|臺南|台南|高雄|基隆|新竹|苗栗|彰化|南投"
     r"|雲林|嘉義|屏東|宜蘭|花蓮|臺東|台東|澎湖|金門|連江|馬祖|綠島|蘭嶼|小琉球"
     r"|臺灣|台灣)(?:市|縣|县)?"
-    r"|北部|中部|南部|東部|东部|西部|離島|离岛|外島|外岛|本島|本岛"
 )
 _PLACE = (
     _KNOWN_PLACE

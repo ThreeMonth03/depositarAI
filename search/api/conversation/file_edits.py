@@ -1,11 +1,12 @@
 """Define and apply typed file condition edits."""
 
+import re
 from typing import Annotated, Literal, TypeVar, overload
 
 from pydantic import Field, field_validator
 
 from search.catalog.formats import MAX_EXTENSION_CHARS, literal_extension
-from search.planning.conditions import FormatName
+from search.planning.conditions import FORMAT_SPELLINGS, FORMATS, FormatName
 
 from ..retrieval.schemas import (
     CatalogCondition,
@@ -15,6 +16,124 @@ from ..retrieval.schemas import (
 from ..shared.schemas import StrictModel
 
 MAX_FORMAT_VALUES = 4
+
+FORMAT_FULL_NAMES = {
+    # https://www.ogc.org/standards/kml/
+    "KEYHOLE MARKUP LANGUAGE": "KML",
+    # https://www.ogc.org/standards/gml/
+    "GEOGRAPHY MARKUP LANGUAGE": "GML",
+    # https://www.topografix.com/gpx.asp
+    "GPS EXCHANGE FORMAT": "GPX",
+    # https://learn.microsoft.com/en-us/office/compatibility/office-file-format-reference
+    "OPENDOCUMENT SPREADSHEET": "ODS",
+    # https://www.loc.gov/preservation/digital/formats/fdd/fdd000398.shtml
+    "OFFICE OPEN XML SPREADSHEET": "XLSX",
+    # https://www.rfc-editor.org/info/rfc4180
+    "COMMA SEPARATED VALUES": "CSV",
+    # https://www.iana.org/assignments/media-types/text/tab-separated-values
+    "TAB SEPARATED VALUES": "TSV",
+    # https://www.rfc-editor.org/info/rfc8259
+    "JAVASCRIPT OBJECT NOTATION": "JSON",
+    # https://www.loc.gov/preservation/digital/formats/fdd/fdd000531.shtml
+    "TAPE ARCHIVE": "TAR",
+    # https://www.loc.gov/preservation/digital/formats/fdd/fdd000450.shtml
+    "ROSHAL ARCHIVE": "RAR",
+}
+FORMAT_ALIASES = {
+    **FORMAT_SPELLINGS,
+    **FORMAT_FULL_NAMES,
+    "JPG": "JPEG",
+    "TIF": "TIFF",
+    "HTM": "HTML",
+    "YML": "YAML",
+    "SHAPEFILE": "SHP",
+    "EXCEL": "XLSX",
+    "WORD": "DOCX",
+    "逗號分隔": "CSV",
+    "逗号分隔": "CSV",
+}
+FORMAT_SPECIFIER = re.compile(
+    r"(?:\s|[,，:：–—-]|\bfiles?\b|[檔档]案?|格式)*"
+    r"(?:\bspecifically\b|\bnamely\b|i\.e\.|具體[為为]|指定|也就是)?"
+    r"[\s,:：]*",
+    re.I,
+)
+_FORMAT_NAME_SPACING = re.compile(r"[-\s]+")
+
+
+def format_word_values(word: str) -> tuple[str, ...]:
+    """Map a matched format word to its canonical values."""
+    word = _FORMAT_NAME_SPACING.sub(" ", word.upper())
+    if word.startswith("SPREADSHEET") or word.endswith(("試算表", "试算表")):
+        return ("CSV", "XLSX")
+    if word.startswith(("可編輯", "可编辑", "EDITABLE ")):
+        return ("DOCX",)
+    if (
+        word.endswith("S")
+        and word not in FORMATS
+        and (word[:-1] in FORMATS or word[:-1] in FORMAT_ALIASES)
+    ):
+        word = word[:-1]
+    return (FORMAT_ALIASES.get(word, word),)
+
+
+def specifies_spreadsheet(family, member):
+    return (
+        family == {"CSV", "XLSX"}
+        and len(member) == 1
+        and member
+        <= {
+            "CSV",
+            "XLSX",
+            "XLS",
+            "ODS",
+            "TSV",
+        }
+    )
+
+
+REPLACEMENT = r"改成|改[為为]|改拿|[換换]成"
+_DROP_EXCLUSION = r"(?:取消|解除|移除)"
+_REPLACE_EXCLUSION = (
+    r"(?:只|僅|仅)\s*+排除|(?:把\s*+)?排除(?:清單|清单|群組|群组)?"
+    rf"\s*+(?:{REPLACEMENT})"
+)
+_ADD_EXCLUSION = (
+    r"排除|剔除|不含|不要|不包括|不包含|不需要|不用|除了"
+    r"|\b(?:exclud(?:e|ing)|except(?:\s++for)?|without|omit|skip|"
+    r"no|not|(?:do not|don['’]t)\s+(?:include|use|want|need))\b"
+)
+_EXCLUSION_START = rf"{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_ADD_EXCLUSION}"
+_EXCLUSION_END = (
+    rf"(?=(?:[嗎吗呢吧]\s*)?(?:$|[,;、。!?]|\.(?:\s|$)|{_EXCLUSION_START}))"
+)
+NEGATIVE_OPERATION = rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免"
+
+
+def exclusion_pattern(operand):
+    """Compile the same edit wording for format names and suffix operands."""
+    lists = (
+        rf"(?:{_REPLACE_EXCLUSION})\s*+(?P<replace>{operand})"
+        rf"|{_DROP_EXCLUSION}\s*+排除\s*+(?P<remove_prefix>{operand})"
+        rf"|{_DROP_EXCLUSION}\s*+(?P<remove_suffix>{operand})\s*+(?:的\s*+)?排除"
+        rf"|(?P<clear>{_DROP_EXCLUSION}\s*+(?:所有\s*+)?排除(?:清[單单])?)"
+        rf"\s*{_EXCLUSION_END}"
+    )
+    concession = (
+        rf"(?:除了|不是)\s*+{operand}\s*+[,]?\s*+"
+        r"(?:也(?:要|可|[沒没][關关][係系]|行|好)|[還还]要)"
+    )
+    forward = (
+        rf"(?<!whether or )(?!(?:{concession}))"
+        rf"(?:{NEGATIVE_OPERATION})\s*+(?P<add>{operand})"
+    )
+    ending = r"\s*+(?:的\s*+)?(?:都\s*+)?(?:[請请]\s*+)?"
+    reverse = (
+        rf"(?P<postposed>{operand}){ending}(?:{NEGATIVE_OPERATION})"
+        rf"\s*+{_EXCLUSION_END}"
+    )
+    join = r"(?:但(?:是)?|也|[並并且]|以及|\b(?:but|and)\b)\s*+"
+    return re.compile(rf"(?:{join})?(?:{lists}|{forward}|{reverse})", re.I)
 
 
 FormatValues = Annotated[
@@ -121,6 +240,20 @@ class ExtensionEdit(StrictModel):
 
 class FormatConflict(ValueError):
     """One value would be both required and excluded."""
+
+
+def remove_excluded_inclusion(edit, current, values):
+    include = edit["include"]
+    if include == "keep" and current:
+        include = {"mode": current.mode, "values": current.include}
+    if isinstance(include, dict):
+        retained = [
+            value for value in include["values"] if value not in values
+        ]
+        if retained != include["values"]:
+            edit["include"] = (
+                {**include, "values": retained} if retained else ("clear")
+            )
 
 
 _Group = TypeVar(

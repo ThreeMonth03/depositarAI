@@ -42,10 +42,13 @@ from .civil_dates import (
 from .condition_edits import choose_formats
 from .file_edits import FormatConflict, apply_format_edit
 from .file_grounding import (
+    _affirmative_format_text,
     _civil_bounds,
+    _format_evidence,
     _split_clauses,
     literal_format_patch,
     omitted_file_formats,
+    only_file_format,
     stated_formats,
     unsupported_format_only,
 )
@@ -627,13 +630,16 @@ def _decision_results(plan, state, request, area_omission, *, lunar_fallback):
         label
         for label in unsupported
         if _unapplied_format_edit(label, state, request.state) is not False
+        and not _applied_format_specialization(
+            request.query, label, state.formats
+        )
     ]
     if unsupported:
         omitted.append(_omitted("unsupported", unsupported))
     if any(dates):
         omitted.append(_omitted("time", dates))
     if decisions.format and decisions.format.operation in {"set", "relax"}:
-        labels = _unapplied_file_decision(plan, state, request.state)
+        labels = _unapplied_file_decision(plan, state, request)
         if any(labels):
             omitted.append(_omitted("formats", labels))
     if decisions.place and area_omission:
@@ -671,11 +677,14 @@ def _decision_time_results(plan, state, request, *, lunar_fallback):
     return missing, [], []
 
 
-def _unapplied_file_decision(plan, state, previous):
+def _unapplied_file_decision(plan, state, request):
     decision = plan.decisions.format
     text = decision.text or ""
     if omitted := omitted_file_formats(text):
         return omitted
+    if _applied_format_specialization(request.query, text, state.formats):
+        return []
+    previous = request.state
     if (
         unapplied := _unapplied_format_edit(text, state, previous)
     ) is not None:
@@ -690,6 +699,20 @@ def _unapplied_file_decision(plan, state, previous):
     if named := stated_formats(text):
         return [text] if named - present else []
     return [text] if plan.formats == plan.extensions == "keep" else []
+
+
+def _applied_format_specialization(query, quote, formats):
+    if not formats:
+        return False
+    named, alternatives = _format_evidence(_affirmative_format_text(query))
+    quoted = stated_formats(quote)
+    return bool(
+        alternatives
+        and quoted
+        and quoted <= named | alternatives
+        and named <= set(formats.include)
+        and (quoted & alternatives or only_file_format(quote))
+    )
 
 
 def _unapplied_format_edit(text, state, previous):

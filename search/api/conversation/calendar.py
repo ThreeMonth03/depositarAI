@@ -221,7 +221,7 @@ def calendar_text(query, *, series_era=None, coverage_years=None):
         return CalendarText(query, "invalid_date", _INVALID_CIVIL_DATE)
     # Before era checks, so 民國114年至109年 is one ROC range, not a
     # question about 109年.
-    reversed_range = _reversed_range(unquoted)
+    reversed_range = _reversed_range(without_quoted_titles(unquoted))
     if reversed_range is not None:
         message = reversed_range_message(
             reversed_range.start, reversed_range.end

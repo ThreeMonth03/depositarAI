@@ -6,6 +6,7 @@ import type {
 } from "../src/generated/public-types";
 import en from "../src/locale-en";
 import zhTW from "../src/locale-zh-tw";
+import { noticeLabels } from "../src/search/notices";
 import { privateAccess } from "./access-fixture";
 import {
   expectEnglish,
@@ -26,6 +27,30 @@ function catalogKeys(value: unknown): unknown {
 
 test("the English and Traditional Chinese catalogs have the same keys", () => {
   expect(catalogKeys(en)).toEqual(catalogKeys(zhTW));
+});
+
+test("known condition labels follow the page language and literal values stay intact", () => {
+  const labels = [
+    { kind: "category", value: "region 東部" },
+    { kind: "literal", value: "地區篩選" },
+    { kind: "literal", value: "壓縮檔" },
+    { kind: "category", value: "spreadsheet_format" },
+    { kind: "literal", value: "潮汐資料集" },
+  ] as const;
+  expect(noticeLabels([...labels], en)).toEqual([
+    "Eastern Taiwan",
+    "area filter",
+    "archive files",
+    "spreadsheets",
+    "潮汐資料集",
+  ]);
+  expect(noticeLabels([...labels], zhTW)).toEqual([
+    "東部",
+    "地區篩選",
+    "壓縮檔",
+    "試算表",
+    "潮汐資料集",
+  ]);
 });
 
 test("the possible-match disclosure uses the singular for one result", () => {

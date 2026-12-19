@@ -103,7 +103,7 @@ _ERA_QUALIFIERS = re.compile(_EXACT_ERA_QUALIFIERS, re.I)
 _DATE_PREFIX = re.compile(
     r"(?:起|至|(?<![得不縮缩改換换])到|從|从|自|始[於于]|截至|截止[於于]|"
     r"排除|取消|移除|清除|去掉|以外|"
-    r"\b(?:before|after|since|until|from|between|except|not)|"
+    r"\b(?i:before|after|since|until|from|between|except|not)|"
     r"(?:最早|最[晚遲迟]|起算(?:年|日)?|起[點点])\s*(?:是|[為为]|在|:)?|"
     r"不(?:受)?限(?:制|定)?\s*[於于在]?|"
     r"(?:不[要必用須须需]|[別别]|毋[須须]|无需)\s*"
@@ -846,34 +846,24 @@ def _range_endpoint(query, match, other):
     return value
 
 
-def _reversed_range(query: str) -> _ReversedRange | None:
-    """Return (span, start, end) of the first range written later first.
+_REVERSED_LINK = re.compile(rf"{_RANGE_LINK.pattern}|\s+and\s+", re.I)
 
-    The span covers both dates; start and end are the Gregorian endpoints
-    in the order the user most likely meant. Invalid dates are left to the
-    ordinary date checks.
-    """
-    for first, second in _range_pairs(query):
-        try:
-            later = _range_endpoint(query, first, second)
-            earlier = _range_endpoint(query, second, first)
-        except ValueError:
-            continue
+
+def _reversed_range(query: str) -> _ReversedRange | None:
+    """Return the span and ordered endpoints of a descending civil range."""
+    for first, second in _linked_date_pairs(query, _REVERSED_LINK):
         connector = " ".join(
             query[first.end() : second.start()].lower().split()
         )
-        if connector in {"back to", "down to"}:
-            later, earlier = _stated_range_bounds(query, first, second) or (
-                None,
-                None,
-            )
-        if (
-            later
-            and earlier
-            and date_bounds(later)[0] > date_bounds(earlier)[1]
+        if connector == "and" and not re.search(
+            r"\bbetween\s*$", query[: first.start()], re.I
+        ):
+            continue
+        if (bounds := _stated_range_bounds(query, first, second)) and (
+            date_bounds(bounds[0])[0] > date_bounds(bounds[1])[1]
         ):
             return _ReversedRange(
-                (first.start(), second.end()), earlier, later
+                (first.start(), second.end()), bounds[1], bounds[0]
             )
     return None
 
@@ -993,18 +983,18 @@ _SEASONS = {
 }
 
 
-_CATALOG_DATE_ROLE = re.compile(
+CATALOG_DATE_ROLE = re.compile(
     r"更新|發布|发布|上架|建立|出版|"
     r"\b(?:published|released|updated|modified|created|publication)\b",
     re.IGNORECASE,
 )
-_DATE_CLAUSE = re.compile(r"[,;。!?！？；，]")
+DATE_CLAUSE = re.compile(r"[,;、。!?！？；，]|\.(?=\s|$)")
 
 
 def stated_coverage_dates(query):
     text = without_quoted_titles(query)
     for match, bounds in stated_date_literals(text):
-        prefix = _DATE_CLAUSE.split(text[: match.start()])[-1]
-        suffix = _DATE_CLAUSE.split(text[match.end() :], maxsplit=1)[0]
-        if not _CATALOG_DATE_ROLE.search(prefix + " " + suffix):
+        prefix = DATE_CLAUSE.split(text[: match.start()])[-1]
+        suffix = DATE_CLAUSE.split(text[match.end() :], maxsplit=1)[0]
+        if not CATALOG_DATE_ROLE.search(prefix + " " + suffix):
             yield match, bounds

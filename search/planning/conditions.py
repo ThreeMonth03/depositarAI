@@ -120,6 +120,41 @@ MAP_AREA = (
     r"(?:county:[0-9]{5}(?:[0-9]{3})?"
     rf"|bbox:{_BOX_COORD}(?:,{_BOX_COORD}){{3}})"
 )
+_REGION_NAMES = {
+    # Atomic Energy Council, 我國民眾對電力暨綠色電力願付價格之研究.
+    # MOTC Institute of Transportation, 區域整體運輸規劃系列研究.
+    "北部": "北臺灣 臺灣北部 北臺區域",
+    "中部": "中臺灣 臺灣中部 中臺區域",
+    "南部": "南臺灣 臺灣南部 南臺區域",
+    # Highway Bureau, 七個區域生活圈. 花東 is Hualien and Taitung.
+    "東部": "東臺灣 臺灣東部 東臺區域 花東 花東兩縣",
+    # NCDR TCCIP 18分區 uses 外島. NDC 國土空間發展策略 uses 澎金馬.
+    "離島": "外島 澎金馬 金馬澎",
+    # NDC 國土空間發展策略 uses 西部, outside the catalog region filter.
+    "西部": "西臺灣 臺灣西部",
+}
+_SIMPLIFIED_REGION = str.maketrans("灣東離島兩縣馬區", "湾东离岛两县马区")
+REGION_ALIASES = {
+    spelling: region
+    for region, names in _REGION_NAMES.items()
+    for name in (region, *names.split())
+    for form in (name, name.replace("臺", "台"))
+    for spelling in (form, form.translate(_SIMPLIFIED_REGION))
+}
+_REGION_NAME_SUFFIX = (
+    r"(?:科技)?大[學学]|研究[會会]|科[學学][園园][區区]|[縱纵]谷"
+)
+CHINESE_REGIONS = (
+    "(?:"
+    + "|".join(
+        (r"(?<!宜)" if name.startswith(("花東", "花东")) else "")
+        + name
+        + rf"(?!{_REGION_NAME_SUFFIX})"
+        for name in sorted(REGION_ALIASES, key=lambda name: (-len(name), name))
+    )
+    + r")(?:地[區区])?"
+)
+
 PLACE_KEY = (
     r"^(?:region:(?:北部|中部|南部|東部|離島)"
     r"|(?:near|prefer):[0-9]{5}(?:[0-9]{3})?"

@@ -28,9 +28,8 @@ class PlaceNotice:
     text: str
 
 
-REGION = r"北部|中部|南部|東部|东部|離島|离岛|西部"
 DIRECTION_CONDITION = condition_notices.DIRECTION_CONDITION
-_DIRECTIONS = re.compile(REGION)
+_DIRECTIONS = re.compile(cues.CHINESE_REGIONS)
 _ADJACENT = r"附近|[鄰邻]近|周[邊边]|周遭"
 _NEAR = rf"{_ADJACENT}|一[帶带]"
 _PAIR = r"([+-]?\d{1,3}(?:\.\d+)?)"
@@ -230,13 +229,19 @@ def _broad_region(text):
         return ""
     lead = _CLAUSE_BREAK.split(text[: match.start()])[-1]
     tail = _CLAUSE_BREAK.split(text[match.end() :], maxsplit=1)[0]
-    if not lead.endswith(("台灣", "臺灣", "台湾")) and (
-        cues._FOREIGN_QUALIFIER.search(lead + match[0] + tail)
-        or _qualified_region(lead, tail)
+    if re.search(r"[臺台][灣湾]", match[0]):
+        return (
+            ""
+            if _foreign_qualifies_place(tail)
+            else english_regions.stated_region_key(match[0])
+        )
+    name = match[0].removesuffix("地區").removesuffix("地区")
+    prefix = lead if len(name) == 2 and name.endswith("部") else ""
+    if cues._FOREIGN_QUALIFIER.search(lead + match[0] + tail) or (
+        _qualified_region(prefix, tail)
     ):
         return ""
-    name = match[0].replace("东", "東").replace("离岛", "離島")
-    return "region:" + name if name != "西部" else ""
+    return english_regions.stated_region_key(match[0])
 
 
 @lru_cache(maxsize=1)
@@ -254,7 +259,8 @@ def _turn_place_names():
     aliases = "|".join(sorted({name[:-1] for name in towns if len(name) > 2}))
     return re.compile(
         rf"(?P<town>(?:{cues._KNOWN_PLACE})?(?:{names}))(?!域|間|间|段)|"
-        rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|{REGION})|"
+        rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|"
+        rf"{cues.CHINESE_REGIONS})|"
         rf"{cues._ENGLISH_PLACE.pattern}|{cues._KNOWN_PLACE}|"
         rf"(?:{aliases})(?=$|[\s、的]|附近|一[帶带]|周[邊边])",
         re.I,
@@ -274,14 +280,6 @@ def _unexcluded_place_text(query):
     return _mask_file_edits(text, ((span, True) for span in spans))
 
 
-def _stated_place_options(match):
-    return (
-        english_regions.stated_region(match[0])
-        if match["region"]
-        else _list_name(match[0])
-    )
-
-
 def stated_places(query):
     """Read place names throughout the turn, with their possible area keys."""
     found = {}
@@ -296,7 +294,7 @@ def stated_places(query):
 def _place_mentions(clause, rest):
     names = _turn_place_names()
     for match in names.finditer(clause):
-        options = _stated_place_options(match)
+        options = _list_name(match[0])
         if (options or match["region"]) and not _foreign_qualifies_place(
             rest[match.end() :]
         ):
@@ -481,8 +479,8 @@ def _preferred_area(text):
 def filter_operand(text):
     """Read a whole administrative place as a filter, without a subject."""
     text = text.rstrip(" .!?。")
-    if text in spatial.regions():
-        return f"region:{text}"
+    if key := english_regions.stated_region_key(text):
+        return key
     codes, tail = _administrative_prefix(text)
     if len(codes) == 1 and not tail.strip():
         return f"county:{codes[0]}"
@@ -523,8 +521,8 @@ def _area_list_item(text, *, at_end):
 
 
 def _list_name(name):
-    if name in spatial.regions():
-        return (f"region:{name}",)
+    if key := english_regions.stated_region_key(name):
+        return (key,)
     return tuple(
         f"county:{code}"
         for code in _english_admin(name.translate(_TRADITIONAL_SUFFIX))
