@@ -30,6 +30,7 @@ case "$suite" in
 esac
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
+source scripts/ci/run-pytest.sh
 source scripts/ci/web-browser.sh
 source scripts/ci/web-sessions.sh
 ci_name="depositar-web-ci-$$"
@@ -127,7 +128,8 @@ if [[ "$fixture_mode" == consume ]]; then
   esac
 fi
 if (( run_common )); then
-  python3 -m pytest -v --durations=25 tests/test_search_web_deploy.py -m web_contract
+  pytest_selection --web-contract
+  python3 -m pytest -v --durations=25 "${pytest_args[@]}"
   python3 -m scripts.ci.web_fixture_config | python3 -m scripts.validate_search_web
   begin_phase python-images
 fi
@@ -138,6 +140,7 @@ if (( build_fixture )); then
 fi
 if (( run_common )); then
   begin_phase python-unit
+  pytest_selection --web-common
   docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
     --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
     --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
@@ -146,11 +149,11 @@ if (( run_common )); then
     --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
     --mount "type=bind,src=$project_dir/conftest.py,dst=/app/conftest.py,readonly" \
     --mount "type=bind,src=$project_dir/pyproject.toml,dst=/app/pyproject.toml,readonly" \
-    depositar-search-api:ci python -m pytest -v --durations=25 search/tests \
-    --ignore=search/tests/test_shared_sessions.py -m web_common
+    depositar-search-api:ci python -m pytest -v --durations=25 "${pytest_args[@]}"
+  pytest_selection --web-trace
   docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /repo \
     --mount "type=bind,src=$project_dir,dst=/repo,readonly" \
-    depositar-search-api:ci python -m pytest -v --durations=25 tests/unit/trace
+    depositar-search-api:ci python -m pytest -v --durations=25 "${pytest_args[@]}"
   begin_phase python-style
   for action in check format; do
     options=(--config ruff.toml --no-cache)

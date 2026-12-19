@@ -1,14 +1,29 @@
 #!/usr/bin/env bash
-set -euo pipefail
 
-if [[ ${1:-} == --search-image ]]; then
-  shift
-  set -- search/tests --ignore=search/tests/test_shared_sessions.py \
-    -m 'image and not dedicated' "$@"
-fi
+pytest_selection() {
+  local image='image and not dedicated' common=web_common
+  local search=(search/tests --ignore=search/tests/test_shared_sessions.py)
+  case "$1" in
+    --search-image) pytest_args=("${search[@]}" -m "$image") ;;
+    --api-checkout) pytest_args=(tests -m api_checkout) ;;
+    --web-contract) pytest_args=(tests/test_search_web_deploy.py -m web_contract) ;;
+    --web-common) pytest_args=("${search[@]}" -m "$common") ;;
+    --search-and-web) pytest_args=("${search[@]}" -m "($image) or $common") ;;
+    --web-trace) pytest_args=(tests/unit/trace) ;;
+    *) return 1 ;;
+  esac
+}
 
-python=(python3 -B)
-if [[ -n "${COVERAGE_FILE:-}" ]]; then
-  python+=(-m coverage run --parallel-mode)
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  set -euo pipefail
+  if pytest_selection "${1:-}"; then
+    shift
+    set -- "${pytest_args[@]}" "$@"
+  fi
+
+  python_cmd=(python3 -B)
+  if [[ -n "${COVERAGE_FILE:-}" ]]; then
+    python_cmd+=(-m coverage run --parallel-mode)
+  fi
+  exec "${python_cmd[@]}" -m pytest -v --durations=25 "$@"
 fi
-exec "${python[@]}" -m pytest -v --durations=25 "$@"

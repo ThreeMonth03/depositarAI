@@ -305,7 +305,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-coverage-host
-          path: ${{ runner.temp }}/python-coverage/coverage.*
+          path: |
+            ${{ runner.temp }}/python-coverage/coverage.*
+            ${{ runner.temp }}/python-coverage/source
           if-no-files-found: error
           overwrite: true
           retention-days: 7
@@ -331,7 +333,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-coverage-contracts
-          path: ${{ runner.temp }}/python-coverage/coverage.*
+          path: |
+            ${{ runner.temp }}/python-coverage/coverage.*
+            ${{ runner.temp }}/python-coverage/source
           if-no-files-found: error
           overwrite: true
           retention-days: 7
@@ -409,6 +413,11 @@ jobs:
         with:
           pattern: python-coverage-*
           path: ${{ runner.temp }}/python-coverage-shards
+      - name: Measure CPU-only checkout tests
+        id: python-coverage-tests
+        # Product tests refuse root; the container starts as root.
+        shell: bash scripts/ci/run-as-ci-user.sh python-coverage-checkout {0}
+        run: bash scripts/ci/ci.sh python-coverage-tests
       - name: Publish total and changed-line coverage
         id: python-coverage
         env:

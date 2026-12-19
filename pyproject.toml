@@ -143,6 +143,7 @@ markers = [
 
 
 [tool.coverage.run]
+patch = ["subprocess"]
 relative_files = true
 source = ["."]
 

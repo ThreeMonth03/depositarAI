@@ -217,6 +217,22 @@ with `DOCS_PYTHON` set to the locked handbook interpreter. It runs MkDocs
 in strict mode with navigation and link validation. See
 [Preview the handbook](development.md#preview-handbook).
 
+### Python coverage collection
+
+The hosted coverage job combines source-matched shards from checkout unit,
+core integration, host contract, and runtime tests with CPU-only selections
+from the search image, API checkout, and website common suites. It also
+measures the offline k3s fixtures with the pinned schemas. The search and
+website search-test selections run together so tests in both run once.
+
+Python subprocesses inherit coverage where supported. Docker-backed CI image
+network and lock provisioning probes and the website's image-backed runtime
+checks remain outside these shards. The isolated launcher tests run a copy
+of the source against a fixture manifest and leave those hits unattributed.
+The opt-in area-membership test needs frozen data. The embedded release probe
+uses a synthetic filename that cannot contribute source hits. Lines reached
+only by these checks count as uncovered.
+
 ## Adding something new
 
 - **Python dependency.** Add it to the consuming group in

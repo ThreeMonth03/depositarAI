@@ -101,7 +101,8 @@ static-k3s-fixtures:
 	@command -v helm >/dev/null && command -v kubeconform >/dev/null || \
 	  { echo 'Install the pinned Helm and kubeconform on PATH.' >&2; exit 2; }
 	@test -d "$${K3S_STAGING_SCHEMAS:?Set K3S_STAGING_SCHEMAS}"
-	python3 -B -m unittest -v tests.unit.deployment.k3s.test_access \
+	python3 -B $(if $(COVERAGE_FILE),-m coverage run --parallel-mode) \
+	  -m unittest -v tests.unit.deployment.k3s.test_access \
 	  tests.unit.deployment.k3s.test_affinity tests.unit.deployment.k3s.test_preflight \
 	  tests.unit.deployment.k3s.test_chart tests.unit.deployment.k3s.test_visibility \
 	  tests.unit.deployment.k3s.test_runbook \

@@ -27,6 +27,9 @@ pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Coverage measurement of child processes adds start-up time to every Python
+# process the web script starts, so widen this hang guard while it runs.
+WEB_SCRIPT_TIMEOUT = 40 if "COVERAGE_PROCESS_CONFIG" in os.environ else 8
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 WEBSITE_SUITES = {
     "private-website-fixture": "oss-policy-common",
@@ -1406,7 +1409,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 env=client_environment,
                 capture_output=True,
                 text=True,
-                timeout=8,
+                timeout=WEB_SCRIPT_TIMEOUT,
                 check=False,
             )
             calls = (
