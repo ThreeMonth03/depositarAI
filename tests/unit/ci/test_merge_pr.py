@@ -51,6 +51,8 @@ class Commands:
         self.patch_ids = {HEAD: PATCH_ID, REBASED: PATCH_ID}
         self.paths = dict.fromkeys((HEAD, REBASED), b"change.py\0")
         self.pending_rebased_polls = 0
+        self.stale_views = 0
+        self.after_push = {}
 
     def run(self, suite):
         return {
@@ -102,6 +104,7 @@ class Commands:
             return f"{self.patch_ids[stdin.decode()]} {'0' * 40}\n".encode()
         if args[0] == "push":
             self.info["headRefOid"] = REBASED
+            self.info.update(self.after_push)
         if args[0] == "-c" and self.conflict:
             raise subprocess.CalledProcessError(1, "git")
         return {
@@ -146,6 +149,9 @@ class Commands:
         if action == "view":
             if flags[-1] == "state,mergeCommit":
                 return {"state": "MERGED", "mergeCommit": {"oid": MERGE}}
+            if self.stale_views and self.info["headRefOid"] == REBASED:
+                self.stale_views -= 1
+                return self.info | {"headRefOid": HEAD}
             return (
                 self.info if number == 42 else self.info | {"state": "CLOSED"}
             )
@@ -384,3 +390,48 @@ def test_lock_refuses_second_invocation(fake):
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert merge_pr.main(["42"]) == 2
     assert not any(call[0] == "gh" for call in fake.calls)
+
+
+def test_rebase_waits_until_github_reports_the_pushed_head(fake, capsys):
+    fake.behind = True
+    fake.info["isDraft"] = False
+    fake.merge_tree = MERGE
+    fake.stale_views = 3
+    outcome = result(capsys, 0)
+    assert outcome["head"] == REBASED
+    assert outcome["receipt_basis"] == "base_only_rebase"
+    assert fake.stale_views == 0
+
+
+def test_rebase_refuses_when_the_pushed_head_never_appears(fake, capsys):
+    fake.behind = True
+    fake.info["isDraft"] = False
+    fake.stale_views = merge_pr.PUSH_VISIBILITY_POLLS + 1
+    outcome = result(capsys, 2)
+    assert outcome["error"] == "pushed PR head not visible on GitHub; retry"
+    assert not any(call[:3] == ("gh", "pr", "merge") for call in fake.calls)
+
+
+@pytest.mark.parametrize(
+    ("change", "field"),
+    [
+        ({"title": "Edited during the push"}, "title"),
+        (
+            {
+                "labels": [
+                    {"name": "bug"},
+                    {"name": "area:ci"},
+                    {"name": "priority:P1"},
+                ]
+            },
+            "labels",
+        ),
+    ],
+)
+def test_rebase_refuses_other_metadata_changes(fake, capsys, change, field):
+    fake.behind = True
+    fake.info["isDraft"] = False
+    fake.after_push = change
+    outcome = result(capsys, 2)
+    assert outcome["error"] == f"rebased PR metadata changed ({field}); retry"
+    assert not any(call[:3] == ("gh", "pr", "merge") for call in fake.calls)
