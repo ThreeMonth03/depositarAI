@@ -303,6 +303,23 @@ def named_years(query):
     ]
 
 
+_FROM_YEAR = re.compile(r"\bfrom\s*$|[從从]\s*$", re.I)
+_STARTING_FROM = re.compile(
+    r"\b(?:start|begin)(?:ing|s)?\s*$|(?:開始|开始)\s*$", re.I
+)
+
+
+def _modified_named_year(query, match):
+    before = query[: match.start()]
+    connector = _FROM_YEAR.search(before)
+    if connector and not _STARTING_FROM.search(before[: connector.start()]):
+        query = (
+            before[: connector.start()].ljust(len(before))
+            + query[match.start() :]
+        )
+    return modified_date_scope(query, (match,))
+
+
 def literal_named_year(query, context):
     """Resolve a single whole calendar year with a verified caller clock."""
     query = without_quoted_titles(query)
@@ -311,7 +328,7 @@ def literal_named_year(query, context):
         return None
     (match,) = matches
     named = _NAMED.get(match[0].lower())
-    if not named or named[0] != "year" or modified_date_scope(query, matches):
+    if not named or named[0] != "year" or _modified_named_year(query, match):
         return None
     if not _affirms_year_coverage(
         query[: match.start()], query[match.end() :]
