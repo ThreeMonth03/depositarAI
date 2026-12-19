@@ -8,6 +8,16 @@ fixture_bin="$prefix/fixtures/observability"
 export PIP_CACHE_DIR=/opt/ci-downloads/pip UV_CACHE_DIR=/opt/ci-downloads/uv
 export npm_config_cache=/opt/ci-downloads/npm
 
+if [[ "$source_root" == "${GITHUB_WORKSPACE:-}" ]]; then
+  git config --global --add safe.directory "$source_root"
+  # Transfer only the ephemeral checkout directory. The runner still owns
+  # its shared mounts, and Git may have separate ownership for its metadata.
+  if [[ ! -O "$source_root" ]]; then
+    [[ -d "$source_root" && ! -L "$source_root" ]]
+    chown --no-dereference -- "$(id -u)" "$source_root"
+  fi
+fi
+
 register_fixtures() {
   if [[ -n ${GITHUB_PATH:-} ]]; then
     printf '%s\n' "$fixture_bin" >> "$GITHUB_PATH"

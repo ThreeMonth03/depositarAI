@@ -84,6 +84,7 @@ container = false
 local = { command = 'K3S_STAGING_SCHEMAS="$CI_ENV/fixtures/k3s-staging-schemas" make static-k3s-fixtures' }
 
 [jobs.catalog-summary]
+environment = "ci-image"
 workflow = "ci"
 job = "core-source"
 step = "Report catalog recipe changes"
@@ -93,6 +94,7 @@ scope = "pull_request"
 local = { command = "python3 -I -S -B scripts/ci/catalog_summary.py" }
 
 [jobs.public-diff]
+environment = "ci-image"
 workflow = "ci"
 job = "core-source"
 step = "Scan public text in added PR lines"
@@ -101,6 +103,7 @@ container = false
 scope = "pull_request"
 
 [jobs.core-source]
+environment = "ci-image"
 workflow = "ci"
 job = "core-source"
 step = "Scan selected history and verify source packaging"

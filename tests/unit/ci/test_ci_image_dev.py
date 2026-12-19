@@ -214,3 +214,27 @@ def test_hosted_receipt_includes_failed_and_unreached_checks():
         "embedded-programs": {"result": "fail"},
         "python-types": {"result": "skipped"},
     }
+
+
+@pytest.mark.parametrize(
+    ("event", "pr_outcome", "source_outcome", "passed"),
+    [
+        ("push", "skipped", "success", True),
+        ("workflow_dispatch", "skipped", "success", True),
+        ("pull_request", "success", "success", True),
+        ("pull_request", "skipped", "success", False),
+        ("push", "skipped", "failure", False),
+    ],
+)
+def test_source_receipt_accounts_for_pr_only_checks(
+    event, pr_outcome, source_outcome, passed
+):
+    jobs = ci_job.manifest(ROOT)
+    steps = {
+        "catalog-summary": {"outcome": pr_outcome},
+        "public-diff": {"outcome": pr_outcome},
+        "core-source": {"outcome": source_outcome},
+    }
+    lanes = ci_image_receipt.job_results(jobs, "core-source", steps)
+    assert lanes.keys() == steps.keys()
+    assert ci_image_receipt.job_passed(jobs, lanes, event) is passed

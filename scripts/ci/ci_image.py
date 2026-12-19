@@ -22,7 +22,8 @@ BOOTSTRAP = Path("scripts/ci/ci-image-env.sh")
 BOOTSTRAP_INVENTORY = BOOTSTRAP.with_name("ci_image_inventory.py")
 ENVIRONMENT = Path("/opt/ci-env")
 HOSTED_WORKSPACE = Path("/__w/depositarAI/depositarAI")
-HOSTED_COMMAND_FILES = "/__w/_temp/_runner_file_commands"
+HOSTED_TEMP = "/__w/_temp"
+PROVISION_SOURCE = Path("/opt/ci-provision-source")
 PROVISION_CHECK = ROOT / "scripts/ci/ci-image-provision-check.sh"
 LOCAL_CACHE_ROOT = Path("/var/tmp")
 SOCKET = Path("/var/run/docker.sock")
@@ -218,6 +219,7 @@ def docker_run(
     *,
     socket: Path | None = None,
     temporary_at_tmp: Path | None = None,
+    hosted_provision: bool = False,
 ) -> list[str]:
     user = os.getuid()
     if not user:
@@ -240,7 +242,7 @@ def docker_run(
         "--runtime",
         "runc",
         "--user",
-        f"{user}:{os.getgid()}",
+        "0" if hosted_provision else f"{user}:{os.getgid()}",
         "--cap-drop",
         "ALL",
         "--security-opt",
@@ -254,6 +256,8 @@ def docker_run(
         "--env",
         "UV_PYTHON_DOWNLOADS=never",
     ]
+    if hosted_provision:
+        args += ["--cap-add", "CHOWN"]
     if temporary_at_tmp is None:
         args += ["--tmpfs", "/tmp:rw,nosuid,nodev,exec,mode=1777"]
     else:
@@ -326,41 +330,54 @@ def freeze(directory: Path) -> None:
 
 def provision(
     checkout: Path,
-    destination: Path,
+    destination: Path | None,
     identity: str,
     *,
     cache_hit: bool,
     downloads: Path | None = None,
 ) -> None:
     probe = Path("/opt/ci-provision-check.sh")
+    # Real installs write to the host cache as its owner. Only fixture runs
+    # use root, and all their writable mounts are private to the container.
+    hosted = downloads is None
+    source = PROVISION_SOURCE if hosted else HOSTED_WORKSPACE
     command = [
-        *docker_run("bridge" if downloads else "none"),
-        *mount(checkout, HOSTED_WORKSPACE, readonly=True),
-        *mount(destination, ENVIRONMENT, readonly=cache_hit),
+        *docker_run("none" if hosted else "bridge", hosted_provision=hosted),
+        *mount(checkout, source, readonly=True),
         *mount(PROVISION_CHECK, probe, readonly=True),
     ]
+    if destination is None:
+        command += ["--tmpfs", f"{ENVIRONMENT}:rw,nosuid,nodev,exec,mode=0755"]
+    else:
+        command += mount(destination, ENVIRONMENT, readonly=cache_hit)
     if downloads is not None:
         command += mount(downloads, Path("/opt/ci-downloads"))
     elif not cache_hit:
         command += ["--tmpfs", "/opt/ci-downloads:rw,nosuid,nodev,mode=1777"]
     command += [
         "--tmpfs",
-        "/__w/_temp:rw,nosuid,nodev,mode=1777",
+        "/__w:rw,nosuid,nodev,mode=0755"
+        if hosted
+        else f"{HOSTED_TEMP}:rw,nosuid,nodev,mode=1777",
         "--workdir",
-        str(HOSTED_WORKSPACE),
+        "/" if hosted else str(HOSTED_WORKSPACE),
     ]
+    command_files = f"{HOSTED_TEMP}/_runner_file_commands"
     environment = {
         "GITHUB_WORKSPACE": str(HOSTED_WORKSPACE),
         "CI_ENV": str(ENVIRONMENT),
         "GITHUB_ACTIONS": "true",
         "CI": "true",
-        "GITHUB_ENV": f"{HOSTED_COMMAND_FILES}/set_env",
-        "GITHUB_PATH": f"{HOSTED_COMMAND_FILES}/add_path",
+        "RUNNER_TEMP": HOSTED_TEMP,
+        "GITHUB_ENV": f"{command_files}/set_env",
+        "GITHUB_PATH": f"{command_files}/add_path",
         "ENV_CACHE_HIT": "true" if cache_hit else "",
     }
     for key, value in environment.items():
         command += ["--env", f"{key}={value}"]
-    command += [identity, "nice", "-n", "19", "sh", str(probe)]
+    command += [identity, "nice", "-n", "19", "bash", str(probe)]
+    if hosted:
+        command.append(str(source))
     subprocess.run(command, check=True, stdout=sys.stderr)
 
 
@@ -390,13 +407,10 @@ def probe_cache_miss(checkout: Path, cache: Path, identity: str) -> None:
             "fetch-observability-fixtures",
         ):
             shutil.copyfile(installer, source / "scripts/ci" / f"{name}.sh")
-        pending = Path(temporary) / "env"
-        pending.mkdir()
-        partial = pending / ".partial"
-        partial.touch()
-        provision(source, pending, identity, cache_hit=False)
-        if partial.exists():
-            raise ValueError("CI provisioning left a partial cache restore")
+        subprocess.run(
+            ["git", "init", "--quiet", "--template=", str(source)], check=True
+        )
+        provision(source, None, identity, cache_hit=False)
 
 
 def bootstrap(
@@ -406,9 +420,10 @@ def bootstrap(
     destination = cache / environment_key(checkout)
     with destination.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if verify_hosted:
+            probe_cache_miss(checkout, cache, identity)
         if complete(destination):
             if verify_hosted:
-                probe_cache_miss(checkout, cache, identity)
                 provision(checkout, destination, identity, cache_hit=True)
             return destination
         if destination.exists():

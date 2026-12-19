@@ -29,6 +29,15 @@ def job_results(jobs: dict, job_name: str, steps: dict) -> dict:
     return results
 
 
+def job_passed(jobs: dict, lanes: dict, event: str) -> bool:
+    for name, lane in lanes.items():
+        pr_only = jobs[name].get("scope") == "pull_request"
+        expected = "skipped" if pr_only and event != "pull_request" else "pass"
+        if lane["result"] != expected:
+            return False
+    return True
+
+
 def main() -> None:
     digest = os.environ["CI_IMAGE_DIGEST"]
     if not IMAGE_ID.fullmatch(digest):
@@ -41,12 +50,13 @@ def main() -> None:
     report = receipt(ROOT, revision, os.environ["GITHUB_EVENT_NAME"], digest)
     if report["environment_key"] != os.environ["CI_ENVIRONMENT_KEY"]:
         raise ValueError("CI receipt environment does not match preparation")
+    jobs = manifest(ROOT)
     report["lanes"] = job_results(
-        manifest(ROOT),
+        jobs,
         os.environ["GITHUB_JOB"],
         json.loads(os.environ["CI_STEP_RESULTS"]),
     )
-    if all(lane["result"] == "pass" for lane in report["lanes"].values()):
+    if job_passed(jobs, report["lanes"], report["event"]):
         report["result"] = "pass"
     directory = Path(os.environ["RUNNER_TEMP"]) / "ci-receipt"
     directory.mkdir(exist_ok=True)

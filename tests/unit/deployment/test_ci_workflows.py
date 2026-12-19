@@ -1288,13 +1288,14 @@ class CoreAggregateTests(unittest.TestCase):
             validate.index('test "$LINT_RESULT"'), validate.index("uses:")
         )
         source = self.jobs["core-source"]
-        self.assertNotIn("needs:", source)
-        self.assertIn("fetch-depth: 0", source)
-        self.assertIn(
-            "run: bash scripts/ci/github-env.sh install-gitleaks", source
-        )
+        self.assertIn("needs: prepare-ci-image", source)
+        source_job = self.job_config["core-source"]
+        self.assertEqual(0, source_job["steps"][0]["with"]["fetch-depth"])
         self.assertIn("run: bash scripts/ci/ci.sh core-source", source)
-        self.assertIn("id: scan\n        env:", source)
+        self.assertEqual(
+            "${{ steps.core-source.outcome }}",
+            source_job["outputs"]["gate_outcome"],
+        )
         for name, prefix in STATIC_GATE_JOBS:
             self.assertIn(
                 f"{prefix}_RESULT: ${{{{ needs.{name}.result }}}}", validate

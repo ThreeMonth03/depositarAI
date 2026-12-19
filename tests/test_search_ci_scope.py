@@ -769,7 +769,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 f'test "${variable}" = success', results["run"].splitlines()
             )
         source_job = jobs["core-source"]
-        self.assertNotIn("needs", source_job)
+        self.assertEqual("prepare-ci-image", source_job["needs"])
         self.assertIn(
             "make static-source",
             [

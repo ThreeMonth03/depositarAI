@@ -137,9 +137,13 @@ def ci_image_jobs():
 
 
 def test_ci_image_jobs_include_the_migrated_checks():
-    assert {"lint", "web-static", "image-policy", "python-coverage"} <= set(
-        ci_image_jobs()
-    )
+    assert {
+        "lint",
+        "web-static",
+        "image-policy",
+        "core-source",
+        "python-coverage",
+    } <= set(ci_image_jobs())
 
 
 @pytest.mark.parametrize("job", ci_image_jobs())
@@ -168,10 +172,7 @@ def test_workflow_provisioning_matches_local_probe(job):
         'bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"'
     )
     assert command in ci_image.PROVISION_CHECK.read_text().splitlines()
-    assert provision["run"].splitlines() == [
-        'git config --global --add safe.directory "$GITHUB_WORKSPACE"',
-        command,
-    ]
+    assert provision["run"] == command
     assert provision["env"]["ENV_CACHE_HIT"] == (
         "${{ steps.ci-env-cache.outputs.cache-hit }}"
     )
@@ -275,7 +276,9 @@ def test_non_container_lane_has_no_network():
 
 def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):
     environment_inputs(tmp_path)
-    monkeypatch.setattr(ci_image, "docker_run", lambda _network: ["docker"])
+    monkeypatch.setattr(
+        ci_image, "docker_run", lambda _network, **_options: ["docker"]
+    )
 
     def install(command, *, check, stdout):
         assert check
