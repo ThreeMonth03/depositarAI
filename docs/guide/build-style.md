@@ -207,7 +207,8 @@ the shrink-only baseline.
 ## Local and hosted CI
 
 Build the pinned CI image, then run the manifest-selected checks from a
-clean, committed checkout.
+clean, committed checkout. The `ci-image.sh` host launchers support Python
+3.9. The job runner inside the CI image uses a newer interpreter.
 
 ```sh
 bash scripts/ci/ci-image.sh build
@@ -224,6 +225,13 @@ commit, tree, base, image, lock and environment identities, and each lane's
 result. The receipt is advisory and includes skipped and hosted lanes.
 `tests/unit/ci/test_ci_image_dev.py` verifies scope, hosted deferrals and the
 clean-checkout requirement.
+
+Test lanes declare required `runner/suite` entries in
+`scripts/ci/jobs.toml`. The launcher prints their selected, executed, and
+skipped totals by runner. Local receipts store those totals in each lane's
+`test_counts` field. A missing suite, an empty selection, an incomplete run,
+or a skip without a reason fails the lane. The merge helper checks the
+recorded counts against the source manifest before accepting a local receipt.
 
 After a successful bootstrap or run, the local CI cache evicts the least
 recently used unlocked environments to keep `CI_IMAGE_CACHE_KEEP` entries

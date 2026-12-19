@@ -18,7 +18,7 @@ def launcher(tmp_path):
     manifest = tmp_path / MANIFEST
     manifest.parent.mkdir(parents=True)
     shutil.copyfile(Path(__file__).parent / "fixtures/ci-job.toml", manifest)
-    for name in ("ci.sh", "ci_job.py"):
+    for name in ("ci.sh", "ci_job.py", "ci_test_counts.py"):
         shutil.copyfile(ROOT / "scripts/ci" / name, manifest.parent / name)
 
     def run(*args):

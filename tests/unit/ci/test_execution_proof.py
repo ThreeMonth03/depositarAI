@@ -1,0 +1,134 @@
+"""Exercise the proof gate and its runner output."""
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from scripts.ci.ci_image_dev import lane_counts
+from scripts.ci.ci_job import count_tests, run_job
+
+pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[3]
+RUNNERS = ("pytest", "unittest", "node", "playwright")
+
+
+@pytest.fixture(params=RUNNERS)
+def count_fixture(request):
+    runner = request.param
+
+    def parse(counts):
+        rows = ["unrelated runner output\n"]
+        if counts is not None:
+            rows.append(f"CI_TEST_PROOF {runner} probe {counts}\n")
+        return count_tests(rows, [f"{runner}/probe"])
+
+    return parse
+
+
+@pytest.mark.parametrize(
+    ("counts", "error"),
+    [
+        ("0 0 0 0", "selected zero tests"),
+        ("3 1 1 0", "executed plus skipped differs from selected"),
+        (None, "missing suite"),
+        ("2 1 1 1", "skips without a reason"),
+    ],
+)
+def test_bad_runner_records(count_fixture, counts, error):
+    _, errors = count_fixture(counts)
+    assert len(errors) == 1
+    assert error in errors[0]
+
+
+def test_runner_records_with_explained_skips(count_fixture):
+    totals, errors = count_fixture("4 3 1 0")
+    assert list(totals.values()) == [
+        {"selected": 4, "executed": 3, "skipped": 1}
+    ]
+    assert not errors
+
+
+def test_proof_failure_keeps_counts_and_prints_a_fix(tmp_path, capsys):
+    status = run_job(
+        ["bash", "-c", 'echo "CI_TEST_PROOF pytest probe 2 1 0 0"'],
+        ["pytest/probe"],
+    )
+    output = capsys.readouterr()
+    log = tmp_path / "lane.log"
+    log.write_text(output.out)
+    assert lane_counts(log) == {
+        "test_counts": {"pytest": {"selected": 2, "executed": 1, "skipped": 0}}
+    }
+    assert status == 1
+    assert "Fix: restore the declared test commands" in output.err
+
+
+def test_original_exit_status_is_preserved():
+    assert run_job(["bash", "-c", "exit 7"], ["unittest/probe"]) == 7
+
+
+@pytest.mark.parametrize(
+    ("runner", "args", "counts"),
+    [
+        (
+            "pytest",
+            [
+                "pytest",
+                "-v",
+                "--ci-test-suite=probe",
+                "tests/unit/ci/fixtures/execution_probe.py",
+            ],
+            "4 1 3 1",
+        ),
+        (
+            "unittest",
+            [
+                "scripts.ci.unittest_proof",
+                "probe",
+                "tests.unit.ci.fixtures.execution_probe",
+            ],
+            "3 1 2 1",
+        ),
+    ],
+)
+def test_python_reporters(runner, args, counts):
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", *args],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert (
+        f"CI_TEST_PROOF {runner} probe {counts}" in result.stdout.splitlines()
+    )
+
+
+def test_node_reporter(tmp_path, monkeypatch):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("requires the pinned Node runner")
+    monkeypatch.setenv("CI_TEST_SUITE", "probe")
+    reporter = ROOT / "scripts/ci/node-test-proof.mjs"
+    fixture = tmp_path / "execution.test.mjs"
+    fixture.write_text(
+        "import { test } from 'node:test';\n"
+        "test('pass', () => {});\n"
+        "test('skip', { skip: 'fixture' }, () => {});\n"
+        "test.skip('missing reason', () => {});\n"
+        "const signal = AbortSignal.abort();\n"
+        "test('cancelled', { signal }, () => {});\n"
+    )
+    result = subprocess.run(
+        [node, "--test", f"--test-reporter={reporter}", str(fixture)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 1
+    assert "CI_TEST_PROOF node probe 4 1 2 1" in result.stdout

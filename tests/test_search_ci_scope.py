@@ -2230,6 +2230,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
                 "pytest",
                 "-v",
                 "--durations=25",
+                "--ci-test-suite=search-image",
                 "search/tests",
                 "--ignore=search/tests/test_shared_sessions.py",
                 "-m",

@@ -271,6 +271,7 @@ def require_receipt(head, base):
             validate_receipt(
                 report,
                 tree=tree,
+                local_jobs=jobs,
                 required=required
                 | {
                     "network-probe",

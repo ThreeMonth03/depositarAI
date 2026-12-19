@@ -26,6 +26,7 @@ from scripts.ci.ci_image import (
     tag,
 )
 from scripts.ci.ci_image_graph import Lane, run_graph
+from scripts.ci.ci_test_counts import COUNTS_PREFIX
 
 RUNNER = Path("/opt/ci-runner")
 TEMP_ROOT = Path("/var/tmp")
@@ -175,6 +176,14 @@ def check_account_mounts(scratch: Path, accounts: dict[str, str]) -> list[str]:
     return mounts
 
 
+def lane_counts(log: Path) -> dict:
+    with log.open(errors="replace") as output:
+        for line in output:
+            if line.startswith(COUNTS_PREFIX):
+                return {"test_counts": json.loads(line[len(COUNTS_PREFIX) :])}
+    return {}
+
+
 def run_lanes(checkout, environment, scratch, identity, report, directory):
     selection = select(checkout, environment, scratch, identity, report)
     local, results = plan(selection)
@@ -226,6 +235,7 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
             "result": "pass" if status == 0 else "fail",
             "exit_code": status,
             "log": log.name,
+            **lane_counts(log),
         }
 
     def complete(name, outcome):

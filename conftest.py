@@ -223,11 +223,51 @@ def assign_tier(item, path):
 
 
 def pytest_addoption(parser):
+    parser.addoption("--ci-test-suite", help="Report this CI suite's counts.")
     parser.addoption(
         "--check-test-tiers",
         action="store_true",
         help="Check module collection and test coverage by Make/CI profiles.",
     )
+
+
+class PytestProof:
+    """Count completed test items independently of the terminal summary."""
+
+    def __init__(self, suite):
+        self.suite = suite
+        self.completed = set()
+        self.skips = {}
+
+    def pytest_runtest_logreport(self, report):
+        xfail = getattr(report, "wasxfail", None)
+        if report.skipped and xfail is None:
+            reason = report.longrepr[2].removeprefix("Skipped:").strip()
+            self.skips[report.nodeid] = reason not in {
+                "",
+                "Skipped",
+                "unconditional skip",
+            }
+        elif report.skipped and xfail.startswith("[NOTRUN] "):
+            self.skips[report.nodeid] = bool(
+                xfail.removeprefix("[NOTRUN] ").strip()
+            )
+        if report.when == "teardown":
+            self.completed.add(report.nodeid)
+
+    def pytest_sessionfinish(self, session):
+        skipped = self.completed & self.skips.keys()
+        reasonless = sum(not self.skips[node] for node in skipped)
+        print(
+            f"\nCI_TEST_PROOF pytest {self.suite} {session.testscollected} "
+            f"{len(self.completed - skipped)} {len(skipped)} {reasonless}",
+            flush=True,
+        )
+
+
+def pytest_configure(config):
+    if suite := config.getoption("--ci-test-suite"):
+        config.pluginmanager.register(PytestProof(suite))
 
 
 @pytest.hookimpl(tryfirst=True)

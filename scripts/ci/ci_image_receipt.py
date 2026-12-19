@@ -8,7 +8,7 @@ from pathlib import Path
 
 from scripts.ci.ci_image import IMAGE_ID, ROOT
 from scripts.ci.ci_image_dev import clean_revision, receipt, write_receipt
-from scripts.ci.ci_job import manifest
+from scripts.ci.ci_job import COUNT_FIELDS, TEST_RUNNERS, manifest
 
 OUTCOMES = {
     "success": "pass",
@@ -69,12 +69,57 @@ def outcome(report: dict, name: str) -> str:
     return report["lanes"].get(name, {}).get("result", "missing")
 
 
+def valid_runner_counts(counts: object) -> bool:
+    return (
+        isinstance(counts, dict)
+        and counts.keys() == set(COUNT_FIELDS)
+        and all(type(count) is int and count >= 0 for count in counts.values())
+    )
+
+
+def validate_lane_counts(name: str, result: str, counts: object) -> None:
+    if (
+        result not in RAN
+        or not isinstance(counts, dict)
+        or not all(
+            runner in TEST_RUNNERS and valid_runner_counts(values)
+            for runner, values in counts.items()
+        )
+    ):
+        raise ValueError(f"invalid test counts for {name}")
+    if result == "pass" and (
+        not counts
+        or any(
+            not values["selected"]
+            or values["selected"] != values["executed"] + values["skipped"]
+            for values in counts.values()
+        )
+    ):
+        raise ValueError(f"incomplete test counts for {name}")
+
+
+def validate_test_counts(lanes: dict, local_jobs: dict | None) -> None:
+    for name, lane in lanes.items():
+        if "test_counts" in lane:
+            validate_lane_counts(name, lane["result"], lane["test_counts"])
+        if local_jobs is None or lane["result"] != "pass":
+            continue
+        job = local_jobs.get(name, {})
+        suites = job.get("local", job).get("suites", job.get("suites", []))
+        runners = {suite.split("/", 1)[0] for suite in suites}
+        if lane.get("test_counts", {}).keys() != runners:
+            raise ValueError(
+                f"test counts differ from the manifest for {name}"
+            )
+
+
 def validate_receipt(
     report: dict,
     *,
     tree: str,
     required: Iterable[str] = (),
     allow_failures: bool = False,
+    local_jobs: dict | None = None,
 ) -> None:
     """Require a clean source tree and outcomes for the requested checks.
 
@@ -85,6 +130,7 @@ def validate_receipt(
         raise ValueError("receipt records a dirty tree")
     if report["tree"] != tree:
         raise ValueError("receipt tree differs from the expected tree")
+    validate_test_counts(report["lanes"], local_jobs)
     for name in sorted(required):
         result = outcome(report, name)
         if result not in RAN:

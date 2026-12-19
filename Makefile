@@ -20,7 +20,7 @@ lint:
 	bash scripts/ci/python-lint.sh check
 
 check-embedded-programs:
-	python3 -B -m unittest -v tests.unit.ci.test_programs_in_strings
+	python3 -B -m scripts.ci.unittest_proof embedded-programs -v tests.unit.ci.test_programs_in_strings
 	python3 -B -m scripts.ci.programs_in_strings --base "$${PROGRAMS_BASE:-$${BASE_SHA:-origin/main}}"
 
 format:
@@ -46,13 +46,13 @@ DOCS_PYTHON ?= python3
 static: $(STATIC_TARGETS) check-embedded-programs
 
 static-lint:
-	python3 -B -m unittest -v tests.unit.ci.test_tool_policy
+	python3 -B -m scripts.ci.unittest_proof tool-policy -v tests.unit.ci.test_tool_policy
 	python3 -B -m scripts.ci.tool_policy
 	uv lock --check --project dependencies --no-python-downloads
-	python3 -B -m unittest -v tests.unit.ci.test_dependency_versions
+	python3 -B -m scripts.ci.unittest_proof dependency-versions -v tests.unit.ci.test_dependency_versions
 	python3 -B -m scripts.ci.exception_lifecycle --dependency-versions --base "$${BASE_SHA:-origin/main}"
-	python3 -B -m unittest -v tests.unit.deployment.test_python_lint_gate tests.unit.ci.test_python_gates
-	node --test tests/office-smoke.test.cjs
+	python3 -B -m scripts.ci.unittest_proof python-gates -v tests.unit.deployment.test_python_lint_gate tests.unit.ci.test_python_gates
+	CI_TEST_SUITE=office-smoke node --test $(NODE_TEST_REPORTERS) --test-reporter=./scripts/ci/node-test-proof.mjs tests/office-smoke.test.cjs
 	$(MAKE) lint
 	python3 -B -m scripts.ci.python_size cognitive-complexity
 	python3 -B -m scripts.ci.python_size module-length
@@ -61,13 +61,13 @@ static-lint:
 	bash scripts/ci/static-check.sh imports
 	bash scripts/ci/static-check.sh ruff-changed
 	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."
-	python3 -B -m unittest -v tests.unit.ci.test_shellcheck_changed
+	python3 -B -m scripts.ci.unittest_proof shellcheck-changed -v tests.unit.ci.test_shellcheck_changed
 	bash scripts/ci/static-check.sh shell
 	bash -o pipefail -ec "git ls-files -z -- ':(glob)**/Dockerfile' ':(glob)**/*.Dockerfile' ':(glob)**/Dockerfile.*' ':(exclude,glob)**/*.dockerignore' | xargs -0 -r hadolint --config .hadolint.yaml"
 	actionlint -color=false
-	python3 -B -m unittest -v tests.unit.ci.test_yaml_lint
+	python3 -B -m scripts.ci.unittest_proof yaml-lint -v tests.unit.ci.test_yaml_lint
 	bash scripts/ci/static-check.sh yaml
-	python3 -B -m unittest -v tests.unit.ci.test_lua_lint
+	python3 -B -m scripts.ci.unittest_proof lua-lint -v tests.unit.ci.test_lua_lint
 	bash scripts/ci/static-check.sh lua
 	zizmor --offline --collect=workflows,actions .github
 
@@ -81,13 +81,13 @@ static-contribution: static-contribution-fixtures
 	bash scripts/ci/static-check.sh contribution
 
 static-contribution-fixtures:
-	python3 -B -m unittest tests.unit.deployment.test_contribution
+	python3 -B -m scripts.ci.unittest_proof contribution-fixtures tests.unit.deployment.test_contribution
 
 static-source:
 	bash scripts/ci/static-check.sh source
 
 static-duplication:
-	python3 -B -m pytest -v tests/unit/ci -m duplication
+	python3 -B -m pytest -v --ci-test-suite=duplication tests/unit/ci -m duplication
 	bash scripts/ci/static-check.sh duplication
 
 static-web:
@@ -95,7 +95,7 @@ static-web:
 	bash scripts/ci/static-check.sh web-suppressions
 	npm --prefix web run format:check
 	npm --prefix web run lint
-	npm --prefix web run test:lint
+	CI_TEST_SUITE=web-lint NODE_OPTIONS="$${NODE_OPTIONS:-} $(NODE_TEST_REPORTERS) --test-reporter=../scripts/ci/node-test-proof.mjs" npm --prefix web run test:lint
 	bash -o pipefail -ec 'python3 -B -m scripts.ci.export_web_schema | (cd web && node generate-contract.js /dev/stdin --check)'
 	npm --prefix web run test:typecheck
 	bash scripts/ci/static-check.sh web-build
@@ -111,7 +111,7 @@ static-k3s-fixtures:
 	  { echo 'Install the pinned Helm and kubeconform on PATH.' >&2; exit 2; }
 	@test -d "$${K3S_STAGING_SCHEMAS:?Set K3S_STAGING_SCHEMAS}"
 	python3 -B $(if $(COVERAGE_FILE),-m coverage run --parallel-mode) \
-	  -m unittest -v tests.unit.deployment.k3s.test_access \
+	  -m scripts.ci.unittest_proof k3s-fixtures -v tests.unit.deployment.k3s.test_access \
 	  tests.unit.deployment.k3s.test_affinity tests.unit.deployment.k3s.test_preflight \
 	  tests.unit.deployment.k3s.test_chart tests.unit.deployment.k3s.test_visibility \
 	  tests.unit.deployment.k3s.test_runbook \
@@ -120,10 +120,10 @@ static-k3s-fixtures:
 static-observability-fixtures:
 	@command -v helm >/dev/null && command -v kubeconform >/dev/null || \
 	  { echo 'Install the pinned Helm and kubeconform on PATH.' >&2; exit 2; }
-	python3 -B -m unittest -v tests.unit.deployment.observability.test_chart
+	python3 -B -m scripts.ci.unittest_proof observability-chart -v tests.unit.deployment.observability.test_chart
 
 static-image-policy:
-	python3 -B -m unittest -v tests.unit.deployment.test_container_scan \
+	python3 -B -m scripts.ci.unittest_proof image-policy -v tests.unit.deployment.test_container_scan \
 	  tests.unit.deployment.test_container_scope tests.unit.deployment.test_chart_scan \
 	  tests.unit.deployment.test_dockerfile_policy
 	@python3 -B -m scripts.ci.container_scope $(IMAGE_SCOPE_ARGS) $(if $(GITHUB_OUTPUT),>> "$$GITHUB_OUTPUT")
@@ -139,11 +139,13 @@ static-chart-scan:
 static-chart-policy:
 	python3 -B -m scripts.ci.chart_scan "$${STATIC_CHART_DIR:?Set STATIC_CHART_DIR}/chart-config.json"
 
+NODE_TEST_REPORTERS = --test-reporter=spec \
+  --test-reporter-destination=stdout --test-reporter-destination=stdout
 PYTEST = bash scripts/ci/run-pytest.sh
 export SUITE API_IMAGE_IDS
 
 test:
-	$(PYTEST) tests -m unit
+	$(PYTEST) --ci-test-suite=core-unit tests -m unit
 
 test-integration:
 	bash scripts/ci/test-integration.sh "$${SUITE:-all}"

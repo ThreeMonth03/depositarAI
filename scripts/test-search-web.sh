@@ -227,7 +227,7 @@ fi
 if [[ "$suite" == all || "$suite" == oss || "$suite" == oss-policy || "$suite" == oss-policy-common ]]; then
   begin_phase intranet-entry-runtime
   DEPOSITAR_TEST_INTRANET_WEB_RUNTIME=1 \
-    python3 -m pytest -v --durations=25 tests/integration -m web_intranet
+    python3 -m pytest -v --durations=25 --ci-test-suite=web-intranet tests/integration -m web_intranet
 fi
 if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ]]; then
   # Start the bounded image check and download while other fixtures run.
@@ -253,7 +253,7 @@ if [[ "$suite" != browser && "$suite" != oss-policy-common ]]; then
   begin_phase public-entry-runtime
   DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" \
   DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
-    python3 -m pytest -v --durations=25 tests/integration -m "$public_entry"
+    python3 -m pytest -v --durations=25 --ci-test-suite=web-public-entry tests/integration -m "$public_entry"
 fi
 if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||
       ( "$suite" == oss-policy-common && "$fixture_mode" == consume ) ]]; then
@@ -262,7 +262,7 @@ if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||
   begin_phase gateway-bootstrap
   bootstrap_image_id="$(docker image inspect --format '{{.Id}}' depositar-search-web-nginx:ci)"
   DEPOSITAR_TEST_GATEWAY_IMAGE="$bootstrap_image_id" \
-    python3 -B -m pytest -v --durations=25 \
+    python3 -B -m pytest -v --durations=25 --ci-test-suite=web-bootstrap \
       tests/unit/deployment/gateway/test_activation.py::NativeBootstrapTests
 fi
 if [[ "$suite" == all || "$suite" == browser ]]; then

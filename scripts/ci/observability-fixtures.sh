@@ -13,7 +13,7 @@ done
 [[ -f "$fixture_bin/country.mmdb" ]] || { echo 'Missing fixture country database.' >&2; exit 1; }
 PATH="$fixture_bin:$PATH" \
   OBSERVABILITY_FIXTURE_MMDB="$fixture_bin/country.mmdb" \
-  nice -n 19 python -B -m unittest -v \
+  nice -n 19 python -B -m scripts.ci.unittest_proof observability-pipeline -v \
     tests.integration.public_entry.test_abuse_alerts \
     tests.integration.public_entry.test_image_filesystem_alerts \
     tests.integration.public_entry.test_product_health_alerts \

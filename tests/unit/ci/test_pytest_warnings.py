@@ -49,3 +49,26 @@ def test_property_tests_pass_without_a_usable_example_database(tmp_path):
         HYPOTHESIS_STORAGE_DIRECTORY=str(blocker / "store"),
     )
     assert result.returncode == pytest.ExitCode.OK, result.stdout
+
+
+def test_unknown_pytest_config_key_fails(tmp_path):
+    config = tmp_path / "pyproject.toml"
+    config.write_text(
+        (ROOT / "pyproject.toml")
+        .read_text()
+        .replace(
+            "[tool.pytest.ini_options]",
+            "[tool.pytest.ini_options]\nproof_unknown_option = true",
+        )
+    )
+    result = run_probe(
+        "xfail_probe.py", "-c", str(config), "--rootdir", str(ROOT)
+    )
+    assert result.returncode == pytest.ExitCode.USAGE_ERROR, result.stdout
+    assert "Unknown config option: proof_unknown_option" in result.stderr
+
+
+def test_unexpected_pass_fails_under_repository_config():
+    result = run_probe("xfail_probe.py")
+    assert result.returncode == pytest.ExitCode.TESTS_FAILED, result.stdout
+    assert "XPASS(strict)" in result.stdout

@@ -28,5 +28,9 @@ export default defineConfig({
     screenshot: "only-on-failure",
     trace: "off",
   },
-  reporter: [["list"], ["json", { outputFile: "test-results/results.json" }]],
+  reporter: [
+    ["list"],
+    ["json", { outputFile: "test-results/results.json" }],
+    ["./playwright-proof.ts"],
+  ],
 });
