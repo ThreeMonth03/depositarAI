@@ -1187,15 +1187,22 @@ def file_request_residual(query):
     text = _file_format_text(query)
     if unsupported_format_only(text):
         return ""
+    omitted = omitted_file_formats(text)
     if not (
-        stated_formats(text)
-        or omitted_file_formats(text)
-        or _mentions_extension_values(text)
+        stated_formats(text) or omitted or _mentions_extension_values(text)
     ):
         return None
+    text = _OTHER_FORMAT.sub(
+        lambda match: (
+            " "
+            if (match["after"] or match["before"]).upper() in omitted
+            else match[0]
+        ),
+        _affirmative_format_text(text),
+    )
     remainder = _FILE_REQUEST_OPERAND.sub(
         lambda match: match[0] if _QUOTED.fullmatch(match[0]) else "\0",
-        _affirmative_format_text(text),
+        text,
     )
     return " ".join(
         part

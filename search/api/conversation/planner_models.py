@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import BeforeValidator, Field, field_validator, model_validator
 
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.contract import checked_query
@@ -27,7 +27,16 @@ from .file_edits import (
     canonical_format_edit,
 )
 from .time import RelativeTime
-from .wire_types import LunarTime, SearchState
+from .wire_types import TOPIC_SENTINELS, LunarTime, SearchState, TopicText
+
+
+def _model_topic(value):
+    if isinstance(value, str) and value.strip().casefold() in TOPIC_SENTINELS:
+        return None
+    return value
+
+
+ModelTopic = Annotated[TopicText | None, BeforeValidator(_model_topic)]
 
 
 class ClarificationOptions(StrictModel):
@@ -76,7 +85,7 @@ class CatalogTurnPlan(StrictModel):
 
 class TurnPlan(StrictModel):
     action: Literal["new_search", "refine", "clarify", "reject"]
-    topic: str | None = Field(max_length=512)
+    topic: TopicText | None = Field(max_length=512)
     # The searched topic in Chinese when it is written in another language,
     # for ranking Chinese metadata. The turn translates it after planning
     # if the planner did not supply it. Defaults to None so that recorded
@@ -225,7 +234,7 @@ class TurnPlan(StrictModel):
 class PlannerTurnPlan(TurnPlan):
     """A compiled reply uses only the formats supported by text planning."""
 
-    topic: str | None = Field(max_length=256)
+    topic: TopicText | None = Field(max_length=256)
     formats: Literal["keep", "clear"] | FormatEdit
 
     @model_validator(mode="after")
@@ -297,7 +306,7 @@ class ModelTurnPlan(StrictModel):
             "committed search. Use new_search for an independent subject."
         )
     )
-    topic: str | None = Field(max_length=256)
+    topic: ModelTopic = Field(max_length=256)
     time: Literal["keep", "clear"] | Interval | LunarTime | RelativeTime
     decisions: ConditionDecisions | None = None
     period_selection: PeriodSelection | None = None

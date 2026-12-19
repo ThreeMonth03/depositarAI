@@ -741,6 +741,12 @@ def keep_decided_time(original, legacy):
 
 def date_and_format_patch(text: extract.TextEvidence, calendar):
     interval = text.closed_period(calendar) or text.whole_date_operand
+    if not (interval or calendar.reason):
+        ranges = tuple(stated_range_parts(calendar.query))
+        if len(ranges) == 1 and (bounds := ranges[0][2]):
+            start, end = bounds
+            if date_bounds(start)[0] <= date_bounds(end)[1]:
+                interval = Interval(start=start, end=end)
     return {
         "time_op": "set" if interval else "keep",
         "time": interval,

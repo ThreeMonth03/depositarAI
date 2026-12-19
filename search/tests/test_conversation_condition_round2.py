@@ -111,6 +111,66 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 applied = result["state"]["formats"] or {}
                 self.assertNotIn("PDF", applied.get("exclude", []))
 
+    def test_topic_sentinels_cannot_reach_committed_state(self):
+        for sentinel in sorted(TOPIC_SENTINELS):
+            with self.subTest(sentinel=sentinel):
+                plan = ModelTurnPlan(
+                    action="new_search",
+                    topic=sentinel,
+                    time="keep",
+                    formats=include("CSV"),
+                    reason="none",
+                ).compile()
+                self.assertEqual("", plan.apply(SearchState()).topic)
+                with self.assertRaises(ValidationError):
+                    SearchState(topic=sentinel)
+
+    def test_topicless_fallback_keeps_written_conditions(self):
+        for query, excluded in (
+            ("Browse coverage 2012 to 2016 without TIFF.", "TIFF"),
+            ("主題不拘，涵蓋2012年至2016年，不含 PDF 文件", "PDF"),
+        ):
+            with self.subTest(query=query):
+                state = self.planned_turn(
+                    query, action="clarify", topic=None, reason="missing_topic"
+                )["state"]
+                self.assertEqual("", state["topic"])
+                self.assertTrue(state["browse"])
+                self.assertEqual(
+                    {"start": "2012", "end": "2016"}, state["time"]
+                )
+                self.assertEqual([excluded], state["formats"]["exclude"])
+
+    def test_unsupported_file_requirement_browses_with_notice(self):
+        for query in ("List data in DBF format.", "列出 DBF 格式的資料"):
+            with self.subTest(query=query):
+                result = self.planned_turn(query, topic="DBF")
+                self.assertEqual("", result["state"]["topic"])
+                self.assertTrue(result["state"]["browse"])
+                self.assertIn("DBF", " ".join(result["notices"]))
+
+    def test_condition_words_in_dataset_titles_remain_subject_text(self):
+        for title in (
+            "DBF adoption by libraries",
+            "The Tape Archive Survey",
+            "Ice Cores 2021 to 2017",
+            "Ferry timetables until 2014",
+            "DBF 檔案的館藏演變",
+            "OpenDocument Spreadsheet 教學調查",
+            "2019年至2012年劇團年鑑",
+            "2014年以前的劇院",
+        ):
+            with self.subTest(title=title):
+                query = (
+                    f'Find the dataset "{title}".'
+                    if title.isascii()
+                    else f"找《{title}》資料集"
+                )
+                state = self.planned_turn(query, topic=title)["state"]
+                self.assertEqual(title, state["topic"])
+                self.assertIsNone(state["time"])
+                self.assertIsNone(state["formats"])
+
     def test_region_alias_applies_or_has_a_named_notice(self):
         for alias, region, topic in (
             ("北臺灣", "北部", "河口地形"),

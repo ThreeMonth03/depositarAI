@@ -7,17 +7,14 @@ from typing import Literal
 
 from pydantic import ValidationError
 
-from search.planning.predicates import date_bounds
-
 from ...retrieval.schemas import ExtensionCondition, FormatCondition
-from ...shared.dates import Interval
 from .. import cues, extract
 from .. import notices as condition_notices
 from ..calendar import date_operand
-from ..calendar_ranges import stated_range_parts
 from ..civil_dates import stated_civil_periods
 from ..commit import (
     ChoiceTurn,
+    PreparedTurn,
     closed_replacement_period,
     keeps_condition,
 )
@@ -66,6 +63,42 @@ from ..planner_models import TurnPlan
 from ..wire_types import SearchState, TurnRequest
 from . import evidence as decision_evidence
 from . import time as time_check
+
+_OPEN_SUBJECT = re.compile(
+    r"(?:主[題题]|[題题]材)(?:不[限拘]|都可以|皆可)|"
+    r"(?:不[限拘]|(?:沒有|没有|無|无)(?:特定|指定)?)(?:的?)(?:主[題题]|[題题]材)|"
+    r"\b(?:no\s+(?:(?:particular|specific|preferred)\s+)?"
+    r"(?:subject|topic)(?:\s+in mind)?|any\s+(?:subject|topic)"
+    r"(?:\s+(?:is fine|will do))?|(?:subject|topic)\s+doesn['’]t matter)\b",
+    re.I,
+)
+
+
+def initial_condition_browse(request, calendar, text):
+    """Use literal filters when the first turn supplies no search subject."""
+    clauses = _read_value(text.clauses)
+    query = request.query
+    if (
+        request.state.has_search
+        or request.pending
+        or clauses.titled_lookup
+        or clauses.defers_search
+        or clauses.cues.value_question
+        or not format_parse_within_budget(query)
+    ):
+        return None
+    base = TurnPlan(
+        action="new_search",
+        browse=True,
+        topic=None,
+        time_op="keep",
+        time=None,
+        formats="keep",
+        reason="none",
+    )
+    if plan := date_and_format_search(request, base, calendar, text):
+        return PreparedTurn(plan=plan, calendar=calendar)
+    return None
 
 
 @dataclass(frozen=True)
@@ -158,23 +191,23 @@ def matches_catalog_subject(phrases, bundle, withdrawn, *, partial):
 def date_and_format_search(
     request, plan, calendar, text: extract.TextEvidence
 ):
-    if request.state.topic or request.pending or calendar.reason:
+    if request.state.has_search or request.pending:
         return None
-    if extract.coverage_subject(calendar.query, browse=True):
+    residual, open_subject = _OPEN_SUBJECT.subn(" ", calendar.query)
+    if extract.coverage_subject(residual, browse=True):
         return None
     stated = required_format_edit(request.query) or stated_format_edit(
         request.query, include_standard=True
     )
     time_patch = time_check.date_and_format_patch(text, calendar)
-    if not time_patch["time"]:
-        ranges = tuple(stated_range_parts(calendar.query))
-        if len(ranges) == 1 and ranges[0][2]:
-            start, end = ranges[0][2]
-            if date_bounds(start)[0] <= date_bounds(end)[1]:
-                time_patch.update(
-                    time_op="set", time=Interval(start=start, end=end)
-                )
-    if not time_patch["time"] and (not stated or text.has_raw_time):
+    if not (
+        open_subject
+        or time_patch["time"]
+        or stated
+        and not text.has_raw_time
+        or omitted_file_formats(request.query)
+        or stated_format_exclusions(request.query)
+    ):
         return None
     exclude = (
         plan.formats.exclude
@@ -188,7 +221,7 @@ def date_and_format_search(
         decisions = decisions.model_copy(
             update={"subject": None, "time": None, "format": None}
         )
-    return TurnPlan.model_validate(
+    candidate = TurnPlan.model_validate(
         {
             **plan.model_dump(),
             "action": "new_search",
@@ -205,6 +238,10 @@ def date_and_format_search(
             "reason": "none",
             "clarification": None,
         }
+    )
+    return (
+        checked_format_edit(candidate, request.state, (request.query,))
+        or candidate
     )
 
 

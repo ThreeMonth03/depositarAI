@@ -1,5 +1,6 @@
 """Define committed search state and conversation request models."""
 
+import unicodedata
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, field_validator, model_validator
@@ -41,8 +42,23 @@ MapArea = Annotated[
 ]
 
 
+TOPIC_SENTINELS = frozenset({"keep", "clear"})
+
+
+def _topic_without_sentinel(value: str) -> str:
+    if (
+        unicodedata.normalize("NFKC", value).strip().casefold()
+        in TOPIC_SENTINELS
+    ):
+        raise ValueError("topic requires subject text")
+    return value
+
+
+TopicText = Annotated[str, AfterValidator(_topic_without_sentinel)]
+
+
 class SearchState(CatalogConditions):
-    topic: str = Field(default="", max_length=512)
+    topic: TopicText = Field(default="", max_length=512)
     browse: bool = Field(default=False, exclude_if=lambda value: not value)
     place: Annotated[str, Field(pattern=PLACE_KEY)] | None = Field(
         default=None, exclude_if=lambda value: value is None

@@ -1462,8 +1462,7 @@ def _followup_calendar(request, calendar, text, *, confirmed_edit=None):
         return replace(calendar, edit_range=confirmed_edit)
     if calendar.reason or request.pending:
         return calendar
-    interval = _read_value(text.closed_switch)
-    if interval is None:
+    if (interval := _read_value(text.closed_switch)) is None:
         return calendar
     if not interval:
         return replace(
@@ -1753,10 +1752,8 @@ def _topic_before_condition(query):
         for text in extract.query_clauses(query)
         if cues.searchable_clue(text) and not extract.condition_clause(text)
     ]
-    return (
-        files_check.fallback_topic(query)
-        or extract.join_fallback_topic(subjects)
-        or query
+    return files_check.fallback_topic(query) or extract.join_fallback_topic(
+        subjects
     )
 
 
@@ -2239,21 +2236,10 @@ def _before_planning(request, calendar, waived, response, text):
         text.filter_only
     ):
         return _browse_plan(request, _read_value(text.filters))
-    if (
-        not (waived or request.state.has_search or request.pending)
-        and text.has_raw_time
-        and stated_format_edit(request.query, include_standard=True)
+    if not waived and (
+        browse := files_check.initial_condition_browse(request, calendar, text)
     ):
-        plan = _literal_clue_plan(request, calendar, None)
-        if browse := files_check.date_and_format_search(
-            request, plan, calendar, text
-        ):
-            return PreparedTurn(
-                plan=language_check.with_dataset_language(
-                    browse, text.language
-                ),
-                calendar=calendar,
-            )
+        return language_check.with_recovered_language(browse, text.language)
     if text.empty_query:
         return _search_instead(
             request, calendar, "location_not_supported", response
