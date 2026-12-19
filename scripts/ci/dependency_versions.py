@@ -1,5 +1,6 @@
 """Read package version sets from the Python and npm lockfiles."""
 
+import json
 from collections import defaultdict
 from collections.abc import Iterable
 from typing import Any
@@ -34,4 +35,10 @@ def npm_packages(lock: dict[str, Any]) -> Iterable[tuple[str, str]]:
         (package.get("name", path.rsplit("node_modules/", 1)[-1]), version)
         for path, package in lock["packages"].items()
         if path and (version := package.get("version"))
+    )
+
+
+def npm_forks(locks: Iterable[bytes]) -> dict[str, tuple[str, ...]]:
+    return multi_versions(
+        pair for lock in locks for pair in npm_packages(json.loads(lock))
     )

@@ -16,3 +16,8 @@ fi
   --image-src "$source" --platform "$IMAGE_PLATFORM" --scanners vuln \
   --no-progress --timeout 18m --ignorefile '' --list-all-pkgs=false \
   --format json --output "$report.json" "$image"
+
+if [[ "$IMAGE_NAME" == observability-python ]]; then
+  python3 -B scripts/ci/registry.py pull "$IMAGE_PIN"
+  python3 -B -m scripts.ci.image_python_lock scan
+fi

@@ -11,7 +11,6 @@
   ["deploy/docker/ollama/Dockerfile", "apt-get", "3b3385546812acc6e3efc36b7aa61a95e19b6ab4afdaa0dfaa0387176ad1d15f", 2, 4],
   ["deploy/docker/redis/Dockerfile", "apk", "cd683fe779ae5ca3cb07b6de2f9a29b30a0b6a7523bbc9a8dc389eb0c67971ab", 1, 4],
   ["deploy/docker/reranker/Dockerfile", "apt-get", "3b3385546812acc6e3efc36b7aa61a95e19b6ab4afdaa0dfaa0387176ad1d15f", 1, 4],
-  ["deploy/docker/reranker/Dockerfile", "pip", "624d7f2368133faedb2ca3f6af582c21faa955f49c0ec61a8c2d9069ad8a56bf", 1, 4],
   ["deploy/docker/web-nginx/Dockerfile", "apk", "63393fa4bc4945b78d8e4f23068ac741286a3538ce0f3e530fcd63aef2754bb1", 1, 4],
   ["deploy/docker/web-nginx/Dockerfile", "npm", "9514b3517c824a0127f135c25784c58557b6a032b154a5a28b501578c90fc70e", 1, 4],
   ["deploy/docker/web/Dockerfile", "apt-get", "73ac9ec145c3d40e574628d73b333eb6cb9abf1cd5251105a7d971a067bef0be", 1, 4],

@@ -19,19 +19,19 @@ RUN apt-get -o APT::Update::Error-Mode=any update \
 
 FROM runtime-base
 USER root
-# Keep the runtime's interpreter and dependencies inherited from its pinned base.
+# Upgrade the PyTorch base wheels in place so pip replaces both code and metadata.
+# The isolated service venv shares that wheel directory and its CUDA .pth files.
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
+    --mount=from=context-inventory,source=/ctx/scripts/ci/install_python_profile.py,target=/build/scripts/ci/install_python_profile.py \
     uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group reranker \
-    --no-emit-package certifi --no-emit-package charset-normalizer \
-    --no-emit-package filelock --no-emit-package fsspec --no-emit-package idna \
-    --no-emit-package numpy --no-emit-package packaging --no-emit-package pyyaml \
-    --no-emit-package requests --no-emit-package typing-extensions \
-    --no-emit-package urllib3 -o /tmp/reranker-requirements.lock \
-    && /usr/bin/python3 -m venv --system-site-packages --without-pip /opt/conda \
-    && /opt/conda/bin/python -m pip install --no-cache-dir --no-deps \
-    --require-hashes --only-binary=:all: -r /tmp/reranker-requirements.lock \
-    && /opt/conda/bin/python -m pip check
+    -o /tmp/reranker-requirements.lock \
+    && PIP_BREAK_SYSTEM_PACKAGES=1 /usr/bin/python3 -I -B /build/scripts/ci/install_python_profile.py \
+        --install-export /tmp/reranker-requirements.lock \
+    && /usr/bin/python3 -m venv --without-pip /opt/conda \
+    && printf '%s\n' 'import site; site.addsitedir("/usr/local/lib/python3.12/dist-packages")' \
+        > /opt/conda/lib/python3.12/site-packages/pytorch-base.pth \
+    && /opt/conda/bin/python -I -B -m pip check
 WORKDIR /app
 COPY search/ /app/search/
 RUN cp /tmp/reranker-requirements.lock /app/search/reranker/requirements.lock

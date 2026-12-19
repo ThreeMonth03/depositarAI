@@ -176,6 +176,19 @@
     ]
   },
   {
+    "images": ["reranker-base"],
+    "issue": 913,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-19",
+    "expires": "2027-01-10",
+    "reason": "The scan-only PyTorch runtime base keeps its own filelock. The shipped reranker installs the hash-locked filelock into its virtual environment, which the image lock verifier checks, so this exception covers only the base layer until the CUDA 12.6 review in #913 ends.",
+    "packages": [
+      {"type": "python-pkg", "name": "filelock", "version": "4.0.6", "advisories": [
+        "CVE-2026-112940"
+      ]}
+    ]
+  },
+  {
     "images": ["reranker", "reranker-base"],
     "issue": 913,
     "owner": "ThreeMonth03",
@@ -191,9 +204,6 @@
       ]},
       {"type": "python-pkg", "name": "dnspython", "version": "2.8.0", "advisories": [
         "CVE-2026-114605", "CVE-2026-128089"
-      ]},
-      {"type": "python-pkg", "name": "filelock", "version": "4.0.6", "advisories": [
-        "CVE-2026-112940"
       ]},
       {"type": "python-pkg", "name": "msgpack", "version": "1.1.2", "advisories": [
         "CVE-2026-114613", "GHSA-6v7p-g79w-8964"

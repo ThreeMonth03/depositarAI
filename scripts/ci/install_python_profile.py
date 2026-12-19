@@ -54,27 +54,30 @@ def require_version(name: str, requested: str, version: str) -> None:
     )
 
 
-def export(uv: str, python: str, groups: list[str], path: Path) -> None:
+def export(uv: str, python: str | None, groups: list[str], path: Path) -> None:
     command = [
         uv,
         "export",
-        "--locked",
         "--offline",
         "--no-python-downloads",
-        "--python",
-        python,
         "--project",
         str(PROJECT),
         "--quiet",
         "--no-header",
         "--no-annotate",
     ]
+    # A frozen export retains all markers for the caller to evaluate.
+    command.extend(
+        ["--locked", "--python", python] if python else ["--frozen"]
+    )
     for group in groups:
         command.extend(("--only-group", group))
     subprocess.run([*command, "-o", str(path)], check=True)
 
 
-def pip_install(python: str, lock: Path, *options: str) -> None:
+def pip_install(
+    python: str, lock: Path, *options: str, reinstall: bool = True
+) -> None:
     subprocess.run(
         [
             python,
@@ -87,7 +90,7 @@ def pip_install(python: str, lock: Path, *options: str) -> None:
             "--no-deps",
             "--require-hashes",
             "--only-binary=:all:",
-            "--force-reinstall",
+            *(["--force-reinstall"] if reinstall else []),
             *options,
             "-r",
             str(lock),
@@ -146,23 +149,28 @@ def install_docs(
     )
 
 
+def active_requirements(requirements: Path, environment=None):
+    """Yield pins whose markers apply to the selected interpreter."""
+    from pip._vendor.packaging.requirements import Requirement
+
+    for line in requirements.read_text().splitlines():
+        if not line or line[0].isspace():
+            continue
+        requirement = Requirement(line.split(" --hash=", 1)[0].rstrip(" \\"))
+        marker = requirement.marker
+        if marker is None or marker.evaluate(environment):
+            yield requirement
+
+
 def verify_inventory(requirements: Path) -> None:
     # Use the target pip's marker parser and the target's marker environment.
-    from pip._vendor.packaging.requirements import Requirement
     from pip._vendor.packaging.utils import canonicalize_name
 
     installed = {
         canonicalize_name(dist.metadata["Name"]): dist.version
         for dist in distributions()
     }
-    expected = []
-    for line in requirements.read_text().splitlines():
-        if line and not line[0].isspace():
-            requirement = Requirement(
-                line.split(" --hash=", 1)[0].rstrip(" \\")
-            )
-            if requirement.marker is None or requirement.marker.evaluate():
-                expected.append(requirement)
+    expected = list(active_requirements(requirements))
     if not expected:
         raise ValueError(
             "the profile exported no packages for this interpreter"
@@ -222,6 +230,15 @@ def install(
 def main() -> None:
     if sys.argv[1:2] == ["--verify"]:
         verify_inventory(Path(sys.argv[2]))
+        return
+    if sys.argv[1:2] == ["--install-export"]:
+        # Keep distributions that already satisfy the export in this base.
+        pip_install(
+            sys.executable,
+            Path(sys.argv[2]),
+            "--no-cache-dir",
+            reinstall=False,
+        )
         return
 
     profiles = json.loads(PROFILES.read_text())

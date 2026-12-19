@@ -27,6 +27,7 @@ from scripts.ci import (
     container_scan,
     dependency_versions,
     duplication,
+    image_python_lock,
     programs_in_strings,
     public_text,
     python_audit,
@@ -91,6 +92,7 @@ TIMED_SOURCES = {
     "dependabot-holds",
     "python-audit",
     "python-coverage",
+    image_python_lock.SOURCE,
     "python-version-forks",
     "pytest-warnings",
     "ruff-temporary",
@@ -679,16 +681,6 @@ def coverage_entries(
         check_renewal(row, previous.get(key, {}))
 
 
-def npm_forks(repo: Repository) -> dict[str, tuple[str, ...]]:
-    return dependency_versions.multi_versions(
-        pair
-        for path in dependency_versions.NPM_LOCKS
-        for pair in dependency_versions.npm_packages(
-            json.loads(repo.read(path))
-        )
-    )
-
-
 def npm_fork_reason(
     source: Source, name: str, versions: tuple[str, ...]
 ) -> str:
@@ -710,7 +702,8 @@ def dependency_entries(
     elif source.name == "python-version-forks":
         yield from python_fork_entries(repo, source, today, base, strict)
     else:
-        for name, versions in npm_forks(repo).items():
+        locks = map(repo.read, dependency_versions.NPM_LOCKS)
+        for name, versions in dependency_versions.npm_forks(locks).items():
             if npm_fork_reason(source, name, versions):
                 yield Entry(f"{name} ({', '.join(versions)})", source.issue)
 
@@ -1009,6 +1002,7 @@ def entries_for(
         "python-coverage": coverage_entries,
         "ruff-temporary": ruff_temporary_entries,
         "pytest-warnings": pytest_warning_entries,
+        image_python_lock.SOURCE: image_python_lock.lifecycle_entries,
     }.get(name)
     if timed_reader is not None:
         return timed_reader(repo, source, today, strict, base)
@@ -1142,7 +1136,8 @@ def dependency_version_check(repo: Repository, base: str | None) -> int:
                 f"  {entry.key} (Issue #{entry.issue}, "
                 f"expires {entry.expires})"
             )
-    versions = npm_forks(repo)
+    locks = map(repo.read, dependency_versions.NPM_LOCKS)
+    versions = dependency_versions.npm_forks(locks)
     print(f"npm multi-version packages across both locks: {len(versions)}")
     for name, pins in versions.items():
         note = npm_fork_reason(npm, name, pins) or "unreviewed version split"

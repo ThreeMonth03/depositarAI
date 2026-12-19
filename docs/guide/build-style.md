@@ -106,6 +106,10 @@ fails. `tests/unit/deployment/test_source_bundle.py` exercises those cases.
 The API still byte-pins its pattern-based ignore file, and the frozen
 catalog recipe inputs keep their separate byte pins.
 
+The Python image lock check compares distributions on the isolated import path
+of the interpreter used by the service or probe. Trivy inventories the whole
+image, including OS packages and packages outside that interpreter's path.
+
 A Bake definition is planned for [#1019 phase 4](https://github.com/ThreeMonth03/depositarAI/issues/1019).
 
 ## Entry points

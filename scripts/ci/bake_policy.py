@@ -9,7 +9,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts.ci import ci_image
+from scripts.ci import ci_image, image_python_lock
 from search.operations import dockerfile, image_recipes
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -403,6 +403,7 @@ def validate(document: dict, root: Path = ROOT) -> int:
             "k3s": k3s,
             "scan": builds.keys(),
             "check": images.keys(),
+            "python-lock": image_python_lock.BUILD_PROFILES,
         },
     )
     return len(targets)

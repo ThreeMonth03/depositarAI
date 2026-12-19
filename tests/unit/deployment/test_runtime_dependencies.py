@@ -20,6 +20,8 @@ from tests.unit.deployment.test_product_module_boundaries import (
 
 ROOT = Path(__file__).resolve().parents[3]
 API_DOCKERFILE = "deploy/docker/api/Dockerfile"
+RERANKER_DOCKERFILE = "deploy/docker/reranker/Dockerfile"
+PROFILE_INSTALLER = "scripts/ci/install_python_profile.py"
 LOCK_INPUTS = {"dependencies/pyproject.toml", "dependencies/uv.lock"}
 # The readiness probe and its docstring-only package initializers.
 API_OPERATIONS = {
@@ -29,7 +31,7 @@ API_OPERATIONS = {
 }
 RUNTIME_DOCKERFILES = (
     API_DOCKERFILE,
-    "deploy/docker/reranker/Dockerfile",
+    RERANKER_DOCKERFILE,
     "deploy/docker/web/Dockerfile",
 )
 
@@ -211,7 +213,21 @@ class RuntimeDependencyTests(unittest.TestCase):
                 self.assertIn(
                     dockerfile_parser.base(str(dockerfile), "uv-base"), source
                 )
-                self.assertIn("--require-hashes --only-binary=:all:", source)
+                if image == RERANKER_DOCKERFILE:
+                    self.assertIn(PROFILE_INSTALLER, exceptions)
+                    self.assertIn(
+                        f"source=/ctx/{PROFILE_INSTALLER},"
+                        f"target=/build/{PROFILE_INSTALLER}",
+                        source,
+                    )
+                    self.assertIn(
+                        "--install-export /tmp/reranker-requirements.lock",
+                        source,
+                    )
+                else:
+                    self.assertIn(
+                        "--require-hashes --only-binary=:all:", source
+                    )
 
     def test_sealed_recipes_include_every_local_copy_input(self) -> None:
         for name, recipe in image_recipes.reviewed_recipes().items():

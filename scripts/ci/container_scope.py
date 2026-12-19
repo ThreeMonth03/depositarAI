@@ -10,12 +10,13 @@ from pathlib import Path
 
 import yaml
 
-from scripts.ci import container_inventory, container_scan
+from scripts.ci import container_inventory, container_scan, image_python_lock
 from search.operations import image_recipes
 
 FULL_SCAN_PATHS = {
     ".github/workflows/container-images.yml",
     "scripts/ci/container_inventory.py",
+    "scripts/ci/build-scan-image.sh",
     "scripts/ci/container_scan.py",
     "scripts/ci/scan-container-image.sh",
     "scripts/ci/container_scope.py",
@@ -26,6 +27,14 @@ FULL_SCAN_PATHS = {
     image_recipes.RECIPE_PATH,
     "search/operations/dockerfile.py",
     str(container_scan.ALLOWLIST),
+}
+PYTHON_LOCK_PATHS = {
+    "deploy/docker/bake.json",
+    "scripts/ci/ci_image_inventory.py",
+    "scripts/ci/exception_lifecycle.py",
+    "scripts/ci/image_python_lock.py",
+    "scripts/ci/install_python_profile.py",
+    str(image_python_lock.REGISTRY),
 }
 SHA = re.compile(r"[a-f0-9]{40}")
 
@@ -65,10 +74,12 @@ def required_images(images, paths, old_pins=None):
     if paths is None or not FULL_SCAN_PATHS.isdisjoint(paths):
         return images
     recipes = image_recipes.reviewed_recipes()
+    lock_changed = not PYTHON_LOCK_PATHS.isdisjoint(paths)
     return [
         image
         for image in images
-        if image_changed(image, paths, old_pins, recipes)
+        if (lock_changed and image["name"] in image_python_lock.PROFILES)
+        or image_changed(image, paths, old_pins, recipes)
     ]
 
 
