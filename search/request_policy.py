@@ -1284,9 +1284,8 @@ def _projection(root):
     )
     planner_class = _named(planner_module.body, ast.ClassDef, "LocalPlanner")
     generate = _named(planner_class.body, ast.FunctionDef, "generate")
-    constants["think"] = (
-        "low"  # Resolved only after checking the production call below.
-    )
+    # The production call below verifies this value.
+    constants["think"] = "low"
     planner = _request(_assignment(generate.body, "body"), constants)
     planner["model_digest"] = constants["PLANNER_MODEL_DIGEST"]
     _require(planner["stream"] is False)
@@ -1303,7 +1302,7 @@ def _projection(root):
     )
     scope["production_keep_alive"] = _transport(_one(scope_calls), "scope")
     planner_calls = (
-        node
+        (node, node.func.value)
         for node in ast.walk(trees[SOURCE_FILES[4]])
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
@@ -1312,10 +1311,10 @@ def _projection(root):
         and isinstance(node.func.value.func, ast.Name)
         and node.func.value.func.id == "LocalPlanner"
     )
-    call = _one(planner_calls)
+    call, constructor = _one(planner_calls)
     _planner_chat(call, generate)
     planner["production_keep_alive"] = _transport(
-        call.func.value.args[0], "answer"
+        constructor.args[0], "answer"
     )
     transport = _named(
         trees[SOURCE_FILES[5]].body, ast.ClassDef, "ModelTransport"
