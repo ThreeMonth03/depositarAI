@@ -2148,8 +2148,7 @@ def _checked_commit(request, base, committed, calendar, supports_place):
         dict.fromkeys(label for result in omissions for label in result.labels)
     )
     return replace(
-        committed,
-        state=state,
+        place_check.clean_committed_topic(committed, state, latest.query),
         omissions=(*committed.omissions, *omissions, *literal_omissions),
     ), missed
 

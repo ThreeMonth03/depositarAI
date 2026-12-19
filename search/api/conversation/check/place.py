@@ -1,8 +1,10 @@
 """Check place and distance against the selected wording and prior place."""
 
 import re
+from dataclasses import replace
 
 from search.catalog.query import MAX_QUERY_CHARS
+from search.planning.conditions import is_area_preference
 
 from .. import cues, extract, places
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
@@ -10,6 +12,7 @@ from ..extract import read_planning_value as _read_value
 from ..planner_models import TurnPlan
 from ..wire_types import TurnRequest
 from . import evidence as decision_evidence
+from . import topic as topic_check
 
 
 def record_anchor_patch(plan, planning_request):
@@ -189,6 +192,34 @@ def _covers_place(key, options):
         if f"county:{value}" in options:
             return True
     return key in options
+
+
+def without_applied_area(topic, area, titles=()):
+    """Remove area filters from the topic and keep ranking preferences."""
+    if not topic or not area or is_area_preference(area):
+        return topic
+    stripped = topic_check.strip_stated_places(
+        topic, covers=lambda keys: _covers_place(area, keys), titles=titles
+    )
+    if stripped == topic:
+        return topic
+    return " ".join(stripped.strip(" ,，、").split()) or topic
+
+
+def clean_committed_topic(committed, state, query):
+    titles = topic_check.quoted_titles(query)
+    topic = without_applied_area(state.topic, state.place, titles)
+    topic_zh = without_applied_area(
+        committed.plan.topic_zh, state.place, titles
+    )
+    state = state.model_copy(update={"topic": topic})
+    plan = committed.plan.model_copy(
+        update={
+            "topic": topic if committed.plan.topic else None,
+            "topic_zh": topic_zh,
+        }
+    )
+    return replace(committed, state=state, plan=plan)
 
 
 def _literal_place_key(request, mentioned):

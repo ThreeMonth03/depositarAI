@@ -22,7 +22,9 @@ def refers_to_result(subject, request):
     return bool(request.previous_dataset_ids and _SHOWN_ORDINAL.match(subject))
 
 
-def strip_stated_places(text, *, covers=None, include_unresolved=False):
+def strip_stated_places(
+    text, *, covers=None, include_unresolved=False, titles=()
+):
     """Remove only positive place mentions outside quoted titles."""
     named = places.stated_places(text)
     eligible = (
@@ -31,7 +33,7 @@ def strip_stated_places(text, *, covers=None, include_unresolved=False):
         if (keys or include_unresolved) and (covers is None or covers(keys))
     )
     for name in sorted(eligible, key=len, reverse=True):
-        text = _remove_place_span(text, name)
+        text = _remove_place_span(text, name, titles)
     return text
 
 
@@ -41,14 +43,26 @@ def comparison_subject(text):
     return extract.coverage_subject(cues._FOREIGN_QUALIFIER.sub(" ", text))
 
 
-def _remove_place_span(text, name):
+def _remove_place_span(text, name, titles):
     spelling = re.escape(name)
     if name.isascii():
-        spelling = rf"(?<![\w-]){spelling}(?![\w-])"
+        preposition = r"(?:(?:in|within|near|around|across|from)\s+)?"
+        spelling = rf"(?<![\w-]){preposition}{spelling}(?![\w-])"
+    else:
+        spelling += r"(?:\s*的)?"
+    protected = (cues._TITLE_OR_QUOTE.pattern, *map(re.escape, titles))
     pattern = re.compile(
-        rf"{cues._TITLE_OR_QUOTE.pattern}|(?P<place>{spelling})", re.I
+        "|".join((*protected, rf"(?P<place>{spelling})")), re.I
     )
     return pattern.sub(lambda match: " " if match["place"] else match[0], text)
+
+
+def quoted_titles(query):
+    return tuple(
+        title
+        for match in cues._TITLE_OR_QUOTE.finditer(query)
+        if (title := match[0][1:-1].strip())
+    )
 
 
 def clean_subject(text):

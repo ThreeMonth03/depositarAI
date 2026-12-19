@@ -16,6 +16,8 @@ from ...retrieval.schemas import (
 from .. import cues, extract, periods
 from .. import notices as condition_notices
 from ..check import files as files_check
+from ..check import place as place_check
+from ..check import topic as topic_check
 from ..commit import with_confirmed_time, without_time
 from ..condition_edits import ConditionEditRequest
 from ..planner_models import CatalogConditionPlan
@@ -325,8 +327,13 @@ def _retrieval_text(request, state, plan, english, *, lunar_query=None):
         if request.retrieval_text is not None:
             return request.retrieval_text
         state = request.state
+    titles = topic_check.quoted_titles(getattr(request, "query", ""))
+    forms = (
+        place_check.without_applied_area(form, state.place, titles)
+        for form in english
+    )
     return RetrievalText(
         query=lunar_query or state_query(state),
         query_zh=plan.topic_zh,
-        query_en=list(english),
+        query_en=list(dict.fromkeys(forms)),
     )

@@ -371,3 +371,72 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertEqual(
                     ["JSON"], reply["state"]["formats"]["include"]
                 )
+
+    def test_area_filters_leave_the_topic_while_preferences_keep_recall(self):
+        cases = (
+            (
+                "Find East Taiwan marine species counts",
+                "eastern Taiwan marine species counts",
+                "East Taiwan",
+                "region:東部",
+                "marine species counts",
+            ),
+            (
+                "找東部的漁獲統計",
+                "東部的漁獲統計",
+                "東部",
+                "region:東部",
+                "漁獲統計",
+            ),
+            (
+                "Find Yilan County well levels",
+                "Yilan well levels",
+                "Yilan County",
+                f"prefer:{10002}",
+                "Yilan well levels",
+            ),
+            (
+                "找花蓮縣的河岸監測",
+                "花蓮的河岸監測",
+                "花蓮縣",
+                f"prefer:{10015}",
+                "花蓮的河岸監測",
+            ),
+        )
+        for query, proposed, name, key, wanted in cases:
+            for legacy in (False, True):
+                with self.subTest(query=query, legacy=legacy):
+                    reply = self.area_topic_turn(
+                        query, proposed, name, key, legacy
+                    )
+                    self.assertEqual(
+                        key, reply["search"]["applied_conditions"]["place"]
+                    )
+                    self.assertEqual(wanted, reply["state"]["topic"])
+                    self.assertEqual(wanted, reply["retrieval_text"]["query"])
+        title = "Taipei City river samples"
+        quoted = self.area_topic_turn(
+            f'Find "{title}" in Taipei City',
+            title,
+            "Taipei City",
+            f"prefer:{63000}",
+            False,
+        )
+        self.assertEqual(f"prefer:{63000}", quoted["state"]["place"])
+        self.assertIn(title, quoted["state"]["topic"])
+
+    def area_topic_turn(self, query, proposed, name, key, legacy):
+        fields = {}
+        if not legacy:
+            fields["decisions"] = decisions(
+                query,
+                date=decision("clear", query),
+                file=decision("clear", query),
+                place=decision(
+                    "set",
+                    name,
+                    reference="named",
+                    role="area" if key.startswith("region:") else "preference",
+                ),
+            )
+        return self.planned_turn(query, topic=proposed, **fields)
