@@ -236,6 +236,17 @@ class PythonGateTests(unittest.TestCase):
             "    return [lambda: value for value in values]\n",
         )
 
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_deprecated_imports(self):
+        self.assert_changed_ruff_rule(
+            "UP035",
+            "from typing import Iterator\n\n\n"
+            "def entries() -> Iterator[str]:\n"
+            '    yield "entry"\n',
+        )
+
     def assert_changed_ruff_rule(self, code, source):
         self.write(SOURCE, source)
         self.commit_base()

@@ -273,9 +273,11 @@ to its commit.
   using Ruff's parameter-counting rules. Group related inputs or split
   the operation.
 - Reviewdog checks Ruff diagnostics on added or edited lines for
-  `ARG001`, `B023` (loop-variable capture), the selected stable `SIM` codes,
-  `PTH` and `TRY`. The selection lives in `scripts/ci/ruff-changed.toml` and excludes
-  `SIM117`, `PTH208`, `TRY003` and `TRY301`.
+  `ARG001`, `B023` (loop-variable capture), `PTH`, and selected `SIM`, `TRY`
+  and `UP` rules. `UP022` simplifies subprocess output capture and `UP035`
+  checks for deprecated imports using the targets in `ruff.toml`. The
+  selection lives in `scripts/ci/ruff-changed.toml` and excludes `SIM117`,
+  `PTH208`, `TRY003` and `TRY301`.
 
 The cognitive-complexity and module-length baselines record inherited
 scores and line counts. Lower the recorded value when an entry shrinks
