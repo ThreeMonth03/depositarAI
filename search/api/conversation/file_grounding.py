@@ -985,7 +985,7 @@ def _apply_exclusion_clauses(values, clauses):
         names = sorted(stated_formats(match[action]))
         if not names and action != "clear":
             continue
-        if action == "add":
+        if action in {"add", "postposed"}:
             values = list(dict.fromkeys([*values, *names]))
         elif action.startswith("remove"):
             values = [value for value in values if value not in names]

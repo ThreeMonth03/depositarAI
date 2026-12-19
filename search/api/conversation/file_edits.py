@@ -88,7 +88,7 @@ _ADD_EXCLUSION = (
 )
 _EXCLUSION_START = rf"{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_ADD_EXCLUSION}"
 _EXCLUSION_END = (
-    rf"(?=(?:[嗎吗呢吧]\s*)?(?:$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START}))"
+    rf"(?=(?:[嗎吗呢吧]\s*)?(?:$|[,;、。!?]|\.(?:\s|$)|{_EXCLUSION_START}))"
 )
 NEGATIVE_OPERATION = rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免"
 
@@ -102,7 +102,14 @@ def exclusion_pattern(operand):
         rf"|(?P<clear>{_DROP_EXCLUSION}\s*+(?:所有\s*+)?排除(?:清[單单])?)"
         rf"\s*{_EXCLUSION_END}"
     )
-    forward = rf"(?:{NEGATIVE_OPERATION})\s*+(?P<add>{operand})"
+    concession = (
+        rf"(?:除了|不是)\s*+{operand}\s*+[,]?\s*+"
+        r"(?:也(?:要|可|[沒没][關关][係系]|行|好)|[還还]要)"
+    )
+    forward = (
+        rf"(?<!whether or )(?!(?:{concession}))"
+        rf"(?:{NEGATIVE_OPERATION})\s*+(?P<add>{operand})"
+    )
     ending = r"\s*+(?:的\s*+)?(?:都\s*+)?(?:[請请]\s*+)?"
     reverse = (
         rf"(?P<postposed>{operand}){ending}(?:{NEGATIVE_OPERATION})"

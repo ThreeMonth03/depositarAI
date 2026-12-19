@@ -933,24 +933,19 @@ def _commit_format_exclusions(query, before, formats):
         return formats, []
     if cross_field_alternatives(query):
         return before, [f"排除 {name}" for name in requested]
+    existing = getattr(formats, "exclude", ())
+    exclude = list(dict.fromkeys([*existing, *requested]))
+    if len(exclude) > MAX_FORMAT_VALUES:
+        return formats, [
+            f"排除 {name}" for name in requested if name not in existing
+        ]
     mode = formats.mode if formats else "any"
     include = [
         name
         for name in getattr(formats, "include", ())
         if name not in requested
     ]
-    exclude = list(
-        dict.fromkeys([*getattr(formats, "exclude", ()), *requested])
+    result = FormatCondition.model_validate(
+        {"mode": mode, "include": include, "exclude": exclude}
     )
-    missing = []
-    if len(exclude) > MAX_FORMAT_VALUES:
-        exclude = list(getattr(formats, "exclude", ()))
-        missing = [f"排除 {name}" for name in requested if name not in exclude]
-    applied = (
-        FormatCondition.model_validate(
-            {"mode": mode, "include": include, "exclude": exclude}
-        )
-        if include or exclude
-        else None
-    )
-    return applied, missing
+    return result, []

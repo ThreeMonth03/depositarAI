@@ -271,6 +271,78 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertIsNone(result["state"]["time"])
                 self.assertTrue(result["notices"], result)
 
+    def test_postposed_format_exclusions_are_additive(self):
+        for query, topic in (
+            ("找紙鳶放飛次數，CSV 不要、PDF 不要", "紙鳶放飛次數"),
+            ("查询纸鸢放飞次数，CSV 不选、PDF 不用", "纸鸢放飞次数"),
+            ("Find kite launch counts, no CSV, no PDF", "kite launch counts"),
+        ):
+            with self.subTest(query=query):
+                state = self.planned_turn(query, topic=topic)["state"]
+                self.assertEqual([], state["formats"]["include"])
+                self.assertCountEqual(
+                    ["CSV", "PDF"], state["formats"]["exclude"]
+                )
+        for query in ("PDF 不要", "PDF 不用", "No PDF"):
+            with self.subTest(query=query):
+                self.use_model_output(action="refine", topic=None)
+                state = self.send(
+                    query=query,
+                    state={
+                        "topic": "紙鳶放飛次數",
+                        "formats": {"include": ["CSV"], "exclude": ["SHP"]},
+                    },
+                ).json()["state"]
+                self.assertEqual(["CSV"], state["formats"]["include"])
+                self.assertCountEqual(
+                    ["SHP", "PDF"], state["formats"]["exclude"]
+                )
+
+    def test_oversized_exclusion_preserves_required_format(self):
+        for query in (
+            "排除 PDF、CSV、JSON、SHP、XLSX",
+            "Exclude PDF, CSV, JSON, SHP and XLSX",
+        ):
+            with self.subTest(query=query):
+                self.use_model_output(action="refine", topic=None)
+                result = self.send(
+                    query=query,
+                    state={
+                        "topic": "紙鳶放飛次數",
+                        "formats": {"include": ["CSV"]},
+                    },
+                ).json()
+                self.assertEqual(
+                    ["CSV"], result["state"]["formats"]["include"]
+                )
+                self.assertEqual([], result["state"]["formats"]["exclude"])
+                self.assertTrue(result["notices"], result)
+
+    def test_concessive_format_clauses_preserve_planner_inclusion(self):
+        for query, topic, names in (
+            ("找空氣品質資料，除了CSV也要JSON", "空氣品質", ("CSV", "JSON")),
+            (
+                "查询空气质量，除了 CSV 之外还要 XLSX",
+                "空气质量",
+                ("CSV", "XLSX"),
+            ),
+            ("找雨量資料，CSV 優先，不是 CSV 也沒關係", "雨量", ("CSV",)),
+            ("找雨量資料，CSV優先，不是CSV也可以", "雨量", ("CSV",)),
+            (
+                "Find air quality data in CSV, whether or not JSON exists",
+                "air quality",
+                ("CSV",),
+            ),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(
+                    query, topic=topic, formats=include(*names)
+                )
+                self.assertCountEqual(
+                    names, result["state"]["formats"]["include"]
+                )
+                self.assertEqual([], result["state"]["formats"]["exclude"])
+
     def test_condition_words_in_dataset_titles_remain_subject_text(self):
         for title in (
             "DBF adoption by libraries",
