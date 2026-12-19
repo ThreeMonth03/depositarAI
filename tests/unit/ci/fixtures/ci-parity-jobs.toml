@@ -1,0 +1,17 @@
+[jobs.lint]
+container = false
+environment = "ci-image"
+
+[jobs.web]
+container = false
+environment = "ci-image"
+
+[jobs.docs]
+container = false
+
+[jobs.docker]
+container = true
+
+[jobs.sarif]
+container = false
+hosted = "upload"

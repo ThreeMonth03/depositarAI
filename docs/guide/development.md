@@ -112,6 +112,40 @@ non-container checks natively against the exact tree. The lab machine can
 provide optional overflow for `make ci-dev` when it is free from training
 and the development host has no available slot or a lease blocks starts.
 
+### Compare local and hosted CI receipts
+
+Run parity from a checkout that contains the receipt's commit. Use Python
+3.11 or newer and authenticated `gh` for a GitHub Actions run ID. For a `main`
+push, check out the run's exact commit and use its `before` SHA as `BASE_SHA`.
+Build the CI image, then use the hosted event and comparison base for the
+local run. Set `LOCAL_RECEIPT` to the receipt path printed by `make ci-dev`.
+
+```sh
+bash scripts/ci/ci-image.sh build
+make ci-dev CI_DEV_EVENT=push CI_DEV_BASE="$BASE_SHA"
+python3 -B -m scripts.ci.ci_parity "$LOCAL_RECEIPT" --run-id "$RUN_ID"
+```
+
+To compare extracted artifacts offline, use `--hosted-dir "$ARTIFACT_DIR"`
+in place of `--run-id`. Keep each artifact's `receipt.json` in its own
+directory. The tool reads the manifest at the recorded commit, compares the
+source and environment identities and checks that every migrated Docker-free
+ID ran on both sides. The table lists hosted-only IDs separately. A matching
+failure appears as `local fail, hosted fail` and establishes agreement for that
+check. Keep the receipts private and record a sanitized summary.
+
+Before reducing post-merge CI, record two consecutive comparable `main`
+pushes on which every selected non-container ID passes locally and on hosted
+CI, with matching commit, tree, image key, environment key and lock digests
+for each pair. Coverage must include every selected non-container ID before
+the reduction. Also record a deliberately failing fixture tree that fails
+the same check on both sides. Cite this evidence in a separate change that
+makes each post-merge run verify the merge tree against the PR head tree
+tested at ready, then run only the light and `main`-only jobs. Keep the full
+graph on a nightly schedule, including image builds and vulnerability scans.
+Keep the hosted container lanes at ready for PRs that change Dockerfiles or
+image inputs.
+
 ### Set up pre-commit
 
 Create a lint environment outside the checkout with Python 3.11 or newer.
