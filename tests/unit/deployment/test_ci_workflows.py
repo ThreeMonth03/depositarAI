@@ -108,7 +108,7 @@ def pull_request_workflows():
         for event in ("pull_request", "pull_request_target"):
             if event in events:
                 options = events[event] if isinstance(events, dict) else {}
-                yield path.name, event, options or {}, workflow["jobs"]
+                yield path.name, event, options or {}, workflow
 
 
 class WorkflowSyntaxTests(unittest.TestCase):
@@ -122,19 +122,43 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 self.assertNotIn("pull_request_target", source)
 
     def test_pull_request_workflows_run_when_ready(self) -> None:
-        for workflow, event, options, _jobs in pull_request_workflows():
+        for workflow, event, options, _definition in pull_request_workflows():
             with self.subTest(workflow=workflow, event=event):
                 expected = PR_ACTIVITY_TYPES
                 if workflow == "contribution.yml":
                     expected += ("edited", "labeled", "unlabeled")
                 self.assertCountEqual(expected, options.get("types", []))
 
+    def test_pull_request_concurrency_separates_draft_and_ready(self) -> None:
+        suffix = (
+            "${{ github.event_name == 'pull_request' && "
+            "(github.event.pull_request.draft && '-draft' || '-ready') "
+            "|| '' }}"
+        )
+        for name, event, _options, workflow in pull_request_workflows():
+            if event != "pull_request":
+                continue
+            scopes = [("workflow", workflow), *workflow["jobs"].items()]
+            for scope, definition in scopes:
+                concurrency = definition.get("concurrency")
+                if not isinstance(concurrency, dict):
+                    continue
+                cancel = concurrency.get("cancel-in-progress", "false")
+                if cancel.lower() == "false":
+                    continue
+                with self.subTest(workflow=name, scope=scope):
+                    group = " ".join(concurrency.get("group", "").split())
+                    self.assertTrue(
+                        group.endswith(suffix),
+                        "Add a PR-only draft/ready suffix to the group.",
+                    )
+
     def test_draft_pull_request_workflows_skip_all_jobs(self) -> None:
         status_override = re.compile(
             r"\b(always|cancelled|failure)\s*\(", re.I
         )
-        for workflow, event, _options, jobs in pull_request_workflows():
-            for name, job in jobs.items():
+        for workflow, event, _options, definition in pull_request_workflows():
+            for name, job in definition["jobs"].items():
                 condition = job.get("if", "").strip()
                 condition = condition.removeprefix("${{").removesuffix("}}")
                 condition = condition.strip()
@@ -165,8 +189,8 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
     def test_required_checks_run_on_every_ready_pull_request(self):
         pr_workflows = {
-            workflow: (options, jobs)
-            for workflow, event, options, jobs in pull_request_workflows()
+            name: (options, workflow["jobs"])
+            for name, event, options, workflow in pull_request_workflows()
             if event == "pull_request"
         }
         for workflow, job, name in (
