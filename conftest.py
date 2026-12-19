@@ -56,6 +56,7 @@ PYTEST_PROFILES = (
     ("integration/runtime", "tests/", "host_runtime"),
     ("image/checkout", "tests/", "api_checkout"),
     ("image/search", "search/tests/", "image and not dedicated"),
+    ("image/session-schema", f"{SHARED_SESSIONS}::SessionSchemaTests::", None),
     ("web/contracts", "tests/test_search_web_deploy.py::", "web_contract"),
     ("web/common", "search/tests/", "web_common"),
     ("web/trace", "tests/unit/trace/", None),
