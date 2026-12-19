@@ -27,7 +27,6 @@ from dataclasses import dataclass, replace
 from search.operations.catalog import client_lease, execution, query
 from search.operations.deployment import composition
 from search.operations.deployment.gateway import bindings
-from search.operations.deployment.gateway import preparation as gateway
 from search.operations.deployment.gateway import runtime as gateway_runtime
 from search.operations.deployment.images import authority as image_evidence
 from search.operations.deployment.images import build as image_build
@@ -438,7 +437,8 @@ def _gateway(store, pointer):
     root = private_io.open_child_directory(store.fd, "gateway")
     try:
         _require(
-            set(os.listdir(root)) >= gateway.FILES | {"activation"},
+            set(os.listdir(root))
+            >= bindings.PREPARATION_FILES | {"activation"},
             "release_peer_records_invalid",
         )
         records = {
@@ -452,7 +452,7 @@ def _gateway(store, pointer):
                 routes,
                 "active.conf",
                 mode=0o600,
-                max_bytes=gateway.MAX_ROUTE_BYTES,
+                max_bytes=bindings.MAX_ROUTE_BYTES,
             )
         finally:
             os.close(routes)

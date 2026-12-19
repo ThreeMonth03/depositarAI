@@ -16,18 +16,11 @@ class ImageFixtureBoundaryTests(unittest.TestCase):
     def test_legacy_helpers_keep_the_same_canonical_objects(self):
         from tests.unit.deployment import test_source_bundle
         from tests.unit.deployment.images import test_build as test_image_build
-        from tests.unit.deployment.images import (
-            test_staging as test_image_staging,
-        )
 
         for module, names in (
             (test_source_bundle, ("blob", "fixture_sources", "fixture_tree")),
             (
                 test_image_build,
-                ("FakeDocker", "fixture_sources", "fixture_tree"),
-            ),
-            (
-                test_image_staging,
                 ("FakeDocker", "fixture_sources", "fixture_tree"),
             ),
         ):

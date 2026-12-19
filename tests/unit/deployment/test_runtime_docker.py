@@ -9,7 +9,6 @@ from pathlib import Path
 from unittest import mock
 
 from search.operations.deployment import inference, runtime_docker
-from search.operations.deployment.candidate import probe
 from search.operations.deployment.images import build as image_build
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -51,28 +50,16 @@ class RuntimeDockerTests(unittest.TestCase):
         runner.assert_not_called()
         self.assertEqual(client.calls, 0)
 
-    def test_query_bytes_reach_a_real_child_through_the_runtime_bridge_only(
+    def test_stdin_bytes_reach_a_real_child_through_the_runtime_bridge_only(
         self,
     ):
         sentinel = "PRIVATE_STDIN_SENTINEL_測試"
         revision = "b" * 40
         calls = []
+        command = ["exec", "-i", "a" * 64, "python", "-I", "-S", "-B", "-"]
 
         def runner(arguments, *, timeout, environment, input_bytes):
-            self.assertEqual(
-                arguments[5:],
-                [
-                    "exec",
-                    "-i",
-                    "a" * 64,
-                    "python",
-                    "-I",
-                    "-S",
-                    "-B",
-                    "-c",
-                    probe._QUERY_SCRIPT,
-                ],
-            )
+            self.assertEqual(arguments[5:], command)
             self.assertNotIn(sentinel, str(arguments))
             self.assertNotIn(sentinel, str(environment))
             result = image_build._run(
@@ -96,7 +83,8 @@ class RuntimeDockerTests(unittest.TestCase):
             return result
 
         docker = runtime_docker.Docker("/private-client", runner)
-        result = probe.query(docker, "a" * 64, sentinel, revision)
+        payload = json.dumps({"query": sentinel, "revision": revision})
+        result = json.loads(docker.call(command, input_bytes=payload.encode()))
         self.assertEqual(
             result["result"]["input_sha256"],
             hashlib.sha256(sentinel.encode()).hexdigest(),

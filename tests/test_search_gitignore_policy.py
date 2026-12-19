@@ -50,7 +50,7 @@ class SearchGitIgnorePolicyTests(unittest.TestCase):
     def test_reviewable_search_inputs_are_not_ignored(self):
         paths = (
             "deploy/env/catalog.env.example",
-            "deploy/env/.env.search-web.example",
+            "tests/fixtures/website/website.env",
             "deploy/env/product.example.json",
         )
         for path in paths:

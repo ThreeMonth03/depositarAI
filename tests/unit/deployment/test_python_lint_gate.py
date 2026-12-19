@@ -103,10 +103,6 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/quality/__init__.py", "")
         self.write("search/trace/__init__.py", "")
         self.write(
-            "search/operations/deployment/candidate/batch/__init__.py", ""
-        )
-        self.write("search/operations/deployment/provider/__init__.py", "")
-        self.write(
             "search/operations/documents/__init__.py", '"""Fixtures."""\n'
         )
         self.write("search/operations/jobs/archive.py", "")
@@ -127,13 +123,11 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/operations/deployment/gateway/probe_runtime.py", "")
         self.write("search/operations/deployment/gateway/activation.py", "")
         self.write("tests/unit/deployment/gateway/test_activation.py", "")
-        self.write("tests/unit/deployment/test_inference.py", "")
-        self.write("tests/unit/deployment/release/test_host.py", "")
+        self.write("tests/unit/deployment/release_runtime_fixtures.py", "")
         self.write("search/operations/deployment/payload/contract.py", "")
         self.write("search/operations/deployment/payload/plan.py", "")
         self.write("search/operations/deployment/payload/archive.py", "")
         self.write("search/operations/deployment/payload/export.py", "")
-        self.write("search/operations/deployment/payload/restore.py", "")
         self.write("search/operations/deployment/public_entry/host.py", "")
         self.write("search/operations/deployment/public_entry/profile.py", "")
         self.environment = {

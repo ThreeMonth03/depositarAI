@@ -36,9 +36,9 @@ from search.operations.deployment.release import runtime as release_runtime
 from search.operations.shared import phase_timer, private_io
 from search.operations.state import StateStore
 
-FILES = {"intent.json", "compose.json", "prepared.json", "routes"}
+FILES = bindings.PREPARATION_FILES
 ROUTES = {"candidate.conf"}
-MAX_ROUTE_BYTES = 16 * 1024
+MAX_ROUTE_BYTES = bindings.MAX_ROUTE_BYTES
 TOTAL_SECONDS = runtime_docker.TOTAL_SECONDS + 600
 
 

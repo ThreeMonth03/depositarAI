@@ -1,5 +1,9 @@
 # Gateway 首次啟用
 
+These Compose gateway procedures describe the retired site checkout.
+Use the [k3s operations guide](../guide/operations.md#k3s-recovery)
+for site recovery and handoff.
+
 `prepare-gateway` 準備候選 Nginx 路由；`activate-gateway` 在核對私有 CPU release
 與 runtime 後，在 loopback 的 18083 埠啟用私有路由。命令及前置條件見
 [產品 CLI](PRODUCT_LIFECYCLE.md)，操作見[首次啟用](../guide/operations.md#first-private-activation)。

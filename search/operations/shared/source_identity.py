@@ -18,7 +18,6 @@ SOURCE_PATHS = (
     "deploy",
     "scripts/depositarai.py",
     "scripts/k3s_refresh.py",
-    "scripts/search-web.sh",
     "scripts/read_env.py",
     "scripts/search-lib.sh",
     "scripts/bootstrap-catalog.sh",

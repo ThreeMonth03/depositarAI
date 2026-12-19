@@ -114,35 +114,22 @@ class ExecutionTests(unittest.TestCase):
     def test_fixed_argv_uses_frozen_executing_source_and_required_native_hash(
         self,
     ):
-        for profile, script, flag, value in (
-            (
-                self.quality,
-                "share_search_backend.py",
-                "--expected-identity-sha256",
-                self.quality["expected_identity_sha256"],
-            ),
-            (
-                self.vector,
-                "depositarai.py",
-                "--expected-inputs-sha256",
-                self.vector["expected_inputs_sha256"],
-            ),
-        ):
-            with self.subTest(profile=profile["type"]):
-                argv = execution.argv(self.root, self.request(profile))
-                self.assertEqual(
-                    argv[:4], ["/usr/bin/python3", "-I", "-S", "-B"]
-                )
-                self.assertEqual(
-                    argv[4], self.root / "source/scripts" / script
-                )
-                self.assertEqual(argv[argv.index(flag) + 1], value)
-                self.assertEqual(
-                    argv[argv.index("--config") + 1],
-                    self.root / "native-config.json",
-                )
-                self.assertNotIn(profile["config"], argv)
+        with self.assertRaisesRegex(JobError, "^job_profile_retired$"):
+            execution.argv(self.root, self.request(self.quality))
         vector = execution.argv(self.root, self.request(self.vector))
+        self.assertEqual(vector[:4], ["/usr/bin/python3", "-I", "-S", "-B"])
+        self.assertEqual(
+            vector[4], self.root / "source/scripts/depositarai.py"
+        )
+        self.assertEqual(
+            vector[vector.index("--expected-inputs-sha256") + 1],
+            self.vector["expected_inputs_sha256"],
+        )
+        self.assertEqual(
+            vector[vector.index("--config") + 1],
+            self.root / "native-config.json",
+        )
+        self.assertNotIn(self.vector["config"], vector)
         self.assertEqual(vector[vector.index("--max-passes") + 1], "1")
         self.assertEqual(vector[vector.index("--wall-seconds") + 1], "3600")
         self.assertGreater(execution.timeout(self.vector), 3600)

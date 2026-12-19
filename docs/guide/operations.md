@@ -1,13 +1,28 @@
 # 部署與維護
 
-目前的正常部署方式是在同一台已備好模型與 GPU 的 Linux 主機上進行私有試用。
-`up-private` 串接資料準備與首次私有網站啟用；主機軟體與模型須預先備妥。
-已確認相容的版本可[旁啟後切換與回退](#release-upgrade-and-rollback)，只在交換 gateway 時短暫中斷。
-跨不相容邊界或需要更換推論 slot 時，使用[停機更新](#release-downtime-upgrade)。
-以下命令都在 repository 根目錄，以操作帳號執行。
+私有測試站使用本機 k3s 與 Helm。部署前先核對現役版本、catalog 和辦公室入口。
+從操作帳號的核可 kubeconfig 選取站台，將 `SITE_NAMESPACE` 與 `HELM_RELEASE`
+設為交接紀錄中的 namespace 和 release。
 
-文件描述來源提供的操作；GitHub `main` 不代表正在服務的版本。確認網站能力時，
-須核對實際 release 與所綁定的 catalog；候選程式、資料或測試完成，都不會自動切換線上服務。
+<a id="k3s-serving-identity"></a>
+
+```sh
+helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
+kubectl --namespace "$SITE_NAMESPACE" get service conversation-api \
+  -o 'jsonpath={.spec.selector.depositarai-catalog-slot}{"\n"}'
+kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
+  -l kubernetes.io/service-name=conversation-api
+```
+
+從具認證的私有入口讀取 `/v1/version` 和 `/readyz`，用實際 API revision、
+catalog manifest 與 Service endpoint 核對交接紀錄。用[辦公室入口驗收](#office-entry-smoke)
+核對 HTTPS 和搜尋，並確認[兩條外部心跳](#external-heartbeat)。
+從交接記錄的 Git revision 在 repository 根目錄執行後續指令。
+
+依 [Helm 與儲存前置條件](#k3s-offline-prep)準備映像、模型與站台私有輸入。
+服務中斷時依[站台回復](#k3s-recovery)判斷要回退 Helm、處理 catalog
+promotion 或重建卷。舊 Compose 切換演練的操作指令與來源見
+[原回退程序的固定版本](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#k3s-product-cutover)。
 
 <a id="source-data-expiry"></a>
 
@@ -180,9 +195,8 @@ cutover from the recorded destinations as well.
 
 ## k3s 測試站的離線準備
 
-用 Helm 產出隔離測試站的 manifests，先以 fixtures 核對。辦公室入口維持原有
-Docker 轉送。實機並行、還原驗收與入口切換由管理者安排，避開每日
-**20:05–20:45 UTC** 的 refresh 時段。
+用 Helm 產出站台 manifests，先以隔離 fixtures 核對。實機還原驗收與入口切換由
+協調者在核可窗口安排，避開每日 **20:05–20:45 UTC** 的 refresh 時段。
 
 <a id="k3s-helm-inputs"></a>
 
@@ -201,8 +215,8 @@ catalog staging 與 vector build。定時 refresh 的切換另行驗收。
 - 以獨立的本機 PVC 提供 model cache（`api`、`embedding`、`reranker` 三個
   子目錄）、catalog bundle 及 OpenSearch 字典。以單一封存記錄對應目前的
   catalog bundle、manifest、embedding digest、唯讀查詢 binding 與映像
-  digest。內建映像使用 Compose 釘選的 digest。產品建置映像以核可的 digest
-  匯入容器執行環境，所有 Pod 只使用本機映像。資料與 GPU 的節點 label
+  digest。用 chart 與 release 收據核對所有映像 digest，在部署前匯入核可映像。
+  所有 Pod 只使用本機映像。資料與 GPU 的節點 label
   指向同一個具有 model cache PVC 的節點。第一次啟動前，依 StatefulSet
   名稱與 claim template 名稱預備並還原各資料 claim，確認 PV 可保留。
 - 以 ConfigMap 提供 OpenSearch 設定、唯讀 query binding、eligibility 與
@@ -563,6 +577,52 @@ chunk 需要重算，就計為一份 miss。先驗證所有候選 donor，再計
    協調者確認 staging Pod、PVC 及 PV 均已脫離 donor backing 目錄後，才
    撤除唯讀 bind。
 
+<a id="k3s-recovery"></a>
+
+### 站台回復與交接
+
+交接記錄保存核可的 Git revision、Helm revision 和私有 values、映像與模型
+digest、Service selector、catalog 與查詢 binding、Redis 與 PV/PVC 身分、
+站台 lease 和 refresh 設定。部署前和每次回復後用
+[現役身分](#k3s-serving-identity)與實際路由核對。從
+[原始碼交接](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SOURCE_PACKAGE.md#在本機打包與還原)
+可還原指定 Git checkout。模型來源、資料重建與保存範圍見
+[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)。
+
+回復期間由辦公室入口管理者在[現役 VM 世代](#office-vm-start-gate)設定
+維護標記，經 HTTPS 確認回應後排空請求。停用 refresh timer，確認 service
+與 staging Job 已結束，再取得站台 lease 和同一 refresh root 的 writer 鎖。
+避開 refresh 窗口，完成驗證後才解除維護並恢復排程。
+
+<a id="k3s-release-rollback"></a>
+
+#### 回退相容的 Helm 版本
+
+從已驗證的交接紀錄選出 `GOOD_REVISION`。比對該 revision 的 values、映像、
+模型和 catalog 身分、API selector，以及 Redis 與索引 claim。保留現役及
+相容的前一代索引與資料卷。若 Helm revision 中的 Service selector 會指到
+錯誤的 catalog slot，先按下節復原相符的 catalog binding。
+
+在已核准的 namespace，以操作帳號執行
+`helm rollback "$HELM_RELEASE" "$GOOD_REVISION" --namespace "$SITE_NAMESPACE" --wait --timeout 10m`。
+等待工作負載就緒，核對 Service selector 與 EndpointSlices，只接受預期的 API
+release、catalog manifest 與具認證的 readiness。確認辦公室 HTTPS、mTLS、
+瀏覽器搜尋及兩條心跳；通過後恢復入口並啟用單一 k3s refresh 排程。
+
+<a id="k3s-catalog-recovery"></a>
+
+#### 復原 catalog promotion
+
+若 refresh 留下 `pending`，從相同 checkout 和私有 refresh 設定使用
+[refresh 的 rollback 程序](#k3s-refresh-retention)。保持 timer 停用和站台
+lease，將 refresh root 鎖交給 rollback 命令取得。確認原有 API endpoint、
+release、catalog manifest 和具認證的 readiness 後再繼續。
+
+若 promotion 已完成，依核可的前一代紀錄驗證相容的 bundle、唯讀 binding、
+查詢 ACL 和 claims，再以核可設定恢復前一代路由。重渲染 Helm 前比對
+`cutover.refreshSlot` 與實際 Service selector。若無可用的相容索引，走下節的
+空儲存重建。
+
 <a id="k3s-catalog-bootstrap"></a>
 
 ### 從空儲存重建 k3s 站台
@@ -591,7 +651,7 @@ chunk 需要重算，就計為一份 miss。先驗證所有候選 donor，再計
    目標 PVC 及 admin 憑證驗證後才解除暫停。接受 `vectors-complete`、正確的
    文件數與 chunk 數、全數 computed、known-ID hit 和已讀回的 write block。
    失敗或 checkpoint 時保留 work 和 index，按原 staging 重跑程序復原。
-3. 使用[查詢權限程序](#k3s-product-cutover)從同一收據發行 seed 的唯讀 binding
+3. 使用[查詢權限程序](#k3s-query-binding)從同一收據發行 seed 的唯讀 binding
    與 query credentials。保留 seed 的 index PVC 及已封存 bundle。用同一
    Helm release 停用 staging 與 index-only，啟用正式 serving values，
    設 `cutover.refreshSlot=seed`。驗證私有 API 版本、catalog manifest、
@@ -1646,8 +1706,7 @@ writer 交接分別依 #710 後續階段執行。
 
 #### 後續 GPU 交接與歸還
 
-[共用後端契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)
-與[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)
+[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)
 說明 Docker lease、封存裝置與掛載的限制。k3s 偵測 NVIDIA handler 只配置其
 containerd，RuntimeClass 本身不分配裝置。外掛使用 NVML，裝置可能已開啟但沒有
 CUDA compute PID。Docker `status` 用宿主 compute UUID/PID 比對封存容器，故
@@ -1734,7 +1793,8 @@ device holders，回復後重新核對 runtime、GPU ownership、模型暖機與
 - 依[正式 catalog staging](#k3s-catalog-staging) 用同一代現役證據驗收隔離索引。
   保留既有 StatefulSet、index PVC、storage class 與請求大小。核對 Retain、
   可用空間、inode、配額、64 GiB 預檢與跨 runtime 持有者。
-- 於 k3s 節點用現有 catalog-access provisioner。保持路由關閉，獨占 shadow
+- <a id="k3s-query-binding"></a>於 k3s 節點用現有 catalog-access provisioner。
+  保持路由關閉，獨占 shadow
   catalog 操作，確認 staging 已完成、無並行 Job 或 writer。下列變數從同一次
   驗收取得。`STAGE_RESULT` 是 Job 的 JSON 結果，`STAGE_OS_UID` 是該次驗收的
   OpenSearch Pod UID，`KNOWN_ID`、`SEALED_BUNDLE`、`SHADOW_CA_FILE` 分別取自
@@ -2589,6 +2649,9 @@ nfs_log=$(mktemp)
 
 ## 首次啟用私有網站
 
+舊 Compose 演練紀錄。實際部署依 [k3s 離線準備](#k3s-offline-prep)；
+以下指令屬於當時的 Compose checkout。
+
 主機、模型與設定已備妥時，可直接[一併啟用](#up-private)。分段命令供準備離線素材、
 個別核對及接續中途停止的流程。
 
@@ -2604,10 +2667,8 @@ repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、st
 1. 執行 `build-images`，保留每個角色的 image ID、revision 與來源摘要。共享 daemon
    的建置可能命中既有 layer 或映像；記錄結果和使用的 builder。需要驗證沒有既有
    cache 的建置時，使用專用的乾淨 daemon 或 builder，避免清理其他工作使用的 cache。
-   開始前，依[還原時的 daemon 身分核對](#verify-product-docker-daemon)確認產品 CLI
-   實際使用的 daemon。切換 Docker context 前後都要核對，單獨切換 context 無法
-   改變一般產品建置命令使用的固定 socket。`build-images --docker-socket`
-   是 `--package` 的載入後核對選項。對同一 revision 重跑會使用同一組產品標籤；
+   開始前，確認產品 CLI 固定 socket 所連接的 daemon。切換 Docker context 前後
+   都要核對。對同一 revision 重跑會使用同一組產品標籤；
    如果無法確認這些標籤的歸屬，請把冷建置安排在產品預設端點為獨立 daemon 的環境。
    記錄建置前的映像及 cache 狀態，以及各映像的建置時間、整批耗時和 layer 命中情形。
    若產品輸出未列出 layer 命中，且使用的 Buildx 支援 history，可從同一 builder 的
@@ -2829,6 +2890,9 @@ catalog 版本；它不略過相容性或收據檢查。
 <a id="release-upgrade-and-rollback"></a>
 
 ## 更新到新版本與回退
+
+舊 Compose 演練紀錄。k3s 更新與回退依[站台回復與交接](#k3s-recovery)；
+以下指令屬於當時的 Compose checkout。
 
 快速切換只適用於同一代、已驗證相容的版本之間。相容性未確認或已知不相容時，
 依[相容邊界與停機回退](#rollback-with-downtime)選擇操作順序。
@@ -4055,35 +4119,12 @@ catalog 與模型，四人案例在入口後以不同 session 並行，八人案
 沒有 GPU OOM 或非預期的模型重載，每卡 VRAM 峰值 6,881 MiB。等待隊列、降級門檻
 與入口配額沿用前節數值。日後更換硬體時，依本節程序重新量測再調整。
 
-## 管理共用模型的後端權責
-
-準備共用模型的開發候選前，先登記已驗證的模型服務與現役 API。
-以 `deploy/env/provider-control.example.json` 建立新的私有 control 設定，
-將 `control_config` 指向該設定，並從交付紀錄取得 `provider_bootstrap` 檔案及
-`bootstrap_sha256`。
-
-```sh
-python3 -I -S -B scripts/depositarai.py adopt-backend-provider \
-  --control-config "$control_config" \
-  --bootstrap "$provider_bootstrap" \
-  --expected-bootstrap-sha256 "$bootstrap_sha256"
-
-python3 -I -S -B scripts/depositarai.py check-backend-provider \
-  --control-config "$control_config"
-```
-
-這兩個命令使用獨立的 control 設定。Adopt 核對既有來源、映像、資料權限、模型與
-容器及網路身分，完成後才建立新的 immutable records；不啟動模型或切換入口。Check 重新核對
-provider 與已登記的完整 API clients；遇到未完成操作會拒絕，不會自行清除或修復。
-
-正常 CPU 候選使用 schema2 的 `deploy/env/shared-backend.example.json`，
-明確指定 control 與 catalog。Bootstrap 結構、權責與候選操作見
-[共用後端參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)。
-辦公室流量接入 [HTTPS 邊緣入口](#office-edge-tls)，網站及 API 隨同主機的 gateway 切換和回退。
-
 <a id="private-website-access"></a>
 
 ## 連線與試用
+
+私有 k3s 站台依[現役版本、catalog 和辦公室入口](#k3s-serving-identity)核對服務。
+以下 loopback 步驟供查閱舊 Compose 演練。
 
 `up-private` 完成後，在主機上開啟 IPv4 loopback 的 HTTP 18083 埠，
 實際搜尋、追問及建立新搜尋，確認使用流程正常。
@@ -4345,16 +4386,6 @@ python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" \
 超時時檢查掛載與 kubelet 同步狀態。若回報 `site_notice_k3s_target_invalid`，
 先核對現役 web Deployment 使用支援更新的 chart。
 
-Compose 部署仍使用現役產品設定 `product_config`，公告寫入該設定的狀態目錄。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" notice set \
-  --start "$maintenance_start" --end "$maintenance_end" \
-  --kind scheduled --text "系統更新期間將暫停搜尋。"
-python3 scripts/depositarai.py --config "$product_config" notice show
-python3 scripts/depositarai.py --config "$product_config" notice clear
-```
-
 開始與結束時間須包含 UTC 偏移，例如 `2030-01-15T21:30:00+08:00`。
 結束時間須晚於開始與目前時間，且在目前時間起 30 天內。
 `scheduled` 顯示「預定維護」，`degraded` 顯示「服務降級」。
@@ -4517,65 +4548,18 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
    python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway
    ```
 
-4. 確認 APISIX 啟用成功，再恢復外層 HTTPS 轉送至防爬入口。由同主機直接接收訪客
-   連線時，依[同主機 HTTPS 第一跳](#native-first-hop-tls)啟用代理。
+4. 確認 APISIX 啟用成功，再恢復外層 HTTPS 轉送至防爬入口。
    使用測試 CA 在設定的 HTTPS origin 驗證首頁、訪客搜尋、追問及 reset。
    從兩個來源確認各自的配額。後續同一代、使用相同入口設定且已驗證相容的 release，可用
    `switch-gateway` 切換及回退。最後依本節末尾的步驟驗證辦公室私有 loopback。
 
 <a id="native-first-hop-tls"></a>
 
-#### 同主機 HTTPS 第一跳
+#### HTTPS 入口
 
-當訪客直接連到產品主機時，用固定映像的 Nginx 接收 HTTPS，轉送到防爬入口的
-loopback 埠（入口設定的 `loopback_port`，預設 18084）。按 TCP peer 位址分配
-每個來源預設 16 條連線，全站 4,096 條，在 TLS 交握前計數。共用 NAT 位址的訪客
-共用同一份額度。代理覆寫訪客送來的來源標頭，防爬入口的 `trusted_proxy_cidrs`
-只列其實際看到的可信代理位址。
-
-TLS 交握與完整 HTTP 標頭的時限為 10 秒。請求本文上限 4 KiB，兩次讀取之間
-可等 10 秒。發送回應與 HTTP keep-alive 的閒置時限為 5 秒。標頭使用 1 KiB 緩衝
-及兩塊 8 KiB 的大緩衝，可攜帶 Anubis 通行證與訪客 cookie。上游讀取可等 140 秒，外層
-TCP 閒置時限為 150 秒，供搜尋處理及轉送。逾時或斷線後，socket 額度可重新使用。
-
-`NATIVE_TLS_DIR` 指向產品操作帳號擁有的私有世代目錄（0700）。將該 HTTPS
-網域的憑證鏈與私鑰分別放在 `server.crt`、`server.key`（0600）。
-`public_origin` 使用入口設定中的 HTTPS authority。將 `native_bind` 設為核准的
-主機 IPv4，`entry_port` 設為防爬入口的 loopback 埠。
-以站台的公開憑證續期流程追蹤此 `server.crt` 的到期日。
-`doctor` 的 `native_*` 角色盤點的是站內 mTLS 憑證。
-代理使用主機網路，所選的
-HTTPS 埠須由產品操作帳號綁定且尚未被占用。若維護者在外層做保留來源位址的埠轉送，
-可在兩個命令加入同一個 `--listen-port` 指定主機上的非特權埠。
-
-```sh
-umask 077
-export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
-export NATIVE_TLS_DIR
-python3 scripts/edge_tls.py render-native --public-origin "$public_origin" \
-  --bind-address "$native_bind" --entry-port "$entry_port" > "$NATIVE_TLS_DIR/nginx.conf" &&
-NATIVE_TLS_CONFIG_SHA256=$(python3 scripts/edge_tls.py verify-native \
-  --directory "$NATIVE_TLS_DIR" --public-origin "$public_origin" \
-  --bind-address "$native_bind" --entry-port "$entry_port") &&
-export NATIVE_TLS_CONFIG_SHA256 &&
-docker compose -f deploy/edge-tls/native.compose.json pull &&
-docker compose -f deploy/edge-tls/native.compose.json up -d --pull never
-```
-
-`verify-native` 會比對完整設定，容器核對私有暫存副本的 SHA-256 後從該副本啟動。
-HTTPS 監聽端點若與防爬入口的 loopback 端點重疊，兩個命令都回報
-`edge_tls_native_endpoint_conflict`。監聽所有 IPv4 位址時也涵蓋 loopback。
-調整預算時，對兩個命令傳入相同參數。`--total-connections` 預設 4,096，
-接受 32 至 4,096。下限保留 gateway 併發容量，上限保留 Nginx worker 的 socket 餘裕。
-`--peer-connections` 預設 16，至少為 12，並小於全站額度。`--upstream-read-seconds`
-至少為 130，`--idle-seconds` 須至少再多 10 秒，且最多 300 秒。
-額度不符、時限過短或設定缺漏時回報 `edge_tls_connection_budget_invalid`。
-修正參數後用新的私有世代重建設定再啟用。
-正式主機名預設使用 [HSTS](#office-edge-hsts)。僅限實驗室測試主機名，對兩個命令
-一併傳入 `--no-hsts`。
-
-啟用後從核准的訪客來源驗證 HTTPS `/healthz`、首頁、挑戰及搜尋。回退時恢復上一個
-已驗證的世代及 digest，再以同一 Compose 專案重建代理。
+目前站台使用[辦公室 VM 入口](#office-edge-tls)。還原既有 Compose 站台時，
+同主機 HTTPS 代理的設定與回退程序見
+[既有版本的操作手冊](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#native-first-hop-tls)。
 
 ### 檢查入口憑證到期
 
@@ -5499,121 +5483,26 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
 心跳 payload 與本機投遞紀錄只保存固定狀態和診斷代碼所需的資訊。要核對
 Healthchecks 的通知與收件人，使用維護者帳號在服務網頁檢查。
 
-## 打包交接與離線核對
+<a id="打包交接與離線核對"></a>
 
-資料與映像準備完成後，將 `package` 設為新的目的目錄，`gitleaks_bin` 設為已核對的執行檔。
+## 舊 Compose 素材包的離線核對
 
-```sh
-python3 scripts/depositarai.py --config "$product_config" package-product \
-  --destination "$package" \
-  --scanner "$gitleaks_bin"
-```
+k3s 站台交接依[站台回復與交接](#k3s-recovery)。以下程序供既有
+Compose 素材包使用。
 
-目的目錄須尚未存在，其父目錄由操作帳號擁有且為0700。
-包內包含來源、metadata、映像及固定模型；真實設定、key與現役索引不在包內。
-不要加 `--external-models` 來製作完整交接包，該選項會省略模型內容。
+建立舊素材包時，使用其 Compose checkout 並參照[原打包程序](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#打包交接與離線核對)。
 
-接收者依[產品包離線驗證與來源還原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_RESTORE.md#使用方式)
+接收者依[產品包離線驗證與來源還原](https://github.com/ThreeMonth03/depositarAI/blob/1a4ba56cd2216bb32a2d89659348964ea6e50ea4/docs/development/PRODUCT_RESTORE.md#使用方式)
 核對素材並將來源還原到新目錄。
 
-Fess 時期製作的產品包，使用該包原始 revision 的 checkout 執行 `restore-product`。
-
-`restore-product` 離線核對素材並還原來源與 metadata。大型素材仍留在原包，
-`restore.json` 中的 `retained_package` 指向這份私有依賴。保留原包及外部交付的
-revision 和 manifest SHA256，供後續準入再次核對。
-
-### 在新的 daemon 上驗證部署準入
-
-在目標主機提供上述三項輸入（`package`、`revision`、`manifest_sha256`）、
-還原好的 `restored_source`、目標的 0600 `product_config` 與獨立 daemon 的本機
-Unix socket `docker_socket`。先用 `prepare-secrets` 備好目標設定專屬的 API key
-權威紀錄。三個模型目錄須含核准的固定版本。依目標模型、硬體和還原方式，提供
-已核准的最低 driver 版本與兩個容量門檻。Docker 容量門檻應涵蓋解開後的映像與
-新 volume，state 容量門檻應涵蓋 metadata、憑證和模型工作副本等 state 用量。
-兩者共用檔案系統時，檢查合計容量。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" doctor \
-  --package "$package" --expected-revision "$revision" \
-  --expected-manifest-sha256 "$manifest_sha256" \
-  --restored-source "$restored_source" --docker-socket "$docker_socket" \
-  --min-driver-version "$min_driver_version" \
-  --min-state-free-bytes "$min_state_free_bytes" \
-  --min-docker-free-bytes "$min_docker_free_bytes"
-```
-
-此模式重新讀取素材，深度核對模型，並檢查設定、API key、Docker、Compose、
-NVIDIA runtime 登記、配置的四張 GPU、driver 版本及可用容量。使用 daemon 主機上
-能核對 Docker 資料目錄容量的操作帳號。略過 `--restored-source` 時會檢查執行
-CLI 的 checkout。`checks` 提供固定診斷，例如 `product_restore_asset_missing`、
-`configuration_missing`、`credentials_missing`、`docker_failed`、`gpus_failed`、
-`driver_minimum_unmet`、`space_insufficient`、`space_unverified` 及
-`space_read_only`。Docker 資料或 state 所在的檔案系統為唯讀時會拒絕準入。
-`status=blocked` 時先處理列出的原因。此模式以唯讀檢查收集主機資料，
-容器掛載與實際 GPU 執行留到後續演練。
-
-受驗 daemon 必須是隔離主機的產品預設 daemon，後續部署 CLI 也會使用它。
-準入及載入後核對都會比對指定 socket 與產品固定端點的 daemon ID。
-`docker_product_daemon_unavailable` 或 `docker_product_daemon_mismatch` 時，
-請確認產品預設端點連到受驗 daemon，並重跑核對。
-
-<a id="verify-product-docker-daemon"></a>
-
-主機準入回報 `status=ok` 後，將報告的 `daemon_id_sha256` 設為
-`admitted_daemon_id_sha256`。載入前比對目前 daemon 的 ID 摘要。相符時載入已核對的
-`images.tar`，記下載入耗時與結果，再用同一份信任錨與 socket 核對映像身分：
-
-```sh
-check_restore_daemon() (
-  id=$(docker --host "$1" info --format '{{.ID}}') || exit 1
-  [ -n "$id" ] || exit 1
-  digest=$(printf '%s' "$id" | sha256sum) || exit 1
-  [ "${digest%% *}" = "$admitted_daemon_id_sha256" ]
-)
-product_docker_host=$(python3 -c \
-  'from search.operations.deployment.images.build import DOCKER_HOST; print(DOCKER_HOST)') &&
-  check_restore_daemon "$product_docker_host" &&
-  check_restore_daemon "unix://$docker_socket" &&
-  docker --host "unix://$docker_socket" image load --input "$package/images.tar"
-```
-
-比對失敗時停止寫入並重跑主機準入。載入成功後執行：
-
-```sh
-python3 scripts/depositarai.py build-images \
-  --package "$package" --expected-revision "$revision" \
-  --expected-manifest-sha256 "$manifest_sha256" --docker-socket "$docker_socket"
-```
-
-此模式再次驗證 archive 的 SHA256 並取得 `linux/amd64` 的 image config SHA256。
-Classic archive 的 image ID 就是 config SHA256。OCI archive 的 image ID 指向
-index 或 manifest；以載入後的 target descriptor 核對，並沿 archive 的摘要鏈
-取得 config SHA256。還原時使用與套件格式相容的 Docker 映像庫。每個映像也核對
-`Config.Env` 指紋及適用的 revision 與來源標籤。來源編譯的
-四個應用映像使用應用 revision。OpenSearch 與密碼雜湊 helper 使用 catalog revision。OpenSearch 也核對 catalog 專案及來源標籤。
-Ollama 另須在 `RepoDigests` 中包含產品 pin 的 repository digest，且完整 pin
-必須解析到同一個 image ID。`docker image load` 可能省略這項 registry 身分。
-此時報告 `product_package_registry_digest_mismatch` 或
-`registry_reference_unavailable`。由有權限的操作者在同一 daemon 按產品 pin
-取得映像。比照載入前核對兩個端點，取得映像後重跑映像核對。核對模式只讀本機。
-開始後續會寫入的產品 CLI 步驟前，確認映像核對回報 `status=ok`，且
-`daemon_id_sha256` 與主機準入相同。執行 `check_restore_daemon "$product_docker_host"`
-再次核對產品預設端點。操作中若 daemon 或 socket 有變動，先停止寫入，重跑準入
-與映像核對。照後續 CLI 的既有程序建立所需權威後，才啟動資料與服務。
-
-同一次還原的交接表可使用下列欄位。保留去機密摘要，私有路徑、設定、key、映像
-原始 config 及原始收據留在操作環境。
-
-| 階段 | 記錄身分與結果 | 時間與拒絕原因 |
-| --- | --- | --- |
-| 離線來源還原 | `revision`、`source_tree`、`catalog_revision`、`package_manifest_sha256` | `phase_timings_seconds.payload_verification`、`phase_timings_seconds.source_restore` 與退出碼 |
-| 部署準入 | 同一 manifest、`daemon_id_sha256`、各項 `checks` | `phase_timings_seconds` 的素材、私有設定與主機秒數，記下 `blocked` 的 `code` |
-| 映像載入與核對 | 比對同一 `daemon_id_sha256`，逐角色保留 `image_id`、`config_digest`、環境指紋、適用的 `revision` 和 Ollama 的 `repo_digest` | 自行記錄載入秒數，另記 `phase_timings_seconds.loaded_images` 與各角色的拒絕 `code` |
-| 後續還原演練 | 以 `not_run` 帶交接；記錄實際 registry 存取、資料與權限、新環境搜尋、GPU 及服務結果 | 視同一場演練結果填寫耗時與 fallback |
-
-來源還原、主機準入與映像核對三階段一律保留 `install_complete=false`。
+使用素材包原始 revision 的 checkout 核對與還原。保留原包及外部交付的
+revision 和 manifest SHA256。此流程的主機準入與載入後驗證見
+[既有版本的操作手冊](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#verify-product-docker-daemon)。
 
 ## 容器或主機重新啟動後
+
+k3s 站台依[站台回復與交接](#k3s-recovery)。以下為舊 Compose 演練紀錄，
+其中的指令屬於當時的 Compose checkout。
 
 主機重開、Docker daemon 重啟或 `docker restart` 後，Docker 依 `restart: unless-stopped`
 在同一批容器裡啟動新的程序。推論、release 與 gateway 的紀錄綁定原本的程序，之後的

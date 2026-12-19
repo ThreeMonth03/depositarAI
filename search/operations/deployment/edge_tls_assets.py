@@ -133,7 +133,7 @@ def transport_address(transport, address):
 
 
 def render_proxy(
-    template,
+    template: tuple[str, Path],
     authority_parts,
     client_address,
     listen,
@@ -144,6 +144,7 @@ def render_proxy(
     client_access="",
     **variables,
 ):
+    role, source_path = template
     host, authority, port = authority_parts
     fragments = {
         name: (ASSETS / f"{name.lower()}.conf").read_text().rstrip()
@@ -161,22 +162,22 @@ def render_proxy(
         "CLIENT_ADDRESS": client_address,
         "PROXY_REQUEST_ID": proxy_request_id,
         "WORKER_CONNECTIONS": str(budget.worker_connections),
-        "STREAM": _stream(template, listen, budget, client_access),
+        "STREAM": _stream(role, listen, budget, client_access),
         "UPSTREAM_READ": str(budget.upstream_read),
-        "CLIENT_TIMEOUT": "5s" if template == "origin" else "10s",
+        "CLIENT_TIMEOUT": "5s" if role == "origin" else "10s",
         "LIFETIME_LIMITS": (
             ""
-            if template == "origin"
+            if role == "origin"
             else "keepalive_time 2m;\nlingering_time 5s;\n"
         ),
         "HSTS": "max-age=86400" if hsts else "",
         "ABUSE_SCRIPT": (
             f"{DIRECTORY}/{FINGERPRINT_SCRIPT}"
-            if template == "origin"
+            if role == "origin"
             else f"/etc/nginx/{ABUSE_SCRIPT}"
         ),
     }
-    source = (ASSETS / f"{template}.conf.template").read_text(encoding="utf-8")
+    source = source_path.read_text(encoding="utf-8")
     source = re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source)
     return re.sub(r"@([A-Z_]+)@", lambda m: fields[m[1]], source).encode()
 
@@ -217,7 +218,7 @@ def render_origin(
         ORIGIN_SETTINGS
         + canonical_json(settings)
         + render_proxy(
-            "origin",
+            ("origin", ASSETS / "origin.conf.template"),
             public_authority(public_origin),
             "$origin_client_address",
             str(PORT),

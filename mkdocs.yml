@@ -5,7 +5,7 @@ docs_dir: docs/guide
 nav:
   - Home: index.md
   - Search Datasets: using-search.md
-  - Deployment and Operations: operations.md
+  - k3s Deployment and Recovery: operations.md
   - Architecture: architecture.md
   - Development: development.md
   - Build Style: build-style.md

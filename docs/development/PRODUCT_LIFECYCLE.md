@@ -1,5 +1,9 @@
 # 產品 CLI、設定與故障參考
 
+These Compose procedures describe the retired site checkout.
+Use the [k3s operations guide](../guide/operations.md#k3s-recovery)
+for site recovery and handoff.
+
 本頁供維護者查詢產品設定、命令的副作用、重用條件與錯誤處理。
 首次部署的操作順序見[部署與維護](../guide/operations.md)；元件與網路責任見
 [私有 runtime](PRIVATE_RUNTIME.md)。命令由 repository 根目錄，以非 root 操作帳號執行。
@@ -828,8 +832,8 @@ project），並略過
 - 容器被移除或重建、映像或網路改變，或還沒有 `active.json` 的部分啟動；
 - 停止期間被 `docker update` 改過資源設定的容器：啟動前看不出來，啟動後才由原檢查
   拒絕，容器維持執行；
-- 共用模型後端使用[獨立的權責紀錄](SHARED_BACKEND.md)。[辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)
-  由 GPU 檢查核對獨立的代理容器封存。
+- [辦公室 HTTPS 邊緣入口](../guide/operations.md#office-edge-tls)由 GPU 檢查核對
+  獨立的代理容器封存。
 
 ### 停止命令
 
@@ -1019,9 +1023,8 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 | API 的重問（`search/api/worker.py`、`search/api/retrieval/engine.py`、`search/api/shared/backend.py`） | conversation API | 不換推論 slot 時，使用[旁啟切換](../guide/operations.md#release-upgrade-and-rollback) |
 
 同一版本兩邊都改時，以 reranker 為準走停機順序。回到改動前的版本同樣要換回原本的
-slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
-也屬於 [shared request policy](SHARED_BACKEND.md#request-相容性與資源競爭)：改動後 policy
-指紋不同，共用後端的 provider 與候選必須來自相同 policy 的版本。
+slot。API 在重用排序分數前會驗證目前的請求策略，包括重問次數、間隔及
+`LOCK_WAIT_S`。
 
 ### 公眾入口
 
@@ -1029,7 +1032,7 @@ slot。API 的重問次數、間隔與 `LOCK_WAIT_S`
 `--entry-config`。同主機的產品另選 `--native-gateway`，
 同主機的獨立網站則提供 `--release-compose` 及兩個網站映像。
 `rollback-public-entry` 使用 `--entry-config`，供獨立網站回退。
-這些命令與 `restore-product` 都不使用產品 `--config`，混用時 CLI 會拒絕。
+這些公眾入口命令使用入口設定。
 
 同主機的公眾入口經 native gateway 的公開 listener 使用現役 BFF，入口自己的
 APISIX、Anubis 和 Redis 配額會跨 release 切換保留。請在產品設定填入
@@ -1081,8 +1084,8 @@ python3 scripts/depositarai.py --config "$product_config" start-index \
 從包選用原 catalog revision 時，`prepare-index --catalog-revision EXPECTED_CATALOG_REVISION`
 或 `stage-catalog --catalog-revision EXPECTED_CATALOG_REVISION` 仍須通過資料來源相容性檢查。
 
-`restore-product` 不需 product config；預期 revision 與 manifest SHA256 必須從可信管道
-另行取得，不能把包內自述當成信任依據。詳細參數、來源還原與大素材保留規則見
+既有素材包使用原始 revision 的 checkout 還原。從可信管道取得預期 revision 與
+manifest SHA256。詳細參數、來源還原與大素材保留規則見
 [離線還原](PRODUCT_RESTORE.md)。素材包不建立 runtime authority，不 load images 或恢復
 索引；`runtime_install_verified=false`、`registry_identity_restore_verified=false`、
 `install_complete=false` 明確區分素材齊全與整套安裝完成。
@@ -1169,8 +1172,7 @@ python3 scripts/depositarai.py --config "$product_config" build-vectors
 產品或 catalog 變更，再核對 persisted Compose、exact project、容器 ID、映像與
 mounts 都屬於這次部署，才使用該 project 的原生 Compose `stop`（不是 `down` 或
 `rm`，容器須保留）。依 gateway、CPU release、inference 的順序停用，可保留
-catalog、容器、網路及資料。獨立前端的 `scripts/search-web.sh down` 不管理這些產品
-project。
+catalog、容器、網路及資料。
 
 只有啟用 native 公開入口時，在停止產品 gateway 容器前先
 [停用外層 HTTPS 轉送並移除獨立入口的容器](../guide/operations.md#stop-native-public-entry)。

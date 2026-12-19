@@ -309,12 +309,9 @@ tier by path. Legacy modules use pytest markers when their required fixture
 or shard differs from the directory default. CI checks that every module
 collects and each test has exactly one tier.
 
-To run a small number of real queries against a reviewed backend candidate,
-see [private development with a shared backend](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md).
-The candidate runs its own CPU API and BFF, reuses a read-only index and
-loaded models, and leaves the public edge in place. This requires frozen
-source and full deployment evidence for the active release. Start ordinary
-code and documentation changes with offline checks.
+For candidate search evaluation, use the release on the k3s test site.
+Replay saved captures with the
+[offline quality tools](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_QUALITY.md#合併多批擷取).
 
 When adding or moving runtime modules, check source inputs, Docker `COPY`,
 per-image ignore files, and imports inside the target images. Keep host
@@ -360,8 +357,7 @@ documentation under `docs/`, `README.md`, or content edits to these tests.
 - `tests/unit/deployment/test_python_lint_gate.py`
 - `tests/unit/deployment/test_product_module_boundaries.py`
 
-The lint and core host gates cover these tests. The website runner imports
-`release/test_host` via `gateway.test_activation`, so it is outside this list.
+The lint and core host gates cover these tests.
 Before adding a path, check that the website runner, Dockerfiles, and
 production code do not reference it. Use the exact path. The website and
 aggregate jobs still report their status when steps are skipped.

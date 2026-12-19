@@ -24,7 +24,7 @@
 | 已建立 process 的雙 pipe 擷取與清理 | `search.operations.shared.bounded_process` |
 | Runtime Docker client、完成映像證據 | `search.operations.deployment.runtime_docker`、`images.authority` |
 | 產品素材收集與離線還原工作流 | `search.operations.deployment.payload` 下的 `collect`、`restore`；共用 `contract`、`plan`、`archive`，由 `export` 負責素材輸出與完成標記 |
-| 共用模型候選、catalog 權限與私有批次擷取 | `search.operations.deployment.candidate` 的明確子模組；`batch.execution` 使用 `search.quality.contract` |
+| 離線案例載入、擷取及收據重播 | `search.quality.capture`、`search.quality.batches` |
 | 離線 metadata 正規化、封存及 builder CLI | `search.catalog.build` 的明確子模組；入口為 `python3 -m search.catalog.build` |
 | 封存資料與精確 inventory | `search.catalog.bundle`、`inventory` |
 | 純查詢文字正規化與輸入／結果數限額 | `search.catalog.query` |

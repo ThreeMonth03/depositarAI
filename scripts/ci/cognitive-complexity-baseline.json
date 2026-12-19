@@ -213,18 +213,6 @@
     "search/operations/catalog/vectors.py": {
       "_build": 18
     },
-    "search/operations/deployment/candidate/batch/execution.py": {
-      "_observations": 25,
-      "run_batch": 29
-    },
-    "search/operations/deployment/candidate/controller.py": {
-      "candidate_rows": 24,
-      "stop": 24,
-      "_query_stdin": 16
-    },
-    "search/operations/deployment/candidate/probe.py": {
-      "_invoke": 18
-    },
     "search/operations/deployment/composition.py": {
       "_configuration": 16,
       "_catalog": 17
@@ -273,9 +261,6 @@
     },
     "search/operations/deployment/payload/plan.py": {
       "catalog_images": 22
-    },
-    "search/operations/deployment/payload/restore.py": {
-      "_inventory": 25
     },
     "search/operations/deployment/public_entry/preflight.py": {
       "_verify_private_backend": 22
@@ -463,25 +448,6 @@
     "tests/unit/ci/test_github_pins.py": {
       "action_pin_errors": 19
     },
-    "tests/unit/deployment/candidate/test_catalog.py": {
-      "CatalogCollectionTests::client": 17
-    },
-    "tests/unit/deployment/candidate/test_controller.py": {
-      "FakeDocker::inspect_resources": 17
-    },
-    "tests/unit/deployment/gateway/test_activation.py": {
-      "GatewayActivationTests::command": 18
-    },
-    "tests/unit/deployment/gateway/test_probe_runtime.py": {
-      "FakeDocker::call": 16
-    },
-    "tests/unit/deployment/gateway/test_runtime.py": {
-      "GatewayRuntimeTests::test_only_exact_ipv4_loopback_binding_accepted_in_both_native_views": 16,
-      "GatewayRuntimeTests::test_gateway_source_image_command_identity_and_environment_closed": 16
-    },
-    "tests/unit/deployment/gateway/test_switch.py": {
-      "GatewaySwitchTests::command": 16
-    },
     "tests/unit/deployment/k3s/test_chart.py": {
       "CatalogStagingChartTests::test_ollama_model_roots_use_writable_scratch": 30,
       "CutoverChartTests::test_ai_concurrency_only_changes_expected_workload_environment": 33
@@ -489,39 +455,8 @@
     "tests/unit/deployment/network_fixtures.py": {
       "NetworkCommands::call": 20
     },
-    "tests/unit/deployment/payload/test_collect.py": {
-      "ProductPackagingTests::collect": 21
-    },
-    "tests/unit/deployment/payload/test_package.py": {
-      "ProductPackageTests::setUp": 32
-    },
-    "tests/unit/deployment/payload/test_restore.py": {
-      "ProductRestoreTests::_package_fixture": 17
-    },
-    "tests/unit/deployment/provider/fixtures.py": {
-      "_checkpoint_evidence": 22
-    },
-    "tests/unit/deployment/public_entry/test_updates.py": {
-      "ComposeRunner::__call__": 17,
-      "DeploymentFailureTests::runner": 18
-    },
-    "tests/unit/deployment/release/test_host.py": {
-      "SnapshotDocker::call": 29
-    },
-    "tests/unit/deployment/release/test_runtime.py": {
-      "ReleaseRuntimeTests::test_mount_readonly_source_propagation_and_unknown_tmpfs_drift": 18
-    },
-    "tests/unit/deployment/restart/test_recovery.py": {
-      "FakeDocker::answer": 17
-    },
     "tests/unit/deployment/test_ci_workflows.py": {
       "WebsiteAggregateTests::test_source_outputs_follow_actual_git_head_and_tree": 19
-    },
-    "tests/unit/deployment/test_inference.py": {
-      "PrivateInferenceTests::test_fresh_slot_fds_close_on_intent_or_up_failure": 22
-    },
-    "tests/unit/deployment/test_inference_runtime.py": {
-      "snapshot": 16
     },
     "tests/unit/deployment/test_product_module_boundaries.py": {
       "imported_attributes": 24
@@ -554,26 +489,14 @@
     "tests/unit/operations/documents/test_extractor.py": {
       "FakeDocker::__call__": 21
     },
-    "tests/unit/operations/test_activation_outcome.py": {
-      "ActivationOutcomeTests::test_receipt_failure_after_publication_does_not_claim_no_active_change": 19
-    },
     "tests/unit/operations/test_cli.py": {
       "catalog_raised_codes": 26,
       "_error_calls": 20,
       "raised_codes": 23
     },
-    "tests/unit/operations/test_lifecycle_diagnostics.py": {
-      "_literal_codes": 20
-    },
     "tests/unit/operations/test_model_source.py": {
       "SearchModelSourceTests::shared_metadata": 16,
       "SearchModelSourceTests::test_copy_close_errors_follow_standard_exception_context": 17
-    },
-    "tests/unit/operations/test_private_up.py": {
-      "PrivateUpTests::test_final_receipt_failure_keeps_activation_without_repeating": 25
-    },
-    "tests/unit/operations/test_refresh.py": {
-      "RefreshTests::test_full_catalog_refresh_keeps_storage_if_metadata_full_or_late": 18
     },
     "tests/unit/ci/test_jobs_manifest.py": {
       "check_environments": 16

@@ -138,7 +138,6 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.deployment.inference",
     "search.operations.deployment.inference_runtime",
     "search.operations.deployment.payload",
-    "search.operations.deployment.provider",
     "search.operations.deployment.public_entry.diagnostics",
     "search.operations.deployment.public_entry.host",
     "search.operations.deployment.public_entry.preflight",
@@ -375,7 +374,6 @@ class ProductModuleBoundaryTests(unittest.TestCase):
             "search.operations.deployment.gpu.collect",
             "search.operations.deployment.images",
             "search.operations.deployment.inference",
-            "search.operations.deployment.provider",
             "search.operations.catalog",
         )
         for name in ("contract", "snapshot"):
@@ -740,21 +738,6 @@ class HostToolBoundaryTests(unittest.TestCase):
                     ),
                 )
 
-    def test_batch_quality_consumers_do_not_depend_on_script_entry_points(
-        self,
-    ):
-        for relative in (
-            "search/operations/deployment/candidate/batch/execution.py",
-            "search/operations/deployment/candidate/batch/capture.py",
-        ):
-            with self.subTest(source=relative):
-                self.assertEqual(
-                    [],
-                    forbidden_dependencies(
-                        source_dependencies(ROOT / relative), ("scripts",)
-                    ),
-                )
-
     def test_host_json_consumers_do_not_import_api_configuration(self):
         for relative in (
             "scripts/depositarai.py",
@@ -982,26 +965,6 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
                 )
 
 
-class ImageFixtureConsumerBoundaryTests(unittest.TestCase):
-    def test_inference_and_authority_do_not_borrow_staging_test_case(self):
-        owner = "tests.unit.deployment.images"
-        for name in ("test_inference.py", "images/test_authority.py"):
-            path = ROOT / "tests/unit/deployment" / name
-            _, package = module_context(path.relative_to(ROOT))
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            references = dependencies(tree, package) | imported_attributes(
-                tree, package
-            )
-            with self.subTest(consumer=name):
-                self.assertNotIn(
-                    owner + ".test_staging.ProductImageStagingTests",
-                    references,
-                )
-                self.assertIn(
-                    owner + ".fixtures.ImageStagingFixture", references
-                )
-
-
 class PayloadBoundaryTests(unittest.TestCase):
     def test_payload_owners_keep_admission_and_readers_outside_publication(
         self,
@@ -1009,10 +972,10 @@ class PayloadBoundaryTests(unittest.TestCase):
         directory = ROOT / "search/operations/deployment/payload"
         owner = "search.operations.deployment.payload."
         boundaries = {
-            "contract": ("plan", "archive", "export", "collect", "restore"),
-            "plan": ("archive", "export", "collect", "restore"),
-            "archive": ("plan", "export", "collect", "restore"),
-            "export": ("collect", "restore"),
+            "contract": ("plan", "archive", "export", "collect"),
+            "plan": ("archive", "export", "collect"),
+            "archive": ("plan", "export", "collect"),
+            "export": ("collect",),
         }
         for name, forbidden in boundaries.items():
             with self.subTest(owner=name):

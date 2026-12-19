@@ -46,7 +46,6 @@ PIN_EXCEPTIONS = {
     Path("search/catalog/embedding.py"): 1,
     Path("search/operations/catalog/backend.py"): 1,
     Path("deploy/charts/observability/values.yaml"): 1,
-    Path("deploy/edge-tls/native.compose.json"): 1,
     Path("deploy/edge-tls/vm.compose.json"): 1,
     Path("search/operations/deployment/edge_tls.py"): 1,
     Path("search/operations/deployment/redis_session_assets.py"): 1,

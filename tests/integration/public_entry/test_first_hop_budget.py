@@ -1,4 +1,4 @@
-"""Verify the shipped native HTTPS listener with its pinned Nginx image."""
+"""Exercise first-hop HTTPS behavior with the pinned Nginx image."""
 
 import json
 import os
@@ -19,7 +19,7 @@ from uuid import uuid4
 
 import pytest
 
-from search.operations.deployment import edge_tls_config as edge
+from search.operations.deployment import edge_tls_assets as edge
 from tests.integration.public_entry.entry_fixture import office_vm_service
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
@@ -36,6 +36,19 @@ INVALID_UPSTREAM_REQUEST_IDS = {
     "/request-id/uppercase": "C" * 32,
 }
 ROOT = edge.ASSETS.parents[1]
+
+
+def render_first_hop(port, entry_port):
+    return edge.render_proxy(
+        ("native", Path(__file__).with_name("first-hop.conf.template")),
+        (NAME, f"{NAME}:{port}", port),
+        "$proxy_protocol_addr",
+        f"{PEER}:{port}",
+        edge.ConnectionBudget(),
+        ENTRY=f"{PEER}:{entry_port}",
+        hsts=True,
+        proxy_request_id="$request_id",
+    )
 
 
 class SearchFixture(BaseHTTPRequestHandler):
@@ -132,13 +145,7 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
         cls.context = ssl.create_default_context(cafile=context)
         config = directory / "nginx.conf"
         config.touch(mode=0o600)
-        rendered = edge.render_native(
-            f"https://{cls.authority}",
-            PEER,
-            cls.entry_port,
-            listen_port=None,
-            budget=edge.ConnectionBudget(),
-        )
+        rendered = render_first_hop(cls.port, cls.entry_port)
         config.write_bytes(rendered)
         project = "depositar-native-https-test-" + uuid4().hex[:12]
         cls.compose = [

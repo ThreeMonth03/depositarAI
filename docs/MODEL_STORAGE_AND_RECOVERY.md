@@ -1,13 +1,12 @@
 # Model storage and recovery
 
 Keep models, the catalog, private configuration, and keys outside Git. See the
-[product CLI](development/PRODUCT_LIFECYCLE.md) and
-[catalog cache reference](development/CATALOG_CACHE.md) for routine setup and
-catalog reuse.
+[Helm prerequisites](guide/operations.md#k3s-offline-prep) for site inputs and
+the [catalog cache reference](development/CATALOG_CACHE.md) for catalog reuse.
 
 ## Backup policy
 
-The test site has no separate backups. If the host or storage is lost,
+The k3s test site has no separate backups. If the host or storage is lost,
 rebuild the service in a new environment from trusted sources. Download
 speed, data volume, and certificate issuance affect the estimates below.
 
@@ -24,30 +23,21 @@ speed, data volume, and certificate issuance affect the estimates below.
 
 ## Rebuild from scratch
 
-Use the same reviewed source revision and fresh private state throughout.
+Recover the reviewed Git revision or
+[restore an exact source package](development/SOURCE_PACKAGE.md#在本機打包與還原).
+Obtain the pinned models below, verify the release image digests, and prepare
+private inputs and local Retain volumes using the
+[Helm prerequisites](guide/operations.md#k3s-offline-prep). Use newly issued
+credentials when the old ones are unavailable, and prepare the
+[office TLS identities](guide/operations.md#office-edge-tls).
 
-1. Prepare the host, Docker, compute, and storage. Follow the
-   [deployment prerequisites](guide/operations.md#%E5%85%88%E6%BA%96%E5%82%99%E4%B8%BB%E6%A9%9F%E8%88%87%E8%A8%AD%E5%AE%9A).
-2. [Clone the repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository)
-   and select the reviewed deployment revision.
-3. Write the product configuration and prepare site keys and connection
-   certificates using the [configuration template](guide/operations.md#%E5%85%88%E6%BA%96%E5%82%99%E4%B8%BB%E6%A9%9F%E8%88%87%E8%A8%AD%E5%AE%9A).
-   If you use a public entry, [issue its certificates](guide/operations.md#first-native-public-entry).
-   For an office entry, follow [VM edge HTTPS](guide/operations.md#office-edge-tls)
-   to prepare both VM and origin certificates.
-4. [Build the application images](development/PRODUCT_LIFECYCLE.md#%E6%87%89%E7%94%A8%E6%98%A0%E5%83%8Fkey-%E8%88%87%E6%8E%A8%E8%AB%96).
-5. [Download the pinned models](#obtain-models) and prepare their directories.
-6. [Sync the catalog](guide/operations.md#first-catalog-sync), build it, and
-   run `doctor --deep` to check the new environment and models.
-7. During the scheduled window, [activate the services in stages](guide/operations.md#first-private-activation).
-   Start inference, the release, and the gateway, and prepare catalog query
-   permissions before starting the release. If needed, [activate a fresh public
-   entry](guide/operations.md#first-native-public-entry).
-8. Follow [connection and trial](guide/operations.md#%E9%80%A3%E7%B7%9A%E8%88%87%E8%A9%A6%E7%94%A8) to verify a
-   live search, a follow-up, and a reset. If you use a public entry, also
-   [verify HTTPS and quotas](guide/operations.md#first-native-public-entry).
-9. Restore the daily refresh. [Install the schedule](development/DATA_FRESHNESS.md#%E5%AE%89%E8%A3%9D%E8%88%87%E5%81%9C%E7%94%A8)
-   and [verify it](development/DATA_FRESHNESS.md#%E9%A9%97%E8%AD%89%E6%8E%92%E7%A8%8B).
+Follow [empty-storage bootstrap](guide/operations.md#k3s-catalog-bootstrap)
+to rebuild the catalog from upstream metadata and bring up the site.
+Bootstrap uses an isolated, donor-free Job, with the entrance closed and the
+refresh timer disabled. Validate the index and issue its read-only query
+binding before serving. Start sessions, quotas, and challenges from empty
+state. Enable the single k3s refresh schedule after verifying private and
+office traffic.
 
 ## When to revisit the policy
 
@@ -188,8 +178,8 @@ complete file again, even if its size is correct.
 - Keep source identities for metadata snapshots, sealed bundles, indexes
   and vectors, and operator receipts. Keep the model cache, catalog cache,
   and source checkout in separate directories.
-- Store OpenSearch indexes and vectors in a dedicated Docker local volume
-  for the catalog, outside `state_root`. Keep metadata, models, dictionaries,
+- Store OpenSearch indexes and vectors on dedicated, local k3s persistent
+  volumes with a Retain policy. Keep metadata, models, dictionaries,
   configuration, and receipts in their own private paths.
 - Store actual environment files, secrets, and security configuration with
   private permissions. Keep complete environment dumps out of PRs and docs.
@@ -201,15 +191,12 @@ vector growth beyond the metadata-only estimates.
 
 ## Recover indexes
 
-If indexes are lost, rebuild them in a new catalog volume using the steps
-above. Before connecting a release, [verify the inventory, indexed
-documents, and vectors](development/PRODUCT_LIFECYCLE.md#metadata-%E8%88%87%E5%80%99%E9%81%B8%E7%B4%A2%E5%BC%95),
-then [verify the index projection and read-only
-permissions](development/PRODUCT_LIFECYCLE.md#%E6%87%89%E7%94%A8%E6%98%A0%E5%83%8Fkey-%E8%88%87%E6%8E%A8%E8%AB%96).
+For a retained compatible catalog, use
+[catalog promotion recovery](guide/operations.md#k3s-catalog-recovery).
+If no compatible index survives, use
+[empty-storage bootstrap](guide/operations.md#k3s-catalog-bootstrap) on new
+storage. Verify the index and vectors, known-ID query, write block, and
+read-only query binding before connecting the API.
 
-`package-product` exports source, metadata, models, and image assets.
-`restore-product` verifies the assets and restores the source. See
-[product restore](development/PRODUCT_RESTORE.md) for the handoff scope.
-Rebuild indexes, configuration, and certificates using the steps above.
-Use the product CLI to update and switch releases. Keep the original
-manifest, failure records, and active data for verification.
+Use the [site recovery procedure](guide/operations.md#k3s-recovery) for the
+private handoff record, Helm rollback and checks before reopening traffic.

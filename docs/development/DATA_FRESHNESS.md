@@ -1,5 +1,9 @@
 # 資料新鮮度與撤下
 
+These Compose refresh procedures describe the retired site checkout.
+Use the [k3s operations guide](../guide/operations.md#k3s-recovery)
+for site recovery and handoff.
+
 Release 使用的 catalog 是某次完整掃描的封存快照；重建並切換之前，它不會隨來源改變。
 這份文件說明各層資料何時可能過期、如何判定新增、變更與消失、每日排程如何換上新的
 catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細節見

@@ -18,6 +18,8 @@ from search.operations.shared import native_traces, private_io
 
 ROUTED = "gateway"
 STANDBY = "gateway-standby"
+PREPARATION_FILES = {"intent.json", "compose.json", "prepared.json", "routes"}
+MAX_ROUTE_BYTES = 16 * 1024
 # Open while a switch runs; its presence blocks every other gateway or
 # release command until stop-gateway retires it.
 JOURNAL = "gateway-switch"

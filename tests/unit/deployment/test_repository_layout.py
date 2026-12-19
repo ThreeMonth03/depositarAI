@@ -9,14 +9,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-COMPOSE_PATHS = (
-    "deploy/compose/compose.catalog.yaml",
-    "deploy/compose/compose.search-web.yaml",
-)
-ENV_NAMES = (
-    "catalog.env.example",
-    ".env.search-web.example",
-)
+CATALOG_COMPOSE = "deploy/compose/compose.catalog.yaml"
+WEBSITE_FIXTURE = "tests/fixtures/website/compose.yaml"
+ENV_NAMES = ("catalog.env.example",)
 PRODUCTION_DOCKERFILES = (
     "api/Dockerfile",
     "extractor/Dockerfile",
@@ -101,7 +96,7 @@ def compose_builds(source: str) -> dict[str, tuple[str, str]]:
 
 class RepositoryLayoutTests(unittest.TestCase):
     def test_assets_match_the_current_product_layout(self) -> None:
-        new_paths = list(COMPOSE_PATHS)
+        new_paths = [CATALOG_COMPOSE, WEBSITE_FIXTURE]
         new_paths += [f"deploy/env/{name}" for name in ENV_NAMES]
         new_paths += [
             f"deploy/docker/{name}" for name in PRODUCTION_DOCKERFILES
@@ -126,26 +121,26 @@ class RepositoryLayoutTests(unittest.TestCase):
         self,
     ) -> None:
         expected = {
-            ("deploy/compose/compose.catalog.yaml", "opensearch-search"): (
+            (CATALOG_COMPOSE, "opensearch-search"): (
                 "../docker/opensearch",
                 "Dockerfile",
             ),
-            ("deploy/compose/compose.search-web.yaml", "web"): (
-                "../..",
+            (WEBSITE_FIXTURE, "web"): (
+                ".",
                 "deploy/docker/web/Dockerfile",
             ),
-            ("deploy/compose/compose.search-web.yaml", "web-nginx"): (
-                "../..",
+            (WEBSITE_FIXTURE, "web-nginx"): (
+                ".",
                 "deploy/docker/web-nginx/Dockerfile",
             ),
         }
         actual = {}
-        for name in COMPOSE_PATHS:
+        for name in (CATALOG_COMPOSE, WEBSITE_FIXTURE):
             path = ROOT / name
             for service, build in compose_builds(path.read_text()).items():
                 actual[name, service] = build
                 context, dockerfile = build
-                base = path.parent
+                base = ROOT if name == WEBSITE_FIXTURE else path.parent
                 self.assertTrue((base / context / dockerfile).is_file(), build)
         self.assertEqual(expected, actual)
 
@@ -220,18 +215,6 @@ class RepositoryLayoutTests(unittest.TestCase):
                         self.assertEqual(
                             pattern[1:] + "**", patterns[index + 1]
                         )
-
-    def test_website_sealed_builds_use_full_repository_archives(self) -> None:
-        script = (ROOT / "scripts/search-web.sh").read_text()
-        self.assertIn("for role in web web-nginx; do", script)
-        self.assertIn(
-            (
-                'git archive "$SOURCE_REVISION" | docker build -f '
-                '"deploy/docker/$role/Dockerfile"'
-            ),
-            script,
-        )
-        self.assertNotIn("$SOURCE_REVISION:web", script)
 
     def test_copy_parser_skips_build_stages_and_retains_local_sources(
         self,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launch the private product CLI from a source checkout."""
+"""Launch the product operations CLI from a source checkout."""
 
 import sys
 from pathlib import Path

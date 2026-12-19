@@ -96,6 +96,10 @@ def validate(profile, root):
         )
 
 
+def require_runnable(profile):
+    require(profile["type"] != "quality-batch", "profile_retired")
+
+
 def verify_source(profile, revision):
     if profile["type"] != "resource-pass":
         require(
