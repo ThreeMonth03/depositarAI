@@ -169,6 +169,9 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: bash scripts/ci/ci.sh image-policy
+      - name: Check Bake recipe parity
+        id: bake-policy
+        run: bash scripts/ci/ci.sh bake-policy
       - name: Check rendered chart policy
         id: image-chart-policy
         run: bash scripts/ci/ci.sh image-chart-policy

@@ -51,6 +51,14 @@ command = "make static-image-policy"
 container = false
 local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" make static-image-policy IMAGE_SCOPE_ARGS=--local-comparison' }
 
+[jobs.bake-policy]
+environment = "ci-image"
+workflow = "ci"
+job = "image-policy"
+step = "Check Bake recipe parity"
+command = "python3 -S -B -m scripts.ci.bake_policy"
+container = false
+
 [jobs.image-chart-policy]
 environment = "ci-image"
 workflow = "ci"
