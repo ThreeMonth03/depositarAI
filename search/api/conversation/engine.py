@@ -688,7 +688,7 @@ def _applied_format_clause(clause, plan):
 def _switches_topic(request, clauses=None):
     return (
         not isinstance(request, ChoiceTurn)
-        and bool(request.state.topic or request.pending)
+        and bool(request.state.has_search or request.pending)
         and closed_range_edit(request.query, None) is None
         and (
             clauses.topic_switch is not None

@@ -390,6 +390,14 @@ def _related_topic(
 
 
 def browse_followup(plan, request, text: extract.TextEvidence):
+    clauses = extract.read_planning_value(text.clauses)
+    if (
+        plan.topic
+        and plan.action in {"new_search", "refine"}
+        and clauses.topic_switch
+        and not isinstance(request, ChoiceTurn)
+    ):
+        return plan.model_copy(update={"action": "new_search"})
     if plan.topic and plan.action == "new_search":
         return plan.model_copy(update={"action": "refine"})
     if plan.action == "refine" and not plan.topic and not request.pending:

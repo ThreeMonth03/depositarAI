@@ -491,9 +491,9 @@ _CLUE_FILLER = re.compile(
     re.IGNORECASE,
 )
 _TOPIC_SWITCH = re.compile(
-    r"^(?:(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
-    r"|(?:please\s+)?(?:switch to|search instead for|look instead for)\s+)",
-    re.I,
+    r"(?i)^(?:(?:不要[這这][個个]了\s*[,、。]\s*)?(?:改找|[換换]找|改查)\s*"
+    r"|(?:please\s+)?(?:switch to|(?:search|look) instead for"
+    r"|instead,?\s+find)\s+)"
 )
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
 _RETAIN_CONDITIONS = re.compile(

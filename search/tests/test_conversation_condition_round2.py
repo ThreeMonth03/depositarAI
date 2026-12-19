@@ -164,6 +164,31 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 )
                 self.assertEqual([excluded], state["formats"]["exclude"])
 
+    def test_browse_subject_switch_clears_prior_conditions(self):
+        prior = SearchState(
+            browse=True,
+            place="region:北部",
+            formats={"include": ["CSV"]},
+            time={"start": "2010", "end": "2012"},
+        ).model_dump()
+        for query, topic, action in (
+            (
+                "Instead find kite launch counts",
+                "kite launch counts",
+                "new_search",
+            ),
+            ("改找纸鸢放飞次数", "纸鸢放飞次数", "refine"),
+        ):
+            with self.subTest(query=query):
+                self.use_model_output(topic=topic, action=action)
+                reply = self.send(query=query, state=prior).json()
+                self.assertEqual("ok", reply["status"], reply)
+                state = reply["state"]
+                self.assertEqual(topic, state["topic"])
+                self.assertFalse(state.get("browse"))
+                for field in ("place", "time", "formats"):
+                    self.assertIsNone(state.get(field), state)
+
     def test_unsupported_file_requirement_browses_with_notice(self):
         for query in ("List data in DBF format.", "列出 DBF 格式的資料"):
             with self.subTest(query=query):
