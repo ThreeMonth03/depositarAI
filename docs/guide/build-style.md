@@ -230,7 +230,8 @@ Test lanes declare required `runner/suite` entries in
 `scripts/ci/jobs.toml`. The launcher prints their selected, executed, and
 skipped totals by runner. Local receipts store those totals in each lane's
 `test_counts` field. A missing suite, an empty selection, an incomplete run,
-or a skip without a reason fails the lane.
+or a skip without a reason fails the lane. The merge helper checks the
+recorded counts against the source manifest before accepting a local receipt.
 
 After a successful bootstrap or run, the local CI cache evicts the least
 recently used unlocked environments to keep `CI_IMAGE_CACHE_KEEP` entries

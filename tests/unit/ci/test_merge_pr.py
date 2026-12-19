@@ -15,7 +15,10 @@ BODY = (
     "## Issue\nCloses #42\n\n## Motivation\nDocument the case.\n\n"
     "## Method\nUse fixtures.\n\n## Results\nThe fixture passed.\n"
 )
-MANIFEST = '[jobs.lint]\nworkflow = "ci"\ncontainer = false'
+MANIFEST = (
+    '[jobs.lint]\nworkflow = "ci"\ncontainer = false\n'
+    'suites = ["unittest/hosted"]\nlocal = { suites = ["pytest/fixture"] }'
+)
 
 
 class Commands:
@@ -233,7 +236,13 @@ def fake(tmp_path, monkeypatch):
     commands.receipt = report | {
         "result": "pass",
         "lanes": {
-            name: {"result": "pass"} for name in ("lint", "network-probe")
+            "lint": {
+                "result": "pass",
+                "test_counts": {
+                    "pytest": {"selected": 2, "executed": 1, "skipped": 1}
+                },
+            },
+            "network-probe": {"result": "pass"},
         },
     }
     commands.receipt_dir = directory
@@ -351,6 +360,42 @@ def test_every_type_label_merges(fake, capsys, kind):
 )
 def test_receipt_refused(fake, capsys, field, value):
     ci_image_dev.write_receipt(fake.receipt_dir, fake.receipt | {field: value})
+    assert "no passing make ci-dev receipt" in result(capsys, 2)["error"]
+    assert fake.info["isDraft"]
+
+
+@pytest.mark.parametrize(
+    "proof",
+    [
+        {},
+        {"test_counts": None},
+        {"test_counts": {}},
+        {"test_counts": {"pytest": {"selected": 1, "executed": 1}}},
+        {
+            "test_counts": {
+                "pytest": {"selected": 1, "executed": True, "skipped": 0}
+            }
+        },
+        {
+            "test_counts": {
+                "pytest": {"selected": 0, "executed": 0, "skipped": 0}
+            }
+        },
+        {
+            "test_counts": {
+                "pytest": {"selected": 2, "executed": 1, "skipped": 0}
+            }
+        },
+        {
+            "test_counts": {
+                "unittest": {"selected": 1, "executed": 1, "skipped": 0}
+            }
+        },
+    ],
+)
+def test_draft_requires_complete_receipt_counts(fake, capsys, proof):
+    fake.receipt["lanes"]["lint"] = {"result": "pass", **proof}
+    ci_image_dev.write_receipt(fake.receipt_dir, fake.receipt)
     assert "no passing make ci-dev receipt" in result(capsys, 2)["error"]
     assert fake.info["isDraft"]
 

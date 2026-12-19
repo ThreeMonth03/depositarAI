@@ -19,8 +19,10 @@ if __package__ in {None, ""}:
 from scripts.ci.ci_test_counts import COUNTS_PREFIX
 
 MANIFEST = Path("scripts/ci/jobs.toml")
+TEST_RUNNERS = ("pytest", "unittest", "node", "playwright")
+COUNT_FIELDS = ("selected", "executed", "skipped")
 PROOF = re.compile(
-    r"CI_TEST_PROOF (pytest|unittest|node|playwright) ([a-z0-9-]+)"
+    rf"CI_TEST_PROOF ({'|'.join(TEST_RUNNERS)}) ([a-z0-9-]+)"
     r" (\d+) (\d+) (\d+) (\d+)"
 )
 
@@ -83,9 +85,7 @@ def count_tests(
         seen.add(key)
         values = list(map(int, counts))
         errors.extend(count_errors(key, values))
-        total = totals.setdefault(
-            runner, dict.fromkeys(("selected", "executed", "skipped"), 0)
-        )
+        total = totals.setdefault(runner, dict.fromkeys(COUNT_FIELDS, 0))
         for field, count in zip(total, values[:3], strict=True):
             total[field] += count
     errors.extend(f"missing suite {key}" for key in sorted(set(suites) - seen))
