@@ -37,7 +37,7 @@ RUN sed -Ei 's|https?://[^ ]+/ubuntu/?|https://snapshot.ubuntu.com/ubuntu/202612
 COPY scripts/ci/tools.env /tmp/ci-tools/tools.env
 COPY scripts/ci/install-*.sh /tmp/ci-tools/
 RUN bash -euo pipefail /tmp/ci-tools/install-ci-image-tools.sh \
-    && docker compose version && docker buildx version \
+    && docker compose version && docker buildx version && luacheck --version \
     && rm -rf /tmp/ci-tools
 
 # The offline timer fixture invokes systemctl with a temporary --root.

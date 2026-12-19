@@ -168,6 +168,13 @@ both Loki configurations. The YAML fixtures enable trace storage and product
 health to cover those conditional templates. Every tracked plain YAML file
 is in scope.
 
+### Lua checks
+
+The shared lint job uses the pinned Luacheck release from the CI image to
+check every tracked Lua file against the OpenResty `ngx_lua` standard.
+Its installer verifies the source rock and unpacks the checksummed Ubuntu
+Lua 5.4, Argparse, and LuaFileSystem packages beside the launcher.
+
 ### Programs belong in files
 
 Put a program longer than five lines in a file and call it from the

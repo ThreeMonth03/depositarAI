@@ -30,6 +30,10 @@ case "${1:?Select a static check}" in
       review_added "git diff -U0 --no-ext-diff --no-textconv --no-color $base --"
     ;;
   yaml) bash "$(dirname -- "${BASH_SOURCE[0]}")/yaml-check.sh" ;;
+  lua)
+    git ls-files -z -- '*.lua' |
+      xargs -0 -r luacheck --no-default-config --no-config --std ngx_lua --codes --
+    ;;
   type-baseline)
     base=$(base_commit)
     python3 -I -S -B scripts/ci/typecheck-baseline.py "$base"
