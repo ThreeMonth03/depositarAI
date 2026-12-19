@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from dataclasses import replace
 from functools import partial
 
 from search.planning.clock import normalize_context
@@ -58,12 +59,16 @@ async def execute_search(
         return await _browse_results(
             settings, request, request_id, plan, state, notices, response
         )
+    retrieval_text = await _retrieval_text(
+        request, committed, planned, partial(catalog_has_exact_title, settings)
+    )
+    plan = _record_translation(plan, planned, retrieval_text)
     omit_dataset = None
     if plan.period_selection:
         selection = await _search_periods(
             settings,
-            plan,
-            state,
+            replace(committed, plan=plan),
+            retrieval_text,
             request,
             request_id,
             response,
@@ -83,10 +88,6 @@ async def execute_search(
                 *notices,
                 condition_notices.omitted_notice(["指定期別"]),
             ]
-    retrieval_text = await _retrieval_text(
-        request, committed, planned, partial(catalog_has_exact_title, settings)
-    )
-    plan = _record_translation(plan, planned, retrieval_text)
     query = RetrievalRequest(
         **retrieval_text.model_dump(),
         top_k=request.top_k,
@@ -165,8 +166,8 @@ async def execute_search(
 
 async def _search_periods(
     settings,
-    plan,
-    state,
+    committed,
+    retrieval_text,
     request,
     request_id,
     response,
@@ -174,6 +175,7 @@ async def _search_periods(
     load_bundle,
     load_withdrawals,
 ):
+    plan, state = committed.plan, committed.state
     anchor = plan.time if plan.action == "new_search" else None
     if anchor is not None and len(plan.period_selection.sides) == 1:
         return None
@@ -221,9 +223,7 @@ async def _search_periods(
         search,
         notices=notices,
         plan=plan,
-        retrieval_text=RetrievalText(
-            query=place_check.state_query(state), query_zh=plan.topic_zh
-        ),
+        retrieval_text=retrieval_text,
         comparison_visible_count=len(selected) if len(selected) > 1 else None,
     )
 
