@@ -7,7 +7,15 @@ from search.planning.conditions import REGION_ALIASES
 
 from . import cues
 
-WEST_REGION = "西部"
+_WEST = "西部"
+_UNSUPPORTED_DIRECTIONS = {
+    _WEST: "west(?:ern)?",
+    "東北部": "north[- ]?east(?:ern)?",
+    "西北部": "north[- ]?west(?:ern)?",
+    "東南部": "south[- ]?east(?:ern)?",
+    "西南部": "south[- ]?west(?:ern)?",
+}
+UNSUPPORTED_REGIONS = frozenset(_UNSUPPORTED_DIRECTIONS)
 
 _DIRECTIONS = {
     "北部": "north(?:ern)?",
@@ -15,11 +23,7 @@ _DIRECTIONS = {
     "南部": "south(?:ern)?",
     "東部": "east(?:ern)?",
     # Recognize unsupported directions so the reply can name them.
-    WEST_REGION: "west(?:ern)?",
-    "東北部": "north[- ]?east(?:ern)?",
-    "西北部": "north[- ]?west(?:ern)?",
-    "東南部": "south[- ]?east(?:ern)?",
-    "西南部": "south[- ]?west(?:ern)?",
+    **_UNSUPPORTED_DIRECTIONS,
 }
 
 
@@ -58,15 +62,11 @@ _LOCATION_PREFIX = re.compile(
 )
 
 
-def region_key(match):
-    region = match.lastgroup
-    return f"region:{region}" if region in spatial.regions() else ""
-
-
 def stated_region_name(text):
     if match := TAIWAN_REGION.fullmatch(text):
         return match.lastgroup
-    return REGION_ALIASES.get(text.removesuffix("地區").removesuffix("地区"))
+    name = text.removesuffix("地區").removesuffix("地区")
+    return name if name in UNSUPPORTED_REGIONS else REGION_ALIASES.get(name)
 
 
 def stated_region_key(text):
@@ -75,10 +75,10 @@ def stated_region_key(text):
 
 
 def unsupported_name(text, region):
-    if region == WEST_REGION:
+    if region == _WEST:
         return region
-    match = TAIWAN_REGION.search(cues._without_quoted_text(text))
-    return match[0] if match and not region_key(match) else None
+    match = TAIWAN_REGION.search(text)
+    return match[0] if match and match.lastgroup == region else region
 
 
 def foreign_direction(text):

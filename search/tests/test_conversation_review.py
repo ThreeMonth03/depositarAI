@@ -441,3 +441,84 @@ class ConversationReviewTests(ConversationHTTPCase):
                 self.assertEqual(place, state.get("place"))
                 self.assertEqual(previous["time"], state["time"])
                 self.assertEqual([fmt], state["formats"]["include"])
+
+    def test_browse_area_change_is_disclosed_if_membership_fails(self):
+        for query, change in (
+            ("列出台北市的資料集", "改成高雄市"),
+            (TAIPEI, "Change to Kaohsiung City"),
+        ):
+            with self.subTest(change=change):
+                prior = self.browse(query)["state"]
+                self.assertEqual(f"county:{63000}", prior["place"])
+                with patch(
+                    "search.api.conversation.periods.area_members",
+                    side_effect=OSError,
+                ):
+                    reply = self.planned(change, previous=prior)
+                self.assertEqual("", reply["state"]["topic"])
+                self.assertTrue(reply["state"]["browse"])
+                self.assertIsNone(reply["state"].get("place"))
+                self.assertIn("未套用的條件：高雄市。", reply["notices"])
+
+    def test_unsupported_directions_use_localizable_region_labels(self):
+        for area, name, topic, query in (
+            ("Northeastern Taiwan", "東北部", KITES, "Find {} in {}"),
+            ("southwestern Taiwan", "西南部", KITES, "Find {} in {}"),
+            (
+                "Northeastern Taiwan",
+                "東北部",
+                "紙鳶放飛次數",
+                "找{}，地區是{}",
+            ),
+        ):
+            with (
+                self.subTest(query=query, area=area),
+                patch.object(RetrievalEngine, "supports_place", False),
+            ):
+                reply = self.planned(
+                    query.format(topic, area),
+                    action="new_search",
+                    topic=topic,
+                    decisions={
+                        "place": {
+                            "operation": "set",
+                            "source": "turn",
+                            "text": area,
+                            "reference": "named",
+                            "role": "area",
+                        }
+                    },
+                )
+                self.assertEqual(topic, reply["state"]["topic"])
+                self.assertIsNone(reply["state"].get("place"))
+                self.assertIn(
+                    {"kind": "category", "value": f"region {name}"},
+                    [
+                        label
+                        for notice in reply["notice_details"]["notices"]
+                        if notice["code"] == "conditions_omitted"
+                        for label in notice["params"]["labels"]
+                    ],
+                )
+
+    def test_hourly_refinement_gives_a_browse_a_subject(self):
+        for query, topic in (
+            ("改找每小時的", "每小時"),
+            ("Instead find the hourly ones", "hourly"),
+        ):
+            with self.subTest(query=query):
+                reply = self.planned(
+                    query,
+                    previous=BROWSE,
+                    decisions={
+                        "subject": {
+                            "operation": "keep",
+                            "source": "previous",
+                            "text": "topic",
+                        }
+                    },
+                )
+                self.assertEqual(
+                    SearchState(topic=topic, **FILTERS).model_dump(),
+                    reply["state"],
+                )
