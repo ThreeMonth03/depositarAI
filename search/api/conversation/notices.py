@@ -7,7 +7,7 @@ from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.conditions import REGION_ALIASES
 from search.planning.contract import checked_query
 
-from . import cues
+from . import cues, english_regions
 from .calendar_masking import (
     stated_record_counts,
     without_quantities,
@@ -149,6 +149,11 @@ def _omission_category(value):
         value.removesuffix("地區").removesuffix("地区")
     ):
         return f"region {region}"
+    if (
+        english_regions.stated_region_name(value)
+        == english_regions.WEST_REGION
+    ):
+        return f"region {english_regions.WEST_REGION}"
     prefix, _, operand = value.partition(" ")
     if operand and (category := _OMISSION_OPERANDS.get(prefix)):
         return f"{category} {operand}"

@@ -169,4 +169,5 @@ def test_unsupported_directional_regions_are_reported_as_omitted(
     location, topic, left, right
 ):
     request = TurnRequest(query=f"{left}找{location}的{topic}{right}")
-    assert resolve_area(request.query) == (None, "地區篩選", ())
+    omitted = "西部" if location == "臺灣西部" else "地區篩選"
+    assert resolve_area(request.query) == (None, omitted, ())

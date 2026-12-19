@@ -29,6 +29,7 @@ class PlaceNotice:
 
 
 DIRECTION_CONDITION = condition_notices.DIRECTION_CONDITION
+_DIRECTION_OMISSIONS = {DIRECTION_CONDITION, english_regions.WEST_REGION}
 _DIRECTIONS = re.compile(cues.CHINESE_REGIONS)
 _ADJACENT = r"附近|[鄰邻]近|周[邊边]|周遭"
 _NEAR = rf"{_ADJACENT}|一[帶带]"
@@ -217,7 +218,7 @@ def _english_region(text):
         "", tail
     ):
         return ""
-    return english_regions.region_key(match)
+    return match.lastgroup
 
 
 def _broad_region(text):
@@ -229,19 +230,16 @@ def _broad_region(text):
         return ""
     lead = _CLAUSE_BREAK.split(text[: match.start()])[-1]
     tail = _CLAUSE_BREAK.split(text[match.end() :], maxsplit=1)[0]
-    if re.search(r"[臺台][灣湾]", match[0]):
-        return (
-            ""
-            if _foreign_qualifies_place(tail)
-            else english_regions.stated_region_key(match[0])
-        )
     name = match[0].removesuffix("地區").removesuffix("地区")
+    region = english_regions.stated_region_name(name)
+    if re.search(r"[臺台][灣湾]", match[0]):
+        return "" if _foreign_qualifies_place(tail) else region
     prefix = lead if len(name) == 2 and name.endswith("部") else ""
     if cues._FOREIGN_QUALIFIER.search(lead + match[0] + tail) or (
         _qualified_region(prefix, tail)
     ):
         return ""
-    return english_regions.stated_region_key(match[0])
+    return region
 
 
 @lru_cache(maxsize=1)
@@ -787,19 +785,17 @@ def _resolve_literal_area(text):
         return key, None, ()
     if _COORD_LEAD.search(text):
         return None, "附近或距離篩選", ()
-    broad = _broad_region(text)
+    region = _broad_region(text)
+    broad = f"region:{region}" if region in spatial.regions() else None
     if (word := _near_place(text)) is not None and (
         near := _nearby_area(text, word, broad)
     ):
         return near
     if broad:
         return broad, None, ()
-    if broad is not None:
-        return (
-            None,
-            english_regions.unsupported_name(text) or DIRECTION_CONDITION,
-            (),
-        )
+    if region is not None:
+        label = english_regions.unsupported_name(text, region)
+        return None, label or DIRECTION_CONDITION, ()
     return _preferred_area(text), None, ()
 
 
@@ -977,7 +973,7 @@ def legacy_place(
         return browse
     area, omitted, choices = _turn_area(request)
     if not supported:
-        return state, omitted if omitted == DIRECTION_CONDITION else None
+        return state, omitted if omitted in _DIRECTION_OMISSIONS else None
     if is_map_area(state.place):
         return _place_result(state, None, None), None
     return _literal_place_result(request, state, area, omitted, choices)
@@ -1048,7 +1044,7 @@ def decided_place(plan, request, state, supported, *, keeps_condition):
     candidate, _ = outcome
     if not (candidate.place or candidate.place_anchor):
         _, omitted, _ = _turn_area(request)
-        if omitted == DIRECTION_CONDITION:
+        if omitted in _DIRECTION_OMISSIONS:
             return candidate, omitted
     return outcome
 

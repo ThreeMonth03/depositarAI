@@ -785,9 +785,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
             self.assertEqual(f"region:{region}", reply["state"].get("place"))
 
     def test_unsupported_english_region_names_appear_in_omission_notices(self):
-        self.assert_region_aliases(
-            None, ("West Taiwan", "Taiwan’s northeastern region")
-        )
+        self.assert_region_aliases(None, ("Taiwan’s northeastern region",))
 
     def test_repeated_area_and_years_do_not_join_distinct_subjects(self):
         for name, old, subject, query, key in (
