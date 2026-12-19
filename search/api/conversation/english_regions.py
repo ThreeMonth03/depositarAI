@@ -24,8 +24,8 @@ def _forms(direction):
     direction = f"(?:{direction})"
     division = r"(?:region|part|coast|area|side|counties)"
     return (
-        rf"{direction}\s+(?:taiwan|taiwanese\s+{division})|"
-        rf"taiwan['’]s\s+{direction}(?:\s+{division})?|"
+        rf"{direction}\s+(?:taiwan(?:\s+{division})?|taiwanese\s+{division})|"
+        rf"taiwan(?:['’]s)?\s+{direction}(?:\s+{division})?|"
         rf"(?:the\s+)?{direction}(?:\s+{division})?\s+of\s+taiwan"
     )
 
@@ -35,7 +35,7 @@ _ALIASES = {
     region: _forms(direction) for region, direction in _DIRECTIONS.items()
 }
 _ALIASES["離島"] = (
-    rf"taiwan(?:['’]s)?\s+{_ISLANDS}|"
+    rf"taiwan(?:['’]s|ese)?\s+{_ISLANDS}|"
     rf"(?:the\s+)?{_ISLANDS}\s+(?:of|off)\s+taiwan|"
     rf"(?:the\s+)?islands\s+off\s+taiwan|"
     rf"(?:the\s+)?{_ISLANDS}(?!\s+(?:of|off)\s)"
@@ -58,14 +58,6 @@ _LOCATION_PREFIX = re.compile(
 def region_key(match):
     region = match.lastgroup
     return f"region:{region}" if region in spatial.regions() else ""
-
-
-def stated_region(name):
-    if english := TAIWAN_REGION.fullmatch(name):
-        key = region_key(english)
-        return (key,) if key else ()
-    name = name.replace("东", "東").replace("离岛", "離島")
-    return (f"region:{name}",) if name in spatial.regions() else ()
 
 
 def unsupported_name(text):

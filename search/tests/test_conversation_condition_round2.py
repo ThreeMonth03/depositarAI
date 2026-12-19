@@ -147,6 +147,56 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 applied = result["state"]["formats"] or {}
                 self.assertNotIn("PDF", applied.get("exclude", []))
 
+    def test_region_alias_applies_or_has_a_named_notice(self):
+        for alias, region, topic in (
+            ("北臺灣", "北部", "河口地形"),
+            ("台湾中部", "中部", "山崩紀錄"),
+            ("南台灣", "南部", "農地租金"),
+            ("花东地区", "東部", "茶園土壤"),
+            ("外島", "離島", "候鳥調查"),
+            ("金马澎", "離島", "渡輪班次"),
+            ("西臺灣", None, "潮間帶樣點"),
+            ("Taiwanese outlying islands", "離島", "seabird nests"),
+            ("Taiwan east region", "東部", "orchard acreage"),
+        ):
+            with self.subTest(alias=alias):
+                query = (
+                    f"Find {topic} across {alias}"
+                    if alias.isascii()
+                    else f"找{alias}的{topic}"
+                )
+                result = self.planned_turn(
+                    query,
+                    topic=f"{alias} {topic}",
+                    decisions=decisions(
+                        topic,
+                        date=decision("clear", topic),
+                        file=decision("clear", topic),
+                        place=decision("clear", alias),
+                    ),
+                )
+                applied = result["search"]["applied_conditions"] or {}
+                committed = bool(
+                    region and applied.get("place") == f"region:{region}"
+                )
+                omitted = alias in " ".join(result["notices"])
+                self.assertNotEqual(committed, omitted, result)
+                self.assertEqual(region is not None, committed, result)
+                if committed:
+                    self.assertNotIn(alias, result["state"]["topic"])
+
+    def test_country_and_county_names_are_not_macro_regions(self):
+        for query, topic in (
+            ("Find legislative records from Taiwan", "legislative records"),
+            ("找臺灣的職業訓練課程", "職業訓練課程"),
+            ("找台東縣的古道調查", "古道調查"),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(query, topic=topic)
+                self.assertFalse(
+                    (result["state"].get("place") or "").startswith("region:")
+                )
+
     def test_home_page_switch_recovers_the_written_subject(self):
         for (
             first_query,
