@@ -360,7 +360,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
 
     def test_only_explicitly_unrelated_paths_skip_specialist_builds(self):
         cases = (
-            (["README.md", "docs/guide/architecture.md"], set()),
+            (["README.md", "docs/guide/architecture.md"], {"docs"}),
             (
                 ["web/src/App.tsx", "web/package-lock.json"],
                 {"private-website"},
@@ -371,25 +371,33 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertEqual(expected, self.scope.required_jobs(paths))
 
-    def test_shared_unknown_empty_and_malformed_paths_keep_all_gates(self):
+    def test_shared_and_unknown_paths_keep_the_website_gate(self):
         for paths in (
             [],
             ["search/catalog/query.py"],
-            ["dependencies/uv.lock"],
             ["search/api/conversation/turn_replies.py"],
             [".github/workflows/ci.yml"],
             ["scripts/ci/changed-scope.py"],
             ["tests/unit/new_dependency.py"],
-            ["Makefile"],
             [".dockerignore"],
             ["unknown/new_dependency.py"],
             ["web/src/App.tsx", "unknown/new_dependency.py"],
-            ["docs/../search/catalog/query.py"],
-            ["docs/report\nmalformed.md"],
         ):
             with self.subTest(paths=paths):
                 self.assertEqual(
-                    self.scope.JOBS, self.scope.required_jobs(paths)
+                    {"private-website"}, self.scope.required_jobs(paths)
+                )
+
+    def test_shared_inputs_and_uncertain_diffs_keep_all_gates(self):
+        for path in (
+            "dependencies/uv.lock",
+            "Makefile",
+            "docs/../search/catalog/query.py",
+            "docs/report\nmalformed.md",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(
+                    self.scope.JOBS, self.scope.required_jobs([path])
                 )
 
     def test_non_pr_events_and_invalid_sha_do_not_even_query_git(self):
@@ -464,9 +472,11 @@ class SpecialistChangedScopeTests(unittest.TestCase):
 
             git("init", "-q")
             (directory / "web").mkdir()
-            (directory / "search").mkdir()
+            (directory / "search/http").mkdir(parents=True)
             (directory / "web/App.tsx").write_text("old frontend\n")
-            (directory / "search/shared.py").write_text("shared dependency\n")
+            (directory / "search/http/shared.py").write_text(
+                "shared dependency\n"
+            )
             base = commit()
             (directory / "web/App.tsx").write_text("new frontend\n")
             head = commit()
@@ -479,9 +489,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 {"private-website"},
                 self.scope.changed_jobs(environment, cwd=directory),
             )
-            (directory / "docs").mkdir()
-            (directory / "search/shared.py").rename(
-                directory / "docs/moved.md"
+            (directory / "docs/guide").mkdir(parents=True)
+            (directory / "search/http/shared.py").rename(
+                directory / "docs/guide/moved.md"
             )
             environment["CI_HEAD_SHA"] = commit()
             # Treating a rename as just its destination would miss removed
@@ -490,7 +500,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 self.scope.JOBS,
                 self.scope.changed_jobs(environment, cwd=directory),
             )
-            (directory / "docs/moved.md").write_text(
+            (directory / "docs/guide/moved.md").write_text(
                 "later documentation edit\n"
             )
             environment["CI_HEAD_SHA"] = commit()
@@ -528,24 +538,24 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                     set(), self.scope.required_jobs([path], frozenset({path}))
                 )
                 self.assertEqual(
-                    self.scope.JOBS, self.scope.required_jobs([path])
+                    {"private-website"}, self.scope.required_jobs([path])
                 )
         verified = frozenset({candidate})
         website = {"private-website"}
         for paths, edits, expected in (
             ([candidate], verified, set()),
-            ([candidate, "docs/guide/development.md"], verified, set()),
+            ([candidate, "docs/guide/development.md"], verified, {"docs"}),
             ([candidate, "web/src/App.tsx"], verified, website),
-            ([candidate], frozenset(), self.scope.JOBS),
+            ([candidate], frozenset(), {"private-website"}),
             (
                 [candidate, "search/catalog/query.py"],
                 verified,
-                self.scope.JOBS,
+                {"private-website"},
             ),
             (
                 [candidate, "scripts/ci/changed-scope.py"],
                 verified,
-                self.scope.JOBS,
+                {"private-website"},
             ),
         ):
             with self.subTest(paths=paths, edits=edits):
@@ -563,7 +573,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         ):
             with self.subTest(other=other):
                 self.assertEqual(
-                    self.scope.JOBS,
+                    {"private-website"},
                     self.scope.required_jobs([other], frozenset({other})),
                 )
 
@@ -660,18 +670,22 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             (set(), "pull_request", [("edit", candidate)]),
             (set(), "pull_request", [("edit", candidate, "docs/guide.md")]),
             (website, "pull_request", [("edit", candidate, "web/App.tsx")]),
-            (jobs, "pull_request", [("edit", candidate, "search/shared.py")]),
-            (jobs, "push", [("edit", candidate)]),
-            (jobs, "pull_request", []),
-            (jobs, "pull_request", [("chmod", 0o755)]),
-            (jobs, "pull_request", [("chmod", 0o644), ("edit", candidate)]),
+            (
+                website,
+                "pull_request",
+                [("edit", candidate, "search/shared.py")],
+            ),
+            (jobs - {"docs"}, "push", [("edit", candidate)]),
+            (website, "pull_request", []),
+            (website, "pull_request", [("chmod", 0o755)]),
+            (website, "pull_request", [("chmod", 0o644), ("edit", candidate)]),
             (set(), "pull_request", [("edit", candidate)]),
-            (jobs, "pull_request", [("symlink",)]),
-            (jobs, "pull_request", [("delete",), ("edit", candidate)]),
-            (jobs, "pull_request", [("delete",)]),
-            (jobs, "pull_request", [("edit", candidate)]),
-            (jobs, "pull_request", [("move", candidate, "docs/moved.md")]),
-            (jobs, "pull_request", [("move", "docs/moved.md", candidate)]),
+            (website, "pull_request", [("symlink",)]),
+            (website, "pull_request", [("delete",), ("edit", candidate)]),
+            (website, "pull_request", [("delete",)]),
+            (website, "pull_request", [("edit", candidate)]),
+            (website, "pull_request", [("move", candidate, "docs/moved.md")]),
+            (website, "pull_request", [("move", "docs/moved.md", candidate)]),
         )
         with tempfile.TemporaryDirectory(
             prefix="depositar-ci-fixture-"
@@ -748,7 +762,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 "prepare-ci-image",
                 "python-coverage",
                 "validate",
-                *self.scope.JOBS,
+                "private-website",
                 *WEBSITE_SUITES,
             },
             set(jobs),

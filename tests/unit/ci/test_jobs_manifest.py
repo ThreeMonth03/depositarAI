@@ -57,6 +57,7 @@ WORKFLOW_CONTROL = {
     "Reject cancelled workflow",
     "Select affected specialist gate",
     "Report unaffected gate",
+    "Require successful container security checks",
     "Record checkout for Anubis policy",
     "Record checkout for native authorization policy",
     "Record checkout for public runtime policy",

@@ -91,6 +91,7 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
     changed_jobs = runpy.run_path(
         str(checkout / "scripts/ci/changed-scope.py")
     )["changed_jobs"]
+    scoped_jobs = changed_jobs(comparison, cwd=checkout)
     inventory = container_inventory.inventory()
     images = container_scope.select_images(
         inventory, comparison, cwd=checkout, merge_commit=False
@@ -99,7 +100,9 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
     selectors = {
         "workflow": True,
         "pull_request": event == "pull_request",
-        "website": "private-website" in changed_jobs(comparison, cwd=checkout),
+        "website": "private-website" in scoped_jobs,
+        "docs": "docs" in scoped_jobs,
+        "observability-offline": "observability-offline" in scoped_jobs,
         "skipped_images": bool(skipped),
     }
     return {

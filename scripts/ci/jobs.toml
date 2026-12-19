@@ -427,6 +427,7 @@ job = "build"
 step = "Build reader handbook"
 command = "make static-docs"
 container = false
+scope = "docs"
 profile = "docs"
 
 [jobs.duplication]
@@ -450,6 +451,7 @@ job = "observability-offline"
 step = "Lint the observability chart"
 command = 'PATH="$RUNNER_TEMP:$PATH" make static-observability-lint'
 container = false
+scope = "observability-offline"
 local = { command = "make static-observability-lint" }
 
 [jobs.observability-chart]
@@ -458,6 +460,7 @@ job = "observability-offline"
 step = "Validate with networking disabled"
 command = "bash -e scripts/ci/run-observability-chart-fixtures.sh"
 container = false
+scope = "observability-offline"
 local = { command = "make static-observability-fixtures" }
 
 [jobs.observability-offline]
@@ -466,6 +469,7 @@ job = "observability-offline"
 step = "Test the producer pipeline and alert queries offline"
 command = "bash scripts/ci/observability-fixtures.sh"
 container = false
+scope = "observability-offline"
 match = "bash scripts/ci/observability-fixtures.sh"
 local = { command = 'bash scripts/ci/observability-fixtures.sh "$CI_ENV/fixtures/observability"' }
 
