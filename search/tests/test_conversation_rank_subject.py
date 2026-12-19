@@ -16,6 +16,9 @@ from search.planning.conditions import REGION_ALIASES
 TAIPEI_CODE = "63000"
 TAIPEI = f"prefer:{TAIPEI_CODE}"
 NORTH = "region:北部"
+SOUTH = "region:南部"
+KAOHSIUNG_CODE = "64000"
+KAOHSIUNG = f"prefer:{KAOHSIUNG_CODE}"
 
 
 def rank_text(query, topic, area, forms, *, chinese=None, catalog=False):
@@ -164,3 +167,94 @@ def test_no_committed_place_leaves_both_forms_unchanged(topic, form):
     translate.assert_awaited_once_with(topic)
     assert texts.query == topic
     assert (texts.query_zh or texts.query_en[0]) == form
+
+
+@pytest.mark.parametrize(
+    ("topic", "area", "subject", "form", "expected"),
+    [
+        (
+            "Kaohsiung Harbor container throughput",
+            KAOHSIUNG,
+            "Kaohsiung Harbor container throughput",
+            "高雄港貨櫃吞吐量",
+            "高雄港貨櫃吞吐量",
+        ),
+        (
+            "高雄市的高雄港裝卸量",
+            KAOHSIUNG,
+            "高雄港裝卸量",
+            "kaohsiung harbour cargo volumes in Kaohsiung City",
+            "kaohsiung harbour cargo volumes",
+        ),
+        (
+            "臺北市立動物園入園人數",
+            TAIPEI,
+            "臺北市立動物園入園人數",
+            "Taipei Zoo visitors",
+            "Taipei Zoo visitors",
+        ),
+        (
+            "臺北盆地地下水",
+            TAIPEI,
+            "臺北盆地地下水",
+            "Taipei Basin groundwater",
+            "Taipei Basin groundwater",
+        ),
+        (
+            "Taipei Basin groundwater in Taipei City",
+            TAIPEI,
+            "Taipei Basin groundwater",
+            "臺北市的臺北盆地地下水",
+            "臺北盆地地下水",
+        ),
+        (
+            "Taipei Zoo",
+            TAIPEI,
+            "Taipei Zoo",
+            "臺北市立動物園",
+            "臺北市立動物園",
+        ),
+        (
+            "taipei river gauge counts in Taipei City",
+            TAIPEI,
+            "taipei river gauge counts",
+            "臺北河量測站計數",
+            "臺北河量測站計數",
+        ),
+        (
+            "臺北市的臺北河水情通報",
+            TAIPEI,
+            "臺北河水情通報",
+            "taipei river flood bulletins",
+            "taipei river flood bulletins",
+        ),
+        (
+            "臺北市的臺北捷運路網故障紀錄",
+            TAIPEI,
+            "臺北捷運路網故障紀錄",
+            "taipei metro network outage records",
+            "taipei metro network outage records",
+        ),
+        (
+            "台北市的台北捷运路网维修记录",
+            TAIPEI,
+            "台北捷运路网维修记录",
+            "taipei metro network maintenance",
+            "taipei metro network maintenance",
+        ),
+        (
+            "Formosan macaque counts in southern Taiwan",
+            SOUTH,
+            "Formosan macaque counts",
+            "臺灣南部的臺灣獼猴數量",
+            "臺灣獼猴數量",
+        ),
+    ],
+)
+def test_named_features_keep_the_bilingual_place_prefix(
+    topic, area, subject, form, expected
+):
+    texts, translate = rank_text(topic, topic, area, (form,))
+    translate.assert_awaited_once_with(subject)
+    assert texts.query == subject
+    assert (texts.query_zh or texts.query_en[0]) == expected

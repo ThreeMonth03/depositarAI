@@ -211,10 +211,17 @@ def without_applied_area(topic, area, titles=()):
 # and quoted-title evidence.
 _FEATURE_SUFFIX = re.compile(
     r"(?:河(?!川)|溪(?!流)|山(?![區区])|公[園园]|[車车測测]?站|"
+    r"港|盆地|[縱纵]谷|(?:立)?[動动]物[園园]|捷[運运](?:路[網网])?|"
     r"(?:[監监][測测]|[觀观][測测])[網网])"
-    r"|\s+(?:[A-Z][a-z]+\s+){0,2}"
-    r"(?:River|Mountain|Park|Station|Network)\b"
+    r"|\s+(?:[A-Z][a-z]+\s+){0,2}(?:River|Mountain|Park|Station|Network)\b"
 )
+_DIRECT_ENGLISH_FEATURE = re.compile(
+    r"\s+(?:harbou?r|basin|zoo|river|metro(?: network)?|mrt)\b", re.I
+)
+_ADMINISTRATIVE_NAME = re.compile(
+    r"\s+(?:city|county|district|township)$", re.I
+)
+_FORMOSAN = re.compile(r"\bFormosan\b", re.I)
 _RANKING_LOCATION_PREFIX = re.compile(
     r"(?:\b(?:in|within|near|around|across|throughout|from|of)\s+"
     r"(?:the\s+)?|位[於于]|[來来]自|[在於于從从])\s*$",
@@ -245,7 +252,10 @@ def ranking_subject(topic, area, titles=(), *, source_subject=None):
     if (
         source_subject is not None
         and area.startswith("region:")
-        and not _TAIWAN_NAME.search(source_subject)
+        and not (
+            _TAIWAN_NAME.search(source_subject)
+            or _FORMOSAN.search(source_subject)
+        )
     ):
         # A translated regional qualifier can lose its direction. Preserve
         # the country name when it belongs to the source subject itself.
@@ -272,13 +282,17 @@ def _ranking_place_spans(text, names):
         return
     for match in re.finditer("|".join(spellings), text, re.I):
         start, end = match.span()
-        if _FEATURE_SUFFIX.match(text, end):
+        if _FEATURE_SUFFIX.match(text, end) or (
+            not _ADMINISTRATIVE_NAME.search(match[0])
+            and _DIRECT_ENGLISH_FEATURE.match(text, end)
+        ):
             continue
-        if prefix := _RANKING_LOCATION_PREFIX.search(text, 0, start):
-            start = prefix.start()
-        if suffix := _RANKING_LOCATION_SUFFIX.match(text, end):
-            end = suffix.end()
-        yield start, end
+        prefix = _RANKING_LOCATION_PREFIX.search(text, 0, start)
+        suffix = _RANKING_LOCATION_SUFFIX.match(text, end)
+        yield (
+            prefix.start() if prefix else start,
+            suffix.end() if suffix else end,
+        )
 
 
 def clean_committed_topic(committed, state, query):
