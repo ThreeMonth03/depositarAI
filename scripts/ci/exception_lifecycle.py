@@ -139,7 +139,7 @@ def scanner_entries(
     else:
         targets = set(
             CHART_PROFILES.findall(
-                repo.text("scripts/ci/scan-chart-config.sh")
+                repo.text("scripts/ci/render-chart-fixtures.sh")
             )
         )
         keys_for = chart_group

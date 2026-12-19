@@ -63,7 +63,8 @@ static-lint:
 	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."
 	bash -o pipefail -ec "git ls-files -z -- ':(glob)**/Dockerfile' ':(glob)**/*.Dockerfile' ':(glob)**/Dockerfile.*' ':(exclude,glob)**/*.dockerignore' | xargs -0 -r hadolint --config .hadolint.yaml"
 	actionlint -color=false
-	yamllint --strict -c .yamllint.yml deploy
+	python3 -B -m unittest -v tests.unit.ci.test_yaml_lint
+	bash scripts/ci/static-check.sh yaml
 	zizmor --offline --collect=workflows,actions .github
 
 static-types: typecheck

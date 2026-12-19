@@ -149,6 +149,25 @@ For example, use `depositarai build-images --help` to see the existing
 image staging interface. `tests/unit/operations/test_cli.py` checks help,
 argument handling and dispatch without loading configuration for help.
 
+### YAML checks
+
+The shared lint job checks syntax, duplicate keys, anchors, and ambiguous
+boolean values in every tracked YAML file. The `truthy` rule checks values
+only because GitHub Actions uses the literal mapping key `on`. The check
+opts into those rules to keep existing formatting conventions.
+
+These paths contain Helm Go templates. The raw YAML pass skips their source
+and yamllint checks the chart fixture profiles after Helm renders them.
+
+- `deploy/charts/observability/templates/`
+- `deploy/charts/observability/files/loki.yaml`
+- `deploy/k3s/chart/templates/`
+
+The rendered pass also checks YAML stored in ConfigMap values, including
+both Loki configurations. The YAML fixtures enable trace storage and product
+health to cover those conditional templates. Every tracked plain YAML file
+is in scope.
+
 ### Programs belong in files
 
 Put a program longer than five lines in a file and call it from the

@@ -1,5 +1,9 @@
 ignore: |
-  deploy/**/templates/
   deploy/charts/observability/files/loki.yaml
+  deploy/charts/observability/templates/
+  deploy/k3s/chart/templates/
 rules:
+  anchors: enable
   key-duplicates: enable
+  truthy:
+    check-keys: false

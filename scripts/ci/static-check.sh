@@ -29,6 +29,7 @@ case "${1:?Select a static check}" in
       --output-format rdjson --exit-zero -- search scripts tests deploy |
       review_added "git diff -U0 --no-ext-diff --no-textconv --no-color $base --"
     ;;
+  yaml) bash "$(dirname -- "${BASH_SOURCE[0]}")/yaml-check.sh" ;;
   type-baseline)
     base=$(base_commit)
     python3 -I -S -B scripts/ci/typecheck-baseline.py "$base"
