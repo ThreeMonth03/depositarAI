@@ -72,19 +72,25 @@ SITE_LANES = {
 }
 CONTAINER_LANES = SITE_LANES | {
     "core-api",
-    "core-host",
-    "core-host-contracts",
+    "core-host-runtime-docker",
 }
 OFFLINE_LANES = {
     "chart-config",
     "container-image-security",
     "contribution",
+    "catalog-compose",
+    "core-host-contracts",
+    "core-host-runtime",
+    "core-host-tests",
+    "core-shell",
     "core-source",
+    "core-syntax",
     "core-unit",
     "docs",
     "duplication",
     "image-policy",
     "inventory",
+    "k3s-lint",
     "k3s-offline",
     "lint",
     "network-probe",

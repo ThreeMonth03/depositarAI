@@ -189,8 +189,9 @@ base and diff filter as the Ruff import check.
 ### Programs belong in files
 
 Put a program longer than five lines in a file and call it from the
-entry point. For example, the `core-host` manifest job calls
-`scripts/ci/run-core-host.sh`. `scripts/ci/programs_in_strings.py` runs in
+entry point. For example, the `core-host-tests` manifest job calls
+`make test-integration SUITE=core-offline`, which delegates to
+`scripts/ci/test-integration.sh`. `scripts/ci/programs_in_strings.py` runs in
 `embedded-programs`. It checks Python and shell snippets, shell heredocs,
 and composite-action steps at five lines, with a separate 15-line limit
 for workflow YAML. The manifest test still requires one line for shell
@@ -305,6 +306,25 @@ a lane type if any of its evaluated jobs of that type fails.
 
 ### Python coverage collection
 
+Hosted CI-image steps that run product tests use `run-as-ci-user.sh` to
+switch to the image’s `ci` user. The runner owns `RUNNER_TEMP` and creates
+later step scripts there. The wrapper grants `ci` ownership of the
+individual coverage directories, so later root steps can read shards and
+write and upload receipts through the shared mount. It also adds the
+checkout and its `.git` directory to the container's system Git
+`safe.directory` list, so local clones of the checkout work even when a
+test sets its own `HOME`. CI-image jobs mount an anonymous volume at
+`/tmp`, like the disk-backed `/tmp` of `make ci-dev`, because the product's
+local-storage checks reject the container's overlay root.
+
+In a container job, the `runner.temp` context names the host path, and
+the runner maps only the leading host prefix of each input or variable.
+The core jobs record the step's runtime `RUNNER_TEMP` in the source gate
+and build the coverage file and upload paths from it. Each shard artifact
+therefore holds `coverage.*` and `source` at its root, as
+`scripts/ci/report-python-coverage.sh` expects. Name `runner.temp` only in
+single-line values in container jobs.
+
 The hosted coverage job combines source-matched shards from checkout unit,
 core integration, host contract, and runtime tests with CPU-only selections
 from the search image, API checkout, and website common suites. It also
@@ -340,7 +360,8 @@ which files were excepted. Remove the entry once the coverage gap is resolved.
 
 `make ci-dev` runs the local unit, offline integration, contract, and
 offline runtime lanes and the CPU-only coverage collection. Hosted PR CI
-applies the coverage gate after downloading the host and contract shards.
+applies the coverage gate after downloading the host, contract, and Docker
+runtime shards.
 
 ### Python size and changed-line checks
 

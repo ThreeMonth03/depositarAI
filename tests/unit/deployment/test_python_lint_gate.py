@@ -658,8 +658,8 @@ class PythonLintWorkflowTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", lint)
         self.assertIn(
             "needs: [lint, core-source, core-host, "
-            "core-host-contracts, core-api, web-static, "
-            "image-policy, k3s-offline, python-coverage]",
+            "core-host-contracts, core-host-docker, core-api, "
+            "web-static, image-policy, k3s-offline, python-coverage]",
             validate,
         )
         self.assertIn("if: always()", validate)
@@ -682,6 +682,7 @@ class PythonLintWorkflowTests(unittest.TestCase):
                         "SOURCE_RESULT": "success",
                         "HOST_RESULT": "success",
                         "HOST_CONTRACTS_RESULT": "success",
+                        "HOST_DOCKER_RESULT": "success",
                         "API_RESULT": "success",
                         "WEB_STATIC_RESULT": "success",
                         "IMAGE_POLICY_RESULT": "success",
@@ -696,10 +697,10 @@ class PythonLintWorkflowTests(unittest.TestCase):
             "run: bash scripts/ci/ci.sh core-source", jobs["core-source"]
         )
         self.assertIn(
-            "run: bash scripts/ci/ci.sh core-host", jobs["core-host"]
+            "run: bash scripts/ci/ci.sh core-host-tests", jobs["core-host"]
         )
         self.assertIn(
-            "run: bash scripts/ci/ci.sh core-contracts-runtime",
+            "run: bash scripts/ci/ci.sh core-host-runtime",
             jobs["core-host-contracts"],
         )
         self.assertIn("run: bash scripts/ci/ci.sh core-api", jobs["core-api"])

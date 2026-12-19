@@ -68,12 +68,12 @@ command = "make static-chart-config"
 container = false
 
 [jobs.k3s-lint]
+environment = "ci-image"
 workflow = "ci"
-job = "k3s-offline"
+job = "image-policy"
 step = "Lint the k3s chart"
-command = 'PATH="$RUNNER_TEMP:$PATH" make static-k3s-lint'
+command = "make static-k3s-lint"
 container = false
-local = { command = "make static-k3s-lint" }
 
 [jobs.k3s-fixtures]
 workflow = "ci"
@@ -110,45 +110,70 @@ step = "Scan selected history and verify source packaging"
 command = "make static-source"
 container = false
 
+# The hosted workflow uses run-as-ci-user.sh for privileges and coverage
+# setup. The test commands also run directly as the local CI user.
 [jobs.core-unit]
+environment = "ci-image"
+workflow = "ci"
+job = "core-host"
+step = "Run checkout unit tests"
 command = "make test"
 container = false
-covered_by = "core-host"
 
 [jobs.core-shell]
+environment = "ci-image"
+workflow = "ci"
+job = "core-host"
+step = "Check core shell scripts"
 command = "bash scripts/ci/check-core-shell.sh"
 container = false
-covered_by = "core-host"
+profile = "lint"
 
 [jobs.core-syntax]
+environment = "ci-image"
+workflow = "ci"
+job = "core-host"
+step = "Check core Python syntax"
 command = "python3 scripts/ci/search_syntax.py"
 container = false
-covered_by = "core-host"
 
 [jobs.catalog-compose]
+workflow = "ci"
+job = "core-host-docker"
+step = "Validate the catalog Compose model"
 command = "make test-integration SUITE=catalog-compose"
 container = false
-covered_by = "core-host"
 
 [jobs.core-host-tests]
+environment = "ci-image"
+workflow = "ci"
+job = "core-host"
+step = "Run offline host tests"
 command = "make test-integration SUITE=core-offline"
 container = false
-covered_by = "core-host"
 
 [jobs.core-host-contracts]
+environment = "ci-image"
+workflow = "ci"
+job = "core-host-contracts"
+step = "Run host contract tests"
 command = "make test-integration SUITE=contracts"
 container = false
-covered_by = "core-contracts-runtime"
 
 [jobs.core-host-runtime]
+environment = "ci-image"
+workflow = "ci"
+job = "core-host-contracts"
+step = "Run offline runtime tests"
 command = "make test-integration SUITE=runtime-offline"
 container = false
-covered_by = "core-contracts-runtime"
 
 [jobs.core-host-runtime-docker]
-command = "make test-integration SUITE=runtime-docker"
+workflow = "ci"
+job = "core-host-docker"
+step = "Run Docker runtime tests"
+command = 'if [[ -n ${COVERAGE_FILE:-} ]]; then source scripts/ci/start-python-coverage.sh "$(dirname -- "$COVERAGE_FILE")"; fi; make test-integration SUITE=runtime-docker'
 container = true
-covered_by = "core-contracts-runtime"
 
 [jobs.api-builder]
 workflow = "ci"
@@ -521,19 +546,3 @@ command = "bash -e scripts/ci/run-source-restore.sh"
 container = false
 needs = ["package-source"]
 local = { command = 'bash scripts/ci/source-restore.sh "$RUNNER_TEMP/source-package" "$CI_HEAD_SHA" "$RUNNER_TEMP/source-restore"' }
-
-[jobs.core-host]
-workflow = "ci"
-job = "core-host"
-step = "Run host checks"
-container = true
-hosted = "Combined hosted core suite and coverage setup"
-command = "bash -e scripts/ci/run-core-host.sh"
-
-[jobs.core-contracts-runtime]
-workflow = "ci"
-job = "core-host-contracts"
-step = "Run host contract and runtime checks"
-container = true
-hosted = "Combined hosted contract and container runtime suite"
-command = "bash -e scripts/ci/run-core-contracts-runtime.sh"

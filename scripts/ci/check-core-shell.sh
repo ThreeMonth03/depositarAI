@@ -3,6 +3,7 @@ set -euo pipefail
 shell_files=(
   scripts/ci/check-core-shell.sh
   scripts/ci/run-as-ci-user.sh
+  scripts/ci/start-python-coverage.sh
   scripts/ci/test-integration.sh
   scripts/ci/install-compose.sh
   scripts/ci/install-test-engine.sh

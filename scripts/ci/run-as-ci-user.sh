@@ -4,7 +4,8 @@
 #   shell: bash scripts/ci/run-as-ci-user.sh [OUTPUT_DIR...] {0}
 # Each OUTPUT_DIR is created under RUNNER_TEMP for the ci user, so later root
 # steps can read it. RUNNER_TEMP keeps its owner, because the runner writes
-# the scripts of later steps there.
+# the scripts of later steps there. COVERAGE_FILE selects a shard to stamp
+# before the step runs. Pass its directory as an OUTPUT_DIR.
 set -euo pipefail
 
 if (($# < 1)); then
@@ -27,7 +28,16 @@ install -d -o ci -g ci -- "$scratch/home"
 chown --no-dereference ci:ci -- "$scratch" "$GITHUB_WORKSPACE"
 export HOME="$scratch/home" USER=ci LOGNAME=ci TMPDIR=/tmp
 
+# The runner or root owns the checkout's Git metadata. A local clone of the
+# checkout opens its .git directory directly, so trust both paths. The system
+# scope also applies to tests that set their own HOME.
+for path in "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/.git"; do
+  git config --system --replace-all --fixed-value \
+    safe.directory "$path" "$path"
+done
 as_ci=(setpriv --reuid=ci --regid=ci --clear-groups --no-new-privs)
-# The workspace's Git metadata can be owned by the runner or root.
-"${as_ci[@]}" git config --global --add safe.directory "$GITHUB_WORKSPACE"
+if [[ -n ${COVERAGE_FILE:-} ]]; then
+  "${as_ci[@]}" bash -e scripts/ci/start-python-coverage.sh \
+    "$(dirname -- "$COVERAGE_FILE")"
+fi
 exec "${as_ci[@]}" bash --noprofile --norc -eo pipefail "$step"
