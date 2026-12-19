@@ -224,7 +224,7 @@ class VisibilityTests(unittest.TestCase):
                 "spec": {"selector": {"matchLabels": {}}, "template": template}
             },
             create=lambda *_args, **_kwargs: None,
-            call=lambda *_args: None,
+            call=lambda *_args, **_kwargs: None,
             probe=lambda *_args: None,
             target=lambda *_args: ("uid", "192.0.2.1"),
             key="fixture-key",

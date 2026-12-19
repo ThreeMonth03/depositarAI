@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import DEFAULT, Mock, call, patch
 from urllib.parse import urlsplit
 
@@ -69,6 +70,7 @@ class ClusterCallTests(unittest.TestCase):
             self.cluster.call("delete", "service", "fixture")
         self.assertEqual(error.exception.returncode, 1)
         self.assertEqual(error.exception.stderr, b"kubectl failed")
+        self.assertEqual(error.exception.kubectl_subcommand, "delete")
 
     @staticmethod
     def pod(uid, address, *, terminating=False):
@@ -180,6 +182,8 @@ class RefreshTests(unittest.TestCase):
         }
         self.routed = "seed"
         self.cluster = refresh.Cluster(self.cfg, 0)
+        self.cluster_call = self.cluster.call
+        self.deploy_candidate = refresh.deploy
         self.manifests = {"seed": bundle.manifest_sha256}
         self.indexes = {self.seed.index: self.seed}
         self.users = {}
@@ -315,8 +319,33 @@ class RefreshTests(unittest.TestCase):
 
     def kube_call(self, verb, kind, *args, **_):
         if verb == "get" and kind == "deployment":
-            pod = {"spec": {"containers": [{"image": embedding.IMAGE}]}}
-            return {"spec": {"template": pod}}
+            selector = {refresh.SLOT: "seed"}
+            pod = {
+                "metadata": {"labels": selector.copy()},
+                "spec": {
+                    "containers": [
+                        {
+                            "image": embedding.IMAGE,
+                            "env": [],
+                            "volumeMounts": [],
+                        }
+                    ],
+                    "volumes": [
+                        {
+                            "name": "catalog-bundle",
+                            "persistentVolumeClaim": {},
+                        },
+                        {"name": "query-binding", "configMap": {}},
+                        {"name": "query-credentials", "secret": {}},
+                    ],
+                },
+            }
+            return {
+                "spec": {
+                    "selector": {"matchLabels": selector},
+                    "template": pod,
+                }
+            }
         self.assertEqual("service", kind)
         if verb == "get":
             return {
@@ -350,6 +379,43 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(binding, load_binding(path, self.bundle))
         release = active if self.wrong_candidate_manifest else candidate
         self.manifests[candidate["slot"]] = release["manifest"]
+
+    def use_candidate_rollout(self, *, ready_after, budget=None):
+        clock = self.use_patch(refresh, "time")
+        clock.monotonic.return_value = time.monotonic()
+        self.use_patch(refresh, "deploy", self.deploy_candidate)
+        self.use_patch(self.cluster, "call", self.cluster_call)
+
+        def run(command, *, input, timeout, **_):
+            verb, *args = command[5:]
+            value = {}
+            if verb == "create" and json.loads(input)["kind"] == "Deployment":
+                candidate = self.state()["pending"]
+                self.deployed_candidate = candidate
+                self.manifests[candidate["slot"]] = candidate["manifest"]
+                if budget is not None:
+                    clock.monotonic.return_value = (
+                        self.cluster.deadline - budget
+                    )
+            if verb == "rollout":
+                wait = int(
+                    args[-1].removeprefix("--timeout=").removesuffix("s")
+                )
+                elapsed = min(ready_after, wait, timeout)
+                clock.monotonic.return_value += elapsed
+                if ready_after > elapsed:
+                    raise subprocess.CalledProcessError(
+                        1, command, stderr=b"fixture rollout error"
+                    )
+            elif verb != "create":
+                value = self.kube_call(verb, *args)
+            return subprocess.CompletedProcess(
+                command, 0, stdout=json.dumps(value).encode()
+            )
+
+        process = SimpleNamespace(**vars(subprocess))
+        self.use_patch(refresh, "subprocess", process)
+        return self.use_patch(process, "run", side_effect=run)
 
     def send(self, request, *, timeout, **_):
         url = urlsplit(request.url)
@@ -599,6 +665,56 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(start + 35 * 60, self.cluster.deadline)
         self.assertEqual(["seed"], self.patches)
         self.assert_rolled_back()
+
+    def test_promotes_candidate_ready_after_30_seconds(self):
+        kube = self.use_candidate_rollout(ready_after=40)
+        report = self.run_window()
+        self.assertEqual("refreshed", report["status"])
+        self.assertEqual(self.state()["active"]["slot"], self.routed)
+        self.assertEqual([self.routed], self.patches)
+        [rollout] = [
+            c for c in kube.call_args_list if c.args[0][5] == "rollout"
+        ]
+        self.assertEqual("--timeout=600s", rollout.args[0][-1])
+        self.assertEqual(605, rollout.kwargs["timeout"])
+
+    def test_rollout_timeout_preserves_reserve_and_recovers(self):
+        kube = self.use_candidate_rollout(ready_after=60, budget=50.75)
+        self.set_window()
+        self.assertEqual(
+            (
+                1,
+                {
+                    "status": "failed",
+                    "reason": "k3s_refresh_blocked",
+                    "stage": "deploy_candidate",
+                    "exception": "CalledProcessError",
+                    "kubectl_subcommand": "rollout status",
+                },
+            ),
+            self.run_cli(),
+        )
+        [rollout] = [
+            c for c in kube.call_args_list if c.args[0][5] == "rollout"
+        ]
+        self.assertEqual("--timeout=45s", rollout.args[0][-1])
+        self.assertEqual(50, rollout.kwargs["timeout"])
+        self.assertEqual(["seed"], self.patches)
+        self.assert_rolled_back()
+        self.assertEqual("seed", self.routed)
+        previous = self.state()["previous"]
+        self.assertEqual(
+            self.deployed_candidate,
+            {key: previous[key] for key in self.deployed_candidate},
+        )
+
+    def test_exhausted_rollout_budget_skips_the_subprocess(self):
+        kube = self.use_candidate_rollout(ready_after=40, budget=5.75)
+        with self.assertRaisesRegex(TimeoutError, "^k3s_refresh_deadline$"):
+            self.run_window()
+        self.assertNotIn(
+            "rollout", [c.args[0][5] for c in kube.call_args_list]
+        )
 
     def test_candidate_manifest_mismatch_fails_before_readiness_retry(self):
         self.wrong_candidate_manifest = True
