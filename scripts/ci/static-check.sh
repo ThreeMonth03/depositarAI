@@ -34,6 +34,10 @@ case "${1:?Select a static check}" in
     git ls-files -z -- '*.lua' |
       xargs -0 -r luacheck --no-default-config --no-config --std ngx_lua --codes --
     ;;
+  shell)
+    base=$(base_commit)
+    bash scripts/ci/shellcheck-changed.sh "$base"
+    ;;
   type-baseline)
     base=$(base_commit)
     python3 -I -S -B scripts/ci/typecheck-baseline.py "$base"

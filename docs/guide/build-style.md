@@ -175,6 +175,17 @@ check every tracked Lua file against the OpenResty `ngx_lua` standard.
 Its installer verifies the source rock and unpacks the checksummed Ubuntu
 Lua 5.4, Argparse, and LuaFileSystem packages beside the launcher.
 
+### Shell checks
+
+The shared lint job runs these optional ShellCheck checks on changed
+shell files. Reviewdog blocks diagnostics on added lines, using the same
+base and diff filter as the Ruff import check.
+
+- `check-unassigned-uppercase` catches misspelled or uninitialized environment variable references.
+- `avoid-nullary-conditions` makes string tests explicit and catches missing comparisons.
+- `check-set-e-suppressed` exposes function and substitution contexts where Bash suppresses errexit.
+- `check-extra-masked-returns` catches failed commands whose status is hidden by an enclosing command.
+
 ### Programs belong in files
 
 Put a program longer than five lines in a file and call it from the

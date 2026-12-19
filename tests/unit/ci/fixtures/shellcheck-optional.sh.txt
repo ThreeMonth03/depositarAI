@@ -1,0 +1,6 @@
+printf '%s\n' "$MISSING"
+value=ready
+[ "$value" ]
+work() { false; printf 'ok'; }
+work && printf 'ok'
+printf '%s\n' "$(false)"
