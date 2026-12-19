@@ -1,11 +1,33 @@
 #!/usr/bin/env bash
-# Populate a writable staging mount. The host publishes it only on success.
+# Populate the lock environment in a local staging mount or hosted container.
 set -euo pipefail
 prefix=/opt/ci-env
-source_root=/opt/ci-source
+source_root=${1:?Expected a source checkout}
+schema_dir="$prefix/fixtures/k3s-staging-schemas"
+fixture_bin="$prefix/fixtures/observability"
 export PIP_CACHE_DIR=/opt/ci-downloads/pip UV_CACHE_DIR=/opt/ci-downloads/uv
 export npm_config_cache=/opt/ci-downloads/npm
-ln -s "$source_root" /opt/ci-runtime/source
+
+register_fixtures() {
+  if [[ -n ${GITHUB_PATH:-} ]]; then
+    printf '%s\n' "$fixture_bin" >> "$GITHUB_PATH"
+  fi
+  if [[ -n ${GITHUB_ENV:-} ]]; then
+    printf 'K3S_STAGING_SCHEMAS=%s\nOBSERVABILITY_FIXTURE_MMDB=%s/country.mmdb\n' \
+      "$schema_dir" "$fixture_bin" >> "$GITHUB_ENV"
+  fi
+}
+
+mkdir -p /opt/ci-runtime
+ln -sT "$source_root" /opt/ci-runtime/source
+if [[ ${2:-} == true ]]; then
+  test -s "$prefix/inventory.json"
+  register_fixtures
+  exit
+fi
+# A failed restore can leave a partial archive. Preserve the staging mount.
+mkdir -p "$prefix"
+find "$prefix" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
 mkdir "$prefix/project"
 cp "$source_root"/{pyproject.toml,README.md} "$prefix/project/"
 for package in search scripts; do
@@ -43,7 +65,8 @@ for entry in scripts/ci/jscpd web; do
   npm ls --prefix "$destination" --all --json > "$destination/packages.json"
 done
 
-bash "$source_root/scripts/ci/fetch-k3s-schemas.sh" "$prefix/fixtures/k3s-staging-schemas"
-bash "$source_root/scripts/ci/fetch-observability-fixtures.sh" "$prefix/fixtures/observability"
+bash "$source_root/scripts/ci/fetch-k3s-schemas.sh" "$schema_dir" >/dev/null
+bash "$source_root/scripts/ci/fetch-observability-fixtures.sh" "$fixture_bin" >/dev/null
 cd "$prefix"
-python3 -I -B "$(dirname -- "${BASH_SOURCE[0]}")/ci_image_inventory.py"
+python3 -I -B "$source_root/scripts/ci/ci_image_inventory.py"
+register_fixtures

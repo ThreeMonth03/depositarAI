@@ -15,114 +15,165 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  prepare-ci-image:
+    if: github.event.pull_request.draft != true
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      image: ${{ steps.registry.outputs.image }}
+      digest: ${{ steps.registry.outputs.digest }}
+      image_key: ${{ steps.keys.outputs.image_key }}
+      environment_key: ${{ steps.keys.outputs.environment_key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Compute CI image and environment keys
+        id: keys
+        run: bash scripts/ci/ci-image.sh keys >> "$GITHUB_OUTPUT"
+      - name: Resolve CI image digest
+        id: registry
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IMAGE_KEY: ${{ steps.keys.outputs.image_key }}
+          ALLOW_CI_IMAGE_PUSH: >-
+            ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+                (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        run: bash scripts/ci/ci-image.sh publish
+
   lint:
     if: github.event.pull_request.draft != true
+    needs: prepare-ci-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    permissions: &ci-image-read
+      contents: read
+      packages: read
+    container: &ci-image
+      # The preparation job validates the registry SHA-256 before emitting this reference.
+      image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      # The runner owns the mounted workspace and action file commands.
+      options: --user 0
+      env:
+        CI_ENV: /opt/ci-env
+    timeout-minutes: 12
     steps:
-      - name: Check out exact lint source
+      - &checkout-ci-image-source
+        name: Check out exact source
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - name: Identify the runner Python
-        id: python
-        run: python3 -c 'import sys; print("version=" + sys.version.split()[0])' >> "$GITHUB_OUTPUT"
-      - name: Restore pip downloads
-        id: pip-cache
+      - &restore-ci-env
+        name: Restore the lock environment
+        id: ci-env-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 2
         continue-on-error: true
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
-          path: ${{ runner.temp }}/depositar-pip
-          key: ${{ runner.os }}-${{ runner.arch }}-pip-${{ steps.python.outputs.version }}-${{ hashFiles('dependencies/pyproject.toml', 'dependencies/uv.lock') }}
-      - name: Install only the locked Python lint tools
+          path: /opt/ci-env
+          key: ci-env-${{ needs.prepare-ci-image.outputs.environment_key }}
+      - &provision-ci-env
+        name: Provision or link the lock environment
         env:
-          PIP_CACHE_DIR: ${{ runner.temp }}/depositar-pip
+          ENV_CACHE_HIT: ${{ steps.ci-env-cache.outputs.cache-hit }}
         run: |
-          python3 -m venv "$RUNNER_TEMP/depositar-lint"
-          bash scripts/ci/install-uv.sh "$RUNNER_TEMP/depositar-lint/bin"
-          PATH="$RUNNER_TEMP/depositar-lint/bin:$PATH" \
-            bash scripts/ci/python-lint.sh install-ci
-          "$RUNNER_TEMP/depositar-lint/bin/python" -m pip install \
-            --no-build-isolation --no-index --no-deps -e .
-          echo "$RUNNER_TEMP/depositar-lint/bin" >> "$GITHUB_PATH"
-      - name: Save pip downloads
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
+      - &save-ci-env
+        name: Save the lock environment on main
         if: >-
-          steps.pip-cache.outputs.cache-primary-key != '' &&
-          steps.pip-cache.outputs.cache-hit != 'true' &&
-          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.ci-env-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 2
         continue-on-error: true
         with:
-          path: ${{ runner.temp }}/depositar-pip
-          key: ${{ steps.pip-cache.outputs.cache-primary-key }}
-      - name: Install verified Hadolint, actionlint and reviewdog
-        run: bash scripts/ci/install-static-linters.sh "$RUNNER_TEMP/depositar-lint/bin"
+          path: /opt/ci-env
+          key: ci-env-${{ needs.prepare-ci-image.outputs.environment_key }}
       - name: Run shared static lint checks
+        id: lint
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh lint
 
-      - name: Install checkout test dependencies
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-        with:
-          extra-group: typecheck
       - name: Check retained embedded programs and baseline
+        id: embedded-programs
         env:
           PROGRAMS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh embedded-programs
       - name: Check Python types and baseline
+        id: python-types
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh python-types
+      - &write-ci-receipt
+        name: Write CI receipt
+        id: receipt
+        if: "!cancelled() && steps.checkout.outcome == 'success'"
+        env:
+          CI_COMPARISON_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_IMAGE_DIGEST: ${{ needs.prepare-ci-image.outputs.digest }}
+          CI_ENVIRONMENT_KEY: ${{ needs.prepare-ci-image.outputs.environment_key }}
+          CI_STEP_RESULTS: ${{ toJSON(steps) }}
+        run: python3 -B -m scripts.ci.ci_image_receipt
+      - &upload-ci-receipt
+        name: Upload CI receipt
+        if: "!cancelled() && steps.receipt.outcome == 'success'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-receipt-${{ github.job }}
+          path: ${{ runner.temp }}/ci-receipt/receipt.json
+          if-no-files-found: error
 
   web-static:
-    if: github.event.pull_request.draft != true
+    needs: prepare-ci-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    permissions: *ci-image-read
+    container: *ci-image
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - id: ci-tools
-        run: bash scripts/ci/github-env.sh versions
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ steps.ci-tools.outputs.node }}
-          package-manager-cache: false
-      # Load the action from the exact source checkout under a read-only token.
-      - uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-      - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
-      - run: bash scripts/ci/ci.sh web-static
+      - *checkout-ci-image-source
+      - *restore-ci-env
+      - *provision-ci-env
+      - *save-ci-env
+      - id: web-static
+        run: bash scripts/ci/ci.sh web-static
+      - *write-ci-receipt
+      - *upload-ci-receipt
 
   image-policy:
-    if: github.event.pull_request.draft != true
+    needs: prepare-ci-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    permissions: *ci-image-read
+    container: *ci-image
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 2
+      - *checkout-ci-image-source
+      - *restore-ci-env
+      - *provision-ci-env
+      - *save-ci-env
       - name: Validate the image policy and inventory
+        id: image-policy
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: bash scripts/ci/ci.sh image-policy
-      - name: Install verified Helm and Trivy
-        run: |
-          bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
-          bash scripts/ci/install-trivy.sh "$RUNNER_TEMP"
       - name: Check rendered chart policy
+        id: image-chart-policy
         run: bash scripts/ci/ci.sh image-chart-policy
+      - *write-ci-receipt
+      - *upload-ci-receipt
 
   k3s-offline:
     if: github.event.pull_request.draft != true
@@ -339,27 +390,22 @@ jobs:
 
   python-coverage:
     if: github.event_name == 'pull_request'
-    needs: [core-host, core-host-contracts]
+    needs: [core-host, core-host-contracts, prepare-ci-image]
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    permissions: *ci-image-read
+    container: *ci-image
+    timeout-minutes: 15
     steps:
-      - name: Check out the source exercised by the host jobs
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Install checkout test dependencies
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-        with:
-          extra-group: coverage-report
+      - *checkout-ci-image-source
+      - *restore-ci-env
+      - *provision-ci-env
       - name: Download host coverage data
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: python-coverage-*
           path: ${{ runner.temp }}/python-coverage-shards
       - name: Publish total and changed-line coverage
+        id: python-coverage
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bash scripts/ci/ci.sh python-coverage
@@ -371,6 +417,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
+      - *write-ci-receipt
+      - *upload-ci-receipt
 
   validate:
     # Keep the required check pending until the full run.

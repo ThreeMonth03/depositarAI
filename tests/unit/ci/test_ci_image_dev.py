@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci import ci_image, ci_image_dev, ci_image_scope, ci_job
+from scripts.ci import (
+    ci_image,
+    ci_image_dev,
+    ci_image_receipt,
+    ci_image_scope,
+    ci_job,
+)
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
@@ -190,3 +196,20 @@ def test_core_unit_lane_uses_make_with_local_scratch(checkout):
         root, root / "env", scratch, "image", "core-unit", command
     )
     assert f"type=bind,src={scratch / 'core-unit-tmp'},dst=/tmp" in args
+
+
+def test_hosted_receipt_includes_failed_and_unreached_checks():
+    jobs = ci_job.manifest(ROOT)
+    results = ci_image_receipt.job_results(
+        jobs,
+        "lint",
+        {
+            "lint": {"outcome": "success"},
+            "embedded-programs": {"outcome": "failure"},
+        },
+    )
+    assert results == {
+        "lint": {"result": "pass"},
+        "embedded-programs": {"result": "fail"},
+        "python-types": {"result": "skipped"},
+    }

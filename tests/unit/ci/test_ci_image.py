@@ -1,11 +1,14 @@
 """Test the CI image inputs and command line without a Docker daemon."""
 
 import os
+import re
+import shutil
 import stat
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts.ci import ci_image
 
@@ -31,6 +34,15 @@ def image_inputs(root: Path) -> tuple[Path, ...]:
     return inputs
 
 
+def environment_inputs(root: Path) -> None:
+    for path in (
+        *ci_image.ENVIRONMENT_INPUTS,
+        ci_image.BOOTSTRAP,
+        ci_image.BOOTSTRAP_INVENTORY,
+    ):
+        put(root, path, "recipe")
+
+
 def test_tag_includes_paths_and_tool_inputs(tmp_path):
     first = tmp_path / "first"
     second = tmp_path / "second"
@@ -51,39 +63,167 @@ def test_tag_includes_paths_and_tool_inputs(tmp_path):
 
 def test_lock_changes_environment_key_only(tmp_path):
     image_inputs(tmp_path)
-    for lock in ci_image.ENVIRONMENT_INPUTS:
-        put(tmp_path, lock, "lock")
-    cache = tmp_path / "cache"
-    identity = "sha256:" + "1" * 64
+    environment_inputs(tmp_path)
     original = ci_image.tag(tmp_path)
-    first = ci_image.environment_dir(tmp_path, cache, identity)
+    first = ci_image.environment_key(tmp_path)
     put(tmp_path, ci_image.LOCKS[0], "new lock")
     assert ci_image.tag(tmp_path) == original
-    assert ci_image.environment_dir(tmp_path, cache, identity) != first
-    before = ci_image.environment_dir(tmp_path, cache, identity)
+    assert ci_image.environment_key(tmp_path) != first
+    before = ci_image.environment_key(tmp_path)
     fetcher = Path("scripts/ci/fetch-observability-fixtures.sh")
     put(tmp_path, fetcher, "new fetcher")
-    assert ci_image.environment_dir(tmp_path, cache, identity) != before
-    second = "sha256:" + "2" * 64
-    assert ci_image.environment_dir(
-        tmp_path, cache, identity
-    ) != ci_image.environment_dir(tmp_path, cache, second)
+    assert ci_image.environment_key(tmp_path) != before
 
 
-def test_inventory_recipe_changes_environment_key(tmp_path, monkeypatch):
+def test_environment_key_binds_the_image_recipe(tmp_path, monkeypatch):
+    image_inputs(tmp_path)
+    environment_inputs(tmp_path)
     monkeypatch.setattr(ci_image, "ROOT", tmp_path)
-    for attribute in ("BOOTSTRAP", "BOOTSTRAP_INVENTORY"):
-        original = getattr(ci_image, attribute)
-        relative = Path("scripts/ci") / original.name
-        put(tmp_path, relative, "recipe")
-        monkeypatch.setattr(ci_image, attribute, tmp_path / relative)
-    for lock in ci_image.ENVIRONMENT_INPUTS:
-        put(tmp_path, lock, "lock")
-    cache = tmp_path / "cache"
-    identity = "sha256:" + "1" * 64
-    first = ci_image.environment_dir(tmp_path, cache, identity)
-    ci_image.BOOTSTRAP_INVENTORY.write_text("new recipe")
-    assert ci_image.environment_dir(tmp_path, cache, identity) != first
+    original = ci_image.environment_key(tmp_path)
+    put(tmp_path, ci_image.DOCKERFILE, "changed")
+    assert ci_image.environment_key(tmp_path) != original
+
+
+@pytest.mark.parametrize(
+    "recipe", (ci_image.BOOTSTRAP, ci_image.BOOTSTRAP_INVENTORY)
+)
+def test_checkout_recipe_changes_environment_key(tmp_path, recipe):
+    environment_inputs(tmp_path)
+    first = ci_image.environment_key(tmp_path)
+    put(tmp_path, recipe, "new recipe")
+    assert ci_image.environment_key(tmp_path) != first
+
+
+def preparation_step(step_id):
+    workflow = ci_image.ROOT / ".github/workflows/ci.yml"
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    return next(
+        step["run"]
+        for step in jobs["prepare-ci-image"]["steps"]
+        if step.get("id") == step_id
+    )
+
+
+def test_workflow_key_step_matches_local_image_and_environment(tmp_path):
+    output = tmp_path / "outputs"
+    subprocess.run(
+        ["bash", "-ec", preparation_step("keys")],
+        env={**os.environ, "GITHUB_OUTPUT": str(output)},
+        cwd=ci_image.ROOT,
+        check=True,
+        timeout=10,
+    )
+    tag = ci_image.tag(ci_image.ROOT)
+    assert dict(
+        line.split("=", 1) for line in output.read_text().splitlines()
+    ) == {
+        "image_key": tag.removeprefix("depositarai-ci:"),
+        "environment_key": ci_image.environment_key(ci_image.ROOT),
+    }
+
+
+WORKFLOW = ci_image.ROOT / ".github/workflows/ci.yml"
+PROVISION_STEP = "Provision or link the lock environment"
+
+
+def ci_image_jobs():
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    return sorted(
+        name
+        for name, job in jobs.items()
+        if job.get("container", {}).get("env", {}).get("CI_ENV")
+        == str(ci_image.ENVIRONMENT)
+    )
+
+
+def test_ci_image_jobs_include_the_migrated_checks():
+    assert {"lint", "web-static", "image-policy", "python-coverage"} <= set(
+        ci_image_jobs()
+    )
+
+
+@pytest.mark.parametrize("job", ci_image_jobs())
+def test_container_jobs_run_git_only_after_marking_the_workspace_safe(job):
+    # The job container runs as root on a runner-owned workspace, so git
+    # rejects the checkout until provisioning adds it to safe.directory.
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
+    names = [step.get("name") for step in steps]
+    early = [
+        step.get("name")
+        for step in steps[: names.index(PROVISION_STEP)]
+        if re.search(r"(?:^|[\s;&|($])git\s", step.get("run", ""))
+    ]
+    assert early == []
+
+
+@pytest.mark.parametrize("job", ci_image_jobs())
+def test_workflow_provisioning_matches_local_probe(job):
+    definition = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]
+    prefix = str(ci_image.ENVIRONMENT)
+    assert definition["container"]["env"]["CI_ENV"] == prefix
+    steps = {step.get("name"): step for step in definition["steps"]}
+    assert steps["Restore the lock environment"]["with"]["path"] == prefix
+    provision = steps[PROVISION_STEP]
+    command = (
+        'bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"'
+    )
+    assert command in ci_image.PROVISION_CHECK.read_text().splitlines()
+    assert provision["run"].splitlines() == [
+        'git config --global --add safe.directory "$GITHUB_WORKSPACE"',
+        command,
+    ]
+    assert provision["env"]["ENV_CACHE_HIT"] == (
+        "${{ steps.ci-env-cache.outputs.cache-hit }}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("pull", "may_push", "expected"),
+    [
+        ("manifest unknown", "false", "is missing"),
+        ("registry unavailable: 503 Service Unavailable", "true", "503"),
+        ("Digest: sha256:invalid", "false", "valid CI image digest"),
+        ("Digest: sha256:" + "b" * 64, "false", None),
+    ],
+)
+def test_workflow_registry_step(tmp_path, pull, may_push, expected):
+    docker = tmp_path / "docker"
+    shutil.copyfile(Path(__file__).parent / "fixtures/ci-registry.sh", docker)
+    docker.chmod(0o755)
+    output = tmp_path / "outputs"
+    result = subprocess.run(
+        ["bash", "-ec", preparation_step("registry")],
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_REPOSITORY_OWNER": "Example",
+            "GITHUB_ACTOR": "example",
+            "GITHUB_TOKEN": "test-token",
+            "IMAGE_KEY": "a" * 64,
+            "ALLOW_CI_IMAGE_PUSH": may_push,
+            "FIXTURE_PULL": pull,
+        },
+        cwd=ci_image.ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert "unexpected Docker invocation" not in result.stderr
+    image = "ghcr.io/example/depositarai-ci"
+    if expected:
+        assert result.returncode == 1
+        assert expected in result.stderr
+        if expected == "is missing":
+            assert f"{image}:{'a' * 64}" in result.stderr
+        assert not output.exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        digest = "sha256:" + "b" * 64
+        assert (
+            output.read_text() == f"image={image}@{digest}\ndigest={digest}\n"
+        )
 
 
 @pytest.mark.parametrize(
@@ -134,8 +274,7 @@ def test_non_container_lane_has_no_network():
 
 
 def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):
-    for lock in ci_image.ENVIRONMENT_INPUTS:
-        put(tmp_path, lock, "lock")
+    environment_inputs(tmp_path)
     monkeypatch.setattr(ci_image, "docker_run", lambda _network: ["docker"])
 
     def install(command, *, check, stdout):
