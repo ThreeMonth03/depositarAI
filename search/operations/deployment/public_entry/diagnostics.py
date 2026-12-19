@@ -138,8 +138,12 @@ def command_failure(error):
     if isinstance(error, subprocess.TimeoutExpired):
         return {"exit_code": None, "timed_out": True}
     if isinstance(error, OSError):
-        number = error.errno if type(error.errno) is int else None
-        return {"errno": errno.errorcode.get(number)}
+        number = error.errno
+        return {
+            "errno": errno.errorcode.get(number)
+            if type(number) is int
+            else None
+        }
     return {}
 
 

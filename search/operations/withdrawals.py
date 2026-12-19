@@ -16,6 +16,7 @@ import math
 import os
 import re
 import time
+from typing import Literal, overload
 
 from search import eligibility
 from search.catalog.bundle import CatalogBundle
@@ -49,7 +50,15 @@ class WithdrawalError(ValueError):
     """``args[0]`` is one of :data:`ERROR_CODES`."""
 
 
-def _directory(store, *, create):
+@overload
+def _directory(store, *, create: Literal[True]) -> int: ...
+
+
+@overload
+def _directory(store, *, create: Literal[False]) -> int | None: ...
+
+
+def _directory(store, *, create: bool) -> int | None:
     try:
         return private_io.open_child_directory(store.fd, eligibility.DIRECTORY)
     except FileNotFoundError:

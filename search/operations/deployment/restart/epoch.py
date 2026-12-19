@@ -110,15 +110,16 @@ def _successor(entry):
 
 
 def _check_intent(intent, name):
+    if type(intent) is not dict:
+        raise EpochError("runtime_recovery_epoch_invalid")
+    receipts = intent.get("superseded_receipts")
     _require(
-        type(intent) is dict
-        and intent.get("schema_version") == 1
+        intent.get("schema_version") == 1
         and intent.get("status") == "recovery_started"
         and intent.get("epoch") == name
-        and type(intent.get("superseded_receipts")) is list
+        and type(receipts) is list
         and all(
-            type(item) is str and _RECEIPT.fullmatch(item)
-            for item in intent["superseded_receipts"]
+            type(item) is str and _RECEIPT.fullmatch(item) for item in receipts
         )
     )
 
@@ -172,7 +173,7 @@ def latest(store):
     """The newest completed epoch as ``(name, intent, complete)``, or None."""
     for name in reversed(names(store)):
         intent, complete = read(store, name)
-        if complete is not None:
+        if intent is not None and complete is not None:
             return name, intent, complete
     return None
 
@@ -228,7 +229,7 @@ def require_room(store):
     """
     found = names(store)
     number = 1 + max(
-        (int(NAME.fullmatch(name)[1]) for name in found), default=0
+        (int(name.removeprefix("epoch-")) for name in found), default=0
     )
     _require(len(found) < MAX_EPOCHS and number <= 9999, "limit")
     return number

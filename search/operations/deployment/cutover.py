@@ -119,13 +119,14 @@ class _Checks:
             check = getattr(error, "check", None)
             if self.preserve and check is not None:
                 name = _SWITCH_CHECKS.get(check.value[1], name)
-            code = _reason(name, error)
+            helper = getattr(error, "helper_name", None)
+            code = _reason(name, error, helper)
             self.report["checks"][name] = {"status": "blocked", "code": code}
             self.report["reason"] = code
             if code == model_volume.CLEANUP_FAILED:
                 self.report["recovery"] = {
                     "reason": code,
-                    "helper": error.helper_name,
+                    "helper": helper,
                     "steps": list(model_volume.CLEANUP_STEPS),
                 }
             if self.preserve:
@@ -137,10 +138,8 @@ class _Checks:
             )
 
 
-def _reason(name, error):
-    if error.args == (model_volume.CLEANUP_FAILED,) and getattr(
-        error, "helper_name", None
-    ):
+def _reason(name, error, helper):
+    if error.args == (model_volume.CLEANUP_FAILED,) and helper:
         return model_volume.CLEANUP_FAILED
     if type(error) is CutoverError and str(error) in ERROR_CODES:
         return str(error)

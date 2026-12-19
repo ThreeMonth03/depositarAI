@@ -1,5 +1,6 @@
 """Read donor dependencies without changing the catalog data recipe."""
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from search.catalog.bundle import CatalogBundle
@@ -29,6 +30,41 @@ def _completed_first_pass(root, plan, target):
     return True
 
 
+def _valid_hit(hit: object, documents: Mapping[str, object]) -> bool:
+    return (
+        type(hit) is dict
+        and set(hit)
+        == {
+            "dataset_id",
+            "source_slot",
+            "source_manifest_sha256",
+            "source_dataset_id",
+            "record_sha256",
+        }
+        and type(hit["dataset_id"]) is str
+        and hit["dataset_id"] in documents
+        and type(hit["source_dataset_id"]) is str
+        and type(hit["source_slot"]) is str
+        and reuse.SLOT.fullmatch(hit["source_slot"]) is not None
+        and all(
+            type(hit[key]) is str and reuse.SHA256.fullmatch(hit[key])
+            for key in ("source_manifest_sha256", "record_sha256")
+        )
+    )
+
+
+def _require_hits(hits: object, documents: object) -> None:
+    if (
+        type(documents) is not dict
+        or type(hits) is not list
+        or len(hits) > len(documents)
+        or not all(_valid_hit(hit, documents) for hit in hits)
+    ):
+        raise reuse.RuntimeError("catalog_vector_reuse_evidence_invalid")
+    datasets = [hit["dataset_id"] for hit in hits]
+    reuse._require(datasets == sorted(set(datasets)))
+
+
 def unfinished_donors(root, plan):
     """Return slot/digest pairs needed to resume a zero-pass vector build.
 
@@ -55,8 +91,7 @@ def unfinished_donors(root, plan):
         and Path(plan["bundle_path"]).name == "sha256-" + target["bundle_id"]
     )
     hits = intent["hits"]
-    reuse._require(type(intent["metadata_sha256"]) is dict)
-    reuse._require_hits(hits, intent["metadata_sha256"])
+    _require_hits(hits, intent["metadata_sha256"])
     if not hits or _completed_first_pass(root, plan, target):
         return set()
     return {

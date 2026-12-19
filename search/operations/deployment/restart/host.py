@@ -210,13 +210,18 @@ def _networks(docker, networks, members):
     found = image_build._json(
         docker.call(["network", "inspect", *sorted(networks)])
     )
+    if type(found) is not list:
+        raise HostError("runtime_recovery_network_changed")
+    rows = []
+    for row in found:
+        if type(row) is not dict:
+            raise HostError("runtime_recovery_network_changed")
+        rows.append(row)
     _require(
-        type(found) is list
-        and all(type(row) is dict for row in found)
-        and {row.get("Name"): row.get("Id") for row in found} == networks,
+        {row.get("Name"): row.get("Id") for row in rows} == networks,
         "network_changed",
     )
-    for row in found:
+    for row in rows:
         _require(set(row.get("Containers") or {}) <= members, "peer_unknown")
 
 

@@ -77,6 +77,11 @@ def release_project(compose):
     """Recover the project name from the sealed release network binding."""
     if not enabled(compose):
         return None
+    return _required_project(compose)
+
+
+def _required_project(compose) -> str:
+    _require(enabled(compose))
     name = compose["networks"]["sessions"]["name"]
     _require(type(name) is str and name.endswith(NETWORK_SUFFIX))
     return validate_session_project(name.removesuffix(NETWORK_SUFFIX))
@@ -204,7 +209,8 @@ def _verify_manifest(fd):
     base, last_increment = False, 0
     for line in raw.splitlines():
         entry = AOF_ENTRY.fullmatch(line)
-        _require(entry is not None)
+        if entry is None:
+            raise SessionStoreError()
         name, seq, kind, role = entry.groups()
         if role == b"h":
             # Redis can unlink history before publishing the next manifest.
@@ -369,7 +375,7 @@ def _recorded(release, *, allow_legacy_logging=False):
     root = root_for(release)
     fd = private_io.open_directory(root)
     try:
-        compose = _config(root, release_project(release))
+        compose = _config(root, _required_project(release))
         if allow_legacy_logging and _compose_seal(fd) != private_io.canonical(
             compose
         ):
@@ -392,7 +398,7 @@ def verify(release, rows, network, webs, *, allow_legacy_logging=False):
             compose, identity = _recorded(release, allow_legacy_logging=True)
         else:
             identity = recorded(release)
-            compose = _config(root_for(release), release_project(release))
+            compose = _config(root_for(release), _required_project(release))
         project = compose["name"]
         _verify(
             compose,
@@ -418,7 +424,7 @@ def verify_recoverable(release, docker, web_ids, identity, *, running):
     """Check the recorded store capability before recovery can start it."""
     try:
         root = root_for(release)
-        project = release_project(release)
+        project = _required_project(release)
         if not running:
             fd = private_io.open_directory(root)
             try:
