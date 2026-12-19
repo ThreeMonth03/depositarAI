@@ -91,6 +91,18 @@ _UNSAFE_PERIOD_EDIT = re.compile(
 )
 
 
+_REFERENTIAL_YEAR = re.compile(
+    r"(?:only\s+)?(?:the\s+)?ones\s+from\s+([12]\d{3})[\s.!?]*$", re.I
+)
+
+
+def checked_coverage_edit(query, previous):
+    target = cues.switch_operand(query) or ""
+    if previous and (match := _REFERENTIAL_YEAR.fullmatch(target)):
+        return Interval(start=match[1], end=match[1]), query
+    return coverage_edit_guard(query, previous)
+
+
 def coverage_edit_guard(query, previous):
     """Return a checked single-bound edit or the unrepresentable clause."""
     for clause in extract.query_clauses(query):
@@ -127,7 +139,7 @@ def coverage_edit_guard(query, previous):
 
 def _commit_period(request, plan, before, proposed, calendar):
     query = request.query
-    if edit := coverage_edit_guard(query, before):
+    if edit := checked_coverage_edit(query, before):
         interval, clause = edit
         return interval or before, None if interval else clause
     if cues.before_final_time_clear(query) is not None or any(

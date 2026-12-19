@@ -1,10 +1,11 @@
-"""Ground clarification choices in the user's own words."""
+"""Ground wording about prior choices and changes of subject."""
 
 import re
 import unicodedata
 from dataclasses import dataclass
 
 from .calendar_eras import number
+from .calendar_masking import without_quoted_titles
 from .civil_dates import stated_civil_periods
 from .file_edits import MAX_FORMAT_VALUES, REPLACEMENT
 from .file_grounding import (
@@ -246,3 +247,78 @@ def _ordered_options(text, options):
             return False
         end = start + len(option)
     return True
+
+
+_SWITCH_SEARCH = r"(?:find|(?:search|look) for|show(?: me)?)"
+_TOPIC_SWITCH = re.compile(
+    rf"^(?:(?:不要[這这][個个]了\s*[,，、。]\s*)?"
+    rf"(?:(?:那)?[請请]?\s*)(?:改[找查搜]|[換换]找)\s*"
+    rf"|(?:please\s+)?(?:switch to|(?:search|look) instead for"
+    rf"|instead,?\s+{_SWITCH_SEARCH})\s+)",
+    re.I,
+)
+_SWITCH_SUFFIX = re.compile(
+    rf"^(?:please\s+)?{_SWITCH_SEARCH}\s+(?P<target>.+?)\s+instead"
+    rf"(?=\s*(?:[,.!?;]|$))",
+    re.I,
+)
+_KEEP_FILTERS = re.compile(
+    r"(?:[,，;；]\s*|\s+)(?:(?:keep(?:ing)?|with)\s+the same "
+    r"(?:filters|conditions)|[條条]件不[變变])[\s.!?。]*$",
+    re.I,
+)
+_KEEP_SWITCH_AREA = re.compile(
+    r"\s+in the same (?:area|region)[\s.!?。]*$", re.I
+)
+_REFERENTIAL_SWITCH = re.compile(
+    r"^(?:(?:only|just)\s+)?(?:the\s+)?(?:ones?\b|"
+    r"(?:newer|older|latest|[\w-]+ly)\s+ones?\b|"
+    r"(?:english|chinese)(?:[- ]language)?\s+(?:data\s*sets?|files?)\b)"
+    r"|^(?:只(?:看|找|要)\s*)?(?:(?:[新舊旧]一[點点]|[更較较][新舊旧])的?"
+    r"|(?:英|中)(?:文|[語语])(?:版|[資资]料集?|[數数][據据])的?)$",
+    re.I,
+)
+_SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
+_RETAIN_CONDITIONS = re.compile(
+    r"沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]|照之前"
+    r"|(?:之前|先前|上次|前次|原[本先])[^,。;]{0,30}(?:一[樣样]|相同|一致)"
+)
+
+
+def switch_operand(query):
+    """Read the text after a replacement cue or before postfix instead."""
+    if match := _TOPIC_SWITCH.match(query):
+        return query[match.end() :]
+    if match := _SWITCH_SUFFIX.match(without_quoted_titles(query)):
+        start, end = match.span("target")
+        return query[start:end] + query[match.end() :]
+    return None
+
+
+def keeps_switch_area(query):
+    return bool(_KEEP_SWITCH_AREA.search(without_quoted_titles(query)))
+
+
+def replacement_subject(query):
+    """Return the explicit replacement topic apart from trailing conditions."""
+    target = switch_operand(query)
+    if not target:
+        return None
+    unquoted = without_quoted_titles(target)
+    if _KEEP_FILTERS.search(unquoted):
+        return None
+    if suffix := _KEEP_SWITCH_AREA.search(unquoted):
+        target, unquoted = target[: suffix.start()], unquoted[: suffix.start()]
+    if clause_break := _SWITCH_CLAUSE_BREAK.search(unquoted):
+        if _RETAIN_CONDITIONS.search(unquoted, clause_break.end()):
+            return None
+        target = target[: clause_break.start()]
+    return (
+        None
+        if _REFERENTIAL_SWITCH.search(without_quoted_titles(target.strip()))
+        else target.strip()
+    )
+
+
+def retains_conditions(query):
+    return bool(_RETAIN_CONDITIONS.search(without_quoted_titles(query)))

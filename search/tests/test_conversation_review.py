@@ -2,9 +2,17 @@
 
 from unittest.mock import patch
 
+from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
 from search.tests.conversation_test_support import ConversationHTTPCase
 from search.tests.fixtures import IDS
+
+FILTERS = {
+    "place": "region:北部",
+    "time": {"start": "2010", "end": "2012"},
+    "formats": {"include": ["CSV"]},
+}
+BROWSE = SearchState(browse=True, **FILTERS).model_dump()
 
 
 class ConversationReviewTests(ConversationHTTPCase):
@@ -98,3 +106,116 @@ class ConversationReviewTests(ConversationHTTPCase):
                     self.assertEqual(query, result["state"]["topic"])
                     self.assertIsNone(result["state"].get("place"))
                     self.assertIn(label, " ".join(result["notices"]))
+
+    def test_f3_referential_switch_keeps_topic_and_conditions(self):
+        for query, name, planned, time in (
+            ("Instead find newer ones", "air quality", None, None),
+            (
+                "Instead find the ones from 2015",
+                "air quality",
+                None,
+                {"start": "2015", "end": "2015"},
+            ),
+            (
+                "Instead find only the hourly ones",
+                "air quality",
+                "hourly air quality",
+                None,
+            ),
+            ("Instead find English datasets", "air quality", None, None),
+            ("改找新一點的", "空氣品質", None, None),
+            ("改找英文版的", "空气质量", None, None),
+        ):
+            with self.subTest(query=query):
+                previous = SearchState(topic=name, **FILTERS).model_dump()
+                state = self.planned(
+                    query,
+                    previous=previous,
+                    topic=planned,
+                    time=time or "keep",
+                )["state"]
+                self.assertIn(name, state["topic"])
+                self.assertEqual(previous["place"], state["place"])
+                self.assertEqual(previous["formats"], state["formats"])
+                self.assertEqual(time or previous["time"], state["time"])
+
+    def test_f4_place_only_switch_keeps_browse_filters(self):
+        for query, topic in (
+            ("改找高雄市", "高雄市"),
+            ("改找高雄的数据", "高雄"),
+            ("Switch to Kaohsiung City", "Kaohsiung City"),
+            ("Instead find Kaohsiung City", "Kaohsiung City"),
+        ):
+            with self.subTest(query=query):
+                state = self.planned(
+                    query, previous=BROWSE, topic=topic, action="new_search"
+                )["state"]
+                self.assertTrue(state["browse"])
+                self.assertEqual("county:64000", state["place"])
+                for key in ("time", "formats"):
+                    self.assertEqual(BROWSE[key], state[key])
+
+    def test_f5_switch_applies_written_area(self):
+        for query, topic in (
+            ("改找高雄市的紙鳶放飛次數", "紙鳶放飛次數"),
+            ("改找高雄市的纸鸢放飞次数", "纸鸢放飞次数"),
+            (
+                "Instead find kite launch counts in Kaohsiung City",
+                "kite launch counts",
+            ),
+        ):
+            with self.subTest(query=query):
+                state = self.planned(
+                    query, previous=BROWSE, topic=topic, action="new_search"
+                )["state"]
+                self.assertEqual(topic, state["topic"])
+                self.assertEqual("prefer:64000", state["place"])
+                self.assertIsNone(state["formats"])
+                self.assertIsNone(state["time"])
+
+    def test_f5_switch_honors_retention_wording(self):
+        for query, topic, groups in (
+            ("改找紙鳶放飛次數 條件不變", "紙鳶放飛次數", FILTERS),
+            ("改找纸鸢放飞次数 条件不变", "纸鸢放飞次数", FILTERS),
+            (
+                "Instead find kite launch counts, keep the same filters",
+                "kite launch counts",
+                FILTERS,
+            ),
+            (
+                "Instead find kite launch counts with the same conditions",
+                "kite launch counts",
+                FILTERS,
+            ),
+            (
+                "Instead find kite launch counts in the same area",
+                "kite launch counts",
+                ("place",),
+            ),
+        ):
+            with self.subTest(query=query):
+                state = self.planned(
+                    query, previous=BROWSE, topic=topic, action="new_search"
+                )["state"]
+                self.assertEqual(topic, state["topic"])
+                for key in FILTERS:
+                    self.assertEqual(
+                        BROWSE[key] if key in groups else None, state.get(key)
+                    )
+
+    def test_f8_switch_phrasing_replaces_browse_subject(self):
+        for query, topic in (
+            ("Find kite launch counts instead", "kite launch counts"),
+            ("Search for kite launch counts instead", "kite launch counts"),
+            ("Instead search for kite launch counts", "kite launch counts"),
+            ("Instead, look for kite launch counts", "kite launch counts"),
+            ("Instead show me kite launch counts", "kite launch counts"),
+            ("請改找紙鳶放飛次數", "紙鳶放飛次數"),
+            ("那改找紙鳶放飛次數", "紙鳶放飛次數"),
+            ("改搜纸鸢放飞次数", "纸鸢放飞次数"),
+        ):
+            with self.subTest(query=query):
+                state = self.planned(
+                    query, previous=BROWSE, topic=topic, action="new_search"
+                )["state"]
+                self.assertEqual(SearchState(topic=topic).model_dump(), state)

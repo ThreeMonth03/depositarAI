@@ -124,7 +124,6 @@ from .file_grounding import (
     paired_conditions,
     request_extension_operand,
     stated_format_edit,
-    stated_formats,
     without_file_description,
 )
 from .notice_codes import NoticeText, coded
@@ -135,6 +134,7 @@ from .planner_models import (
     TurnPlan,
 )
 from .public_replies import MESSAGES, UNAVAILABLE
+from .switch_cues import keeps_switch_area
 from .time import (
     relative_literals,
     time_only,
@@ -1991,9 +1991,9 @@ def _switch_base(request, plan):
         kept.add("place")
     if cues.retains_conditions(remainder):
         kept.update(_lexical_carries(remainder))
-    if _carries_named_format(request, decisions):
+    if files_check.carries_named_format(request, decisions):
         kept.add("format")
-    if places.relative_location(request.query):
+    if places.relative_location(request.query) or keeps_switch_area(remainder):
         kept.add("place")
     state = SearchState()
     for group in kept:
@@ -2031,20 +2031,6 @@ def _lexical_carries(query):
     ):
         if re.search(names, query):
             yield group
-
-
-def _carries_named_format(request, decisions):
-    decision = decisions.format if decisions else None
-    current = request.state.formats
-    if not current or not decision or decision.operation != "keep":
-        return False
-    quote = decision.text
-    return (
-        decision.source == "turn"
-        and quote in extract.without_titles(request.query)
-        and re.match(r"只(?:看|用|要)\s*原[來来本]的?\s*", quote)
-        and set(current.include) == stated_formats(quote)
-    )
 
 
 def _check_search_request(request, plan):
@@ -2168,7 +2154,7 @@ def _guard_coverage_edit(planned, request):
         return planned
     if planned.switch_topic or _switches_topic(request) or request.pending:
         return planned
-    edit = time_check.coverage_edit_guard(request.query, request.state.time)
+    edit = time_check.checked_coverage_edit(request.query, request.state.time)
     if edit is None:
         return planned
     interval, clause = edit
@@ -3183,7 +3169,7 @@ class ConversationEngine:
             return await _file_rows_reply(request, call, response)
         if prepared := await _series_refinement(request, self.settings):
             return prepared
-        if not isinstance(request, ChoiceTurn) and places.state_area_edit(
+        if not isinstance(request, ChoiceTurn) and place_check.state_area_edit(
             request
         ):
             return PreparedTurn(plan=place_check.area_refinement())

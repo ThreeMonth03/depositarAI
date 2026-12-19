@@ -930,38 +930,6 @@ def _area_codes(key):
     return {key}
 
 
-_AREA_CLEAR = re.compile(
-    r"不限地[區区]|(?:清除|取消)地[區区](?:篩選|筛选)?|"
-    r"any (?:area|region)|(?:clear|remove) (?:the )?(?:area|region) filter",
-    re.I,
-)
-_AREA_ONLY = re.compile(
-    r"^(?:只看|只查|[僅仅]限|only\b|(?:focus on|narrow to)\s+)\s*", re.I
-)
-
-
-def area_edit(query):
-    """Read a whole area change, including an explicit clear."""
-    text = query.strip(" .!?。！？")
-    if _AREA_CLEAR.fullmatch(text):
-        return "clear", None
-    target = _AREA_ONLY.sub("", text)
-    if update := area_update(target, whole=True):
-        return "set", update[1].replace("prefer:", "county:", 1)
-    if area := filter_operand(target.removesuffix(" instead")):
-        return "set", area
-    return None
-
-
-def state_area_edit(request):
-    if request.pending or not request.state.has_search:
-        return None
-    edit = area_edit(request.query)
-    if edit and (request.state.browse or edit[0] == "clear"):
-        return edit
-    return None
-
-
 def manual_area(request, clears_all):
     if request.map_area:
         return request.map_area

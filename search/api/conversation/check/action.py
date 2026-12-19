@@ -12,6 +12,7 @@ from ...shared.stages import (
 )
 from .. import cues, extract
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
+from ..file_grounding import stated_formats
 from ..planner_models import PlannerTurnPlan, TurnPlan
 from ..public_replies import MESSAGES
 from ..translation import needs_translation
@@ -529,12 +530,30 @@ def record_check(plan, *, status=None):
         record_planning("Check", {"action": action, "fields": fields})
 
 
+def carries_named_format(request, decisions):
+    decision = decisions.format if decisions else None
+    current = request.state.formats
+    if not current or not decision or decision.operation != "keep":
+        return False
+    quote = decision.text
+    return (
+        decision.source == "turn"
+        and quote in extract.without_titles(request.query)
+        and re.match(r"只(?:看|用|要)\s*原[來来本]的?\s*", quote)
+        and set(current.include) == stated_formats(quote)
+    )
+
+
 def checks_literal_switch(plan, request):
     # Decided plans already account for each literal condition. Full legacy
     # search requests also need this after replacing the committed subject.
     return bool(
         plan.decisions
         or plan.action == "new_search"
-        and request.state.topic
-        and next(topic_check.stated_search_subjects(request.query), None)
+        and (
+            request.state.browse
+            and cues.switches_topic(request.query, "")
+            or request.state.topic
+            and next(topic_check.stated_search_subjects(request.query), None)
+        )
     )
