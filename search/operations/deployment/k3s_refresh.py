@@ -44,6 +44,9 @@ from search.transport.version import verify_ready
 NAMESPACE = "depositarai-shadow"
 VERIFY_RESERVE = 120
 ROLLBACK_RESERVE = 60
+# The conversation API startup probe allows 60 failures at 10 s intervals.
+MAX_ROLLOUT_WAIT = 600
+ROLLOUT_TIMEOUT_MARGIN = 5
 READINESS_RETRY_DELAY = 3
 
 
@@ -108,15 +111,31 @@ class Cluster:
         self.key = read_secret(Path(config["api_key"]))
         self.deadline = deadline
 
-    def call(self, *args, body=None, timeout=35):
+    def call(self, *args, body=None, timeout=35, kubectl_timeout_margin=None):
+        command = self.prefix + list(args)
         seconds = remaining(self.deadline, timeout)
-        run = subprocess.run(
-            self.prefix + list(args),
-            input=None if body is None else json.dumps(body).encode("utf-8"),
-            capture_output=True,
-            timeout=seconds,
-            check=True,
-        )
+        if kubectl_timeout_margin is not None:
+            seconds = int(seconds)
+            wait = seconds - kubectl_timeout_margin
+            if wait <= 0:
+                raise TimeoutError("k3s_refresh_deadline")
+            command.append(f"--timeout={wait}s")
+        try:
+            run = subprocess.run(
+                command,
+                input=None
+                if body is None
+                else json.dumps(body).encode("utf-8"),
+                capture_output=True,
+                timeout=seconds,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            if args[:2] == ("rollout", "status"):
+                vars(error)["kubectl_subcommand"] = "rollout status"
+            elif args and args[0] in {"create", "delete", "get", "patch"}:
+                vars(error)["kubectl_subcommand"] = args[0]
+            raise
         return strict_json(run.stdout) if args[-2:] == ("-o", "json") else None
 
     def get(self, kind, *args, timeout=35) -> dict:
@@ -385,7 +404,14 @@ def deploy(cluster, claim, active, candidate, binding, password):
         },
     )
     cluster.create("Deployment", new, spec=spec)
-    cluster.call("rollout", "status", "deployment/" + new, "--timeout=30s")
+    # The candidate deadline already leaves the verification reserve free.
+    cluster.call(
+        "rollout",
+        "status",
+        "deployment/" + new,
+        timeout=MAX_ROLLOUT_WAIT + ROLLOUT_TIMEOUT_MARGIN,
+        kubectl_timeout_margin=ROLLOUT_TIMEOUT_MARGIN,
+    )
 
 
 def recover(cluster, state, save, seed_index):
@@ -659,6 +685,8 @@ def main(argv=None):
         }
         if isinstance(error, APIStatusError):
             result["http_status"] = error.http_status
+        if subcommand := getattr(error, "kubectl_subcommand", None):
+            result["kubectl_subcommand"] = subcommand
         print(json.dumps(result))
         return 1
     print(json.dumps(result))
