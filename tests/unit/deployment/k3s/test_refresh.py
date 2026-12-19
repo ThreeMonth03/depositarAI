@@ -7,8 +7,9 @@ import subprocess
 import sys
 import time
 import unittest
+from configparser import ConfigParser
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,6 +22,7 @@ from search.api.retrieval.index import load_binding
 from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
 from search.operations.catalog import access, transport, writer
+from search.operations.deployment import k3s_preflight
 from search.operations.deployment import k3s_refresh as refresh
 from search.operations.metadata import sync
 from search.transport.http import HTTPResponse, UrllibTransport
@@ -36,6 +38,70 @@ POD_IP = "10.91.0.11"
 REVISION = "1" * 40
 KEY = "a" * 64
 EXTENT_A, EXTENT_B = [121, 25], [139.7, 35.6]
+
+
+@pytest.mark.parametrize(
+    ("instant", "budget"),
+    [
+        ("19:29:59.999999", None),
+        ("19:30:00", 3900),
+        ("19:31:59.999999", 3780.000001),
+        ("19:32:00", None),
+        ("20:35:00", None),
+        ("20:40:00", None),
+    ],
+)
+def test_prepare_window(instant, budget):
+    now = datetime.fromisoformat(f"2026-12-18T{instant}+00:00")
+    schedule = refresh.window(now)
+    if budget is None:
+        assert schedule is None
+    else:
+        assert (schedule.prepare_end - now).total_seconds() == budget
+        assert (schedule.promote_start - schedule.prepare_end).seconds == 300
+        assert (schedule.promote_end - schedule.promote_start).seconds == 300
+
+
+@pytest.mark.parametrize(
+    ("instant", "budget"),
+    [
+        ("20:39:59.999999", None),
+        ("20:40:00", 300),
+        ("20:42:59.999999", 120.000001),
+        ("20:43:00", None),
+        ("20:45:00", None),
+    ],
+)
+def test_promotion_admission(instant, budget):
+    now = datetime.fromisoformat(f"2026-12-18T{instant}+00:00")
+    schedule = refresh.window(now.replace(hour=19, minute=30, second=0))
+    with patch.object(refresh, "datetime") as clock:
+        clock.now.return_value = now
+        with patch.object(refresh.time, "monotonic", return_value=100):
+            if budget is None:
+                with pytest.raises(refresh.RefreshDeferred):
+                    refresh.promotion_deadline(schedule, 1000)
+            else:
+                deadline = refresh.promotion_deadline(schedule, 1000)
+                assert deadline == 100 + budget
+
+
+def test_host_units_match_operator_windows():
+    units = Path(__file__).resolve().parents[4] / "deploy" / "systemd"
+    timer, service = ConfigParser(), ConfigParser()
+    timer.read(units / "depositarai-k3s-refresh.timer")
+    service.read(units / "depositarai-k3s-refresh.service.example")
+    _, start, zone = timer["Timer"]["OnCalendar"].split()
+    assert zone == "UTC"
+    assert not timer["Timer"].getboolean("Persistent")
+    now = datetime.fromisoformat(f"2026-12-18T{start}+00:00")
+    schedule = refresh.window(now)
+    assert schedule.prepare_end - now == refresh.PREPARE_BUDGET
+    timeout = service["Service"]["TimeoutStartSec"]
+    minutes = int(timeout.removesuffix("min"))
+    assert now + timedelta(
+        minutes=minutes
+    ) == schedule.promote_end + timedelta(minutes=1)
 
 
 class ClusterCallTests(unittest.TestCase):
@@ -214,6 +280,11 @@ class RefreshTests(unittest.TestCase):
             return_value=REVISION,
         )
         self.clock = self.use_patch(refresh, "datetime")
+        self.clock.now.side_effect = lambda _: self.wall
+        self.tick = time.monotonic()
+        self.time = self.use_patch(refresh, "time", wraps=time)
+        self.time.monotonic.side_effect = lambda: self.tick
+        self.time.sleep.side_effect = self.advance
         self.use_patch(sync, "sync", self.sync_bundle)
         self.use_patch(transport.ssl, "SSLContext")
         self.use_patch(
@@ -314,6 +385,12 @@ class RefreshTests(unittest.TestCase):
         )
 
     def kube_call(self, verb, kind, *args, **_):
+        if verb == "rollout":
+            self.assertEqual("status", kind)
+            self.assertNotEqual(
+                "deployment/" + refresh.name(self.routed), args[0]
+            )
+            return None
         if verb == "get" and kind == "deployment":
             pod = {"spec": {"containers": [{"image": embedding.IMAGE}]}}
             return {"spec": {"template": pod}}
@@ -333,6 +410,10 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual("fixture", uid["value"])
         self.assertEqual(str(len(self.patches)), version["value"])
         self.assertEqual(self.routed, old["value"])
+        if new["value"] != "seed" and not self.patches:
+            self.assertEqual(20, self.wall.hour)
+            self.assertGreaterEqual(self.wall.minute, 40)
+            self.assertLess(self.wall.minute, 43)
         if self.race and self.delayed is None:
             self.delayed = new["value"]
             raise subprocess.TimeoutExpired("forward patch", 0)
@@ -392,12 +473,14 @@ class RefreshTests(unittest.TestCase):
             data = {"revision": REVISION, "catalog_manifest_sha256": manifest}
         return HTTPResponse(200, (), json.dumps(data).encode(), request.url)
 
-    def set_window(self, day=15, minute=10):
-        self.clock.now.return_value = datetime(
-            2026, 12, day, 20, minute, tzinfo=timezone.utc
-        )
+    def advance(self, seconds):
+        self.tick += seconds
+        self.wall += timedelta(seconds=seconds)
 
-    def run_window(self, day=15, minute=10, *, rollback=False):
+    def set_window(self, day=15, minute=30):
+        self.wall = datetime(2026, 12, day, 19, minute, tzinfo=timezone.utc)
+
+    def run_window(self, day=15, minute=30, *, rollback=False):
         self.set_window(day, minute)
         return refresh.run(self.cfg, rollback=rollback)
 
@@ -424,7 +507,7 @@ class RefreshTests(unittest.TestCase):
     def test_late_start_leaves_seed_and_state_untouched(self):
         self.assertEqual(
             {"status": "skipped", "reason": "outside_start_window"},
-            self.run_window(minute=15),
+            self.run_window(minute=32),
         )
         self.assertFalse((self.root / refresh.STATE).exists())
         self.assertEqual("seed", self.routed)
@@ -494,7 +577,7 @@ class RefreshTests(unittest.TestCase):
             report,
         )
         self.assert_rolled_back()
-        self.assertEqual(["seed"], self.patches)
+        self.assertEqual([], self.patches)
         self.assertEqual({"seed"}, self.manifests.keys())
         self.assertEqual("seed", self.routed)
 
@@ -503,7 +586,9 @@ class RefreshTests(unittest.TestCase):
         # patch. Recovery must still update the selector to fence queued work.
         with (
             patch.object(refresh, "deploy", side_effect=TimeoutError),
-            patch.object(refresh, "recover", side_effect=InterruptedError),
+            patch.object(
+                refresh, "retain_candidate", side_effect=InterruptedError
+            ),
             self.assertRaises(InterruptedError),
         ):
             self.run_window()
@@ -549,70 +634,127 @@ class RefreshTests(unittest.TestCase):
         self.assert_rolled_back()
 
     def test_candidate_readiness_retries_a_503_before_switching(self):
-        self.candidate_status.side_effect = [503, 200]
-        with patch.object(refresh, "time", wraps=time) as clock:
-            clock.sleep.return_value = None
-            report = self.run_window()
+        self.candidate_status.side_effect = [503, 200, 200]
+        report = self.run_window()
         self.assertEqual("refreshed", report["status"])
         self.assertEqual(
-            [call(30), call(30)], self.candidate_status.call_args_list
+            [call(30), call(30), call(30)],
+            self.candidate_status.call_args_list,
         )
-        clock.sleep.assert_called_once_with(3)
+        self.assertEqual([call(3), call(4197)], self.time.sleep.call_args_list)
         self.assertEqual([self.routed], self.patches)
 
-    def test_candidate_readiness_exhausts_budget_before_route_switch(self):
+    def test_candidate_readiness_exhausts_prepare_budget(self):
         self.candidate_status.return_value = 503
-        start = time.monotonic()
-        candidate_deadline = start + 35 * 60 - refresh.VERIFY_RESERVE
 
         def late_deploy(*args):
             self.deploy(*args)
-            clock.monotonic.return_value = candidate_deadline - 7
-
-        def sleep(seconds):
-            clock.monotonic.return_value += seconds
+            self.advance(65 * 60 - 7)
 
         self.set_window()
-        with (
-            patch.object(refresh, "time", wraps=time) as clock,
-            patch.object(refresh, "deploy", side_effect=late_deploy),
-        ):
-            clock.monotonic.return_value = start
-            clock.sleep.side_effect = sleep
+        with patch.object(refresh, "deploy", side_effect=late_deploy):
             code, report = self.run_cli()
 
-        self.assertEqual(1, code)
+        self.assertEqual(0, code)
         self.assertEqual(
             {
-                "status": "failed",
-                "reason": "k3s_refresh_blocked",
+                "status": "deferred",
+                "reason": "prepare_deadline",
                 "stage": "candidate_readiness",
-                "exception": "APIStatusError",
-                "http_status": 503,
             },
             report,
         )
         self.assertEqual(
             [call(7), call(4), call(1)], self.candidate_status.call_args_list
         )
-        self.assertEqual([call(3), call(3)], clock.sleep.call_args_list)
-        self.assertEqual(start + 35 * 60, self.cluster.deadline)
-        self.assertEqual(["seed"], self.patches)
+        self.assertEqual(
+            [call(3), call(3), call(1)], self.time.sleep.call_args_list
+        )
+        self.assertEqual([], self.patches)
         self.assert_rolled_back()
+        standby = self.state()["previous"]
+        self.assertIn(standby["slot"], self.manifests)
+        self.assertEqual(
+            {"status": "skipped", "reason": "already_started"},
+            self.run_window(),
+        )
+
+    def test_slow_sync_defers_without_a_candidate(self):
+        def slow_sync(*args, **kwargs):
+            report = self.sync_bundle(*args, **kwargs)
+            self.advance(65 * 60)
+            return report
+
+        with patch.object(sync, "sync", side_effect=slow_sync):
+            report = self.run_window()
+        self.assertEqual("deferred", report["status"])
+        self.assertEqual("prepare_deadline", report["reason"])
+        self.assertEqual([], self.patches)
+        self.assertEqual({"seed"}, self.manifests.keys())
+        self.assertNotIn("pending", self.state())
+
+    def test_vector_checkpoint_defers_with_the_candidate_retained(self):
+        with patch.object(
+            refresh.vectors, "build", return_value={"status": "checkpoint"}
+        ):
+            report = self.run_window()
+        self.assertEqual("deferred", report["status"])
+        self.assertEqual("prepare_deadline", report["reason"])
+        self.assertEqual("stage_candidate", report["stage"])
+        self.assertEqual([], self.patches)
+        self.assert_rolled_back()
+        self.assertNotEqual("seed", self.state()["previous"]["slot"])
 
     def test_candidate_manifest_mismatch_fails_before_readiness_retry(self):
         self.wrong_candidate_manifest = True
-        with patch.object(refresh, "time", wraps=time) as clock:
-            with self.assertRaisesRegex(
-                ValueError, "^k3s_refresh_verification_failed$"
-            ):
-                self.run_window()
+        with self.assertRaisesRegex(
+            ValueError, "^k3s_refresh_verification_failed$"
+        ):
+            self.run_window()
         self.candidate_status.assert_not_called()
-        clock.sleep.assert_not_called()
-        self.assertEqual(["seed"], self.patches)
+        self.time.sleep.assert_not_called()
+        self.assertEqual([], self.patches)
+        self.assert_rolled_back()
+
+    def test_missed_promotion_window_keeps_incumbent(self):
+        self.time.sleep.side_effect = lambda seconds: self.advance(
+            seconds + 180
+        )
+        report = self.run_window()
+        self.assertEqual("deferred", report["status"])
+        self.assertEqual("promotion_window_missed", report["reason"])
+        self.candidate_status.assert_called_once_with(30)
+        self.assertEqual([], self.patches)
+        self.assert_rolled_back()
+
+    def test_reverification_fails_before_the_first_route_patch(self):
+        self.candidate_status.side_effect = [200, 503]
+        with self.assertRaisesRegex(
+            refresh.APIStatusError, "^k3s_refresh_api_status$"
+        ):
+            self.run_window()
+        self.assertEqual(
+            [call(30), call(30)], self.candidate_status.call_args_list
+        )
+        self.assertEqual([], self.patches)
         self.assert_rolled_back()
 
     def test_ready_route_confirms_candidate_and_query_only_access(self):
+        def wait_with_lock(seconds):
+            self.assertEqual([], self.patches)
+            self.assertEqual("seed", self.routed)
+            self.assertEqual(
+                (POD_IP, self.state()["pending"]["slot"], "/readyz"),
+                self.probes[-1],
+            )
+            with (
+                self.assertRaises(BlockingIOError),
+                refresh.exclusive(self.root),
+            ):
+                self.fail("refresh lock released before promotion")
+            self.advance(seconds)
+
+        self.time.sleep.side_effect = wait_with_lock
         report = self.run_window()
         self.assertEqual("refreshed", report["status"])
         state = self.state()
@@ -637,6 +779,37 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertIn(
             refresh.scoped_query_user(active_index.index), self.users
+        )
+
+    def test_release_preflight_consumes_the_refresh_journal(self):
+        def active_slot():
+            output = StringIO()
+            with redirect_stdout(output):
+                status = k3s_preflight.main(
+                    ["--active-refresh-slot", str(self.root)]
+                )
+            return status, json.loads(output.getvalue())
+
+        def hold_candidate(seconds):
+            self.assertEqual(
+                (
+                    1,
+                    {
+                        "status": "blocked",
+                        "code": k3s_preflight.REFRESH_SLOT_REFUSAL,
+                    },
+                ),
+                active_slot(),
+            )
+            self.advance(seconds)
+
+        self.time.sleep.side_effect = hold_candidate
+        self.assertEqual("refreshed", self.run_window()["status"])
+        self.time.sleep.assert_called_once()
+        self.assertNotEqual("seed", self.routed)
+        self.assertEqual(
+            (0, {"status": "ready", "code": "ok", "slot": self.routed}),
+            active_slot(),
         )
 
     def test_rollback_rereads_after_timed_out_forward_commits(self):

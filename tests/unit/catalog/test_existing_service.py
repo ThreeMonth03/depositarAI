@@ -476,7 +476,7 @@ class StagingTests(unittest.TestCase):
             ) as sync,
         ):
             clock.now.return_value = datetime(
-                2026, 12, 17, 20, 10, tzinfo=timezone.utc
+                2026, 12, 17, 19, 30, tzinfo=timezone.utc
             )
             self.assertEqual("unchanged", refresh.run(cfg)["status"])
         self.assertEqual(
