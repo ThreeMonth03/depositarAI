@@ -396,6 +396,22 @@ def _file_card_report(payload):
     return envelope
 
 
+def _catalog_retrieve_fixture(payload, built):
+    if built is not None and payload["query"] == LANGUAGE_TOPIC:
+        value = language_report(built, payload)
+        return {**value, "manifest_sha256": "b" * 64}
+    if payload["query"] == _FILE_CARD_TOPIC:
+        return _file_card_report(payload)
+    if payload["query"] == SHOW_MORE_TOPIC:
+        return report(SHOW_MORE_TOPIC, 20, conditions=payload["conditions"])
+    if ids := CATALOG_QUERY_IDS.get(payload["query"]):
+        return _catalog_report(payload, ids)
+    conditions = payload["conditions"]
+    if (conditions.get("time") or {}).get("start") == "2090-01-01":
+        return report(payload["query"], 0, conditions=conditions)
+    return None
+
+
 def _catalog_fixture(operation, payload, built, metadata):
     if (
         operation == "retrieve"
@@ -405,20 +421,7 @@ def _catalog_fixture(operation, payload, built, metadata):
     ):
         return _map_fixture(operation, payload)
     if operation == "retrieve":
-        if built is not None and payload["query"] == LANGUAGE_TOPIC:
-            value = language_report(built, payload)
-            return {**value, "manifest_sha256": "b" * 64}
-        if payload["query"] == _FILE_CARD_TOPIC:
-            return _file_card_report(payload)
-        if payload["query"] == SHOW_MORE_TOPIC:
-            return report(
-                SHOW_MORE_TOPIC, 20, conditions=payload["conditions"]
-            )
-        if ids := CATALOG_QUERY_IDS.get(payload["query"]):
-            return _catalog_report(payload, ids)
-        conditions = payload["conditions"]
-        if (conditions.get("time") or {}).get("start") == "2090-01-01":
-            return report(payload["query"], 0, conditions=conditions)
+        return _catalog_retrieve_fixture(payload, built)
     if operation == "condition_states" and payload["ids"][0] in metadata:
         parts = _catalog_parts(payload["ids"], payload["conditions"], metadata)
         return {
