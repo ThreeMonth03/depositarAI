@@ -51,6 +51,102 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
         self.assertEqual("ok", result["status"], result)
         return result
 
+    def test_negated_formats_keep_their_polarity(self):
+        for action, query, topic, included, excluded in (
+            (
+                "first",
+                "Find orchard surveys with no PDFs.",
+                "orchard surveys",
+                [],
+                "PDF",
+            ),
+            (
+                "first",
+                "找玻璃回收資料不需要 ZIP 壓縮檔",
+                "玻璃回收",
+                [],
+                "ZIP",
+            ),
+            (
+                "refine",
+                "Keep the same search, but not PDF documents.",
+                "harbor depths",
+                ["CSV"],
+                "PDF",
+            ),
+            ("refine", "不含 PDF 文件", "harbor depths", ["CSV"], "PDF"),
+            (
+                "switch",
+                "Find tram timetables in CSV but not PDFs.",
+                "tram timetables",
+                ["CSV"],
+                "PDF",
+            ),
+            (
+                "switch",
+                "改找稻米價格，只要 CSV，除了 ZIP 壓縮檔以外",
+                "稻米價格",
+                ["CSV"],
+                "ZIP",
+            ),
+            (
+                "first",
+                "Find bus fares without Parquets.",
+                "bus fares",
+                [],
+                "PARQUET",
+            ),
+            ("first", "找樹冠影像，排除 WEBP 圖檔", "樹冠影像", [], "WEBP"),
+        ):
+            with self.subTest(query=query):
+                self.assert_negated_format(
+                    action, query, topic, included, excluded
+                )
+
+    def assert_negated_format(self, action, query, topic, included, excluded):
+        prior = None
+        if action != "first":
+            prior = self.planned_turn(
+                "Find harbor depths in CSV or PDF",
+                topic="harbor depths",
+                formats=include("CSV", "PDF"),
+            )
+        result = self.planned_turn(
+            query,
+            prior,
+            action="refine" if action == "refine" else "new_search",
+            topic=None if action == "refine" else topic,
+            formats=include(excluded)
+            if excluded in {"ZIP", "PDF"}
+            else "keep",
+            decisions=decisions(
+                None if action == "refine" else topic,
+                date=decision("keep", "time", source="previous"),
+                file=decision("keep", "formats", source="previous"),
+                place=decision("clear", topic),
+            ),
+        )
+        self.assertEqual(topic, result["state"]["topic"])
+        applied = (result["search"]["applied_conditions"] or {}).get("formats")
+        self.assertEqual(applied, result["state"]["formats"])
+        self.assertEqual(included, (applied or {}).get("include", []))
+        committed = excluded in (applied or {}).get("exclude", [])
+        omitted = excluded in " ".join(result["notices"])
+        self.assertNotEqual(committed, omitted, result)
+        self.assertEqual(excluded in {"ZIP", "PDF"}, committed)
+
+    def test_format_in_title_or_not_only_is_not_excluded(self):
+        for query, topic in (
+            ('Find the dataset "No PDFs in Archives".', "No PDFs in Archives"),
+            ("找《不要 PDF 的印刷史》資料集", "不要 PDF 的印刷史"),
+            ("Find bicycle counts in CSV, not only PDFs.", "bicycle counts"),
+            ("找公園人流資料，不只 PDF，也要 CSV", "公園人流"),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(query, topic=topic)
+                applied = result["state"]["formats"] or {}
+                self.assertNotIn("PDF", applied.get("exclude", []))
+
     def test_home_page_switch_recovers_the_written_subject(self):
         for (
             first_query,

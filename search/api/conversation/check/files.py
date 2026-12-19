@@ -23,6 +23,7 @@ from ..commit import (
 )
 from ..extract import read_planning_value as _read_value
 from ..file_edits import (
+    MAX_FORMAT_VALUES,
     ExtensionEdit,
     ExtensionInclude,
     FormatConflict,
@@ -35,6 +36,7 @@ from ..file_grounding import (
     _group_commands,
     checked_file_groups,
     checked_format_edit,
+    cross_field_alternatives,
     discard_mistaken_format_extensions,
     extension_filter_operand,
     file_request_residual,
@@ -51,6 +53,7 @@ from ..file_grounding import (
     required_format_edit,
     stated_format_conditions,
     stated_format_edit,
+    stated_format_exclusions,
     stated_format_mode,
     stated_format_operands,
     stated_formats,
@@ -851,12 +854,8 @@ def browse_extensions(
 
 def reconcile_formats(query, plan, formats):
     """Account for affirmative formats after the executable edits."""
-    written, excluded = stated_format_operands(query)
-    missing_excluded = excluded.difference(formats.exclude if formats else ())
-    omitted = [
-        *omitted_file_formats(query),
-        *(f"排除 {name}" for name in sorted(missing_excluded)),
-    ]
+    written, _ = stated_format_operands(query)
+    omitted = omitted_file_formats(query)
     if not written:
         return formats, omitted
     values = written["values"]
@@ -879,3 +878,35 @@ def reconcile_formats(query, plan, formats):
         except FormatConflict:
             pass
     return formats, [*omitted, *sorted(missing)]
+
+
+def commit_format_exclusions(query, before, formats):
+    """Enforce the latest exclusions after independently applying edits."""
+    requested = stated_format_exclusions(query)
+    if not requested:
+        return formats, []
+    if cross_field_alternatives(query):
+        return before, [f"排除 {name}" for name in requested]
+    mode = formats.mode if formats else "any"
+    include = [
+        name
+        for name in getattr(formats, "include", ())
+        if name not in requested
+    ]
+    exclude = list(
+        dict.fromkeys([*getattr(formats, "exclude", ()), *requested])
+    )
+    missing = []
+    if len(exclude) > MAX_FORMAT_VALUES:
+        exclude = list(getattr(formats, "exclude", ()))
+        missing = [f"排除 {name}" for name in requested if name not in exclude]
+    applied = (
+        FormatCondition(
+            mode=mode if include else "any",
+            include=include,
+            exclude=exclude,
+        )
+        if include or exclude
+        else None
+    )
+    return applied, missing

@@ -2791,9 +2791,12 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
         )
         self.assertEqual(conflict["status"], "ok")
         self.assertEqual(conflict["reason"], "none")
-        self.assertEqual(conflict["state"], fourth["state"])
+        expected = formats(["JSON"], exclude=["CSV"])
         self.assertEqual(
-            fourth["state"]["formats"],
+            conflict["state"], {**fourth["state"], "formats": expected}
+        )
+        self.assertEqual(
+            expected,
             conflict["search"]["applied_conditions"]["formats"],
         )
 
