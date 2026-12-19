@@ -1,8 +1,10 @@
 """Exercise failed writes on the real public admission services."""
 
 import os
+import shutil
 import time
 import unittest
+from pathlib import Path
 
 import pytest
 
@@ -12,29 +14,7 @@ from tests.integration.public_entry.entry_fixture import with_redis_acl_user
 pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_a]
 
 
-LIMIT_WRITES = r"""
-import os
-from pathlib import Path
-import resource
-import sys
-
-process, limit = sys.argv[1:]
-pids = []
-for path in Path("/proc").iterdir():
-    if not path.name.isdecimal():
-        continue
-    try:
-        if (path / "comm").read_text().strip() != process:
-            continue
-        args = (path / "cmdline").read_bytes().split(b"\0")
-        if b"-healthcheck" not in args and path.stat().st_uid == os.getuid():
-            pids.append(int(path.name))
-    except FileNotFoundError:
-        continue
-(pid,) = pids
-_, hard = resource.prlimit(pid, resource.RLIMIT_FSIZE)
-resource.prlimit(pid, resource.RLIMIT_FSIZE, (int(limit), hard))
-"""
+FIXTURES = Path(__file__).with_name("fixtures")
 
 
 class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
@@ -42,6 +22,7 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
 
     @classmethod
     def configure_storage_fixture(cls, root):
+        shutil.copyfile(FIXTURES / "limit_writes.py", root / "limit_writes.py")
         path = root / "public-entry/redis-start.sh"
         path.write_text(
             with_redis_acl_user(
@@ -89,6 +70,9 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
                 "--env",
                 "NVIDIA_VISIBLE_DEVICES=void",
                 "--read-only",
+                "--mount",
+                f"type=bind,src={self.fixture_root / 'limit_writes.py'},"
+                "dst=/fixture/limit_writes.py,readonly",
                 "--cap-drop",
                 "ALL",
                 "--security-opt",
@@ -96,8 +80,7 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
                 "--entrypoint",
                 "python",
                 image,
-                "-c",
-                LIMIT_WRITES,
+                "/fixture/limit_writes.py",
                 process,
                 str(byte_limit),
             ]

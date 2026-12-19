@@ -526,45 +526,19 @@ class ProductModuleBoundaryTests(unittest.TestCase):
         # A fresh interpreter for each primitive catches transitive imports and
         # package initializer side effects, without installed model/framework
         # IO.
+        script = Path(__file__).with_name("fixtures") / "neutral_imports.py"
         for module in sorted(NEUTRAL_MODULES):
             with self.subTest(module=module):
-                script = (
-                    "import importlib, json, sys, sysconfig\n"
-                    "from pathlib import Path\n"
-                    f"sys.path.insert(0, {str(ROOT)!r})\n"
-                    f"importlib.import_module({module!r})\n"
-                    "stdlib = {Path(sysconfig.get_path(key)).resolve() "
-                    "for key in ('stdlib', 'platstdlib')}\n"
-                    "loaded = sorted(name for name in sys.modules "
-                    "if name == 'search' or name.startswith('search.'))\n"
-                    "foreign = []\n"
-                    "for name, item in sys.modules.items():\n"
-                    "    if name == '__main__' or name.partition('.')[0] == "
-                    "'search':\n"
-                    "        continue\n"
-                    "    origin = getattr(getattr(item, '__spec__', None), "
-                    "'origin', None)\n"
-                    # Python 3.9 typing.io/typing.re are virtual children of a
-                    # stdlib module, without their own module specifications.
-                    "    if origin is None and '.' in name:\n"
-                    "        parent = sys.modules.get(name.partition('.')[0])"
-                    "\n"
-                    "        origin = getattr(getattr(parent, '__spec__', "
-                    "None), 'origin', None)\n"
-                    "    if origin in ('built-in', 'frozen'):\n"
-                    "        continue\n"
-                    "    path = Path(origin).resolve() if origin else None\n"
-                    "    if path is None or "
-                    "{'site-packages', 'dist-packages'}"
-                    ".intersection(path.parts) "
-                    "or not any(path.is_relative_to(root) for root in "
-                    "stdlib):\n"
-                    "        foreign.append(name)\n"
-                    "print(json.dumps({'loaded': loaded, 'foreign': "
-                    "foreign}))\n"
-                )
                 completed = subprocess.run(
-                    [sys.executable, "-I", "-S", "-B", "-c", script],
+                    [
+                        sys.executable,
+                        "-I",
+                        "-S",
+                        "-B",
+                        str(script),
+                        str(ROOT),
+                        module,
+                    ],
                     cwd=ROOT,
                     check=False,
                     capture_output=True,

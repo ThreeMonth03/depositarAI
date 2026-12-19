@@ -79,39 +79,16 @@ def rewrite_fixture(root, script):
         .replace("/data ", f"{data} ")
         .replace("/proc/", f"{proc}/")
     )
-    stubs = r"""
-set -eu
-snapshot_ttl_ms=$1
-rewrite_calls=$2
-printf "Name:\tredis-server\nPPid:\t%s\n" "$$" > "$3"
-redis-cli() {
-    shift 3
-    printf '%s\n' "$*" >> "$rewrite_calls"
-    if [ "$1" = info ]; then
-        printf '%s\n' 'aof_rewrite_in_progress:0' 'aof_rewrite_scheduled:0' \
-            'aof_last_bgrewrite_status:ok'
-    fi
-}
-sleep() {
-    case "$1" in
-        5) :;;
-        3600)
-            printf '%s\n' "$1"
-            ticks=${ticks:-0}
-            ticks=$((ticks + 1))
-            if [ "$ticks" -eq 2 ]; then exit 0; fi;;
-        *) exit 1;;
-    esac
-}
-"""
+    stubs = Path(__file__).with_name("fixtures") / "redis_aof_stubs.sh"
     calls = root / "calls"
     calls.touch()
     result = subprocess.run(
         [
             "bash",
             "-c",
-            stubs + script + '\nwait "$!"\n',
+            'stubs=$1; shift; source "$stubs"\n' + script + '\nwait "$!"\n',
             "aof-test",
+            str(stubs),
             migration_ttl,
             str(calls),
             str(proc / "99999998/status"),

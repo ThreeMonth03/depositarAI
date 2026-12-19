@@ -13,6 +13,7 @@ ROOT = next(
     for parent in Path(__file__).resolve().parents
     if (parent / "search").is_dir() and (parent / "deploy").is_dir()
 )
+FIXTURES = Path(__file__).with_name("fixtures")
 PACKAGE_PATHS = (
     "search",
     "search/http",
@@ -246,6 +247,7 @@ class PythonPackageLayoutTests(unittest.TestCase):
             "search.transport",
             "search.transport.version",
         }
+        script = FIXTURES / "conversation_version_import.py"
         for module, allowed in (
             ("search.transport.version", transport_modules),
             (
@@ -258,19 +260,17 @@ class PythonPackageLayoutTests(unittest.TestCase):
                 },
             ),
         ):
-            script = (
-                "import sys\n"
-                f"sys.path.insert(0, {str(ROOT)!r})\n"
-                f"from {module} import CONVERSATION_CONTRACT_VERSION\n"
-                "assert type(CONVERSATION_CONTRACT_VERSION) is int\n"
-                "assert CONVERSATION_CONTRACT_VERSION == 18\n"
-                f"allowed = {allowed!r}\n"
-                "loaded = {name for name in sys.modules "
-                "if name == 'search' or name.startswith('search.')}\n"
-                "assert loaded == allowed, sorted(loaded)\n"
-            )
             completed = subprocess.run(
-                [sys.executable, "-I", "-S", "-B", "-c", script],
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-B",
+                    str(script),
+                    str(ROOT),
+                    module,
+                    *sorted(allowed),
+                ],
                 cwd=ROOT,
                 check=False,
                 capture_output=True,
@@ -286,33 +286,17 @@ class PythonPackageLayoutTests(unittest.TestCase):
         # -I ignores caller PYTHONPATH/site settings; -S needs no installed app
         # dependencies; -B avoids creating source artifacts in the checkout.
         packages = tuple(path.replace("/", ".") for path in PACKAGE_PATHS)
-        script = (
-            "import importlib, sys\n"
-            f"sys.path.insert(0, {str(ROOT)!r})\n"
-            f"packages = {packages!r}\n"
-            "for name in packages:\n"
-            "    importlib.import_module(name)\n"
-            "importlib.import_module('search.serialization')\n"
-            "importlib.import_module('search.secrets')\n"
-            "source_modules = {name for name in sys.modules "
-            "if name == 'search' "
-            "or name.startswith('search.')}\n"
-            "allowed = set(packages) | {"
-            "'search.serialization', 'search.secrets'}\n"
-            "assert set(packages) <= source_modules <= allowed, "
-            "sorted(source_modules)\n"
-            "assert 'search.operations.config' not in sys.modules\n"
-            "assert 'search.transport.http' not in sys.modules\n"
-            "assert 'search.operations.shared.private_io' not in sys.modules\n"
-            "heavy = {'fastapi', 'django', 'rest_framework', 'adrf', "
-            "'requests', 'torch', 'numpy', 'transformers', "
-            "'huggingface_hub', 'ollama', 'pydantic', 'httpx'}\n"
-            "assert not any(name.partition('.')[0] in heavy "
-            "for name in sys.modules), 'heavy dependency imported'\n"
-            "print('package imports are lightweight')\n"
-        )
+        script = FIXTURES / "lightweight_package_imports.py"
         completed = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", "-c", script],
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-B",
+                str(script),
+                str(ROOT),
+                *packages,
+            ],
             cwd=ROOT,
             check=False,
             capture_output=True,
