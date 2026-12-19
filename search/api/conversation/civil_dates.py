@@ -983,18 +983,18 @@ _SEASONS = {
 }
 
 
-_CATALOG_DATE_ROLE = re.compile(
+CATALOG_DATE_ROLE = re.compile(
     r"更新|發布|发布|上架|建立|出版|"
     r"\b(?:published|released|updated|modified|created|publication)\b",
     re.IGNORECASE,
 )
-_DATE_CLAUSE = re.compile(r"[,;。!?！？；，]")
+DATE_CLAUSE = re.compile(r"[,;、。!?！？；，]|\.(?=\s|$)")
 
 
 def stated_coverage_dates(query):
     text = without_quoted_titles(query)
     for match, bounds in stated_date_literals(text):
-        prefix = _DATE_CLAUSE.split(text[: match.start()])[-1]
-        suffix = _DATE_CLAUSE.split(text[match.end() :], maxsplit=1)[0]
-        if not _CATALOG_DATE_ROLE.search(prefix + " " + suffix):
+        prefix = DATE_CLAUSE.split(text[: match.start()])[-1]
+        suffix = DATE_CLAUSE.split(text[match.end() :], maxsplit=1)[0]
+        if not CATALOG_DATE_ROLE.search(prefix + " " + suffix):
             yield match, bounds

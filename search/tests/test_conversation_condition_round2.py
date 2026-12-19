@@ -215,6 +215,62 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 )
                 self.assertEqual(interval, state["time"])
 
+    def test_named_year_role_and_quotes(self):
+        for query, topic, omitted in (
+            (
+                "Find kite launch counts without last year's records",
+                "kite launch counts",
+                True,
+            ),
+            (
+                "Find kite launch counts published last year",
+                "kite launch counts",
+                True,
+            ),
+            ("查去年發布的潮位觀測", "潮位觀測", True),
+            ("查询雨量，不要去年的记录", "雨量", True),
+            (
+                'Find "Last Year" book catalogs',
+                "Last Year book catalogs",
+                False,
+            ),
+            ("查「去年」劇團典藏", "去年 劇團典藏", False),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(query, topic=topic)
+                self.assertIsNone(result["state"]["time"])
+                self.assertEqual(omitted, bool(result["notices"]), result)
+
+    def test_open_year_role_and_postposed_negation(self):
+        for query, topic in (
+            ("找2014年之前發布的紙鳶放飛次數", "紙鳶放飛次數"),
+            ("查询2014年以前发布的纸鸢放飞次数", "纸鸢放飞次数"),
+            ("找2020年以後更新的雨量資料", "雨量"),
+            ("查询2018年以后上架的降雨报告", "降雨报告"),
+            ("找雨量資料，2020年以前的不要", "雨量"),
+            ("查询流量记录，2016年以前的排除", "流量记录"),
+            ("Find rainfall data, 2020 or earlier excluded", "rainfall"),
+            ("Find river levels, 2018 or later omitted", "river levels"),
+            ("Find rainfall data updated in 2020 or later", "rainfall"),
+        ):
+            with self.subTest(query=query):
+                result = self.planned_turn(query, topic=topic)
+                self.assertIsNone(result["state"]["time"])
+                self.assertTrue(result["notices"], result)
+
+    def test_open_year_respects_planner_time_role(self):
+        query = "Find rainfall data for 2020 or earlier"
+        for requested in (
+            {"start": None, "end": "2020", "role": "published"},
+            {"start": None, "end": "2020", "role": "modified"},
+        ):
+            with self.subTest(requested=requested):
+                result = self.planned_turn(
+                    query, topic="rainfall", time=requested
+                )
+                self.assertIsNone(result["state"]["time"])
+                self.assertTrue(result["notices"], result)
+
     def test_condition_words_in_dataset_titles_remain_subject_text(self):
         for title in (
             "DBF adoption by libraries",
