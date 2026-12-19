@@ -348,7 +348,7 @@ def date_commit_question(request, state, calendar):
         return None
     text = without_titles(english_month_text(query)[0])
     if calendar.edit_range:
-        text = " 到 ".join(calendar.edit_range)
+        text = " 到 ".join(filter(None, calendar.edit_range))
     dates = tuple(stated_date_literals(text))
     modified = not calendar.edit_range and modified_date_scope(
         text, [match for match, _ in dates]

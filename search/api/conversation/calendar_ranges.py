@@ -7,9 +7,14 @@ from search.planning.predicates import date_bounds
 
 from .calendar_cache import _memoize_for_turn
 from .calendar_eras import _NUMBER, number
-from .calendar_masking import without_titles
+from .calendar_masking import (
+    DATE_CLAUSE,
+    without_quoted_titles,
+    without_titles,
+)
 from .civil_dates import (
     _COMPACT_MONTH_RANGE,
+    _COVERAGE_LINK,
     _DATE,
     _RANGE_LINK,
     _SEASONS,
@@ -17,8 +22,10 @@ from .civil_dates import (
     _YEAR_PART,
     _dated_iso,
     _linked_date_pairs,
+    _normalize_civil_matches,
     _stated_range_bounds,
     date_edit_text,
+    stated_coverage_dates,
     stated_month_ranges,
     stated_years,
 )
@@ -49,9 +56,16 @@ def reversed_range_message(start, end):
     )
 
 
-_RANGE_CLAUSE_BREAK = re.compile(
-    r"[,，、;；。!?！？]|\.(?=\s)|\bbut\b|但是?", re.I
-)
+def excluded_range_label(bounds):
+    start, end = bounds
+    if start and end:
+        return f"排除 {range_text(start, end)}"
+    if start:
+        return f"排除 {_date_text(start)}起"
+    return f"排除 {_date_text(end)}以前"
+
+
+_RANGE_CLAUSE_BREAK = re.compile(rf"{DATE_CLAUSE.pattern}|\bbut\b|但是?", re.I)
 _PARENTHETICAL = re.compile(r"\([^()]*\)|（[^（）]*）")
 _RANGE_TAIL_JOIN = re.compile(
     r"[且並并和跟與与]|以及|同時|同时|\b(?:and|or|plus|also)\b", re.I
@@ -60,7 +74,7 @@ _RANGE_EXCLUSION_PREFIX = re.compile(
     r"\b(?:exclud(?:e|es|ing)|except|omit(?:ting)?|skip(?:ping)?|without|"
     r"(?:leave|leaving|filter|filtering|rule)\s+out|remove|drop|avoid|outside|"
     r"(?:do not|don['’]t|not)(?!\s+only\b))\b"
-    r"|排除|剔除|略過|跳過|排掉|避開|不要(?!只)|"
+    r"|排除|剔除|略[過过]|跳[過过]|排掉|避[開开]|不要(?!只)|不[計计]|"
     r"不(?:含|包括|包含|納入|收錄|列入|需要|用|必)|[無无毋][需須须]",
     re.I,
 )
@@ -68,7 +82,8 @@ _RANGE_EXCLUSION_SUFFIX = re.compile(
     r"\b(?:excluded|omitted|skipped|(?:left|filtered)\s+out|"
     r"not\s+(?:be\s+)?(?:included|counted|needed|wanted|covered)|"
     r"(?:leave|keep)\s+(?:it|(?:that|this|the)\s+(?:period|range))\s+out)\b"
-    r"|以外|之外|除外|(?:排除|剔除|略過|跳過|避開|不要(?!只)|"
+    r"|以外|之外|除外|(?:排除|剔除|略[過过]|跳[過过]|避[開开]|"
+    r"不要(?!只)|不[計计]|"
     r"不(?:含|包括|包含|(?:用|必|需要)?(?:納入|收錄|列入|計入))"
     r"|(?:無須|無需)納入)\s*[吧呢]?\s*$",
     re.I,
@@ -78,13 +93,12 @@ _RANGE_EXCLUSION_SUFFIX = re.compile(
 def _range_clause_text(text):
     return _PARENTHETICAL.sub(
         lambda match: _RANGE_CLAUSE_BREAK.sub(" ", match[0]),
-        without_titles(text),
+        without_quoted_titles(without_titles(text)),
     )
 
 
-def _excluded_range(before, after):
-    # Negation may govern the records or coverage named around the dates.
-    # A separate clause can exclude a file format while keeping the dates.
+def excludes_period(before, after):
+    """Read negation of the period within its own clause."""
     before = _RANGE_CLAUSE_BREAK.split(_range_clause_text(before))[-1]
     after = _RANGE_CLAUSE_BREAK.split(_range_clause_text(after), maxsplit=1)[0]
     before = re.split(
@@ -103,7 +117,7 @@ def stated_range_parts(query):
     """Yield each literal civil range with the wording before and after it."""
     text, _ = english_month_text(query)
     masked = without_titles(text)
-    for first, last in _linked_date_pairs(masked, _STATED_RANGE_LINK):
+    for first, last in _linked_date_pairs(masked, _COVERAGE_LINK):
         before, after = text[: first.start()], text[last.end() :]
         connector = masked[first.end() : last.start()]
         if connector.strip().casefold() == "and" and not re.search(
@@ -113,9 +127,47 @@ def stated_range_parts(query):
         yield before, after, _stated_range_bounds(masked, first, last)
 
 
-_STATED_RANGE_LINK = re.compile(
-    rf"{_RANGE_LINK.pattern}|\s+and\s+|\s*(?:往回到|回溯至)\s*", re.I
+OPEN_TIME_PREFIX = re.compile(
+    r"(?:從|从|自|(?P<upper>截至|截止[至於于]|早於)|晚於)\s*"
+    r"|\b(?:(?P<earlier>before|(?P<inclusive_upper>until|up\s+to)|as of)"
+    r"|after|since|from|starting(?: on)?)\s+",
+    re.I,
 )
+OPEN_BOUND_SUFFIX = (
+    r"\s*(?:(?P<year_bound>"
+    r"(?P<upper>以前|之前|[為为]止|\b(?:or|and)\s+(?:earlier|before)\b)"
+    r"|以[後后]|之[後后]|\b(?:or|and)\s+(?:later|after)\b)"
+    r"|(?P<earlier>前)|"
+    r"至今|迄今|起|開始|开始|[後后]|\bonwards?\b)的?"
+)
+_BOUND_BEFORE_DATE = re.compile(rf"(?:{OPEN_TIME_PREFIX.pattern})$", re.I)
+_BOUND_AFTER_DATE = re.compile(OPEN_BOUND_SUFFIX, re.I)
+
+
+def upper_bound(word):
+    return bool(word["upper"] or word["earlier"])
+
+
+def open_bound_parts(before, after):
+    """Return one-ended date markers immediately before and after a date."""
+    return _BOUND_BEFORE_DATE.search(before), _BOUND_AFTER_DATE.match(after)
+
+
+def excluded_open_bound(query):
+    """Read an explicitly excluded one-ended civil period outside titles."""
+    text = without_quoted_titles(without_titles(query))
+    dates = list(stated_coverage_dates(text))
+    if len(dates) != 1:
+        return None
+    ((match, _),) = dates
+    before, after = text[: match.start()], text[match.end() :]
+    prefix, suffix = open_bound_parts(before, after)
+    if suffix:
+        after = after[suffix.end() :]
+    if (bound := suffix or prefix) and excludes_period(before, after):
+        _, (value,), _ = _normalize_civil_matches(text, (match,))
+        return (None, value) if upper_bound(bound) else (value, None)
+    return None
 
 
 _MONTH_NAMES = (
@@ -215,16 +267,14 @@ def _english_mixed_edits(text):
         if (
             low[:4] > high[:4]
             and _RANGE_EXCLUSION_PREFIX.search(after)
-            and not _excluded_range(before, after)
+            and not excludes_period(before, after)
         ):
             low, high = (v + "年" if len(v) == 4 else v for v in (low, high))
             yield (*match.span(), f"{low} 到 {high}")
-        elif mixed and not open_period:
-            yield (*match.span(), f"{low} 到 {high}")
-        elif (
+        elif (mixed and not open_period) or (
             (mixed or first.isdigit())
             and low[:4] > high[:4]
-            and _excluded_range(before, after)
+            and excludes_period(before, after)
         ):
             yield (*match.span(), f"{low} 到 {high}")
 

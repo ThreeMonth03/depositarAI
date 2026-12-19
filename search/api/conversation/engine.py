@@ -58,6 +58,7 @@ from .calendar_eras import series_followup, series_title_period
 from .calendar_masking import without_titles
 from .calendar_ranges import (
     covering_range,
+    excluded_range_label,
     period_touches,
     range_text,
     reversed_range_message,
@@ -115,7 +116,6 @@ from .file_grounding import (
     _split_clauses,
     clears_files,
     cross_field_alternatives,
-    file_format_filter,
     format_parse_within_budget,
     literal_format_patch,
     names_extension,
@@ -261,8 +261,19 @@ _AFFIRMATIVE = re.compile(
 )
 
 
+def _confirmed_coverage_edit(request, correction):
+    """Recognize coverage-only and mixed edits after ordering the range."""
+    if not request.state.topic or not correction:
+        return False
+    if correction.coverage_only:
+        return True
+
+    calendar = extract.calendar_for_search(request.query)
+    return extract.coverage_edit_clauses(request, calendar) is not None
+
+
 def confirmed_range(request: TurnRequest):
-    """Return the scoped request, accepted bounds and coverage-only flag.
+    """Return the scoped request, accepted bounds and coverage edit flag.
 
     The offer is either a reversed range in order or the range covering
     the current time and an added period. The pending query with its
@@ -290,11 +301,9 @@ def confirmed_range(request: TurnRequest):
         query, bounds = offer
     else:
         return request, None, False
-    return (
-        request.model_copy(update={"query": query, "pending": None}),
-        bounds,
-        bool(request.state.topic and correction and correction.coverage_only),
-    )
+    resumed = request.model_copy(update={"query": query, "pending": None})
+    coverage_edit = _confirmed_coverage_edit(resumed, correction)
+    return resumed, bounds, coverage_edit
 
 
 def waived_time(request):
@@ -1375,32 +1384,6 @@ def _explicit_refinement(request, calendar, text):
     )
 
 
-def _edit_coverage_files(plan, state, clauses):
-    suffixes, formats, omitted = [], [], []
-    for clause in clauses:
-        if names_extension(clause) or _group_commands((clause,), "extensions"):
-            suffixes.append(clause)
-        elif file_format_filter(clause) or literal_format_patch(clause, state):
-            formats.append(clause)
-        else:
-            omitted.append(clause)
-    if suffixes:
-        request = TurnRequest(query=", ".join(suffixes), state=state)
-        checked = files_check.check_extensions(plan, request, (request.query,))
-        plan = checked.plan
-        omitted.extend(checked.omitted_clauses)
-        if plan.extensions == "keep" and not checked.omitted_clauses:
-            omitted.extend(f"副檔名 {clause}" for clause in suffixes)
-    notices = []
-    if formats:
-        plan, notices = files_check.browse_formats(
-            ", ".join(formats), state, plan
-        )
-    if omitted:
-        notices.append(condition_notices.other_clause_notice(omitted))
-    return plan, notices
-
-
 def _coverage_edit_interval(bounds, previous, addition):
     if not bounds:
         return None
@@ -1411,9 +1394,20 @@ def _coverage_edit_interval(bounds, previous, addition):
     return Interval(start=bounds[0], end=bounds[1])
 
 
+def _ordered_coverage_edit_bounds(written):
+    """Keep the missing endpoint on its original side of an open edit."""
+    if written is None:
+        return None
+    start, end = written
+    if start is None or end is None:
+        return written
+    first, last = sorted((start, end), key=date_bounds)
+    return first, last
+
+
 def _mixed_coverage_edit(request, calendar, edit):
     written, clauses, addition = edit
-    bounds = tuple(sorted(written, key=date_bounds)) if written else None
+    bounds = _ordered_coverage_edit_bounds(written)
     interval = (
         _coverage_edit_interval(bounds, request.state.time, addition)
         if not calendar.reason
@@ -1433,7 +1427,9 @@ def _mixed_coverage_edit(request, calendar, edit):
         formats="keep",
         reason="none",
     )
-    plan, notices = _edit_coverage_files(plan, request.state, clauses)
+    plan, notices = files_check.edit_coverage_files(
+        plan, request.state, clauses
+    )
     if calendar.reason:
         notices.append(_date_omission(calendar, request.query))
     elif (
@@ -1614,8 +1610,9 @@ def _check_plan(
 
 def _date_omission(calendar, query):
     if calendar.excluded_range:
-        label = range_text(*calendar.excluded_range)
-        return condition_notices.omitted_notice([f"排除 {label}"])
+        return condition_notices.omitted_notice(
+            [excluded_range_label(calendar.excluded_range)]
+        )
     text = uncertain_date_text(query)
     if calendar.reason == "invalid_date":
         return coded(
@@ -2693,7 +2690,10 @@ def _closed_search_edit(request, calendar):
         or confirmed_edit
         or not request.record_question
         and (
-            _explicit_refinement(request, calendar, extract.read_text(request))
+            extract.coverage_edit_clauses(request, calendar) is not None
+            or _explicit_refinement(
+                request, calendar, extract.read_text(request)
+            )
             or _keeps_explicit_time_for_latest(request)
         )
     )

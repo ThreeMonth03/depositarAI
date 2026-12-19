@@ -123,8 +123,7 @@ _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNOR
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
 _STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
 _SUFFIX_EXCLUDE = (
-    r"不含|不要|排除|剔除|exclude\b|excluding\b|without\b|except\b|"
-    r"drop\b|omit\b|(?:do not|don['’]t)\s+(?:include|keep)\b"
+    rf"{NEGATIVE_OPERATION}|\bdrop\b|\b(?:do not|don['’]t)\s+keep\b"
 )
 _SUFFIX_FILTER = re.compile(
     rf"(?:(?:(?P<negative>{_SUFFIX_EXCLUDE})|"

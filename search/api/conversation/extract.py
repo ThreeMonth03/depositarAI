@@ -50,7 +50,7 @@ from .condition_edits import (
     ConditionEditRequest,
 )
 from .cues import Cues
-from .file_edits import ConditionFormatEdit
+from .file_edits import NEGATIVE_OPERATION, ConditionFormatEdit
 from .file_grounding import (
     _civil_bounds,
     _split_clauses,
@@ -319,12 +319,12 @@ _COVERAGE_EDIT_INTRO = re.compile(
 
 
 _COVERAGE_EDIT_SPLIT = re.compile(
-    r"\s*(?:[;；]|[,，、](?!\s*\.)|"
-    r"(?:(?:\band\b|\bbut\b|\bplus\b|\balso\b|[並并]且?|且|以及)\s*)"
-    r"(?=(?:keep|retain|only|exclude|excluding|without|except|drop|omit|"
-    r"do not|don['’]t|add|include|change|switch|set|withdraw|undo|lift)\b"
-    r"|只要|保留|排除|剔除|不要|不含|加上|加入|增列|(?:取消|解除)排除"
-    r"|[改換换]|[將将]時間|把時間))\s*",
+    r"\s*(?:(?:[;；]|[,，、](?!\s*\.))\s*)?"
+    r"(?:\band\b|\bbut\b|\bplus\b|\balso\b|[並并]且?|且|以及)\s*"
+    r"(?=(?:keep|retain|only|drop|do not|don['’]t|add|include|change|"
+    rf"switch|set|withdraw|undo|lift)\b|{NEGATIVE_OPERATION}"
+    r"|只要|保留|加上|加入|增列|(?:取消|解除)排除"
+    r"|[改換换]|[將将]時間|把時間)|\s*(?:[;；]|[,，、](?!\s*\.))\s*",
     re.I,
 )
 
@@ -392,7 +392,7 @@ def _single_coverage_edit(request):
         calendar = _read_calendar(text, for_search=True)
         if calendar.reason == "unreadable":
             return UnreadableClause(clause)
-        if time_only(calendar.query):
+        if calendar.excluded_range or time_only(calendar.query):
             reads.append((index, text, calendar))
     if len(reads) != 1:
         return None
@@ -406,12 +406,11 @@ def _single_coverage_edit(request):
     if not any(map(names_extension, clauses)):
         return None
     period = literal_search_time(text, request, calendar)
-    bounds = (
-        (period.start, period.end)
-        if period and period.start and period.end
-        else None
+    return (
+        (period.start, period.end) if period else None,
+        tuple(clauses),
+        False,
     )
-    return bounds, tuple(clauses), False
 
 
 def coverage_edit_clauses(request, calendar):
@@ -421,7 +420,7 @@ def coverage_edit_clauses(request, calendar):
         return None
     query = _COVERAGE_RANGE_PREFIX.sub("", request.query, count=1)
     ranges = tuple(stated_range_parts(query))
-    if not ranges:
+    if not ranges or calendar.excluded_range:
         return _single_coverage_edit(request)
     if len(ranges) != 1:
         return None
@@ -848,7 +847,7 @@ class TextEvidence:
     def mixed_file_edit(
         self,
     ) -> (
-        tuple[tuple[str, str] | None, tuple[str, ...], bool]
+        tuple[tuple[str | None, str | None] | None, tuple[str, ...], bool]
         | UnreadableClause
         | Unreadable
         | None

@@ -26,6 +26,7 @@ from .calendar_masking import (
     _NUMERIC_COMPARISON,
     BOOK_TITLE,
     _quantity_spans,
+    catalog_date_clause,
     without_quantities,
     without_quoted_titles,
     without_titled_fiscal_years,
@@ -74,7 +75,7 @@ _RELATIVE_PREFIX = re.compile(
 _RELATIVE_SUFFIX = re.compile(r"\s*(?:前|後|后|來|来|內|内)")
 # The whole text between two dates of one range: 2025年到2020年, 2020-2025年.
 _RANGE_LINK = re.compile(
-    r"\s*(?:起\s*)?(?:倒推到|到|至|~|〜|—|–|-|"
+    r"\s*(?:起\s*)?(?:倒推到|往回到|回溯至|到|至|~|〜|—|–|-|"
     r"\b(?:(?:back|down)\s+to|to|through|until)\b)\s*",
     re.I,
 )
@@ -268,11 +269,11 @@ class CalendarText:
     lunar_date: bool = False
     lunar_fallback_query: str | None = None
     english_range: tuple[str, str] | None = None
-    edit_range: tuple[str, str] | None = None
+    edit_range: tuple[str | None, str | None] | None = None
     assumed_range: tuple[str, str] | None = None
     condition_text: str | None = None
     range_correction: RangeCorrection | None = None
-    excluded_range: tuple[str, str] | None = None
+    excluded_range: tuple[str | None, str | None] | None = None
     reversed_range: _ReversedRange | None = None
 
 
@@ -846,12 +847,12 @@ def _range_endpoint(query, match, other):
     return value
 
 
-_REVERSED_LINK = re.compile(rf"{_RANGE_LINK.pattern}|\s+and\s+", re.I)
+_COVERAGE_LINK = re.compile(rf"{_RANGE_LINK.pattern}|\s+and\s+", re.I)
 
 
 def _reversed_range(query: str) -> _ReversedRange | None:
     """Return the span and ordered endpoints of a descending civil range."""
-    for first, second in _linked_date_pairs(query, _REVERSED_LINK):
+    for first, second in _linked_date_pairs(query, _COVERAGE_LINK):
         connector = " ".join(
             query[first.end() : second.start()].lower().split()
         )
@@ -983,18 +984,8 @@ _SEASONS = {
 }
 
 
-CATALOG_DATE_ROLE = re.compile(
-    r"更新|發布|发布|上架|建立|出版|"
-    r"\b(?:published|released|updated|modified|created|publication)\b",
-    re.IGNORECASE,
-)
-DATE_CLAUSE = re.compile(r"[,;、。!?！？；，]|\.(?=\s|$)")
-
-
 def stated_coverage_dates(query):
     text = without_quoted_titles(query)
     for match, bounds in stated_date_literals(text):
-        prefix = DATE_CLAUSE.split(text[: match.start()])[-1]
-        suffix = DATE_CLAUSE.split(text[match.end() :], maxsplit=1)[0]
-        if not CATALOG_DATE_ROLE.search(prefix + " " + suffix):
+        if not catalog_date_clause(text[: match.start()], text[match.end() :]):
             yield match, bounds
