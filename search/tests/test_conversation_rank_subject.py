@@ -1,17 +1,20 @@
 """Build the bilingual text used for retrieval and reranking."""
 
 import asyncio
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from search.api.conversation.check.action import _committed_topics
 from search.api.conversation.commit import CommittedSearch, PreparedTurn
 from search.api.conversation.execute.search import _retrieval_text
 from search.api.conversation.places import resolve_area
 from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval.engine import ranking_queries
+from search.api.retrieval.engine import RetrievalEngine, ranking_queries
 from search.planning.conditions import REGION_ALIASES
+from search.tests.conversation_test_support import ConversationHTTPCase
+from search.tests.fixtures import report
 
 TAIPEI_CODE = "63000"
 TAIPEI = f"prefer:{TAIPEI_CODE}"
@@ -258,3 +261,91 @@ def test_named_features_keep_the_bilingual_place_prefix(
     translate.assert_awaited_once_with(subject)
     assert texts.query == subject
     assert (texts.query_zh or texts.query_en[0]) == expected
+
+
+@pytest.mark.parametrize(
+    ("topic", "subject", "forms"),
+    [
+        (
+            "臺北市的紙鳶放飛次數",
+            "紙鳶放飛次數",
+            {"query_en": ["kite launches"]},
+        ),
+        (
+            "kite launch counts in Taipei City",
+            "kite launch counts",
+            {"query_zh": "紙鳶放飛次數"},
+        ),
+    ],
+)
+def test_committed_topics_include_saved_translations(topic, subject, forms):
+    turn = TurnRequest(
+        query="Find kite launch data",
+        state={"topic": topic, "place": TAIPEI},
+        previous_search={"query": subject, **forms},
+    )
+    assert len(list(filter(None, _committed_topics(turn)))) == 2
+    unrelated = turn.previous_search.model_copy(update={"query": "roads"})
+    assert (
+        len(
+            list(
+                _committed_topics(
+                    turn.model_copy(update={"previous_search": unrelated})
+                )
+            )
+        )
+        == 1
+    )
+
+
+class RankReplayTests(ConversationHTTPCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(
+            patch.object(RetrievalEngine, "supports_place", True)
+        )
+
+    def test_place_free_search_can_repeat_after_unanswered_followup(self):
+        backend_call = self.backend.call
+
+        async def no_cards(operation, payload, timeout):
+            if operation == "retrieve":
+                return report(
+                    payload["query"], count=0, conditions=payload["conditions"]
+                )
+            return await backend_call(operation, payload, timeout)
+
+        self.enterContext(patch.object(self.backend, "call", no_cards))
+        for query, topic, followup in (
+            (
+                "找臺北市的紙鳶放飛次數",
+                "臺北市的紙鳶放飛次數",
+                "Which park hosts the most launches?",
+            ),
+            (
+                "找台北市的河川水质监测",
+                "台北市的河川水质监测",
+                "總共有幾筆觀測紀錄？",
+            ),
+        ):
+            with self.subTest(followup=followup):
+                self.use_model_output(topic=topic)
+                prior = self.send(query=query).json()
+                self.assertEqual(TAIPEI, prior["state"]["place"])
+                self.assertEqual([], prior["search"]["cards"])
+                self.assertNotEqual(
+                    prior["state"]["topic"], prior["retrieval_text"]["query"]
+                )
+                self.use_model_output(
+                    topic=None, action="reject", reason="off_topic"
+                )
+                reply = self.send(
+                    query=followup,
+                    state=prior["state"],
+                    previous_search=prior["retrieval_text"],
+                ).json()
+                self.assertEqual("ok", reply["status"], reply)
+                self.assertTrue(reply["followup_notice"])
+                self.assertEqual(
+                    prior["retrieval_text"], reply["retrieval_text"]
+                )

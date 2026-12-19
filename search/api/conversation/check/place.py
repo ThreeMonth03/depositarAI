@@ -234,6 +234,15 @@ _WORD_EDGE = r"(?<![\w-]){}(?![\w-])"
 _TAIWAN_NAME = re.compile(r"[臺台][灣湾]|\bTaiwan\b", re.I)
 
 
+def state_query(state, *, topic=None):
+    """Render a committed subject and any unresolved literal calendar text."""
+    topic = state.topic if topic is None else topic
+    if state.unapplied_time:
+        suffix = " " + state.unapplied_time.text
+        return topic[: MAX_QUERY_CHARS - len(suffix)].rstrip() + suffix
+    return topic
+
+
 def ranking_subject(topic, area, titles=(), *, source_subject=None):
     """Remove the committed area from rank text outside subject names."""
     if not topic or not area:

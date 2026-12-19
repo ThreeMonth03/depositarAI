@@ -102,7 +102,6 @@ from .condition_edits import (
 )
 from .execute import shown_record
 from .execute.search import execute_search
-from .execute.search import state_query as _state_query
 from .extract import read_planning_value as _read_value
 from .file_edits import (
     FormatConflict,
@@ -2384,7 +2383,7 @@ async def _plan(
             limits,
         )
         if override := action_check.override_rejected_search(
-            plan, request, scope_search, _state_query
+            plan, request, scope_search
         ):
             return _prepare_rejected_search(
                 request, override, found, translate, evidence

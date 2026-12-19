@@ -4,7 +4,6 @@ import asyncio
 import logging
 from functools import partial
 
-from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.clock import normalize_context
 
 from ...retrieval.engine import public_conditions
@@ -222,7 +221,7 @@ async def _search_periods(
         notices=notices,
         plan=plan,
         retrieval_text=RetrievalText(
-            query=state_query(state), query_zh=plan.topic_zh
+            query=place_check.state_query(state), query_zh=plan.topic_zh
         ),
         comparison_visible_count=len(selected) if len(selected) > 1 else None,
     )
@@ -317,13 +316,6 @@ def _record_translation(plan, planned, retrieval_text):
     return plan.model_copy(update={"topic_zh": retrieval_text.query_zh})
 
 
-def state_query(state):
-    if state.unapplied_time:
-        suffix = " " + state.unapplied_time.text
-        return state.topic[: MAX_QUERY_CHARS - len(suffix)].rstrip() + suffix
-    return state.topic
-
-
 async def _retrieval_text(request, committed, planned, catalog_subject):
     state, plan = committed.state, committed.plan
     titles = topic_check.quoted_titles(getattr(request, "query", "")) + (
@@ -334,7 +326,7 @@ async def _retrieval_text(request, committed, planned, catalog_subject):
     )
     if isinstance(request, ConditionEditRequest):
         previous = request.retrieval_text or RetrievalText(
-            query=state_query(request.state)
+            query=place_check.state_query(request.state)
         )
         return await _clean_retrieval_text(
             previous, strip_place, catalog_subject
@@ -346,7 +338,7 @@ async def _retrieval_text(request, committed, planned, catalog_subject):
 
     topic = committed.retrieval_topic or state.topic
     subject = await _rank_subject(topic, strip_place, catalog_subject)
-    query = state_query(state.model_copy(update={"topic": subject}))
+    query = place_check.state_query(state, topic=subject)
     if planned.calendar and planned.calendar.lunar_fallback_query:
         query = strip_place(planned.calendar.lunar_fallback_query) or query
     chinese, english = await _ranking_forms(

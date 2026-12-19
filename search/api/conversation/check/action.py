@@ -17,6 +17,7 @@ from ..public_replies import MESSAGES
 from ..translation import needs_translation
 from ..turn_replies import TurnResponse
 from . import language as language_check
+from . import place as place_check
 from . import topic as topic_check
 
 
@@ -169,9 +170,20 @@ def _requests_subject(request, candidates, committed):
 def _committed_topics(request):
     yield _topic_words(request.state.topic)
     previous = request.previous_search
-    if previous and previous.query == request.state.topic:
+    if _matches_committed_search(previous, request.state):
         yield _topic_words(previous.query_zh)
         yield from map(_topic_words, previous.query_en)
+
+
+def _matches_committed_search(previous, state):
+    if previous is None:
+        return False
+    if previous.query == place_check.state_query(state):
+        return True
+    subject = place_check.ranking_subject(state.topic, state.place)
+    return bool(subject) and previous.query == place_check.state_query(
+        state, topic=subject
+    )
 
 
 async def ground_search_action(plan, request, text, translate, clauses, cue):
@@ -387,7 +399,7 @@ def browse_followup(plan, request, text: extract.TextEvidence):
     return plan
 
 
-def override_rejected_search(reply, request, scope_search, state_query):
+def override_rejected_search(reply, request, scope_search):
     if not (
         scope_search
         and isinstance(reply, TurnResponse)
@@ -397,10 +409,8 @@ def override_rejected_search(reply, request, scope_search, state_query):
         return None
     if request.state.topic:
         previous = request.previous_search
-        if (
-            request.previous_dataset_ids
-            or previous is None
-            or previous.query != state_query(request.state)
+        if request.previous_dataset_ids or not _matches_committed_search(
+            previous, request.state
         ):
             return None
         return TurnPlan(
