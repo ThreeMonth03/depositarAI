@@ -102,7 +102,6 @@ from .condition_edits import (
 )
 from .execute import shown_record
 from .execute.search import execute_search
-from .execute.search import state_query as _state_query
 from .extract import read_planning_value as _read_value
 from .file_edits import (
     FormatConflict,
@@ -1662,7 +1661,7 @@ def _limit_plan(plan, request, limits):
     return plan
 
 
-async def _prepare_rejected_search(request, plan, found, translate, evidence):
+def _prepare_rejected_search(request, plan, found, translate, evidence):
     if plan.action == "refine":
         key = "followup_not_answered"
         if needs_translation(request.query):
@@ -1670,10 +1669,10 @@ async def _prepare_rejected_search(request, plan, found, translate, evidence):
         return PreparedTurn(
             plan=plan, followup_notice=MESSAGES[key], evidence=evidence
         )
-    plan, english = await language_check.translated_plan(
+    plan, translate = language_check.prepare_translation(
         request, plan, found, translate
     )
-    return PreparedTurn(plan=plan, english=english, evidence=evidence)
+    return PreparedTurn(plan=plan, translate=translate, evidence=evidence)
 
 
 def _distance_free_request(request):
@@ -1885,7 +1884,7 @@ def _partial_condition_fallback(output, request, scope_search, files):
     )
 
 
-async def _grounded_search(
+def _grounded_search(
     checked,
     request,
     text,
@@ -1926,14 +1925,14 @@ async def _grounded_search(
                 MESSAGES["missing_topic"],
                 reason="missing_topic",
             )
-        return plan, (), notices + fallback_notices + extension_notices
+        return plan, None, notices + fallback_notices + extension_notices
     plan, omitted = _complete_research_plan(plan, subjects)
-    plan, english = await language_check.translated_plan(
+    plan, translate = language_check.prepare_translation(
         request, plan, found, translate
     )
     return (
         plan,
-        english,
+        translate,
         notices + fallback_notices + extension_notices + omitted,
     )
 
@@ -2384,9 +2383,9 @@ async def _plan(
             limits,
         )
         if override := action_check.override_rejected_search(
-            plan, request, scope_search, _state_query
+            plan, request, scope_search
         ):
-            return await _prepare_rejected_search(
+            return _prepare_rejected_search(
                 request, override, found, translate, evidence
             )
         plan, clue_notices = _clue_fallback(
@@ -2423,7 +2422,7 @@ async def _plan(
             response,
             limits,
         )
-        grounded = await _grounded_search(
+        grounded = _grounded_search(
             checked,
             request,
             text,
@@ -2447,11 +2446,11 @@ async def _plan(
             if isinstance(recovered, PreparedTurn)
             else recovered
         )
-    plan, english, notices = grounded
+    plan, translate, notices = grounded
     calendar, notices = _lunar_fallback(calendar, notices, raw_original.query)
     return PreparedTurn(
         plan=language_check.with_dataset_language(plan, text.language),
-        english=english,
+        translate=translate,
         calendar=calendar,
         notices=notices + _cue_notices(found, waived),
         file_browse_unverified=file_browse_unverified,
@@ -2677,12 +2676,11 @@ async def _clear_all_plan(request, command, call, response, translate):
         extensions="clear",
         reason="none",
     )
-    plan, english = await language_check.translated_plan(
+    plan, translate = language_check.prepare_translation(
         request, plan, cues.read(topic), translate
     )
-    return PreparedTurn(
-        plan=plan, english=english, notices=[clear_all_notice(request.state)]
-    )
+    notices = [clear_all_notice(request.state)]
+    return PreparedTurn(plan=plan, translate=translate, notices=notices)
 
 
 def _closed_search_edit(request, calendar):
@@ -3192,10 +3190,10 @@ class ConversationEngine:
                 formats="keep",
                 reason="none",
             )
-            plan, english = await language_check.translated_plan(
+            plan, translate = language_check.prepare_translation(
                 request, plan, cues.read(request.query), translate
             )
-            return PreparedTurn(plan=plan, english=english)
+            return PreparedTurn(plan=plan, translate=translate)
         if not isinstance(request, ChoiceTurn) and (
             command := _CLEAR_ALL.fullmatch(request.query)
         ):

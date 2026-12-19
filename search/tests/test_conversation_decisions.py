@@ -1233,6 +1233,47 @@ class DecisionTests(unittest.TestCase):
                     result["state"]["time"],
                 )
 
+    def test_period_comparison_saves_translation(self):
+        for evidence in (
+            "compare the first scene with the previous one",
+            "第一景與前一期並列",
+        ):
+            with (
+                self.subTest(evidence=evidence),
+                patch.object(
+                    engine, "sealed_bundle", return_value=scene_fixture()
+                ),
+            ):
+                topic = "Landsat scene"
+                chinese = "衛星影像"
+                self.fixture.backend.translation = {"topic_zh": chinese}
+                self.fixture.backend.calls.clear()
+                result = self.run_turn(
+                    evidence,
+                    state={"topic": topic, "time": coverage("2015-01-23")},
+                    time=decision("set", evidence),
+                    plan={
+                        "period_selection": {
+                            "text": evidence,
+                            "sides": [
+                                {"position": 1, "offset": 0},
+                                {"position": 1, "offset": -1},
+                            ],
+                        }
+                    },
+                    previous_search={"query": topic},
+                    previous_dataset_ids=[LATER, EARLIER],
+                )
+                self.assertEqual(2, result.get("comparison_visible_count"))
+                self.assertEqual(chinese, result["retrieval_text"]["query_zh"])
+                self.assertEqual(
+                    1,
+                    sum(
+                        op == "conversation_translate"
+                        for op, _, _ in self.fixture.backend.calls
+                    ),
+                )
+
     def test_clear_switch_recovers_retained_coverage_after_clarify(self):
         self.fixture.backend.plan = {
             **PLAN,

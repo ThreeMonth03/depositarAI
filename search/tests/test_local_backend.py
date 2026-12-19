@@ -209,7 +209,7 @@ class SealedBundleTests(unittest.TestCase):
         return SimpleNamespace(bundle_path=path, manifest_sha256=manifest)
 
     def test_one_binding_is_verified_once_and_shared(self):
-        loaded = object()
+        loaded = SimpleNamespace(documents=())
         with patch.object(
             catalog.CatalogBundle, "load", return_value=loaded
         ) as load:
@@ -223,7 +223,9 @@ class SealedBundleTests(unittest.TestCase):
 
     def test_a_new_binding_replaces_the_cached_copy(self):
         with patch.object(
-            catalog.CatalogBundle, "load", side_effect=lambda *a, **k: object()
+            catalog.CatalogBundle,
+            "load",
+            side_effect=lambda *a, **k: SimpleNamespace(documents=()),
         ) as load:
             first = catalog.sealed_bundle(self.settings())
             second = catalog.sealed_bundle(self.settings(manifest="b" * 64))
@@ -233,7 +235,7 @@ class SealedBundleTests(unittest.TestCase):
         self.assertEqual(3, load.call_count)
 
     def test_failed_verification_is_not_cached(self):
-        loaded = object()
+        loaded = SimpleNamespace(documents=())
         with patch.object(
             catalog.CatalogBundle,
             "load",
@@ -245,7 +247,7 @@ class SealedBundleTests(unittest.TestCase):
         self.assertEqual(2, load.call_count)
 
     def test_concurrent_first_callers_share_one_load(self):
-        gate, loaded = threading.Event(), object()
+        gate, loaded = threading.Event(), SimpleNamespace(documents=())
 
         def slow(*_args, **_kwargs):
             gate.wait(5)

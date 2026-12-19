@@ -104,9 +104,6 @@
       "_plan": 25,
       "_search_instead": 21
     },
-    "search/api/conversation/execute/search.py": {
-      "execute_search": 17
-    },
     "search/api/conversation/file_grounding.py": {
       "_ungrounded_file_groups": 21,
       "_group_target": 23,

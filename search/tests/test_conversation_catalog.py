@@ -295,9 +295,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
         entered, release, done = Event(), Event(), Event()
         self.addCleanup(release.set)
         bundle = SimpleNamespace(
+            documents=(),
             condition_metadata={
                 dataset_id: {"publisher": ("Bay Lab",)} for dataset_id in IDS
-            }
+            },
         )
 
         def read_bundle(*args, **kwargs):

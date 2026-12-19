@@ -2,8 +2,9 @@
 
 import asyncio
 import logging
+from dataclasses import replace
+from functools import partial
 
-from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.clock import normalize_context
 
 from ...retrieval.engine import public_conditions
@@ -13,6 +14,7 @@ from ...retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from ...shared.catalog import catalog_has_exact_title
 from .. import cues, extract, periods
 from .. import notices as condition_notices
 from ..check import files as files_check
@@ -22,6 +24,7 @@ from ..commit import with_confirmed_time, without_time
 from ..condition_edits import ConditionEditRequest
 from ..planner_models import CatalogConditionPlan
 from ..public_replies import UNAVAILABLE
+from ..translation import needs_translation
 from ..wire_types import SearchState, TurnRequest
 from .resources import link_resources
 
@@ -49,23 +52,23 @@ async def execute_search(
     catalog_subject,
 ):
     plan, state = committed.plan, committed.state
-    english = planned.english
     followup = planned.followup_notice
     file_browse_unverified = planned.file_browse_unverified
     evidence = planned.evidence
-    lunar_query = (
-        planned.calendar.lunar_fallback_query if planned.calendar else None
-    )
     if state.browse:
         return await _browse_results(
             settings, request, request_id, plan, state, notices, response
         )
+    retrieval_text = await _retrieval_text(
+        request, committed, planned, partial(catalog_has_exact_title, settings)
+    )
+    plan = _record_translation(plan, planned, retrieval_text)
     omit_dataset = None
     if plan.period_selection:
         selection = await _search_periods(
             settings,
-            plan,
-            state,
+            replace(committed, plan=plan),
+            retrieval_text,
             request,
             request_id,
             response,
@@ -85,13 +88,6 @@ async def execute_search(
                 *notices,
                 condition_notices.omitted_notice(["指定期別"]),
             ]
-    retrieval_text = (
-        request.previous_search
-        if followup
-        else _retrieval_text(
-            request, state, plan, english, lunar_query=lunar_query
-        )
-    )
     query = RetrievalRequest(
         **retrieval_text.model_dump(),
         top_k=request.top_k,
@@ -170,8 +166,8 @@ async def execute_search(
 
 async def _search_periods(
     settings,
-    plan,
-    state,
+    committed,
+    retrieval_text,
     request,
     request_id,
     response,
@@ -179,6 +175,7 @@ async def _search_periods(
     load_bundle,
     load_withdrawals,
 ):
+    plan, state = committed.plan, committed.state
     anchor = plan.time if plan.action == "new_search" else None
     if anchor is not None and len(plan.period_selection.sides) == 1:
         return None
@@ -226,7 +223,7 @@ async def _search_periods(
         search,
         notices=notices,
         plan=plan,
-        retrieval_text=_retrieval_text(request, state, plan, ()),
+        retrieval_text=retrieval_text,
         comparison_visible_count=len(selected) if len(selected) > 1 else None,
     )
 
@@ -314,26 +311,100 @@ async def _browse_results(
     )
 
 
-def state_query(state):
-    if state.unapplied_time:
-        suffix = " " + state.unapplied_time.text
-        return state.topic[: MAX_QUERY_CHARS - len(suffix)].rstrip() + suffix
-    return state.topic
+def _record_translation(plan, planned, retrieval_text):
+    if planned.translate is None:
+        return plan
+    return plan.model_copy(update={"topic_zh": retrieval_text.query_zh})
 
 
-def _retrieval_text(request, state, plan, english, *, lunar_query=None):
-    if isinstance(request, ConditionEditRequest):
-        # Older sessions have only the committed topic and unresolved time.
-        if request.retrieval_text is not None:
-            return request.retrieval_text
-        state = request.state
-    titles = topic_check.quoted_titles(getattr(request, "query", ""))
-    forms = (
-        place_check.without_applied_area(form, state.place, titles)
-        for form in english
+async def _retrieval_text(request, committed, planned, has_title):
+    state, plan = committed.state, committed.plan
+    titles = topic_check.quoted_titles(getattr(request, "query", "")) + (
+        topic_check.quoted_titles(getattr(request, "pending", None) or "")
     )
+    if isinstance(request, ConditionEditRequest):
+        previous = request.retrieval_text or RetrievalText(
+            query=place_check.state_query(request.state)
+        )
+        strip_place = partial(
+            _strip_replayed_places,
+            areas=tuple(dict.fromkeys((request.state.place, state.place))),
+            titles=titles,
+        )
+        return await _clean_retrieval_text(previous, strip_place, has_title)
+
+    strip_place = partial(
+        place_check.ranking_subject, area=state.place, titles=titles
+    )
+    if planned.followup_notice:
+        return await _clean_retrieval_text(
+            request.previous_search, strip_place, has_title
+        )
+
+    topic = committed.retrieval_topic or state.topic
+    subject = await _rank_subject(topic, strip_place, has_title)
+    query = place_check.state_query(state, topic=subject)
+    if planned.calendar and planned.calendar.lunar_fallback_query:
+        query = strip_place(planned.calendar.lunar_fallback_query) or query
+    chinese, english = await _ranking_forms(
+        subject,
+        plan.topic_zh,
+        planned,
+        partial(strip_place, source_subject=subject),
+    )
+    return RetrievalText(query=query, query_zh=chinese, query_en=english)
+
+
+async def _ranking_forms(subject, chinese, planned, strip_place):
+    english = planned.english
+    if planned.translate is None:
+        return strip_place(chinese) or None, _english_forms(
+            english, strip_place
+        )
+    if not needs_translation(subject):
+        english = await planned.translate(subject)
+        return strip_place(chinese) or None, _english_forms(
+            english, strip_place
+        )
+
+    cleaned = strip_place(chinese)
+    if cleaned and cleaned == chinese and not needs_translation(cleaned):
+        return cleaned, []
+    forms = await planned.translate(subject)
+    return (strip_place(forms[0]) or None) if forms else cleaned or None, []
+
+
+def _english_forms(english, strip_place):
+    return list(dict.fromkeys(filter(None, map(strip_place, english))))
+
+
+async def _rank_subject(topic, strip_place, has_title):
+    subject = strip_place(topic, qualifiers_only=True) or topic
+    cleaned = strip_place(subject) or subject
+    if cleaned != subject and await asyncio.to_thread(has_title, subject):
+        return subject
+    return cleaned
+
+
+def _strip_replayed_places(
+    topic, areas, titles, *, source_subject=None, qualifiers_only=False
+):
+    for area in areas:
+        topic = place_check.ranking_subject(
+            topic,
+            area,
+            titles,
+            source_subject=source_subject,
+            qualifiers_only=qualifiers_only,
+        )
+    return topic
+
+
+async def _clean_retrieval_text(previous, strip_place, has_title):
+    query = await _rank_subject(previous.query, strip_place, has_title)
+    clean_form = partial(strip_place, source_subject=query)
     return RetrievalText(
-        query=lunar_query or state_query(state),
-        query_zh=plan.topic_zh,
-        query_en=list(dict.fromkeys(forms)),
+        query=query,
+        query_zh=clean_form(previous.query_zh) or None,
+        query_en=_english_forms(previous.query_en, clean_form),
     )
