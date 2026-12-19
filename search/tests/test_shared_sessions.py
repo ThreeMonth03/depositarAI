@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from unittest import mock
 
@@ -29,7 +30,7 @@ from search.api.conversation.public_replies import (
     OverviewResponse,
 )
 from search.api.conversation.turn_replies import TurnResponse
-from search.api.conversation.wire_types import SearchState
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.schemas import Card, RetrievalResponse, RetrievalText
 from search.catalog.formats import MAX_EXTENSION_CHARS
 from search.planning.predicates import FORMATS
@@ -42,6 +43,7 @@ from search.tests.web_support import (
     plain_search,
 )
 from search.trace.contract import NOTICE_VERSION
+from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web.app import UserTurn, _session_store, _upstream_turn, create_app
 from search.web.redis_sessions import (
     _READ_TURN,
@@ -49,12 +51,15 @@ from search.web.redis_sessions import (
     KEY_PREFIX,
     SCHEMA,
     RedisSessions,
+    _CatalogState,
     _decode,
     _encode,
     _encode_catalog,
     _encode_metadata,
     _encode_previous_results,
     _previous_results,
+    _PreviousResults,
+    _Record,
     _restore_catalog,
     _TurnMetadata,
 )
@@ -69,6 +74,39 @@ from search.web.upstream import UpstreamError
 
 
 class SessionSchemaTests(unittest.TestCase):
+    def test_wire_and_session_field_changes_require_a_contract_version(self):
+        models = (
+            TurnRequest,
+            ConditionEditRequest,
+            TurnResponse,
+            _Record,
+            _CatalogState,
+            _PreviousResults,
+            _TurnMetadata,
+        )
+        fields = {}
+        for model in models:
+            schema = model.model_json_schema()
+            definitions = {**schema.get("$defs", {}), model.__name__: schema}
+            fields[model.__name__] = {
+                name: sorted(definition["properties"])
+                for name, definition in definitions.items()
+                if "properties" in definition
+            }
+        versions = {
+            19: (
+                "0107fc65b6b603b39e056709b635e07a"
+                "236ad3cfcdc912557a48c0f7fbda8379"
+            ),
+        }
+        fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
+        self.assertEqual(
+            versions.get(CONVERSATION_CONTRACT_VERSION),
+            fingerprint.hexdigest(),
+            "Bump the conversation contract and review the changed fields "
+            "and rollback.",
+        )
+
     def test_focus_and_catalog_clarification_survive_the_session_round_trip(
         self,
     ):

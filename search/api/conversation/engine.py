@@ -1975,6 +1975,9 @@ async def _ground_action(plan, request, text, translate):
 
 def _switch_base(request, plan):
     """Expose only conditions explicitly carried into the new search."""
+    if cues.keeps_switch_filters(request.query):
+        state = request.state.model_copy(update={"topic": "", "browse": False})
+        return request.model_copy(update={"state": state})
     decisions = plan.decisions
     remainder = request.query.replace(plan.topic or "", "", 1)
     kept = set()
@@ -3183,7 +3186,7 @@ class ConversationEngine:
         if not isinstance(request, ChoiceTurn) and place_check.state_area_edit(
             request
         ):
-            return PreparedTurn(plan=place_check.area_refinement())
+            return PreparedTurn(plan=place_check.area_edit_plan(request))
         if _keeps_explicit_time_for_latest(request):
             plan = place_check.area_refinement()
             plan, translate = language_check.prepare_translation(

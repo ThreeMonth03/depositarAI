@@ -1,4 +1,5 @@
 {{- include "shadow.check" . }}
+{{- include "shadow.checkConversationUpgrade" . }}
 {{- $contracts := .Files.Get "workloads.yaml" | fromYaml }}
 {{- $groups := dict
   "web" (list "web") "conversation-api" (list "conversation-api")
@@ -89,6 +90,10 @@ spec:
       {{- end }}
   template:
     metadata:
+      {{- if and (not $.Values.cpuOnly) (has $group (list "conversation-api" "web")) }}
+      annotations:
+        io.depositar.ai.conversation.version: {{ include "shadow.conversationContract" $ | quote }}
+      {{- end }}
       labels:
         {{- include "shadow.selector" $group | nindent 8 }}
         {{- if $refreshAPI }}

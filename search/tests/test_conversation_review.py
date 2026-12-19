@@ -6,6 +6,7 @@ from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
 from search.tests.conversation_test_support import ConversationHTTPCase
 from search.tests.fixtures import IDS
+from search.transport.version import CONVERSATION_CONTRACT_VERSION
 
 FILTERS = {
     "place": "region:北部",
@@ -255,3 +256,138 @@ class ConversationReviewTests(ConversationHTTPCase):
                 )
                 self.assertEqual(place, state.get("place"))
                 self.assertEqual(csv, bool(state["formats"]))
+
+    def test_r1_localized_browse_uses_the_provenance_contract(self):
+        for query in (TAIPEI, "列出台北市的資料集"):
+            with self.subTest(query=query):
+                self.assertEqual(
+                    "text", self.browse(query)["state"]["place_source"]
+                )
+                self.assertEqual(19, CONVERSATION_CONTRACT_VERSION)
+
+    def test_r2_named_year_to_present_uses_the_verified_clock(self):
+        for query in (
+            "List datasets from last year to now",
+            "List datasets from last year until now",
+            "List datasets from last year to present",
+            "List datasets from last year on",
+            "列出從去年到現在的資料集",
+            "列出从去年至今的数据集",
+        ):
+            with self.subTest(query=query):
+                state = self.browse(query)["state"]
+                self.assertTrue(state["browse"])
+                self.assertEqual(
+                    {"start": "2025-01-01", "end": "2026-09-18"}, state["time"]
+                )
+        for query, topic in (
+            ("Find rainfall data from last year to now", "rainfall"),
+            ("找從去年至今的雨量資料", "雨量"),
+        ):
+            with self.subTest(query=query):
+                state = self.new_search(query, topic)
+                self.assertEqual(topic, state["topic"])
+                self.assertEqual(
+                    {"start": "2025-01-01", "end": "2026-09-18"}, state["time"]
+                )
+
+    def test_r3_legacy_map_box_resumes_without_an_area_omission(self):
+        box = "bbox:120.0000000,22.0000000,121.0000000,23.0000000"
+        for query, time in (
+            ("Newer ones please", "keep"),
+            ("只看2015年的", YEAR),
+        ):
+            with self.subTest(query=query):
+                reply = self.planned(
+                    query, previous={"topic": KITES, "place": box}, time=time
+                )
+                self.assertEqual(box, reply["state"]["place"])
+                self.assertEqual("map", reply["state"]["place_source"])
+                self.assertNotIn(
+                    "conditions_omitted", str(reply["notice_details"])
+                )
+
+    def test_r4_switch_references_keep_the_prior_search(self):
+        for query, prior in (
+            ("Instead find the newest ones", "air quality"),
+            ("Instead find more recent ones", "air quality"),
+            ("Instead find the CSV ones", "air quality"),
+            ("Find the newer ones instead", "air quality"),
+            ("Show me the hourly ones instead", "air quality"),
+            ("改找比較新的", "空氣品質"),
+            ("改找更新的資料", "空氣品質"),
+            ("改找英文的", "空氣品質"),
+            ("改找每小時的", "空氣品質"),
+        ):
+            with self.subTest(query=query):
+                previous = SearchState(topic=prior, **FILTERS).model_dump()
+                self.assertEqual(
+                    previous, self.planned(query, previous=previous)["state"]
+                )
+
+    def test_r4_csv_reference_changes_only_the_format(self):
+        previous = SearchState(
+            topic=KITES, **{**FILTERS, "formats": {"include": ["PDF"]}}
+        )
+        expected = SearchState(topic=KITES, **FILTERS).model_dump()
+        for query in ("Instead find the CSV ones", "改找CSV的"):
+            with self.subTest(query=query):
+                self.assertEqual(
+                    expected,
+                    self.planned(query, previous=previous.model_dump())[
+                        "state"
+                    ],
+                )
+
+    def test_r4_subject_switch_carries_only_requested_conditions(self):
+        for query, topic, kept in (
+            ("Instead find earthquake data", "earthquake", ()),
+            ("改找空氣品質", "空氣品質", ()),
+            (
+                "Instead find earthquakes, keep the same filters",
+                "earthquakes",
+                FILTERS,
+            ),
+            (
+                "Find earthquakes instead, keep the same filters",
+                "earthquakes",
+                FILTERS,
+            ),
+            ("改找地震資料，條件不變", "地震", FILTERS),
+            ("改找地震資料，同樣地區", "地震", ("place",)),
+        ):
+            for action in ("new_search", "refine"):
+                with self.subTest(query=query, action=action):
+                    prior = SearchState(topic=KITES, **FILTERS).model_dump()
+                    reply = self.planned(
+                        query, previous=prior, topic=topic, action=action
+                    )
+                    self.assertEqual(topic, reply["state"]["topic"])
+                    for field in FILTERS:
+                        self.assertEqual(
+                            prior[field] if field in kept else None,
+                            reply["state"].get(field),
+                        )
+                    if kept == FILTERS:
+                        self.assertNotIn(
+                            "conditions_omitted", str(reply["notice_details"])
+                        )
+
+    def test_r5_browse_area_edits_do_not_create_topics(self):
+        county = f"county:{63000}"
+        previous = {**BROWSE, "place": county}
+        for query, place, fmt in (
+            ("改成北部", "region:北部", "CSV"),
+            ("换成北台湾", "region:北部", "CSV"),
+            ("Change it to northern Taiwan", "region:北部", "CSV"),
+            ("改成新竹", county, "CSV"),
+            ("不限地區，只要PDF", None, "PDF"),
+            ("Any area, only PDF", None, "PDF"),
+        ):
+            with self.subTest(query=query):
+                state = self.planned(query, previous=previous)["state"]
+                self.assertEqual("", state["topic"])
+                self.assertTrue(state["browse"])
+                self.assertEqual(place, state.get("place"))
+                self.assertEqual(previous["time"], state["time"])
+                self.assertEqual([fmt], state["formats"]["include"])

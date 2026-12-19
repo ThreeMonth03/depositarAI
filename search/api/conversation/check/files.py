@@ -61,7 +61,7 @@ from ..file_grounding import (
     without_file_description,
 )
 from ..planner_models import TurnPlan
-from ..time import named_years
+from ..time import without_named_year_coverage
 from ..wire_types import SearchState, TurnRequest
 from . import evidence as decision_evidence
 from . import place as place_check
@@ -203,10 +203,7 @@ def date_and_format_search(
     )
     residual, open_subject = _OPEN_SUBJECT.subn(" ", calendar.query)
     if named_year:
-        (wording,) = named_years(request.query)
-        residual = re.sub(
-            rf"{re.escape(wording)}(?:['’]s\b)?", " ", residual, count=1
-        )
+        residual = without_named_year_coverage(residual)
     residual = place_check.ranking_subject(residual, area)
     if extract.coverage_subject(residual, browse=True, numeric=bool(area)):
         return None

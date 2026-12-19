@@ -188,6 +188,14 @@ def _matches_committed_search(previous, state):
 
 
 async def ground_search_action(plan, request, text, translate, clauses, cue):
+    if (
+        request.state.has_search
+        and not isinstance(request, ChoiceTurn)
+        and cues.refers_to_switch_results(request.query)
+    ):
+        return plan.model_copy(
+            update={"action": "refine", "topic": None, "topic_zh": None}
+        )
     # The full switch cue deliberately stops at explicit continuity wording.
     if not cue and clauses.retained_switch and plan.action == "refine":
         if clauses.carries_time and plan.decisions and plan.decisions.subject:
@@ -401,7 +409,12 @@ def browse_followup(plan, request, text: extract.TextEvidence):
         return plan.model_copy(update={"action": "new_search"})
     if plan.topic and plan.action == "new_search":
         return plan.model_copy(update={"action": "refine"})
-    if plan.action == "refine" and not plan.topic and not request.pending:
+    if (
+        plan.action == "refine"
+        and not plan.topic
+        and not request.pending
+        and not cues.refers_to_switch_results(request.query)
+    ):
         subjects, _ = text.fallback
         if subjects:
             return replace_plan_topic(plan, ", ".join(subjects))

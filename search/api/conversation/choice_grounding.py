@@ -264,18 +264,25 @@ _SWITCH_SUFFIX = re.compile(
 )
 _KEEP_FILTERS = re.compile(
     r"(?:[,，;；]\s*|\s+)(?:(?:keep(?:ing)?|with)\s+the same "
-    r"(?:filters|conditions)|[條条]件不[變变])[\s.!?。]*$",
+    r"(?:filters|conditions)|(?:其他)?[條条]件(?:不[變变]|沿用)"
+    r"|保留原本的?[條条]件)[\s.!?。]*$",
     re.I,
 )
 _KEEP_SWITCH_AREA = re.compile(
-    r"\s+in the same (?:area|region)[\s.!?。]*$", re.I
+    r"(?:\s+in the same (?:area|region)|"
+    r"[,，、]\s*(?:同[樣样]地[區区]|同一[個个]?地[區区]|地[區区]不[變变]))"
+    r"[\s.!?。]*$",
+    re.I,
 )
-_REFERENTIAL_SWITCH = re.compile(
-    r"^(?:(?:only|just)\s+)?(?:the\s+)?(?:ones?\b|"
-    r"(?:newer|older|latest|[\w-]+ly)\s+ones?\b|"
-    r"(?:english|chinese)(?:[- ]language)?\s+(?:data\s*sets?|files?)\b)"
-    r"|^(?:只(?:看|找|要)\s*)?(?:(?:[新舊旧]一[點点]|[更較较][新舊旧])的?"
-    r"|(?:英|中)(?:文|[語语])(?:版|[資资]料集?|[數数][據据])的?)$",
+_RESULT_REFERENCE = re.compile(
+    r"(?:[\w-]+\s+)*ones?(?:\s+(?:from|before|after|in|with|without)\s+.+)?"
+    r"(?:\s+please)?"
+    r"|(?:only\s+)?(?:english|chinese)(?:[- ]language)?"
+    r"\s+(?:data\s*sets?|files?)"
+    rf"|(?:只[看找要]\s*)?(?:(?:最|更|比?[較较])?[新舊旧](?:一[點点])?"
+    rf"|每(?:{NUMBER_WORD})?(?:小[時时]|[日天週周月年])"
+    r"|(?:英|中)(?:文|[語语])(?:版(?:本)?)?)"
+    r"的?(?:[資资]料集?|[數数][據据](?:集)?)?",
     re.I,
 )
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
@@ -299,23 +306,43 @@ def keeps_switch_area(query):
     return bool(_KEEP_SWITCH_AREA.search(without_quoted_titles(query)))
 
 
+def keeps_switch_filters(query):
+    return bool(
+        switch_operand(query)
+        and _KEEP_FILTERS.search(without_quoted_titles(query))
+    )
+
+
+def refers_to_switch_results(query):
+    target = switch_operand(query)
+    return bool(
+        target
+        and _RESULT_REFERENCE.fullmatch(
+            without_quoted_titles(target).strip(" .!?。！？")
+        )
+    )
+
+
 def replacement_subject(query):
     """Return the explicit replacement topic apart from trailing conditions."""
     target = switch_operand(query)
     if not target:
         return None
     unquoted = without_quoted_titles(target)
-    if _KEEP_FILTERS.search(unquoted):
-        return None
-    if suffix := _KEEP_SWITCH_AREA.search(unquoted):
+    if suffix := _KEEP_FILTERS.search(unquoted) or _KEEP_SWITCH_AREA.search(
+        unquoted
+    ):
         target, unquoted = target[: suffix.start()], unquoted[: suffix.start()]
     if clause_break := _SWITCH_CLAUSE_BREAK.search(unquoted):
         if _RETAIN_CONDITIONS.search(unquoted, clause_break.end()):
             return None
-        target = target[: clause_break.start()]
+        target, unquoted = (
+            target[: clause_break.start()],
+            unquoted[: clause_break.start()],
+        )
     return (
         None
-        if _REFERENTIAL_SWITCH.search(without_quoted_titles(target.strip()))
+        if _RESULT_REFERENCE.fullmatch(unquoted.strip(" .!?。！？"))
         else target.strip()
     )
 

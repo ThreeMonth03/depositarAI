@@ -9,6 +9,8 @@ from search.planning.conditions import is_area_preference
 from .. import cues, extract, places
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..extract import read_planning_value as _read_value
+from ..file_edits import FormatConflict
+from ..file_grounding import file_format_filter, literal_format_patch
 from ..planner_models import TurnPlan
 from ..wire_types import TurnRequest
 from . import evidence as decision_evidence
@@ -102,7 +104,8 @@ def distance_omitted(
 
 def commit_place(request, plan, base, candidate, supported):
     place = candidate.place, candidate.place_anchor, candidate.place_source
-    previous = base.place, base.place_anchor, base.place_source
+    source = "map" if base.has_map_area else base.place_source
+    previous = base.place, base.place_anchor, source
     if place == previous or _derived_anchor(place, previous):
         return previous, []
     if _literal_area_change(request, candidate, supported):
@@ -165,6 +168,7 @@ _AREA_CLEAR = re.compile(
 _AREA_ONLY = re.compile(
     r"^(?:只看|只查|[僅仅]限|only\b|(?:focus on|narrow to)\s+)\s*", re.I
 )
+_AREA_CHANGE = re.compile(r"^change (?:it )?to\s+", re.I)
 
 
 def _area_edit(query):
@@ -176,12 +180,23 @@ def _area_edit(query):
     if update := places.area_update(target, whole=True):
         return "set", update[1].replace("prefer:", "county:", 1)
     target = cues.switch_operand(target) or target
+    if change := places._AREA_UPDATE.fullmatch(target):
+        target = change["place"]
+    target = _AREA_CHANGE.sub("", target)
     target = re.sub(r"的(?:[資资]料集?|[數数][據据]集?)$", "", target)
-    if area := places.filter_operand(
-        re.sub(r"\s+instead$", "", target, flags=re.I)
-    ):
+    target = re.sub(r"\s+instead$", "", target, flags=re.I)
+    if area := places.filter_operand(target):
         return "set", area
+    if places.ambiguous_area_operand(target):
+        return "ambiguous", target
     return None
+
+
+def _area_clauses(query):
+    clauses = tuple(extract.query_clauses(query))
+    if len(clauses) == 2 and file_format_filter(clauses[1]):
+        return clauses
+    return query, ""
 
 
 def state_area_edit(request):
@@ -192,7 +207,8 @@ def state_area_edit(request):
         or not request.state.has_search
     ):
         return None
-    edit = _area_edit(request.query)
+    area, _ = _area_clauses(request.query)
+    edit = _area_edit(area)
     if edit and (request.state.browse or edit[0] == "clear"):
         return edit
     return None
@@ -207,6 +223,18 @@ def area_refinement():
         formats="keep",
         reason="none",
     )
+
+
+def area_edit_plan(request):
+    plan = area_refinement()
+    _, formats = _area_clauses(request.query)
+    try:
+        edit = (
+            literal_format_patch(formats, request.state) if formats else None
+        )
+    except FormatConflict:
+        return plan
+    return plan.model_copy(update={"formats": edit}) if edit else plan
 
 
 def checked_area(
@@ -269,6 +297,8 @@ def _apply_area_edit(
         return response("unavailable", unavailable)
     if area:
         return state.with_place(area, source="map"), None
+    if edit[0] == "ambiguous":
+        return state, edit[1]
     key = edit[1]
     if key is None or supports_place:
         return state.with_place(key), None

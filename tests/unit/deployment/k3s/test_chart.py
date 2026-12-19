@@ -28,6 +28,7 @@ from search.operations.deployment import (
 from search.planning import index_filters
 from search.secrets import read_secret
 from search.transport.concurrency import AIConcurrency
+from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web import site_notice
 from search.web.origin import validate_origin
 
@@ -536,6 +537,24 @@ class HelmTests(unittest.TestCase):
             for pod in cls.pods.values()
             for c in pod["containers"]
         }
+
+    def test_conversation_images_and_pods_declare_the_same_contract(self):
+        key = "io.depositar.ai.conversation.version"
+        version = str(CONVERSATION_CONTRACT_VERSION)
+        deployments = {
+            obj["metadata"]["name"]: obj["spec"]["template"]["metadata"]
+            for obj in self.objects
+            if obj["kind"] == "Deployment"
+        }
+        for role, workload in (("api", "conversation-api"), ("web", "web")):
+            with self.subTest(workload=workload):
+                dockerfile = DEPLOY / "docker" / role / "Dockerfile"
+                self.assertIn(
+                    f'LABEL {key}="{version}"', dockerfile.read_text()
+                )
+                self.assertEqual(
+                    version, deployments[workload]["annotations"][key]
+                )
 
     def test_gpu_shadow_suppresses_anubis_request_metadata(self):
         _, antibot = self.containers["antibot"]

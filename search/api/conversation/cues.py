@@ -34,6 +34,10 @@ from search.planning.conditions import CHINESE_REGIONS, FORMATS
 
 from .check import language_cues
 from .choice_grounding import keeps_switch_area as keeps_switch_area
+from .choice_grounding import keeps_switch_filters as keeps_switch_filters
+from .choice_grounding import (
+    refers_to_switch_results as refers_to_switch_results,
+)
 from .choice_grounding import replacement_subject
 from .choice_grounding import retains_conditions as retains_conditions
 from .choice_grounding import switch_operand as switch_operand
