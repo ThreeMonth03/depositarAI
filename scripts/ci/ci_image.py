@@ -11,8 +11,15 @@ import shutil
 import stat
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci import ci_cache
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
@@ -413,19 +420,10 @@ def probe_cache_miss(checkout: Path, cache: Path, identity: str) -> None:
         provision(source, None, identity, cache_hit=False)
 
 
-def bootstrap(
-    checkout: Path, cache: Path, identity: str, *, verify_hosted: bool = False
-) -> Path:
-    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-    destination = cache / environment_key(checkout)
-    with destination.with_suffix(".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        if verify_hosted:
-            probe_cache_miss(checkout, cache, identity)
-        if complete(destination):
-            if verify_hosted:
-                provision(checkout, destination, identity, cache_hit=True)
-            return destination
+def provision_environment(
+    checkout: Path, cache: Path, destination: Path, identity: str
+) -> None:
+    if not complete(destination):
         if destination.exists():
             raise ValueError(
                 "incomplete lock environment at " + str(destination)
@@ -447,9 +445,40 @@ def bootstrap(
                 )
             freeze(pending)
             pending.rename(destination)
-        if verify_hosted:
-            provision(checkout, destination, identity, cache_hit=True)
-    return destination
+
+
+@contextmanager
+def provisioned_environment(
+    checkout: Path, cache: Path, identity: str, *, verify_hosted: bool = False
+) -> Iterator[Path]:
+    """Keep the environment locked from provisioning through its last use."""
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    destination = cache / environment_key(checkout)
+    if verify_hosted:
+        probe_cache_miss(checkout, cache, identity)
+    for mode in (fcntl.LOCK_SH, fcntl.LOCK_EX):
+        with ci_cache.file_lock(destination.with_suffix(".lock"), mode):
+            if mode == fcntl.LOCK_EX:
+                provision_environment(checkout, cache, destination, identity)
+            elif not complete(destination):
+                continue
+            if verify_hosted:
+                provision(checkout, destination, identity, cache_hit=True)
+            try:
+                yield destination
+            finally:
+                ci_cache.mark_used(destination)
+            return
+
+
+def bootstrap(
+    checkout: Path, cache: Path, identity: str, *, verify_hosted: bool = False
+) -> Path:
+    with provisioned_environment(
+        checkout, cache, identity, verify_hosted=verify_hosted
+    ) as destination:
+        ci_cache.evict(destination)
+        return destination
 
 
 def default_command(checkout: Path, lane: str) -> list[str]:
@@ -548,7 +577,7 @@ def run(
     if not command:
         command = default_command(checkout, lane)
     destination = cache / environment_key(checkout)
-    if not complete(destination):
+    if not cache.is_dir():
         raise ValueError("lock environment is absent; run ci-image.sh env")
     temp_request = os.environ.get("CI_IMAGE_TMPDIR")
     temporary = (
@@ -560,11 +589,22 @@ def run(
     if disk_tmp and temporary is None:
         raise ValueError("CI_IMAGE_DISK_TMP requires CI_IMAGE_TMPDIR")
     requested = os.environ.get("CI_IMAGE_RUNNER_DIR")
-    if requested:
-        scratch = Path(requested).resolve(strict=True)
+    with ExitStack() as resources:
+        resources.enter_context(
+            ci_cache.file_lock(destination.with_suffix(".lock"), fcntl.LOCK_SH)
+        )
+        if not complete(destination):
+            raise ValueError("lock environment is absent; run ci-image.sh env")
+        scratch = Path(
+            requested
+            or resources.enter_context(
+                TemporaryDirectory(prefix="run-", dir=cache)
+            )
+        ).resolve(strict=True)
         if not scratch.is_dir():
             raise ValueError("CI_IMAGE_RUNNER_DIR must be a directory")
-        return subprocess.call(
+        resources.callback(ci_cache.mark_used, destination)
+        status = subprocess.call(
             run_command(
                 checkout,
                 destination,
@@ -576,19 +616,9 @@ def run(
                 disk_tmp=disk_tmp,
             )
         )
-    with TemporaryDirectory(prefix="run-", dir=cache) as scratch:
-        return subprocess.call(
-            run_command(
-                checkout,
-                destination,
-                Path(scratch),
-                identity,
-                lane,
-                command,
-                temporary,
-                disk_tmp=disk_tmp,
-            )
-        )
+        if status == 0:
+            ci_cache.evict(destination)
+        return status
 
 
 def cache_dir() -> Path:
