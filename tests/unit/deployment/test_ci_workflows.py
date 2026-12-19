@@ -1319,6 +1319,7 @@ class CoreAggregateTests(unittest.TestCase):
             "EXPECTED_SHA": "a" * 40,
             "EXPECTED_TREE": "b" * 40,
             "LINT_RESULT": "success",
+            "COVERAGE_RESULT": "success",
         }
         for _, prefix in STATIC_GATE_JOBS:
             values[prefix + "_RESULT"] = "success"
@@ -1354,7 +1355,7 @@ class CoreAggregateTests(unittest.TestCase):
         self.assertIn(
             "needs: [lint, core-source, core-host, "
             "core-host-contracts, core-api, web-static, "
-            "image-policy, k3s-offline]",
+            "image-policy, k3s-offline, python-coverage]",
             validate,
         )
         self.assertIn("if: always()", validate)
@@ -1429,6 +1430,7 @@ class CoreAggregateTests(unittest.TestCase):
     def test_failure_cancelled_skipped_missing_or_unknown_results_fail(self):
         prefixes = (
             "LINT",
+            "COVERAGE",
             *(prefix for _, prefix in (*CORE_JOBS, *STATIC_GATE_JOBS)),
         )
         for prefix, outcome in product(

@@ -17,13 +17,8 @@ mkdir -p "$report_dir"
 export COVERAGE_FILE="$report_dir/coverage"
 python3 -m coverage combine "${shards[@]}"
 python3 -m coverage xml -o "$report_dir/cobertura.xml"
-diff-cover "$report_dir/cobertura.xml" --compare-branch "$BASE_SHA" \
-  --diff-range-notation=.. --ignore-staged --ignore-unstaged --quiet \
-  --format "json:$report_dir/changed.json"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  echo 'cobertura=true' >> "$GITHUB_OUTPUT"
+fi
 total=$(python3 -m coverage report --format=total)
-{
-  echo '### Python coverage from checkout unit and integration tests'
-  echo
-  printf 'Total line coverage: **%s%%**\n\n' "$total"
-  python3 -I -S -B scripts/ci/coverage-summary.py "$report_dir/changed.json"
-} >> "$GITHUB_STEP_SUMMARY"
+python3 -B -m scripts.ci.coverage_gate "$report_dir" "$BASE_SHA" "$total"

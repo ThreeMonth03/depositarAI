@@ -315,3 +315,11 @@ path = ".hadolint.yaml"
 kind = "confirmed policy exception"
 issue = 1019
 reason = "Base digests and dated snapshots govern apt reproducibility. Live repositories can drop previous package versions."
+
+[[source]]
+name = "python-coverage"
+path = "scripts/ci/exception-registry.toml"
+kind = "temporary risk acceptance"
+issue = 913
+# Review keys bind one PR number and source path to the exact Git blob.
+[source.reviews]
