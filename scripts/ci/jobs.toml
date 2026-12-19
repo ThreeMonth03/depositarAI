@@ -222,7 +222,14 @@ container = true
 suites = ["pytest/search-image"]
 covered_by = "core-api"
 container = false
-local = { command = "bash scripts/ci/run-pytest.sh --search-image" }
+
+[jobs.search-tests.local]
+suites = ["pytest/search-image", "pytest/session-schema"]
+command = '''
+bash scripts/ci/run-pytest.sh --search-image
+bash scripts/ci/run-pytest.sh --ci-test-suite=session-schema \
+  search/tests/test_shared_sessions.py::SessionSchemaTests
+'''
 
 [jobs.api-cache-export]
 workflow = "ci"
