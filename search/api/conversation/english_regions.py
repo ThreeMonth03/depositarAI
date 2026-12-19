@@ -3,6 +3,7 @@
 import re
 
 from search.catalog import spatial
+from search.planning.conditions import REGION_ALIASES
 
 from . import cues
 
@@ -58,6 +59,14 @@ _LOCATION_PREFIX = re.compile(
 def region_key(match):
     region = match.lastgroup
     return f"region:{region}" if region in spatial.regions() else ""
+
+
+def stated_region_key(text):
+    if match := TAIWAN_REGION.fullmatch(text):
+        return region_key(match)
+    spelling = text.removesuffix("地區").removesuffix("地区")
+    name = REGION_ALIASES.get(spelling)
+    return f"region:{name}" if name in spatial.regions() else ""
 
 
 def unsupported_name(text):

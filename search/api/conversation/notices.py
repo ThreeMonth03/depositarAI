@@ -4,6 +4,7 @@ import re
 
 from search.catalog import spatial
 from search.catalog.query import MAX_QUERY_CHARS
+from search.planning.conditions import REGION_ALIASES
 from search.planning.contract import checked_query
 
 from . import cues
@@ -144,7 +145,7 @@ def _civil_values(value):
 def _omission_category(value):
     if category := _OMISSION_CATEGORIES.get(value):
         return category
-    if region := cues.REGION_ALIASES.get(
+    if region := REGION_ALIASES.get(
         value.removesuffix("地區").removesuffix("地区")
     ):
         return f"region {region}"

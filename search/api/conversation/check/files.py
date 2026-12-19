@@ -854,9 +854,9 @@ def browse_extensions(
 
 def reconcile_formats(query, plan, formats):
     """Account for affirmative formats after the executable edits."""
-    written, _ = stated_format_operands(query)
+    written, excluded = stated_format_operands(query)
     omitted = omitted_file_formats(query)
-    if not written:
+    if not written or excluded and cross_field_alternatives(query):
         return formats, omitted
     values = written["values"]
     missing = set(values).difference(
@@ -880,7 +880,16 @@ def reconcile_formats(query, plan, formats):
     return formats, [*omitted, *sorted(missing)]
 
 
-def commit_format_exclusions(query, before, formats):
+def commit_formats(query, latest, base, plan, proposed):
+    """Commit format groups, with latest exclusions overriding inclusion."""
+    formats, missed = commit_file_group(query, base, plan, proposed, "formats")
+    formats, exclusions = _commit_format_exclusions(
+        latest, base.formats, formats
+    )
+    return formats, [*missed, *exclusions]
+
+
+def _commit_format_exclusions(query, before, formats):
     """Enforce the latest exclusions after independently applying edits."""
     requested = stated_format_exclusions(query)
     if not requested:
@@ -901,10 +910,8 @@ def commit_format_exclusions(query, before, formats):
         exclude = list(getattr(formats, "exclude", ()))
         missing = [f"排除 {name}" for name in requested if name not in exclude]
     applied = (
-        FormatCondition(
-            mode=mode if include else "any",
-            include=include,
-            exclude=exclude,
+        FormatCondition.model_validate(
+            {"mode": mode, "include": include, "exclude": exclude}
         )
         if include or exclude
         else None

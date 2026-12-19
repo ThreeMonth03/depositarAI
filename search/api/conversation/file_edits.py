@@ -1,5 +1,6 @@
 """Define and apply typed file condition edits."""
 
+import re
 from typing import Annotated, Literal, TypeVar, overload
 
 from pydantic import Field, field_validator
@@ -15,6 +16,43 @@ from ..retrieval.schemas import (
 from ..shared.schemas import StrictModel
 
 MAX_FORMAT_VALUES = 4
+
+
+REPLACEMENT = r"改成|改[為为]|改拿|[換换]成"
+_DROP_EXCLUSION = r"(?:取消|解除|移除)"
+_REPLACE_EXCLUSION = (
+    r"(?:只|僅|仅)\s*+排除|(?:把\s*+)?排除(?:清單|清单|群組|群组)?"
+    rf"\s*+(?:{REPLACEMENT})"
+)
+_ADD_EXCLUSION = (
+    r"排除|剔除|不含|不要|不包括|不包含|不需要|不用|除了"
+    r"|\b(?:exclud(?:e|ing)|except(?:\s++for)?|without|omit|skip|"
+    r"no|not|(?:do not|don['’]t)\s+(?:include|use|want|need))\b"
+)
+_EXCLUSION_START = rf"{_DROP_EXCLUSION}|{_REPLACE_EXCLUSION}|{_ADD_EXCLUSION}"
+_EXCLUSION_END = (
+    rf"(?=(?:[嗎吗呢吧]\s*)?(?:$|[,;。!?]|\.(?:\s|$)|{_EXCLUSION_START}))"
+)
+NEGATIVE_OPERATION = rf"{_ADD_EXCLUSION}|不[選选]|不使用|不是|避免"
+
+
+def exclusion_pattern(operand):
+    """Compile the same edit wording for format names and suffix operands."""
+    lists = (
+        rf"(?:{_REPLACE_EXCLUSION})\s*+(?P<replace>{operand})"
+        rf"|{_DROP_EXCLUSION}\s*+排除\s*+(?P<remove_prefix>{operand})"
+        rf"|{_DROP_EXCLUSION}\s*+(?P<remove_suffix>{operand})\s*+(?:的\s*+)?排除"
+        rf"|(?P<clear>{_DROP_EXCLUSION}\s*+(?:所有\s*+)?排除(?:清[單单])?)"
+        rf"\s*{_EXCLUSION_END}"
+    )
+    forward = rf"(?:{NEGATIVE_OPERATION})\s*+(?P<add>{operand})"
+    ending = r"\s*+(?:的\s*+)?(?:都\s*+)?(?:[請请]\s*+)?"
+    reverse = (
+        rf"(?P<postposed>{operand}){ending}(?:{NEGATIVE_OPERATION})"
+        rf"\s*+{_EXCLUSION_END}"
+    )
+    join = r"(?:但(?:是)?|也|[並并且]|以及|\b(?:but|and)\b)\s*+"
+    return re.compile(rf"(?:{join})?(?:{lists}|{forward}|{reverse})", re.I)
 
 
 FormatValues = Annotated[
@@ -121,6 +159,20 @@ class ExtensionEdit(StrictModel):
 
 class FormatConflict(ValueError):
     """One value would be both required and excluded."""
+
+
+def remove_excluded_inclusion(edit, current, values):
+    include = edit["include"]
+    if include == "keep" and current:
+        include = {"mode": current.mode, "values": current.include}
+    if isinstance(include, dict):
+        retained = [
+            value for value in include["values"] if value not in values
+        ]
+        if retained != include["values"]:
+            edit["include"] = (
+                {**include, "values": retained} if retained else ("clear")
+            )
 
 
 _Group = TypeVar(

@@ -2094,8 +2094,8 @@ def _checked_commit(request, base, committed, calendar, supports_place):
             request, committed.plan, base.time, state.time, calendar
         )
     )
-    formats, format_misses = files_check.commit_file_group(
-        file_query, base, committed.plan, state.formats, "formats"
+    formats, format_misses = files_check.commit_formats(
+        file_query, latest.query, base, committed.plan, state.formats
     )
     extensions, suffix_misses = files_check.commit_file_group(
         file_query, base, committed.plan, state.extensions, "extensions"
@@ -2119,17 +2119,13 @@ def _checked_commit(request, base, committed, calendar, supports_place):
         state, literal_omissions = _reconcile_literal_conditions(
             latest, committed.plan, state, supports_place
         )
-    formats, exclusion_misses = files_check.commit_format_exclusions(
-        latest.query, base.formats, state.formats
-    )
-    state = state.model_copy(update={"formats": formats})
     omissions = tuple(
         ConditionResult(
             field, ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
         )
         for field, labels in (
             ("time", date_misses),
-            ("formats", format_misses + exclusion_misses),
+            ("formats", format_misses),
             ("extensions", suffix_misses),
             ("place", place_misses),
         )

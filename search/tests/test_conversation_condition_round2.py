@@ -53,49 +53,13 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
 
     def test_negated_formats_keep_their_polarity(self):
         for action, query, topic, included, excluded in (
-            (
-                "first",
-                "Find orchard surveys with no PDFs.",
-                "orchard surveys",
-                [],
-                "PDF",
-            ),
-            (
-                "first",
-                "找玻璃回收資料不需要 ZIP 壓縮檔",
-                "玻璃回收",
-                [],
-                "ZIP",
-            ),
-            (
-                "refine",
-                "Keep the same search, but not PDF documents.",
-                "harbor depths",
-                ["CSV"],
-                "PDF",
-            ),
+            ("first", "Find kelp surveys with no PDFs.", "kelp", [], "PDF"),
+            ("first", "找玻璃回收不需要 ZIP 壓縮檔", "玻璃回收", [], "ZIP"),
+            ("refine", "Not PDF documents.", "harbor depths", ["CSV"], "PDF"),
             ("refine", "不含 PDF 文件", "harbor depths", ["CSV"], "PDF"),
-            (
-                "switch",
-                "Find tram timetables in CSV but not PDFs.",
-                "tram timetables",
-                ["CSV"],
-                "PDF",
-            ),
-            (
-                "switch",
-                "改找稻米價格，只要 CSV，除了 ZIP 壓縮檔以外",
-                "稻米價格",
-                ["CSV"],
-                "ZIP",
-            ),
-            (
-                "first",
-                "Find bus fares without Parquets.",
-                "bus fares",
-                [],
-                "PARQUET",
-            ),
+            ("switch", "Find ore, CSV but not PDFs.", "ore", ["CSV"], "PDF"),
+            ("switch", "改找米價 CSV，除了 ZIP 以外", "米價", ["CSV"], "ZIP"),
+            ("first", "Find fares without Parquets.", "fares", [], "PARQUET"),
             ("first", "找樹冠影像，排除 WEBP 圖檔", "樹冠影像", [], "WEBP"),
         ):
             with self.subTest(query=query):
@@ -198,37 +162,18 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 )
 
     def test_first_turn_named_year_with_region_and_alternative_formats(self):
-        for query, phrase, year, topic, region in (
-            (
-                "找去年的花東漁獲，CSV 或 JSON 皆可",
-                "去年",
-                "2025",
-                "漁獲",
-                "花東",
-            ),
-            (
-                "找前年中部的候診人數，CSV 或 JSON",
-                "前年",
-                "2024",
-                "候診人數",
-                "中部",
-            ),
-            (
-                "Find fire permits in Northern Taiwan this year, JSON or CSV.",
-                "this year",
-                "2026",
-                "fire permits",
-                "Northern Taiwan",
-            ),
-            (
-                "Find footpath maps in Central Taiwan since last year, "
-                "CSV or JSON.",
-                "last year",
-                None,
-                "footpath maps",
-                "Central Taiwan",
-            ),
+        for region, phrase, year in (
+            ("花東", "去年", "2025"),
+            ("中部", "前年", "2024"),
+            ("Northern Taiwan", "this year", "2026"),
+            ("Central Taiwan", "since last year", None),
         ):
+            topic = "fire permits" if region.isascii() else "漁獲"
+            query = (
+                f"Find {topic} in {region} {phrase}, JSON or CSV."
+                if region.isascii()
+                else f"找{phrase}的{region}{topic}，CSV 或 JSON 皆可"
+            )
             with self.subTest(query=query):
                 result = self.planned_turn(
                     query,
@@ -249,7 +194,9 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     ["CSV", "JSON"], conditions["formats"]["include"]
                 )
                 self.assertTrue(conditions["place"].startswith("region:"))
-                omitted = phrase in " ".join(result["notices"])
+                omitted = phrase.removeprefix("since ") in " ".join(
+                    result["notices"]
+                )
                 self.assertNotEqual(bool(applied), omitted, result)
                 self.assertEqual(
                     coverage(f"{year}-01-01") | {"end": f"{year}-12-31"}

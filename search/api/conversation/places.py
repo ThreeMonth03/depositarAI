@@ -29,7 +29,7 @@ class PlaceNotice:
 
 
 DIRECTION_CONDITION = condition_notices.DIRECTION_CONDITION
-_DIRECTIONS = re.compile(cues.REGION)
+_DIRECTIONS = re.compile(cues.CHINESE_REGIONS)
 _ADJACENT = r"附近|[鄰邻]近|周[邊边]|周遭"
 _NEAR = rf"{_ADJACENT}|一[帶带]"
 _PAIR = r"([+-]?\d{1,3}(?:\.\d+)?)"
@@ -233,24 +233,15 @@ def _broad_region(text):
         return (
             ""
             if _foreign_qualifies_place(tail)
-            else _chinese_region_key(match[0])
+            else english_regions.stated_region_key(match[0])
         )
-    name = _bare_region_name(match[0])
+    name = match[0].removesuffix("地區").removesuffix("地区")
     prefix = lead if len(name) == 2 and name.endswith("部") else ""
     if cues._FOREIGN_QUALIFIER.search(lead + match[0] + tail) or (
         _qualified_region(prefix, tail)
     ):
         return ""
-    return _chinese_region_key(match[0])
-
-
-def _bare_region_name(text):
-    return text.removesuffix("地區").removesuffix("地区")
-
-
-def _chinese_region_key(text):
-    name = cues.REGION_ALIASES.get(_bare_region_name(text))
-    return f"region:{name}" if name in spatial.regions() else ""
+    return english_regions.stated_region_key(match[0])
 
 
 @lru_cache(maxsize=1)
@@ -268,7 +259,8 @@ def _turn_place_names():
     aliases = "|".join(sorted({name[:-1] for name in towns if len(name) > 2}))
     return re.compile(
         rf"(?P<town>(?:{cues._KNOWN_PLACE})?(?:{names}))(?!域|間|间|段)|"
-        rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|{cues.REGION})|"
+        rf"(?P<region>{english_regions.TAIWAN_REGION.pattern}|"
+        rf"{cues.CHINESE_REGIONS})|"
         rf"{cues._ENGLISH_PLACE.pattern}|{cues._KNOWN_PLACE}|"
         rf"(?:{aliases})(?=$|[\s、的]|附近|一[帶带]|周[邊边])",
         re.I,
@@ -487,7 +479,7 @@ def _preferred_area(text):
 def filter_operand(text):
     """Read a whole administrative place as a filter, without a subject."""
     text = text.rstrip(" .!?。")
-    if key := _region_key(text):
+    if key := english_regions.stated_region_key(text):
         return key
     codes, tail = _administrative_prefix(text)
     if len(codes) == 1 and not tail.strip():
@@ -529,18 +521,12 @@ def _area_list_item(text, *, at_end):
 
 
 def _list_name(name):
-    if key := _region_key(name):
+    if key := english_regions.stated_region_key(name):
         return (key,)
     return tuple(
         f"county:{code}"
         for code in _english_admin(name.translate(_TRADITIONAL_SUFFIX))
     )
-
-
-def _region_key(text):
-    if match := english_regions.TAIWAN_REGION.fullmatch(text):
-        return english_regions.region_key(match)
-    return _chinese_region_key(text)
 
 
 def _area_list_head(text):

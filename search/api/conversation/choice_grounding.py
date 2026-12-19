@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from .calendar_eras import number
 from .civil_dates import stated_civil_periods
-from .file_edits import MAX_FORMAT_VALUES
+from .file_edits import MAX_FORMAT_VALUES, REPLACEMENT
 from .file_grounding import (
     _FILE_CONDITION,
     _FORMAT_CHOICE,
@@ -16,7 +16,6 @@ from .file_grounding import (
     _FORMAT_SCOPE,
     _FORMAT_WORD,
     _OR,
-    _REPLACEMENT,
     format_parse_within_budget,
     stated_formats,
 )
@@ -104,7 +103,7 @@ _CHOICE_REQUEST = re.compile(
     r"(?:先)?(?:選擇?|选择?|挑)(?:一個|一个|一項|一项)?\s*[.!?。]?$"
 )
 _CHOICE_FORMAT_EDIT = re.compile(
-    rf"{_FORMAT_EDIT_PREFIX}(?:{_REPLACEMENT})\s*", re.I
+    rf"{_FORMAT_EDIT_PREFIX}(?:{REPLACEMENT})\s*", re.I
 )
 _CHOICE_SUBJECT = re.compile(r"[\w \-]{1,120}")
 _CHOICE_SEARCH = re.compile(r"(?:請|请)?(?:改)?(?:找|查|搜尋|搜索)\s*")
