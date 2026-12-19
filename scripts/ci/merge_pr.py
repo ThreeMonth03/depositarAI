@@ -22,7 +22,17 @@ REPO = "ThreeMonth03/depositarAI"
 OWNER = REPO.split("/")[0]
 REMOTE = f"https://github.com/{REPO}.git"
 FETCH = ("fetch", "--no-tags", "--no-recurse-submodules", REMOTE)
-TYPES = {"bug", "enhancement"}
+# The type and priority rules from PR #984.
+TYPES = {
+    "accessibility",
+    "bug",
+    "dependencies",
+    "documentation",
+    "enhancement",
+    "refactor",
+    "research",
+}
+PRIORITIES = {"priority:P1", "priority:P2", "priority:P3"}
 PASSING = {"success", "skipped", "neutral"}
 ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError)
 PR_FIELDS = (
@@ -114,11 +124,12 @@ def candidate(number):
         raise ValueError("cannot update main as a PR branch")
     git("check-ref-format", f"refs/heads/{branch}")
     labels = {row["name"] for row in info["labels"]}
+    priorities = {name for name in labels if name.startswith("priority:")}
     if (
         len(labels & TYPES) != 1
         or not any(name.startswith("area:") and name[5:] for name in labels)
-        or sum(name.startswith("priority:") for name in labels) != 1
-        or "priority:" in labels
+        or len(priorities) != 1
+        or not priorities <= PRIORITIES
     ):
         raise ValueError("expected one type, an area and one priority label")
     issues = contribution.validate_pr(info["body"], REPO)
