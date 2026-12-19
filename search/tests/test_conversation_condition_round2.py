@@ -440,3 +440,50 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 ),
             )
         return self.planned_turn(query, topic=proposed, **fields)
+
+    def test_english_subject_uses_grounded_quote_form_or_request(self):
+        query = (
+            "Find Hsinchu City municipal noise measurements for 2020 in CSV."
+        )
+        for quote, forms, wanted in (
+            (
+                "municipal noise measurements",
+                ["noise measurements"],
+                "municipal noise measurements",
+            ),
+            (None, ["noise measurements"], "noise measurements"),
+            (None, ["urban acoustics"], "municipal noise measurements"),
+            (None, [], "municipal noise measurements"),
+        ):
+            with self.subTest(quote=quote, forms=forms):
+                fields = {}
+                if quote:
+                    fields["decisions"] = decisions(
+                        quote,
+                        date=decision("set", "2020"),
+                        file=decision("set", "CSV"),
+                        place=decision(
+                            "set",
+                            "Hsinchu City",
+                            reference="named",
+                            role="preference",
+                        ),
+                    )
+                self.backend.english = {"topic_en": forms}
+                reply = self.planned_turn(
+                    query,
+                    topic="新竹市 噪音監測",
+                    time=coverage("2020"),
+                    formats=include("CSV"),
+                    **fields,
+                )
+                self.assertEqual(wanted, reply["state"]["topic"])
+                self.assertEqual(wanted, reply["retrieval_text"]["query"])
+                self.assertEqual(
+                    "新竹市 噪音監測", reply["retrieval_text"]["query_zh"]
+                )
+                self.assertEqual(f"prefer:{10018}", reply["state"]["place"])
+                self.assertEqual(coverage("2020"), reply["state"]["time"])
+                self.assertEqual(["CSV"], reply["state"]["formats"]["include"])
+        chinese = self.planned_turn("找 PM2.5 濃度資料", topic="PM2.5 濃度")
+        self.assertEqual("PM2.5 濃度", chinese["state"]["topic"])

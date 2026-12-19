@@ -433,7 +433,12 @@ def _catalog_fixture(operation, payload, built, metadata):
 
 MAP_TOPIC = "地圖土壤樣本"
 WATER_TOPIC = "河川水質監測"
-_GEO_TOPICS = {MAP_TOPIC, WATER_TOPIC}
+_GEO_TOPICS = {
+    MAP_TOPIC: MAP_TOPIC,
+    WATER_TOPIC: WATER_TOPIC,
+    "soil samples": MAP_TOPIC,
+    "river water quality monitoring": WATER_TOPIC,
+}
 _MAP_ROWS = {
     result(i, 1 / i)["dataset_id"]: {
         **result(i, 1 / i),
@@ -492,7 +497,11 @@ def _map_fixture(operation, payload):
     place = conditions.get("place")
     if operation == "retrieve":
         topic = payload["query"]
-        ids = _MAP_IDS[-1:] if topic == WATER_TOPIC else _MAP_IDS[:-1]
+        ids = (
+            _MAP_IDS[-1:]
+            if _GEO_TOPICS[topic] == WATER_TOPIC
+            else _MAP_IDS[:-1]
+        )
         envelope = report(topic, 0, conditions=conditions)
         envelope["results"] = [
             _MAP_ROWS[key]

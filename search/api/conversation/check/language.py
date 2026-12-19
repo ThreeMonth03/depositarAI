@@ -1,16 +1,18 @@
 """Check language conditions and bilingual topic eligibility."""
 
+import re
 from dataclasses import replace
 
 from pydantic import ValidationError
 
-from .. import cues
+from .. import cues, extract
 from .. import notices as condition_notices
 from ..catalog_edits import CatalogEdit, CatalogInclude
-from ..commit import ChoiceTurn
+from ..commit import ChoiceTurn, replace_plan_topic
 from ..planner_models import CatalogConditionPlan, TurnPlan
 from ..translation import needs_translation
 from . import language_cues
+from . import topic as topic_check
 
 LANGUAGE_NAMES = {
     code: name for name, code in language_cues.POSITIVE_LANGUAGE_CODES.items()
@@ -48,6 +50,76 @@ def without_unapplied_language(topic, found: cues.Cues):
     if found.language:
         return language_cues.without_language(topic)
     return topic
+
+
+_HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af]")
+_LATIN = re.compile("[A-Za-z]")
+_WORD = re.compile(r"[^\W_]+")
+_QUESTION_START = re.compile(r"^(?:where|what|which|how)\b\s*", re.I)
+
+
+async def ground_english_subject(plan, request, text, translate):
+    """Use the latest turn's English words for the primary search topic."""
+    query, proposed = request.query, plan.topic
+    if (
+        not proposed
+        or not _HAN.search(proposed)
+        or not _LATIN.search(query)
+        or _HAN.search(query)
+        or isinstance(request, ChoiceTurn)
+    ):
+        return plan
+    subject = _english_subject_quote(plan, query)
+    if not subject:
+        forms = await translate(proposed)
+        subject = next(
+            (form for form in forms if _words_grounded(form, query)), ""
+        )
+    if not subject:
+        subject = next(topic_check.stated_search_subjects(query), "")
+    if not subject:
+        subject = _QUESTION_START.sub("", extract.topic_residual(text).strip())
+    subject = (
+        topic_check.clean_subject(topic_check.strip_stated_places(subject))
+        or subject
+    )
+    return (
+        replace_plan_topic(
+            plan, subject, topic_zh=_chinese_form(request, proposed)
+        )
+        if subject
+        else plan
+    )
+
+
+def _english_subject_quote(plan, query):
+    decision = getattr(plan.decisions, "subject", None)
+    if (
+        not decision
+        or decision.operation != "set"
+        or decision.source != "turn"
+        or not decision.text
+        or decision.text.casefold() not in query.casefold()
+    ):
+        return ""
+    phrase = cues.search_request_object(decision.text) or decision.text
+    subject = topic_check.clean_subject(extract.coverage_subject(phrase))
+    return subject if topic_check.comparison_subject(subject).strip() else ""
+
+
+def _words_grounded(form, query):
+    words = _WORD.findall(form.casefold())
+    return bool(
+        words
+        and topic_check.clean_subject(topic_check.comparison_subject(form))
+        and set(words) <= set(_WORD.findall(query.casefold()))
+    )
+
+
+def _chinese_form(request, proposed):
+    previous = request.previous_search
+    old = (request.state.topic, previous.query_zh if previous else None)
+    return proposed if proposed not in old else None
 
 
 async def translated_plan(request, plan, found, translate):

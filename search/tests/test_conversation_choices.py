@@ -415,7 +415,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 formats = format_state(["CSV", "PDF"])
                 self.assertEqual(
                     SearchState(
-                        topic="水質", time=interval, formats=formats
+                        topic="water" if query.startswith("Find") else "水質",
+                        time=interval,
+                        formats=formats,
                     ).model_dump(),
                     value["state"],
                 )

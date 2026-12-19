@@ -1967,25 +1967,13 @@ async def _prepare_decided_plan(
 
 async def _ground_action(plan, request, text, translate):
     clauses = _read_value(text.clauses)
-    cue = _switches_topic(request, clauses)
-    # The full switch cue deliberately stops at explicit continuity wording.
-    if not cue and clauses.retained_switch and plan.action == "refine":
-        if clauses.carries_time and plan.decisions and plan.decisions.subject:
-            cue = True
-        elif cues.retains_conditions(request.query):
-            return plan
-    grounded = action_check.ground_topic(plan, request, text, switch_cue=cue)
-    if grounded.topic or not plan.topic or plan.topic == request.state.topic:
-        return grounded
-    residual = extract.topic_residual(text)
-    english = needs_translation(plan.topic)
-    if not residual or english == needs_translation(residual):
-        return grounded
-    forms = await translate(plan.topic)
-    if english and forms:
-        plan = language_check.with_topic_zh(plan, forms[0])
-    return action_check.ground_topic(
-        plan, request, text, switch_cue=cue, forms=forms
+    return await action_check.ground_search_action(
+        plan,
+        request,
+        text,
+        translate,
+        clauses,
+        _switches_topic(request, clauses),
     )
 
 

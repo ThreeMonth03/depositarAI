@@ -14,7 +14,9 @@ from .. import cues, extract
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..planner_models import PlannerTurnPlan, TurnPlan
 from ..public_replies import MESSAGES
+from ..translation import needs_translation
 from ..turn_replies import TurnResponse
+from . import language as language_check
 from . import topic as topic_check
 
 
@@ -170,6 +172,29 @@ def _committed_topics(request):
     if previous and previous.query == request.state.topic:
         yield _topic_words(previous.query_zh)
         yield from map(_topic_words, previous.query_en)
+
+
+async def ground_search_action(plan, request, text, translate, clauses, cue):
+    # The full switch cue deliberately stops at explicit continuity wording.
+    if not cue and clauses.retained_switch and plan.action == "refine":
+        if clauses.carries_time and plan.decisions and plan.decisions.subject:
+            cue = True
+        elif cues.retains_conditions(request.query):
+            return plan
+    plan = await language_check.ground_english_subject(
+        plan, request, text, translate
+    )
+    grounded = ground_topic(plan, request, text, switch_cue=cue)
+    if grounded.topic or not plan.topic or plan.topic == request.state.topic:
+        return grounded
+    residual = extract.topic_residual(text)
+    english = needs_translation(plan.topic)
+    if not residual or english == needs_translation(residual):
+        return grounded
+    forms = await translate(plan.topic)
+    if english and forms:
+        plan = language_check.with_topic_zh(plan, forms[0])
+    return ground_topic(plan, request, text, switch_cue=cue, forms=forms)
 
 
 def ground_topic(plan, request, text, *, switch_cue, forms=()):
