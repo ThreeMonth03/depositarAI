@@ -1,7 +1,7 @@
 """Apply search plans and validate the conditions committed for retrieval."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -69,6 +69,7 @@ class PreparedTurn:
 
     plan: TurnPlan
     english: Sequence[str] = ()
+    translate: Callable[[str], Awaitable[tuple[str, ...]]] | None = None
     calendar: CalendarText | None = None
     notices: Sequence[str] = ()
     followup_notice: str | None = None
@@ -84,6 +85,7 @@ class CommittedSearch:
     notices: list[str]
     area_omission: str | None = None
     omissions: tuple[ConditionResult, ...] = ()
+    retrieval_topic: str | None = None
 
 
 class ChoiceTurn(TurnRequest):

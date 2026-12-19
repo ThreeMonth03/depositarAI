@@ -843,13 +843,14 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     ["JSON"], reply["state"]["formats"]["include"]
                 )
 
-    def test_area_filters_leave_the_topic_while_preferences_keep_recall(self):
+    def test_committed_place_keeps_chip_policy_and_leaves_recall(self):
         cases = (
             (
                 "Find East Taiwan marine species counts",
                 "eastern Taiwan marine species counts",
                 "East Taiwan",
                 "region:東部",
+                "marine species counts",
                 "marine species counts",
             ),
             (
@@ -858,6 +859,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 "東部",
                 "region:東部",
                 "漁獲統計",
+                "漁獲統計",
             ),
             (
                 "Find Yilan County well levels",
@@ -865,6 +867,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 "Yilan County",
                 f"prefer:{10002}",
                 "Yilan well levels",
+                "well levels",
             ),
             (
                 "找花蓮縣的河岸監測",
@@ -872,9 +875,10 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 "花蓮縣",
                 f"prefer:{10015}",
                 "花蓮的河岸監測",
+                "河岸監測",
             ),
         )
-        for query, proposed, name, key, wanted in cases:
+        for query, proposed, name, key, chip, wanted in cases:
             for legacy in (False, True):
                 with self.subTest(query=query, legacy=legacy):
                     reply = self.area_topic_turn(
@@ -883,7 +887,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     self.assertEqual(
                         key, reply["search"]["applied_conditions"]["place"]
                     )
-                    self.assertEqual(wanted, reply["state"]["topic"])
+                    self.assertEqual(chip, reply["state"]["topic"])
                     self.assertEqual(wanted, reply["retrieval_text"]["query"])
         title = "Taipei City river samples"
         quoted = self.area_topic_turn(
@@ -951,7 +955,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertEqual(wanted, reply["state"]["topic"])
                 self.assertEqual(wanted, reply["retrieval_text"]["query"])
                 self.assertEqual(
-                    "新竹市 噪音監測", reply["retrieval_text"]["query_zh"]
+                    "噪音監測", reply["retrieval_text"]["query_zh"]
                 )
                 self.assertEqual(f"prefer:{10018}", reply["state"]["place"])
                 self.assertEqual(coverage("2020"), reply["state"]["time"])

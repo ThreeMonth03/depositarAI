@@ -1,0 +1,166 @@
+"""Build the bilingual text used for retrieval and reranking."""
+
+import asyncio
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from search.api.conversation.commit import CommittedSearch, PreparedTurn
+from search.api.conversation.execute.search import _retrieval_text
+from search.api.conversation.places import resolve_area
+from search.api.conversation.planner_models import TurnPlan
+from search.api.conversation.wire_types import SearchState, TurnRequest
+from search.api.retrieval.engine import ranking_queries
+from search.planning.conditions import REGION_ALIASES
+
+TAIPEI_CODE = "63000"
+TAIPEI = f"prefer:{TAIPEI_CODE}"
+NORTH = "region:北部"
+
+
+def rank_text(query, topic, area, forms, *, chinese=None, catalog=False):
+    request = TurnRequest(query=query)
+    state = SearchState(topic=topic, place=area)
+    plan = TurnPlan(
+        action="new_search",
+        topic=topic,
+        topic_zh=chinese,
+        time_op="keep",
+        time=None,
+        formats="keep",
+        reason="none",
+    )
+    translate = AsyncMock(return_value=forms)
+    committed = CommittedSearch(plan, state, [])
+    texts = asyncio.run(
+        _retrieval_text(
+            request,
+            committed,
+            PreparedTurn(plan=plan, translate=translate),
+            Mock(return_value=catalog),
+        )
+    )
+    assert committed.state.topic == topic
+    assert committed.state.place == area
+    return texts, translate
+
+
+@pytest.mark.parametrize(
+    ("alias", "region"),
+    [
+        (alias, region)
+        for alias, region in REGION_ALIASES.items()
+        if region != "西部"
+    ],
+)
+def test_chinese_alias_is_removed_before_translation(alias, region):
+    topic = f"{alias}的溫室用電"
+    query = f"找{topic}"
+    area, omitted, _ = resolve_area(query)
+    assert area == f"region:{region}"
+    assert omitted is None
+    texts, translate = rank_text(
+        query, topic, area, ("greenhouse electricity use",)
+    )
+    translate.assert_awaited_once_with("溫室用電")
+    assert texts.query == "溫室用電"
+    assert texts.query_en == ["greenhouse electricity use"]
+
+
+@pytest.mark.parametrize(
+    ("alias", "chinese"),
+    [
+        ("Northern Taiwan", "台灣北部的溫室用電"),
+        ("Taiwan’s north", "台灣 溫室用電"),
+        ("the northern part of Taiwan", "台灣的北部溫室用電"),
+        ("northern Taiwanese counties", "北臺灣溫室用電"),
+    ],
+)
+def test_english_alias_and_planned_chinese_alias_are_removed(alias, chinese):
+    topic = f"greenhouse electricity use in {alias}"
+    area, omitted, _ = resolve_area(topic)
+    assert area == NORTH
+    assert omitted is None
+    texts, translate = rank_text(
+        f"Find {topic}",
+        topic,
+        area,
+        ("溫室用電",),
+        chinese=chinese,
+    )
+    translate.assert_awaited_once_with("greenhouse electricity use")
+    rows = [
+        {"title": "Greenhouse meters", "tags": [], "notes": ""},
+        {"title": "溫室電表", "tags": [], "notes": ""},
+    ]
+    assert ranking_queries(texts, rows) == [
+        "greenhouse electricity use",
+        "溫室用電",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("query", "topic", "subject", "form", "expected", "catalog"),
+    [
+        (
+            "Find Taipei River levels in Taipei City",
+            "Taipei River levels in Taipei City",
+            "Taipei River levels",
+            "臺北市的臺北河水位",
+            "臺北河水位",
+            False,
+        ),
+        (
+            "找臺北市的臺北車站自行車流量",
+            "臺北市的臺北車站自行車流量",
+            "臺北車站自行車流量",
+            "Taipei Station bike counts in Taipei City",
+            "Taipei Station bike counts",
+            False,
+        ),
+        (
+            'Find "Taipei City Tree Atlas" in Taipei City',
+            "Taipei City Tree Atlas in Taipei City",
+            "Taipei City Tree Atlas",
+            "臺北市樹木圖鑑",
+            "臺北市樹木圖鑑",
+            False,
+        ),
+        (
+            "找臺北市雨聲典藏",
+            "臺北市雨聲典藏",
+            "臺北市雨聲典藏",
+            "Rain Sounds Archive",
+            "Rain Sounds Archive",
+            True,
+        ),
+    ],
+)
+def test_keeps_places_that_name_the_subject(
+    query, topic, subject, form, expected, catalog
+):
+    # A translated title can be explicitly quoted even if its source
+    # wording differs from the title the user quoted.
+    translation = f"《{form}》" if query.startswith('Find "') else form
+    texts, translate = rank_text(
+        query, topic, TAIPEI, (translation,), catalog=catalog
+    )
+    translate.assert_awaited_once_with(subject)
+    assert texts.query == subject
+    assert (texts.query_zh or texts.query_en[0]) == (
+        translation if translation != form else expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("topic", "form"),
+    [
+        ("Taipei City bicycle volumes", "臺北市自行車流量"),
+        ("臺灣北部的溫室用電", "northern Taiwan greenhouse electricity use"),
+    ],
+)
+def test_no_committed_place_leaves_both_forms_unchanged(topic, form):
+    texts, translate = rank_text(topic, topic, None, (form,))
+    translate.assert_awaited_once_with(topic)
+    assert texts.query == topic
+    assert (texts.query_zh or texts.query_en[0]) == form

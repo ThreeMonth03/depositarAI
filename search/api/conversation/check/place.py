@@ -206,20 +206,94 @@ def without_applied_area(topic, area, titles=()):
     return " ".join(stripped.strip(" ,，、").split()) or topic
 
 
+# A place prefix can belong to a named feature rather than stand for its
+# administrative area. Longer or differently worded names use catalog
+# and quoted-title evidence.
+_FEATURE_SUFFIX = re.compile(
+    r"(?:河(?!川)|溪(?!流)|山(?![區区])|公[園园]|[車车測测]?站|"
+    r"(?:[監监][測测]|[觀观][測测])[網网])"
+    r"|\s+(?:[A-Z][a-z]+\s+){0,2}"
+    r"(?:River|Mountain|Park|Station|Network)\b"
+)
+_RANKING_LOCATION_PREFIX = re.compile(
+    r"(?:\b(?:in|within|near|around|across|throughout|from|of)\s+"
+    r"(?:the\s+)?|位[於于]|[來来]自|[在於于從从])\s*$",
+    re.I,
+)
+_RANKING_LOCATION_SUFFIX = re.compile(
+    r"(?:['’]s\b|\s*(?:附近|一[帶带])?\s*的|附近|一[帶带])"
+)
+_WORD_EDGE = r"(?<![\w-]){}(?![\w-])"
+_TAIWAN_NAME = re.compile(r"[臺台][灣湾]|\bTaiwan\b", re.I)
+
+
+def ranking_subject(topic, area, titles=(), *, source_subject=None):
+    """Remove the committed area from rank text outside subject names."""
+    if not topic or not area:
+        return topic
+    masked = cues._without_quoted_text(topic)
+    for title in titles:
+        masked = re.sub(
+            re.escape(title), lambda m: " " * len(m[0]), masked, flags=re.I
+        )
+    masked = places._unexcluded_place_text(masked)
+    names = {
+        name
+        for name, keys in places.stated_places(masked).items()
+        if _covers_place(area, keys)
+    }
+    if (
+        source_subject is not None
+        and area.startswith("region:")
+        and not _TAIWAN_NAME.search(source_subject)
+    ):
+        # A translated regional qualifier can lose its direction. Preserve
+        # the country name when it belongs to the source subject itself.
+        names.update(match[0] for match in _TAIWAN_NAME.finditer(masked))
+    spans = tuple(_ranking_place_spans(masked, names))
+    if not spans:
+        return topic
+    parts, previous = [], 0
+    for start, end in spans:
+        parts.append(topic[previous:start])
+        previous = end
+    parts.append(topic[previous:])
+    return " ".join(" ".join(parts).split()).strip(" ,，、;；")
+
+
+def _ranking_place_spans(text, names):
+    spellings = [
+        _WORD_EDGE.format(re.escape(name))
+        if name.isascii()
+        else re.escape(name)
+        for name in sorted(names, key=len, reverse=True)
+    ]
+    if not spellings:
+        return
+    for match in re.finditer("|".join(spellings), text, re.I):
+        start, end = match.span()
+        if _FEATURE_SUFFIX.match(text, end):
+            continue
+        if prefix := _RANKING_LOCATION_PREFIX.search(text, 0, start):
+            start = prefix.start()
+        if suffix := _RANKING_LOCATION_SUFFIX.match(text, end):
+            end = suffix.end()
+        yield start, end
+
+
 def clean_committed_topic(committed, state, query):
     titles = topic_check.quoted_titles(query)
     topic = without_applied_area(state.topic, state.place, titles)
-    topic_zh = without_applied_area(
-        committed.plan.topic_zh, state.place, titles
-    )
+    retrieval_topic = state.topic
     state = state.model_copy(update={"topic": topic})
     plan = committed.plan.model_copy(
         update={
             "topic": topic if committed.plan.topic else None,
-            "topic_zh": topic_zh,
         }
     )
-    return replace(committed, state=state, plan=plan)
+    return replace(
+        committed, state=state, plan=plan, retrieval_topic=retrieval_topic
+    )
 
 
 def _literal_place_key(request, mentioned):
