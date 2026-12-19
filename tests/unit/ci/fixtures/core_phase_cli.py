@@ -60,5 +60,5 @@ if tool == "docker":
     if args[:1] == ["compose"] and failure == "compose":
         sys.exit(23)
     if args[:1] == ["run"]:
-        if "image and not dedicated" in args and failure == "api-tests":
+        if "--search-image" in args and failure == "api-tests":
             sys.exit(21)

@@ -1,5 +1,6 @@
 # One entry per hosted check step. Components of mixed-capability steps
 # use covered_by to name their hosted parent and retain separate receipts.
+# A component with only local.command has no separate hosted invocation.
 # local.command keeps the original offline invocation when hosted inputs
 # differ. The same runner executes the chosen command in both environments.
 # scope defaults to the workflow's event/path selector. Matrix scopes expand
@@ -159,6 +160,11 @@ job = "core-api"
 step = "Run API code tests"
 command = "bash -e scripts/ci/run-core-api.sh"
 container = true
+
+[jobs.search-tests]
+covered_by = "core-api"
+container = false
+local = { command = "bash scripts/ci/run-pytest.sh --search-image" }
 
 [jobs.api-cache-export]
 workflow = "ci"

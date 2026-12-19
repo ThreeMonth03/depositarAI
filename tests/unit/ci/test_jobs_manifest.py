@@ -145,7 +145,9 @@ def check_manifest(workflows, jobs):
         assert isinstance(entry["container"], bool), name
         parent = entry.get("covered_by")
         if parent is not None:
-            assert entry.get("command"), f"{name}: missing component command"
+            assert entry.get("local", entry).get("command"), (
+                f"{name}: missing component command"
+            )
             assert parent in called, f"{name}: missing hosted parent {parent}"
         else:
             assert name in called, f"{name}: orphaned manifest ID"
@@ -175,7 +177,9 @@ def check_environments(jobs, definitions, remaining, previous):
         location = (parent["workflow"], parent["job"])
         definition = definitions[location]
         image = definition.get("container", {}).get("image")
-        in_image = image == CI_IMAGE
+        in_image = image == CI_IMAGE and (
+            parent is entry or "command" in entry
+        )
         if in_image:
             assert name in eligible, (
                 f"{name}: CI image requires a Docker-free check"
@@ -227,7 +231,12 @@ def test_migrating_a_check_shrinks_the_remaining_list(needs):
             "job": "lint",
             "container": False,
             "command": "make test",
-        }
+        },
+        "local-component": {
+            "covered_by": "fixture",
+            "container": False,
+            "local": {"command": "make test"},
+        },
     }
     job = {}
     definitions = {("ci", "lint"): job}

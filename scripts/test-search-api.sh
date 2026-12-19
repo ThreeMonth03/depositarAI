@@ -48,8 +48,8 @@ docker run --rm --pull never --network none --read-only --cap-drop ALL \
   --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
   --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
   --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
+  --mount "type=bind,src=$project_dir/scripts/ci/run-pytest.sh,dst=/app/scripts/ci/run-pytest.sh,readonly" \
   --mount "type=bind,src=$project_dir/conftest.py,dst=/app/conftest.py,readonly" \
   --mount "type=bind,src=$project_dir/pyproject.toml,dst=/app/pyproject.toml,readonly" \
-  "$test_image" python -m pytest -v --durations=25 search/tests \
-  --ignore=search/tests/test_shared_sessions.py -m 'image and not dedicated'
+  "$test_image" bash scripts/ci/run-pytest.sh --search-image
 printf 'CI_API_CHECK check=in-image-tests image=%s\n' "$test_image"

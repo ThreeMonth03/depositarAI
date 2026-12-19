@@ -134,6 +134,8 @@ calls `bash scripts/ci/ci.sh docs`, and the `docs` entry calls
 `make static-docs`. The runner uses Python 3.11 or newer for TOML support.
 It accepts `--local` for jobs with local inputs. Keep triggers,
 permissions, services, and other runner setup in workflow YAML.
+Use `covered_by` and a `local.command` for a local component whose hosted
+parent already runs the check.
 `tests/unit/ci/test_jobs_manifest.py` checks the mapping in both directions
 and holds the allowlists for setup, workflow control, and platform steps.
 
@@ -180,6 +182,10 @@ commit, tree, base, image, lock and environment identities, and each lane's
 result. The receipt is advisory and includes skipped and hosted lanes.
 `tests/unit/ci/test_ci_image_dev.py` verifies scope, hosted deferrals and the
 clean-checkout requirement.
+
+The local `search-tests` lane uses the same `search/tests` pytest selection
+as `make test-api`. It runs in the pinned CI image with checkout dependencies.
+Hosted `core-api` runs that selection in the API test image.
 
 Hosted CI runs the checks that require Docker or hosted services. For
 example, `api-images`, `core-api`, `private-website-browser` and `scan`
