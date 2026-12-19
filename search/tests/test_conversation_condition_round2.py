@@ -343,6 +343,19 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 )
                 self.assertEqual([], result["state"]["formats"]["exclude"])
 
+    def test_region_aliases_inside_named_subjects(self):
+        for topic in (
+            "南臺灣科技大學的太陽能發電",
+            "花東縱谷的稻米產量",
+            "東臺灣研究會的期刊",
+            "中臺灣科學園區的用水",
+            "南台湾科技大学的发电量",
+        ):
+            with self.subTest(topic=topic):
+                state = self.planned_turn(f"找{topic}", topic=topic)["state"]
+                self.assertIsNone(state.get("place"))
+                self.assertEqual(topic, state["topic"])
+
     def test_condition_words_in_dataset_titles_remain_subject_text(self):
         for title in (
             "DBF adoption by libraries",

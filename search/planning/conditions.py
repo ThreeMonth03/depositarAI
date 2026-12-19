@@ -141,10 +141,15 @@ REGION_ALIASES = {
     for form in (name, name.replace("臺", "台"))
     for spelling in (form, form.translate(_SIMPLIFIED_REGION))
 }
+_REGION_NAME_SUFFIX = (
+    r"(?:科技)?大[學学]|研究[會会]|科[學学][園园][區区]|[縱纵]谷"
+)
 CHINESE_REGIONS = (
     "(?:"
     + "|".join(
-        (r"(?<!宜)" if name.startswith(("花東", "花东")) else "") + name
+        (r"(?<!宜)" if name.startswith(("花東", "花东")) else "")
+        + name
+        + rf"(?!{_REGION_NAME_SUFFIX})"
         for name in sorted(REGION_ALIASES, key=lambda name: (-len(name), name))
     )
     + r")(?:地[區区])?"
