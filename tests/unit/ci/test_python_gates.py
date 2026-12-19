@@ -290,6 +290,14 @@ class PythonGateTests(unittest.TestCase):
             "S605", 'import os\n\nos.system("true")\n'
         )
 
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_exceptions_that_are_never_raised(self):
+        self.assert_changed_ruff_rule(
+            "PLW0133", 'def validate():\n    ValueError("invalid value")\n'
+        )
+
     def assert_changed_ruff_rule(self, code, source):
         self.write(SOURCE, source)
         self.commit_base()

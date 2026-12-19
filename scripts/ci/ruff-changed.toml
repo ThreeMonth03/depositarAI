@@ -10,8 +10,18 @@ extend = "../../ruff.toml"
 # UP048, UP051, UP052: wait for these preview rules to stabilize.
 # S606 flags deliberate exec calls that replace the current process.
 # S607 flags tools intentionally resolved through the configured PATH.
+# PLW0108: wrappers can defer evaluation of the callable expression.
+# PLW0131, PLW3301: equivalent syntax without a project convention.
+# PLW0603, PLW1641, PLW2901: intentional shared state, unhashability
+# and in-place normalization are valid.
+# PLW1510: callers often handle the result themselves.
+# PLW0244, PLW0717, PLW1514, PLW3201: wait for stable rule definitions.
+# PLW0120, PLW0642, PLW1508, PLW1509 already run across the tree.
 select = [
     "ARG001", "B023", "PERF401", "PTH", "S605", "TRY", "UP",
+    "PLW0127", "PLW0128", "PLW0129", "PLW0133", "PLW0177", "PLW0211",
+    "PLW0245", "PLW0406", "PLW0602", "PLW0604", "PLW0711", "PLW1501",
+    "PLW1507", "PLW2101",
     "SIM101", "SIM102", "SIM103", "SIM105", "SIM107", "SIM108", "SIM109",
     "SIM110", "SIM112", "SIM113", "SIM114", "SIM115", "SIM116", "SIM118",
     "SIM201", "SIM202", "SIM208", "SIM210", "SIM211", "SIM212", "SIM220",
