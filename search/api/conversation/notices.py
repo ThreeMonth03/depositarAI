@@ -101,6 +101,9 @@ _OMISSION_CATEGORIES = {
     "資料最後更新日期": "last_updated_date",
     "資料上架或發布日期": "publication_date",
     "無法確認的檔案格式": "unconfirmed_format",
+    "壓縮檔": "archive_format",
+    "試算表": "spreadsheet_format",
+    "可編輯文件": "editable_format",
 }
 
 
@@ -141,6 +144,10 @@ def _civil_values(value):
 def _omission_category(value):
     if category := _OMISSION_CATEGORIES.get(value):
         return category
+    if region := cues.REGION_ALIASES.get(
+        value.removesuffix("地區").removesuffix("地区")
+    ):
+        return f"region {region}"
     prefix, _, operand = value.partition(" ")
     if operand and (category := _OMISSION_OPERANDS.get(prefix)):
         return f"{category} {operand}"

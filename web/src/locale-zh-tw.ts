@@ -160,6 +160,9 @@ const zhTW = {
   lunarDate: "農曆日期",
   omittedNames: {
     area_filter: "地區篩選",
+    archive_format: "壓縮檔",
+    spreadsheet_format: "試算表",
+    editable_format: "可編輯文件",
     distance_filter: "附近或距離篩選",
     unresolved_period: "未能確定的搜尋期間",
     unsupported_format: "無法套用的檔案格式",
@@ -630,6 +633,7 @@ const zhTW = {
   regionSouth: "南部",
   regionEast: "東部",
   regionIslands: "離島",
+  regionWest: "西部",
   counties: {
     "09007": "連江縣",
     "09020": "金門縣",

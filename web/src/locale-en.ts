@@ -198,6 +198,9 @@ const en: Messages = {
   lunarDate: "lunar date",
   omittedNames: {
     area_filter: "area filter",
+    archive_format: "archive files",
+    spreadsheet_format: "spreadsheets",
+    editable_format: "editable documents",
     distance_filter: "nearby or distance filter",
     unresolved_period: "unresolved date range",
     unsupported_format: "unsupported file format",
@@ -723,6 +726,7 @@ const en: Messages = {
   regionSouth: "Southern Taiwan",
   regionEast: "Eastern Taiwan",
   regionIslands: "Outlying islands",
+  regionWest: "Western Taiwan",
   counties: {
     "09007": "Lienchiang County",
     "09020": "Kinmen County",

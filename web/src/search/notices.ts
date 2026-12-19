@@ -31,7 +31,33 @@ export function hasNoticeCode<K extends Code>(
   return "code" in notice && notice.code === code;
 }
 
-interface NoticeMessages {
+const regionKeys = {
+  北部: "regionNorth",
+  中部: "regionCentral",
+  南部: "regionSouth",
+  東部: "regionEast",
+  離島: "regionIslands",
+  西部: "regionWest",
+} as const;
+type RegionMessages = Record<
+  (typeof regionKeys)[keyof typeof regionKeys],
+  string
+>;
+
+export function regionLabel(value: string, messages: RegionMessages) {
+  return Object.hasOwn(regionKeys, value)
+    ? messages[regionKeys[value as keyof typeof regionKeys]]
+    : undefined;
+}
+
+const legacyNames: Readonly<Partial<Record<string, string>>> = {
+  地區篩選: "area_filter",
+  壓縮檔: "archive_format",
+  試算表: "spreadsheet_format",
+  可編輯文件: "editable_format",
+};
+
+interface NoticeMessages extends RegionMessages {
   omittedNames: Readonly<Partial<Record<string, string>>>;
   omittedOperands: Readonly<Partial<Record<string, (value: string) => string>>>;
   locationExcluded: (label: string) => string;
@@ -42,13 +68,19 @@ export function noticeLabels(
   messages: NoticeMessages,
 ): string[] {
   return labels.map(({ kind, value }) => {
-    if (kind === "excluded") return messages.locationExcluded(value);
+    const localized =
+      regionLabel(value, messages) ??
+      messages.omittedNames[legacyNames[value] ?? value] ??
+      value;
+    if (kind === "excluded") return messages.locationExcluded(localized);
     if (kind === "category" && value.includes(" ")) {
       const separator = value.indexOf(" ");
       const key = value.slice(0, separator);
+      const operand = value.slice(separator + 1);
+      if (key === "region") return regionLabel(operand, messages) ?? operand;
       const render = messages.omittedOperands[key];
-      if (render) return render(value.slice(separator + 1));
+      if (render) return render(operand);
     }
-    return messages.omittedNames[value] ?? value;
+    return localized;
   });
 }

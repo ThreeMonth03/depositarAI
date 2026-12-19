@@ -1,6 +1,7 @@
 import areaData from "./assets/map-areas.json" with { type: "json" };
 import { getMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import { regionLabel } from "./search/notices";
 
 export type Bounds = [west: number, south: number, east: number, north: number];
 
@@ -24,14 +25,6 @@ export function isAreaPreference(value: unknown): boolean {
   return typeof value === "string" && value.startsWith("prefer:");
 }
 
-const regionKeys = {
-  北部: "regionNorth",
-  中部: "regionCentral",
-  南部: "regionSouth",
-  東部: "regionEast",
-  離島: "regionIslands",
-} as const;
-
 function countyLabel(code: string, messages: Messages): string {
   if (Object.hasOwn(messages.counties, code)) {
     return messages.counties[code as keyof Messages["counties"]];
@@ -47,11 +40,7 @@ export function areaLabel(area?: string): string | undefined {
     const [longitude, latitude, distance] = code.split(",").map(Number);
     return messages.radiusLabel(longitude, latitude, distance);
   }
-  if (kind === "region") {
-    return Object.hasOwn(regionKeys, code)
-      ? messages[regionKeys[code as keyof typeof regionKeys]]
-      : code;
-  }
+  if (kind === "region") return regionLabel(code, messages) ?? code;
   if (!areas[code]) return undefined;
   const name = countyLabel(code, messages);
   return kind === "near" ? messages.mapNearby(name) : name;
