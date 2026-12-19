@@ -42,9 +42,9 @@ before editing and make style improvements in focused batches.
 Python lint uses Ruff and Vulture from the `lint` group in
 `dependencies/uv.lock`. CI also installs the `lint-ci` group.
 `ruff.toml` enables `E4`, `E7`, `E9`, `F`, `E501`, and flake8-bugbear (`B`).
-`B023` checks closures that capture loop variables. The first scan found 256
-hits that require individual review. Propose new rules separately and explain
-their benefit.
+The [changed-line gate](docs/guide/build-style.md#python-size-and-changed-line-checks)
+checks `B023` for closures that capture loop variables. Propose new rules
+separately and explain their benefit.
 
 `search/catalog/formats.py` reads `parts.port` to validate a URL port. Ruff
 ignores `B018` in that file. The next catalog recipe change should replace
@@ -79,7 +79,8 @@ The limit also applies to catalog recipe files (`DATA_FILES` in
 existing catalogs incompatible, so bundle structural cleanup with a recipe
 change. `make lint` reports C901 violations with the other Ruff diagnostics.
 
-Ruff checks unused imports and locals with `F401` and `F841`.
+Ruff checks unused imports and locals with `F401` and `F841`, and unused class
+and static method parameters with `ARG003` and `ARG004`.
 `bash scripts/ci/python-unused.sh` runs pinned Vulture and rejects unused
 parameters and unreachable code at 100% confidence. For overrides and
 callbacks whose signatures the standard library requires, the script lists
