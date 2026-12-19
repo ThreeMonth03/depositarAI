@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import signal
 import stat
 import tempfile
 import time
@@ -131,17 +132,24 @@ class ModelCacheTests(ModelFixture):
 
         def stalled(path):
             if isinstance(path, int) and os.fstat(path).st_ino == source_ino:
-                time.sleep(3)
+                signal.pause()
             return original(path)
 
-        started = time.monotonic()
         with (
             patch.object(os, "listdir", stalled),
             patch.object(model_integrity, "SOURCE_TIMEOUT_SECONDS", 0.25),
+            patch.object(model_integrity.select, "poll") as poll,
+            patch.object(
+                model_integrity,
+                "_retire_worker",
+                wraps=model_integrity._retire_worker,
+            ) as retire,
             self.assertRaisesRegex(ValueError, "product_model_source_timeout"),
         ):
+            poll.return_value.poll.return_value = []
             self.copy()
-        self.assertLess(time.monotonic() - started, 2)
+        poll.return_value.poll.assert_called_once_with(250)
+        retire.assert_called_once()
         self.assertEqual([previous], list(self.cache.iterdir()))
         self.assertEqual("reused", self.retry_after_timeout()["status"])
 

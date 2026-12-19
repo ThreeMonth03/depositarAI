@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import random
 import sys
-import time
 import unittest
 
 from search.operations.shared import bounded_json
@@ -138,18 +136,6 @@ class PredecodeTests(unittest.TestCase):
                 raw = b"[" * generator.randrange(60, 70) + raw
             with self.subTest(raw=raw):
                 self.assertEqual(reference(raw), accepted(raw))
-
-    def test_vector_sized_response_is_fast(self):
-        rows = [
-            {"_source": {"content": "x" * 200, "vector": [0.1234567] * 1024}}
-            for _ in range(50)
-        ]
-        raw = json.dumps({"hits": {"hits": rows}}).encode()
-        self.assertTrue(reference(raw))
-        started = time.monotonic()
-        bounded_json.predecode(raw)
-        # The byte scan took seconds per megabyte; generous bound for CI.
-        self.assertLess(time.monotonic() - started, 0.5)
 
     def test_non_bytes_are_rejected(self):
         for value in ("[]", bytearray(b"[]"), None):

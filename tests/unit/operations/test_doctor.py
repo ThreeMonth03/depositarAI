@@ -7,14 +7,13 @@ import json
 import os
 import subprocess
 import tempfile
-import time
 import unittest
 from dataclasses import replace
 from ipaddress import IPv4Network
 from pathlib import Path
 from unittest import mock
 
-from search.operations import doctor, model_volume, state
+from search.operations import doctor, model_integrity, model_volume, state
 from search.operations.config import (
     ModelDigests,
     NativePublicEntry,
@@ -317,28 +316,26 @@ class ProductDoctorTests(unittest.TestCase):
         self.assertNotIn(current, json.dumps(usage))
 
     def test_stalled_usage_scan_returns_a_bounded_diagnostic(self):
-        start = time.monotonic()
-        measure = persistent_usage.path_bytes
         cache = self.private / "slow-model-cache"
         self.config.state_root.mkdir(mode=0o700, exist_ok=True)
         (self.config.state_root / "op-fixture.json").write_bytes(b"fixture")
 
-        def stall(path, **options):
-            if path == cache:
-                time.sleep(2)
-            return measure(path, **options)
+        def run_scan(scan, *, timeout):
+            self.assertEqual(0.05, timeout)
+            if scan.args[0] == cache:
+                raise model_integrity.ModelIntegrityError(
+                    model_integrity.SOURCE_TIMEOUT
+                )
+            return scan()
 
         with (
-            mock.patch.object(
-                doctor, "USAGE_TIMEOUT_SECONDS", 0.05, create=True
-            ),
+            mock.patch.object(doctor, "USAGE_TIMEOUT_SECONDS", 0.05),
             mock.patch.object(doctor, "_model_cache_root", return_value=cache),
             mock.patch.object(
-                persistent_usage, "path_bytes", side_effect=stall
+                model_integrity, "bounded_model_io", side_effect=run_scan
             ),
         ):
             result = self.usage()
-        self.assertLess(time.monotonic() - start, 1.5)
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["code"], "persistent_usage_unavailable")
         self.assertIsNone(result["usage"]["model_cache"]["used_bytes"])
