@@ -1,6 +1,7 @@
 """Build the bilingual text used for retrieval and reranking."""
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -12,6 +13,8 @@ from search.api.conversation.places import resolve_area
 from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.engine import RetrievalEngine, ranking_queries
+from search.api.shared import catalog
+from search.catalog.bundle import CatalogBundle
 from search.planning.conditions import REGION_ALIASES
 from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
 from search.tests.fixtures import KEY, report
@@ -44,7 +47,7 @@ def rank_text(query, topic, area, forms, *, chinese=None, catalog=False):
             request,
             committed,
             PreparedTurn(plan=plan, translate=translate),
-            Mock(return_value=catalog),
+            catalog if callable(catalog) else Mock(return_value=catalog),
         )
     )
     assert committed.state.topic == topic
@@ -299,6 +302,24 @@ def test_committed_topics_include_saved_translations(topic, subject, forms):
     )
 
 
+@pytest.mark.parametrize(
+    ("topic", "subject", "form"),
+    [
+        ("臺北市的窗框高度", "窗框高度", "window frame heights"),
+        (
+            "window frame heights in Taipei City",
+            "window frame heights",
+            "窗框高度",
+        ),
+    ],
+)
+def test_explicit_qualifiers_skip_title_lookup(topic, subject, form):
+    has_title = Mock(return_value=True)
+    texts, _ = rank_text(topic, topic, TAIPEI, (form,), catalog=has_title)
+    assert texts.query == subject
+    has_title.assert_not_called()
+
+
 class RankReplayTests(ConversationHTTPCase):
     def setUp(self):
         super().setUp()
@@ -409,3 +430,60 @@ class RankReplayTests(ConversationHTTPCase):
                             },
                             result["retrieval_text"],
                         )
+
+    def test_catalog_titles_are_exact_and_indexed_once(self):
+        title = "臺北市雨聲典藏 12"
+        qualified = "臺北市的紙鳶放飛次數"
+        tag_only = "臺北市窗框高度"
+        substring_only = "臺北市布料消耗"
+
+        class Rows:
+            def __iter__(self):
+                scans.append(True)
+                return iter(
+                    [
+                        {
+                            "dataset_id": "one",
+                            "title": title,
+                            "name": "rain",
+                            "tags": [],
+                        },
+                        {
+                            "dataset_id": "two",
+                            "title": "Festival records",
+                            "name": "festival",
+                            "tags": [qualified, tag_only],
+                        },
+                        {
+                            "dataset_id": "three",
+                            "title": f"歷年{substring_only}統計",
+                            "name": "fabrics",
+                            "tags": [],
+                        },
+                    ]
+                )
+
+        scans = []
+        catalog.clear()
+        self.addCleanup(catalog.clear)
+        with patch.object(
+            CatalogBundle,
+            "load",
+            return_value=SimpleNamespace(
+                documents=Rows(), condition_metadata={}, condition_values={}
+            ),
+        ) as load:
+            for topic, expected in (
+                (qualified, "紙鳶放飛次數"),
+                ("台北市雨聲典藏 １２", "台北市雨聲典藏 12"),
+                (tag_only, "窗框高度"),
+                (substring_only, "布料消耗"),
+            ):
+                with self.subTest(topic=topic):
+                    self.use_model_output(topic=topic)
+                    reply = self.send(query=f"找{topic}").json()
+                    self.assertEqual(
+                        expected, reply["retrieval_text"]["query"]
+                    )
+            load.assert_called_once()
+        self.assertEqual([True], scans)

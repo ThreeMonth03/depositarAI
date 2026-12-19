@@ -243,7 +243,9 @@ def state_query(state, *, topic=None):
     return topic
 
 
-def ranking_subject(topic, area, titles=(), *, source_subject=None):
+def ranking_subject(
+    topic, area, titles=(), *, source_subject=None, qualifiers_only=False
+):
     """Remove the committed area from rank text outside subject names."""
     if not topic or not area:
         return topic
@@ -269,7 +271,9 @@ def ranking_subject(topic, area, titles=(), *, source_subject=None):
         # A translated regional qualifier can lose its direction. Preserve
         # the country name when it belongs to the source subject itself.
         names.update(match[0] for match in _TAIWAN_NAME.finditer(masked))
-    spans = tuple(_ranking_place_spans(masked, names))
+    spans = tuple(
+        _ranking_place_spans(masked, names, qualifiers_only=qualifiers_only)
+    )
     if not spans:
         return topic
     parts, previous = [], 0
@@ -280,7 +284,7 @@ def ranking_subject(topic, area, titles=(), *, source_subject=None):
     return " ".join(" ".join(parts).split()).strip(" ,，、;；")
 
 
-def _ranking_place_spans(text, names):
+def _ranking_place_spans(text, names, *, qualifiers_only):
     spellings = [
         _WORD_EDGE.format(re.escape(name))
         if name.isascii()
@@ -298,6 +302,12 @@ def _ranking_place_spans(text, names):
             continue
         prefix = _RANKING_LOCATION_PREFIX.search(text, 0, start)
         suffix = _RANKING_LOCATION_SUFFIX.match(text, end)
+        if qualifiers_only and not (
+            prefix
+            or suffix
+            or text[:start].rstrip().endswith((",", "，", "、"))
+        ):
+            continue
         yield (
             prefix.start() if prefix else start,
             suffix.end() if suffix else end,

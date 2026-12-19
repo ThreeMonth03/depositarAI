@@ -345,6 +345,13 @@ class WorkerReadinessTests(unittest.TestCase):
                 return original.rerank_enabled
 
         class Documents:
+            def __iter__(self):
+                events.indexed()
+                return iter(
+                    {"title": f"Fixture {index}", "dataset_id": str(index)}
+                    for index in range(5)
+                )
+
             def __len__(self):
                 events.documents()
                 return 5
@@ -376,6 +383,7 @@ class WorkerReadinessTests(unittest.TestCase):
                     expected_manifest_sha256=original.manifest_sha256,
                     verify_membership=False,
                 ),
+                call.indexed(),
                 call.search(
                     {
                         "query": "氣候",

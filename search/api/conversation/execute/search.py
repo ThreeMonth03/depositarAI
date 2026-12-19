@@ -13,6 +13,7 @@ from ...retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
+from ...shared.catalog import catalog_has_exact_title
 from .. import cues, extract, periods
 from .. import notices as condition_notices
 from ..check import files as files_check
@@ -83,7 +84,7 @@ async def execute_search(
                 condition_notices.omitted_notice(["指定期別"]),
             ]
     retrieval_text = await _retrieval_text(
-        request, committed, planned, partial(catalog_subject, settings)
+        request, committed, planned, partial(catalog_has_exact_title, settings)
     )
     plan = _record_translation(plan, planned, retrieval_text)
     query = RetrievalRequest(
@@ -316,7 +317,7 @@ def _record_translation(plan, planned, retrieval_text):
     return plan.model_copy(update={"topic_zh": retrieval_text.query_zh})
 
 
-async def _retrieval_text(request, committed, planned, catalog_subject):
+async def _retrieval_text(request, committed, planned, has_title):
     state, plan = committed.state, committed.plan
     titles = topic_check.quoted_titles(getattr(request, "query", "")) + (
         topic_check.quoted_titles(getattr(request, "pending", None) or "")
@@ -330,20 +331,18 @@ async def _retrieval_text(request, committed, planned, catalog_subject):
             areas=tuple(dict.fromkeys((request.state.place, state.place))),
             titles=titles,
         )
-        return await _clean_retrieval_text(
-            previous, strip_place, catalog_subject
-        )
+        return await _clean_retrieval_text(previous, strip_place, has_title)
 
     strip_place = partial(
         place_check.ranking_subject, area=state.place, titles=titles
     )
     if planned.followup_notice:
         return await _clean_retrieval_text(
-            request.previous_search, strip_place, catalog_subject
+            request.previous_search, strip_place, has_title
         )
 
     topic = committed.retrieval_topic or state.topic
-    subject = await _rank_subject(topic, strip_place, catalog_subject)
+    subject = await _rank_subject(topic, strip_place, has_title)
     query = place_check.state_query(state, topic=subject)
     if planned.calendar and planned.calendar.lunar_fallback_query:
         query = strip_place(planned.calendar.lunar_fallback_query) or query
@@ -379,28 +378,30 @@ def _english_forms(english, strip_place):
     return list(dict.fromkeys(filter(None, map(strip_place, english))))
 
 
-async def _rank_subject(topic, strip_place, catalog_subject):
-    cleaned = strip_place(topic) or topic
-    if cleaned != topic and await asyncio.to_thread(
-        catalog_subject, (topic.casefold(),)
-    ):
-        return topic
+async def _rank_subject(topic, strip_place, has_title):
+    subject = strip_place(topic, qualifiers_only=True) or topic
+    cleaned = strip_place(subject) or subject
+    if cleaned != subject and await asyncio.to_thread(has_title, subject):
+        return subject
     return cleaned
 
 
-def _strip_replayed_places(topic, areas, titles, *, source_subject=None):
+def _strip_replayed_places(
+    topic, areas, titles, *, source_subject=None, qualifiers_only=False
+):
     for area in areas:
         topic = place_check.ranking_subject(
             topic,
             area,
             titles,
             source_subject=source_subject,
+            qualifiers_only=qualifiers_only,
         )
     return topic
 
 
-async def _clean_retrieval_text(previous, strip_place, catalog_subject):
-    query = await _rank_subject(previous.query, strip_place, catalog_subject)
+async def _clean_retrieval_text(previous, strip_place, has_title):
+    query = await _rank_subject(previous.query, strip_place, has_title)
     clean_form = partial(strip_place, source_subject=query)
     return RetrievalText(
         query=query,

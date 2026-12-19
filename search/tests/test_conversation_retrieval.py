@@ -649,14 +649,9 @@ class ColleagueSearchTests(unittest.TestCase):
         ):
             with (
                 self.subTest(query=query),
-                patch.object(
-                    catalog,
-                    "_cached",
-                    {
-                        (Path("/catalog"), "b" * 64): SimpleNamespace(
-                            condition_metadata=metadata
-                        ),
-                    },
+                patch(
+                    "search.api.conversation.engine.sealed_bundle",
+                    return_value=SimpleNamespace(condition_metadata=metadata),
                 ),
             ):
                 reply = self.turn(
