@@ -20,6 +20,8 @@ check_files() {
     esac
   done
   if (( ${#files[@]} == 0 )); then
+    # reviewdog rejects empty input, so report an empty checkstyle document.
+    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<checkstyle version="4.3"></checkstyle>'
     return 0
   fi
 

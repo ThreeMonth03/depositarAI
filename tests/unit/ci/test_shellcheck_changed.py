@@ -60,6 +60,19 @@ class ShellCheckChangedTests(unittest.TestCase):
         result = self.check("value=ready\nprintf '%s\\n' \"$value\"\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_change_without_shell_sources_passes(self):
+        (self.repo / "notes.txt").write_text("not a shell source\n")
+        self.commit("change")
+        result = subprocess.run(
+            ["bash", ROOT / "scripts/ci/static-check.sh", "shell"],
+            cwd=self.repo,
+            env={**os.environ, "BASE_SHA": self.base},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_new_optional_findings_fail(self):
         fixture = Path(__file__).with_name("fixtures") / (
             "shellcheck-optional.sh.txt"
