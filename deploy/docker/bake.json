@@ -23,6 +23,9 @@
         "session-redis", "public-edge", "resource-extractor", "reranker-base"
       ]
     },
+    "python-lock": {
+      "targets": ["conversation-api", "web", "reranker", "opensearch-search"]
+    },
     "check": {
       "targets": [
         "conversation-api", "web", "reranker", "web-nginx",

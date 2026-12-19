@@ -3,7 +3,7 @@
   "tracking_issue": 913,
   "entries": {
     "scripts/ci/exception_lifecycle.py": {
-      "<module>": 1198
+      "<module>": 1193
     },
     "search/api/conversation/civil_dates.py": {
       "<module>": 1010

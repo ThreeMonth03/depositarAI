@@ -1128,5 +1128,12 @@
         "6c3ec6e9831d5808a5a24f826a51b1a7ac0e306f4428cb53069e245a9e3572f7"
       ]
     }
+  },
+  "The pinned NVIDIA cuRAND wheel version resembles a private IPv4 address.": {
+    "scripts/ci/exception-registry.toml": {
+      "private_ipv4": [
+        "6a1bed6b874c3c0c7e842ec16202ea7deade9ab3ea708927c78e3154012a22bd"
+      ]
+    }
   }
 }
