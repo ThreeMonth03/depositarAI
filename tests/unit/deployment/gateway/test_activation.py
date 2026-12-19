@@ -7,6 +7,7 @@ import copy
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -39,6 +40,8 @@ from tests.unit.deployment.release.test_host import (
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
+
+FIXTURES = Path(__file__).with_name("fixtures")
 
 REAL_DOCKER = activation.runtime_docker.Docker
 REAL_HOST = activation.release._Host
@@ -86,32 +89,9 @@ class NativeBootstrapTests(unittest.TestCase):
                 "--config",
                 str(client),
             ]
-            script = (
-                "\n"
-                "set -eu\n"
-                "nginx -t -c /fixture/bootstrap.conf\n"
-                "nginx -c /fixture/bootstrap.conf -g 'daemon off;' &\n"
-                "nginx_pid=$!\n"
-                'trap \'kill "$nginx_pid" 2>/dev/null || true; wait '
-                '"$nginx_pid" 2>/dev/null || true\' EXIT\n'
-                "ready=0\n"
-                "for attempt in 1 2 3 4 5 6 7 8 9 10; do\n"
-                "    if wget -q -S -O /dev/null "
-                "http://127.0.0.1:8080/healthz 2>/tmp/health.headers; then\n"
-                "        ready=1\n"
-                "        break\n"
-                "    fi\n"
-                "    sleep 1\n"
-                "done\n"
-                'test "$ready" = 1\n'
-                "grep -q 'HTTP/1.1 200' /tmp/health.headers\n"
-                "if wget -q -S -O /dev/null http://127.0.0.1:8080/ "
-                "2>/tmp/root.headers; then\n"
-                "    exit 1\n"
-                "fi\n"
-                "grep -q 'HTTP/1.1 503' /tmp/root.headers\n"
-                'printf \'{"nginx_t":true,"healthz":200,"other":503}\\n\'\n'
-            )
+            script = FIXTURES / "nginx_bootstrap.sh"
+            shutil.copyfile(script, fixture / script.name)
+            (fixture / script.name).chmod(0o644)
             argv = [
                 *prefix,
                 "run",
@@ -150,8 +130,8 @@ class NativeBootstrapTests(unittest.TestCase):
                 "--entrypoint",
                 "/bin/sh",
                 image,
-                "-ec",
-                script,
+                "-e",
+                "/fixture/nginx_bootstrap.sh",
             ]
             environment = {"PATH": os.defpath, "LC_ALL": "C"}
             try:
