@@ -12,7 +12,6 @@ from ...shared.stages import (
 )
 from .. import cues, extract
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
-from ..file_grounding import file_request_words
 from ..planner_models import PlannerTurnPlan, TurnPlan
 from ..public_replies import MESSAGES
 from ..turn_replies import TurnResponse
@@ -108,7 +107,7 @@ _TOPIC_WORD = re.compile(r"[\u3400-\u9fff]+|[^\W_]+", re.UNICODE)
 def _topic_words(topic):
     # Han runs have no written word boundaries. Keep the whole run for
     # grounding and use its adjacent pairs only to check topic overlap.
-    cleaned = file_request_words(cues._normalized(topic or ""))
+    cleaned = topic_check.comparison_subject(cues._normalized(topic or ""))
     normalized = cleaned.replace("臺", "台").replace("的", "").casefold()
     return tuple(
         word
@@ -159,10 +158,9 @@ def _requests_subject(request, candidates, committed):
     ]
     return any(
         _topic_contains(target, words)
+        and all(_unrelated(words, prior) for prior in committed)
         for target in targets
         for words in candidates
-    ) and all(
-        _unrelated(words, prior) for words in candidates for prior in committed
     )
 
 

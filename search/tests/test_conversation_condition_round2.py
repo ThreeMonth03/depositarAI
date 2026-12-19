@@ -292,3 +292,82 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
         self.assert_region_aliases(
             None, ("West Taiwan", "Taiwan’s northeastern region")
         )
+
+    def test_repeated_area_and_years_do_not_join_distinct_subjects(self):
+        for name, old, subject, query, key in (
+            (
+                "Yilan County",
+                "coastal erosion",
+                "library accessibility",
+                "Find Yilan County library accessibility for 2019 "
+                "to 2021 in JSON.",
+                f"prefer:{10002}",
+            ),
+            (
+                "eastern Taiwan",
+                "truck counts",
+                "reef species inventories",
+                "Find eastern Taiwan reef species inventories for 2019 "
+                "to 2021 in JSON.",
+                "region:東部",
+            ),
+            (
+                "屏東縣",
+                "潮汐觀測",
+                "鄉鎮醫療量能",
+                "找屏東縣 2019 到 2021 年的鄉鎮醫療量能 JSON",
+                f"prefer:{10013}",
+            ),
+        ):
+            self.assert_repeated_area_switch(name, old, subject, query, key)
+
+    def assert_repeated_area_switch(self, name, old, subject, query, key):
+        previous = {
+            "state": {
+                "topic": f"{name} {old}",
+                "place": key,
+                "time": {"start": "2019", "end": "2021"},
+            },
+            "retrieval_text": {"query": f"{name} {old}"},
+        }
+        compact = f"{name}{subject}" if "找" in query else f"{name} {subject}"
+        role = "area" if key.startswith("region:") else "preference"
+        date = "2019 到 2021 年" if "找" in query else "2019 to 2021"
+        for action, planned, where in (
+            ("refine", f"{name} {subject}", None),
+            ("refine", compact, "set"),
+            ("refine", f"{name} {subject}", "keep"),
+            ("new_search", compact, "set"),
+        ):
+            with self.subTest(
+                query=query, planned=planned, action=action, where=where
+            ):
+                fields = {}
+                if where:
+                    fields["decisions"] = decisions(
+                        subject,
+                        date=decision("keep", date),
+                        file=decision("keep", "JSON"),
+                        place=decision(
+                            where,
+                            name,
+                            **(
+                                {"reference": "named", "role": role}
+                                if where == "set"
+                                else {}
+                            ),
+                        ),
+                    )
+                reply = self.planned_turn(
+                    query, previous, action=action, topic=planned, **fields
+                )
+                self.assertEqual("new_search", reply["plan"]["action"])
+                self.assertNotIn(old, reply["state"]["topic"])
+                self.assertIn(subject, reply["state"]["topic"])
+                self.assertEqual(key, reply["state"]["place"])
+                self.assertEqual(
+                    previous["state"]["time"], reply["state"]["time"]
+                )
+                self.assertEqual(
+                    ["JSON"], reply["state"]["formats"]["include"]
+                )

@@ -22,17 +22,23 @@ def refers_to_result(subject, request):
     return bool(request.previous_dataset_ids and _SHOWN_ORDINAL.match(subject))
 
 
-def strip_stated_places(text, *, covers=None):
+def strip_stated_places(text, *, covers=None, include_unresolved=False):
     """Remove only positive place mentions outside quoted titles."""
     named = places.stated_places(text)
     eligible = (
         name
         for name, keys in named.items()
-        if keys and (covers is None or covers(keys))
+        if (keys or include_unresolved) and (covers is None or covers(keys))
     )
     for name in sorted(eligible, key=len, reverse=True):
         text = _remove_place_span(text, name)
     return text
+
+
+def comparison_subject(text):
+    """Ignore geographic and filter words when comparing research topics."""
+    text = strip_stated_places(text, include_unresolved=True)
+    return extract.coverage_subject(cues._FOREIGN_QUALIFIER.sub(" ", text))
 
 
 def _remove_place_span(text, name):
