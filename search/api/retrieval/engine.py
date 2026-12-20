@@ -149,8 +149,8 @@ def alternate_queries(request):
     forms = request.query_en
     if not _chinese(unicodedata.normalize("NFKC", request.query)):
         forms = [request.query_zh] if request.query_zh is not None else []
-    # Case differences retrieve the same keywords: search each text once.
-    texts = {normalize_query(request.query).casefold(): None}
+    query = normalize_query(request.query).casefold()
+    texts: dict[str, str | None] = {query: None}
     for form in map(normalize_query, forms):
         texts.setdefault(form.casefold(), form)
     return [text for text in texts.values() if text is not None]

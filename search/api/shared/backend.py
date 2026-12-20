@@ -9,9 +9,11 @@ the same byte limit. Exception text never leaves the adapter.
 
 import asyncio
 import json
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import copy_context
+from contextvars import copy_context as _copy_context
+from typing import Protocol, TypeVar
 
 from search.serialization import strict_json
 
@@ -54,6 +56,17 @@ def _bounded(value):
     if len(encoded) > MAX_WORKER_BYTES:
         raise BackendFailure("worker payload exceeds limit")
     return encoded
+
+
+_T = TypeVar("_T")
+
+
+class _WorkerContext(Protocol):
+    def run(self, fn: Callable[..., _T], /, *args: object) -> _T: ...
+
+
+def copy_context() -> _WorkerContext:
+    return _copy_context()
 
 
 class LocalBackend:
