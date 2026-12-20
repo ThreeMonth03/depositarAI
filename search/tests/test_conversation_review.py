@@ -1,5 +1,6 @@
 """Replay conversation refinements and replacements through the API."""
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.api.conversation.wire_types import SearchState
@@ -522,3 +523,303 @@ class ConversationReviewTests(ConversationHTTPCase):
                     SearchState(topic=topic, **FILTERS).model_dump(),
                     reply["state"],
                 )
+
+    def qualifier_catalog(self, *titles):
+        self.enterContext(
+            patch(
+                "search.api.shared.catalog._release_catalog",
+                return_value=(None, {title: [IDS[0]] for title in titles}),
+            )
+        )
+        self.enterContext(
+            patch(
+                "search.api.shared.catalog.withdrawals",
+                return_value=SimpleNamespace(ids=set()),
+            )
+        )
+
+    def test_replacing_qualifier_changes_only_the_cadence(self):
+        self.qualifier_catalog()
+        for query, previous, proposal, expected in (
+            (
+                "Instead find the daily ones",
+                "hourly air quality",
+                "daily air quality",
+                "daily air quality",
+            ),
+            ("改找每日的", "每小時空氣品質", "每日空氣品質", "每日空氣品質"),
+            ("改找每日的", "每小时空气质量", "每日空气质量", "每日空气质量"),
+        ):
+            for action in ("new_search", "refine"):
+                with self.subTest(
+                    query=query, previous=previous, action=action
+                ):
+                    self.backend.calls.clear()
+                    reply = self.planned(
+                        query,
+                        previous=SearchState(
+                            topic=previous, **FILTERS
+                        ).model_dump(),
+                        topic=proposal,
+                        action=action,
+                    )
+                    self.assertEqual(
+                        SearchState(topic=expected, **FILTERS).model_dump(),
+                        reply["state"],
+                    )
+                    payload = next(
+                        p
+                        for op, p, _ in self.backend.calls
+                        if op == "retrieve"
+                    )
+                    self.assertEqual(expected, payload["query"])
+
+    def test_replacing_qualifier_uses_the_literal_edit(self):
+        self.qualifier_catalog()
+        for query, previous, expected in (
+            (
+                "Find the monthly ones instead",
+                "air quality hourly",
+                "air quality monthly",
+            ),
+            ("改成每月的", "每小時空氣品質", "每月空氣品質"),
+            ("换成每年的", "每小时空气质量", "每年空气质量"),
+        ):
+            with self.subTest(query=query):
+                reply = self.planned(
+                    query, previous={"topic": previous}, topic=None
+                )
+                self.assertEqual(expected, reply["state"]["topic"])
+
+    def test_subject_set_replaces_a_qualifier_without_a_switch_cue(self):
+        self.qualifier_catalog()
+        for query, previous, expected in (
+            ("daily ones", "hourly air quality", "daily air quality"),
+            ("每日的", "每小時空氣品質", "每日空氣品質"),
+            ("每天的", "每小时空气质量", "每天空气质量"),
+        ):
+            with self.subTest(query=query):
+                reply = self.planned(
+                    query,
+                    previous=SearchState(
+                        topic=previous, **FILTERS
+                    ).model_dump(),
+                    topic=expected,
+                    decisions={
+                        "subject": {
+                            "operation": "set",
+                            "source": "turn",
+                            "text": query,
+                        }
+                    },
+                )
+                self.assertEqual(
+                    SearchState(topic=expected, **FILTERS).model_dump(),
+                    reply["state"],
+                )
+
+    def test_qualifier_from_a_different_facet_is_added(self):
+        self.qualifier_catalog()
+        for query, previous, added in (
+            ("Focus on daily updates", "hourly air quality", "daily updates"),
+            ("只看每日更新的", "每小時空氣品質", "每日更新"),
+            ("只看每月更新的", "每小时空气质量", "每月更新"),
+            # A replacement cue reaches the edit, which finds no update
+            # cadence to replace.
+            (
+                "Instead find the ones updated daily",
+                "hourly air quality",
+                "updated daily",
+            ),
+            ("改成每日更新的", "每小時空氣品質", "每日更新"),
+            ("换成每月更新的", "每小时空气质量", "每月更新"),
+        ):
+            expected = f"{previous} {added}"
+            with self.subTest(query=query):
+                reply = self.planned(
+                    query,
+                    previous=SearchState(
+                        topic=previous, **FILTERS
+                    ).model_dump(),
+                    topic=added,
+                )
+                self.assertEqual(
+                    SearchState(topic=expected, **FILTERS).model_dump(),
+                    reply["state"],
+                )
+
+    def test_qualifier_edit_keeps_the_other_facet(self):
+        self.qualifier_catalog()
+        for query, previous, expected in (
+            (
+                "Instead find the ones updated monthly",
+                "hourly air quality updated daily",
+                "hourly air quality updated monthly",
+            ),
+            (
+                "改成每月更新的",
+                "每小時空氣品質 每日更新",
+                "每小時空氣品質 每月更新",
+            ),
+            (
+                "换成每年更新的",
+                "每小时空气质量 每日更新",
+                "每小时空气质量 每年更新",
+            ),
+            (
+                "Instead find the monthly ones",
+                "hourly air quality updated daily",
+                "monthly air quality updated daily",
+            ),
+            ("改成每月的", "每小時空氣品質 每日更新", "每月空氣品質 每日更新"),
+            ("换成每月的", "每小时空气质量 每日更新", "每月空气质量 每日更新"),
+        ):
+            with self.subTest(query=query):
+                reply = self.planned(
+                    query, previous={"topic": previous}, topic=None
+                )
+                self.assertEqual(expected, reply["state"]["topic"])
+
+    def test_qualifier_edit_preserves_a_saved_literal_title(self):
+        self.qualifier_catalog(
+            "hourly air quality bulletin",
+            "每小時空氣品質公報",
+            "每小时空气质量公报",
+        )
+        for query, title, proposal, qualifier in (
+            (
+                "Instead find the daily ones",
+                "Hourly Air Quality Bulletin",
+                "daily air quality bulletin",
+                "daily",
+            ),
+            ("改成每日的", "每小時空氣品質公報", "每日空氣品質公報", "每日"),
+            ("换成每日的", "每小时空气质量公报", "每日空气质量公报", "每日"),
+        ):
+            with self.subTest(query=query):
+                reply = self.planned(
+                    query, previous={"topic": title}, topic=proposal
+                )
+                self.assertEqual(
+                    f"{title} {qualifier}", reply["state"]["topic"]
+                )
+
+    def test_qualifier_edit_preserves_the_title_with_another_facet(self):
+        title = "Hourly Air Quality Bulletin"
+        self.qualifier_catalog(title.casefold())
+        reply = self.planned(
+            "Instead find the daily ones",
+            previous={"topic": f"{title} updated weekly"},
+            topic="daily air quality bulletin",
+        )
+        self.assertEqual(
+            f"{title} updated weekly daily", reply["state"]["topic"]
+        )
+        reply = self.planned(
+            "Instead find the ones updated monthly",
+            previous=reply["state"],
+            topic="air quality bulletin updated monthly",
+        )
+        self.assertEqual(
+            f"{title} updated monthly daily", reply["state"]["topic"]
+        )
+
+    def test_unavailable_title_catalog_keeps_the_old_qualifier(self):
+        self.enterContext(
+            patch(
+                "search.api.shared.catalog._release_catalog",
+                side_effect=OSError("catalog unavailable"),
+            )
+        )
+        for query, previous, expected in (
+            (
+                "Instead find the daily ones",
+                "hourly air quality",
+                "hourly air quality daily",
+            ),
+            ("改成每日的", "每小時空氣品質", "每小時空氣品質 每日"),
+            ("换成每日的", "每小时空气质量", "每小时空气质量 每日"),
+        ):
+            with self.subTest(query=query):
+                reply = self.planned(
+                    query, previous={"topic": previous}, topic=None
+                )
+                self.assertEqual(expected, reply["state"]["topic"])
+
+    def test_cross_script_qualifier_edit_takes_the_base_path(self):
+        self.qualifier_catalog()
+        for query, previous, proposal, splice in (
+            (
+                "Instead find the daily ones",
+                "每小時空氣品質",
+                "daily air quality",
+                "daily空氣品質",
+            ),
+            (
+                "改成每日的",
+                "hourly air quality",
+                "daily air quality",
+                "每日 air quality",
+            ),
+            (
+                "改为每小时的",
+                "每日空氣品質",
+                "每小时空气质量",
+                "每小时空氣品質",
+            ),
+        ):
+            with self.subTest(query=query):
+                state = SearchState(topic=previous, **FILTERS).model_dump()
+                reply = self.planned(query, previous=state, topic=proposal)
+                with patch(
+                    "search.api.conversation.check.action.qualifier_edit",
+                    return_value=None,
+                ):
+                    base = self.planned(query, previous=state, topic=proposal)
+                self.assertEqual(base["state"], reply["state"])
+                self.assertNotIn(splice, reply["state"]["topic"])
+
+    def test_cadence_inside_a_longer_word_is_not_replaced(self):
+        self.qualifier_catalog()
+        for query, previous, expected in (
+            ("改成每月的", "每年度決算", "每年度決算 每月"),
+            ("改为每月的", "每年度决算", "每年度决算 每月"),
+            ("改成每日的", "每週期採樣", "每週期採樣 每日"),
+        ):
+            with self.subTest(query=query, previous=previous):
+                reply = self.planned(
+                    query, previous={"topic": previous}, topic=None
+                )
+                self.assertEqual(expected, reply["state"]["topic"])
+
+    def test_qualifier_from_an_old_topic_does_not_survive_a_topic_switch(self):
+        for query, previous, topic in (
+            (
+                "Instead find earthquake data",
+                "hourly air quality",
+                "earthquake",
+            ),
+            ("改找地震資料", "每小時空氣品質", "地震"),
+            ("改找地震数据", "每小时空气质量", "地震"),
+            # The fullmatch keeps a cadence inside a new subject a switch.
+            (
+                "Instead find daily earthquake data",
+                "hourly air quality",
+                "daily earthquake",
+            ),
+            ("改找每日地震資料", "每小時空氣品質", "每日地震"),
+            ("改找每日地震数据", "每小时空气质量", "每日地震"),
+        ):
+            for action in ("new_search", "refine"):
+                with self.subTest(query=query, action=action):
+                    state = self.planned(
+                        query,
+                        previous=SearchState(
+                            topic=previous, **FILTERS
+                        ).model_dump(),
+                        topic=topic,
+                        action=action,
+                    )["state"]
+                    self.assertEqual(
+                        SearchState(topic=topic).model_dump(), state
+                    )

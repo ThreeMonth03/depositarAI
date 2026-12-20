@@ -66,7 +66,7 @@ def _title_index(documents):
     return titles
 
 
-def catalog_has_exact_title(settings, title):
+def catalog_has_exact_title(settings, title, *, if_unavailable=False):
     """Check a normalized title against eligible records in this release."""
     try:
         _, titles = _release_catalog(settings)
@@ -74,7 +74,7 @@ def catalog_has_exact_title(settings, title):
             withdrawn = withdrawals(settings).ids
             return any(key not in withdrawn for key in keys)
     except (BundleError, eligibility.EligibilityError, OSError):
-        return False
+        return if_unavailable
     return False
 
 
