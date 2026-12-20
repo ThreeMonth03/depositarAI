@@ -2102,11 +2102,14 @@ def _checked_commit(request, base, committed, calendar, supports_place):
             "place_source": source,
         }
     )
-    literal_omissions = ()
+    state, literal_omissions = place_check.reconcile_place(
+        latest, committed.plan, state, supports_place
+    )
     if action_check.checks_literal_switch(committed.plan, latest):
-        state, literal_omissions = _reconcile_literal_conditions(
-            latest, committed.plan, state, supports_place
+        state, other_omissions = _reconcile_literal_conditions(
+            latest, committed.plan, state
         )
+        literal_omissions += other_omissions
     omissions = tuple(
         ConditionResult(
             field, ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
@@ -2128,11 +2131,8 @@ def _checked_commit(request, base, committed, calendar, supports_place):
     ), missed
 
 
-def _reconcile_literal_conditions(request, plan, state, supported):
-    """Account for stated operands after the planner and commit decisions."""
-    state, place_misses = place_check.reconcile_place(
-        request, plan, state, supported
-    )
+def _reconcile_literal_conditions(request, plan, state):
+    """Account for time and format after the planner and commit decisions."""
     time, date_misses = time_check.reconcile_period(request, plan, state.time)
     formats, format_misses = files_check.reconcile_formats(
         request.query, plan, state.formats
@@ -2148,7 +2148,6 @@ def _reconcile_literal_conditions(request, plan, state, supported):
             field, ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
         )
         for field, labels in (
-            ("place", place_misses),
             ("time", date_misses),
             ("formats", format_misses),
         )

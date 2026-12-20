@@ -5,7 +5,7 @@ import re
 from search.catalog import spatial
 from search.planning.conditions import REGION_ALIASES
 
-from . import cues
+from . import place_names
 
 _WEST = "西部"
 _UNSUPPORTED_DIRECTIONS = {
@@ -84,7 +84,7 @@ def unsupported_name(text, region):
 
 def foreign_direction(text):
     return any(
-        cues._FOREIGN_QUALIFIER.match(text, match.start(1))
+        place_names.foreign_starts_at(text, match.start(1))
         or _LOCATION_PREFIX.search(text[: match.start()])
         for match in _DIRECTIONAL_PLACE.finditer(text)
     )

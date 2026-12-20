@@ -469,6 +469,11 @@ def commit_search(
 def finish_search(committed, request, calendar, cue_notices, distance_omitted):
     """Report the omissions from the decisions that ran."""
     plan, state = committed.plan, committed.state
+    if (
+        state.place
+        and committed.area_omission == condition_notices.DISTANCE_CONDITION
+    ):
+        committed = replace(committed, area_omission=None)
     area_omission = committed.area_omission
     committed_notices = committed.notices
     decisions = plan.decisions
@@ -496,8 +501,9 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
             ), outcomes
         cue_notices = (*cue_notices, *notices)
     else:
+        legacy = (_omitted("place", [area_omission]),) if area_omission else ()
         committed_notices = _literal_omission_notices(
-            committed.omissions, (), committed_notices, cue_notices
+            committed.omissions, legacy, committed_notices, cue_notices
         )
     notices = _finish_legacy_notices(
         [*cue_notices, *committed_notices],

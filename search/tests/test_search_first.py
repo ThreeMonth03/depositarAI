@@ -631,11 +631,11 @@ class SearchFirstHTTPTests(unittest.TestCase):
     ):
         for query, topic in (
             (
-                "找魚類調查，臺南，CSV 格式，副檔名 .txt 和 .rdf 都要",
+                "找魚類調查，只限臺南，CSV 格式，副檔名 .txt 和 .rdf 都要",
                 "魚類調查",
             ),
             (
-                "Find fish surveys, Tainan, in CSV format,"
+                "Find fish surveys, only in Tainan, in CSV format,"
                 " with both .txt and .rdf",
                 "fish surveys",
             ),
@@ -1530,7 +1530,7 @@ class SearchFirstHTTPTests(unittest.TestCase):
         self.backend.plan = {**PLAN, "topic": "flood maps"}
         for query, names, expected in (
             (
-                "Can you find flood maps in Hualien and Taitung?",
+                "Can you find flood maps only in Hualien and Taitung?",
                 ("Hualien", "Taitung"),
                 "region:東部",
             ),
@@ -1546,7 +1546,7 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 None,
             ),
             (
-                "有花蓮縣和臺東縣的淹水圖嗎？",
+                "只看花蓮縣和臺東縣的淹水圖",
                 ("花蓮縣", "臺東縣"),
                 "region:東部",
             ),

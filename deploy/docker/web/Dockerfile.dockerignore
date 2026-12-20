@@ -42,6 +42,8 @@
 !search/api/conversation/wire_types.py
 !search/api/conversation/notice_codes.py
 !search/api/conversation/cues.py
+!search/api/conversation/place_names.py
+!search/api/conversation/territory_names.py
 !search/api/conversation/decisions.py
 !search/api/conversation/time.py
 !search/api/conversation/check/__init__.py

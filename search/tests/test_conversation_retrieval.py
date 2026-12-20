@@ -1108,7 +1108,7 @@ class ColleagueSearchTests(unittest.TestCase):
             patch.object(fixture.backend, "call", side_effect=call),
             patch.object(RetrievalEngine, "supports_place", True),
         ):
-            response = fixture.turn(query="找北部的雨量", top_k=2)
+            response = fixture.turn(query="找雨量，只限北部", top_k=2)
         self.assertEqual(200, response.status_code, response.text)
         search = response.json()["search"]
         self.assertIn(IDS[0], [card["dataset_id"] for card in search["cards"]])

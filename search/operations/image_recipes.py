@@ -79,8 +79,8 @@ API = (
         "extract.py file_edits.py file_grounding.py notice_codes.py "
         "notices.py periods.py place_names.py places.py planner_models.py "
         "planner_schema.py "
-        "propose.py public_replies.py rules.py time.py translation.py "
-        "turn_replies.py wire_types.py worker.py",
+        "propose.py public_replies.py rules.py territory_names.py "
+        "time.py translation.py turn_replies.py wire_types.py worker.py",
     )
     | _paths(
         "search/api/conversation/check/",

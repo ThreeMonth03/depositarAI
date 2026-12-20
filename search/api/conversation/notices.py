@@ -1,9 +1,11 @@
 """Format notices for applied and omitted search conditions."""
 
 import re
+from dataclasses import dataclass
 
 from search.catalog import spatial
 from search.catalog.query import MAX_QUERY_CHARS
+from search.planning.conditions import is_area_preference
 from search.planning.contract import checked_query
 
 from . import cues, english_regions
@@ -30,6 +32,22 @@ DISTANCE_CONDITION = "附近或距離篩選"
 UNRESOLVED_PERIOD = "未能確定的搜尋期間"
 UNAPPLIED_FORMAT = "無法套用的檔案格式"
 UNCONFIRMED_EXTENSION = "無法確認的副檔名"
+
+
+@dataclass(frozen=True)
+class PlaceNotice:
+    text: str
+
+
+def area_label(key):
+    if key.startswith("county:"):
+        return spatial.area_name(key.removeprefix("county:"))
+    if key.startswith("bbox:"):
+        return "地圖框選"
+    if is_area_preference(key):
+        code = key.removeprefix("prefer:")
+        return f"{spatial.area_name(code)}（優先排序）"
+    return spatial.area_definition(key)[0]
 
 
 def is_direction_omission(value):
