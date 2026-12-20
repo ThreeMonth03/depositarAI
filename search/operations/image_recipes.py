@@ -77,7 +77,8 @@ API = (
         "catalog_edits.py choice_grounding.py civil_dates.py commit.py "
         "condition_edits.py cues.py decisions.py engine.py english_regions.py "
         "extract.py file_edits.py file_grounding.py notice_codes.py "
-        "notices.py periods.py places.py planner_models.py planner_schema.py "
+        "notices.py periods.py place_names.py places.py planner_models.py "
+        "planner_schema.py "
         "propose.py public_replies.py rules.py time.py translation.py "
         "turn_replies.py wire_types.py worker.py",
     )

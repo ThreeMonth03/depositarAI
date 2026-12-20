@@ -21,6 +21,7 @@ from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
 from .file_grounding import _file_exclusion_evidence, _mask_file_edits
 from .notice_codes import coded
 from .notices import is_direction_omission
+from .place_names import EXPLICIT_UNKNOWN_PLACE, mask_proper_names
 
 
 @dataclass(frozen=True)
@@ -277,10 +278,18 @@ def _unexcluded_place_text(query):
     return _mask_file_edits(text, ((span, True) for span in spans))
 
 
+def _place_words(text):
+    return mask_proper_names(
+        cues._without_quoted_text(text), _turn_place_names()
+    )
+
+
 def stated_places(query):
     """Read place names throughout the turn, with their possible area keys."""
     found = {}
-    text = _unexcluded_place_text(query)
+    text = mask_proper_names(
+        _unexcluded_place_text(query), _turn_place_names()
+    )
     for part in re.finditer(rf"[^{_CLAUSE_SEPARATOR}]+", text):
         if cues._FOREIGN_QUALIFIER.search(part[0]):
             continue
@@ -296,21 +305,12 @@ def _place_mentions(clause, rest):
             rest[match.end() :]
         ):
             yield match[0], options
-    for match in _EXPLICIT_UNKNOWN_PLACE.finditer(clause):
+    for match in EXPLICIT_UNKNOWN_PLACE.finditer(clause):
         name = match["place"] or match["english"]
         if not names.search(name) and not _foreign_qualifies_place(
             rest[match.end() :]
         ):
             yield name, ()
-
-
-_EXPLICIT_UNKNOWN_PLACE = re.compile(
-    r"(?:地點(?:是|在|為)?|位於|位于|限於|限于|範圍在|范围在)"
-    r"\s*(?P<place>[\u3400-\u9fff]{1,8}?[市縣县鄉乡鎮镇區区](?!域|間|间|段))"
-    r"|(?:(?i:\bin|\bwithin|\bnear|\brestrict (?:it )?to)\s+)"
-    r"(?P<english>[A-Z][a-z-]+(?:\s+[A-Z][a-z-]+){0,2}\s+"
-    r"(?:City|County|District|Township))"
-)
 
 
 def _place_prefix(text):
@@ -574,7 +574,7 @@ def _area_list_parts(text):
 def _listed_areas(query):
     # A separator joins places only when both adjacent fragments name a place.
     # Examine both sides so a search subject can surround the list.
-    text = cues._TITLE_OR_QUOTE.sub(" ", query)
+    text = _place_words(query)
     parts = tuple(_area_list_parts(text))
     runs, run = [], {}
     preceding = None
@@ -698,7 +698,7 @@ def _anchor_codes(text, *, from_topic=False):
         )
         or text
     )
-    text = cues._TITLE_OR_QUOTE.sub(" ", text)
+    text = _place_words(text)
     if cues._FOREIGN_QUALIFIER.search(text):
         return set()
     codes = _place_codes(text)
@@ -766,7 +766,7 @@ def resolve_area(text, pending=None, *, anchor=None, topic=""):
 def _resolve_literal_area(text):
     """Return (area key, omission label, choices) for one literal turn."""
     # Literal dataset titles may contain geographic wording.
-    text = cues._TITLE_OR_QUOTE.sub(" ", text)
+    text = _place_words(text)
     # An exclusion can constrain a different clause, for example a format.
     edits = tuple(_file_exclusion_evidence(text, "formats"))
     text = _mask_file_edits(text, edits)
