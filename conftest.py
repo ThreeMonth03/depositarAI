@@ -120,6 +120,8 @@ UNITTEST_PROFILES = {
             "chart",
             "visibility",
             "runbook",
+            "capacity",
+            "release",
             "scratch_cleanup",
         )
     ),

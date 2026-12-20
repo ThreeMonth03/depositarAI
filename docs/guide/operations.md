@@ -886,7 +886,7 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 舊 CA 仍有效時，先恢復雙根信任與 API 掛載，再復原舊葉憑證、
 重啟 OpenSearch 和驗證舊根，最後恢復原始信任。私有備份與索引資料均保留。
 
-#### Release 檢查清單與 refresh 憑證預檢
+#### Release 交易與 refresh 憑證預檢
 
 1. 已啟用 refresh 的站台須停用 timer、確認 writer 結束，並持有站台 lease
    與同一 refresh root 的目錄鎖直到升級驗證完成。以持有 refresh root
@@ -897,12 +897,31 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    含 `pending`、selector 無法讀取或 slot 不一致時，預檢回傳
    `k3s_release_refresh_slot_mismatch`。停止升級並核對紀錄與路由；
    有 `pending` 時先依 [refresh 復原流程](#k3s-refresh-retention) 處理。
-3. 憑證預檢通過後才執行 Helm。升級後讀回 Service selector，確認仍指向
-   同一現役 slot，再恢復 refresh 排程。
+3. 依序渲染 chart、檢查憑證與現役 Service selector，再檢查映像儲存空間。
+   排程容量預檢列出單節點 allocatable 扣除所有 namespace 已排程 Pod 的
+   requests 後的餘量，分別列出 CPU 和記憶體 request 最大的 Deployment
+   （含改映像的現役 slot）。每個計畫中的 Pod 須容納其 CPU request 再加
+   100 mCPU，以及完整的記憶體 request。站台 namespace 有 Pending Pod、
+   既有 GPU Deployment 需要 surge，或擴展 GPU Deployment 所需的 GPU
+   超過餘量時，拒絕發行。其他 namespace 的 Pending Pod 依已排程的
+   requests 計入餘量。這些預檢的拒絕會保留現有 Helm revision、Deployment
+   與 Service selector。
+4. 預檢通過後，比對 Helm dry run 與已檢查的 manifest。執行 Helm 升級並等待
+   ready，同時更新現役 slot Deployment 的 API 映像。Helm 和 API 可以用任一
+   順序完成。成功時讀回預期的 Helm revision、`deployed` 狀態與映像 values，
+   並確認現役路由與 API 映像，再恢復 refresh 排程。
+5. 既有 release 升級失敗時，先核對 Helm revision 與歷史、現役路由、
+   Deployment 身分和映像，再準備全部還原操作。任一核對失敗即回報原因，
+   rollback 不變更任何資源。先還原現役 API 映像，再執行
+   `helm rollback --wait`。之後補回 Helm-managed Deployment 的 Pod template
+   annotations（包括 `restartedAt`）並讀回確認，也要等待現役 API rollout，
+   讀回映像和 ready replicas。各步驟的錯誤會在完成其餘步驟後回報。
+   初次安裝由 Helm 的 atomic install 復原。
 
 傳入 release 名稱、namespace、refresh root 和部署所需的 values 或
 `--set` 選項。尚未啟用 refresh 的初次安裝或隔離演練，第三個參數傳入
-空字串。操作環境須備妥 `KUBECONFIG`、PyYAML 與 jq。憑證預檢依同一 chart
+空字串。操作環境須備妥 `KUBECONFIG`、PyYAML 與 jq，並具備讀取節點及列出
+所有 namespace Pods 的權限。憑證預檢依同一 chart
 render 讀取有掛載憑證 key 的 Secret，以及未指定 `items` 的整卷 Secret。
 辨識副檔名 `.pem`、
 `.crt`、`.cer`，略過私鑰檔與其他 credential keys，並檢查每個憑證 bundle。
@@ -913,7 +932,7 @@ key、憑證序號位置與到期時間。
 k3s_release() (
   set -euo pipefail
   umask 077
-  local release=$1 namespace=$2 refresh_root=$3 render slot
+  local release=$1 namespace=$2 refresh_root=$3 render slot=''
   local -a slot_check=()
   shift 3 || exit 1
   if [[ -n $refresh_root ]]; then
@@ -928,9 +947,8 @@ k3s_release() (
   helm template "$release" deploy/k3s/chart --namespace "$namespace" "$@" >"$render" || exit 1
   python3 -B -m search.operations.deployment.k3s_preflight --release-tls "$render" \
     --kubeconfig "$KUBECONFIG" --namespace "$namespace" "${slot_check[@]}" || exit 1
-  guard_image_space helm upgrade --install "$release" deploy/k3s/chart \
-    --namespace "$namespace" \
-    --wait --timeout 5m --atomic "$@"
+  guard_image_space python3 -B -m search.operations.deployment.k3s_release \
+    "$release" "$namespace" "$slot" "$render" "$@"
 )
 ```
 

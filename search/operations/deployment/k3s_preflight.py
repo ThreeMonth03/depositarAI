@@ -510,7 +510,7 @@ def release_tls_preflight(parser, args):
         return strict_json(result.stdout)
 
     try:
-        workloads = _release_workloads(args.evidence, args.namespace)
+        workloads = read_release_workloads(args.evidence, args.namespace)
         if args.refresh_root is not None and not _refresh_slot_matches(
             workloads, args.refresh_root, get_resource
         ):
@@ -525,7 +525,11 @@ def release_tls_preflight(parser, args):
     return int(report["status"] == "blocked")
 
 
-def _release_workloads(path, namespace):
+def read_release_workloads(path, namespace):
+    return release_workloads(k3s_tls.read_bounded(path, MAX_INPUT), namespace)
+
+
+def release_workloads(manifest, namespace):
     # Only release rendering needs YAML. The refresh service uses the stdlib.
     try:
         import yaml
@@ -534,9 +538,7 @@ def _release_workloads(path, namespace):
     try:
         workloads = [
             document
-            for document in yaml.safe_load_all(
-                k3s_tls.read_bounded(path, MAX_INPUT)
-            )
+            for document in yaml.safe_load_all(manifest)
             if document is not None
         ]
     except yaml.YAMLError:
