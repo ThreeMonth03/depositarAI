@@ -7,14 +7,12 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from contextlib import ExitStack, nullcontext
+from contextlib import nullcontext
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.catalog.bundle import CatalogBundle
 from search.operations.catalog import connection, execution, query
-from search.operations.deployment.release import peer
 from tests.unit.catalog.test_query import QueryClient
 
 FESS_V8 = "63c3e04e"
@@ -125,11 +123,6 @@ class LegacyQueryTests(unittest.TestCase):
             "compose": fixture["compose"],
             "runner": runner,
         }
-        lease = {
-            "catalog_project": plan["project"],
-            "bundle_id": bundle.bundle_id,
-            "manifest_sha256": bundle.manifest_sha256,
-        }
         slot = (
             root
             / "catalogs"
@@ -155,32 +148,10 @@ class LegacyQueryTests(unittest.TestCase):
             patch.object(
                 connection, "materials", return_value=("fixture", b"ca")
             ),
-            ExitStack() as stack,
         ):
             verified = query.verify_authority(
                 context,
                 observe_runtime=lambda _: snapshot,
                 opensearch_factory=lambda *_: client,
             )
-            docker = SimpleNamespace(
-                inspect=lambda identifier: {"Id": identifier}
-            )
-            catalog = peer.catalogs(
-                SimpleNamespace(state_root=root),
-                stack,
-                docker,
-                {**context, "plan": {"project": "direct-catalog"}},
-            )(lease)
-            self.assertEqual(verified, catalog.authority)
             self.assertNotIn("catalog_revision", verified["catalog_identity"])
-            for missing in (
-                next((root / "vector-operations").glob("*/container.json")),
-                root / "admin-operations" / ("9" * 32 + "-complete.json"),
-            ):
-                backup = root / "removed-receipt.json"
-                missing.rename(backup)
-                with self.assertRaisesRegex(
-                    ValueError, "completion_evidence_missing"
-                ):
-                    catalog.recheck()
-                backup.rename(missing)

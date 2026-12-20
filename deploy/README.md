@@ -24,9 +24,9 @@ product Compose definitions by component.
 
 | Component | Image recipe | Compose and configuration | Operator code |
 |---|---|---|---|
-| Conversation API | [API Dockerfile](docker/api/Dockerfile), targets `production` by default and `tests` in CI | Generated release Compose, with API settings in [config.py](../search/api/shared/config.py) | [composition.py](../search/operations/deployment/composition.py) generates configuration, [release/controller.py](../search/operations/deployment/release/controller.py) controls releases |
+| Conversation API | [API Dockerfile](docker/api/Dockerfile) | [k3s chart](k3s/chart/) |
 | `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | Generated release Compose | [composition.py](../search/operations/deployment/composition.py) generates product configuration, [validate_search_web.py](../scripts/validate_search_web.py) validates the website fixture |
-| `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) builds the React app | Generated gateway Compose using the [Nginx configuration](config/web-nginx/) | [composition.py](../search/operations/deployment/composition.py) generates configuration, [gateway/activation.py](../search/operations/deployment/gateway/activation.py) activates it |
+| `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) | [k3s chart](k3s/chart/) |
 | Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | Generated inference Compose, with the model specified in the product configuration | [composition.py](../search/operations/deployment/composition.py) generates configuration, [inference.py](../search/operations/deployment/inference.py) controls inference services |
 | Ollama model service | Pinned upstream image | Generated inference and release Compose and [catalog Compose](compose/compose.catalog.yaml), with [model manifests](models/ollama/) | [composition.py](../search/operations/deployment/composition.py), [catalog/backend.py](../search/operations/catalog/backend.py) |
 | OpenSearch and CPU Ollama | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [Catalog Compose](compose/compose.catalog.yaml), [OpenSearch configuration](config/opensearch/) | [Catalog bootstrap](../scripts/bootstrap-catalog.sh) |

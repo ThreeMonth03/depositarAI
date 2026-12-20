@@ -238,7 +238,6 @@ def _heartbeat_error_policy(owner):
 # Commands that take one option: lifecycle function, its keyword and the
 # option that supplies it.
 _NAMED_TARGETS = {
-    "stop-catalog": ("stop_catalog", "slot", "catalog"),
     "withdraw-dataset": ("withdraw_dataset", "dataset_id", "dataset_id"),
     "restore-dataset": ("restore_dataset", "dataset_id", "dataset_id"),
 }
@@ -248,26 +247,6 @@ def _withdrawal_error_policy(_owner):
     from search.operations import withdrawals
 
     return withdrawals.WithdrawalError, withdrawals.ERROR_CODES
-
-
-def _teardown_error_policy(owner):
-    if owner == "search.operations.deployment.catalog_retire":
-        from search.operations.deployment import catalog_retire
-
-        return catalog_retire.CatalogRetireError, catalog_retire.ERROR_CODES
-    if owner == "search.operations.deployment.catalog_stop":
-        from search.operations.deployment import catalog_stop
-
-        return catalog_stop.CatalogStopError, catalog_stop.ERROR_CODES
-    from search.operations.deployment import teardown
-
-    return teardown.TeardownError, teardown.ERROR_CODES
-
-
-def _image_error_policy(_owner):
-    from search.operations.deployment.images import staging
-
-    return staging.ImageStagingError, staging.ERROR_CODES
 
 
 def _public_entry_error_policy(owner):
@@ -340,30 +319,9 @@ _ERROR_POLICIES = {
         frozenset(
             {
                 "start-index",
-                "stage-catalog",
             }
         ),
         _network_pool_error_policy,
-    ),
-    "search.operations.deployment.teardown": (None, _teardown_error_policy),
-    "search.operations.deployment.catalog_stop": (
-        frozenset(
-            {
-                "stop-catalog",
-                "set-catalog-embedding",
-                "retire-catalogs",
-            }
-        ),
-        _teardown_error_policy,
-    ),
-    "search.operations.deployment.catalog_retire": (
-        frozenset({"retire-catalogs"}),
-        _teardown_error_policy,
-    ),
-    # Staged-evidence readers in other commands raise the same fixed codes.
-    "search.operations.deployment.images.staging": (
-        None,
-        _image_error_policy,
     ),
     "search.operations.withdrawals": (
         frozenset({"check-visibility", "withdraw-dataset", "restore-dataset"}),
@@ -406,13 +364,12 @@ _ERROR_POLICIES = {
             {
                 "profile-resources",
                 "sync",
-                "stage-catalog",
             }
         ),
         _document_error_policy,
     ),
     "search.operations.documents.enrichment": (
-        frozenset({"sync", "stage-catalog"}),
+        frozenset({"sync"}),
         _document_error_policy,
     ),
 }
@@ -441,7 +398,7 @@ def _operator_error_code(error, command):
     return candidate if candidate in codes else None
 
 
-def _profile_selection(arguments, *, allow_active=False):
+def _profile_selection(arguments):
     selection = arguments.add_mutually_exclusive_group()
     selection.add_argument(
         "--profile-file",
@@ -455,12 +412,6 @@ def _profile_selection(arguments, *, allow_active=False):
         type=Path,
         help="frozen private resource batch profile set",
     )
-    if allow_active:
-        selection.add_argument(
-            "--carry-active-profiles",
-            action="store_true",
-            help="carry all routed profiles from the same source snapshot",
-        )
     arguments.add_argument(
         "--profile-baseline-bundle",
         type=Path,
@@ -484,13 +435,6 @@ def _model_commands(commands):
         "sync-model-cache", help="publish a verified local model volume"
     )
     sync.add_argument("--destination", type=Path, help="legacy host cache")
-    migrate = commands.add_parser(
-        "migrate-model-state",
-        help="migrate or restore the product model identity",
-    )
-    actions = migrate.add_mutually_exclusive_group(required=True)
-    actions.add_argument("--target-config", type=Path)
-    actions.add_argument("--rollback", action="store_true")
 
 
 def _heartbeat_parser(commands):
@@ -694,25 +638,6 @@ def parser():
             "rotate its bytes"
         ),
     )
-    stop = commands.add_parser(
-        "stop-catalog",
-        help=(
-            "stop one catalog slot that no release, gateway binding or "
-            "candidate uses; its containers, network, index data and "
-            "records stay"
-        ),
-    )
-    stop.add_argument(
-        "--catalog", required=True, help="catalog slot name under catalogs/"
-    )
-    embedding = commands.add_parser(
-        "set-catalog-embedding",
-        help="stop or resume the embedding runner of an unrouted catalog",
-    )
-    embedding.add_argument("--catalog", required=True, help="catalog slot")
-    embedding.add_argument(
-        "--state", required=True, choices=("running", "stopped")
-    )
     commands.add_parser(
         "check-visibility",
         help=(
@@ -727,24 +652,6 @@ def parser():
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument("--dataset-id", required=True)
-    retire_catalogs = commands.add_parser(
-        "retire-catalogs", help="retire stopped, unused catalog slots"
-    )
-    retire_catalogs.add_argument(
-        "--dry-run", action="store_true", help="show what would be retired"
-    )
-    commands.add_parser(
-        "retire-receipts",
-        help=(
-            "archive finished and acknowledged failed operation receipts; "
-            "refused while an operation is interrupted"
-        ),
-    )
-    build_images = commands.add_parser(
-        "build-images",
-        help="build sealed private images",
-    )
-    _update_staging_options(build_images)
     commands.add_parser(
         "build-catalog-images",
         help=(
@@ -797,35 +704,11 @@ def parser():
     vectors.add_argument("--max-passes", type=int, default=16)
     vectors.add_argument("--wall-seconds", type=int, default=7200)
     vectors.add_argument("--expected-inputs-sha256")
-    description = (
-        "one locked metadata/index/vector staging flow; no website "
-        "or activation"
-    )
     stage = commands.add_parser(
-        "stage-catalog",
-        help=description,
-        description=description,
-        epilog=(
-            "Pass --config /absolute/private/product.json before the command."
-        ),
+        "stage-catalog", help="stage a catalog through an existing service"
     )
-    _update_staging_options(stage)
-    stage.add_argument("--existing-service", type=Path)
-    stage.add_argument(
-        "--snapshot",
-        type=Path,
-        help="absolute JSONL(.gz); rebuild metadata offline",
-    )
-    stage.add_argument(
-        "--force", action="store_true", help="bypass opt-in cache TTL"
-    )
-    _profile_selection(stage, allow_active=True)
-    stage.add_argument("--max-passes", type=int, default=16)
+    stage.add_argument("--existing-service", type=Path, required=True)
     stage.add_argument("--wall-seconds", type=int, default=7200)
-    stage.add_argument(
-        "--catalog-revision",
-        help="original catalog revision from a compatible product package",
-    )
     return result
 
 
@@ -931,43 +814,8 @@ def _sync_report(lifecycle, config, options):
     )
 
 
-def _stage_report(lifecycle, config, options):
-    return lifecycle.stage_catalog(
-        config,
-        snapshot=options.snapshot,
-        force=options.force,
-        max_passes=options.max_passes,
-        wall_seconds=options.wall_seconds,
-        **_selected_profiles(options),
-        **_staging_options(options),
-        **(
-            {"carry_active_profiles": True}
-            if getattr(options, "carry_active_profiles", False)
-            else {}
-        ),
-        **(
-            {}
-            if options.catalog_revision is None
-            else {"catalog_revision": options.catalog_revision}
-        ),
-    )
-
-
-def _set_catalog_embedding_report(lifecycle, config, options):
-    return lifecycle.set_catalog_embedding(
-        config, slot=options.catalog, start=options.state == "running"
-    )
-
-
-def _retire_catalogs_report(lifecycle, config, options):
-    return lifecycle.retire_catalogs(config, dry_run=options.dry_run)
-
-
 _CATALOG_REPORTS = {
-    "set-catalog-embedding": _set_catalog_embedding_report,
-    "retire-catalogs": _retire_catalogs_report,
     "sync": _sync_report,
-    "stage-catalog": _stage_report,
 }
 
 
@@ -1028,10 +876,8 @@ def _runtime_report(options):
             config, **{keyword: getattr(options, option)}
         )
     actions = {
-        "retire-receipts": lifecycle.retire_receipts,
         "check-visibility": lifecycle.check_visibility,
         "prepare-secrets": lifecycle.prepare_secrets,
-        "build-images": lifecycle.build_images,
         "build-catalog-images": lifecycle.build_catalog_images,
         "prepare-query": lifecycle.prepare_query,
         "prepare-index": lifecycle.prepare_index,
@@ -1048,16 +894,6 @@ def _load_runtime_config(product_config, options):
         return product_config.load_config(
             options.config, repo_root=ROOT, inspect_tls=False
         )
-    if options.command in {
-        "stop-catalog",
-        "retire-catalogs",
-        "set-catalog-embedding",
-    }:
-        return product_config.load_config(
-            options.config,
-            repo_root=getattr(options, "target_source", ROOT),
-            inspect_models=False,
-        )
     return product_config.load_config(
         options.config, repo_root=getattr(options, "target_source", ROOT)
     )
@@ -1067,24 +903,13 @@ def _model_report(options):
     from search.operations.config import load_config
 
     config = load_config(options.config, repo_root=ROOT, inspect_models=False)
-    if options.command == "sync-model-cache":
-        if options.destination is None or config.model_volume is not None:
-            from search.operations import model_volume
+    if options.destination is None or config.model_volume is not None:
+        from search.operations import model_volume
 
-            return model_volume.sync(config)
-        from search.operations.model_cache import sync_model_cache
+        return model_volume.sync(config)
+    from search.operations.model_cache import sync_model_cache
 
-        return sync_model_cache(config, options.destination)
-    from search.operations.state import migrate_model_state
-
-    target = (
-        None
-        if options.rollback
-        else load_config(
-            options.target_config, repo_root=ROOT, inspect_models=False
-        )
-    )
-    return migrate_model_state(config, target)
+    return sync_model_cache(config, options.destination)
 
 
 def _profile_report(options):
@@ -1200,7 +1025,7 @@ def _command_report(options):
         return _profile_report(options)
     if options.command in PUBLIC_COMMANDS:
         return _public_entry_report(options)
-    if options.command in {"sync-model-cache", "migrate-model-state"}:
+    if options.command == "sync-model-cache":
         return _model_report(options)
     return _runtime_report(options)
 
@@ -1230,6 +1055,7 @@ def _validate_config_options(arguments, options):
         arguments.error("k3s notice requires --kubeconfig and --namespace")
     independent = {
         "profile-resources",
+        "stage-catalog",
         "index-tls",
         "notice",
         *PUBLIC_COMMANDS,
@@ -1242,15 +1068,6 @@ def _validate_config_options(arguments, options):
 
 
 def _validate_options(arguments, options):
-    if getattr(options, "existing_service", None) is not None:
-        defaults = vars(arguments.parse_args(["stage-catalog"]))
-        extras = vars(options) | {
-            "existing_service": None,
-            "wall_seconds": 7200,
-        }
-        if extras != defaults:
-            arguments.error("--existing-service only accepts --wall-seconds")
-        return
     if options.command == "doctor":
         _validate_heartbeat_options(arguments, options)
     if options.command in PUBLIC_COMMANDS - {
@@ -1299,22 +1116,11 @@ def _handled_error(error):
 def _metadata_diagnostic(error, command):
     if command not in {
         "sync",
-        "stage-catalog",
     }:
         return {}
     from search.operations.metadata.sync import known_failure_diagnostic
 
     return known_failure_diagnostic(error)
-
-
-def _failure_outcome(error):
-    owner = type(error).__module__
-    if type(owner) is str and owner == "search.operations.deployment.cutover":
-        from search.operations.deployment.cutover import RecoveryReceiptError
-
-        if type(error) is RecoveryReceiptError:
-            return error.operation_error, {"activation_performed": False}
-    return error, {}
 
 
 def _operation_failed(error):
@@ -1328,9 +1134,7 @@ def _operation_failed(error):
 
 
 def _failure_report(error, command):
-    error, outcome = _failure_outcome(error)
     report = _operation_failed(error)
-    report.update(outcome)
     report.update(_metadata_diagnostic(error, command))
     error_code = _operator_error_code(error, command)
     if error_code is not None:
@@ -1340,24 +1144,7 @@ def _failure_report(error, command):
         if error_code == "legacy_dual_host_state":
             report.update(_legacy_state_diagnostic(error))
     report.update(_public_entry_diagnostic(error, error_code))
-    if error_code == "product_cutover_operation_started":
-        report.update(_cutover_operation_diagnostic(error))
     return report
-
-
-def _cutover_operation_diagnostic(error):
-    from search.operations.state import OPERATIONS
-
-    operation = vars(error).get("interrupted_operation")
-    side = vars(error).get("cutover_state")
-    if (
-        type(operation) is str
-        and operation in OPERATIONS
-        and type(side) is str
-        and side in {"outgoing", "target"}
-    ):
-        return {"interrupted_operation": operation, "cutover_state": side}
-    return {}
 
 
 def _public_entry_diagnostic(error, error_code):
@@ -1467,7 +1254,7 @@ def main(argv=None):
     try:
         report = (
             _existing_service_report(options)
-            if getattr(options, "existing_service", None) is not None
+            if options.command == "stage-catalog"
             else _command_report(options)
         )
         _print_report(report)

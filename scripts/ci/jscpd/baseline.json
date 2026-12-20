@@ -33,12 +33,6 @@
   "search/operations/deployment/credentials.py": {
     "f7c99fc7b503dab6afa59178323ee430db8e86b81693a3a8647e7cc7094c675d": 2
   },
-  "search/operations/deployment/gateway/activation.py": {
-    "2e3ce63ff226dfdb78eccbb68af3d666a077c7b6589b7c4056e7bc43f612885c": 1
-  },
-  "search/operations/deployment/gateway/preparation.py": {
-    "2e3ce63ff226dfdb78eccbb68af3d666a077c7b6589b7c4056e7bc43f612885c": 1
-  },
   "search/operations/deployment/images/authority.py": {
     "90dd26345a060048dd87a33b1aa159721883360ae50ec8778fcff88d6b171311": 1
   },

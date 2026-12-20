@@ -96,7 +96,12 @@ class CLIStartupTests(unittest.TestCase):
                 )
                 if expected_code == 0:
                     self.assertIn("usage: depositarai.py", report["out"])
-                    self.assertIn("--config", report["out"])
+                    option = (
+                        "--config"
+                        if arguments == ["--help"]
+                        else "--existing-service"
+                    )
+                    self.assertIn(option, report["out"])
                     self.assertEqual("", report["err"])
                 else:
                     self.assertEqual("", report["out"])
@@ -217,52 +222,6 @@ def run_error(test, command, error):
     test.assertEqual(result, 1)
     test.assertEqual(output.getvalue(), "")
     return json.loads(errors.getvalue())
-
-
-class ImageStagingDiagnosticTests(unittest.TestCase):
-    run_error = run_error
-
-    def test_staging_lists_every_code_its_source_can_raise(self):
-        from search.operations.deployment.images import staging
-
-        self.assertEqual(
-            raised_codes(
-                ROOT / "search/operations/deployment/images/staging.py"
-            ),
-            staging.ERROR_CODES,
-        )
-
-    def test_build_images_reports_every_staging_code(self):
-        from search.operations.deployment.images import staging
-
-        for code in sorted(staging.ERROR_CODES):
-            with self.subTest(code=code):
-                self.assertEqual(
-                    {
-                        "schema_version": 1,
-                        "status": "failed",
-                        "code": "product_operation_failed",
-                        "error_type": "ImageStagingError",
-                        "active_changed": False,
-                        "error_code": code,
-                    },
-                    self.run_error(
-                        "build-images", staging.ImageStagingError(code)
-                    ),
-                )
-
-    def test_unknown_staging_text_is_not_reported(self):
-        from search.operations.deployment.images import staging
-
-        for error in (
-            staging.ImageStagingError("/private/state/image-builds"),
-            staging.ImageStagingError("image_staging_retention_limit", "x"),
-            ValueError("image_staging_retention_limit"),
-        ):
-            with self.subTest(error=repr(error)):
-                report = self.run_error("build-images", error)
-                self.assertNotIn("error_code", report)
-                self.assertNotIn("/private/", json.dumps(report))
 
 
 class CatalogDiagnosticTests(unittest.TestCase):
@@ -441,53 +400,6 @@ def _literals(value):
         body, other = _literals(value.body), _literals(value.orelse)
         return body | other if body and other else set()
     return set()
-
-
-def raised_codes(path):
-    """Collect the string codes a release module passes to its error
-    classes, directly or through helpers that raise with a code parameter
-    (including that parameter's default)."""
-    import ast
-
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    error_classes = {
-        node.name
-        for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name.endswith("Error")
-    }
-    helpers = {
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef)
-        and any(
-            isinstance(call, ast.Raise)
-            and isinstance(call.exc, ast.Call)
-            and getattr(call.exc.func, "id", None) in error_classes
-            and any(
-                isinstance(arg, ast.Name)
-                and arg.id in {a.arg for a in node.args.args}
-                for arg in call.exc.args
-            )
-            for call in ast.walk(node)
-        )
-    }
-    found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and (
-            getattr(node.func, "id", None) in error_classes | helpers
-        ):
-            found.update(
-                arg.value
-                for arg in node.args
-                if isinstance(arg, ast.Constant) and type(arg.value) is str
-            )
-        if isinstance(node, ast.FunctionDef) and node.name in helpers:
-            found.update(
-                value.value
-                for value in node.args.defaults
-                if isinstance(value, ast.Constant) and type(value.value) is str
-            )
-    return found
 
 
 class ResourceBatchCLITests(unittest.TestCase):
@@ -792,9 +704,6 @@ class ResourceBatchCLITests(unittest.TestCase):
         carry = ["--carry-active-profiles"]
         for command, selection in (
             ("sync", profile_set + profile_file),
-            ("stage-catalog", profile_set + profile_file),
-            ("stage-catalog", carry + profile_set),
-            ("stage-catalog", carry + profile_file),
             ("sync", carry),
         ):
             with (
@@ -845,18 +754,12 @@ class ResourceBatchCLITests(unittest.TestCase):
         return run.call_args.kwargs
 
     def test_profile_set_reaches_each_existing_lifecycle_owner(self):
-        for command, action in (
-            ("sync", "sync_metadata"),
-            ("stage-catalog", "stage_catalog"),
-        ):
+        for command, action in (("sync", "sync_metadata"),):
             with self.subTest(command=command):
                 self.assert_lifecycle_profile_dispatch(command, action)
 
     def test_profile_baseline_reaches_each_existing_lifecycle_owner(self):
-        for command, action in (
-            ("sync", "sync_metadata"),
-            ("stage-catalog", "stage_catalog"),
-        ):
+        for command, action in (("sync", "sync_metadata"),):
             with self.subTest(command=command):
                 forwarded = self.assert_lifecycle_profile_dispatch(
                     command,
@@ -874,10 +777,7 @@ class ResourceBatchCLITests(unittest.TestCase):
 
         from search.operations import cli, config, lifecycle
 
-        for command, action in (
-            ("sync", "sync_metadata"),
-            ("stage-catalog", "stage_catalog"),
-        ):
+        for command, action in (("sync", "sync_metadata"),):
             for selection in ([], ["--profile-file", "/private/profile.json"]):
                 with (
                     self.subTest(command=command, selection=selection),
@@ -904,7 +804,6 @@ class ResourceBatchCLITests(unittest.TestCase):
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
         from search.operations.catalog import access, policy, projection
-        from search.operations.deployment.images import staging
         from search.operations.deployment.public_entry import (
             preflight,
             updates,
@@ -913,7 +812,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
             batches,
             controller,
             derivation,
-            enrichment,
             extractor,
             sets,
         )
@@ -926,7 +824,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 "catalog_projection_index_changed",
                 None,
             ),
-            (staging.ImageStagingError, "image_staging_retention_limit", None),
             (
                 preflight.PublicEntryPreflightError,
                 "public_entry_backend_plan_invalid",
@@ -958,11 +855,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 "profile-resources",
             ),
             (sets.ProfileSetError, "document_profile_set_invalid", "sync"),
-            (
-                enrichment.EnrichmentError,
-                "document_enrichment_source_mismatch",
-                "stage-catalog",
-            ),
         )
 
     def test_fixed_owners_keep_their_exact_class_and_command_boundaries(self):

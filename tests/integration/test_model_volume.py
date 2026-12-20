@@ -9,6 +9,7 @@ import sys
 import uuid
 from dataclasses import replace
 from functools import partial
+from ipaddress import ip_network
 from pathlib import Path
 from unittest.mock import patch
 
@@ -25,7 +26,6 @@ from search.operations import (
 )
 from search.operations.catalog import (
     access,
-    backend,
     policy,
     query,
     vectors,
@@ -33,7 +33,6 @@ from search.operations.catalog import (
 )
 from search.operations.config import ModelDigests, model_volume_name
 from search.operations.deployment.gpu import collect, snapshot
-from search.operations.deployment.release import runtime as release_runtime
 from search.operations.doctor import PROBE_IMAGE
 from search.operations.models.preparation import embedding_manifest_paths
 from search.operations.shared import private_io
@@ -41,45 +40,9 @@ from tests.unit.catalog import test_runtime as catalog_fixture
 from tests.unit.catalog.test_access import AccessClient
 from tests.unit.catalog.test_direct_writer import VECTOR, Index
 from tests.unit.catalog.volume_fixtures import embedding_inspect
-from tests.unit.deployment.release_runtime_fixtures import (
-    volume_release_evidence,
-)
 from tests.unit.operations.test_model_cache import ModelFixture
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
-
-
-class CatalogStageDockerFixture:
-    def __init__(self, runtime):
-        self.runtime = runtime
-
-    def use_plan(self, plan):
-        self.runtime.use_plan(plan)
-        self.runtime.startup_mutation = self.observe_peers_and_mount
-        bundle = CatalogBundle.load(
-            Path(plan["bundle_path"]),
-            expected_manifest_sha256=plan["manifest_sha256"],
-        )
-        self.client = StageIndex(bundle)
-
-    def observe_peers_and_mount(self):
-        catalog = self.runtime
-        name = catalog.fixture.config.model_volume
-        if name is not None:
-            catalog.set_observed_embedding_mount(embedding_inspect(name))
-        peers = {row["Id"]: row for row in catalog.containers}
-        network = catalog.network
-        for identifier, address in zip(
-            sorted(network["Containers"]),
-            ("172.19.0.2",),
-            strict=True,
-        ):
-            row = peers[identifier]
-            row["NetworkSettings"]["Networks"][network["Name"]] = {
-                "IPAddress": address,
-                "NetworkID": network["Id"],
-            }
-            network["Containers"][identifier]["IPv4Address"] = address + "/16"
 
 
 class StageIndex(Index):
@@ -99,7 +62,6 @@ class ModelVolumeCatalogTests(ModelFixture):
         self.catalog = catalog_fixture.CatalogRuntimeTests()
         self.addCleanup(self.catalog.doCleanups)
         self.catalog.prepare_backend()
-        self.staging = CatalogStageDockerFixture(self.catalog)
         self.config = replace(
             self.config, state_root=self.catalog.fixture.config.state_root
         )
@@ -185,18 +147,35 @@ class ModelVolumeCatalogTests(ModelFixture):
                 shutil.copytree(self.config.embedding_model_root, root)
         return result
 
+    def observe_catalog(self):
+        if self.config.model_volume is not None:
+            self.catalog.set_observed_embedding_mount(
+                embedding_inspect(self.config.model_volume)
+            )
+        network = self.catalog.network
+        (identifier,) = network["Containers"]
+        (peer,) = (
+            row for row in self.catalog.containers if row["Id"] == identifier
+        )
+        (allocated,) = (
+            row
+            for row in self.catalog.pool.rows.values()
+            if row["name"] == network["Name"]
+        )
+        subnet = ip_network(allocated["ipam"][0]["Subnet"])
+        address = subnet[2]
+        peer["NetworkSettings"]["Networks"][network["Name"]] = {
+            "IPAddress": str(address),
+            "NetworkID": network["Id"],
+        }
+        network["Containers"][identifier]["IPv4Address"] = (
+            f"{address}/{subnet.prefixlen}"
+        )
+
     def stage(self):
-        prepare = backend.prepare
-
-        def observe_plan(*args, **kwargs):
-            plan = prepare(*args, **kwargs)
-            self.staging.use_plan(plan)
-            return plan
-
         self.start_patch(
             lifecycle, "revision", return_value=catalog_fixture.REVISION
         )
-        self.start_patch(backend, "prepare", side_effect=observe_plan)
         self.start_patch(vectors, "OpenSearchClient", side_effect=self.client)
         self.start_patch(
             writer,
@@ -208,27 +187,42 @@ class ModelVolumeCatalogTests(ModelFixture):
             "provision",
             new=partial(query.provision, opensearch_factory=self.client),
         )
-        return lifecycle.stage_catalog(
+        options = {"repo_root": catalog_fixture.ROOT, "runner": self.runner}
+        lifecycle.sync_metadata(
             self.config,
             snapshot=self.catalog.fixture.root / "snapshot.jsonl",
             repo_root=catalog_fixture.ROOT,
-            runner=self.runner,
         )
+        plan = lifecycle.prepare_index(self.config, **options)
+        self.catalog.use_plan(plan)
+        self.catalog.startup_mutation = self.observe_catalog
+        self.index = StageIndex(
+            CatalogBundle.load(
+                Path(plan["bundle_path"]),
+                expected_manifest_sha256=plan["manifest_sha256"],
+            )
+        )
+        lifecycle.build_catalog_images(self.config, **options)
+        lifecycle.start_index(self.config, **options)
 
     def client(self, _peer, _ca, _admin, **_options):
-        return self.staging.client
+        return self.index
 
-    def test_stage_catalog_and_prepare_query_with_empty_slot_model_directory(
+    def build_vectors(self):
+        return lifecycle.build_vectors(
+            self.config, repo_root=catalog_fixture.ROOT, runner=self.runner
+        )
+
+    def test_resume_vectors_and_prepare_query_with_empty_slot_model_directory(
         self,
     ):
         self.use_volume()
-        result = self.stage()
+        self.stage()
+        result = self.build_vectors()
         self.assertEqual("vectors-complete", result["status"])
         local_models = Path(self.catalog.plan["data_root"]) / "ollama/models"
         self.assertEqual([], list(local_models.iterdir()))
-        resumed = lifecycle.build_vectors(
-            self.config, repo_root=catalog_fixture.ROOT, runner=self.runner
-        )
+        resumed = self.build_vectors()
         self.assertEqual("vectors-complete", resumed["status"])
         self.assertEqual(0, resumed["passes_this_invocation"])
         report = lifecycle.prepare_query(
@@ -263,25 +257,17 @@ class ModelVolumeCatalogTests(ModelFixture):
         )
 
     def reject_volume_change(self, path, payload, code):
-        build = lifecycle._vectors_locked
-
-        def corrupt_before_build(*args, **kwargs):
-            path.chmod(0o600)
-            path.write_bytes(payload)
-            path.chmod(0o400)
-            return build(*args, **kwargs)
-
-        with (
-            patch.object(
-                lifecycle, "_vectors_locked", side_effect=corrupt_before_build
-            ),
-            self.assertRaisesRegex(ValueError, code),
-        ):
-            self.stage()
+        self.stage()
+        path.chmod(0o600)
+        path.write_bytes(payload)
+        path.chmod(0o400)
+        with self.assertRaisesRegex(ValueError, code):
+            self.build_vectors()
         self.assertFalse((self.catalog.root / "catalog-build.json").exists())
 
     def test_build_vectors_still_deep_verifies_the_slot_bind(self):
-        self.assertEqual("vectors-complete", self.stage()["status"])
+        self.stage()
+        self.assertEqual("vectors-complete", self.build_vectors()["status"])
         model = (
             Path(self.catalog.plan["data_root"]) / "ollama/models" / self.blob
         )
@@ -291,9 +277,7 @@ class ModelVolumeCatalogTests(ModelFixture):
         with self.assertRaisesRegex(
             ValueError, "product_model_cache_inventory_mismatch"
         ):
-            lifecycle.build_vectors(
-                self.config, repo_root=catalog_fixture.ROOT, runner=self.runner
-            )
+            self.build_vectors()
 
 
 @pytest.mark.docker_daemon
@@ -442,13 +426,6 @@ class ModelVolumeDockerTests(ModelFixture):
         from search.operations.config import validate_config
 
         target = validate_config(value)
-        self.assertEqual(
-            "migrated",
-            state.migrate_model_state(self.config, target)["status"],
-        )
-        with state.locked_state(target):
-            pass
-
         mount = model_mount.compose_mount(self.volume, "embedding", "/models")
         identifier = self._compose_service(mount)
         (row,) = json.loads(self.docker("inspect", identifier).stdout)
@@ -496,7 +473,7 @@ class ModelVolumeDockerTests(ModelFixture):
         ):
             model_volume.admit(amended)
 
-    def test_catalog_start_index_and_release_lease_use_the_published_volume(
+    def test_start_index_uses_and_reuses_the_published_volume(
         self,
     ):
         model_volume.sync(self.config)
@@ -527,19 +504,6 @@ class ModelVolumeDockerTests(ModelFixture):
             self.assertEqual(receipt["status"], "running")
             self.assertEqual(catalog.start_index(), receipt)
         self.assertIsNotNone(observed)
-        values = volume_release_evidence(
-            self.digests,
-            observed,
-            catalog_slot=(catalog.fixture.config, catalog.plan, receipt),
-        )
-        release = release_runtime.validate_runtime(**values)
-        catalog_network = values["catalog_network"]["Name"]
-        self.assertEqual(
-            release["network_ids"][catalog_network], receipt["network_id"]
-        )
-        self.assertEqual(
-            set(release["container_ids"]), release_runtime.SERVICES
-        )
 
     def test_added_and_missing_embedding_files_are_rejected(self):
         model_volume.sync(self.config)
@@ -559,9 +523,7 @@ class ModelVolumeDockerTests(ModelFixture):
             ):
                 model_volume.probe(self.volume, self.digests)
 
-    def test_changed_data_is_rejected_and_rollback_uses_legacy_source(self):
-        with state.locked_state(self.config, create=True):
-            pass
+    def test_admit_rejects_changed_data_in_the_published_volume(self):
         model_volume.sync(self.config)
         target = replace(
             self.config,
@@ -571,7 +533,6 @@ class ModelVolumeDockerTests(ModelFixture):
             model_volume=self.volume,
             model_digests=self.digests,
         )
-        state.migrate_model_state(self.config, target)
         self._mutate(
             "from pathlib import Path; "
             "p = Path('/cache/cache/models/embedding/nested/model'); "
@@ -582,10 +543,3 @@ class ModelVolumeDockerTests(ModelFixture):
             ValueError, "product_model_cache_inventory_mismatch"
         ):
             model_volume.admit(target)
-        with state.locked_state(target, inspect_models=False):
-            pass
-        self.assertEqual(
-            "rolled-back", state.migrate_model_state(self.config)["status"]
-        )
-        with state.locked_state(self.config):
-            pass

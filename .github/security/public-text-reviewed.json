@@ -237,12 +237,6 @@
         "b0e735fa9ddca8685248619e7d82c54d2496a4fb668f0e685fb13a58e4ca08de"
       ]
     },
-    "search/operations/deployment/release/runtime.py": {
-      "host_port": [
-        "37c0c72010ff8b7f0fa3b6841b5cc4431b000108f1427baf23d8f4ccbfd46221",
-        "bf1e7d00a2d01e8c5155b36f3304a443d03b8e8f785cee03d2f727b7773246cd"
-      ]
-    },
     "search/operations/deployment/tls.py": {
       "host_port": [
         "adb80105944e6c75f64dd8e512e51babf8aab6369f1c6453caa11d7ce33b5b7b"
@@ -385,11 +379,6 @@
     "tests/integration/public_entry/test_runtime.py": {
       "private_ipv4": [
         "9a4f9c80aa926ec805ababf9cb63d21860746e7320737d9efbe1c998ff020e67"
-      ]
-    },
-    "tests/integration/test_model_volume.py": {
-      "private_ipv4": [
-        "92da1e46ad6ffcb08fa184d8e95aebf8befcca64c2495d3ff66f06d6dd9248b2"
       ]
     },
     "tests/test_search_web_deploy.py": {

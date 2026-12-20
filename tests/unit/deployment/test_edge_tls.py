@@ -19,10 +19,10 @@ from search.operations.deployment import edge_tls, edge_tls_ssh
 from search.operations.deployment import edge_tls_config as edge
 from search.operations.deployment import office_edge_config as vm
 from search.operations.deployment.gpu import collect
-from search.operations.deployment.release.runtime import WEB_COMMAND
 from search.operations.image_recipes import NGINX_BASE
 from search.operations.shared import private_io
 from search.serialization import canonical_json
+from tests.support.public_entry_images import WEB_COMMAND
 from tests.unit.deployment.gpu.fixtures import (
     CONFIG,
     CPU_ID,

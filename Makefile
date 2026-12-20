@@ -179,7 +179,7 @@ ifneq ($(SUITE),core)
 endif
 
 # Product staging commands never replace an active catalog or publish ports.
-.PHONY: product-doctor product-sync product-status product-prepare-index product-start-index product-import-index product-reconcile-index product-build-vectors product-stage-catalog product-build-images product-build-catalog-images product-prepare-query product-prepare-secrets
-product-doctor product-sync product-status product-prepare-index product-start-index product-import-index product-reconcile-index product-build-vectors product-stage-catalog product-build-images product-build-catalog-images product-prepare-query product-prepare-secrets:
+.PHONY: product-doctor product-sync product-status product-prepare-index product-start-index product-import-index product-reconcile-index product-build-vectors product-build-catalog-images product-prepare-query product-prepare-secrets
+product-doctor product-sync product-status product-prepare-index product-start-index product-import-index product-reconcile-index product-build-vectors product-build-catalog-images product-prepare-query product-prepare-secrets:
 	@test -n "$(CONFIG)" || { echo "CONFIG=/absolute/path/to/product.json is required" >&2; exit 2; }
 	python3 scripts/depositarai.py --config "$(CONFIG)" $(patsubst product-%,%,$@)

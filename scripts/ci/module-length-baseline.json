@@ -36,10 +36,7 @@
       "<module>": 1285
     },
     "search/operations/cli.py": {
-      "<module>": 2418
-    },
-    "search/operations/deployment/gateway/activation.py": {
-      "<module>": 1362
+      "<module>": 1267
     },
     "search/operations/deployment/inference.py": {
       "<module>": 1006
@@ -49,12 +46,6 @@
     },
     "search/operations/deployment/public_entry/updates.py": {
       "<module>": 1313
-    },
-    "search/operations/deployment/release/controller.py": {
-      "<module>": 1489
-    },
-    "search/operations/lifecycle.py": {
-      "<module>": 3398
     },
     "search/operations/metadata/sync.py": {
       "<module>": 1356

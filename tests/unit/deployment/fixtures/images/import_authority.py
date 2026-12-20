@@ -17,9 +17,6 @@ def main():
     assert image_authority.InferenceError is InferenceError
     for name in (
         "search.operations.deployment.inference",
-        "search.operations.deployment.release",
-        "search.operations.deployment.gateway",
-        "search.operations.deployment.gateway.activation",
         "search.operations.deployment.payload",
         "search.operations.deployment.inference_runtime",
         "search.operations.deployment.gpu",

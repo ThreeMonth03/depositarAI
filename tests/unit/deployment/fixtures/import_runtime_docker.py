@@ -24,9 +24,6 @@ def main():
     }
     for name in (
         "search.operations.deployment.inference",
-        "search.operations.deployment.release",
-        "search.operations.deployment.gateway",
-        "search.operations.deployment.gateway.activation",
         "search.operations.deployment.inference_runtime",
         "search.operations.deployment.gpu",
         "search.operations.models.preparation",

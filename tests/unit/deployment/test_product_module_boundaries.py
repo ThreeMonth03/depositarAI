@@ -74,8 +74,7 @@ OPERATOR_NAMESPACES = (
 
 
 # The live root is the selected command for a multiplexed CLI. The chart's
-# seed Job uses stage-catalog --existing-service, while its Compose variant
-# still uses the product lifecycle.
+# seed Job uses stage-catalog --existing-service.
 K3S_ENTRY_POINTS = (
     (
         "depositarai notice --kubeconfig ... --namespace ...",
@@ -127,14 +126,8 @@ K3S_ENTRY_POINTS = (
 COMPOSE_OPERATOR_MODULES = (
     "search.operations.catalog.client_lease",
     "search.operations.catalog.volume_policy",
-    "search.operations.deployment.catalog_retire",
-    "search.operations.deployment.catalog_stop",
     "search.operations.deployment.composition",
-    "search.operations.deployment.cutover",
-    "search.operations.deployment.cutover_catalog",
     "search.operations.deployment.edge_tls_config",
-    "search.operations.deployment.first_activation",
-    "search.operations.deployment.gateway",
     "search.operations.deployment.inference",
     "search.operations.deployment.inference_runtime",
     "search.operations.deployment.payload",
@@ -143,16 +136,11 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.deployment.public_entry.preflight",
     "search.operations.deployment.public_entry.profile",
     "search.operations.deployment.public_entry.updates",
-    "search.operations.deployment.release",
-    "search.operations.deployment.restart.epoch",
-    "search.operations.deployment.restart.host",
     "search.operations.deployment.runtime_docker",
     "search.operations.deployment.session_store",
-    "search.operations.deployment.teardown",
     "search.operations.doctor",
     "search.operations.lifecycle",
     "search.operations.local_status",
-    "search.operations.refresh",
     "search.operations.state",
     "scripts.validate_catalog_compose",
 )
@@ -786,9 +774,6 @@ class RuntimeDockerBoundaryTests(unittest.TestCase):
     ):
         forbidden = (
             "search.operations.deployment.inference",
-            "search.operations.deployment.release",
-            "search.operations.deployment.gateway",
-            "search.operations.deployment.gateway.activation",
             "search.operations.deployment.gpu",
             "search.operations.lifecycle",
             "search.operations.doctor",
@@ -852,12 +837,7 @@ class RuntimeDockerBoundaryTests(unittest.TestCase):
         self.assertEqual([], forbidden_dependencies(found, forbidden))
 
     def test_external_runtime_controllers_use_canonical_client(self):
-        for name in (
-            "inference",
-            "release/controller",
-            "gateway/preparation",
-            "gateway/activation",
-        ):
+        for name in ("inference",):
             relative = Path(f"search/operations/deployment/{name}.py")
             _, package = module_context(relative)
             tree = ast.parse((ROOT / relative).read_text(encoding="utf-8"))
@@ -885,9 +865,6 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
             package + "." + name
             for name in (
                 "inference",
-                "release",
-                "gateway",
-                "gateway.activation",
                 "payload",
                 "gpu",
             )
@@ -941,12 +918,7 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
 
     def test_external_image_consumers_use_canonical_reader(self):
         owner = "search.operations.deployment"
-        for name in (
-            "inference",
-            "release/controller",
-            "gateway/preparation",
-            "gateway/activation",
-        ):
+        for name in ("inference",):
             relative = Path(f"search/operations/deployment/{name}.py")
             _, package = module_context(relative)
             tree = ast.parse((ROOT / relative).read_text(encoding="utf-8"))

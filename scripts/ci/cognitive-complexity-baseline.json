@@ -205,9 +205,6 @@
     "search/operations/deployment/edge_assets.py": {
       "render_policy_routes": 21
     },
-    "search/operations/deployment/gateway/preparation.py": {
-      "_prepare": 19
-    },
     "search/operations/deployment/gpu/collect.py": {
       "bounded_runner": 17,
       "run_gpu_ownership": 18
@@ -244,25 +241,11 @@
     "search/operations/deployment/public_entry/preflight.py": {
       "_verify_private_backend": 22
     },
-    "search/operations/deployment/release/controller.py": {
-      "_Host::_inventory": 17,
-      "_runtime_inputs": 17,
-      "_start": 17
-    },
-    "search/operations/deployment/release/runtime.py": {
-      "_mounts": 25
-    },
-    "search/operations/deployment/release/web_acceptance.py": {
-      "WebAcceptance::turn": 23
-    },
     "search/operations/deployment/runtime_docker.py": {
       "_mount_sources": 16
     },
     "search/operations/deployment/source_bundle.py": {
       "_closure": 19
-    },
-    "search/operations/deployment/teardown.py": {
-      "retire_receipts": 18
     },
     "search/operations/dockerfile.py": {
       "external_stages": 17
@@ -467,8 +450,7 @@
     },
     "tests/unit/operations/test_cli.py": {
       "catalog_raised_codes": 26,
-      "_error_calls": 20,
-      "raised_codes": 23
+      "_error_calls": 20
     },
     "tests/unit/operations/test_model_source.py": {
       "SearchModelSourceTests::shared_metadata": 16,

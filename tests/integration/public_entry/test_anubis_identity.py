@@ -38,7 +38,6 @@ from search.operations.deployment.public_entry.antibot import (
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
 )
-from search.operations.deployment.release.runtime import WEB_COMMAND
 from search.operations.image_recipes import NGINX_BASE
 from search.operations.shared import native_traces, private_io
 from search.web.origin import OPERATOR_PREFIX
@@ -66,7 +65,11 @@ from tests.integration.public_entry.office_edge_probe import (
     TLSConnection,
     assert_response_policy,
 )
-from tests.support.public_entry_images import OLD_ANUBIS_IMAGE, PROBE_IMAGE
+from tests.support.public_entry_images import (
+    OLD_ANUBIS_IMAGE,
+    PROBE_IMAGE,
+    WEB_COMMAND,
+)
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
 

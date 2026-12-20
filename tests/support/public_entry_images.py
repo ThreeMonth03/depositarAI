@@ -1,9 +1,23 @@
 """Image pins for the public-entry acceptance fixtures."""
 
+import json
+from pathlib import Path
+
 from search.operations.image_recipes import PYTHON_BASE
 
 PROBE_IMAGE = "mirror.gcr.io/library/python@" + PYTHON_BASE.split("@", 1)[1]
 OLD_ANUBIS_IMAGE = (
     "ghcr.io/techarohq/anubis:v1.28.1@sha256:"
     "1744c03a918160a28b0d2e8c1656de6585f4071b30b4c3b0d51d02282c9b7c25"
+)
+
+
+WEB_COMMAND = next(
+    json.loads(line.removeprefix("CMD "))
+    for line in (
+        Path(__file__).resolve().parents[2] / "deploy/docker/web/Dockerfile"
+    )
+    .read_text()
+    .splitlines()
+    if line.startswith("CMD ")
 )

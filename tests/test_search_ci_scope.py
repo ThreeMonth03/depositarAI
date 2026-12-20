@@ -79,8 +79,6 @@ class SearchCIScopeTests(unittest.TestCase):
             self.assertIn(f"run: bash scripts/ci/ci.sh {check}", workflow)
         self.assertIn("run: bash scripts/ci/ci.sh core-api", workflow)
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertIn("product-stage-catalog", makefile)
-        self.assertIn("product-build-images", makefile)
         self.assertIn("product-prepare-query", makefile)
         self.assertNotRegex(
             makefile, r"(?m)^product-(?:install|update|rollback):"
@@ -227,7 +225,6 @@ class SearchCIScopeTests(unittest.TestCase):
             "help",
             "lint",
             "product-build-catalog-images",
-            "product-build-images",
             "product-build-vectors",
             "product-doctor",
             "product-import-index",
@@ -235,7 +232,6 @@ class SearchCIScopeTests(unittest.TestCase):
             "product-prepare-query",
             "product-prepare-secrets",
             "product-reconcile-index",
-            "product-stage-catalog",
             "product-start-index",
             "product-status",
             "product-sync",
@@ -562,7 +558,6 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         # Verification names only the exact candidate. Shared fixtures,
         # siblings and look-alikes are never exempt.
         for other in (
-            "tests/unit/deployment/release_runtime_fixtures.py",
             "tests/unit/deployment/gateway/test_activation.py",
             "tests/unit/deployment/test_product_module_boundaries.pyc",
             "tests/unit/deployment/test_product_module_boundaries.py/x",

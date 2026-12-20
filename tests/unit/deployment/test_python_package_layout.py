@@ -26,9 +26,6 @@ PACKAGE_PATHS = (
     "search/operations/deployment/payload",
     "search/operations/deployment/images",
     "search/operations/deployment/frontend",
-    "search/operations/deployment/gateway",
-    "search/operations/deployment/release",
-    "search/operations/deployment/restart",
     "search/operations/deployment/public_entry",
     "search/operations/metadata",
     "search/operations/documents",
@@ -63,27 +60,6 @@ MODULE_MOVES = {
     ),
     "search/customer_service.py": "search/api/retrieval/results.py",
     "search/customer_service_ollama.py": "search/scope.py",
-    "search/operations/deployment/gateway.py": (
-        "search/operations/deployment/gateway/preparation.py"
-    ),
-    "search/operations/deployment/gateway_activation.py": (
-        "search/operations/deployment/gateway/activation.py"
-    ),
-    "search/operations/deployment/gateway_probe_runtime.py": (
-        "search/operations/deployment/gateway/probe_runtime.py"
-    ),
-    "search/operations/deployment/gateway_runtime.py": (
-        "search/operations/deployment/gateway/runtime.py"
-    ),
-    "search/operations/deployment/release.py": (
-        "search/operations/deployment/release/controller.py"
-    ),
-    "search/operations/deployment/release_probe.py": (
-        "search/operations/deployment/release/probe.py"
-    ),
-    "search/operations/deployment/release_runtime.py": (
-        "search/operations/deployment/release/runtime.py"
-    ),
     "search/operations/deployment/public_entry.py": (
         "search/operations/deployment/public_entry/profile.py"
     ),
@@ -144,7 +120,6 @@ MODULE_MOVES = {
 
 RETIRED_PATHS = (
     "search/operations/deployment/gateway_probe.py",
-    "search/operations/deployment/gateway/probe.py",
     "search/customer_service_fess.py",
     "search/api/retrieval/fess.py",
     "search/api/conversation/contract.py",

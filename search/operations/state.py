@@ -25,7 +25,6 @@ from search.operations.config import (
 from search.operations.model_integrity import (
     ModelIntegrityError,
     admitted_cache,
-    verify_model_digests,
 )
 from search.operations.shared import (
     namespace,
@@ -601,21 +600,12 @@ def locked_state(
     *,
     create=False,
     inspect_models=True,
-    cutover_step=None,
 ):
     """Reject incompatible state, altered models and concurrent operations."""
     with _locked_store(config.state_root, create=create) as store:
-        if cutover_step is None:
-            _admit_marker(
-                store, config, create=create, inspect_models=inspect_models
-            )
-        else:
-            from search.operations.deployment import cutover
-
-            with cutover.track_step(store, cutover_step, completes=False):
-                _admit_marker(
-                    store, config, create=create, inspect_models=inspect_models
-                )
+        _admit_marker(
+            store, config, create=create, inspect_models=inspect_models
+        )
         yield store
 
 
@@ -658,60 +648,6 @@ def staging_state(target, current=None, *, create=False):
         yield store
 
 
-def migrate_model_state(original, target=None):
-    """Migrate to verified content identity or restore the saved marker."""
-    from search.operations.deployment import cutover
-
-    with (
-        _locked_store(original.state_root, create=False) as store,
-        cutover.track_step(store, "migrate-model-state"),
-    ):
-        plan = _migration_plan(store, original, target)
-    saved, record, was_legacy = plan
-    # A blocked legacy NFS read must leave the product lock available.
-    try:
-        verify_model_digests(original, _model_digests(record))
-    except cutover.CHECK_ERRORS:
-        with (
-            _locked_store(original.state_root, create=False) as store,
-            cutover.track_step(store, "migrate-model-state"),
-        ):
-            raise
-    with (
-        _locked_store(original.state_root, create=False) as store,
-        cutover.track_step(store, "migrate-model-state"),
-    ):
-        if _migration_plan(store, original, target) != plan:
-            raise ProductStateError(CONFIGURATION_MISMATCH)
-        with _migration_cache(target) as verify:
-            verify()
-            store.verify_lock()
-            return _change_model_marker(
-                store, saved, record, was_legacy, rollback=target is None
-            )
-
-
-@contextmanager
-def _migration_cache(target):
-    if target is None:
-        yield lambda: None
-    elif target.model_volume is None:
-        with admitted_cache(target, deep=True) as (_, _, _, verify):
-            yield verify
-    else:
-        from search.operations import model_volume
-
-        before = model_volume.admit(target)
-
-        def verify():
-            if model_volume.admit(target) != before:
-                raise ModelIntegrityError(
-                    "product_model_cache_inventory_mismatch"
-                )
-
-        yield verify
-
-
 def _migration_plan(store, original, target):
     unmanaged_state_names(store)
     if started_receipts(store):
@@ -731,18 +667,6 @@ def _migration_plan(store, original, target):
     if saved != record and (saved is not None or not was_legacy):
         raise ModelIntegrityError("product_model_migration_record_invalid")
     return saved, record, was_legacy
-
-
-def _change_model_marker(store, saved, record, was_legacy, *, rollback):
-    if saved is None:
-        store.write(MODEL_MIGRATION, record)
-    if was_legacy != rollback:
-        store.write(
-            "product.json",
-            record["previous" if rollback else "current"],
-            replace=True,
-        )
-    return {"status": "rolled-back" if rollback else "migrated"}
 
 
 @contextmanager

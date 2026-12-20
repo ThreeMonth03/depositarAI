@@ -289,12 +289,6 @@ class WithdrawalTests(unittest.TestCase):
             lifecycle.status(self.config)["withdrawals"]["list"],
         )
 
-    def test_retired_receipts_leave_the_list_in_effect(self):
-        lifecycle.withdraw_dataset(self.config, dataset_id=IDS[0])
-        lifecycle.retire_receipts(self.config)
-        self.assertEqual([], self.receipts())
-        self.assertEqual({IDS[0]}, self.listed().ids)
-
     def test_cli_names_the_commands_and_requires_a_dataset(self):
         arguments = cli.parser()
         for argv in (
