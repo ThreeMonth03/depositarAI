@@ -10,7 +10,7 @@ from pathlib import Path
 from socket import SHUT_RDWR
 from threading import Timer
 
-from search.operations.deployment.k3s_refresh_record import API, SLOT
+from search.operations.deployment.k3s_refresh_record import API
 from search.operations.deployment.k3s_release_commands import (
     ReleaseCommands,
     ReleaseError,
@@ -63,7 +63,7 @@ class RoutedVerification(ReleaseCommands):
             return min(20, seconds)
 
         current = self.template_hash(row, remaining())
-        labels = f"{SLOT}={self.slot}"
+        labels = _labels(self.route_selector())
         while True:
             service = self.routed_service(timeout=remaining())
             pods = self.items("pods", "-l", labels, timeout=remaining())
@@ -80,7 +80,7 @@ class RoutedVerification(ReleaseCommands):
             time.sleep(min(0.5, wait))
 
     def read_versions(self, row):
-        key, expected = _version_plan(row)
+        key, expected = _version_plan(row, self.manifest)
         peer = str(IPv4Address(self.routed_service()["spec"]["clusterIP"]))
         # The incumbent's revision identifies answers from a draining Pod.
         try:
@@ -123,7 +123,7 @@ def _labels(selector):
     return ",".join(f"{key}={value}" for key, value in selector.items())
 
 
-def _version_plan(row):
+def _version_plan(row, expected_manifest):
     revision = os.environ.get("K3S_RELEASE_REVISION", "")
     _require(re.fullmatch(r"[0-9a-f]{40}", revision), "routed API revision")
     [manifest] = [
@@ -131,7 +131,11 @@ def _version_plan(row):
         for entry in _api_container(row)["env"]
         if entry["name"] == "SEARCH_API_MANIFEST_SHA256"
     ]
-    _require(re.fullmatch(r"[0-9a-f]{64}", manifest), "routed API manifest")
+    _require(
+        manifest == expected_manifest
+        and re.fullmatch(r"[0-9a-f]{64}", manifest),
+        "routed API manifest",
+    )
     key_file = os.environ.get("API_KEY_FILE")
     if not key_file:
         raise ReleaseError("routed API requires API_KEY_FILE")

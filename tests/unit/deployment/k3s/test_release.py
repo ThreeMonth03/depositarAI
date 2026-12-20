@@ -19,6 +19,7 @@ from search.operations.deployment import k3s_release_commands as commands
 from search.operations.deployment import k3s_release_verify as verify
 
 SLOT = "0123456789abcdef"
+FORMER_SLOT = "fedcba9876543210"
 ROUTED = f"{release.API}-{SLOT}"
 RESTART = "kubectl.kubernetes.io/restartedAt"
 OLD = "example.test/api:old"
@@ -76,15 +77,33 @@ def replica_set(name, revision):
     return {"metadata": metadata}
 
 
+def service(slot):
+    return {
+        "kind": "Service",
+        "metadata": {"name": release.API, "uid": "service"},
+        "spec": {"selector": {commands.SLOT: slot}},
+    }
+
+
+def manifest(seed, slot):
+    return "\n---\n".join(map(json.dumps, (seed, service(slot))))
+
+
 class FakeCommands:
-    def __init__(self, mode, *, answers=()):
+    def __init__(self, mode, *, slot=SLOT, promoted=False, answers=()):
         self.mode = mode
         seed = deployment(release.API, OLD)
         self.applied = deployment(
             release.API, NEW, annotations={"fixture": "new"}
         )
-        self.previous = self.status(6, "deployed", OLD, seed)
+        self.render_slot = (
+            SLOT if mode == "rendered-non-seed" else slot or "seed"
+        )
+        self.live_slot = "seed" if mode == "rendered-non-seed" else SLOT
+        old_slot = FORMER_SLOT if promoted else SLOT
+        self.previous = self.status(6, "deployed", OLD, seed, slot=old_slot)
         self.current = self.previous
+        self.history = {6: self.previous}
         seed = deployment(release.API, OLD, annotations={RESTART: "saved"})
         self.live = {
             release.API: seed,
@@ -92,7 +111,23 @@ class FakeCommands:
         }
         routed = self.live[ROUTED]["metadata"]
         routed["annotations"] = {verify.RS_REVISION: "2"}
+        if mode.startswith("resume-"):
+            state = "pending-upgrade" if mode == "resume-pending" else "failed"
+            self.current = self.history[7] = self.synced(7, state, SLOT)
+            if mode == "resume-upgrade":
+                self.current["config"]["images"][release.API] = NEW
+        if promoted:
+            pod = self.applied["spec"]["template"]["spec"]
+            pod["terminationGracePeriodSeconds"] = 145
+            pod["containers"][0]["lifecycle"] = {
+                "preStop": {"sleep": {"seconds": 8}}
+            }
+            self.live[ROUTED]["spec"]["template"]["spec"][
+                "terminationGracePeriodSeconds"
+            ] = 45
+        self.routed_templates = []
         self.mutations = []
+        self.calls = []
         self.order = []
         self.api_ready = Event()
         self.helm_finished = Event()
@@ -101,6 +136,7 @@ class FakeCommands:
         self.answers, self.responses = [BASELINE, *answers], []
         self.version = MagicMock()
         self.version.getresponse.side_effect = self.respond
+        self.connect = MagicMock(return_value=self.version)
 
     def respond(self):
         answer = self.answers.pop(0) if self.answers else VERSION
@@ -113,21 +149,26 @@ class FakeCommands:
         return response
 
     @staticmethod
-    def status(revision, state, image, seed):
+    def status(revision, state, image, seed, *, slot=SLOT):
         return {
             "version": revision,
             "info": {"status": state},
-            "config": {"images": {release.API: image}},
-            "manifest": json.dumps(seed),
+            "config": {
+                "images": {release.API: image},
+                "cutover": {"refreshSlot": slot},
+            },
+            "manifest": manifest(seed, slot),
         }
 
-    def run(self, args, **_kwargs):
+    def run(self, args, *, timeout, **_kwargs):
         tool, _, _, *args = args
+        self.calls.append((args, timeout))
         data = self.helm(args) if tool == "helm" else self.kube(args)
         if data is False:
             stderr = b"x" * commands.STDERR_LIMIT + f"{tool} detail".encode()
             raise subprocess.CalledProcessError(1, args, stderr=stderr)
-        return subprocess.CompletedProcess(args, 0, json.dumps(data).encode())
+        output = data if isinstance(data, str) else json.dumps(data)
+        return subprocess.CompletedProcess(args, 0, output.encode())
 
     def helm(self, args):
         if args[0] == "list":
@@ -135,31 +176,80 @@ class FakeCommands:
         if args[0] == "status":
             if "--revision" not in args:
                 return self.current
-            saved = deepcopy(self.previous)
+            saved = deepcopy(self.history[int(args[-1])])
             if self.mode == "guard-fails":
                 saved["version"] = 4
             return saved
         if args[0] == "rollback":
             return self.rollback(args)
+        if args[0] == "template":
+            return self.render(args)
+        if "--no-hooks" in args:
+            return self.slot_sync(args)
         if "--dry-run=server" in args:
-            return self.status(7, "pending-upgrade", NEW, self.applied)
+            return self.status(
+                7, "pending-upgrade", NEW, self.applied, slot=self.render_slot
+            )
         return self.upgrade()
+
+    @staticmethod
+    def values(args):
+        return json.loads(Path(args[args.index("-f") + 1]).read_text())
+
+    def render(self, args):
+        assert Path(args[2]).name == "incumbent"
+        slot = self.values(args)["cutover"]["refreshSlot"]
+        if self.mode == "sync-wrong-selector":
+            slot = FORMER_SLOT
+        return self.synced(0, "", slot)["manifest"]
+
+    def synced(self, version, state, slot):
+        seed = deployment(release.API, OLD)
+        if slot == SLOT:
+            seed["spec"]["replicas"] = 0
+            if self.mode == "sync-extra-change":
+                seed["spec"]["template"]["spec"]["nodeName"] = "unplanned"
+        if self.mode == "sync-chart-mismatch":
+            seed["spec"]["paused"] = True
+        return self.status(version, state, OLD, seed, slot=slot)
+
+    def slot_sync(self, args):
+        config = self.values(args)
+        self.mutations.append(("slot-sync", config))
+        if self.mode == "sync-fails":
+            return False
+        version = 8 if self.mode == "sync-readback" else 7
+        slot = self.live_slot = config["cutover"]["refreshSlot"]
+        self.current = self.history[version] = self.synced(
+            version, "deployed", slot
+        )
+        return True
 
     def rollback(self, args):
         self.mutations.append(("helm", args[:3]))
         row = self.live[release.API]
-        if release._annotations(self.applied):
+        upgraded = self.current["config"]["images"][release.API] == NEW
+        if upgraded and release._annotations(self.applied):
             # The previous manifest has no annotations. Helm deletes the map.
             row["spec"]["template"]["metadata"].pop("annotations", None)
         row["metadata"]["resourceVersion"] = "2"
-        self.current = {**self.previous, "version": 8}
+        target = self.history[int(args[2])]
+        self.live_slot = target["config"]["cutover"]["refreshSlot"]
+        version = self.current["version"] + 1
+        self.current = {**target, "version": version}
+        self.current["info"] = {"status": "deployed"}
+        self.history[version] = self.current
         return True
 
     def upgrade(self):
         self.mutations.append(("upgrade", NEW))
         if self.mode == "no-revision":
             return False
-        self.current = self.status(7, "pending-upgrade", NEW, self.applied)
+        revision = self.current["version"] + 1
+        self.current = self.status(
+            revision, "pending-upgrade", NEW, self.applied
+        )
+        self.live_slot = self.render_slot
         self.live[release.API]["spec"]["template"]["metadata"][
             "annotations"
         ].update(release._annotations(self.applied))
@@ -168,7 +258,7 @@ class FakeCommands:
             return False
         failed = self.mode in {"failed", "both-fail"}
         self.current = self.status(
-            7, "failed" if failed else "deployed", NEW, self.applied
+            revision, "failed" if failed else "deployed", NEW, self.applied
         )
         self.order.append("helm")
         self.helm_finished.set()
@@ -177,10 +267,9 @@ class FakeCommands:
     def kube(self, args):
         match = (args[0], args[1])
         if match == ("get", "service"):
-            slot = "seed" if self.mode == "rendered-non-seed" else SLOT
-            spec = {"selector": {commands.SLOT: slot}}
-            spec["clusterIP"] = "192.0.2.10"
-            return {"metadata": {"uid": "service"}, "spec": spec}
+            result = service(self.live_slot)
+            result["spec"]["clusterIP"] = "192.0.2.10"
+            return result
         if match == ("get", "deployments"):
             return {"items": list(self.live.values())}
         if match == ("get", "nodes"):
@@ -259,9 +348,8 @@ class FakeCommands:
         self.mutations.append((name, value))
         if name == ROUTED:
             for change in operations:
-                if change["op"] == "replace":
-                    group, index, _ = change["path"].split("/")[-3:]
-                    template["spec"][group][int(index)]["image"] = value
+                self.patch_template(template, change)
+            self.routed_templates.append(deepcopy(self.live[name]))
         else:
             version = self.live[name]["metadata"]["resourceVersion"]
             if self.mode == "patch-fails" or operations[1]["value"] != version:
@@ -270,27 +358,54 @@ class FakeCommands:
                 template["metadata"]["annotations"] = value
         return True
 
+    @staticmethod
+    def patch_template(template, change):
+        if change["op"] == "test":
+            return
+        *path, key = change["path"].split("/")[3:]
+        parent = template
+        for component in path:
+            parent = (
+                parent[int(component)]
+                if isinstance(parent, list)
+                else parent[component]
+            )
+        if change["op"] == "remove":
+            del parent[key]
+        else:
+            parent[key] = change["value"]
+
 
 class ReleaseTests(unittest.TestCase):
-    def run_release(self, mode, *, slot=SLOT, options=(), answers=()):
-        fake = FakeCommands(mode, answers=answers)
+    def run_release(
+        self,
+        mode,
+        *,
+        slot=SLOT,
+        options=(),
+        promoted=False,
+        answers=(),
+        incumbent_chart=True,
+    ):
+        fake = FakeCommands(
+            mode, slot=slot, promoted=promoted, answers=answers
+        )
         clock = release.time.monotonic
         if mode == "slow-endpoint":
             fake.live[ROUTED]["spec"]["template"]["spec"][
                 "terminationGracePeriodSeconds"
             ] = 145
         with TemporaryDirectory() as directory:
-            manifest = Path(directory) / "rendered.yaml"
-            document = json.dumps(fake.applied)
-            if mode == "rendered-non-seed":
-                document += "\n---\n" + json.dumps(
-                    {
-                        "kind": "Service",
-                        "metadata": {"name": release.API},
-                        "spec": {"selector": {commands.SLOT: SLOT}},
-                    }
-                )
-            manifest.write_text(document)
+            root = Path(directory)
+            render = root / "rendered.yaml"
+            render.write_text(manifest(fake.applied, fake.render_slot))
+            journal = root / "refresh.json"
+            active = {"slot": slot, "manifest": MANIFEST}
+            journal.write_text(json.dumps({"active": active}))
+            journal.chmod(0o600)
+            chart = root / "incumbent"
+            if promoted and incumbent_chart:
+                chart.mkdir()
             out, err = StringIO(), StringIO()
             with (
                 patch.object(
@@ -300,15 +415,13 @@ class ReleaseTests(unittest.TestCase):
                         "release",
                         "fixture",
                         "fixture",
-                        slot,
-                        str(manifest),
+                        str(root) if slot else "",
+                        str(render),
                         *options,
                     ],
                 ),
                 patch.object(subprocess, "run", fake.run),
-                patch.object(
-                    verify, "HTTPConnection", return_value=fake.version
-                ),
+                patch.object(verify, "HTTPConnection", fake.connect),
                 patch.object(
                     verify, "read_secret", return_value="fixture-key"
                 ),
@@ -322,6 +435,7 @@ class ReleaseTests(unittest.TestCase):
                     {
                         "K3S_RELEASE_REVISION": REVISION,
                         "API_KEY_FILE": "/example/key",
+                        "K3S_INCUMBENT_CHART": str(chart),
                     },
                 ),
                 redirect_stdout(out),
@@ -329,6 +443,110 @@ class ReleaseTests(unittest.TestCase):
             ):
                 code = release.main()
         return fake, code, out.getvalue(), err.getvalue()
+
+    def test_promotion_syncs_incumbent_values_before_upgrade(self):
+        fake, code, out, err = self.run_release("helm-first", promoted=True)
+        self.assertEqual(0, code, err)
+        config = deepcopy(fake.previous["config"])
+        config["cutover"]["refreshSlot"] = SLOT
+        self.assertEqual(
+            [("slot-sync", config), ("upgrade", NEW), (ROUTED, NEW)],
+            fake.mutations,
+        )
+        self.assertEqual(SLOT, fake.live_slot)
+        self.assertIn("release_slot_sync=ok", out)
+        self.assertIn("release_slot_sync_revision=7", out)
+        self.assertIn("release_revision=8", out)
+        upgrades = [a for a, _ in fake.calls if a[0] == "upgrade"]
+        self.assertEqual(3, len(upgrades))  # preview, slot-sync and release
+        for args in upgrades[1:]:
+            self.assertEqual(release.WAIT, tuple(args[-len(release.WAIT) :]))
+
+    def test_interrupted_slot_sync_rolls_forward(self):
+        for mode in ("resume-failed", "resume-pending"):
+            with self.subTest(mode=mode):
+                fake, code, out, err = self.run_release(mode, promoted=True)
+                self.assertEqual(0, code, err)
+                self.assertEqual(
+                    [
+                        ("helm", ["rollback", "fixture", "7"]),
+                        ("upgrade", NEW),
+                        (ROUTED, NEW),
+                    ],
+                    fake.mutations,
+                )
+                self.assertIn("release_slot_sync=resumed", out)
+                self.assertIn("release_slot_sync_revision=8", out)
+                self.assertIn("release_revision=9", out)
+
+    def test_failed_slot_sync_reports_without_rollback(self):
+        for mode, guard in (
+            ("sync-fails", "helm upgrade failed"),
+            ("sync-readback", "slot-sync Helm read-back"),
+        ):
+            with self.subTest(mode=mode):
+                fake, code, out, err = self.run_release(mode, promoted=True)
+                self.assertEqual(1, code)
+                self.assertIn(guard, err)
+                self.assertIn("release_slot_sync=failed", out)
+                self.assertEqual(["slot-sync"], [m[0] for m in fake.mutations])
+
+    def test_slot_sync_requires_the_incumbent_chart(self):
+        fake, code, out, err = self.run_release(
+            "helm-first", promoted=True, incumbent_chart=False
+        )
+        self.assertEqual(1, code)
+        self.assertIn("incumbent chart required for slot-sync", err)
+        self.assertNotIn("release_slot_sync=", out)
+        self.assertEqual([], fake.mutations)
+
+    def test_route_reads_require_a_service_read_back(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        with self.assertRaisesRegex(
+            commands.ReleaseError, "missing Service read-back"
+        ):
+            transaction.route_selector()
+
+    def test_equal_slots_skip_sync(self):
+        fake, code, out, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        self.assertNotIn(7, fake.history)
+        self.assertIn("release_revision=7", out)
+
+    def test_unplanned_renders_and_failed_revisions_refuse_first(self):
+        for mode, guard, promoted in (
+            ("sync-extra-change", "slot-sync render diff", True),
+            ("sync-chart-mismatch", "incumbent chart and values", True),
+            ("sync-wrong-selector", "slot-sync Service selector", True),
+            ("resume-upgrade", "slot-sync resume target", True),
+            ("resume-failed", "incumbent Helm status", False),
+        ):
+            with self.subTest(mode=mode):
+                fake, code, _, err = self.run_release(mode, promoted=promoted)
+                self.assertEqual(1, code)
+                self.assertIn(guard, err)
+                self.assertEqual([], fake.mutations)
+
+    def test_failed_upgrade_rolls_back_to_sync_with_live_slot(self):
+        fake, code, _, err = self.run_release("failed", promoted=True)
+        self.assertEqual(1, code)
+        self.assertIn("release_rollback=ok", err)
+        self.assertIn(("helm", ["rollback", "fixture", "7"]), fake.mutations)
+        self.assertEqual(9, fake.current["version"])
+        self.assertEqual(fake.history[7]["config"], fake.current["config"])
+        self.assertEqual(SLOT, fake.live_slot)
+
+    def test_routed_drain_rolls_with_image_and_is_restored(self):
+        fake, code, _, err = self.run_release("failed", promoted=True)
+        self.assertEqual(1, code)
+        self.assertIn("release_rollback=ok", err)
+        rolled, restored = fake.routed_templates
+        self.assertEqual(NEW, release._api_image(rolled))
+        self.assertEqual(
+            (145, {"sleep": {"seconds": 8}}), release._drain_values(rolled)
+        )
+        self.assertEqual(OLD, release._api_image(restored))
+        self.assertEqual((45, None), release._drain_values(restored))
 
     def test_capacity_refusal_precedes_upgrade(self):
         fake, code, out, _ = self.run_release("low-cpu")
@@ -340,6 +558,8 @@ class ReleaseTests(unittest.TestCase):
         fake, code, out, err = self.run_release("slow-endpoint")
         self.assertEqual(0, code, err)
         self.assertEqual(2, fake.endpoint_reads)
+        peer, port = fake.connect.call_args.args
+        self.assertEqual(("192.0.2.10", 8000), (peer, port))
         self.assertEqual(2, fake.version.request.call_count)
         fake.version.request.assert_called_with(
             "GET",
@@ -410,7 +630,7 @@ class ReleaseTests(unittest.TestCase):
             ),
         ):
             os.environ.pop("API_KEY_FILE", None)
-            verify._version_plan(row)
+            verify._version_plan(row, MANIFEST)
 
     def test_helm_finishes_first(self):
         fake, code, _, err = self.run_release("helm-first")

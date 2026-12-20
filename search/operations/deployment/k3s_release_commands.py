@@ -6,6 +6,9 @@ import sys
 from search.operations.deployment.k3s_refresh_record import API, SLOT
 from search.serialization import strict_json
 
+HELM_WAIT_SECONDS = 300
+WAIT = ("--wait", "--timeout", f"{HELM_WAIT_SECONDS}s")
+ROLLBACK_SECONDS = HELM_WAIT_SECONDS + 60
 STDERR_LIMIT = 2048
 
 
@@ -53,16 +56,22 @@ def _api_container(row):
     return container
 
 
+def _status(release):
+    return release["info"]["status"]
+
+
 class ReleaseCommands:
     """Hold one release's scope, commands and Service read-back."""
 
-    def __init__(self, name, namespace, slot):
+    def __init__(self, name, namespace, slot, manifest=None):
         self.name = name
         self.namespace = namespace
         self.scope = ("--namespace", namespace)
         self.slot = slot
+        self.manifest = manifest
         self.routed = f"{API}-{slot}" if slot and slot != "seed" else None
         self.route = None
+        self.resume = self.version_plan = None
 
     def helm(self, *args, timeout=20):
         return _run("helm", self.scope, args, timeout)
@@ -109,14 +118,18 @@ class ReleaseCommands:
                 "non-seed Service selector requires a slot",
             )
 
-    def check_routed_deployment(self, row):
+    def route_selector(self):
         if (route := self.route) is None:
             raise ReleaseError("missing Service read-back")
+        return route[1]
+
+    def check_routed_deployment(self, row):
+        selector = self.route_selector()
         labels = _template(row)["metadata"]["labels"]
         _require(
             row["spec"]["selector"]["matchLabels"].get(SLOT) == self.slot
             and all(
-                labels.get(key) == value for key, value in route[1].items()
+                labels.get(key) == value for key, value in selector.items()
             ),
             "routed Deployment selector",
         )
