@@ -302,7 +302,15 @@ def workflow_runs(number, info):
 
 def latest_runs(rows, previous):
     latest = {}
-    for row in sorted(rows, key=lambda run: (run["created_at"], run["id"])):
+    # Draft runs can be skipped even when they sort after the ready run.
+    for row in sorted(
+        rows,
+        key=lambda run: (
+            run.get("conclusion") != "skipped",
+            run["created_at"],
+            run["id"],
+        ),
+    ):
         if row["id"] not in previous:
             latest[row["workflow_id"]] = row
     return {row["check_suite_id"]: row for row in latest.values()}
