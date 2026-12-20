@@ -3,7 +3,6 @@
 import hashlib
 import itertools
 import json
-import os
 import socket
 import ssl
 import threading
@@ -12,6 +11,7 @@ import unittest
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from ssl import SSLCertVerificationError
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -111,32 +111,42 @@ class LoopbackTransportTests(unittest.TestCase):
         handler.end_headers()
 
     def test_header_and_body_share_the_absolute_request_deadline(self):
-        release = threading.Event()
+        now = 100.0
+        deadline = now + 0.5
+        response = Response(wire(), [], chunk_size=1)
+        read = response.read1
 
-        def write_response(handler):
-            release.wait(0.30)
-            raw = wire()
-            self.send_headers(handler, len(raw))
-            release.wait(2)
-            handler.wfile.write(raw)
+        def receive_headers():
+            nonlocal now
+            now += 0.25
+            return response
 
+        def receive_body(size):
+            nonlocal now
+            now += 0.25
+            return read(size)
+
+        connection = Mock()
+        connection.getresponse.side_effect = receive_headers
         with (
-            self.serve(write_response),
-            patch.dict(
-                os.environ, {"HTTP_PROXY": "http://untrusted.example.test"}
+            patch.object(
+                source, "time", SimpleNamespace(monotonic=lambda: now)
             ),
+            patch.object(source, "_PageConnection", return_value=connection),
+            patch.object(
+                source,
+                "Thread",
+                side_effect=lambda *, target, daemon: SimpleNamespace(
+                    start=target
+                ),
+            ),
+            patch.object(response, "read1", side_effect=receive_body) as body,
+            self.assertRaises(source.MetadataSourceError) as caught,
         ):
-            started = time.monotonic()
-            try:
-                with self.assertRaises(
-                    (source.MetadataSourceError, TimeoutError)
-                ) as caught:
-                    source.fetch_page(None, 1, started + 0.5)
-            finally:
-                elapsed = time.monotonic() - started
-                release.set()
-        self.assertLess(elapsed, 0.67)
+            source.fetch_page(None, 1, deadline)
         self.assertEqual("timeout", caught.exception.code)
+        body.assert_called_once()
+        self.assertEqual(1, response.closed)
 
     def test_truncated_declared_length_retries_the_download(self):
         requests = []

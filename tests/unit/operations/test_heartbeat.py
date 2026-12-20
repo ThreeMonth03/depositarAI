@@ -1,6 +1,7 @@
 """Exercise heartbeat delivery and deployment with loopback fixtures only."""
 
 import fcntl
+import http.client
 import io
 import json
 import logging
@@ -18,9 +19,8 @@ from collections import deque
 from contextlib import redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from time import monotonic, sleep
 from types import SimpleNamespace
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 from zipfile import ZipFile
 
 from search.operations import cli, config
@@ -100,6 +100,56 @@ class HeartbeatFixtures(unittest.TestCase):
             code = cli.main(["--config", str(product), *args])
         self.assert_sanitized(output.getvalue(), error.getvalue())
         return code, json.loads(output.getvalue() or error.getvalue())
+
+
+class HeartbeatDeadlineTests(HeartbeatFixtures):
+    def test_ping_reply_body_shares_the_total_timeout(self):
+        now = 100.0
+        deadline = now + 2
+        body_reads = []
+
+        def run_worker(command, *, input, timeout, **_options):
+            nonlocal now
+            task = strict_json(input)
+            if task["action"] == "probe":
+                now += 0.75
+                return subprocess.CompletedProcess(command, 0, b"ok")
+
+            def stall_body(size):
+                nonlocal now
+                body_reads.append(size)
+                now += timeout
+                self.assertLess(now, deadline)
+                raise subprocess.TimeoutExpired(command, timeout)
+
+            wire = io.BytesIO(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
+            response = http.client.HTTPResponse(
+                Mock(makefile=Mock(return_value=wire))
+            )
+            response.begin()
+            with patch.object(wire, "read", side_effect=stall_body):
+                connection.getresponse.return_value = response
+                code = runner._network_call(task)
+            return subprocess.CompletedProcess(command, 0, code.encode())
+
+        with (
+            patch.object(runner, "monotonic", lambda: now),
+            patch.object(runner.subprocess, "run", side_effect=run_worker),
+            patch.object(runner, "_connection") as connect,
+        ):
+            connection = connect.return_value
+            result = runner.run_once(
+                self.root / "heartbeat",
+                ["fixture-worker"],
+                URLS["host"],
+                "https://website.example.test",
+                True,
+                2,
+            )
+
+        self.assertEqual([2, 2], body_reads)
+        self.assertIsNone(result["last_sent"])
+        self.assertEqual(result["last_attempt"]["delivery"], "timeout")
 
 
 class HeartbeatSettingsTests(HeartbeatFixtures):
@@ -411,9 +461,6 @@ class LoopbackHandler(BaseHTTPRequestHandler):
         self.send_header("Location", f"/{OFFICE_ID}")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        if self.server.reply_stall:
-            sleep(self.server.reply_stall)
-            return
         self.wfile.write(body)
 
 
@@ -428,7 +475,6 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
         server.pings = []
         server.ping_status = deque()
         server.ping_replies = deque()
-        server.reply_stall = 0
         server.health_status = 200
         server.home = HOME
         server.javascript = (200, b"void 0", "application/javascript")
@@ -662,14 +708,6 @@ socket.getaddrinfo = lambda _, *args, **kw: resolve("127.0.0.1", *args, **kw)
                     rejected["last_attempt"]["delivery"], "response_rejected"
                 )
         self.assertEqual(len(self.sink.pings), 5)
-
-    def test_ping_reply_body_shares_the_total_timeout(self):
-        self.sink.reply_stall = 3
-        start = monotonic()
-        result = self.heartbeat(timeout=2)
-        self.assertLess(monotonic() - start, 2)
-        self.assertIsNone(result["last_sent"])
-        self.assertEqual(result["last_attempt"]["delivery"], "timeout")
 
     def test_frontend_rejects_missing_empty_or_wrong_type_assets(self):
         for response in (

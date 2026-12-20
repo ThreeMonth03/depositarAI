@@ -118,6 +118,7 @@ filterwarnings = [
 ]
 markers = [
     "unit: fast checkout tests",
+    "performance: opt-in checks with real elapsed-time thresholds",
     "integration: checkout contracts and runtime fixtures",
     "image: tests selected for a built image",
     "web: website tests and fixtures",
