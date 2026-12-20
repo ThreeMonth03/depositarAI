@@ -531,6 +531,24 @@ def set_api_replicas(cluster, slot, row, replicas):
     )
 
 
+def warm_rollback_target(cluster, state):
+    active = state["active"]
+    slot = active["slot"]
+    pending = state["pending"]
+    service = cluster.service(state["service_uid"], timeout=5)
+    routed = service["spec"]["selector"][SLOT]
+    check(routed in {slot, pending["slot"]})
+    deployment = cluster.get("deployment", name(slot), timeout=5)
+    replicas = deployment["spec"]["replicas"]
+    if replicas and routed == slot:
+        return
+    # Manual recovery can wait for a cold start before it fences the route.
+    cluster.deadline += MAX_ROLLOUT_WAIT + ROLLOUT_TIMEOUT_MARGIN
+    if not replicas:
+        set_api_replicas(cluster, slot, deployment, 1)
+    wait_for_api(cluster, active)
+
+
 def idle_api(cluster, state, slot, progress, *, wait=True):
     # A queued forward patch must be fenced before idling its target.
     try:
@@ -607,7 +625,8 @@ def retire(cluster, cfg, state, root, progress):
     slot = previous["slot"]
     prior = progress.idle_api
     if previous.get("idle_retry"):
-        # Foreground deletion waits for the Pods even if this retry fails.
+        # Keep cleanup marked failed until foreground deletion verifies drain.
+        progress.idle_api = "failed"
         idle_api(cluster, state, slot, progress, wait=False)
     old = name(slot)
     cluster.call(
@@ -741,14 +760,18 @@ def build_candidate(cluster, cfg, state, save, root, candidate, progress):
     progress.stage = "deploy_candidate"
     deploy(cluster, cfg["cache_claim"], active, candidate, binding, password)
     progress.stage = "candidate_readiness"
+    wait_for_api(cluster, candidate)
+
+
+def wait_for_api(cluster, release):
     cluster.call(
         "rollout",
         "status",
-        "deployment/" + name(candidate["slot"]),
+        "deployment/" + name(release["slot"]),
         timeout=MAX_ROLLOUT_WAIT + ROLLOUT_TIMEOUT_MARGIN,
         kubectl_timeout_margin=ROLLOUT_TIMEOUT_MARGIN,
     )
-    cluster.probe(cluster.target(candidate)[1], candidate)
+    cluster.probe(cluster.target(release)[1], release)
 
 
 def promote(cluster, cfg, state, save, service, deadline, progress):
@@ -886,6 +909,7 @@ def run(cfg, *, rollback=False, progress=None):
         state = _read_state(cluster, cfg, fd, rollback=rollback)
         if schedule is None:
             progress.stage = "recover"
+            warm_rollback_target(cluster, state)
             recover(cluster, state, save, release_index(cfg["seed"]), progress)
             return {"status": "rolled_back"}
         check("pending" not in state)

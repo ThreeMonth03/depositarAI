@@ -73,6 +73,9 @@ spec:
   {{- $replicas = 0 }}
   {{- end }}
   {{- end }}
+  {{- if and $refreshAPI (ne $cutover.refreshSlot "seed") }}
+  {{- $replicas = 0 }}
+  {{- end }}
   replicas: {{ $replicas }}
   {{- if $claim }}
   serviceName: {{ $group }}-peer

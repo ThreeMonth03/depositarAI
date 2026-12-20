@@ -912,8 +912,11 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    記錄的 slot 與 refresh journal 不同，先用 `K3S_INCUMBENT_CHART` 指定發行包
    保留的現役 chart，搭配現役 values 建立 slot-sync revision。只修改
    `cutover.refreshSlot`，渲染結果只允許改動 API Service 的 slot selector
-   和 seed replicas。讀回新的 `deployed` revision，確認現役 Service
-   selector 維持原值，再以此 revision 作為回滾目標。缺少現役 chart 時
+   和 seed replicas。#1093 AC-3 的容量預算按渲染結果計算。Helm 選擇
+   refresh slot 時，seed API 為零副本，釋出 2,000 mCPU 與 2 GiB 的
+   requests。若須復原至 seed，先啟動並驗證，再切回路由。
+   讀回新的 `deployed` revision，確認現役 Service selector 維持原值，
+   再以此 revision 作為回滾目標。缺少現役 chart 時
    會拒絕 slot-sync。輸出 `release_slot_sync=ok|resumed|failed`。失敗或
    中斷時不要執行 `helm rollback <現役 revision>`，那會把 Service 改回舊
    slot。保持 lease 並重新執行本函式：最新 revision 為 `failed` 或
@@ -2115,6 +2118,7 @@ and require its mount before starting the refresh service.
 - 使用專用 namespace 的操作憑證，允許讀 Pods、EndpointSlices、Deployments
   和 Service，建立／清除 standby Deployments、ConfigMaps、Secrets，及
   patch standby Deployments 的 replicas 和 conversation API Service。
+  零副本的 seed 復原時也須允許 patch seed Deployment 的 replicas。
   [憑證預檢](#k3s-internal-tls)沿用 refresh 的
   CA 檔和索引連線。先驗收節點到兩個後端與 API 的私有路徑。
   同一 root 的 flock 涵蓋準備、等候及切換。維護者須停用 timer、確認 service
@@ -2131,11 +2135,12 @@ and require its mount before starting the refresh service.
 - 排程結果 `deferred`（退出碼 0）代表延至下次排程。原因
   `prepare_deadline` 表示準備超時或剩餘時間不足以完成下一批向量，
   `promotion_window_missed` 表示錯過仍能保留驗證與撤回預算的切換時間。
-  原路由持續服務，heartbeat 仍依獨立探測判定健康。若已建立候選，沿用
-  失敗候選的保留規則。確認現役路由後，將候選記為 `previous` 並縮至零個
-  replicas。Pod 終止後釋放 requests。若輸出 `candidate_scale_down_error`，
-  檢查 standby 的副本數與 refresh 權限。下次建立候選前仍會清除舊 standby。
-  重複延後時，檢查
+  原路由持續服務，heartbeat 仍依獨立探測判定健康。確認現役路由後，
+  將失敗候選記為 `previous` 並縮至零副本，等候 Pod 終止並釋放 requests。
+  `idle_api` 記錄縮減結果（`ok`、`failed` 或 `skipped`）。若輸出
+  `candidate_scale_down_error`，檢查副本數與 refresh 權限。下次建立候選前
+  會重試失敗的縮減並清除舊 standby。成功切換後，原現役 refresh slot
+  維持暖機，直到下次清除。重複延後時，檢查
   journal 的 `stage` 及來源、建索引或冷啟耗時，再確認現役健康。
 - 切換前在隔離環境完成遲啟、重複、驗證失敗及向量重用的受控測試。
   核對拒絕結果，並確認原路由與現役 writer 保持原狀。
@@ -2145,6 +2150,7 @@ and require its mount before starting the refresh service.
   refresh 驗收。
 - 如果留下 `pending`，保持排程停用並從相同 checkout 執行
   `python3.13 -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --rollback`。
+  原 API 若為零副本，先啟動並驗證它，再切回路由。
   清除 `pending` 前須確認 Service 只有原 API endpoint，且原 release、
   manifest 與具認證的 readiness 皆通過。
   反向切回 Compose 前須停止 timer、等待 writer 結束並處理 pending。

@@ -115,7 +115,7 @@ static-k3s-fixtures:
 	  -m scripts.ci.unittest_proof k3s-fixtures -v tests.unit.deployment.k3s.test_access \
 	  tests.unit.deployment.k3s.test_affinity tests.unit.deployment.k3s.test_preflight \
 	  tests.unit.deployment.k3s.test_chart tests.unit.deployment.k3s.test_visibility \
-	  tests.unit.deployment.k3s.test_runbook \
+	  tests.unit.deployment.k3s.test_runbook tests.unit.deployment.k3s.test_refresh_budget \
 	  tests.unit.deployment.k3s.test_capacity tests.unit.deployment.k3s.test_release \
 	  tests.unit.deployment.k3s.test_scratch_cleanup
 

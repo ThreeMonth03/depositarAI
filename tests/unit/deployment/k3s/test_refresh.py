@@ -36,6 +36,7 @@ pytestmark = [pytest.mark.image, pytest.mark.api_checkout]
 
 SERVICE_IP = "10.91.0.10"
 POD_IP = "10.91.0.11"
+SEED_POD_IP = "192.0.2.12"
 REVISION = "1" * 40
 KEY = "a" * 64
 EXTENT_A, EXTENT_B = [121, 25], [139.7, 35.6]
@@ -289,10 +290,10 @@ class RefreshTests(unittest.TestCase):
             ),
         )
         self.use_patch(self.cluster, "call", self.kube_call)
-        self.use_patch(self.cluster, "target", lambda r: (r["slot"], POD_IP))
         self.use_patch(
-            self.cluster, "endpoints", lambda _: [(self.routed, POD_IP)]
+            self.cluster, "target", lambda r: self.target(r["slot"])
         )
+        self.use_patch(self.cluster, "endpoints", self.endpoints)
         self.use_patch(refresh, "deploy", self.deploy)
         self.use_patch(
             refresh.source_identity,
@@ -450,9 +451,20 @@ class RefreshTests(unittest.TestCase):
         if kind == "pods":
             slot = args[1].removeprefix(refresh.SLOT + "=")
             return {"items": self.standby_pods(refresh.name(slot))}
+        if args[0] == "filtered-embedding":
+            return self.deployment("seed")
         if "--ignore-not-found" in args:
             return self.standbys.get(args[0])
         return json.loads(json.dumps(self.standbys[args[0]]))
+
+    def target(self, slot):
+        self.assertEqual(1, self.replicas[slot])
+        return slot, SEED_POD_IP if slot == "seed" else POD_IP
+
+    def endpoints(self, service):
+        if service == refresh.API:
+            return [self.target(self.routed)]
+        return [("fixture-backend", POD_IP)]
 
     def deployment(self, slot):
         selector = {refresh.SLOT: slot}
@@ -518,8 +530,8 @@ class RefreshTests(unittest.TestCase):
         return [pod] * spec["replicas"]
 
     def change_standby(self, verb, kind, deployment, *args):
-        self.assertNotEqual(refresh.name(self.routed), deployment)
         if verb == "delete":
+            self.assertNotEqual(refresh.name(self.routed), deployment)
             if kind == "deployment":
                 self.standbys.pop(deployment, None)
             return
@@ -529,12 +541,19 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(row["metadata"]["uid"], patch[0]["value"])
         slot = row["spec"]["selector"]["matchLabels"][refresh.SLOT]
         self.assertEqual(slot, patch[1]["value"])
+        replicas = patch[2]["value"]
         self.assertEqual(
-            {"op": "replace", "path": "/spec/replicas", "value": 0}, patch[2]
+            {"op": "replace", "path": "/spec/replicas", "value": replicas},
+            patch[2],
         )
+        if replicas == 0:
+            self.assertNotEqual(self.routed, slot)
+        else:
+            self.assertEqual(1, replicas)
+            self.assertEqual(0, row["spec"]["replicas"])
         if self.scale_error:
             raise self.scale_error
-        row["spec"]["replicas"] = patch[2]["value"]
+        row["spec"]["replicas"] = replicas
 
     def deploy(self, _cluster, _claim, active, candidate, binding, _password):
         path = self.root / candidate["slot"] / access.BINDING_NAME
@@ -600,11 +619,11 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(
             "Bearer " + KEY, dict(request.headers)["Authorization"]
         )
-        slot = (
-            self.routed
-            if peer == SERVICE_IP
-            else next(reversed(self.manifests))
-        )
+        slot = {
+            SERVICE_IP: self.routed,
+            SEED_POD_IP: "seed",
+            POD_IP: next(reversed(self.manifests)),
+        }[peer]
         self.probes.append((peer, slot, path))
         if path == "/readyz":
             if peer == POD_IP:
@@ -789,6 +808,15 @@ class RefreshTests(unittest.TestCase):
             self.run_window()
         candidate = self.state()["pending"]
         self.assertEqual(candidate["slot"], self.routed)
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        with (
+            patch.object(refresh, "wait_for_api", side_effect=TimeoutError),
+            self.assertRaises(TimeoutError),
+        ):
+            self.run_window(rollback=True)
+        self.assertEqual(1, self.replicas["seed"])
+        self.assertEqual([candidate["slot"]], self.patches)
+
         self.set_window(minute=30)
         self.assertEqual(
             (0, {"status": "rolled_back", "idle_api": "ok"}),
@@ -796,6 +824,7 @@ class RefreshTests(unittest.TestCase):
         )
         self.assert_rolled_back()
         self.assertEqual([candidate["slot"], "seed"], self.patches)
+        self.assertIn((SEED_POD_IP, "seed", "/readyz"), self.probes[-3:])
         self.assertEqual(candidate, self.state()["previous"])
         self.assertEqual(0, self.replicas[candidate["slot"]])
 
@@ -999,7 +1028,7 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertEqual([], self.patches)
         self.assert_rolled_back()
-        self.assertEqual(0, self.replicas[self.deployed_candidate["slot"]])
+        self.assertEqual(0, self.replicas[self.state()["previous"]["slot"]])
 
     def test_candidate_manifest_mismatch_fails_before_readiness_retry(self):
         self.wrong_candidate_manifest = True
@@ -1197,10 +1226,18 @@ class RefreshTests(unittest.TestCase):
         error = subprocess.CalledProcessError(
             1, "scale", stderr=b"private command output"
         )
+
+        def refuse_scale(_cluster, slot):
+            state = self.state()
+            self.assertNotIn("pending", state)
+            self.assertEqual(slot, state["previous"]["slot"])
+            self.assertTrue(state["previous"]["idle_retry"])
+            raise error
+
         scale = self.use_patch(
             refresh,
             "scale_down_candidate",
-            side_effect=error,
+            side_effect=refuse_scale,
             wraps=refresh.scale_down_candidate,
         )
         self.set_window()
@@ -1248,7 +1285,10 @@ class RefreshTests(unittest.TestCase):
     def fail_scale_retry(self):
         self.candidate_status.side_effect = [200, 503]
         scale = self.use_patch(
-            refresh, "scale_down_candidate", side_effect=TimeoutError
+            refresh,
+            "scale_down_candidate",
+            side_effect=TimeoutError,
+            wraps=refresh.scale_down_candidate,
         )
         with (
             redirect_stderr(StringIO()),
@@ -1277,7 +1317,8 @@ class RefreshTests(unittest.TestCase):
         self.assertNotIn(standby, self.replicas)
 
     def test_failed_scale_retry_is_reported_while_pods_remain(self):
-        _, standby = self.fail_scale_retry()
+        scale, standby = self.fail_scale_retry()
+        scale.side_effect = None
         running = {"metadata": {}, "status": {"phase": "Running"}}
         with (
             patch.object(self.cluster, "pods", return_value=[running]),

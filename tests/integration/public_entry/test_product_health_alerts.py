@@ -5,7 +5,7 @@ import unittest
 from base64 import b64encode
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import yaml
 
@@ -153,6 +153,86 @@ class ProductHealthReaderTests(unittest.TestCase):
         client.get.assert_called_with(
             "/apis/apps/v1", "statefulsets", workload_name
         )
+
+    def test_api_readiness_follows_service_selector(self):
+        api = "conversation-api"
+        component = "app.kubernetes.io/component"
+        slot_tag = "depositarai-catalog-slot"
+        slot = "0123456789abcdef"
+
+        def deployment(name, slot, replicas, ready, role=api):
+            labels = {component: role, slot_tag: slot}
+            return {
+                "metadata": {"name": name},
+                "spec": {
+                    "replicas": replicas,
+                    "template": {"metadata": {"labels": labels}},
+                },
+                "status": {"replicas": replicas, "readyReplicas": ready},
+            }
+
+        for routed, seed_ready, slot_ready, expected in (
+            ("seed", 1, 0, 1),
+            (slot, 0, 1, 1),
+            (slot, 0, 0, 0),
+        ):
+            with self.subTest(routed=routed, slot_ready=slot_ready):
+                client = Mock()
+                client.get.side_effect = [
+                    {"spec": {"selector": {component: api, slot_tag: routed}}},
+                    {
+                        "items": [
+                            deployment(api, "seed", seed_ready, seed_ready),
+                            deployment(f"{api}-{slot}", slot, 1, slot_ready),
+                            deployment("other", slot, 1, 1, role="other"),
+                        ]
+                    },
+                ]
+                self.assertEqual(
+                    health.workload_sample(client, api, "deployments"),
+                    f'{READY}{{workload="{api}"}} {expected}\n',
+                )
+                self.assertEqual(
+                    client.get.call_args_list,
+                    [
+                        call("/api/v1", "services", api),
+                        call("/apis/apps/v1", "deployments"),
+                    ],
+                )
+
+    def test_api_readiness_fails_without_one_routed_deployment(self):
+        api = "conversation-api"
+        component = "app.kubernetes.io/component"
+        slot_tag = "depositarai-catalog-slot"
+        labels = {component: api, slot_tag: "seed"}
+        ready = {
+            "spec": {
+                "replicas": 1,
+                "template": {"metadata": {"labels": labels}},
+            },
+            "status": {"replicas": 1, "readyReplicas": 1},
+        }
+        unmatched = {**labels, slot_tag: "0123456789abcdef"}
+        for case, responses in (
+            ("missing service", [None]),
+            ("no selector", [{"spec": {}}]),
+            (
+                "no match",
+                [{"spec": {"selector": unmatched}}, {"items": [ready]}],
+            ),
+            (
+                "two matches",
+                [{"spec": {"selector": labels}}, {"items": [ready, ready]}],
+            ),
+        ):
+            with self.subTest(case=case):
+                client = Mock()
+                client.get.side_effect = responses
+                self.assertEqual(
+                    health.workload_sample(client, api, "deployments"),
+                    f'{READY}{{workload="{api}"}} 0\n',
+                )
+                self.assertEqual(len(responses), client.get.call_count)
 
 
 def scenario(series, checks):

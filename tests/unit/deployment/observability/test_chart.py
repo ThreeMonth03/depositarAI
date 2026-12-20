@@ -397,18 +397,23 @@ class ChartTests(unittest.TestCase):
                     "resourceNames": ["fixture-catalog", "fixture-tls"],
                     "verbs": ["get"],
                 },
-                *[
-                    {
-                        "apiGroups": ["apps"],
-                        "resources": [resource],
-                        "resourceNames": [workload_name],
-                        "verbs": ["get"],
-                    }
-                    for resource, workload_name in (
-                        ("statefulsets", "opensearch-search"),
-                        ("deployments", "conversation-api"),
-                    )
-                ],
+                {
+                    "apiGroups": ["apps"],
+                    "resources": ["statefulsets"],
+                    "resourceNames": ["opensearch-search"],
+                    "verbs": ["get"],
+                },
+                {
+                    "apiGroups": [""],
+                    "resources": ["services"],
+                    "resourceNames": ["conversation-api"],
+                    "verbs": ["get"],
+                },
+                {
+                    "apiGroups": ["apps"],
+                    "resources": ["deployments"],
+                    "verbs": ["list"],
+                },
             ],
         )
         binding = reader["RoleBinding"]

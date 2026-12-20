@@ -2186,7 +2186,7 @@ class CutoverChartTests(unittest.TestCase):
         self.assertEqual("seed", seed["template"]["metadata"]["labels"][key])
         self.assertEqual("0123456789abcdef", api["Service"]["selector"][key])
 
-    def test_refresh_slot_release_preserves_the_seed_deployment(self):
+    def test_refresh_slot_release_only_changes_seed_replicas(self):
         def api_objects(slot):
             result = self.render(
                 "--set",
@@ -2206,10 +2206,11 @@ class CutoverChartTests(unittest.TestCase):
         promoted = api_objects(slot)
         key = "depositarai-catalog-slot"
         self.assertEqual(slot, promoted["Service"]["spec"]["selector"][key])
+        self.assertEqual(1, seed["Deployment"]["spec"].pop("replicas"))
+        self.assertEqual(0, promoted["Deployment"]["spec"].pop("replicas"))
         self.assertEqual(seed["Deployment"], promoted["Deployment"])
         spec = promoted["Deployment"]["spec"]
         self.assertEqual("seed", spec["selector"]["matchLabels"][key])
-        self.assertEqual(1, spec["replicas"])
         [api] = spec["template"]["spec"]["containers"]
         self.assertEqual(
             {"cpu": "2", "memory": "2Gi"}, api["resources"]["requests"]
