@@ -77,14 +77,19 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 topic="harbor depths",
                 formats=include("CSV", "PDF"),
             )
+        supported = excluded in {"ZIP", "PDF"}
+        operand = {
+            "include": {"mode": "any", "values": included}
+            if included
+            else "keep",
+            "exclude": [excluded],
+        }
         result = self.planned_turn(
             query,
             prior,
             action="refine" if action == "refine" else "new_search",
             topic=None if action == "refine" else topic,
-            formats=include(excluded)
-            if excluded in {"ZIP", "PDF"}
-            else "keep",
+            formats=operand if supported else "keep",
             decisions=decisions(
                 None if action == "refine" else topic,
                 date=decision("keep", "time", source="previous"),
@@ -97,9 +102,9 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
         self.assertEqual(applied, result["state"]["formats"])
         self.assertEqual(included, (applied or {}).get("include", []))
         committed = excluded in (applied or {}).get("exclude", [])
-        omitted = excluded in " ".join(result["notices"])
+        omitted = excluded.casefold() in " ".join(result["notices"]).casefold()
         self.assertNotEqual(committed, omitted, result)
-        self.assertEqual(excluded in {"ZIP", "PDF"}, committed)
+        self.assertEqual(supported, committed)
 
     def test_format_in_title_or_not_only_is_not_excluded(self):
         for query, topic in (

@@ -71,6 +71,11 @@ from .check import language as language_check
 from .check import place as place_check
 from .check import time as time_check
 from .check import topic as topic_check
+from .check.file_polarity import (
+    applied_format_clause,
+    unnamed_file_negation,
+    without_format_subjects,
+)
 from .choice_grounding import resume_choice, unresolved_reference
 from .civil_dates import (
     CalendarText,
@@ -113,17 +118,17 @@ from .file_edits import (
 )
 from .file_grounding import (
     _civil_bounds,
-    _group_commands,
-    _split_clauses,
     clears_files,
     cross_field_alternatives,
     format_parse_within_budget,
+    group_commands,
     literal_format_patch,
     names_extension,
     omitted_file_formats,
     only_file_format,
     paired_conditions,
     request_extension_operand,
+    split_clauses,
     stated_format_edit,
     without_file_description,
 )
@@ -469,34 +474,13 @@ def _browse_plan(request, filters):
     checked = files_check.literal_extension_edits(
         plan, base, (clause.text for clause in filters if clause.extension)
     ) or files_check.browse_extensions(plan, *extensions)
-    notices.extend(_extension_notices(checked))
+    notices.extend(files_check.extension_notices(checked))
     return PreparedTurn(plan=checked.plan, notices=notices)
 
 
 def _browse_extensions(plan, includes, excludes):
     checked = files_check.browse_extensions(plan, includes, excludes)
-    return checked.plan, _extension_notices(checked)
-
-
-def _extension_notices(checked):
-    if checked.omitted_clauses:
-        return [condition_notices.other_clause_notice(checked.omitted_clauses)]
-    if checked.unconfirmed:
-        return _unconfirmed_extension_notices()
-    if checked.invalid_values:
-        values = "、".join(
-            f".{value.lstrip('.')}" for value in checked.invalid_values
-        )
-        return [condition_notices.omitted_notice([f"副檔名 {values}"])]
-    return []
-
-
-def _unconfirmed_extension_notices():
-    return [
-        condition_notices.omitted_notice(
-            [condition_notices.UNCONFIRMED_EXTENSION]
-        )
-    ]
+    return checked.plan, files_check.extension_notices(checked)
 
 
 def _catalog_subject(settings, phrases, *, partial=False):
@@ -647,18 +631,20 @@ def _initial_condition_notices(request, reason, plan=None):
         return [condition_notices.omitted_notice(["資料最後更新日期"])]
     if "上架" in request.query or "發布" in request.query:
         return [condition_notices.omitted_notice(["資料上架或發布日期"])]
+    query = request.query
     clauses = [
         text
-        for text in extract.query_clauses(request.query)
+        for text in extract.query_clauses(query)
         if (extract.condition_clause(text) or compares_quantities(text))
-        and not topic_check.applied_format_clause(text, plan)
+        and not applied_format_clause(text, plan)
         and not only_file_format(text)
+        and not unnamed_file_negation(text)
     ]
     if clauses:
         return [condition_notices.other_clause_notice(clauses)]
-    if omitted_file_formats(request.query):
+    if omitted_file_formats(query):
         return []
-    if "格式" in request.query:
+    if "格式" in query:
         return [condition_notices.omitted_notice(["無法確認的檔案格式"])]
     if condition_notices.cross_period_words(request.query):
         return [
@@ -1329,6 +1315,11 @@ def _explicit_refinement(request, calendar, text):
     """Use closed edit wording once a search topic has been committed."""
     if not request.state.has_search:
         return None
+    mixed = _read_value(text.mixed_file_edit)
+    if isinstance(mixed, tuple) and files_check.mixed_suffix_needs_planner(
+        mixed[1]
+    ):
+        return None
     dates = _read_value(text.dates)
     day = _read_value(dates.exact_day)
     bounds = (
@@ -1353,7 +1344,9 @@ def _explicit_refinement(request, calendar, text):
     files = _read_value(text.files)
     formats, interval = _stated_replacement(request, calendar, files)
     if not request.pending and not formats:
-        formats = _read_value(text.dated_replacement)
+        formats = _read_value(
+            text.dated_replacement
+        ) or files_check.explicit_file_refinement(request.query, request.state)
     if (
         time_op is None
         and request.pending
@@ -1571,24 +1564,20 @@ def _check_plan(
         return plan
     if limits.formats:
         return limits.apply(plan, request.state), []
-    plan, unapplied = files_check.checked_formats(
-        plan,
-        request,
-        tuple(map(topic_check.without_format_subjects, format_sources)),
-    )
-    notices = (
-        [
-            condition_notices.omitted_notice(
-                [condition_notices.UNAPPLIED_FORMAT]
-            )
-        ]
-        if unapplied
-        else []
-    )
+    if cross_field_alternatives(request.query):
+        plan = plan.model_copy(
+            update={"formats": "keep", "extensions": "keep"}
+        )
+        return plan, []
+    plan, missed = files_check.checked_formats(plan, request, format_sources)
+    notices = [condition_notices.omitted_notice(missed)] if missed else []
     extensions = files_check.coverage_extensions(
         plan, request, inputs.calendar
     )
-    plan, suffix_notices = extensions.plan, _extension_notices(extensions)
+    plan, suffix_notices = (
+        extensions.plan,
+        files_check.extension_notices(extensions),
+    )
     plan, time_notices = time_check.check_time(
         plan,
         request,
@@ -1766,15 +1755,8 @@ def _answered_direction(reply, request, calendar, options):
 def _literal_clue_plan(request, calendar, topic):
     topic = _bounded_fallback_topic(topic)
     interval = closed_replacement_period(request.query, calendar)
-    stated = stated_format_edit(
-        topic_check.without_format_subjects(request.query),
-        include_standard=True,
-    )
-    formats = (
-        FormatEdit(include=IncludeEdit(**stated), exclude="keep")
-        if stated
-        else "keep"
-    )
+    file_query = without_format_subjects(request.query)
+    stated = stated_format_edit(file_query, include_standard=True)
     plan = TurnPlan(
         action="new_search"
         if topic and not request.state.browse
@@ -1782,7 +1764,9 @@ def _literal_clue_plan(request, calendar, topic):
         topic=topic,
         time_op="set" if interval else "keep",
         time=interval,
-        formats=formats,
+        formats=FormatEdit(include=IncludeEdit(**stated), exclude="keep")
+        if stated
+        else "keep",
         reason="none",
     )
     if topic and (
@@ -1798,18 +1782,17 @@ def _literal_clue_plan(request, calendar, topic):
 def _literal_condition_edits(query, state):
     kept, other = [], []
     time_patch = ("keep", None)
-    for part in list(_split_clauses(query))[::2]:
-        clause = part.strip()
-        if not clause:
-            continue
+    for clause in extract.query_clauses(query):
         if edit := time_check.literal_time_patch(clause, state.time):
             if time_patch[0] != "keep" and edit != time_patch:
                 return None
             time_patch = edit
-        elif (formats := literal_format_patch(clause, state)) is not None:
+        elif formats := literal_format_patch(clause, state):
             state = state.model_copy(
                 update={"formats": apply_format_edit(state.formats, formats)}
             )
+        elif unnamed_file_negation(clause):
+            continue
         else:
             other.append(clause)
             continue
@@ -1896,20 +1879,23 @@ def _grounded_search(
     clauses = _read_value(text.clauses)
     found = clauses.cues
     if plan.browse and (topic := clauses.titled_lookup or ", ".join(subjects)):
-        plan = replace_plan_topic(plan, topic)
+        plan = files_check.condition_only_plan(
+            replace_plan_topic(plan, topic), request
+        )
     if not (plan.browse or plan.decisions and plan.decisions.subject):
         plan = place_check.preserve_search_subject(request, plan, text)
     if (
-        topic := topic_check.format_topic(
-            request, plan, files_check.topic_without_file_requirement
-        )
+        topic := files_check.topic_without_file_requirement(request, plan)
     ) and topic != plan.topic:
         plan = replace_plan_topic(plan, topic)
     plan = _cue_plan(request, plan, clauses, response)
     if isinstance(plan, TurnResponse):
         return plan
     extensions = files_check.check_extensions(plan, request, sources)
-    plan, extension_notices = extensions.plan, _extension_notices(extensions)
+    plan, extension_notices = (
+        extensions.plan,
+        files_check.extension_notices(extensions),
+    )
     if (
         plan.decisions
         and plan.decisions.format
@@ -1941,6 +1927,8 @@ async def _prepare_decided_plan(
     if isinstance(plan, TurnResponse):
         return plan
     text = inputs.evidence
+    if not _read_value(text.clauses).titled_lookup:
+        plan = files_check.condition_only_plan(plan, request)
     if plan.browse and not request.state.topic:
         return _apply_grounded_subject_and_place(plan, inputs.request)
     if not (plan.decisions and plan.decisions.subject):
@@ -2012,7 +2000,7 @@ def _switch_base(request, plan):
 
 
 def _switch_group_commands(query, remainder, decisions, field, group):
-    commands = _group_commands((query, remainder), group)
+    commands = group_commands((query, remainder), group)
     decision = getattr(decisions, field, None)
     if (
         not commands
@@ -2021,10 +2009,10 @@ def _switch_group_commands(query, remainder, decisions, field, group):
         and decision.source == "turn"
         and any(
             clause.lstrip().startswith(decision.text)
-            for clause in _split_clauses(extract.without_titles(query))
+            for clause in split_clauses(extract.without_titles(query))
         )
     ):
-        return _group_commands((decision.text,), group).values()
+        return group_commands((decision.text,), group).values()
     return commands.values()
 
 
@@ -2057,7 +2045,9 @@ def _switch_commit_base(request, plan):
     return base
 
 
-def _checked_commit(request, base, committed, calendar, supports_place):
+def _checked_commit(
+    request, base, committed, calendar, supports_place, files_checked
+):
     if isinstance(request, (ConditionEditRequest, ChoiceTurn)) or (
         _CLEAR_ALL.fullmatch(request.query)
     ):
@@ -2078,16 +2068,19 @@ def _checked_commit(request, base, committed, calendar, supports_place):
             request, committed.plan, base.time, state.time, calendar
         )
     )
-    formats, format_misses = files_check.commit_formats(
-        topic_check.without_format_subjects(file_query),
-        latest.query,
-        base,
-        committed.plan,
-        state.formats,
-    )
-    extensions, suffix_misses = files_check.commit_file_group(
-        file_query, base, committed.plan, state.extensions, "extensions"
-    )
+    formats, extensions = state.formats, state.extensions
+    format_misses, suffix_misses = [], []
+    if not files_checked:
+        formats, format_misses = files_check.commit_file_group(
+            without_format_subjects(file_query),
+            base,
+            committed.plan,
+            formats,
+            "formats",
+        )
+        extensions, suffix_misses = files_check.commit_file_group(
+            file_query, base, committed.plan, extensions, "extensions"
+        )
     (place, anchor, source), place_misses = place_check.commit_place(
         request, committed.plan, base, state, supports_place
     )
@@ -2108,7 +2101,7 @@ def _checked_commit(request, base, committed, calendar, supports_place):
     )
     if action_check.checks_literal_switch(committed.plan, latest):
         state, other_omissions = _reconcile_literal_conditions(
-            latest, committed.plan, state
+            latest, committed.plan, state, files_checked
         )
         literal_omissions += other_omissions
     omissions = tuple(
@@ -2132,12 +2125,14 @@ def _checked_commit(request, base, committed, calendar, supports_place):
     ), missed
 
 
-def _reconcile_literal_conditions(request, plan, state):
-    """Account for time and format after the planner and commit decisions."""
+def _reconcile_literal_conditions(request, plan, state, files_checked):
+    """Account for stated operands after the planner and commit decisions."""
     time, date_misses = time_check.reconcile_period(request, plan, state.time)
-    formats, format_misses = files_check.reconcile_formats(
-        topic_check.without_format_subjects(request.query), plan, state.formats
-    )
+    formats, format_misses = state.formats, []
+    if not files_checked:
+        formats, format_misses = files_check.reconcile_formats(
+            without_format_subjects(request.query), plan, formats
+        )
     return state.model_copy(
         update={
             "time": time,
@@ -2218,10 +2213,12 @@ def _lunar_fallback(calendar, notices, query):
     )
 
 
-def _before_planning(request, calendar, waived, response, text):
-    if not waived and (edit := _read_value(text.mixed_file_edit)) is not None:
-        if isinstance(edit, extract.UnreadableClause):
-            raise ValueError("unreadable mixed file clause")
+def _before_planning(request, calendar, waived, response, text, confirmed):
+    if not waived and (
+        edit := files_check.closed_mixed_edit(
+            text, confirmed or calendar.reason
+        )
+    ):
         return _mixed_coverage_edit(request, calendar, edit)
     if (not request.state.topic or request.state.browse) and _read_value(
         text.filter_only
@@ -2306,7 +2303,7 @@ async def _plan(
             confirmed_edit=confirmed if confirmed_edit else None,
         )
     if immediate := _before_planning(
-        request, calendar, waived, response, text
+        request, calendar, waived, response, text, confirmed_edit
     ):
         return (
             replace(immediate, evidence=evidence)
@@ -2441,6 +2438,7 @@ async def _plan(
         notices=notices + _cue_notices(found, waived),
         file_browse_unverified=file_browse_unverified,
         switch_topic=switch_topic,
+        files_checked=True,
         evidence=evidence,
     )
 
@@ -2610,7 +2608,7 @@ def _recover_condition_question(
 def _fallback_omission(message, request):
     if message == MESSAGES["extension_not_stated"]:
         return (
-            _unconfirmed_extension_notices()
+            files_check.unconfirmed_extension_notices()
             if any(
                 map(names_extension, (request.query, request.pending or ""))
             )
@@ -3406,6 +3404,7 @@ class ConversationEngine:
                 committed,
                 planned.calendar,
                 self.search.supports_place,
+                planned.files_checked,
             )
             turn.applied = committed.plan
             notices, outcomes = finish_search(

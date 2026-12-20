@@ -29,6 +29,7 @@ from .calendar_masking import (
 )
 from .calendar_ranges import english_month_text, range_text
 from .check import ConditionResult
+from .check.file_polarity import unnamed_file_negation
 from .choice_grounding import ChoiceReply
 from .civil_dates import (
     CalendarText,
@@ -75,6 +76,7 @@ class PreparedTurn:
     followup_notice: str | None = None
     file_browse_unverified: bool = False
     switch_topic: bool = False
+    files_checked: bool = False
     evidence: "TurnEvidence[TextEvidence | None] | None" = None
 
 
@@ -486,7 +488,8 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
             plan, state, request, area_omission, lunar_fallback=lunar_fallback
         )
         outcomes.extend(omitted)
-        if labels := _omission_labels(omitted):
+        cue_notices = _specific_time_notices(cue_notices, omitted)
+        if labels := _undisclosed_labels(omitted, cue_notices):
             notices.append(condition_notices.omitted_notice(labels))
         committed_notices = _literal_omission_notices(
             committed.omissions, omitted, committed_notices, cue_notices
@@ -517,11 +520,34 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
     return notices, outcomes
 
 
+def _specific_time_notices(cues, omitted):
+    if any(result.field == "time" for result in omitted):
+        vague = condition_notices.omitted_notice(
+            [condition_notices.UNRESOLVED_PERIOD]
+        )
+        return tuple(notice for notice in cues if notice != vague)
+    return cues
+
+
+def _undisclosed_labels(omitted, cues):
+    return [
+        label
+        for label in _omission_labels(omitted)
+        if not any(label in notice and "未套用" in notice for notice in cues)
+    ]
+
+
 def _decided_notices(calendar, cues, committed, decisions, ranges):
     carried = (
         notice
         for notice in cues
-        if calendar and calendar.reason or "目前無法依此篩選，未套用" in notice
+        if calendar
+        and calendar.reason
+        or "目前無法依此篩選，未套用" in notice
+        or any(
+            item["code"] == "conditions_omitted"
+            for item in getattr(notice, "items", ())
+        )
     )
     return list(dict.fromkeys((*carried, *committed, *decisions, *ranges)))
 
@@ -723,7 +749,9 @@ def _unapplied_file_decision(plan, state, request):
     text = decision.text or ""
     if omitted := omitted_file_formats(text):
         return omitted
-    if _applied_format_specialization(request.query, text, state.formats):
+    if unnamed_file_negation(text) or _file_decision_accounted_for(
+        plan, request, state, text
+    ):
         return []
     previous = request.state
     if (
@@ -739,7 +767,15 @@ def _unapplied_file_decision(plan, state, request):
         present.update(state.formats.include + state.formats.exclude)
     if named := stated_formats(text):
         return [text] if named - present else []
-    return [text] if plan.formats == plan.extensions == "keep" else []
+    return [text]
+
+
+def _file_decision_accounted_for(plan, request, state, text):
+    return (
+        plan.formats != "keep"
+        or plan.extensions != "keep"
+        or _applied_format_specialization(request.query, text, state.formats)
+    )
 
 
 def _applied_format_specialization(query, quote, formats):
