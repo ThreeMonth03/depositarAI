@@ -1,12 +1,16 @@
 """Exercise parity and admission against synthetic CI receipts."""
 
+import json
+import os
 import shutil
+import subprocess
+import sys
 from copy import deepcopy
 from pathlib import Path
 
 import pytest
 
-from scripts.ci import ci_image_dev, ci_image_receipt, ci_parity
+from scripts.ci import ci_image, ci_image_dev, ci_image_receipt, ci_parity
 from scripts.ci.ci_job import MANIFEST
 
 pytestmark = pytest.mark.unit
@@ -142,13 +146,204 @@ def test_required_check_mismatch(
     assert detail in capsys.readouterr().out
 
 
-def test_matching_failures_demonstrate_parity(receipts, tmp_path, capsys):
-    local, hosted = receipts
-    for report in (local, hosted[0]):
-        report["lanes"]["lint"]["result"] = "fail"
-        report["result"] = "fail"
-    assert ci_parity.main(write_artifacts(tmp_path, local, hosted)) == 0
-    assert "local fail, hosted fail" in capsys.readouterr().out
+@pytest.fixture
+def failure_tree(tmp_path):
+    fixture = JOBS_FIXTURE.with_name("ci-parity-failure")
+    root = tmp_path / "tree"
+    shutil.copytree(fixture, root)
+    scripts = ci_image.ROOT / "scripts/ci"
+    shutil.copytree(
+        scripts,
+        root / "scripts/ci",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("jobs.toml", "jscpd", "__pycache__"),
+    )
+    for path in (ci_image.DOCKERFILE, ci_image.DOCKERIGNORE, *ci_image.LOCKS):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ci_image.ROOT / path, root / path)
+    git = ci_image_dev.git
+    git(root, "init", "--quiet", "--template=")
+    git(root, "add", "--all")
+    git(
+        root,
+        "-c",
+        "user.name=CI fixture",
+        "-c",
+        "user.email=ci@example.test",
+        "commit",
+        "-qm",
+        "Fail a check",
+    )
+    return root
+
+
+def run_fixture(root, args, **env):
+    path = f"{Path(sys.executable).parent}:{os.environ['PATH']}"
+    return subprocess.run(
+        args,
+        cwd=root,
+        env={**os.environ, "PATH": path, **env},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+
+def receipt_environment(local, folder, job, steps, workflow="ci"):
+    return {
+        "CI_IMAGE_DIGEST": local["image_digest"],
+        "CI_COMPARISON_BASE": local["base"],
+        "CI_ENVIRONMENT_KEY": local["environment_key"],
+        "CI_STEP_RESULTS": json.dumps(steps),
+        "GITHUB_JOB": job,
+        "GITHUB_SHA": local["commit"],
+        "GITHUB_EVENT_NAME": local["event"],
+        "GITHUB_WORKFLOW_REF": (
+            f"example/fixture/.github/workflows/{workflow}.yml@refs/heads/main"
+        ),
+        "RUNNER_TEMP": str(folder),
+    }
+
+
+def write_hosted_fixture(root, folder, local, name, job):
+    step = run_fixture(root, ["bash", "scripts/ci/ci.sh", name])
+    assert step.returncode in {0, 1}, step.stderr
+    folder.mkdir(parents=True)
+    steps = {name: {"outcome": "failure" if step.returncode else "success"}}
+    receipt = run_fixture(
+        root,
+        [sys.executable, "-B", "-m", "scripts.ci.ci_image_receipt"],
+        **receipt_environment(local, folder, job, steps),
+    )
+    assert receipt.returncode == 0, receipt.stderr
+    return ci_image_receipt.load_receipt(folder / "ci-receipt/receipt.json")
+
+
+@pytest.fixture
+def write_receipt(failure_tree, tmp_path, monkeypatch):
+    """Run the hosted receipt writer in process against the fixture tree."""
+    root = failure_tree
+    monkeypatch.setattr(ci_image_receipt, "ROOT", root)
+    revision = ci_image_dev.clean_revision(
+        root, ci_image_dev.git(root, "rev-parse", "HEAD")
+    )
+    local = ci_image_dev.receipt(
+        root, revision, "pull_request", "sha256:" + "a" * 64
+    )
+
+    def write(workflow, steps):
+        folder = tmp_path / workflow
+        folder.mkdir()
+        environment = receipt_environment(
+            local, folder, "passing-check", steps, workflow
+        )
+        for key, value in environment.items():
+            monkeypatch.setenv(key, value)
+        ci_image_receipt.main()
+        return ci_image_receipt.load_receipt(
+            folder / "ci-receipt/receipt.json"
+        )
+
+    return write
+
+
+UNAFFECTED = {"scope": {"outputs": {"run": "false"}}}
+
+
+@pytest.mark.parametrize(
+    ("workflow", "steps", "lanes", "result"),
+    [
+        (
+            "ci",
+            {"fixture-pass": {"outcome": "success"}},
+            {"fixture-pass": "pass"},
+            "pass",
+        ),
+        (
+            "ci",
+            {**UNAFFECTED, "fixture-pass": {"outcome": "skipped"}},
+            {"fixture-pass": "skipped"},
+            "fail",
+        ),
+        (
+            "observability-offline",
+            UNAFFECTED,
+            {"fixture-chart": "skipped"},
+            "pass",
+        ),
+        (
+            "observability-offline",
+            {"scope": {"outputs": {"run": "true"}}},
+            {"fixture-chart": "skipped"},
+            "fail",
+        ),
+        (
+            "observability-offline",
+            {**UNAFFECTED, "fixture-chart": {"outcome": "success"}},
+            {"fixture-chart": "pass"},
+            "fail",
+        ),
+    ],
+)
+def test_receipt_records_the_workflow_checks_and_scope_skip(
+    write_receipt, workflow, steps, lanes, result
+):
+    # Both workflows have a passing-check job. Only the named workflow's
+    # checks belong in its receipt.
+    report = write_receipt(workflow, steps)
+    assert report["workflow"] == workflow
+    assert report["lanes"] == {
+        name: {"result": outcome} for name, outcome in lanes.items()
+    }
+    assert report["result"] == result
+    scope_skipped = workflow == "observability-offline" and result == "pass"
+    assert report.get("scope_skipped", False) is scope_skipped
+
+
+def test_receipt_rejects_a_workflow_without_the_job(write_receipt):
+    with pytest.raises(ValueError, match="no CI image checks for job"):
+        write_receipt("docs", {"fixture-pass": {"outcome": "success"}})
+
+
+@pytest.mark.parametrize("received", [True, False])
+def test_negative_fixture_fails_parity(
+    failure_tree, tmp_path, monkeypatch, capsys, received
+):
+    root = failure_tree
+    monkeypatch.setattr(ci_parity, "ROOT", root)
+    revision = ci_image_dev.clean_revision(
+        root, ci_image_dev.git(root, "rev-parse", "HEAD")
+    )
+    local = ci_image_dev.receipt(root, revision, "push", "sha256:" + "a" * 64)
+    directory = tmp_path / "hosted"
+    for name, job, expected in (
+        ("fixture-pass", "passing-check", 0),
+        ("fixture-fail", "failing-check", 1),
+    ):
+        step = run_fixture(root, ["bash", "scripts/ci/ci.sh", "--local", name])
+        assert step.returncode == expected, step.stderr
+        result = "fail" if expected else "pass"
+        local["lanes"][name] = {"result": result}
+        folder = directory / job
+        hosted = write_hosted_fixture(root, folder, local, name, job)
+        assert hosted["result"] == result
+        assert hosted["lanes"] == {name: {"result": result}}
+        if expected and not received:
+            shutil.rmtree(folder)
+    ci_image_dev.write_receipt(tmp_path, local)
+    assert (
+        ci_parity.main(
+            [str(tmp_path / "receipt.json"), "--hosted-dir", str(directory)]
+        )
+        == 1
+    )
+    table = capsys.readouterr().out
+    result = "fail" if received else "missing"
+    assert (
+        f"fixture-fail           mismatch  local fail, hosted {result}"
+        in table
+    )
+    assert "Checks passed          match     1" in table
 
 
 @pytest.mark.parametrize(
@@ -209,12 +404,100 @@ def test_hosted_receipts_must_agree_on_event(receipts, tmp_path, capsys):
     assert "disagree on the workflow event" in capsys.readouterr().out
 
 
+def test_hosted_receipts_must_come_from_one_workflow(
+    receipts, tmp_path, capsys
+):
+    local, hosted = receipts
+    hosted[0]["workflow"] = "observability-offline"
+    assert ci_parity.main(write_artifacts(tmp_path, local, hosted)) == 1
+    assert "disagree on the workflow\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("event", "result", "guard", "detail"),
+    [
+        ("pull_request", "pass", "job", None),
+        ("pull_request", "fail", "job", "hosted-only check fail"),
+        ("pull_request", "missing", "job", "hosted-only check missing"),
+        ("pull_request", "skipped", "job", "hosted-only check skipped"),
+        ("pull_request", "cancelled", "job", "hosted-only check cancelled"),
+        ("push", "skipped", None, None),
+        ("push", "missing", "job", None),
+        ("push", "missing", None, "hosted-only check missing"),
+        ("push", "pass", "job", "hosted-only check pass"),
+    ],
+)
+def test_required_hosted_only_checks_must_pass_or_skip_as_declared(
+    event, result, guard, detail
+):
+    jobs = {
+        "core": {
+            "workflow": "ci",
+            "container": False,
+            "environment": "ci-image",
+        },
+        "report": {
+            "workflow": "ci",
+            "container": False,
+            "environment": "ci-image",
+            "hosted": "GitHub artifacts",
+            "hosted_events": ["pull_request"],
+            "hosted_event_guard": guard,
+        },
+        # Container checks never run locally and are not compared.
+        "image": {"workflow": "ci", "container": True},
+    }
+    lanes = {"core": {"result": "pass"}, "image": {"result": "fail"}}
+    if result != "missing":
+        lanes["report"] = {"result": result}
+    hosted = ci_parity.combine_checks([{"event": event, "lanes": lanes}])
+    local = {"lanes": {"core": {"result": "pass"}}}
+    rows = ci_parity.check_rows(local, hosted, jobs)
+    mismatches = [row for row in rows if row[1] == "mismatch"]
+    assert mismatches == ([("report", "mismatch", detail)] if detail else [])
+    assert rows[-1] == ("Hosted-only IDs", "listed", "image, report")
+
+
 def test_unmigrated_checks_compare_when_both_run(receipts, tmp_path, capsys):
     local, hosted = receipts
     hosted[0]["lanes"]["docs"] = {"result": "fail"}
     assert ci_parity.main(write_artifacts(tmp_path, local, hosted)) == 1
     assert "docs                   mismatch  local pass, hosted fail" in (
         capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize("scope_skipped", [True, False])
+def test_independent_workflow_requires_its_checks_and_scope_evidence(
+    scope_skipped,
+):
+    jobs = {
+        "core": {
+            "workflow": "ci",
+            "container": False,
+            "environment": "ci-image",
+        },
+        "chart": {
+            "workflow": "observability-offline",
+            "container": False,
+            "environment": "ci-image",
+            "scope": "observability-offline",
+        },
+    }
+    local = {"lanes": {"chart": {"result": "skipped"}}}
+    hosted = ci_parity.combine_checks(
+        [
+            {
+                **local,
+                "workflow": "observability-offline",
+                "scope_skipped": scope_skipped,
+            }
+        ]
+    )
+    rows = ci_parity.check_rows(local, hosted, jobs)
+    assert all(name != "core" for name, _, _ in rows)
+    assert next(status for name, status, _ in rows if name == "chart") == (
+        "match" if scope_skipped else "mismatch"
     )
 
 

@@ -93,12 +93,12 @@ container = false
 
 [jobs.k3s-fixtures]
 suites = ["unittest/k3s-fixtures"]
+environment = "ci-image"
 workflow = "ci"
 job = "k3s-offline"
 step = "Run fixtures with networking disabled"
-command = "bash -e scripts/ci/run-k3s-fixtures.sh"
+command = 'K3S_STAGING_SCHEMAS="$CI_ENV/fixtures/k3s-staging-schemas" make static-k3s-fixtures'
 container = false
-local = { command = 'K3S_STAGING_SCHEMAS="$CI_ENV/fixtures/k3s-staging-schemas" make static-k3s-fixtures' }
 
 [jobs.catalog-summary]
 environment = "ci-image"
@@ -284,6 +284,7 @@ container = false
 hosted = "GitHub core job results"
 
 [jobs.validate]
+environment = "ci-image"
 workflow = "ci"
 job = "validate"
 step = "Require all core checks and matching source evidence"
@@ -380,6 +381,7 @@ container = true
 scope = "website"
 
 [jobs.private-website]
+environment = "ci-image"
 workflow = "ci"
 job = "private-website"
 step = "Require all website suites and matching source evidence"
@@ -489,27 +491,24 @@ step = "github/codeql-action/upload-sarif"
 container = false
 hosted = "GitHub SARIF upload"
 
-[jobs.contribution-fixtures]
-suites = ["unittest/contribution-fixtures"]
-command = "make static-contribution-fixtures"
-container = false
-covered_by = "contribution"
-
 [jobs.contribution]
 suites = ["unittest/contribution-fixtures"]
+environment = "ci-image"
 workflow = "contribution"
 job = "description"
 step = "Test bounded validation and scan PR metadata"
 command = "make static-contribution"
 container = false
-hosted = "GitHub pull request event and commit authors"
+local = { command = "make static-contribution-fixtures" }
 
 [jobs.python-audit]
+environment = "ci-image"
 workflow = "dependency-security"
 job = "python-audit"
 step = "Audit the locked Python versions"
 command = "bash scripts/ci/python-audit.sh"
 container = false
+profile = "audit"
 hosted = "Live PyPI advisory service"
 
 [jobs.dependency-review]
@@ -538,11 +537,14 @@ command = "make static-duplication"
 container = false
 
 [jobs.exception-review]
+environment = "ci-image"
 workflow = "exception-review"
 job = "report"
 step = "Update the rolling exception review"
 command = "/usr/bin/python3 -B -m scripts.ci.exception_report"
 container = false
+hosted_events = ["schedule"]
+hosted_event_guard = "job"
 hosted = "Scheduled GitHub issue update"
 
 [jobs.main-alert]
@@ -554,34 +556,33 @@ container = false
 hosted = "GitHub workflow completion and issue update"
 
 [jobs.observability-lint]
+environment = "ci-image"
 workflow = "observability-offline"
 job = "observability-offline"
 step = "Lint the observability chart"
-command = 'PATH="$RUNNER_TEMP:$PATH" make static-observability-lint'
+command = "make static-observability-lint"
 container = false
 scope = "observability-offline"
-local = { command = "make static-observability-lint" }
 
 [jobs.observability-chart]
 suites = ["unittest/observability-chart"]
+environment = "ci-image"
 workflow = "observability-offline"
 job = "observability-offline"
 step = "Validate with networking disabled"
-command = "bash -e scripts/ci/run-observability-chart-fixtures.sh"
+command = "make static-observability-fixtures"
 container = false
 scope = "observability-offline"
-local = { command = "make static-observability-fixtures" }
 
 [jobs.observability-offline]
 suites = ["unittest/observability-pipeline"]
+environment = "ci-image"
 workflow = "observability-offline"
 job = "observability-offline"
 step = "Test the producer pipeline and alert queries offline"
-command = "bash scripts/ci/observability-fixtures.sh"
+command = 'bash scripts/ci/observability-fixtures.sh "$CI_ENV/fixtures/observability"'
 container = false
 scope = "observability-offline"
-match = "bash scripts/ci/observability-fixtures.sh"
-local = { command = 'bash scripts/ci/observability-fixtures.sh "$CI_ENV/fixtures/observability"' }
 
 [jobs.package-validation]
 suites = [

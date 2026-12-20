@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: >-
@@ -25,15 +26,27 @@ jobs:
   description:
     if: github.event.pull_request.draft != true
     name: Check work description
+    needs: prepare-ci-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    env:
+      CI_IMAGE_DIGEST: ${{ needs.prepare-ci-image.outputs.digest }}
+      CI_ENVIRONMENT_KEY: ${{ needs.prepare-ci-image.outputs.environment_key }}
+    timeout-minutes: 5
+    container:
+      image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 0
     steps:
       - name: Check out source without stored credentials
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
       - name: Read Dependabot commit authors
         if: >-
           github.event.pull_request.user.login == 'dependabot[bot]' &&
@@ -42,6 +55,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
         run: |
           set -o pipefail
           gh api --paginate --slurp \
@@ -49,7 +63,15 @@ jobs:
             | jq -c -f scripts/ci/dependabot-commits.jq \
             > "$RUNNER_TEMP/dependabot-commits.json"
       - name: Test bounded validation and scan PR metadata
+        id: contribution
         env:
           DEPENDABOT_COMMITS_PATH: ${{ runner.temp }}/dependabot-commits.json
           REQUIRE_PR_COMMIT_RANGE: '1'
         run: bash scripts/ci/ci.sh contribution
+      - uses: ./.github/actions/ci-image-receipt # zizmor: ignore[self-repository]
+        if: "!cancelled() && steps.checkout.outcome == 'success'"
+        with: {step-results: '${{ toJSON(steps) }}'}
+
+  prepare-ci-image:
+    if: github.event.pull_request.draft != true
+    uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]

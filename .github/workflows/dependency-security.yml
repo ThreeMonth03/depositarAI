@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: >-
@@ -20,19 +21,37 @@ jobs:
   python-audit:
     if: github.event.pull_request.draft != true
     name: Python lock audit
+    needs: prepare-ci-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    env:
+      CI_IMAGE_DIGEST: ${{ needs.prepare-ci-image.outputs.digest }}
+      CI_ENVIRONMENT_KEY: ${{ needs.prepare-ci-image.outputs.environment_key }}
+    timeout-minutes: 15
+    container:
+      image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 0
+      env:
+        CI_ENV: /opt/ci-env
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - id: ci-tools
-        run: bash scripts/ci/github-env.sh versions
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+          fetch-depth: 0
+      - uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
         with:
-          python-version: ${{ steps.ci-tools.outputs.python }}
+          environment-key: ${{ needs.prepare-ci-image.outputs.environment_key }}
       - name: Audit the locked Python versions
+        id: python-audit
         run: bash scripts/ci/ci.sh python-audit
+
+      - uses: ./.github/actions/ci-image-receipt # zizmor: ignore[self-repository]
+        if: "!cancelled() && steps.checkout.outcome == 'success'"
+        with: {step-results: '${{ toJSON(steps) }}'}
 
   dependency-review:
     name: Dependency Review
@@ -48,3 +67,7 @@ jobs:
           license-check: false
           show-openssf-scorecard: false
           retry-on-snapshot-warnings: true
+
+  prepare-ci-image:
+    if: github.event.pull_request.draft != true
+    uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]

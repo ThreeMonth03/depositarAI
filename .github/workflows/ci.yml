@@ -23,30 +23,12 @@ jobs:
     permissions:
       contents: read
       packages: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    outputs:
-      image: ${{ steps.registry.outputs.image }}
-      digest: ${{ steps.registry.outputs.digest }}
-      image_key: ${{ steps.keys.outputs.image_key }}
-      environment_key: ${{ steps.keys.outputs.environment_key }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Compute CI image and environment keys
-        id: keys
-        run: bash scripts/ci/ci-image.sh keys >> "$GITHUB_OUTPUT"
-      - name: Resolve CI image digest
-        id: registry
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          IMAGE_KEY: ${{ steps.keys.outputs.image_key }}
-          ALLOW_CI_IMAGE_PUSH: >-
-            ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-                (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: bash scripts/ci/ci-image.sh publish
+    uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]
+    with:
+      wait-for-image: false
+      allow-publish: >-
+        ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+            (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
 
   lint:
     if: github.event.pull_request.draft != true
@@ -58,7 +40,7 @@ jobs:
     container: &ci-image
       # The preparation job validates the registry SHA-256 before emitting this reference.
       image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
-      credentials:
+      credentials: &ci-image-credentials
         username: ${{ github.actor }}
         password: ${{ github.token }}
       # The runner owns the mounted workspace and action file commands.
@@ -188,23 +170,21 @@ jobs:
       - *upload-ci-receipt
 
   k3s-offline:
-    if: github.event.pull_request.draft != true
+    needs: prepare-ci-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
+    permissions: *ci-image-read
+    container: *ci-image
     steps:
-      - name: Check out exact workflow source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Fetch and verify Helm and kubeconform for the offline fixtures
-        run: |
-          bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
-          bash scripts/ci/install-kubeconform.sh "$RUNNER_TEMP"
-      - name: Fetch and verify staging API schemas
-        run: bash scripts/ci/github-env.sh fetch-k3s-schemas "$RUNNER_TEMP/k3s-staging-schemas"
+      - *checkout-ci-image-source
+      - *restore-ci-env
+      - *provision-ci-env
       - name: Run fixtures with networking disabled
+        id: k3s-fixtures
+        shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh {0}
         run: bash scripts/ci/ci.sh k3s-fixtures
+      - *write-ci-receipt
+      - *upload-ci-receipt
 
   core-source:
     if: github.event.pull_request.draft != true
@@ -488,9 +468,14 @@ jobs:
   validate:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'validate (draft)' || 'validate' }}
-    needs: [lint, core-source, core-host, core-host-contracts, core-host-docker, core-api, web-static, image-policy, k3s-offline, python-coverage]
+    needs: [lint, core-source, core-host, core-host-contracts, core-host-docker, core-api, web-static, image-policy, k3s-offline, python-coverage, prepare-ci-image]
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
+    permissions: *ci-image-read
+    container: &ci-image-metadata
+      image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
+      credentials: *ci-image-credentials
+      options: --user 0
     timeout-minutes: 3
     steps:
       - name: Require successful core jobs
@@ -505,6 +490,7 @@ jobs:
           IMAGE_POLICY_RESULT: ${{ needs.image-policy.result }}
           K3S_RESULT: ${{ needs.k3s-offline.result }}
           COVERAGE_RESULT: ${{ github.event_name != 'pull_request' && 'success' || needs.python-coverage.result }}
+        shell: bash
         run: |
           set -euo pipefail
           test "$LINT_RESULT" = success
@@ -517,13 +503,13 @@ jobs:
           test "$IMAGE_POLICY_RESULT" = success
           test "$K3S_RESULT" = success
           test "$COVERAGE_RESULT" = success
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
+      - *checkout-ci-image-source
+      - &trust-ci-image-source
+        name: Mark checkout safe for the container user
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - *record-checkout
       - name: Require all core checks and matching source evidence
+        id: validate
         env:
           SOURCE_GATE_OUTCOME: ${{ needs.core-source.outputs.gate_outcome }}
           SOURCE_SOURCE_SHA: ${{ needs.core-source.outputs.source_sha }}
@@ -540,6 +526,8 @@ jobs:
           EXPECTED_SHA: ${{ steps.source.outputs.sha }}
           EXPECTED_TREE: ${{ steps.source.outputs.tree }}
         run: bash scripts/ci/ci.sh validate
+      - *write-ci-receipt
+      - *upload-ci-receipt
       - name: Reject cancelled workflow
         if: cancelled()
         run: exit 1
@@ -861,19 +849,18 @@ jobs:
       - private-website-oss-gateway
       - private-website-oss-gateway-b
       - private-website-browser
+      - prepare-ci-image
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
+    permissions: *ci-image-read
+    container: *ci-image-metadata
     timeout-minutes: 3
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 2
+      - *checkout-ci-image-source
+      - *trust-ci-image-source
       - *record-checkout
       - name: Require all website suites and matching source evidence
-        id: aggregate
+        id: private-website
         if: always() && !cancelled()
         env:
           FIXTURE_RESULT: ${{ needs.private-website-fixture.result }}
@@ -924,6 +911,8 @@ jobs:
           EXPECTED_SHA: ${{ steps.source.outputs.sha }}
           EXPECTED_TREE: ${{ steps.source.outputs.tree }}
         run: bash scripts/ci/ci.sh private-website
+      - *write-ci-receipt
+      - *upload-ci-receipt
       - name: Reject cancelled workflow
         if: cancelled()
         run: exit 1

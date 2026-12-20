@@ -258,6 +258,7 @@ def test_hosted_receipt_includes_failed_and_unreached_checks():
     jobs = ci_job.manifest(ROOT)
     results = ci_image_receipt.job_results(
         jobs,
+        "ci",
         "lint",
         {
             "lint": {"outcome": "success"},
@@ -290,6 +291,6 @@ def test_source_receipt_accounts_for_pr_only_checks(
         "public-diff": {"outcome": pr_outcome},
         "core-source": {"outcome": source_outcome},
     }
-    lanes = ci_image_receipt.job_results(jobs, "core-source", steps)
+    lanes = ci_image_receipt.job_results(jobs, "ci", "core-source", steps)
     assert lanes.keys() == steps.keys()
     assert ci_image_receipt.job_passed(jobs, lanes, event) is passed

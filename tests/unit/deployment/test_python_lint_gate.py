@@ -659,7 +659,8 @@ class PythonLintWorkflowTests(unittest.TestCase):
         self.assertIn(
             "needs: [lint, core-source, core-host, "
             "core-host-contracts, core-host-docker, core-api, "
-            "web-static, image-policy, k3s-offline, python-coverage]",
+            "web-static, image-policy, k3s-offline, python-coverage, "
+            "prepare-ci-image]",
             validate,
         )
         self.assertIn("if: always()", validate)
@@ -671,7 +672,10 @@ class PythonLintWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(block)
         script = "\n".join(line[10:] for line in block.group(1).splitlines())
         self.assertIn(command, script)
-        self.assertLess(validate.index(command), validate.index("uses:"))
+        self.assertLess(
+            validate.index(command),
+            validate.index("*checkout-ci-image-source"),
+        )
         for outcome in ("success", "failure", "cancelled", "skipped", ""):
             with self.subTest(outcome=outcome):
                 result = subprocess.run(
