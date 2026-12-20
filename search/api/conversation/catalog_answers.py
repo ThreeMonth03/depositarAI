@@ -38,6 +38,7 @@ from ..retrieval.ranking import score_bands
 from ..retrieval.schemas import Conditions, ResourceLink
 from . import cues
 from .calendar import calendar_text
+from .check import place as place_check
 from .file_grounding import stated_formats
 from .public_replies import MESSAGES
 from .time import (
@@ -65,6 +66,13 @@ _TAG = re.compile(
 )
 _WORD = re.compile(r"[a-z0-9]+|[\u3400-\u9fff]+")
 _HAN = re.compile(r"[\u3400-\u9fff]+")
+# Words that any catalog card may hold. They are no subject evidence.
+_GENERIC_TERMS = re.compile(
+    r"[資资]料集?|[數数][據据]|清[單单]|名[單单]|[統统][計计]|[紀記记][錄录]|"
+    r"[的之和與与及]|\b(?:a|an|and|or|the|of|for|in|on|to|by|with|from|"
+    r"data(?:sets?)?|lists?|records?|statistics|information|files?)\b",
+    re.I,
+)
 _LEADING_LABEL = re.compile(r"^(?:\[([^]\n]+)\]|\(([^)\n]+)\)|【([^】\n]+)】)")
 
 FieldName = Literal[
@@ -736,7 +744,8 @@ def order_by_area(search, matched):
     return _reorder_cards(search, order)
 
 
-async def publish_area_preference(search, place, preferred_area_matches):
+async def publish_area_preference(search, result, preferred_area_matches):
+    place = result.state.place
     matched = (
         await preferred_area_matches(
             place, (card.dataset_id for card in search.cards)
@@ -750,13 +759,48 @@ async def publish_area_preference(search, place, preferred_area_matches):
         if matched is not None and not matched
         else []
     )
-    search = order_by_area(search, matched)
+    search = order_by_area(
+        search,
+        _with_subject(search.cards, matched, place, result.retrieval_text),
+    )
     applied = search.applied_conditions or Conditions()
     return search.model_copy(
         update={
             "applied_conditions": applied.model_copy(update={"place": place})
         }
     ), notices
+
+
+def _with_subject(cards, matched, place, text):
+    """Return the covered cards whose text shares the place-free subject.
+
+    Rank text without the preferred area's words already scores the
+    subject alone. When it keeps them, a card that only names the area
+    can score near subject matches, so a covered card moves within its
+    band only when at least half of the subject terms of a ranking form,
+    read without the area and generic words, appear in its title or
+    snippet. With no such term, no card moves.
+    """
+    forms = (text.query, text.query_zh or "", *text.query_en) if text else ()
+    stripped = [place_check.ranking_subject(form, place) for form in forms]
+    if not matched or stripped == list(forms):
+        return matched
+    subjects = [terms for form in stripped if (terms := _subject_terms(form))]
+    return {
+        card.dataset_id
+        for card in cards
+        if card.dataset_id in matched
+        and (found := _terms(f"{card.title} {card.snippet}"))
+        and any(2 * len(terms & found) >= len(terms) for terms in subjects)
+    }
+
+
+def _subject_terms(text):
+    return {
+        term
+        for term in _terms(_GENERIC_TERMS.sub(" ", text))
+        if not _HAN.fullmatch(term) or len(term) == 2
+    }
 
 
 def _resource_month(text, request):

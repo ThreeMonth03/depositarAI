@@ -21,6 +21,7 @@ from search.tests.fixtures import KEY, PLAN, report
 
 TAIPEI_CODE = "63000"
 TAIPEI = f"prefer:{TAIPEI_CODE}"
+TAIPEI_FILTER = f"county:{TAIPEI_CODE}"
 NORTH = "region:北部"
 SOUTH = "region:南部"
 KAOHSIUNG_CODE = "64000"
@@ -153,7 +154,7 @@ def test_keeps_places_that_name_the_subject(
     # wording differs from the title the user quoted.
     translation = f"《{form}》" if query.startswith('Find "') else form
     texts, translate = rank_text(
-        query, topic, TAIPEI, (translation,), catalog=catalog
+        query, topic, TAIPEI_FILTER, (translation,), catalog=catalog
     )
     translate.assert_awaited_once_with(subject)
     assert texts.query == subject
@@ -181,70 +182,70 @@ def test_no_committed_place_leaves_both_forms_unchanged(topic, form):
     [
         (
             "Kaohsiung Harbor container throughput",
-            KAOHSIUNG,
+            KAOHSIUNG_FILTER,
             "Kaohsiung Harbor container throughput",
             "高雄港貨櫃吞吐量",
             "高雄港貨櫃吞吐量",
         ),
         (
             "高雄市的高雄港裝卸量",
-            KAOHSIUNG,
+            KAOHSIUNG_FILTER,
             "高雄港裝卸量",
             "kaohsiung harbour cargo volumes in Kaohsiung City",
             "kaohsiung harbour cargo volumes",
         ),
         (
             "臺北市立動物園入園人數",
-            TAIPEI,
+            TAIPEI_FILTER,
             "臺北市立動物園入園人數",
             "Taipei Zoo visitors",
             "Taipei Zoo visitors",
         ),
         (
             "臺北盆地地下水",
-            TAIPEI,
+            TAIPEI_FILTER,
             "臺北盆地地下水",
             "Taipei Basin groundwater",
             "Taipei Basin groundwater",
         ),
         (
             "Taipei Basin groundwater in Taipei City",
-            TAIPEI,
+            TAIPEI_FILTER,
             "Taipei Basin groundwater",
             "臺北市的臺北盆地地下水",
             "臺北盆地地下水",
         ),
         (
             "Taipei Zoo",
-            TAIPEI,
+            TAIPEI_FILTER,
             "Taipei Zoo",
             "臺北市立動物園",
             "臺北市立動物園",
         ),
         (
             "taipei river gauge counts in Taipei City",
-            TAIPEI,
+            TAIPEI_FILTER,
             "taipei river gauge counts",
             "臺北河量測站計數",
             "臺北河量測站計數",
         ),
         (
             "臺北市的臺北河水情通報",
-            TAIPEI,
+            TAIPEI_FILTER,
             "臺北河水情通報",
             "taipei river flood bulletins",
             "taipei river flood bulletins",
         ),
         (
             "臺北市的臺北捷運路網故障紀錄",
-            TAIPEI,
+            TAIPEI_FILTER,
             "臺北捷運路網故障紀錄",
             "taipei metro network outage records",
             "taipei metro network outage records",
         ),
         (
             "台北市的台北捷运路网维修记录",
-            TAIPEI,
+            TAIPEI_FILTER,
             "台北捷运路网维修记录",
             "taipei metro network maintenance",
             "taipei metro network maintenance",
@@ -315,9 +316,24 @@ def test_committed_topics_include_saved_translations(topic, subject, forms):
 )
 def test_explicit_qualifiers_skip_title_lookup(topic, subject, form):
     has_title = Mock(return_value=True)
-    texts, _ = rank_text(topic, topic, TAIPEI, (form,), catalog=has_title)
+    texts, _ = rank_text(
+        topic, topic, TAIPEI_FILTER, (form,), catalog=has_title
+    )
     assert texts.query == subject
     has_title.assert_not_called()
+
+
+def filter_on(topic):
+    """Commit the city that starts the topic as an area filter."""
+    return {
+        "place": {
+            "operation": "set",
+            "source": "turn",
+            "text": topic[:3],
+            "reference": "named",
+            "role": "area",
+        }
+    }
 
 
 class RankReplayTests(ConversationHTTPCase):
@@ -351,19 +367,18 @@ class RankReplayTests(ConversationHTTPCase):
             ),
         ):
             with self.subTest(followup=followup):
-                self.use_model_output(topic=topic)
+                self.use_model_output(topic=topic, decisions=filter_on(topic))
                 prior = self.send(query=query).json()
-                self.assertEqual(TAIPEI, prior["state"]["place"])
+                self.assertEqual(TAIPEI_FILTER, prior["state"]["place"])
                 self.assertEqual([], prior["search"]["cards"])
-                self.assertNotEqual(
-                    prior["state"]["topic"], prior["retrieval_text"]["query"]
-                )
+                self.assertNotIn(topic[:3], prior["retrieval_text"]["query"])
                 self.use_model_output(
                     topic=None, action="reject", reason="off_topic"
                 )
+                # A saved topic that still names the area also matches.
                 reply = self.send(
                     query=followup,
-                    state=prior["state"],
+                    state={**prior["state"], "topic": topic},
                     previous_search=prior["retrieval_text"],
                 ).json()
                 self.assertEqual("ok", reply["status"], reply)
@@ -373,22 +388,23 @@ class RankReplayTests(ConversationHTTPCase):
                 )
 
     def test_plain_text_place_change_cleans_both_rank_languages(self):
+        # The former area leaves both languages; the new preference stays.
         for query, topic, followup, subject, chinese, english in (
             (
                 "Find Taipei City river water quality monitoring",
                 "Taipei City river water quality monitoring",
                 "Switch to Kaohsiung City instead",
                 "river water quality monitoring",
-                "河川水質監測",
+                "高雄市的河川水質監測",
                 [],
             ),
             (
                 "找台北市的河川水质监测数据",
                 "台北市的河川水质监测",
                 "改成高雄市",
-                "河川水质监测",
+                "高雄市 河川水质监测",
                 None,
-                ["river water quality monitoring"],
+                ["river water quality monitoring in Kaohsiung City"],
             ),
         ):
             with self.subTest(followup=followup):
@@ -529,7 +545,9 @@ class RankReplayTests(ConversationHTTPCase):
                 (substring_only, "布料消耗"),
             ):
                 with self.subTest(topic=topic):
-                    self.use_model_output(topic=topic)
+                    self.use_model_output(
+                        topic=topic, decisions=filter_on(topic)
+                    )
                     reply = self.send(query=f"找{topic}").json()
                     self.assertEqual(
                         expected, reply["retrieval_text"]["query"]

@@ -6,6 +6,7 @@ from dataclasses import replace
 from functools import partial
 
 from search.planning.clock import normalize_context
+from search.planning.conditions import is_area_preference
 
 from ...retrieval.engine import public_conditions
 from ...retrieval.schemas import (
@@ -359,7 +360,7 @@ async def _retrieval_text(request, committed, planned, has_title):
     )
     strip_place = partial(
         _strip_rank_places,
-        areas=tuple(dict.fromkeys((prior_area, state.place))),
+        areas=_rank_areas(prior_area, state.place),
         titles=titles,
     )
     if replay:
@@ -407,6 +408,21 @@ async def _ranking_forms(subject, chinese, planned, strip_place):
 
 def _english_forms(english, strip_place):
     return list(dict.fromkeys(filter(None, map(strip_place, english))))
+
+
+def _rank_areas(prior, current):
+    """Return the committed areas whose words leave the rank text.
+
+    Only a filter verifies that every candidate lies inside its area. A
+    preference ranks datasets anywhere, and its words are the only place
+    evidence of an in-area dataset without structured coverage, so they
+    stay in every ranking form. A replaced area is stale either way.
+    """
+    return tuple(
+        area
+        for area in dict.fromkeys((prior, current))
+        if area != current or not is_area_preference(area)
+    )
 
 
 async def _rank_subject(topic, strip_place, has_title):
