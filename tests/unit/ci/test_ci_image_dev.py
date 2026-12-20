@@ -15,6 +15,7 @@ import yaml
 from scripts.ci import (
     ci_image,
     ci_image_dev,
+    ci_image_graph,
     ci_image_receipt,
     ci_image_scope,
     ci_job,
@@ -391,9 +392,68 @@ def test_source_receipt_accounts_for_pr_only_checks(
     assert ci_image_receipt.job_passed(jobs, lanes, event) is passed
 
 
-@pytest.mark.parametrize("status", [0, 1])
+def test_ready_lanes_start_by_duration_and_manifest_order(
+    tmp_path, monkeypatch
+):
+    timings = tmp_path / ci_image_dev.LANE_DURATIONS
+    timings.parent.mkdir(parents=True)
+    timings.write_text(
+        json.dumps(
+            {"aggregate": 10, "long": 5, "a-tie": 3, "z-tie": 3, "short": 1}
+        )
+    )
+    needs = {"aggregate": ["long", "a-tie"]}
+    checks = {
+        name: {
+            "selected": True,
+            "container": False,
+            "needs": needs.get(name, []),
+        }
+        for name in (
+            "z-unmeasured",
+            "short",
+            "z-tie",
+            "aggregate",
+            "a-tie",
+            "long",
+            "a-unmeasured",
+        )
+    }
+    selection = {"checks": checks, "skipped_images": [], "accounts": {}}
+    monkeypatch.setattr(ci_image_dev, "select", lambda *_: selection)
+    monkeypatch.setattr(ci_image_dev, "check_account_mounts", lambda *_: [])
+    monkeypatch.setattr(ci_image_graph, "MAX_LANES", 1)
+
+    def command(_checkout, _env, _scratch, _image, name, _argv, **_options):
+        return [name]
+
+    run = Mock(return_value=subprocess.CompletedProcess([], 0))
+    monkeypatch.setattr(ci_image_dev, "container_command", command)
+    monkeypatch.setattr(ci_image_dev.subprocess, "run", run)
+    report = {"base": "a" * 40, "commit": "b" * 40, "event": "pull_request"}
+    assert (
+        ci_image_dev.run_lanes(
+            tmp_path, tmp_path, tmp_path / "scratch", "image", report, tmp_path
+        )
+        == 0
+    )
+    assert [call.args[0][0] for call in run.call_args_list] == [
+        "network-probe",
+        "long",
+        "z-tie",
+        "a-tie",
+        "aggregate",
+        "short",
+        "z-unmeasured",
+        "a-unmeasured",
+    ]
+
+
+@pytest.mark.parametrize(
+    "failed_lane", [None, "python-coverage", "core-host-runtime"]
+)
 def test_local_gate_receipt_waits_for_measured_lanes(
-    tmp_path, monkeypatch, status
+    tmp_path, monkeypatch, failed_lane
 ):
     coverage = "python-coverage"
     jobs = ci_job.manifest(ROOT)
@@ -446,21 +506,23 @@ def test_local_gate_receipt_waits_for_measured_lanes(
         return [name]
 
     def run(argv, **_options):
-        return subprocess.CompletedProcess(
-            argv, status if argv == [coverage] else 0
-        )
+        return subprocess.CompletedProcess(argv, int(argv[0] == failed_lane))
 
     monkeypatch.setattr(ci_image_dev, "container_command", command)
     monkeypatch.setattr(ci_image_dev.subprocess, "run", run)
-    assert (
-        ci_image_dev.run_lanes(
-            ROOT, tmp_path, scratch, "image", report, directory
-        )
-        == status
-    )
-    assert calls[-1] == coverage
+    assert ci_image_dev.run_lanes(
+        ROOT, tmp_path, scratch, "image", report, directory
+    ) == int(failed_lane is not None)
     receipt = json.loads((directory / "receipt.json").read_text())
     lane = receipt["lanes"][coverage]
+    if failed_lane in producers:
+        assert receipt["lanes"][failed_lane]["result"] == "fail"
+        assert coverage not in calls
+        assert lane["result"] == "skipped"
+        assert lane["reason"] == f"{failed_lane} did not pass"
+        return
+    assert calls[-1] == coverage
+    status = int(failed_lane == coverage)
     assert lane["result"] == ("fail" if status else "pass")
     assert lane["exit_code"] == status
     assert lane["log"] == f"{coverage}.log"

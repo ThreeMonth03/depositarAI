@@ -33,6 +33,7 @@ from scripts.ci.ci_test_counts import COUNTS_PREFIX
 RUNNER = Path("/opt/ci-runner")
 TEMP_ROOT = Path("/var/tmp")
 COVERAGE_LANE = "python-coverage"
+LANE_DURATIONS = Path("scripts/ci/lane-durations.json")
 CI_HOME = "/tmp/home"
 
 
@@ -144,6 +145,27 @@ def plan(selection: dict) -> tuple[dict, dict]:
     return local, results
 
 
+def lane_graph(checkout: Path, local: dict) -> dict[str, Lane]:
+    """Order ready lanes by expected minutes, with manifest order for ties.
+
+    The table uses three Dec 20 local runs. To refresh it, take the median
+    passing wall_seconds per lane from comparable runs, divide by 60, and
+    round to three decimals. Unmeasured lanes share the default of zero.
+    """
+    minutes: dict[str, float] = json.loads(
+        (checkout / LANE_DURATIONS).read_text(encoding="utf-8")
+    )
+    ordered = sorted(local, key=lambda name: -minutes.get(name, 0.0))
+    return {
+        name: Lane(
+            ("network-probe", *local[name].get("needs", ()))
+            if name != "network-probe"
+            else (),
+        )
+        for name in ordered
+    }
+
+
 def lane_command(checkout: Path, lane: str, check: dict) -> list[str]:
     if lane == "network-probe":
         return default_command(checkout, lane)
@@ -209,14 +231,7 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
     env = check_environment(report, selection)
     accounts = check_account_mounts(scratch, selection["accounts"])
     report["lanes"] = results
-    graph = {
-        name: Lane(
-            ("network-probe", *check.get("needs", ()))
-            if name != "network-probe"
-            else (),
-        )
-        for name, check in local.items()
-    }
+    graph = lane_graph(checkout, local)
 
     producers = {
         name: scratch / "python-coverage-local" / name
