@@ -2,7 +2,11 @@
 set -euo pipefail
 : "${CI_ENV:?CI_ENV must name the provisioned CI environment}" "${RUNNER_TEMP:?RUNNER_TEMP must name the job temporary directory}"
 
-source scripts/ci/start-python-coverage.sh "$RUNNER_TEMP/python-coverage-checkout"
+shard="$RUNNER_TEMP/python-coverage-checkout"
+if [[ -n "${COVERAGE_FILE:-}" ]]; then
+  shard=$(dirname -- "$COVERAGE_FILE")
+fi
+source scripts/ci/start-python-coverage.sh "$shard"
 measure() {
   local selection=$1
   shift

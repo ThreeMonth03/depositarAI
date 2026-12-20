@@ -1,9 +1,11 @@
 import copy
 import time
 import unittest
+from unittest.mock import patch
 
 import pytest
 
+from search.api.retrieval import metadata as presentation_metadata
 from search.api.retrieval.metadata import (
     _display_text,
     card_coverage,
@@ -93,13 +95,20 @@ class CatalogPresentationTests(unittest.TestCase):
         limit = STRING_LIMITS["remarks"]
         self.metadata.update(remarks="校正。 " * (limit // 4))
         self.assertEqual(limit, len(self.metadata["remarks"]))
-        start = time.perf_counter()
         self.assertEqual("remarks", self.presentation()["summary"]["source"])
-        self.assertLess(time.perf_counter() - start, 0.05)
         self.metadata["remarks"] += "校正。"
         self.metadata["process_step"] = "以月彙整。"
-        self.assertEqual(
-            "process_step", self.presentation()["summary"]["source"]
+        with patch.object(
+            presentation_metadata,
+            "_LINK_OR_EMAIL",
+            wraps=presentation_metadata._LINK_OR_EMAIL,
+        ) as pattern:
+            self.assertEqual(
+                "process_step", self.presentation()["summary"]["source"]
+            )
+        self.assertNotIn(
+            self.metadata["remarks"],
+            [call.args[1] for call in pattern.sub.call_args_list],
         )
 
     def test_duplicate_identity_preserves_edition_period_and_set(self):

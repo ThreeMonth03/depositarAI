@@ -9,6 +9,7 @@
 # hosted_event_guard = "job" allows the hosted receipt to omit an excluded job.
 # hosted explains checks that need services, platform actions or job data.
 # suites lists required runner/suite records. local.suites can override it.
+# coverage_exclusions lists exact hosted-only lines by source path and blob.
 
 [jobs.lint]
 suites = [
@@ -198,6 +199,12 @@ job = "core-host-docker"
 step = "Run Docker runtime tests"
 command = 'if [[ -n ${COVERAGE_FILE:-} ]]; then source scripts/ci/start-python-coverage.sh "$(dirname -- "$COVERAGE_FILE")"; fi; make test-integration SUITE=runtime-docker'
 container = true
+# These model-volume statements call Docker or marshal its requests and were
+# hit only by this shard in CI run 50604351440. Keep error paths in the gate.
+[[jobs.core-host-runtime-docker.coverage_exclusions]]
+path = "search/operations/model_volume.py"
+blob = "764db205d8f7d89e0ce43fd51060b82823f64005"
+lines = [67, 68, 70, 71, 72, 73, 74, 75, 76, 116, 117, 118, 120, 121, 170, 171, 172, 173, 175]
 
 [jobs.api-builder]
 workflow = "ci"
@@ -273,8 +280,15 @@ container = false
 scope = "pull_request"
 hosted_events = ["pull_request"]
 hosted_event_guard = "job"
-hosted = "GitHub artifacts from hosted test shards"
 profile = "coverage-report"
+needs = [
+  "core-unit",
+  "core-host-tests",
+  "core-host-contracts",
+  "core-host-runtime",
+  "python-coverage-tests",
+]
+local = { command = "bash scripts/ci/report-python-coverage.sh --local" }
 
 [jobs.validate-jobs]
 workflow = "ci"

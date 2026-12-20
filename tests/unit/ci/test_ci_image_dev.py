@@ -1,5 +1,6 @@
 """Check local CI scope and dirty-tree refusal using real Git comparisons."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -294,3 +295,78 @@ def test_source_receipt_accounts_for_pr_only_checks(
     lanes = ci_image_receipt.job_results(jobs, "ci", "core-source", steps)
     assert lanes.keys() == steps.keys()
     assert ci_image_receipt.job_passed(jobs, lanes, event) is passed
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_local_gate_receipt_waits_for_measured_lanes(
+    tmp_path, monkeypatch, status
+):
+    coverage = "python-coverage"
+    jobs = ci_job.manifest(ROOT)
+    producers = jobs[coverage]["needs"]
+    assert set(producers) == {
+        "core-unit",
+        "core-host-tests",
+        "core-host-contracts",
+        "core-host-runtime",
+        "python-coverage-tests",
+    }
+    selected = {
+        name: {**jobs[name], "selected": True}
+        for name in [coverage, *producers]
+    }
+    selection = {"checks": selected, "skipped_images": [], "accounts": {}}
+    monkeypatch.setattr(ci_image_dev, "select", lambda *_: selection)
+    monkeypatch.setattr(ci_image_dev, "check_account_mounts", lambda *_: [])
+    monkeypatch.setenv("COVERAGE_PR", "42")
+    revision = {"base": "a" * 40, "commit": "b" * 40, "tree": "c" * 40}
+    report = {**revision, "event": "pull_request"}
+    calls = []
+    scratch = tmp_path / "scratch"
+    directory = tmp_path / "output"
+    directory.mkdir()
+
+    def command(_checkout, _env, scratch, _image, name, argv, **options):
+        env = options["extra_env"]
+        assert env["BASE_SHA"] == revision["base"]
+        if name in producers:
+            file = Path(env["COVERAGE_FILE"])
+            assert (
+                file == scratch / "python-coverage-local" / name / "coverage"
+            )
+            assert file.with_name("source").read_text().splitlines() == [
+                revision["commit"],
+                revision["tree"],
+            ]
+            file.with_suffix(".test").touch()
+        if name == coverage:
+            assert env["COVERAGE_PR"] == "42"
+            paths = map(Path, env["CI_COVERAGE_SHARDS"].splitlines())
+            assert {
+                path.name
+                for path in paths
+                if (path / "coverage.test").is_file()
+            } == set(producers)
+            assert argv == ["bash", "scripts/ci/ci.sh", "--local", coverage]
+        calls.append(name)
+        return [name]
+
+    def run(argv, **_options):
+        return subprocess.CompletedProcess(
+            argv, status if argv == [coverage] else 0
+        )
+
+    monkeypatch.setattr(ci_image_dev, "container_command", command)
+    monkeypatch.setattr(ci_image_dev.subprocess, "run", run)
+    assert (
+        ci_image_dev.run_lanes(
+            ROOT, tmp_path, scratch, "image", report, directory
+        )
+        == status
+    )
+    assert calls[-1] == coverage
+    receipt = json.loads((directory / "receipt.json").read_text())
+    lane = receipt["lanes"][coverage]
+    assert lane["result"] == ("fail" if status else "pass")
+    assert lane["exit_code"] == status
+    assert lane["log"] == f"{coverage}.log"
