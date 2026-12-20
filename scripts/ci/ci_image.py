@@ -102,6 +102,7 @@ OFFLINE_LANES = {
     "validate",
     "web-static",
 }
+NETWORK_PROBE_TARGET = "/opt/ci-image-probe.py"
 SCAN_LANE = re.compile(r"scan-[a-z0-9]+(?:-[a-z0-9]+)*")
 IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
 
@@ -283,7 +284,9 @@ def docker_run(
     return args
 
 
-def checkout_mount(checkout: Path, *, readonly: bool) -> list[str]:
+def checkout_mount(
+    checkout: Path, *, readonly: bool, scratch: Path | None = None
+) -> list[str]:
     git_dirs = subprocess.check_output(
         [
             "git",
@@ -302,7 +305,10 @@ def checkout_mount(checkout: Path, *, readonly: bool) -> list[str]:
     )
     if checkout != top_level:
         raise ValueError("CI_IMAGE_CHECKOUT must be the Git checkout root")
-    args = mount(checkout, checkout, readonly=readonly)
+    # A snapshot inside scratch already has a writable parent bind.
+    args = []
+    if readonly or scratch is None or not checkout.is_relative_to(scratch):
+        args += mount(checkout, checkout, readonly=readonly)
     if not common_dir.is_relative_to(checkout):
         args += mount(common_dir, common_dir, readonly=True)
     if not (
@@ -489,8 +495,7 @@ def bootstrap(
 
 def default_command(checkout: Path, lane: str) -> list[str]:
     if lane == "network-probe":
-        script = ROOT / "scripts/ci/ci_image_probe.py"
-        return ["python3", "-I", "-B", str(script)]
+        return ["python3", "-I", "-B", NETWORK_PROBE_TARGET]
     entry = checkout / "scripts/ci/ci.sh"
     if entry.is_file():
         return ["/bin/bash", str(entry), lane]
@@ -533,7 +538,7 @@ def run_command(
         socket=SOCKET if container else None,
         temporary_at_tmp=temporary_at_tmp,
     )
-    args += checkout_mount(checkout, readonly=False)
+    args += checkout_mount(checkout, readonly=False, scratch=scratch)
     args += mount(destination, ENVIRONMENT, readonly=True)
     args += mount(scratch, scratch)
     temporary = temporary or scratch
@@ -541,8 +546,8 @@ def run_command(
         args += mount(temporary, temporary)
     if lane == "network-probe":
         script = ROOT / "scripts/ci/ci_image_probe.py"
-        if not script.is_relative_to(checkout):
-            args += mount(script, script, readonly=True)
+        # Mount setup can create a root-owned target in a host-backed parent.
+        args += mount(script, Path(NETWORK_PROBE_TARGET), readonly=True)
     if lane == "duplication":
         modules = checkout / "scripts/ci/jscpd/node_modules"
         modules.mkdir(exist_ok=True)
