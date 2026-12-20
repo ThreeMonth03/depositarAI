@@ -122,7 +122,7 @@ def command_sites(path: str, text: str, start: int):
             yield Site(path, command, fingerprint), lineno
 
 
-def python_commands(path: str, source: str):
+def python_commands(path: str, source: str, *, argv_tools):
     tree = ast.parse(source, filename=path)
     skip = {
         id(part)
@@ -139,7 +139,7 @@ def python_commands(path: str, source: str):
         if isinstance(node, (ast.List, ast.Tuple)):
             args = [programs_in_strings.literal(el)[0] for el in node.elts]
             if any(
-                ARGV_TOOLS.fullmatch(arg.rsplit("/", 1)[-1]) for arg in args
+                argv_tools.fullmatch(arg.rsplit("/", 1)[-1]) for arg in args
             ):
                 yield " ".join(arg or "$value" for arg in args), node.lineno
         elif isinstance(node, (ast.Constant, ast.JoinedStr)):
@@ -167,10 +167,10 @@ def docker_commands(source: str):
                 yield command, lineno
 
 
-def command_blocks(path: str, source: str):
+def command_blocks(path: str, source: str, *, argv_tools=ARGV_TOOLS):
     file = Path(path)
     if file.suffix == ".py":
-        yield from python_commands(path, source)
+        yield from python_commands(path, source, argv_tools=argv_tools)
     elif programs_in_strings.is_github_yaml(path):
         for root in yaml.compose_all(source):
             limit = programs_in_strings.github_run_limit(path, root)

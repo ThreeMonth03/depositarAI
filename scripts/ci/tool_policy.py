@@ -8,7 +8,7 @@ from string import Template
 import tomllib
 import yaml
 
-from scripts.ci import install_policy
+from scripts.ci import install_policy, pin_policy
 
 MANIFEST = Path("scripts/ci/tools.env")
 PYTHON_PROJECT = Path("dependencies/pyproject.toml")
@@ -206,8 +206,22 @@ def tracked_files(*paths):
     return (Path(path) for path in raw.decode().split("\0") if path)
 
 
+def project_location_errors(path, project):
+    if path != PYTHON_PROJECT:
+        for name in project_package_pins(project):
+            yield f"{path}: {name} package pin belongs in {PYTHON_PROJECT}"
+
+
+def tracked_project_errors():
+    for path in tracked_files(":(glob)**/pyproject.toml"):
+        yield from project_location_errors(
+            path, tomllib.loads(path.read_text(encoding="utf-8"))
+        )
+
+
 def repository_errors():
     yield from install_policy.repository_errors(Path.cwd())
+    yield from pin_policy.repository_errors(Path.cwd())
     pins = read_manifest(MANIFEST.read_text())
     yield from manifest_runtime_errors(pins)
     yield from python_pin_errors(
@@ -215,6 +229,7 @@ def repository_errors():
         tomllib.loads(PYTHON_PROJECT.read_text(encoding="utf-8")),
         tomllib.loads(PYTHON_LOCK.read_text(encoding="utf-8")),
     )
+    yield from tracked_project_errors()
     for path in tracked_files(*PIN_SCOPE):
         source = path.read_text(errors="replace")
         if checks_duplicate_pins(path):

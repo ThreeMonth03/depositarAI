@@ -4,7 +4,7 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from scripts.ci import install_policy, tool_policy
+from scripts.ci import install_policy, pin_policy, tool_policy
 
 
 class ToolPolicyTests(unittest.TestCase):
@@ -207,3 +207,131 @@ class ToolPolicyTests(unittest.TestCase):
                         )
                     )
                 )
+
+
+class PinLiteralTests(unittest.TestCase):
+    def test_version_literals_fail_outside_owners(self):
+        pip = "pip"
+        uv = "uv"
+        npm = "npm"
+        npx = "npx"
+        apt = "apt-get"
+        apk = "apk"
+        curl = "curl"
+        helm = "helm"
+        version = "99.8.7"
+        release = (
+            f"https://github.com/example/tool/releases/download/v{version}"
+        )
+        cases = (
+            (
+                "install.py",
+                f'args = ["{uv}", "tool", "install", "foo=={version}"]',
+                "python",
+            ),
+            ("requirements-ci.txt", f"fixture[cli]=={version}", "python"),
+            (
+                ".github/workflows/example.yml",
+                "jobs:\n  job:\n    steps:\n"
+                f"      - run: {pip} install foo=={version}\n",
+                "python",
+            ),
+            (
+                "Makefile",
+                f"setup:\n\t@{npm} exec --package=@fixture/tool@^{version}",
+                "npm",
+            ),
+            (
+                "web/package.json",
+                f'{{"scripts": {{"fixture": "{npx} tool@{version}"}}}}',
+                "npm",
+            ),
+            (
+                "new/package.json",
+                f'{{"devDependencies": {{"fixture": "{version}"}}}}',
+                "npm",
+            ),
+            ("setup.sh", f"{npx} fixture@{version} --help", "npm"),
+            (
+                "Dockerfile.fixture",
+                f'RUN ["{apk}", "add", "fixture>={version}-r1"]',
+                "os",
+            ),
+            (
+                "Dockerfile",
+                f"RUN {apt} install -y \\\n  fixture=1:{version}-1",
+                "os",
+            ),
+            ("setup.sh", f"{curl} {release}/tool.tar.gz", "tool"),
+            (
+                "chart.sh",
+                f"{helm} pull example/fixture --version={version}",
+                "helm",
+            ),
+        )
+        for path, source, expected in cases:
+            with self.subTest(path=path, source=source):
+                (site,) = [
+                    ((path, kind, literal), line)
+                    for kind, literal, line in pin_policy.scan(path, source)
+                    if kind == expected
+                ]
+                (error,) = pin_policy.ratchet([site], Counter(), Counter())
+                self.assertIn(f"{expected} literal", error)
+                self.assertIn(pin_policy.OWNERS[expected], error)
+
+    def test_owner_files_and_owner_references_pass(self):
+        npm = "npm"
+        asset = "https://github.com/example/tool/releases/"
+        tarball = f"{asset}download/v98.7.6/tool.tgz"
+        examples = {
+            "scripts/ci/tools.env": "helm_version=98.7.6\n",
+            "web/package-lock.json": f'{{"resolved": "{tarball}"}}',
+            "web/package.json": f'{{"dependencies": {{"tool": "{tarball}"}}}}',
+            "scripts/ci/jscpd/package.json": (
+                '{"devDependencies": {"example": "98.7.6"}}'
+            ),
+            "deploy/chart/Chart.yaml": "version: 98.7.6",
+            "setup.sh": (
+                f'{npm} ci && helm pull repo/chart --version "$chart_version"'
+            ),
+        }
+        for path, source in examples.items():
+            with self.subTest(path=path):
+                self.assertEqual(list(pin_policy.scan(path, source)), [])
+
+    def test_pyproject_pin_requires_the_dependency_project(self):
+        project = {"project": {"dependencies": ["fixture==98.7.6"]}}
+        owner = tool_policy.PYTHON_PROJECT
+        self.assertEqual(
+            list(tool_policy.project_location_errors(owner, project)), []
+        )
+        (error,) = tool_policy.project_location_errors(
+            Path("pyproject.toml"), project
+        )
+        self.assertIn(f"fixture package pin belongs in {owner}", error)
+
+    def test_os_exception_matches_exact_path_version_and_count(self):
+        path = "deploy/docker/fixture/Dockerfile"
+        key = (path, "os", "fixture=99.8.7")
+        listed = Counter({key: 1})
+        site = (key, 1)
+        self.assertEqual(list(pin_policy.ratchet([site], listed, listed)), [])
+        for changed in (
+            ("other/Dockerfile", "os", key[2]),
+            (path, "os", "fixture=99.8.8"),
+            key,
+        ):
+            with self.subTest(changed=changed):
+                (error,) = pin_policy.ratchet(
+                    [site, (changed, 2)], listed, listed
+                )
+                self.assertIn("belongs in", error)
+
+        self.assertIn(
+            "remove stale", next(pin_policy.ratchet([], listed, listed))
+        )
+        self.assertIn(
+            "grew shrink-only",
+            next(pin_policy.ratchet([site], listed, Counter())),
+        )
