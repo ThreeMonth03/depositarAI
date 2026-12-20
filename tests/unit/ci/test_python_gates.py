@@ -351,6 +351,21 @@ class PythonGateTests(unittest.TestCase):
             "    return Path(path).read_text()\n",
         )
 
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_nested_context_managers(self):
+        output = self.assert_changed_ruff_rule(
+            "SIM117",
+            "def read(first, second):\n"
+            "    with first:\n"
+            "        with second:\n"
+            "            return True\n",
+        )
+        self.assertIn(
+            "Use a single `with` statement with multiple contexts", output
+        )
+
     def assert_changed_ruff_rule(self, code, source):
         self.write(SOURCE, source)
         self.commit_base()
@@ -365,6 +380,7 @@ class PythonGateTests(unittest.TestCase):
         self.assertIn(code, output)
         self.assertIn("search/new.py", output)
         self.assertNotIn(SOURCE, output)
+        return output
 
     def run_changed_ruff(self):
         for folder in ("scripts", "tests", "deploy"):
