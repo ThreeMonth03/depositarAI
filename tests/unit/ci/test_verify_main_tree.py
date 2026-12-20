@@ -1,0 +1,343 @@
+"""Exercise squash-merge proof using GitHub API responses."""
+
+import io
+import json
+from urllib.parse import urlencode
+
+import pytest
+
+from scripts.ci import verify_main_tree
+
+pytestmark = pytest.mark.unit
+MERGE = "a" * 40
+HEAD = "b" * 40
+TREE = "c" * 40
+TESTED = "e" * 40
+BASE = "9" * 40
+OTHER = "f" * 40
+STARTED = "2026-12-20T02:31:00Z"
+COMPLETED = "2026-12-20T02:57:40Z"
+MERGED = "2026-12-20T02:58:02Z"
+LATER = "2026-12-20T03:00:00Z"
+QUERY = urlencode({"head_sha": HEAD, "event": "pull_request", "per_page": 100})
+PRS = f"commits/{MERGE}/pulls?per_page=100"
+RUNS = f"actions/workflows/ci.yml/runs?{QUERY}"
+JOBS = "actions/runs/42/attempts/1/jobs?per_page=100"
+OLDER_JOBS = "actions/runs/41/attempts/1/jobs?per_page=100"
+MERGE_REF = f"git/commits/{TESTED}"
+COMPARE = f"compare/{BASE}...{MERGE}?per_page=1"
+LOG = f"T ##[group]Run bash scripts/ci/ci.sh\nT   EXPECTED_SHA: {TESTED}\n"
+
+
+def gate_jobs(first_id, **fields):
+    names = ("validate", "private-website")
+    return [
+        {
+            "id": first_id + offset,
+            "name": name,
+            "head_sha": HEAD,
+            "status": "completed",
+            "conclusion": "success",
+            "completed_at": COMPLETED,
+        }
+        | fields
+        for offset, name in enumerate(names)
+    ]
+
+
+@pytest.fixture
+def github():
+    return {
+        PRS: [
+            {
+                "number": 1085,
+                "base": {"ref": "main"},
+                "head": {"sha": HEAD, "ref": "ci/topic", "repo": {"id": 7}},
+                "merge_commit_sha": MERGE,
+                "merged_at": MERGED,
+            }
+        ],
+        RUNS: [
+            {
+                "id": 42,
+                "event": "pull_request",
+                "head_sha": HEAD,
+                "head_branch": "ci/topic",
+                "head_repository": {"id": 7},
+                "created_at": STARTED,
+                "pull_requests": [],
+                "run_attempt": 1,
+            }
+        ],
+        JOBS: gate_jobs(420),
+        MERGE_REF: {
+            "tree": {"sha": TREE},
+            "parents": [{"sha": BASE}, {"sha": HEAD}],
+        },
+        # A head-tree comparison would accept the tested-tree mismatch.
+        f"git/commits/{HEAD}": {"tree": {"sha": TREE}},
+        COMPARE: {"status": "ahead"},
+        "logs": {420: LOG},
+    }
+
+
+def verify(github, tree=TREE, sleep=None):
+    def request(path, *, key=None):
+        result = github[path]
+        if key is not None:
+            assert isinstance(result, list)
+        return result
+
+    verify_main_tree.verify_tree(
+        request,
+        github["logs"].__getitem__,
+        MERGE,
+        tree,
+        sleep or (lambda _seconds: pytest.fail("unexpected retry")),
+    )
+
+
+@pytest.mark.parametrize(
+    ("ref", "login"),
+    [
+        ("ci/topic", "ThreeMonth03"),
+        ("dependabot/uv/dependencies/python-c93ebe8228", "dependabot[bot]"),
+        ("revert-1085-ci/topic", "ThreeMonth03"),
+    ],
+    ids=["never-draft", "dependabot", "revert"],
+)
+def test_never_draft_prs_use_latest_gates(github, capsys, ref, login):
+    # No timeline fixture: a ready_for_review event is not required.
+    github[PRS][0]["head"]["ref"] = github[RUNS][0]["head_branch"] = ref
+    github[PRS][0]["user"] = {"login": login}
+    verify(github)
+    assert f"head {HEAD} (validate job 420)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("target", ["main", "tested"])
+def test_tree_mismatch_fails(github, target):
+    tree = TREE
+    if target == "main":
+        tree = OTHER
+    else:
+        github[MERGE_REF]["tree"]["sha"] = OTHER
+    with pytest.raises(ValueError, match="tree CI tested"):
+        verify(github, tree)
+
+
+def add_pr(github):
+    github[PRS].append(github[PRS][0] | {"number": 1086})
+
+
+def two_records(github):
+    github["logs"][420] += f"T   EXPECTED_SHA: {OTHER}\n"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda g: g[PRS][0].update(merge_commit_sha=OTHER),
+        lambda g: g[PRS][0].update(base={"ref": "release"}),
+        lambda g: g[PRS][0].update(merged_at=None),
+        add_pr,
+        lambda g: g[RUNS][0].update(event="push"),
+        lambda g: g[RUNS][0].update(head_sha=OTHER),
+        lambda g: g[RUNS][0].update(head_branch="other"),
+        lambda g: g[RUNS][0].update(head_repository={"id": 8}),
+        lambda g: g[RUNS][0].update(created_at=LATER),
+        lambda g: g[RUNS][0].update(
+            pull_requests=[{"number": 999, "base": {"ref": "main"}}]
+        ),
+        lambda g: g[RUNS][0].update(
+            pull_requests=[{"number": 1085, "base": {"ref": "ci/base"}}]
+        ),
+        lambda g: g[JOBS][0].update(conclusion="failure"),
+        lambda g: g[JOBS][1].update(conclusion="failure"),
+        lambda g: g[JOBS].pop(),
+        lambda g: g[JOBS][0].update(head_sha=OTHER),
+        lambda g: g[JOBS][1].update(completed_at=LATER),
+        lambda g: g[JOBS][0].update(status="in_progress", completed_at=None),
+        lambda g: g["logs"].update({420: LOG.replace("EXPECTED", "OTHER")}),
+        two_records,
+        lambda g: g[MERGE_REF].update(parents=[{"sha": BASE}]),
+        lambda g: g[MERGE_REF]["parents"].reverse(),
+        lambda g: g[COMPARE].update(status="diverged"),
+    ],
+)
+def test_unverified_evidence_fails(github, change):
+    change(github)
+    with pytest.raises(ValueError):
+        verify(github, sleep=lambda _seconds: None)
+
+
+@pytest.mark.parametrize("latest", ["success", "failure"])
+def test_latest_completed_run_decides(github, latest):
+    earlier = "failure" if latest == "success" else "success"
+    github[RUNS].append(github[RUNS][0] | {"id": 41, "created_at": STARTED})
+    github[RUNS][0]["created_at"] = "2026-12-20T02:40:00Z"
+    github[OLDER_JOBS] = gate_jobs(410, conclusion=earlier)
+    github["logs"][410] = LOG
+    github[JOBS][0]["conclusion"] = latest
+    if latest == "success":
+        verify(github)
+    else:
+        with pytest.raises(ValueError, match="latest ready CI gates failed"):
+            verify(github)
+
+
+def test_later_rerun_preserves_premerge_evidence(github):
+    github[RUNS][0]["run_attempt"] = 2
+    rerun = gate_jobs(430, conclusion="failure", completed_at=LATER)
+    github["actions/runs/42/attempts/2/jobs?per_page=100"] = rerun
+    verify(github)
+
+
+def test_pr_lookup_retries_then_fails_closed(github):
+    found, sleeps = github[PRS], []
+    github[PRS] = []
+    with pytest.raises(ValueError, match="expected one merged main PR"):
+        verify(github, sleep=sleeps.append)
+    assert sleeps == [10, 10]
+    responses = iter([[], found])
+
+    def lagging(seconds):
+        sleeps.append(seconds)
+        github[PRS] = next(responses)
+
+    sleeps.clear()
+    verify(github, sleep=lagging)
+    assert sleeps == [10, 10]
+
+
+def test_invalid_merged_head_fails(github):
+    github[PRS][0]["head"]["sha"] = "not-a-commit"
+    with pytest.raises(ValueError, match="invalid merged PR head commit"):
+        verify(github)
+
+
+@pytest.mark.parametrize(
+    ("key", "pages", "expected"),
+    [
+        (None, {"status": "ahead"}, {"status": "ahead"}),
+        ("", [[{"n": 1}], [{"n": 2}]], [{"n": 1}, {"n": 2}]),
+        (
+            "jobs",
+            [{"jobs": [{"n": 1}]}, {"jobs": [{"n": 2}]}],
+            [{"n": 1}, {"n": 2}],
+        ),
+    ],
+    ids=["object", "list-pages", "keyed-pages"],
+)
+def test_api_flattens_paginated_pages(monkeypatch, key, pages, expected):
+    calls = []
+
+    def check_output(args, timeout):
+        calls.append((args, timeout))
+        return json.dumps(pages).encode()
+
+    monkeypatch.setattr(
+        verify_main_tree.subprocess, "check_output", check_output
+    )
+    assert verify_main_tree.api("o/r", "path", key=key) == expected
+    paging = [] if key is None else ["--paginate", "--slurp"]
+    assert calls == [(["gh", "api", "repos/o/r/path", *paging], 30)]
+
+
+def test_job_log_keeps_token_off_redirects(monkeypatch):
+    seen = []
+
+    class Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    def urlopen(request, timeout):
+        seen.append((request, timeout))
+        return Response(b"log \xff")
+
+    monkeypatch.setenv("GITHUB_API_URL", "https://api.example.test")
+    monkeypatch.setenv("GH_TOKEN", "secret")
+    monkeypatch.setattr(verify_main_tree, "urlopen", urlopen)
+    assert verify_main_tree.job_log("o/r", 5) == "log \ufffd"
+    ((request, timeout),) = seen
+    assert timeout == 30
+    assert (
+        request.full_url
+        == "https://api.example.test/repos/o/r/actions/jobs/5/logs"
+    )
+    assert request.unredirected_hdrs == {"Authorization": "Bearer secret"}
+    assert not request.headers
+
+
+def stub_main(monkeypatch, revisions, verify_tree=None):
+    monkeypatch.setenv("GITHUB_SHA", MERGE)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(
+        verify_main_tree, "git_revision", revisions.__getitem__
+    )
+    calls = []
+    monkeypatch.setattr(
+        verify_main_tree,
+        "verify_tree",
+        verify_tree or (lambda *args: calls.append(args)),
+    )
+    return calls
+
+
+def test_main_verifies_checked_out_push_commit(monkeypatch):
+    calls = stub_main(monkeypatch, {"HEAD": MERGE, "HEAD^{tree}": TREE})
+    assert verify_main_tree.main() == 0
+    ((request, read_log, commit, tree),) = calls
+    assert (request.args, read_log.args, commit, tree) == (
+        ("o/r",),
+        ("o/r",),
+        MERGE,
+        TREE,
+    )
+
+
+def fail_tree(*_args):
+    raise ValueError("tree differs")
+
+
+@pytest.mark.parametrize(
+    ("revisions", "verify_tree", "message"),
+    [
+        ({"HEAD": OTHER}, None, "checkout differs from the push commit"),
+        ({"HEAD": MERGE, "HEAD^{tree}": TREE}, fail_tree, "tree differs"),
+    ],
+    ids=["checkout", "verification"],
+)
+def test_main_reports_failures(
+    monkeypatch, capsys, revisions, verify_tree, message
+):
+    stub_main(monkeypatch, revisions, verify_tree)
+    assert verify_main_tree.main() == 1
+    assert (
+        capsys.readouterr().err
+        == f"Main tree verification failed: {message}\n"
+    )
+
+
+def test_main_requires_push_environment(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_SHA", raising=False)
+    assert verify_main_tree.main() == 1
+    assert "Main tree verification failed" in capsys.readouterr().err
+
+
+def test_git_revision_resolves_one_revision(monkeypatch):
+    calls = []
+
+    def check_output(args, *, text, timeout):
+        calls.append((args, text, timeout))
+        return f"{TREE}\n"
+
+    monkeypatch.setattr(
+        verify_main_tree.subprocess, "check_output", check_output
+    )
+    assert verify_main_tree.git_revision("HEAD^{tree}") == TREE
+    assert calls == [
+        (["git", "rev-parse", "--verify", "HEAD^{tree}"], True, 10)
+    ]
