@@ -34,6 +34,12 @@
 {{- $_ := set $groups "opensearch-search" (list "opensearch-search") }}
 {{- end }}
 {{- end }}
+{{- $restartTokens := .Values.restartTokens | default dict }}
+{{- range $target, $token := $restartTokens }}
+{{- if and $token (or (not (hasKey $groups $target)) (hasKey $storage $target)) }}
+{{- fail (printf "restartTokens.%s must target a rendered Deployment" $target) }}
+{{- end }}
+{{- end }}
 {{- $cpuLimits := dict "web" "150m" "opensearch-search" "1"
   "web-nginx" "100m" "session-redis" "100m" "quota-redis" "100m"
   "public-edge" "100m" "public-entry" "200m" "antibot" "100m" "fixture-search" "100m" }}
@@ -95,9 +101,16 @@ spec:
       {{- end }}
   template:
     metadata:
-      {{- if and (not $.Values.cpuOnly) (has $group (list "conversation-api" "web")) }}
+      {{- $conversation := and (not $.Values.cpuOnly) (has $group (list "conversation-api" "web")) }}
+      {{- $restartToken := get $restartTokens $group }}
+      {{- if or $conversation $restartToken }}
       annotations:
+        {{- if $conversation }}
         io.depositar.ai.conversation.version: "19"
+        {{- end }}
+        {{- if $restartToken }}
+        depositar.ai/restart-token: {{ $restartToken | quote }}
+        {{- end }}
       {{- end }}
       labels:
         {{- include "shadow.selector" $group | nindent 8 }}

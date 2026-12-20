@@ -1,4 +1,4 @@
-"""Exercise the repository release entry point with fake Helm and kubectl."""
+"""Exercise the release transaction and its offline restart values."""
 
 import json
 import os
@@ -14,9 +14,12 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import MagicMock, patch
 
+import yaml
+
 from search.operations.deployment import k3s_release as release
 from search.operations.deployment import k3s_release_commands as commands
 from search.operations.deployment import k3s_release_verify as verify
+from tests.unit.deployment.k3s.test_chart import helm
 
 SLOT = "0123456789abcdef"
 FORMER_SLOT = "fedcba9876543210"
@@ -33,6 +36,61 @@ VERSION = {
     "conversation_contract_version": verify.CONVERSATION_CONTRACT_VERSION,
 }
 BASELINE = {**VERSION, "revision": "d" * 40}
+
+
+class RestartValuesTests(unittest.TestCase):
+    def render(self, *args):
+        result = helm(*args)
+        self.assertEqual(0, result.returncode, result.stderr)
+        return result.stdout
+
+    def test_empty_restart_tokens_preserve_default_render(self):
+        default = self.render()
+        self.assertNotIn("depositar.ai/restart-token", default)
+        self.assertEqual(
+            default,
+            self.render("--set-string", "restartTokens.web="),
+        )
+
+    def test_restart_token_changes_only_target_pod_template(self):
+        default = list(yaml.safe_load_all(self.render()))
+        deployments = {
+            obj["metadata"]["name"]: index
+            for index, obj in enumerate(default)
+            if obj["kind"] == "Deployment"
+        }
+        self.assertEqual(
+            set(deployments),
+            {
+                "conversation-api",
+                "web",
+                "web-nginx",
+                "public-edge",
+                "scope-model",
+                "answer-model",
+                "filtered-embedding",
+                "reranker",
+            },
+        )
+        for name, index in deployments.items():
+            with self.subTest(deployment=name):
+                expected = deepcopy(default)
+                metadata = expected[index]["spec"]["template"]["metadata"]
+                annotations = metadata.setdefault("annotations", {})
+                annotations["depositar.ai/restart-token"] = "20261220T030000Z"
+                result = self.render(
+                    "--set-string", f"restartTokens.{name}=20261220T030000Z"
+                )
+                self.assertEqual(expected, list(yaml.safe_load_all(result)))
+
+    def test_restart_token_rejects_targets_outside_helm_deployments(self):
+        for name in ("opensearch-search", ROUTED):
+            with self.subTest(deployment=name):
+                result = helm("--set-string", f"restartTokens.{name}=new")
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(
+                    "must target a rendered Deployment", result.stderr
+                )
 
 
 def deployment(name, image, *, slot="seed", annotations=None):

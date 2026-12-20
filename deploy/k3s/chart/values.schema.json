@@ -3,6 +3,11 @@
   "type": "object",
   "required": ["aiConcurrency"],
   "properties": {
+    "restartTokens": {
+      "description": "Restart tokens keyed by rendered Deployment name.",
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
     "aiConcurrency": {
       "type": "object",
       "additionalProperties": false,

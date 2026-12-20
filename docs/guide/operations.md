@@ -259,6 +259,28 @@ python3 -B -m search.operations.image_recipes scope-model
 Pod 與 staging receipt 的完整映像身分。按新 digest 重新驗收 staging 與
 vector reuse，再切換 refresh 設定。
 
+#### Restart a Deployment
+
+用 `restartTokens.<Deployment>` 為單一 Deployment 設定新的非空字串。可用名稱為
+`conversation-api`（seed）、`web`、`web-nginx`、`public-edge`、`scope-model`、
+`answer-model`、`filtered-embedding`、`reranker`，以現役 chart 渲染結果為準。
+Refresh 程式自行建立及管理 slot Deployments，這個 Helm 值只適用於 chart 的資源。
+
+沿用下方「Release 交易與 refresh 憑證預檢」的操作環境、lease 與完整 release values。
+以 `web` 為例，在目標站台執行並檢查 rollout：
+
+```sh
+TOKEN=$(date -u +%Y%m%dT%H%M%S%NZ)
+k3s_release "$RELEASE" "$NAMESPACE" "$REFRESH_ROOT" --values "$RELEASE_VALUES" \
+  --set-string "restartTokens.web=$TOKEN" &&
+  kubectl --namespace "$NAMESPACE" rollout status deployment/web --timeout=10m
+```
+
+將成功使用的 token 保留在後續 release 所用的 values 中，避免移除它再觸發 rollout。
+Token 隨 Helm revision 保存，Helm rollback 會還原目標 revision 的 token。
+勿用 `kubectl rollout restart`，它會直接修改 Pod template annotation，使現役資源偏離
+Helm revision，後續升級或回退可能再次重啟 Pod。
+
 <a id="k3s-image-filesystem"></a>
 
 ### k3s 映像檔案系統空間
