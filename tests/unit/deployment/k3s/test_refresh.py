@@ -266,6 +266,8 @@ class RefreshTests(unittest.TestCase):
         self.deploy_candidate = refresh.deploy
         self.manifests = {"seed": bundle.manifest_sha256}
         self.indexes = {self.seed.index: self.seed}
+        self.standbys = {}
+        self.scale_error = None
         self.users = {}
         self.probes = []
         self.patches = []
@@ -393,6 +395,10 @@ class RefreshTests(unittest.TestCase):
                 value = {username: value[access.USER]}
             return status, value
         index = path.split("/")[1]
+        if method == "DELETE":
+            self.assertEqual("/" + index, path)
+            self.assertNotEqual(self.seed.index, index)
+            return (200 if self.indexes.pop(index, None) else 404), {}
         if index not in self.indexes:
             self.assertEqual(client._shadow_index, index)
             shadow = ShadowIndex(self.bundle)
@@ -411,6 +417,8 @@ class RefreshTests(unittest.TestCase):
             )
             return None
         if verb == "get" and kind == "deployment":
+            if "--ignore-not-found" in args:
+                return self.standbys.get(args[0])
             selector = {refresh.SLOT: "seed"}
             pod = {
                 "metadata": {"labels": selector.copy()},
@@ -420,6 +428,9 @@ class RefreshTests(unittest.TestCase):
                             "image": embedding.IMAGE,
                             "env": [],
                             "volumeMounts": [],
+                            "resources": {
+                                "requests": {"cpu": "2", "nvidia.com/gpu": "1"}
+                            },
                         }
                     ],
                     "volumes": [
@@ -434,6 +445,7 @@ class RefreshTests(unittest.TestCase):
             }
             return {
                 "spec": {
+                    "replicas": 1,
                     "selector": {"matchLabels": selector},
                     "template": pod,
                 }
@@ -470,6 +482,40 @@ class RefreshTests(unittest.TestCase):
         self.patches.append(self.routed)
         return None
 
+    def standby_kube_call(self, verb, kind, *args):
+        if verb in {"patch", "delete"} and kind != "service":
+            return self.change_standby(verb, kind, *args)
+        if verb == "get" and kind == "pods":
+            slot = args[1].removeprefix(refresh.SLOT + "=")
+            return {"items": self.standby_pods(refresh.name(slot))}
+        return self.kube_call(verb, kind, *args)
+
+    def standby_pods(self, deployment):
+        row = self.standbys.get(deployment)
+        if row is None:
+            return []
+        spec = row["spec"]
+        return [spec["template"]] * spec["replicas"]
+
+    def change_standby(self, verb, kind, deployment, *args):
+        self.assertNotEqual(refresh.name(self.routed), deployment)
+        if verb == "delete":
+            if kind == "deployment":
+                self.standbys.pop(deployment, None)
+            return
+        self.assertEqual("deployment", kind)
+        patch = json.loads(args[-1])
+        row = self.standbys[deployment]
+        self.assertEqual(row["metadata"]["uid"], patch[0]["value"])
+        slot = row["spec"]["selector"]["matchLabels"][refresh.SLOT]
+        self.assertEqual(slot, patch[1]["value"])
+        self.assertEqual(
+            {"op": "replace", "path": "/spec/replicas", "value": 0}, patch[2]
+        )
+        if self.scale_error:
+            raise self.scale_error
+        row["spec"]["replicas"] = patch[2]["value"]
+
     def deploy(self, _cluster, _claim, active, candidate, binding, _password):
         path = self.root / candidate["slot"] / access.BINDING_NAME
         self.assertEqual(binding, load_binding(path, self.bundle))
@@ -484,6 +530,9 @@ class RefreshTests(unittest.TestCase):
             verb, *args = command[5:]
             value = {}
             if verb == "create" and json.loads(input)["kind"] == "Deployment":
+                row = json.loads(input)
+                row["metadata"]["uid"] = "fixture-candidate"
+                self.standbys[row["metadata"]["name"]] = row
                 candidate = self.state()["pending"]
                 self.deployed_candidate = candidate
                 self.manifests[candidate["slot"]] = candidate["manifest"]
@@ -505,9 +554,11 @@ class RefreshTests(unittest.TestCase):
                         1, command, stderr=b"fixture rollout error"
                     )
             elif verb != "create":
-                value = self.kube_call(verb, *args)
+                value = self.standby_kube_call(verb, *args)
             return subprocess.CompletedProcess(
-                command, 0, stdout=json.dumps(value).encode()
+                command,
+                0,
+                stdout=b"" if value is None else json.dumps(value).encode(),
             )
 
         process = SimpleNamespace(**vars(subprocess))
@@ -843,6 +894,59 @@ class RefreshTests(unittest.TestCase):
             {key: previous[key] for key in self.deployed_candidate},
         )
 
+    def test_failed_candidate_releases_requests_and_is_retired(self):
+        self.use_candidate_rollout(ready_after=60, budget=50.75)
+        self.set_window()
+        code, _ = self.run_cli()
+        self.assertEqual(1, code)
+        standby = self.state()["previous"]
+        deployment = refresh.name(standby["slot"])
+        self.assertEqual(0, self.standbys[deployment]["spec"]["replicas"])
+        self.assertEqual([], self.standby_pods(deployment))
+        self.assert_rolled_back()
+
+        kube = self.use_candidate_rollout(ready_after=0)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        self.assertNotIn(deployment, self.standbys)
+        self.assertFalse((self.root / standby["slot"]).exists())
+        deletes = [
+            c.args[0][6:8]
+            for c in kube.call_args_list
+            if c.args[0][5] == "delete"
+        ]
+        self.assertEqual(
+            [
+                [kind, deployment]
+                for kind in ("deployment", "configmap", "secret")
+            ],
+            deletes,
+        )
+        index = refresh.release_index(standby)
+        self.assertNotIn(index, self.indexes)
+
+    def test_scale_down_failure_is_reported_and_candidate_is_retirable(self):
+        self.use_candidate_rollout(ready_after=60, budget=50.75)
+        self.scale_error = subprocess.CalledProcessError(1, "fixture patch")
+        self.set_window()
+        code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual("candidate_readiness", report["stage"])
+        self.assertEqual("rollout status", report["kubectl_subcommand"])
+        self.assertEqual(
+            "CalledProcessError", report["candidate_scale_down_error"]
+        )
+        self.assert_rolled_back()
+        standby = refresh.name(self.state()["previous"]["slot"])
+        [pod] = self.standby_pods(standby)
+        [api] = pod["spec"]["containers"]
+        self.assertEqual(
+            {"cpu": "2", "nvidia.com/gpu": "1"}, api["resources"]["requests"]
+        )
+
+        self.use_candidate_rollout(ready_after=0)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        self.assertNotIn(standby, self.standbys)
+
     def test_exhausted_rollout_budget_skips_the_subprocess(self):
         kube = self.use_candidate_rollout(ready_after=40, budget=5.75)
         with self.assertRaisesRegex(TimeoutError, "^k3s_refresh_deadline$"):
@@ -982,6 +1086,7 @@ class RefreshTests(unittest.TestCase):
         self.assert_rolled_back()
 
     def test_routed_readiness_failure_rolls_back(self):
+        self.use_candidate_rollout(ready_after=0)
         self.reject_routed = True
         with self.assertRaises(TimeoutError):
             self.run_window()
@@ -989,6 +1094,8 @@ class RefreshTests(unittest.TestCase):
         self.assertIn((POD_IP, candidate, "/readyz"), self.probes)
         self.assertIn((SERVICE_IP, candidate, "/readyz"), self.probes)
         self.assert_rolled_back()
+        standby = self.standbys[refresh.name(candidate)]
+        self.assertEqual(0, standby["spec"]["replicas"])
 
     def test_reverted_extent_builds_new_index_without_writing_seed(self):
         self.run_window()
@@ -1006,6 +1113,12 @@ class RefreshTests(unittest.TestCase):
         state.update(previous=alias, pending=alias)
         refresh.retire(self.cluster, self.cfg, state, self.root)
         state["previous"] = None
-        refresh.recover(self.cluster, state, lambda: None, self.seed.index)
+        refresh.recover(
+            self.cluster,
+            state,
+            lambda: None,
+            self.seed.index,
+            refresh.Progress(),
+        )
         self.assertIsNone(state["previous"])
         self.assertNotIn("pending", state)

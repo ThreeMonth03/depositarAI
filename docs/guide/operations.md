@@ -2086,7 +2086,8 @@ and require its mount before starting the refresh service.
   及 `api_key`、`admin_password`、`ca` 的檔案路徑。JSON 與憑證用 0600。
 - 使用專用 namespace 的操作憑證，允許讀 Pods、EndpointSlices、Deployments
   和 Service，建立／清除 standby Deployments、ConfigMaps、Secrets，及
-  patch conversation API Service。[憑證預檢](#k3s-internal-tls)沿用 refresh 的
+  patch standby Deployments 的 replicas 和 conversation API Service。
+  [憑證預檢](#k3s-internal-tls)沿用 refresh 的
   CA 檔和索引連線。先驗收節點到兩個後端與 API 的私有路徑。
   同一 root 的 flock 涵蓋準備、等候及切換。維護者須停用 timer、確認 service
   結束並取得同一目錄鎖後才執行 Helm、staging 或切回 Compose。
@@ -2103,7 +2104,10 @@ and require its mount before starting the refresh service.
   `prepare_deadline` 表示準備超時或剩餘時間不足以完成下一批向量，
   `promotion_window_missed` 表示錯過仍能保留驗證與撤回預算的切換時間。
   原路由持續服務，heartbeat 仍依獨立探測判定健康。若已建立候選，沿用
-  失敗候選的保留規則，待下次建立候選前清除舊 standby。重複延後時，檢查
+  失敗候選的保留規則。確認現役路由後，將候選記為 `previous` 並縮至零個
+  replicas。Pod 終止後釋放 requests。若輸出 `candidate_scale_down_error`，
+  檢查 standby 的副本數與 refresh 權限。下次建立候選前仍會清除舊 standby。
+  重複延後時，檢查
   journal 的 `stage` 及來源、建索引或冷啟耗時，再確認現役健康。
 - 切換前在隔離環境完成遲啟、重複、驗證失敗及向量重用的受控測試。
   核對拒絕結果，並確認原路由與現役 writer 保持原狀。

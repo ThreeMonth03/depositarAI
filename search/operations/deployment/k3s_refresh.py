@@ -71,6 +71,7 @@ class APIStatusError(ValueError):
 @dataclass
 class Progress:
     stage: str = "config"
+    candidate_scale_down_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -186,7 +187,11 @@ class Cluster:
             elif args and args[0] in {"create", "delete", "get", "patch"}:
                 vars(error)["kubectl_subcommand"] = args[0]
             raise
-        return strict_json(run.stdout) if args[-2:] == ("-o", "json") else None
+        if args[-2:] != ("-o", "json"):
+            return None
+        if "--ignore-not-found" in args and not run.stdout.strip():
+            return None
+        return strict_json(run.stdout)
 
     def get(self, kind, *args, timeout=35) -> dict:
         value = self.call("get", kind, *args, "-o", "json", timeout=timeout)
@@ -461,7 +466,7 @@ def deploy(cluster, claim, active, candidate, binding, password):
     cluster.create("Deployment", new, spec=spec)
 
 
-def recover(cluster, state, save, seed_index):
+def recover(cluster, state, save, seed_index, progress):
     pending, active = state["pending"], state["active"]
     uid = state["service_uid"]
     for attempt in range(3):
@@ -476,17 +481,70 @@ def recover(cluster, state, save, seed_index):
                 raise
         else:
             break
-    retain_candidate(cluster, state, save, seed_index)
+    retain_candidate(cluster, state, save, seed_index, progress)
 
 
-def retain_candidate(cluster, state, save, seed_index):
-    # The next run retires this standby through the existing deletion path.
+def scale_down_candidate(cluster, slot):
+    deployment = name(slot)
+    row = cluster.call(
+        "get",
+        "deployment",
+        deployment,
+        "--ignore-not-found",
+        "-o",
+        "json",
+        timeout=5,
+    )
+    if row is None:
+        return
+    patch = [
+        {
+            "op": "test",
+            "path": "/metadata/uid",
+            "value": row["metadata"]["uid"],
+        },
+        {
+            "op": "test",
+            "path": f"/spec/selector/matchLabels/{SLOT}",
+            "value": slot,
+        },
+        {"op": "replace", "path": "/spec/replicas", "value": 0},
+    ]
+    cluster.call(
+        "patch",
+        "deployment",
+        deployment,
+        "--type=json",
+        "-p",
+        json.dumps(patch),
+        timeout=5,
+    )
+
+
+def retain_candidate(cluster, state, save, seed_index, progress):
     pending, active = state["pending"], state["active"]
     cluster.verify_route(active, state["service_uid"])
-    if release_index(pending) not in {seed_index, release_index(active)}:
+    retirable = release_index(pending) not in {
+        seed_index,
+        release_index(active),
+    }
+    if retirable:
+        check(pending["slot"] not in {"seed", active["slot"]})
         state["previous"] = pending
     del state["pending"]
+    # Save the record first so retirement can retry cleanup on the next run.
     save()
+    if retirable:
+        try:
+            scale_down_candidate(cluster, pending["slot"])
+        except (
+            OSError,
+            subprocess.SubprocessError,
+            KeyError,
+            TypeError,
+            ValueError,
+        ) as error:
+            progress.candidate_scale_down_error = type(error).__name__
 
 
 def retire(cluster, cfg, state, root):
@@ -657,7 +715,7 @@ def promote(cluster, cfg, state, save, service, deadline, progress):
     except BaseException:
         failed_stage, progress.stage = progress.stage, "recover"
         cluster.deadline = deadline
-        recover(cluster, state, save, release_index(cfg["seed"]))
+        recover(cluster, state, save, release_index(cfg["seed"]), progress)
         progress.stage = failed_stage
         raise
 
@@ -687,7 +745,9 @@ def refresh_once(
             )
             # No patch was attempted. Verify the incumbent without writing
             # its selector, then retain the standby for normal retirement.
-            retain_candidate(cluster, state, save, release_index(cfg["seed"]))
+            retain_candidate(
+                cluster, state, save, release_index(cfg["seed"]), progress
+            )
             progress.stage = failed_stage
         if isinstance(error, RefreshDeferredError):
             return {
@@ -767,7 +827,7 @@ def run(cfg, *, rollback=False, progress=None):
         state = _read_state(cluster, cfg, fd, rollback=rollback)
         if schedule is None:
             progress.stage = "recover"
-            recover(cluster, state, save, release_index(cfg["seed"]))
+            recover(cluster, state, save, release_index(cfg["seed"]), progress)
             return {"status": "rolled_back"}
         check("pending" not in state)
         if state.get("day") == now.date().isoformat():
@@ -787,6 +847,7 @@ def main(argv=None):
     mode.add_argument("--preflight", action="store_true")
     args = parser.parse_args(argv)
     progress = Progress()
+    exit_code = 0
     try:
         config = strict_json(args.config.read_bytes())
         if args.preflight:
@@ -813,7 +874,10 @@ def main(argv=None):
             result["http_status"] = error.http_status
         if subcommand := getattr(error, "kubectl_subcommand", None):
             result["kubectl_subcommand"] = subcommand
-        print(json.dumps(result))
-        return 1
+        exit_code = 1
+    if progress.candidate_scale_down_error:
+        result["candidate_scale_down_error"] = (
+            progress.candidate_scale_down_error
+        )
     print(json.dumps(result))
-    return int(result["status"] == "paused")
+    return exit_code or int(result["status"] == "paused")
