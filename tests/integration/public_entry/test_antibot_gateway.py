@@ -18,8 +18,9 @@ pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_a]
     os.environ.get("DEPOSITAR_TEST_ANTIBOT_RUNTIME") == "1",
     "combined browser gate requires an explicit isolated CPU test opt-in",
 )
-class AntibotGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
+class AntibotGatewayFixture(runtime_fixture.PublicEntryRuntimeFixture):
     quota_per_network = 16
+    session_diagnostics = True
 
     @classmethod
     def compose(cls, *arguments, timeout=30):
@@ -28,100 +29,108 @@ class AntibotGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
         except (AssertionError, subprocess.TimeoutExpired) as error:
             if not arguments or arguments[0] != "up":
                 raise
-            # Only this disposable fixture's health state/logs are inspected.
-            # Never include full inspect output, environment or mounted files.
-            prefix = [
-                "docker",
-                "compose",
-                "--project-name",
-                cls.project,
-                "--file",
-                str(cls.compose_file),
-            ]
-            logs = cls.command(
-                [
-                    *prefix,
-                    "logs",
-                    "--no-color",
-                    "--tail",
-                    "15",
-                    "antibot",
-                    "public-edge",
-                ],
-                timeout=10,
-                check=False,
-            ).stdout[-4000:]
-            identifiers = cls.command(
-                [
-                    *prefix,
-                    "ps",
-                    "--all",
-                    "--quiet",
-                    "antibot",
-                    "public-edge",
-                    "public-entry",
-                ],
-                timeout=10,
-                check=False,
-            ).stdout.split()
-            health = []
-            if identifiers:
-                inspected = cls.command(
-                    ["docker", "inspect", *identifiers],
-                    timeout=10,
-                    check=False,
-                )
-                try:
-                    records = json.loads(inspected.stdout)
-                except ValueError:
-                    records = []
-                for record in records:
-                    state = record.get("State", {})
-                    checks = state.get("Health", {})
-                    health.append(
-                        {
-                            "name": record.get("Name"),
-                            "status": state.get("Status"),
-                            "exit_code": state.get("ExitCode"),
-                            "health": checks.get("Status"),
-                            "checks": [
-                                {
-                                    "exit_code": check.get("ExitCode"),
-                                    "output": check.get("Output", "")[-1000:],
-                                }
-                                for check in checks.get("Log", [])[-3:]
-                            ],
-                        }
-                    )
-            diagnostic = str(error) + "\n" + logs + "\n" + json.dumps(health)
-            for secret in (c * 64 for c in "abcdef"):
-                diagnostic = diagnostic.replace(
-                    secret, "[fixture-secret-redacted]"
-                )
-            raise AssertionError(diagnostic) from None
+            raise AssertionError(cls._startup_diagnostic(error)) from None
+
+    @classmethod
+    def _startup_diagnostic(cls, error):
+        # Only this disposable fixture's health state/logs are inspected.
+        # Never include full inspect output, environment or mounted files.
+        prefix = [
+            "docker",
+            "compose",
+            "--project-name",
+            cls.project,
+            "--file",
+            str(cls.compose_file),
+        ]
+        logs = cls.command(
+            [
+                *prefix,
+                "logs",
+                "--no-color",
+                "--tail",
+                "15",
+                "antibot",
+                "public-edge",
+            ],
+            timeout=10,
+            check=False,
+        ).stdout[-4000:]
+        identifiers = cls.command(
+            [
+                *prefix,
+                "ps",
+                "--all",
+                "--quiet",
+                "antibot",
+                "public-edge",
+                "public-entry",
+            ],
+            timeout=10,
+            check=False,
+        ).stdout.split()
+        health = cls._container_health(identifiers)
+        diagnostic = str(error) + "\n" + logs + "\n" + json.dumps(health)
+        for secret in (c * 64 for c in "abcdef"):
+            diagnostic = diagnostic.replace(
+                secret, "[fixture-secret-redacted]"
+            )
+        return diagnostic
+
+    @classmethod
+    def _container_health(cls, identifiers):
+        if not identifiers:
+            return []
+        inspected = cls.command(
+            ["docker", "inspect", *identifiers],
+            timeout=10,
+            check=False,
+        )
+        try:
+            records = json.loads(inspected.stdout)
+        except ValueError:
+            return []
+        return [_health_record(record) for record in records]
+
+
+def _health_record(record):
+    state = record.get("State", {})
+    checks = state.get("Health", {})
+    return {
+        "name": record.get("Name"),
+        "status": state.get("Status"),
+        "exit_code": state.get("ExitCode"),
+        "health": checks.get("Status"),
+        "checks": [
+            {
+                "exit_code": check.get("ExitCode"),
+                "output": check.get("Output", "")[-1000:],
+            }
+            for check in checks.get("Log", [])[-3:]
+        ],
+    }
+
+
+class AntibotGatewayTests(AntibotGatewayFixture):
+    pace_shared_nat = True
 
     def test_shared_nat_keeps_paced_visitors_working(self):
         accounts = [f"source-7-visitor-{index}" for index in range(9)]
         for _ in range(12):
             self.assertEqual(self.probe("session", accounts[0])["status"], 403)
-            time.sleep(0.55)
         turn = {"query": "synthetic shared search", "version": 0}
         for visitor in accounts[:8]:
             self.open_guest_session(visitor)
-            time.sleep(0.55)
             self.assertEqual(self.probe("turn", visitor, turn)["status"], 200)
-            time.sleep(0.55)
         self.assertEqual(self.probe("access", accounts[0])["status"], 200)
 
         turn["version"] = 1
         for _ in range(12):
-            time.sleep(0.55)
             rejected = self.probe("turn", accounts[0], turn)
             self.assertEqual(rejected["status"], 429)
             self.assertEqual(
                 rejected["value"]["error"]["code"], "guest_quota_exceeded"
             )
-        time.sleep(0.55)
         blocked = self.probe("turn", accounts[0], turn)
         self.assertEqual(blocked["status"], 429)
         error = blocked["value"]["error"]
@@ -132,7 +141,6 @@ class AntibotGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
         self.assertEqual(blocked["retry_after"], [str(delay)])
 
         self.open_guest_session(accounts[8])
-        time.sleep(0.55)
         turn["version"] = 0
         self.assertEqual(self.probe("turn", accounts[8], turn)["status"], 200)
         self.assertEqual(self.probe("access", accounts[1])["status"], 200)
@@ -149,9 +157,9 @@ class AntibotGatewayTests(runtime_fixture.PublicEntryRuntimeFixture):
             ["quota"],
         )
 
-    def test_guest_challenges_preserve_durable_quotas(
-        self,
-    ):
+
+class AntibotDurableQuotaTests(AntibotGatewayFixture):
+    def test_guest_challenges_preserve_durable_quotas(self):
         self.compose("up", "--detach", "--wait", "antibot", timeout=45)
         self.assertEqual(self.probe("access", "guest")["status"], 403)
         denied = self.probe("session", "guest")

@@ -33,6 +33,10 @@ from tests.integration.public_entry.entry_fixture import (
     stage_entry,
     with_redis_acl_user,
 )
+from tests.integration.public_entry.session_fixture import (
+    configure_session_fixture,
+    session_failure,
+)
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
@@ -105,6 +109,8 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
     quota_per_network = 2
     counter_observer = False
     burst_fixture = False
+    session_diagnostics = False
+    pace_shared_nat = False
     challenge_lifetime = "24h"
     web_environment: ClassVar[dict[str, str]] = {}
     mode_settings: ClassVar[dict[str, int | dict[str, int]]] = {}
@@ -281,6 +287,10 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             ]
         config = validate_public_entry_config(cls.entry_settings)
         composition = stage_entry(config)
+        if cls.session_diagnostics:
+            configure_session_fixture(
+                root / "public-entry", paced=cls.pace_shared_nat
+            )
         composition["name"] = cls.project
         composition["networks"]["outbound"]["internal"] = True
         if cls.burst_fixture:
@@ -524,15 +534,24 @@ http {
         ]
         if payload is not None:
             command.extend(["--payload", json.dumps(payload)])
-        return json.loads(
+        result = json.loads(
             cls.compose(
                 *command, timeout=25 if action == "burst" else 15
             ).stdout
         )
+        if (
+            cls.session_diagnostics
+            and action == "session"
+            and result["status"] == 503
+        ):
+            result["diagnostic"] = session_failure(cls.compose)
+            print(json.dumps(result["diagnostic"]))
+        return result
 
     def open_guest_session(self, guest):
         self.assertEqual(self.probe("verify", guest)["status"], 200)
-        self.assertEqual(self.probe("session", guest)["status"], 200)
+        result = self.probe("session", guest)
+        self.assertEqual(result["status"], 200, result.get("diagnostic"))
 
     def assert_admission_unavailable(self, result):
         self.assertEqual(result["status"], 503, result)
