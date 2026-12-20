@@ -29,6 +29,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 ROOT = Path(__file__).resolve().parents[1]
 # Allow for Python startup under coverage and concurrent fixture processes.
 WEB_SCRIPT_TIMEOUT = 90 if "COVERAGE_PROCESS_CONFIG" in os.environ else 20
+WEB_MARKER_TIMEOUT = WEB_SCRIPT_TIMEOUT // 3
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 WEBSITE_SUITES = {
     "private-website-fixture": "oss-policy-common",
@@ -360,6 +361,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "depositar_ci_changed_scope", ROOT / "scripts/ci/changed-scope.py"
         )
+        assert spec is not None and spec.loader is not None
         cls.scope = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.scope)
 
@@ -1398,7 +1400,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 DEPOSITAR_WEB_CI_TEST_ROOT=str(temporary),
                 DEPOSITAR_WEB_CI_TEST_MODE=mode,
                 DEPOSITAR_WEB_CI_TEST_SUITE=suite or "all",
-                DEPOSITAR_WEB_CI_TEST_TIMEOUT=str(WEB_SCRIPT_TIMEOUT),
+                DEPOSITAR_WEB_CI_TEST_TIMEOUT=str(WEB_MARKER_TIMEOUT),
                 PYTHONDONTWRITEBYTECODE="1",
             )
             if arguments is None:
@@ -1540,15 +1542,29 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
             self.assertRegex(
                 line, r"^CI_PHASE phase=[a-z-]+ seconds=\d+ exit=0$"
             )
+        result, _, running = self.run_website_gate("missing-marker")
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertFalse(running)
+        self.assertIn("fixture did not write pull-pid", result.stderr)
 
     def test_cached_image_is_not_pulled_again(self):
         result, calls, running = self.run_website_gate("cached")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse(running)
         self.assertFalse(any(row[1][:1] == ["pull"] for row in calls))
-        self.assertIn(
-            "CI_PHASE phase=browser-image seconds=0 exit=0", result.stdout
+        self.assertRegex(
+            result.stdout, r"CI_PHASE phase=browser-image seconds=\d+ exit=0\n"
         )
+        result, calls, running = self.run_website_gate(
+            "cached",
+            environment={"DEPOSITAR_TEST_STALL_BROWSER_INSPECT": "1"},
+        )
+        self.assertEqual(124, result.returncode, result.stderr)
+        self.assertFalse(running)
+        self.assertEqual(
+            "CI registry operation exceeded its time budget.\n", result.stderr
+        )
+        self.assertFalse(any(row[1][:1] == ["pull"] for row in calls))
 
     def test_oss_probe_pull_recovers_from_the_reported_registry_limit(self):
         result, calls, _ = self.run_website_gate(

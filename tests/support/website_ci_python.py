@@ -34,15 +34,13 @@ if __name__ == "__main__":
     ] and mode in {"cached", "timeout", "stubborn-timeout"}:
         from scripts.ci import registry
 
-        if mode == "cached":
-            from unittest.mock import patch
-
-            # Only the cached result's timing record uses the fixture clock.
-            with patch.object(registry.time, "monotonic", return_value=0):
-                sys.exit(registry._background_pull(arguments[3:]))
         assert registry.PULL_TIMEOUT == 180
-        # Start the short fixture deadline after the fake client has started.
-        registry._collect = arm_pull_budget(registry._collect)
+        if mode == "cached":
+            # Expire a hung inspect before the outer shell test times out.
+            registry.PULL_TIMEOUT = 5
+        else:
+            # Start the fixture deadline after the fake pull has started.
+            registry._collect = arm_pull_budget(registry._collect)
         sys.exit(registry._background_pull(arguments[3:]))
     if arguments[:2] == ["-B", "scripts/ci/registry.py"]:
         os.execv(sys.executable, [sys.executable, *arguments])
@@ -50,7 +48,7 @@ if __name__ == "__main__":
         from scripts.ci import registry
         from scripts.ci.web_images import pull_suite_images
 
-        registry._Budget.sleep = lambda budget, delay: None
+        registry._Budget.sleep = lambda self, delay: None
         sys.exit(pull_suite_images(os.environ["DEPOSITAR_WEB_CI_SUITE"]))
     if (
         arguments[:3] == ["-B", "-m", "scripts.ci.web_sessions"]
@@ -60,7 +58,7 @@ if __name__ == "__main__":
 
         from scripts.ci import registry
 
-        registry._Budget.sleep = lambda budget, delay: None
+        registry._Budget.sleep = lambda self, delay: None
         from scripts.ci.web_sessions import prepare
 
         prepare(Path(arguments[3]), arguments[4])

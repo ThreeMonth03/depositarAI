@@ -68,7 +68,13 @@ if __name__ == "__main__":
         sys.exit("current context refused Redis")
     if arguments[:2] == ["image", "inspect"]:
         if "playwright" in arguments[-1]:
-            sys.exit(0 if mode in {"cached", "redis-client"} else 1)
+            if mode == "cached" and os.environ.get(
+                "DEPOSITAR_TEST_STALL_BROWSER_INSPECT"
+            ):
+                (root / "inspect-pid").write_text(str(os.getpid()))
+                signal.pause()
+            image_cached = mode in {"cached", "redis-client", "missing-marker"}
+            sys.exit(0 if image_cached else 1)
         if mode == "registry-limit" and arguments[-1].startswith(probe):
             sys.exit(1)
         print("sha256:" + "a" * 64)
