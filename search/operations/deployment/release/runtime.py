@@ -45,6 +45,8 @@ WEB_COMMAND = (
     "32",
     "--timeout-keep-alive",
     "5",
+    "--timeout-graceful-shutdown",
+    "130",
 )
 RESOURCE_PROFILES = {
     "web": (1, 512 * 1024**2, 64),
