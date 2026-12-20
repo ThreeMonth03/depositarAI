@@ -123,8 +123,7 @@ UNGRANTED_HOST_FIELDS = (
     "DnsOptions",
     "DnsSearch",
 )
-# Malformed-shape failures that every public validator maps to its own fixed
-# LeaseError code, never exposing the underlying message.
+# Malformed shapes map to the validator's fixed LeaseError; no message leaks.
 MALFORMED_EVIDENCE = (
     ValueError,
     TypeError,
@@ -133,9 +132,8 @@ MALFORMED_EVIDENCE = (
     OverflowError,
     RecursionError,
 )
-# This closed service profile matches the canonical API Dockerfile. A
-# source-image update that changes its startup must update this contract and
-# its drift test.
+# This closed service profile matches the canonical API Dockerfile. An image
+# update that changes its startup must update this contract and its drift test.
 API_COMMAND = (
     "python",
     "-m",
@@ -152,6 +150,8 @@ API_COMMAND = (
     "--no-proxy-headers",
     "--limit-concurrency",
     "16",
+    "--timeout-graceful-shutdown",
+    "130",
 )
 
 

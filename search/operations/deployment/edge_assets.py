@@ -30,6 +30,9 @@ APISIX_TLS_PORT = 9443
 # Request rate per source network on the anonymous API routes. A network is
 # a whole /24 or /48 site, so it gets more room than one address does.
 NETWORK_RATE = {"rate": 10, "burst": 40}
+# A rolling k3s web-nginx Pod drains for at most this long after SIGQUIT,
+# within its grace period. Without a bound, only SIGKILL ends the drain.
+DRAIN_SECONDS = 130
 
 
 BOOTSTRAP = b"""worker_processes 1;
@@ -92,7 +95,9 @@ def render_cluster_gateway(apisix_serial, *, cpu_fixture):
 """
             + public
         )
-    return _gateway_config("web:8000", private, public)
+    return f"worker_shutdown_timeout {DRAIN_SECONDS}s;\n" + _gateway_config(
+        "web:8000", private, public
+    )
 
 
 def _mtls_gateway_server(listener, serial):

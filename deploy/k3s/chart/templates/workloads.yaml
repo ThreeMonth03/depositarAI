@@ -49,6 +49,9 @@
 {{- $privateFiles := and (not $.Values.cpuOnly) $primary.privateInputs }}
 {{- $trace := and $.Values.trace.enabled (eq $group "web") }}
 {{- $refreshAPI := and $cutover.refreshSlot (eq $group "conversation-api") }}
+{{- $recreate := or $primary.gpu $.Values.cpuOnly (eq $group "public-edge") }}
+{{- $drain := and (not $recreate) (has $group (list "conversation-api" "web" "web-nginx")) }}
+{{- $preStopSeconds := ternary 8 0 $drain }}
 {{- $inputs := dict }}
 ---
 apiVersion: apps/v1
@@ -78,7 +81,7 @@ spec:
         resources:
           requests:
             storage: {{ get $.Values.storage $claim }}
-  {{- else if or $primary.gpu $.Values.cpuOnly (eq $group "public-edge") }}
+  {{- else if $recreate }}
   strategy: {type: Recreate}
   {{- end }}
   selector:
@@ -99,6 +102,12 @@ spec:
         depositarai-catalog-slot: seed
         {{- end }}
     spec:
+      {{- if $drain }}
+      # Let a rolling update move endpoints to the new Pod before signalling
+      # the containers, then keep time after the 130-second drain budget.
+      # Recreate has no other endpoint, so a delay would only extend outages.
+      terminationGracePeriodSeconds: 145
+      {{- end }}
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -201,7 +210,7 @@ spec:
         {{- if $trace }}
         {{- $_ := set $contract.env "WEB_TRACE_ROOT" $.Values.trace.directory }}
         {{- end }}
-        {{- include "shadow.container" (dict "root" $ "name" $name "contract" $contract "trace" $trace) | nindent 8 }}
+        {{- include "shadow.container" (dict "root" $ "name" $name "contract" $contract "trace" $trace "preStopSeconds" $preStopSeconds) | nindent 8 }}
         {{- range $key, $_ := $contract.mounts }}
         {{- if not (hasPrefix "data-" $key) }}
         {{- $_ := set $inputs $key true }}

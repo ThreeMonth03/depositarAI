@@ -232,8 +232,8 @@
     },
     "search/operations/deployment/edge_assets.py": {
       "host_port": [
-        "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615",
-        "5e748d7768f0e83a529fdcdecc704a6afba07e6249717faed295d043096d4130"
+        "0544bdfb3de467059cfa8f31ea0506294c2d5f034af40ea93619c3585f2169ac",
+        "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615"
       ]
     },
     "search/operations/deployment/public_entry/antibot.py": {
