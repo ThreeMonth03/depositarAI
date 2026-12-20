@@ -329,6 +329,28 @@ class PythonGateTests(unittest.TestCase):
             "N818", "class InvalidInput(ValueError):\n    pass\n"
         )
 
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_blocking_open_in_async_code(self):
+        self.assert_changed_ruff_rule(
+            "ASYNC230",
+            "async def read(path):\n"
+            "    with open(path) as stream:\n"
+            "        return stream.read()\n",
+        )
+
+    @unittest.skipUnless(
+        shutil.which("reviewdog"), "requires static lint tools"
+    )
+    def test_ruff_ratchet_checks_blocking_path_calls_in_async_code(self):
+        self.assert_changed_ruff_rule(
+            "ASYNC240",
+            "from pathlib import Path\n\n\n"
+            "async def read(path):\n"
+            "    return Path(path).read_text()\n",
+        )
+
     def assert_changed_ruff_rule(self, code, source):
         self.write(SOURCE, source)
         self.commit_base()

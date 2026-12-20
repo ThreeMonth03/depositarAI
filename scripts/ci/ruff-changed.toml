@@ -4,6 +4,7 @@ extend = "../../ruff.toml"
 [lint]
 # ARG002, ARG005 flag deliberate overrides and callback signatures.
 # ARG003 and ARG004 already run across the tree.
+# ASYNC checks missing awaits, ineffective timeouts and blocking calls.
 # SIM117 needs separate review. Include only the selected stable SIM codes.
 # UP keeps the shared Python 3.9 floor and per-file targets.
 # UP031, UP034: percent formatting and grouping can be deliberate.
@@ -21,6 +22,8 @@ extend = "../../ruff.toml"
 # PLW0120, PLW0642, PLW1508, PLW1509 already run across the tree.
 select = [
     "ARG001", "B023", "N804", "N805", "N818", "PERF401", "PTH", "S605",
+    "ASYNC100", "ASYNC105", "ASYNC210", "ASYNC212", "ASYNC220", "ASYNC221",
+    "ASYNC222", "ASYNC230", "ASYNC240", "ASYNC250", "ASYNC251",
     "TRY", "UP",
     "PLW0127", "PLW0128", "PLW0129", "PLW0133", "PLW0177", "PLW0211",
     "PLW0245", "PLW0406", "PLW0602", "PLW0604", "PLW0711", "PLW1501",

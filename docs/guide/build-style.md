@@ -409,13 +409,21 @@ to its commit.
   the operation.
 - Ruff `ARG003` and `ARG004` check unused class and static method parameters
   across the tree.
+- Ruff checks for exception logging without an active exception
+  (`LOG004`, `LOG014`) across the tree.
+- Ruff catches logging `extra` keys that collide with reserved record
+  fields (`G101`) across the tree.
+- Ruff catches strings formatted before gettext can look up their
+  translation (`INT001`, `INT002`, `INT003`) across the tree.
 - Reviewdog checks Ruff diagnostics on added or edited lines for
   `ARG001`, `B023` (loop-variable capture), `N804`/`N805`/`N818` (method
   receiver and exception names), `PERF401` (list-building loops), `PTH`,
-  `S605` (starting a process with a shell), and selected `PLW`, `SIM`,
-  `TRY` and `UP` rules. Pyupgrade uses the Python 3.9 default and per-file
-  targets in `ruff.toml` and preserves annotations that need runtime
-  typing on Python 3.9. The selection and rule exclusions live in
+  `S605` (starting a process with a shell), and selected `ASYNC`, `PLW`,
+  `SIM`, `TRY` and `UP` rules. The async checks catch missing awaits,
+  ineffective timeouts and calls that block the event loop. Pyupgrade
+  uses the Python 3.9 default and per-file targets in `ruff.toml` and
+  preserves annotations that need runtime typing on Python 3.9. The
+  selection and rule exclusions live in
   `scripts/ci/ruff-changed.toml`.
 
 The cognitive-complexity and module-length baselines record inherited
