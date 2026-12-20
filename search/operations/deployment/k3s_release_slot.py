@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 from search.operations.deployment.k3s_preflight import release_workloads
 from search.operations.deployment.k3s_refresh_record import API, SLOT
 from search.operations.deployment.k3s_release_commands import (
-    ROLLBACK_SECONDS,
+    HELM_COMMAND_SECONDS,
+    HELM_WAIT_SECONDS,
     WAIT,
     ReleaseCommands,
     ReleaseError,
@@ -17,6 +18,9 @@ from search.operations.deployment.k3s_release_commands import (
     _require,
     _status,
 )
+
+RENDER_SECONDS = 90
+SYNC_SECONDS = 2 * RENDER_SECONDS + HELM_COMMAND_SECONDS + 80
 
 
 class SlotSync(ReleaseCommands):
@@ -79,18 +83,13 @@ class SlotSync(ReleaseCommands):
                 )
             self.check_route()
             _require(self.status() == latest, "slot-sync incumbent revision")
+            self.budget(SYNC_SECONDS + RENDER_SECONDS + self.tail, "slot-sync")
             try:
                 if self.resume:
                     # Roll forward: re-apply the interrupted sync revision.
-                    self.helm(
-                        "rollback",
-                        self.name,
-                        str(latest["version"]),
-                        *WAIT,
-                        timeout=ROLLBACK_SECONDS,
-                    )
+                    self.helm_rollback(latest["version"], HELM_WAIT_SECONDS)
                 else:
-                    self.helm(*command, *WAIT, timeout=ROLLBACK_SECONDS)
+                    self.helm(*command, *WAIT, timeout=HELM_COMMAND_SECONDS)
                 synced = self.status()
                 _require(
                     synced["version"] == latest["version"] + 1
@@ -119,7 +118,7 @@ class SlotSync(ReleaseCommands):
             "--no-hooks",
             "-f",
             str(values),
-            timeout=90,
+            timeout=RENDER_SECONDS,
         )
         return release_workloads(output.decode(), self.namespace)
 

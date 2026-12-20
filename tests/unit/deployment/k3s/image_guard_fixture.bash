@@ -17,7 +17,10 @@ python3() {
     return "${tls_refusal:-0}"
   fi
   if [[ $3 == search.operations.deployment.k3s_release ]]; then
-    [[ -s $7 ]] || return 2
+    local expected_root=''
+    [[ ${!#} != cutover.refreshSlot=0123456789abcdef ]] ||
+      expected_root=fixture-refresh-root
+    [[ $6 == "$expected_root" && -s $7 ]] || return 2
     local release=$4 namespace=$5
     shift 7
     helm upgrade --install "$release" deploy/k3s/chart --namespace "$namespace" "$@"

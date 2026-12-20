@@ -1,14 +1,20 @@
 """Run Helm and kubectl for a k3s release and read back its route."""
 
+import os
 import subprocess
 import sys
+import time
 
 from search.operations.deployment.k3s_refresh_record import API, SLOT
 from search.serialization import strict_json
 
 HELM_WAIT_SECONDS = 300
-WAIT = ("--wait", "--timeout", f"{HELM_WAIT_SECONDS}s")
-ROLLBACK_SECONDS = HELM_WAIT_SECONDS + 60
+HELM_COMMAND_SECONDS = HELM_WAIT_SECONDS + 60
+# Ten revisions keep the incumbent, slot-sync, upgrade and rollback records.
+HELM_HISTORY = ("--history-max", "10")
+WAIT = ("--wait", "--timeout", f"{HELM_WAIT_SECONDS}s", *HELM_HISTORY)
+COMMAND_TIMEOUT_GRACE = 10
+RUN_SECONDS = 35 * 60
 STDERR_LIMIT = 2048
 
 
@@ -22,6 +28,8 @@ def _require(condition, guard):
 
 
 def _run(tool, scope, args, timeout):
+    # The pinned history limit must not come from the caller's environment.
+    env = {k: v for k, v in os.environ.items() if k != "HELM_MAX_HISTORY"}
     try:
         return subprocess.run(
             [tool, *scope, *args],
@@ -29,6 +37,7 @@ def _run(tool, scope, args, timeout):
             capture_output=True,
             check=True,
             timeout=timeout,
+            env=env,
         ).stdout
     except (OSError, subprocess.SubprocessError) as error:
         if stderr := getattr(error, "stderr", None):
@@ -72,15 +81,39 @@ class ReleaseCommands:
         self.routed = f"{API}-{slot}" if slot and slot != "seed" else None
         self.route = None
         self.resume = self.version_plan = None
+        self.tail = 0
+        self.deadline = time.monotonic() + RUN_SECONDS
+
+    def budget(self, seconds, step):
+        _require(
+            time.monotonic() + seconds <= self.deadline,
+            f"release run deadline before {step}",
+        )
 
     def helm(self, *args, timeout=20):
         return _run("helm", self.scope, args, timeout)
 
+    def helm_rollback(self, version, seconds):
+        self.helm(
+            "rollback",
+            self.name,
+            str(version),
+            "--wait",
+            "--timeout",
+            f"{seconds}s",
+            *HELM_HISTORY,
+            timeout=seconds + COMMAND_TIMEOUT_GRACE,
+        )
+
     def kube(self, *args, timeout=20):
         return _run("kubectl", self.scope, args, timeout)
 
-    def status(self, *args):
-        return strict_json(self.helm("status", self.name, "-o", "json", *args))
+    def status(self, *args, timeout=20):
+        return strict_json(
+            self.helm(
+                "status", self.name, "-o", "json", *args, timeout=timeout
+            )
+        )
 
     def inventory(self, *, timeout=20):
         output = self.kube("get", "deployments", "-o", "json", timeout=timeout)

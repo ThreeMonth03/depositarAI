@@ -930,7 +930,10 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    現役 revision 的 200 回應（`routed_version_stale_answers`）。任何非 200
    回應、其他不符或格式錯誤立即失敗。核對映像 revision、現役目錄 manifest
    與 conversation contract，並記錄 `routed_version_attempts` 和
-   `routed_version_first_error`。
+   `routed_version_first_error`。Helm 升級與 rollback 固定
+   `--history-max 10`，並忽略 `HELM_MAX_HISTORY`。整個指令限時 35 分鐘：
+   開始時輸出 `release_worst_case_seconds`，每次 slot-sync 或升級前確認
+   剩餘時間仍容納後續步驟與 rollback，否則拒絕。
 6. 既有 release 升級失敗時，先核對 Helm revision 與歷史、現役路由、
    Deployment 身分和映像，再準備全部還原操作。任一核對失敗即回報原因，
    rollback 不變更任何資源。先還原現役 API 映像、preStop 和 grace，再執行

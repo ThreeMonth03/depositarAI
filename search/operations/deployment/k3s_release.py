@@ -16,8 +16,10 @@ from search.operations.deployment.k3s_preflight import (
 )
 from search.operations.deployment.k3s_refresh_record import API, read_record
 from search.operations.deployment.k3s_release_commands import (
+    COMMAND_TIMEOUT_GRACE,
+    HELM_COMMAND_SECONDS,
     HELM_WAIT_SECONDS,
-    ROLLBACK_SECONDS,
+    RUN_SECONDS,
     WAIT,
     ReleaseError,
     _api_container,
@@ -27,10 +29,15 @@ from search.operations.deployment.k3s_release_commands import (
     _template,
 )
 from search.operations.deployment.k3s_release_slot import (
+    RENDER_SECONDS,
+    SYNC_SECONDS,
     SlotSync,
     _api_selector,
+    _slot,
 )
 from search.operations.deployment.k3s_release_verify import (
+    ENDPOINT_MARGIN,
+    VERSION_SECONDS,
     RoutedVerification,
     _check_version,
 )
@@ -40,6 +47,11 @@ from search.serialization import strict_json
 CHART = "deploy/k3s/chart"
 # Reserve command overhead and time for Helm to settle.
 ROUTED_ROLLOUT_MARGIN = 35
+ROLLBACK_READBACK_SECONDS = 60
+ROLLBACK_RESTORE_SECONDS = 30
+# Helm's wait, kill grace and two reads, then the annotation and API reserves.
+RESERVES = ROLLBACK_RESTORE_SECONDS + ROLLBACK_READBACK_SECONDS
+ROLLBACK_SECONDS = HELM_WAIT_SECONDS + COMMAND_TIMEOUT_GRACE + 40 + RESERVES
 TRANSACTION_FLAGS = {
     "--atomic",
     "--rollback-on-failure",
@@ -48,6 +60,7 @@ TRANSACTION_FLAGS = {
     "--reuse-values",
     "--reset-then-reuse-values",
     "--cleanup-on-fail",
+    "--history-max",
 }
 
 
@@ -220,6 +233,19 @@ class Release(SlotSync, RoutedVerification):
         _require(not report["reasons"], "scheduler capacity")
         return previous, live, api_patch
 
+    def plan_budget(self, previous, live, candidate):
+        verify = 0
+        if candidate:
+            rows = live[self.routed], candidate
+            grace = max(_drain_values(row)[0] for row in rows)
+            verify = 20 + grace + ENDPOINT_MARGIN + VERSION_SECONDS
+        upgrade = HELM_COMMAND_SECONDS + ROLLBACK_SECONDS if previous else 660
+        self.tail = upgrade + verify
+        sync = self.slot and (self.resume or _slot(previous) != self.slot)
+        worst = RUN_SECONDS - (self.deadline - time.monotonic())
+        worst += RENDER_SECONDS + self.tail + (SYNC_SECONDS if sync else 0)
+        print(f"release_worst_case_seconds={math.ceil(worst)}", flush=True)
+
     def wait_started(self, job, revision, images):
         deadline = time.monotonic() + 50
         while True:
@@ -244,14 +270,14 @@ class Release(SlotSync, RoutedVerification):
             )
             time.sleep(1)
 
-    def rollout(self, deadline):
-        seconds = _remaining(deadline)
+    def rollout(self, name, watch_deadline):
+        seconds = _remaining(watch_deadline)
         self.kube(
             "rollout",
             "status",
-            f"deployment/{self.routed}",
+            f"deployment/{name}",
             f"--timeout={seconds}s",
-            timeout=seconds,
+            timeout=seconds + COMMAND_TIMEOUT_GRACE,
         )
 
     def forward(self, command, revision, api_patch, images, *, timeout):
@@ -265,7 +291,7 @@ class Release(SlotSync, RoutedVerification):
                     self.kube(
                         *api_patch, timeout=min(20, _remaining(deadline))
                     )
-                    self.rollout(deadline)
+                    self.rollout(self.routed, deadline)
             except Exception:
                 if (error := job.exception()) is not None:
                     detail = (
@@ -323,8 +349,11 @@ class Release(SlotSync, RoutedVerification):
         )
         return patch, _saved_annotations(old, live, now)
 
-    def restore_annotations(self, saved, failures):
-        current = self.inventory()
+    def restore_annotations(self, saved, failures, deadline):
+        if not saved:
+            return []
+        current = self.inventory(timeout=min(20, _remaining(deadline)))
+        changed = []
         for name, (uid, desired) in saved.items():
             try:
                 row = current[name]
@@ -333,10 +362,14 @@ class Release(SlotSync, RoutedVerification):
                     "rollback Deployment identity",
                 )
                 if _annotations(row) != desired:
-                    self.kube(*_annotation_patch(row, desired))
+                    self.kube(
+                        *_annotation_patch(row, desired),
+                        timeout=min(20, _remaining(deadline)),
+                    )
+                    changed.append(name)
             except (KeyError, TypeError, ValueError):
                 failures.append(f"Deployment {name} annotations restore")
-        observed = self.inventory()
+        observed = self.inventory(timeout=min(20, _remaining(deadline)))
         _require(
             all(
                 uid in (None, observed[name]["metadata"]["uid"])
@@ -345,9 +378,10 @@ class Release(SlotSync, RoutedVerification):
             ),
             "Deployment annotations read-back",
         )
+        return changed
 
     def verify_routed_rollback(self, before, candidate, deadline):
-        self.rollout(deadline)
+        self.rollout(self.routed, deadline - COMMAND_TIMEOUT_GRACE)
         row = self.inventory(timeout=min(20, _remaining(deadline)))[
             self.routed
         ]
@@ -358,6 +392,31 @@ class Release(SlotSync, RoutedVerification):
             and 0 < wanted <= row["status"].get("readyReplicas", 0),
             "routed API rollback read-back",
         )
+
+    def restore_helm(self, previous, deadline):
+        # The caller reserves annotation time after this deadline, so a Helm
+        # overrun ends these reads instead of spending that reserve.
+        seconds = min(
+            HELM_WAIT_SECONDS,
+            _remaining(deadline - COMMAND_TIMEOUT_GRACE - 40),
+        )
+        self.helm_rollback(previous["version"], seconds)
+        restored = self.status(timeout=min(20, _remaining(deadline)))
+        _require(
+            restored["version"] == previous["version"] + 2
+            and _status(restored) == "deployed"
+            and restored.get("config") == previous.get("config")
+            and restored["manifest"] == previous["manifest"],
+            "Helm rollback read-back",
+        )
+        self.check_route(timeout=min(20, _remaining(deadline)))
+
+    def wait_annotation_rollouts(self, changed, deadline, failures):
+        for name in changed:
+            try:
+                self.rollout(name, deadline - COMMAND_TIMEOUT_GRACE)
+            except ReleaseError:
+                failures.append(f"Deployment {name} annotations rollout")
 
     def rollback(self, previous, live, candidate):
         try:
@@ -371,38 +430,31 @@ class Release(SlotSync, RoutedVerification):
             print(f"release_rollback=refused ({detail})", file=sys.stderr)
             return
         deadline = time.monotonic() + ROLLBACK_SECONDS
+        restore_deadline = (
+            deadline - ROLLBACK_READBACK_SECONDS if self.routed else deadline
+        )
         failures = []
         if patch:
             try:
-                self.kube(*patch)
+                self.kube(
+                    *patch, timeout=min(20, _remaining(restore_deadline))
+                )
             except ReleaseError:
                 failures.append("routed API template restore")
         try:
-            self.helm(
-                "rollback",
-                self.name,
-                str(previous["version"]),
-                *WAIT,
-                timeout=_remaining(deadline),
+            self.restore_helm(
+                previous, restore_deadline - ROLLBACK_RESTORE_SECONDS
             )
-            restored = self.status()
-            _require(
-                restored["version"] == previous["version"] + 2
-                and _status(restored) == "deployed"
-                and restored.get("config") == previous.get("config")
-                and restored["manifest"] == previous["manifest"],
-                "Helm rollback read-back",
-            )
-            self.check_route()
         except (KeyError, TypeError, ValueError):
             failures.append("Helm rollback")
         # Helm's three-way rollback can remove the whole annotations map.
-        # Restore the saved values once, using fresh resource versions.
-        if saved:
-            try:
-                self.restore_annotations(saved, failures)
-            except (KeyError, TypeError, ValueError):
-                failures.append("Deployment annotations read-back")
+        changed = []
+        try:
+            changed = self.restore_annotations(
+                saved, failures, restore_deadline
+            )
+        except (KeyError, TypeError, ValueError):
+            failures.append("Deployment annotations read-back")
         if self.routed:
             try:
                 self.verify_routed_rollback(
@@ -410,6 +462,7 @@ class Release(SlotSync, RoutedVerification):
                 )
             except (KeyError, TypeError, ValueError):
                 failures.append("routed API rollout or read-back")
+        self.wait_annotation_rollouts(changed, deadline, failures)
         result = "failed (" + ", ".join(failures) + ")" if failures else "ok"
         print(f"release_rollback={result}", file=sys.stderr)
 
@@ -451,6 +504,7 @@ class Release(SlotSync, RoutedVerification):
         candidate = rendered[API] if self.routed else None
         if candidate:
             self.version_plan = self.read_versions(live[self.routed])
+        self.plan_budget(previous, live, candidate)
         if self.resume:
             previous = self.sync_slot(previous)
         values_policy = ("--reset-values",) if previous else ()
@@ -474,13 +528,14 @@ class Release(SlotSync, RoutedVerification):
         if self.slot:
             previous = self.sync_slot(previous)
         revision = previous["version"] + 1 if previous else 1
+        self.budget(self.tail, "Helm upgrade")
         try:
             self.forward(
                 (*command, *WAIT, *(() if previous else ("--atomic",))),
                 revision,
                 api_patch,
                 images,
-                timeout=ROLLBACK_SECONDS if previous else 660,
+                timeout=HELM_COMMAND_SECONDS if previous else 660,
             )
             if candidate:
                 self.verify_routed(baseline, candidate, self.version_plan)
@@ -510,18 +565,13 @@ def _changed_deployments(rendered, old, live):
 
 def _saved_annotations(old, live, now):
     saved = {}
-    for name, manifest in old.items():
+    for name in old:
         if name not in live:
             continue
         before = live[name]
         desired = _annotations(before)
         current = now.get(name)
-        if current is None:
-            _require(
-                desired == _annotations(manifest),
-                f"rollback missing annotated Deployment {name}",
-            )
-        else:
+        if current is not None:
             _require(
                 current["metadata"]["uid"] == before["metadata"]["uid"],
                 f"rollback Deployment identity {name}",

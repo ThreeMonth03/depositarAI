@@ -22,6 +22,7 @@ SLOT = "0123456789abcdef"
 FORMER_SLOT = "fedcba9876543210"
 ROUTED = f"{release.API}-{SLOT}"
 RESTART = "kubectl.kubernetes.io/restartedAt"
+SERVICE = ["get", "service"]
 OLD = "example.test/api:old"
 NEW = "example.test/api:new"
 REVISION = "a" * 40
@@ -86,7 +87,8 @@ def service(slot):
 
 
 def manifest(seed, slot):
-    return "\n---\n".join(map(json.dumps, (seed, service(slot))))
+    rows = (service(slot),) if seed is None else (seed, service(slot))
+    return "\n---\n".join(map(json.dumps, rows))
 
 
 class FakeCommands:
@@ -99,8 +101,14 @@ class FakeCommands:
         self.render_slot = (
             SLOT if mode == "rendered-non-seed" else slot or "seed"
         )
-        self.live_slot = "seed" if mode == "rendered-non-seed" else SLOT
-        old_slot = FORMER_SLOT if promoted else SLOT
+        self.live_slot = (
+            "seed"
+            if mode in {"rendered-non-seed", "removed-deployment"}
+            else SLOT
+        )
+        old_slot = FORMER_SLOT if promoted else self.live_slot
+        if mode == "removed-deployment":
+            self.applied = None
         self.previous = self.status(6, "deployed", OLD, seed, slot=old_slot)
         self.current = self.previous
         self.history = {6: self.previous}
@@ -133,6 +141,7 @@ class FakeCommands:
         self.helm_finished = Event()
         self.endpoint_reads = 0
         self.clock_offset = 0
+        self.slow_reads = False
         self.answers, self.responses = [BASELINE, *answers], []
         self.version = MagicMock()
         self.version.getresponse.side_effect = self.respond
@@ -160,9 +169,12 @@ class FakeCommands:
             "manifest": manifest(seed, slot),
         }
 
-    def run(self, args, *, timeout, **_kwargs):
+    def run(self, args, *, timeout, env, **_kwargs):
+        assert "HELM_MAX_HISTORY" not in env
         tool, _, _, *args = args
         self.calls.append((args, timeout))
+        if self.slow_reads and args[:2] in (["status", "fixture"], SERVICE):
+            self.clock_offset += timeout
         data = self.helm(args) if tool == "helm" else self.kube(args)
         if data is False:
             stderr = b"x" * commands.STDERR_LIMIT + f"{tool} detail".encode()
@@ -172,6 +184,8 @@ class FakeCommands:
 
     def helm(self, args):
         if args[0] == "list":
+            if self.mode == "run-deadline":
+                self.clock_offset += release.RUN_SECONDS - 600
             return [{"name": "fixture"}]
         if args[0] == "status":
             if "--revision" not in args:
@@ -227,9 +241,18 @@ class FakeCommands:
 
     def rollback(self, args):
         self.mutations.append(("helm", args[:3]))
+        seconds = int(args[args.index("--timeout") + 1].removesuffix("s"))
+        if self.mode == "rollback-budget":
+            # Helm overruns its wait until the read-back deadline.
+            self.clock_offset += seconds + release.COMMAND_TIMEOUT_GRACE + 40
+            self.slow_reads = True
+        if self.applied is None:
+            row = deployment(release.API, OLD)
+            row["metadata"]["uid"] = "recreated"
+            self.live[release.API] = row
         row = self.live[release.API]
         upgraded = self.current["config"]["images"][release.API] == NEW
-        if upgraded and release._annotations(self.applied):
+        if upgraded and self.applied and release._annotations(self.applied):
             # The previous manifest has no annotations. Helm deletes the map.
             row["spec"]["template"]["metadata"].pop("annotations", None)
         row["metadata"]["resourceVersion"] = "2"
@@ -250,6 +273,9 @@ class FakeCommands:
             revision, "pending-upgrade", NEW, self.applied
         )
         self.live_slot = self.render_slot
+        if self.applied is None:
+            del self.live[release.API]
+            return False
         self.live[release.API]["spec"]["template"]["metadata"][
             "annotations"
         ].update(release._annotations(self.applied))
@@ -288,6 +314,12 @@ class FakeCommands:
             return self.endpoints()
         if args[0] == "patch":
             return self.patch_deployment(args)
+        if args[2] == f"deployment/{release.API}":
+            assert release._annotations(self.live[release.API]) == {
+                RESTART: "saved"
+            }
+            self.order.append("seed-rollout")
+            return self.mode != "seed-rollout-unfinished"
         return self.rollout()
 
     def pods(self):
@@ -332,7 +364,15 @@ class FakeCommands:
         if not self.helm_finished.wait(4):
             return False
         self.order.append("api")
+        if self.mode == "rollback-route":
+            self.live_slot = FORMER_SLOT
+        if self.mode == "rollback-identity":
+            self.live[release.API]["metadata"]["uid"] = "replaced"
         return self.mode not in {
+            "rollback-route",
+            "rollback-identity",
+            "seed-rollout-unfinished",
+            "rollback-budget",
             "guard-fails",
             "late-failure",
             "patch-fails",
@@ -436,6 +476,7 @@ class ReleaseTests(unittest.TestCase):
                         "K3S_RELEASE_REVISION": REVISION,
                         "API_KEY_FILE": "/example/key",
                         "K3S_INCUMBENT_CHART": str(chart),
+                        "HELM_MAX_HISTORY": "1",
                     },
                 ),
                 redirect_stdout(out),
@@ -527,7 +568,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn(guard, err)
                 self.assertEqual([], fake.mutations)
 
-    def test_failed_upgrade_rolls_back_to_sync_with_live_slot(self):
+    def test_failed_upgrade_rolls_back_to_sync_and_restores_drain(self):
         fake, code, _, err = self.run_release("failed", promoted=True)
         self.assertEqual(1, code)
         self.assertIn("release_rollback=ok", err)
@@ -535,11 +576,11 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(9, fake.current["version"])
         self.assertEqual(fake.history[7]["config"], fake.current["config"])
         self.assertEqual(SLOT, fake.live_slot)
-
-    def test_routed_drain_rolls_with_image_and_is_restored(self):
-        fake, code, _, err = self.run_release("failed", promoted=True)
-        self.assertEqual(1, code)
-        self.assertIn("release_rollback=ok", err)
+        [rollback] = [a for a, _ in fake.calls if a[0] == "rollback"]
+        self.assertEqual(commands.HELM_HISTORY, tuple(rollback[-2:]))
+        # Incumbent, sync, upgrade and rollback revisions stay in history.
+        self.assertGreaterEqual(int(commands.HELM_HISTORY[1]), 4)
+        # The routed drain settings roll and are restored with the image.
         rolled, restored = fake.routed_templates
         self.assertEqual(NEW, release._api_image(rolled))
         self.assertEqual(
@@ -658,12 +699,70 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("release_rollback=refused (rollback Helm history)", err)
         self.assertEqual([("upgrade", NEW), (ROUTED, NEW)], fake.mutations)
 
+    def test_route_and_identity_guards_refuse_before_rollback_mutations(self):
+        for mode, guard in (
+            ("rollback-route", "Service slot"),
+            (
+                "rollback-identity",
+                f"rollback Deployment identity {release.API}",
+            ),
+        ):
+            with self.subTest(mode=mode):
+                fake, code, _, err = self.run_release(mode)
+                self.assertEqual(1, code)
+                self.assertIn(f"release_rollback=refused ({guard})", err)
+                self.assertEqual(
+                    [("upgrade", NEW), (ROUTED, NEW)], fake.mutations
+                )
+
     def test_rollback_restores_annotations_after_helm_deletes_them(self):
         fake = self.assert_full_rollback("late-failure")
-        self.assertEqual(["helm", "api", "api-restored"], fake.order)
+        self.assertEqual(
+            ["helm", "api", "api-restored", "seed-rollout"], fake.order
+        )
         self.assertEqual(
             {RESTART: "saved"}, release._annotations(fake.live[release.API])
         )
+
+    def test_rollback_waits_for_the_annotation_rollout(self):
+        fake, code, _, err = self.run_release("seed-rollout-unfinished")
+        self.assertEqual(1, code)
+        self.assertIn(
+            f"release_rollback=failed (Deployment {release.API} "
+            "annotations rollout)",
+            err,
+        )
+        self.assertEqual("seed-rollout", fake.order[-1])
+        self.assertEqual(
+            {RESTART: "saved"}, release._annotations(fake.live[release.API])
+        )
+
+    def test_rollback_restores_annotations_on_a_recreated_deployment(self):
+        fake, code, _, err = self.run_release("removed-deployment", slot="")
+        self.assertEqual(1, code)
+        self.assertIn("release_rollback=ok", err)
+        row = fake.live[release.API]
+        self.assertEqual("recreated", row["metadata"]["uid"])
+        self.assertEqual({RESTART: "saved"}, release._annotations(row))
+
+    def test_helm_overrun_keeps_annotation_and_routed_reserves(self):
+        fake = self.assert_full_rollback(
+            "rollback-budget", result="failed (Helm rollback)"
+        )
+        rollout = ["rollout", "status", f"deployment/{ROUTED}"]
+        args, timeout = [c for c in fake.calls if c[0][:3] == rollout][-1]
+        self.assertGreaterEqual(timeout, 60)
+        self.assertEqual(
+            timeout - 10,
+            int(args[-1].removeprefix("--timeout=").removesuffix("s")),
+        )
+
+    def test_run_deadline_refuses_before_mutation(self):
+        fake, code, out, err = self.run_release("run-deadline")
+        self.assertEqual(1, code)
+        self.assertIn("release run deadline before Helm upgrade", err)
+        self.assertIn("release_worst_case_seconds=", out)
+        self.assertEqual([], fake.mutations)
 
     def test_annotation_write_failure_reports_failed_rollback(self):
         self.assert_full_rollback("patch-fails", result="failed")
@@ -712,7 +811,7 @@ class ReleaseTests(unittest.TestCase):
             "status",
             f"deployment/{ROUTED}",
             "--timeout=195s",
-            timeout=195,
+            timeout=205,
         )
 
     def test_helm_may_finish_during_a_status_read(self):
@@ -741,7 +840,7 @@ class ReleaseTests(unittest.TestCase):
             "--atomic --rollback-on-failure --wait --wait=false "
             "--wait-for-jobs --timeout --timeout=1s --force --force-replace "
             "--reset-values --reuse-values --reset-then-reuse-values "
-            "--cleanup-on-fail"
+            "--cleanup-on-fail --history-max --history-max=1"
         )
         for flag in flags.split():
             with self.subTest(flag=flag):
