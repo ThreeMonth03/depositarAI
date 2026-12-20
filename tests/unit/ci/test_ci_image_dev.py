@@ -4,7 +4,10 @@ import json
 import os
 import shutil
 import subprocess
+from contextlib import nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -272,6 +275,51 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     assert result.returncode == 1
     assert "requires a clean worktree" in result.stderr
     assert result.stdout == ""
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
+    checkout, monkeypatch, capsys, request, status
+):
+    source, base = checkout
+    output = source / "output"
+    output.mkdir()
+    temporary = TemporaryDirectory(dir=output)
+    request.addfinalizer(temporary.cleanup)
+    cleanup = Mock(side_effect=PermissionError("fixture cleanup failure"))
+    monkeypatch.setattr(temporary, "cleanup", cleanup)
+    monkeypatch.setattr(ci_image_dev, "TEMP_ROOT", output)
+    monkeypatch.setattr(
+        ci_image_dev, "TemporaryDirectory", lambda **_options: temporary
+    )
+    monkeypatch.setattr(ci_image_dev, "require_image", lambda *_: "image")
+    monkeypatch.setattr(ci_image_dev, "cache_dir", lambda: output)
+    monkeypatch.setattr(
+        ci_image_dev,
+        "provisioned_environment",
+        lambda *_args, **_options: nullcontext(output),
+    )
+    monkeypatch.setattr(ci_image_dev.ci_cache, "evict", lambda *_: None)
+    monkeypatch.setattr(ci_image_dev, "LOCKS", ())
+    monkeypatch.setattr(ci_image_dev, "environment_key", lambda *_: "key")
+    result = "fail" if status else "pass"
+    lanes = {"network-probe": {"result": result, "exit_code": status}}
+
+    def run_lanes(_checkout, _environment, _scratch, _image, report, _output):
+        report["lanes"] = lanes
+        return status
+
+    monkeypatch.setattr(ci_image_dev, "run_lanes", run_lanes)
+    assert ci_image_dev.run_dev(source, base, "pull_request") == status
+    cleanup.assert_called_once_with()
+    (receipt,) = output.glob("depositarai-ci-*/receipt.json")
+    report = json.loads(receipt.read_text())
+    assert report["result"] == result
+    assert report["lanes"] == lanes
+    assert "error" not in report
+    assert temporary.name in report["cleanup_error"]
+    assert "fixture cleanup failure" in report["cleanup_error"]
+    assert temporary.name in capsys.readouterr().err
 
 
 def test_observability_lane_runs_shared_suite_with_frozen_assets():

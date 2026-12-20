@@ -8,6 +8,8 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 from time import monotonic
@@ -302,6 +304,23 @@ def receipt(checkout: Path, revision: dict, event: str, digest: str) -> dict:
     }
 
 
+@contextmanager
+def scratch_directory(report: dict) -> Iterator[Path]:
+    temporary = TemporaryDirectory(prefix="ci-", dir=TEMP_ROOT)
+    try:
+        yield Path(temporary.name)
+    finally:
+        try:
+            temporary.cleanup()
+        except OSError as error:
+            message = f"{temporary.name}: {error}"
+            report["cleanup_error"] = message
+            print(
+                f"Could not remove CI scratch directory {message}",
+                file=sys.stderr,
+            )
+
+
 def run_dev(source: Path, base: str, event: str) -> int:
     started = monotonic()
     revision = clean_revision(source, base)
@@ -311,8 +330,7 @@ def run_dev(source: Path, base: str, event: str) -> int:
     print(f"CI receipt: {directory / 'receipt.json'}", flush=True)
     report = receipt(source, revision, event, identity)
     try:
-        with TemporaryDirectory(prefix="ci-", dir=TEMP_ROOT) as temporary:
-            scratch = Path(temporary)
+        with scratch_directory(report) as scratch:
             checkout = scratch / "source"
             snapshot(source, checkout, revision)
             provision = monotonic()
