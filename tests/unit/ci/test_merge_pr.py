@@ -58,6 +58,7 @@ class Commands:
         self.stale_views = 0
         self.after_push = {}
         self.main_runs = []
+        self.pr_run_overrides = {}
 
     def main_workflow_runs(self, path):
         route = urlsplit(path)
@@ -174,7 +175,9 @@ class Commands:
             return [
                 {
                     "workflow_runs": [
-                        self.run(suite) | {"head_sha": head}
+                        self.run(suite)
+                        | self.pr_run_overrides.get(suite, {})
+                        | {"head_sha": head}
                         for suite in suites
                     ]
                 }
@@ -482,6 +485,64 @@ def test_required_failure(fake, capsys, slug):
 def test_missing_required_app(fake, capsys):
     fake.policy["checks"] = [{"context": "validate", "app_id": 99}]
     assert "timed out" in result(capsys, 2)["error"]
+
+
+def test_wait_checks_prefers_ready_run_to_skipped_draft(fake, monkeypatch):
+    ready = fake.run(1) | {"status": "in_progress", "conclusion": None}
+    skipped = fake.run(2) | {"conclusion": "skipped"}
+    fake.info["isDraft"] = False
+    fake.pr_run_overrides = {1: ready, 2: skipped}
+    fake.checks = [
+        fake.check(1, None) | {"status": "in_progress"},
+        fake.check(2, "skipped"),
+    ]
+
+    def complete_ready_run(_delay):
+        ready.update(status="completed", conclusion="success")
+        fake.checks[0].update(status="completed", conclusion="success")
+
+    monkeypatch.setattr(merge_pr.time, "sleep", complete_ready_run)
+    merge_pr.wait_checks(42, fake.info, set(), {"validate": None})
+    assert ready["conclusion"] == "success"
+    assert merge_pr.latest_runs([ready, skipped], set()) == {1: ready}
+
+
+def test_wait_checks_uses_passing_ready_rerun(fake):
+    ready = fake.run(1) | {"run_attempt": 1, "conclusion": "cancelled"}
+    skipped = fake.run(2) | {"conclusion": "skipped"}
+    fake.info["isDraft"] = False
+    fake.pr_run_overrides = {1: ready, 2: skipped}
+    fake.checks = [fake.check(1, "cancelled"), fake.check(2, "skipped")]
+    with pytest.raises(merge_pr.ChecksFailed, match="validate: cancelled"):
+        merge_pr.wait_checks(42, fake.info, set(), {"validate": None})
+
+    ready.update(run_attempt=2, conclusion="success")
+    fake.checks.append(fake.check(1) | {"id": 3})
+    merge_pr.wait_checks(42, fake.info, set(), {"validate": None})
+
+
+@pytest.mark.parametrize(
+    ("created_at", "run_id"), [("2026-01-02", 1), ("2026-01-01", 3)]
+)
+def test_latest_runs_chooses_newest_non_skipped(fake, created_at, run_id):
+    older = fake.run(2) | {"conclusion": "success"}
+    newer = fake.run(run_id) | {
+        "created_at": created_at,
+        "status": "in_progress",
+        "conclusion": None,
+    }
+    assert merge_pr.latest_runs([newer, older], set()) == {run_id: newer}
+
+
+def test_wait_checks_keeps_waiting_with_only_new_skipped_runs(fake):
+    ready = fake.run(1) | {"conclusion": "success"}
+    skipped = fake.run(2) | {"conclusion": "skipped"}
+    fake.info["isDraft"] = False
+    fake.pr_run_overrides = {1: ready, 2: skipped}
+    fake.checks = [fake.check(1), fake.check(2, "skipped")]
+    assert merge_pr.latest_runs([ready, skipped], {1}) == {2: skipped}
+    with pytest.raises(ValueError, match="timed out waiting"):
+        merge_pr.wait_checks(42, fake.info, {1}, {"validate": None})
 
 
 def test_tree_mismatch_after_merge(fake, capsys):
