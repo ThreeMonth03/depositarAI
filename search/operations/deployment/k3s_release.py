@@ -2,8 +2,8 @@
 
 import json
 import math
+import os
 import re
-import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -14,16 +14,44 @@ from search.operations.deployment.k3s_preflight import (
     read_release_workloads,
     release_workloads,
 )
-from search.operations.deployment.k3s_refresh_record import API, SLOT
+from search.operations.deployment.k3s_refresh_record import API, read_record
+from search.operations.deployment.k3s_release_commands import (
+    COMMAND_TIMEOUT_GRACE,
+    HELM_COMMAND_SECONDS,
+    HELM_WAIT_SECONDS,
+    RUN_SECONDS,
+    WAIT,
+    ReleaseError,
+    _api_container,
+    _deployments,
+    _require,
+    _status,
+    _template,
+)
+from search.operations.deployment.k3s_release_slot import (
+    RENDER_SECONDS,
+    SYNC_SECONDS,
+    SlotSync,
+    _api_selector,
+    _slot,
+)
+from search.operations.deployment.k3s_release_verify import (
+    ENDPOINT_MARGIN,
+    VERSION_SECONDS,
+    RoutedVerification,
+    _check_version,
+)
+from search.operations.shared import private_io
 from search.serialization import strict_json
 
 CHART = "deploy/k3s/chart"
-HELM_WAIT_SECONDS = 300
-WAIT = ("--wait", "--timeout", f"{HELM_WAIT_SECONDS}s")
-# Leave the old Pod's 30 s termination grace plus time for command overhead.
+# Reserve command overhead and time for Helm to settle.
 ROUTED_ROLLOUT_MARGIN = 35
-ROLLBACK_SECONDS = HELM_WAIT_SECONDS + 60
-STDERR_LIMIT = 2048
+ROLLBACK_READBACK_SECONDS = 60
+ROLLBACK_RESTORE_SECONDS = 30
+# Helm's wait, kill grace and two reads, then the annotation and API reserves.
+RESERVES = ROLLBACK_RESTORE_SECONDS + ROLLBACK_READBACK_SECONDS
+ROLLBACK_SECONDS = HELM_WAIT_SECONDS + COMMAND_TIMEOUT_GRACE + 40 + RESERVES
 TRANSACTION_FLAGS = {
     "--atomic",
     "--rollback-on-failure",
@@ -32,32 +60,8 @@ TRANSACTION_FLAGS = {
     "--reuse-values",
     "--reset-then-reuse-values",
     "--cleanup-on-fail",
+    "--history-max",
 }
-
-
-class ReleaseError(ValueError):
-    """Report a fixed release or rollback guard failure."""
-
-
-def _require(condition, guard):
-    if not condition:
-        raise ReleaseError(guard)
-
-
-def _run(tool, scope, args, timeout):
-    try:
-        return subprocess.run(
-            [tool, *scope, *args],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            check=True,
-            timeout=timeout,
-        ).stdout
-    except (OSError, subprocess.SubprocessError) as error:
-        if stderr := getattr(error, "stderr", None):
-            detail = stderr[-STDERR_LIMIT:].decode(errors="replace").rstrip()
-            print(f"{tool} {args[0]} stderr: {detail}", file=sys.stderr)
-        raise ReleaseError(f"{tool} {args[0]} failed") from None
 
 
 def _remaining(deadline):
@@ -76,29 +80,12 @@ def _check_options(options):
         )
 
 
-def _deployments(rows):
-    return {
-        row["metadata"]["name"]: row
-        for row in rows
-        if row["kind"] == "Deployment"
-    }
-
-
-def _template(row):
-    return row["spec"]["template"]
-
-
 def _annotations(row):
     return _template(row)["metadata"].get("annotations") or {}
 
 
 def _api_image(row):
-    [image] = [
-        c["image"]
-        for c in _template(row)["spec"]["containers"]
-        if c["name"] == API
-    ]
-    return image
+    return _api_container(row)["image"]
 
 
 def _image_fields(row):
@@ -112,10 +99,6 @@ def _image_fields(row):
 
 def _image_values(release):
     return (release.get("config") or {}).get("images") or {}
-
-
-def _status(release):
-    return release["info"]["status"]
 
 
 def _op(op, path, value):
@@ -134,20 +117,61 @@ def _patch(row, operations):
     )
 
 
-def _image_patch(row, baseline, image, candidate):
+def _drain_values(row):
+    grace = _template(row)["spec"].get("terminationGracePeriodSeconds", 30)
+    pre_stop = (_api_container(row).get("lifecycle") or {}).get("preStop")
+    return grace, pre_stop
+
+
+def _drain_patch(row, baseline, candidate, *, restore):
+    observed = _drain_values(row)
+    before, after = _drain_values(baseline), _drain_values(candidate)
+    _require(
+        all(
+            value in (old, new)
+            for value, old, new in zip(observed, before, after, strict=True)
+        ),
+        "routed Deployment termination settings",
+    )
+    grace, pre_stop = before if restore else after
+    pod = "/spec/template/spec"
+    operations = []
+    if grace != observed[0]:
+        operations.append(
+            _op("add", f"{pod}/terminationGracePeriodSeconds", grace)
+        )
+    if pre_stop != observed[1]:
+        lifecycle = dict(_api_container(row).get("lifecycle") or {})
+        if pre_stop is None:
+            lifecycle.pop("preStop")
+        else:
+            lifecycle["preStop"] = pre_stop
+        containers = _template(row)["spec"]["containers"]
+        path = f"{pod}/containers/{containers.index(_api_container(row))}"
+        if lifecycle:
+            operations.append(_op("add", f"{path}/lifecycle", lifecycle))
+        else:
+            operations.append({"op": "remove", "path": f"{path}/lifecycle"})
+    if operations:
+        operations.insert(0, _op("test", "/spec/template", _template(row)))
+    return operations
+
+
+def _routed_patch(row, baseline, candidate, *, restore=False):
     _require(
         row["metadata"]["uid"] == baseline["metadata"]["uid"],
         "routed Deployment identity",
     )
-    original = _api_image(baseline)
+    original, target = _api_image(baseline), _api_image(candidate)
+    image = original if restore else target
     fields = _image_fields(row)
-    operations = []
+    operations = _drain_patch(row, baseline, candidate, restore=restore)
     for path, (name, before) in _image_fields(baseline).items():
         if before != original:
             continue
         observed = fields.get(path, ("", ""))
         _require(
-            observed in ((name, original), (name, candidate)),
+            observed in ((name, original), (name, target)),
             "routed Deployment container or image",
         )
         if observed[1] != image:
@@ -161,65 +185,7 @@ def _image_patch(row, baseline, image, candidate):
     return _patch(row, operations) if operations else None
 
 
-class Release:
-    def __init__(self, name, namespace, slot):
-        self.name = name
-        self.namespace = namespace
-        self.scope = ("--namespace", namespace)
-        self.slot = slot
-        self.routed = f"{API}-{slot}" if slot and slot != "seed" else None
-        self.route = None
-
-    def helm(self, *args, timeout=20):
-        return _run("helm", self.scope, args, timeout)
-
-    def kube(self, *args, timeout=20):
-        return _run("kubectl", self.scope, args, timeout)
-
-    def status(self, *args):
-        return strict_json(self.helm("status", self.name, "-o", "json", *args))
-
-    def inventory(self, *, timeout=20):
-        output = self.kube("get", "deployments", "-o", "json", timeout=timeout)
-        return _deployments(strict_json(output)["items"])
-
-    def check_route(self):
-        output = self.kube(
-            "get", "service", API, "-o", "json", "--ignore-not-found"
-        )
-        if not output and not self.slot:
-            return  # The initial install may not have a Service yet.
-        service = strict_json(output)
-        observed = service["metadata"]["uid"], service["spec"]["selector"]
-        self.check_slot(observed[1])
-        if self.slot:
-            _require(
-                self.route in (None, observed), "Service identity or selector"
-            )
-            self.route = observed
-
-    def check_slot(self, selector):
-        slot = selector.get(SLOT)
-        if self.slot:
-            _require(slot == self.slot, "Service slot")
-        else:
-            _require(
-                slot in (None, "seed"),
-                "non-seed Service selector requires a slot",
-            )
-
-    def check_routed_deployment(self, row):
-        if (route := self.route) is None:
-            raise ReleaseError("missing Service read-back")
-        labels = _template(row)["metadata"]["labels"]
-        _require(
-            row["spec"]["selector"]["matchLabels"].get(SLOT) == self.slot
-            and all(
-                labels.get(key) == value for key, value in route[1].items()
-            ),
-            "routed Deployment selector",
-        )
-
+class Release(SlotSync, RoutedVerification):
     def plan(self, rendered):
         releases = strict_json(
             self.helm(
@@ -237,17 +203,20 @@ class Release:
         )
         old = {}
         if previous is not None:
-            _require(_status(previous) == "deployed", "incumbent Helm status")
+            previous = self.incumbent(previous)
             old = _deployments(
                 release_workloads(previous["manifest"], self.namespace)
             )
         live = self.inventory()
         self.check_route()
         changed = _changed_deployments(rendered, old, live)
+        api_patch = None
         if self.routed:
-            self.check_routed_deployment(live[self.routed])
-            if _api_image(live[self.routed]) != _api_image(rendered[API]):
-                changed[self.routed] = live[self.routed]["spec"]
+            baseline = live[self.routed]
+            self.check_routed_deployment(baseline)
+            api_patch = _routed_patch(baseline, baseline, rendered[API])
+            if api_patch:
+                changed[self.routed] = baseline["spec"]
         report = evaluate_capacity(
             strict_json(self.kube("get", "nodes", "-o", "json")),
             strict_json(
@@ -262,7 +231,20 @@ class Release:
         )
         print(json.dumps(report), flush=True)
         _require(not report["reasons"], "scheduler capacity")
-        return previous, old, live
+        return previous, live, api_patch
+
+    def plan_budget(self, previous, live, candidate):
+        verify = 0
+        if candidate:
+            rows = live[self.routed], candidate
+            grace = max(_drain_values(row)[0] for row in rows)
+            verify = 20 + grace + ENDPOINT_MARGIN + VERSION_SECONDS
+        upgrade = HELM_COMMAND_SECONDS + ROLLBACK_SECONDS if previous else 660
+        self.tail = upgrade + verify
+        sync = self.slot and (self.resume or _slot(previous) != self.slot)
+        worst = RUN_SECONDS - (self.deadline - time.monotonic())
+        worst += RENDER_SECONDS + self.tail + (SYNC_SECONDS if sync else 0)
+        print(f"release_worst_case_seconds={math.ceil(worst)}", flush=True)
 
     def wait_started(self, job, revision, images):
         deadline = time.monotonic() + 50
@@ -288,14 +270,14 @@ class Release:
             )
             time.sleep(1)
 
-    def rollout(self, deadline):
-        seconds = _remaining(deadline)
+    def rollout(self, name, watch_deadline):
+        seconds = _remaining(watch_deadline)
         self.kube(
             "rollout",
             "status",
-            f"deployment/{self.routed}",
+            f"deployment/{name}",
             f"--timeout={seconds}s",
-            timeout=seconds,
+            timeout=seconds + COMMAND_TIMEOUT_GRACE,
         )
 
     def forward(self, command, revision, api_patch, images, *, timeout):
@@ -309,7 +291,7 @@ class Release:
                     self.kube(
                         *api_patch, timeout=min(20, _remaining(deadline))
                     )
-                    self.rollout(deadline)
+                    self.rollout(self.routed, deadline)
             except Exception:
                 if (error := job.exception()) is not None:
                     detail = (
@@ -328,7 +310,18 @@ class Release:
         _require(_image_values(current) == images, "target Helm images")
         self.check_route()
 
-    def rollback_plan(self, previous, old, live, image):
+    def verify_routed(self, baseline, candidate, version_plan):
+        row = self.inventory()[self.routed]
+        self.check_routed_deployment(row)
+        _require(
+            not _routed_patch(row, baseline, candidate),
+            "routed API image and termination read-back",
+        )
+        grace = max(_drain_values(baseline)[0], _drain_values(row)[0])
+        peer = self.wait_endpoint(row, grace)
+        _check_version(peer, *version_plan)
+
+    def rollback_plan(self, previous, live, candidate):
         revision = previous["version"]
         current = self.status()
         _require(current["version"] == revision + 1, "rollback Helm revision")
@@ -350,11 +343,17 @@ class Release:
         if self.routed:
             row, before = now[self.routed], live[self.routed]
             self.check_routed_deployment(row)
-            patch = _image_patch(row, before, _api_image(before), image)
+            patch = _routed_patch(row, before, candidate, restore=True)
+        old = _deployments(
+            release_workloads(saved["manifest"], self.namespace)
+        )
         return patch, _saved_annotations(old, live, now)
 
-    def restore_annotations(self, saved, failures):
-        current = self.inventory()
+    def restore_annotations(self, saved, failures, deadline):
+        if not saved:
+            return []
+        current = self.inventory(timeout=min(20, _remaining(deadline)))
+        changed = []
         for name, (uid, desired) in saved.items():
             try:
                 row = current[name]
@@ -363,10 +362,14 @@ class Release:
                     "rollback Deployment identity",
                 )
                 if _annotations(row) != desired:
-                    self.kube(*_annotation_patch(row, desired))
+                    self.kube(
+                        *_annotation_patch(row, desired),
+                        timeout=min(20, _remaining(deadline)),
+                    )
+                    changed.append(name)
             except (KeyError, TypeError, ValueError):
                 failures.append(f"Deployment {name} annotations restore")
-        observed = self.inventory()
+        observed = self.inventory(timeout=min(20, _remaining(deadline)))
         _require(
             all(
                 uid in (None, observed[name]["metadata"]["uid"])
@@ -375,23 +378,49 @@ class Release:
             ),
             "Deployment annotations read-back",
         )
+        return changed
 
     def verify_routed_rollback(self, before, candidate, deadline):
-        self.rollout(deadline)
+        self.rollout(self.routed, deadline - COMMAND_TIMEOUT_GRACE)
         row = self.inventory(timeout=min(20, _remaining(deadline)))[
             self.routed
         ]
         self.check_routed_deployment(row)
         wanted = row["spec"].get("replicas", 1)
         _require(
-            not _image_patch(row, before, _api_image(before), candidate)
+            not _routed_patch(row, before, candidate, restore=True)
             and 0 < wanted <= row["status"].get("readyReplicas", 0),
             "routed API rollback read-back",
         )
 
-    def rollback(self, previous, old, live, image):
+    def restore_helm(self, previous, deadline):
+        # The caller reserves annotation time after this deadline, so a Helm
+        # overrun ends these reads instead of spending that reserve.
+        seconds = min(
+            HELM_WAIT_SECONDS,
+            _remaining(deadline - COMMAND_TIMEOUT_GRACE - 40),
+        )
+        self.helm_rollback(previous["version"], seconds)
+        restored = self.status(timeout=min(20, _remaining(deadline)))
+        _require(
+            restored["version"] == previous["version"] + 2
+            and _status(restored) == "deployed"
+            and restored.get("config") == previous.get("config")
+            and restored["manifest"] == previous["manifest"],
+            "Helm rollback read-back",
+        )
+        self.check_route(timeout=min(20, _remaining(deadline)))
+
+    def wait_annotation_rollouts(self, changed, deadline, failures):
+        for name in changed:
+            try:
+                self.rollout(name, deadline - COMMAND_TIMEOUT_GRACE)
+            except ReleaseError:
+                failures.append(f"Deployment {name} annotations rollout")
+
+    def rollback(self, previous, live, candidate):
         try:
-            patch, saved = self.rollback_plan(previous, old, live, image)
+            patch, saved = self.rollback_plan(previous, live, candidate)
         except (KeyError, TypeError, ValueError) as error:
             detail = (
                 str(error)
@@ -401,57 +430,46 @@ class Release:
             print(f"release_rollback=refused ({detail})", file=sys.stderr)
             return
         deadline = time.monotonic() + ROLLBACK_SECONDS
+        restore_deadline = (
+            deadline - ROLLBACK_READBACK_SECONDS if self.routed else deadline
+        )
         failures = []
         if patch:
             try:
-                self.kube(*patch)
+                self.kube(
+                    *patch, timeout=min(20, _remaining(restore_deadline))
+                )
             except ReleaseError:
-                failures.append("routed API image restore")
+                failures.append("routed API template restore")
         try:
-            self.helm(
-                "rollback",
-                self.name,
-                str(previous["version"]),
-                *WAIT,
-                timeout=_remaining(deadline),
-            )
-            restored = self.status()
-            _require(
-                restored["version"] == previous["version"] + 2
-                and _status(restored) == "deployed"
-                and restored.get("config") == previous.get("config"),
-                "Helm rollback read-back",
+            self.restore_helm(
+                previous, restore_deadline - ROLLBACK_RESTORE_SECONDS
             )
         except (KeyError, TypeError, ValueError):
             failures.append("Helm rollback")
         # Helm's three-way rollback can remove the whole annotations map.
-        # Restore the saved values once, using fresh resource versions.
-        if saved:
-            try:
-                self.restore_annotations(saved, failures)
-            except (KeyError, TypeError, ValueError):
-                failures.append("Deployment annotations read-back")
+        changed = []
+        try:
+            changed = self.restore_annotations(
+                saved, failures, restore_deadline
+            )
+        except (KeyError, TypeError, ValueError):
+            failures.append("Deployment annotations read-back")
         if self.routed:
             try:
-                self.verify_routed_rollback(live[self.routed], image, deadline)
+                self.verify_routed_rollback(
+                    live[self.routed], candidate, deadline
+                )
             except (KeyError, TypeError, ValueError):
                 failures.append("routed API rollout or read-back")
+        self.wait_annotation_rollouts(changed, deadline, failures)
         result = "failed (" + ", ".join(failures) + ")" if failures else "ok"
         print(f"release_rollback={result}", file=sys.stderr)
 
-    def apply(self, workloads, options):
-        _check_options(options)
-        for row in workloads:
-            if row["kind"] == "Service" and row["metadata"]["name"] == API:
-                self.check_slot(row["spec"]["selector"])
-        rendered = _deployments(workloads)
-        previous, old, live = self.plan(rendered)
-        command = ("upgrade", "--install", self.name, CHART, *options)
-        values_policy = ("--reset-values",) if previous else ()
+    def preview(self, command, workloads):
         preview = strict_json(
             self.helm(
                 *command,
-                *values_policy,
                 "--dry-run=server",
                 "--hide-secret",
                 "-o",
@@ -464,36 +482,66 @@ class Release:
             == [row for row in workloads if row["kind"] != "Secret"],
             "Helm preview manifest",
         )
-        images = _image_values(preview)
-        image = _api_image(rendered[API]) if self.routed else None
+        if self.slot:
+            _require(
+                _api_selector(workloads) == self.route_selector(),
+                "planned Service selector",
+            )
+            _require(
+                preview.get("config", {}).get("cutover", {}).get("refreshSlot")
+                == self.slot,
+                "planned Helm slot",
+            )
+        return _image_values(preview)
+
+    def apply(self, workloads, options):
+        _check_options(options)
+        for row in workloads:
+            if row["kind"] == "Service" and row["metadata"]["name"] == API:
+                self.check_slot(row["spec"]["selector"])
+        rendered = _deployments(workloads)
+        previous, live, api_patch = self.plan(rendered)
+        candidate = rendered[API] if self.routed else None
+        if candidate:
+            self.version_plan = self.read_versions(live[self.routed])
+        self.plan_budget(previous, live, candidate)
+        if self.resume:
+            previous = self.sync_slot(previous)
+        values_policy = ("--reset-values",) if previous else ()
+        command = (
+            "upgrade",
+            "--install",
+            self.name,
+            CHART,
+            *options,
+            *values_policy,
+        )
+        images = self.preview(command, workloads)
         _require(
-            not self.routed or images.get(API) == image, "planned API image"
+            not candidate or images.get(API) == _api_image(candidate),
+            "planned API image",
         )
+        self.upgrade(command, previous, live, candidate, api_patch, images)
+
+    def upgrade(self, command, previous, live, candidate, api_patch, images):
         baseline = live.get(self.routed)
-        api_patch = (
-            _image_patch(baseline, baseline, image, image)
-            if baseline
-            else None
-        )
+        if self.slot:
+            previous = self.sync_slot(previous)
         revision = previous["version"] + 1 if previous else 1
+        self.budget(self.tail, "Helm upgrade")
         try:
             self.forward(
-                (*command, *WAIT, *(values_policy or ("--atomic",))),
+                (*command, *WAIT, *(() if previous else ("--atomic",))),
                 revision,
                 api_patch,
                 images,
-                timeout=ROLLBACK_SECONDS if previous else 660,
+                timeout=HELM_COMMAND_SECONDS if previous else 660,
             )
-            if api_patch:
-                row = self.inventory()[self.routed]
-                self.check_routed_deployment(row)
-                _require(
-                    not _image_patch(row, baseline, image, image),
-                    "routed API image read-back",
-                )
+            if candidate:
+                self.verify_routed(baseline, candidate, self.version_plan)
         except (ValueError, KeyError, TypeError):
             if previous:
-                self.rollback(previous, old, live, image)
+                self.rollback(previous, live, candidate)
             raise
         print(f"release_revision={revision}")
 
@@ -517,18 +565,13 @@ def _changed_deployments(rendered, old, live):
 
 def _saved_annotations(old, live, now):
     saved = {}
-    for name, manifest in old.items():
+    for name in old:
         if name not in live:
             continue
         before = live[name]
         desired = _annotations(before)
         current = now.get(name)
-        if current is None:
-            _require(
-                desired == _annotations(manifest),
-                f"rollback missing annotated Deployment {name}",
-            )
-        else:
+        if current is not None:
             _require(
                 current["metadata"]["uid"] == before["metadata"]["uid"],
                 f"rollback Deployment identity {name}",
@@ -551,12 +594,27 @@ def _annotation_patch(row, desired):
     )
 
 
+def _refresh_active(root):
+    fd = private_io.open_directory(Path(root))
+    try:
+        record = read_record(fd)
+    finally:
+        os.close(fd)
+    slot = record["active"]["slot"]
+    _require(
+        "pending" not in record and re.fullmatch(r"seed|[0-9a-f]{16}", slot),
+        "refresh journal active slot",
+    )
+    return record["active"]
+
+
 def main():
     try:
-        name, namespace, slot, path, *options = sys.argv[1:]
-        Release(name, namespace, slot).apply(
-            read_release_workloads(Path(path), namespace), options
-        )
+        name, namespace, refresh_root, path, *options = sys.argv[1:]
+        active = _refresh_active(refresh_root) if refresh_root else {}
+        Release(
+            name, namespace, active.get("slot", ""), active.get("manifest")
+        ).apply(read_release_workloads(Path(path), namespace), options)
     except (OSError, ValueError, KeyError, TypeError) as error:
         detail = (
             str(error)

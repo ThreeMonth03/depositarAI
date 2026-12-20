@@ -906,21 +906,47 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    超過餘量時，拒絕發行。其他 namespace 的 Pending Pod 依已排程的
    requests 計入餘量。這些預檢的拒絕會保留現有 Helm revision、Deployment
    與 Service selector。
-4. 預檢通過後，比對 Helm dry run 與已檢查的 manifest。執行 Helm 升級並等待
-   ready，同時更新現役 slot Deployment 的 API 映像。Helm 和 API 可以用任一
+4. 預檢通過後，比對 Helm dry run 與已檢查的 manifest。若現役 Helm revision
+   記錄的 slot 與 refresh journal 不同，先用 `K3S_INCUMBENT_CHART` 指定發行包
+   保留的現役 chart，搭配現役 values 建立 slot-sync revision。只修改
+   `cutover.refreshSlot`，渲染結果只允許改動 API Service 的 slot selector
+   和 seed replicas。讀回新的 `deployed` revision，確認現役 Service
+   selector 維持原值，再以此 revision 作為回滾目標。缺少現役 chart 時
+   會拒絕 slot-sync。輸出 `release_slot_sync=ok|resumed|failed`。失敗或
+   中斷時不要執行 `helm rollback <現役 revision>`，那會把 Service 改回舊
+   slot。保持 lease 並重新執行本函式：最新 revision 為 `failed` 或
+   `pending-upgrade`、前一個 `deployed` 是現役，且 values 與渲染結果等於
+   slot-sync 目標時，先 rollback 到該 slot-sync revision 繼續前進；其他
+   失敗狀態一律拒絕。
+5. 執行正式 Helm 升級並等待 ready，同一次 patch 更新現役 slot Deployment
+   的 API 映像、preStop 和 termination grace。Helm 和 API 可以用任一
    順序完成。成功時讀回預期的 Helm revision、`deployed` 狀態與映像 values，
-   並確認現役路由與 API 映像，再恢復 refresh 排程。
-5. 既有 release 升級失敗時，先核對 Helm revision 與歷史、現役路由、
+   並確認現役路由與 API 映像。以 Deployment 目前 ReplicaSet 的
+   `pod-template-hash` 找出新 Pod，略過 `Failed` 或 `Succeeded` Pod，等到它
+   Ready 且是 Service 唯一的 ready endpoint，等候預算為現役 Deployment 的
+   termination grace 加 30 秒。
+   接著由操作節點透過 Service ClusterIP 呼叫 `/v1/version`，使用獨立的
+   30 秒預算。只重試 connection refused、reset、timeout，以及帶有升級前
+   現役 revision 的 200 回應（`routed_version_stale_answers`）。任何非 200
+   回應、其他不符或格式錯誤立即失敗。核對映像 revision、現役目錄 manifest
+   與 conversation contract，並記錄 `routed_version_attempts` 和
+   `routed_version_first_error`。Helm 升級與 rollback 固定
+   `--history-max 10`，並忽略 `HELM_MAX_HISTORY`。整個指令限時 35 分鐘：
+   開始時輸出 `release_worst_case_seconds`，每次 slot-sync 或升級前確認
+   剩餘時間仍容納後續步驟與 rollback，否則拒絕。
+6. 既有 release 升級失敗時，先核對 Helm revision 與歷史、現役路由、
    Deployment 身分和映像，再準備全部還原操作。任一核對失敗即回報原因，
-   rollback 不變更任何資源。先還原現役 API 映像，再執行
+   rollback 不變更任何資源。先還原現役 API 映像、preStop 和 grace，再執行
    `helm rollback --wait`。之後補回 Helm-managed Deployment 的 Pod template
    annotations（包括 `restartedAt`）並讀回確認，也要等待現役 API rollout，
-   讀回映像和 ready replicas。各步驟的錯誤會在完成其餘步驟後回報。
+   讀回映像、preStop、grace 和 ready replicas。各步驟的錯誤會在完成其餘步驟後回報。
    初次安裝由 Helm 的 atomic install 復原。
 
 傳入 release 名稱、namespace、refresh root 和部署所需的 values 或
 `--set` 選項。尚未啟用 refresh 的初次安裝或隔離演練，第三個參數傳入
-空字串。操作環境須備妥 `KUBECONFIG`、PyYAML 與 jq，並具備讀取節點及列出
+空字串。有現役 slot 的 release 須在可直連 ClusterIP 的操作節點執行，
+並匯出核可映像的完整來源 SHA（`K3S_RELEASE_REVISION`）和既有 API key 檔案
+路徑（`API_KEY_FILE`）。操作環境須備妥 `KUBECONFIG`、PyYAML 與 jq，並具備讀取節點及列出
 所有 namespace Pods 的權限。憑證預檢依同一 chart
 render 讀取有掛載憑證 key 的 Secret，以及未指定 `items` 的整卷 Secret。
 辨識副檔名 `.pem`、
@@ -948,7 +974,7 @@ k3s_release() (
   python3 -B -m search.operations.deployment.k3s_preflight --release-tls "$render" \
     --kubeconfig "$KUBECONFIG" --namespace "$namespace" "${slot_check[@]}" || exit 1
   guard_image_space python3 -B -m search.operations.deployment.k3s_release \
-    "$release" "$namespace" "$slot" "$render" "$@"
+    "$release" "$namespace" "$refresh_root" "$render" "$@"
 )
 ```
 

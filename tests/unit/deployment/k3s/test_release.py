@@ -1,6 +1,7 @@
 """Exercise the repository release entry point with fake Helm and kubectl."""
 
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -11,24 +12,37 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from search.operations.deployment import k3s_release as release
+from search.operations.deployment import k3s_release_commands as commands
+from search.operations.deployment import k3s_release_verify as verify
 
 SLOT = "0123456789abcdef"
+FORMER_SLOT = "fedcba9876543210"
 ROUTED = f"{release.API}-{SLOT}"
 RESTART = "kubectl.kubernetes.io/restartedAt"
+SERVICE = ["get", "service"]
 OLD = "example.test/api:old"
 NEW = "example.test/api:new"
+REVISION = "a" * 40
+MANIFEST = "b" * 64
+VERSION = {
+    "revision": REVISION,
+    "catalog_manifest_sha256": MANIFEST,
+    "conversation_contract_version": verify.CONVERSATION_CONTRACT_VERSION,
+}
+BASELINE = {**VERSION, "revision": "d" * 40}
 
 
 def deployment(name, image, *, slot="seed", annotations=None):
-    labels = {release.SLOT: slot}
+    labels = {commands.SLOT: slot}
     requests = {"cpu": "2", "memory": "2Gi"}
     container = {
         "name": release.API,
         "image": image,
         "resources": {"requests": requests},
+        "env": [{"name": "SEARCH_API_MANIFEST_SHA256", "value": MANIFEST}],
     }
     init = {"name": "private-files", "image": image}
     return {
@@ -44,73 +58,224 @@ def deployment(name, image, *, slot="seed", annotations=None):
     }
 
 
+def pod(uid, template_hash, *, ready=True, phase="Running", deleting=False):
+    metadata = {"uid": uid, "labels": {"pod-template-hash": template_hash}}
+    if deleting:
+        metadata["deletionTimestamp"] = "2026-12-20T00:00:00Z"
+    condition = {"type": "Ready", "status": str(ready)}
+    return {
+        "metadata": metadata,
+        "status": {"phase": phase, "conditions": [condition]},
+    }
+
+
+def replica_set(name, revision):
+    metadata = {
+        "labels": {"pod-template-hash": f"{name}-hash"},
+        "annotations": {verify.RS_REVISION: revision},
+        "ownerReferences": [{"uid": ROUTED}],
+    }
+    return {"metadata": metadata}
+
+
+def service(slot):
+    return {
+        "kind": "Service",
+        "metadata": {"name": release.API, "uid": "service"},
+        "spec": {"selector": {commands.SLOT: slot}},
+    }
+
+
+def manifest(seed, slot):
+    rows = (service(slot),) if seed is None else (seed, service(slot))
+    return "\n---\n".join(map(json.dumps, rows))
+
+
 class FakeCommands:
-    def __init__(self, mode):
+    def __init__(self, mode, *, slot=SLOT, promoted=False, answers=()):
         self.mode = mode
         seed = deployment(release.API, OLD)
         self.applied = deployment(
             release.API, NEW, annotations={"fixture": "new"}
         )
-        self.previous = self.status(6, "deployed", OLD, seed)
+        self.render_slot = (
+            SLOT if mode == "rendered-non-seed" else slot or "seed"
+        )
+        self.live_slot = (
+            "seed"
+            if mode in {"rendered-non-seed", "removed-deployment"}
+            else SLOT
+        )
+        old_slot = FORMER_SLOT if promoted else self.live_slot
+        if mode == "removed-deployment":
+            self.applied = None
+        self.previous = self.status(6, "deployed", OLD, seed, slot=old_slot)
         self.current = self.previous
+        self.history = {6: self.previous}
         seed = deployment(release.API, OLD, annotations={RESTART: "saved"})
         self.live = {
             release.API: seed,
             ROUTED: deployment(ROUTED, OLD, slot=SLOT),
         }
+        routed = self.live[ROUTED]["metadata"]
+        routed["annotations"] = {verify.RS_REVISION: "2"}
+        if mode.startswith("resume-"):
+            state = "pending-upgrade" if mode == "resume-pending" else "failed"
+            self.current = self.history[7] = self.synced(7, state, SLOT)
+            if mode == "resume-upgrade":
+                self.current["config"]["images"][release.API] = NEW
+        if promoted:
+            pod = self.applied["spec"]["template"]["spec"]
+            pod["terminationGracePeriodSeconds"] = 145
+            pod["containers"][0]["lifecycle"] = {
+                "preStop": {"sleep": {"seconds": 8}}
+            }
+            self.live[ROUTED]["spec"]["template"]["spec"][
+                "terminationGracePeriodSeconds"
+            ] = 45
+        self.routed_templates = []
         self.mutations = []
+        self.calls = []
         self.order = []
         self.api_ready = Event()
         self.helm_finished = Event()
+        self.endpoint_reads = 0
+        self.clock_offset = 0
+        self.slow_reads = False
+        self.answers, self.responses = [BASELINE, *answers], []
+        self.version = MagicMock()
+        self.version.getresponse.side_effect = self.respond
+        self.connect = MagicMock(return_value=self.version)
+
+    def respond(self):
+        answer = self.answers.pop(0) if self.answers else VERSION
+        if isinstance(answer, Exception):
+            raise answer
+        response = MagicMock(status=answer if isinstance(answer, int) else 200)
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps(answer).encode()
+        self.responses.append(response)
+        return response
 
     @staticmethod
-    def status(revision, state, image, seed):
+    def status(revision, state, image, seed, *, slot=SLOT):
         return {
             "version": revision,
             "info": {"status": state},
-            "config": {"images": {release.API: image}},
-            "manifest": json.dumps(seed),
+            "config": {
+                "images": {release.API: image},
+                "cutover": {"refreshSlot": slot},
+            },
+            "manifest": manifest(seed, slot),
         }
 
-    def run(self, args, **_kwargs):
+    def run(self, args, *, timeout, env, **_kwargs):
+        assert "HELM_MAX_HISTORY" not in env
         tool, _, _, *args = args
+        self.calls.append((args, timeout))
+        if self.slow_reads and args[:2] in (["status", "fixture"], SERVICE):
+            self.clock_offset += timeout
         data = self.helm(args) if tool == "helm" else self.kube(args)
         if data is False:
-            stderr = b"x" * release.STDERR_LIMIT + f"{tool} detail".encode()
+            stderr = b"x" * commands.STDERR_LIMIT + f"{tool} detail".encode()
             raise subprocess.CalledProcessError(1, args, stderr=stderr)
-        return subprocess.CompletedProcess(args, 0, json.dumps(data).encode())
+        output = data if isinstance(data, str) else json.dumps(data)
+        return subprocess.CompletedProcess(args, 0, output.encode())
 
     def helm(self, args):
         if args[0] == "list":
+            if self.mode == "run-deadline":
+                self.clock_offset += release.RUN_SECONDS - 600
             return [{"name": "fixture"}]
         if args[0] == "status":
             if "--revision" not in args:
                 return self.current
-            saved = deepcopy(self.previous)
+            saved = deepcopy(self.history[int(args[-1])])
             if self.mode == "guard-fails":
                 saved["version"] = 4
             return saved
         if args[0] == "rollback":
             return self.rollback(args)
+        if args[0] == "template":
+            return self.render(args)
+        if "--no-hooks" in args:
+            return self.slot_sync(args)
         if "--dry-run=server" in args:
-            return self.status(7, "pending-upgrade", NEW, self.applied)
+            return self.status(
+                7, "pending-upgrade", NEW, self.applied, slot=self.render_slot
+            )
         return self.upgrade()
+
+    @staticmethod
+    def values(args):
+        return json.loads(Path(args[args.index("-f") + 1]).read_text())
+
+    def render(self, args):
+        assert Path(args[2]).name == "incumbent"
+        slot = self.values(args)["cutover"]["refreshSlot"]
+        if self.mode == "sync-wrong-selector":
+            slot = FORMER_SLOT
+        return self.synced(0, "", slot)["manifest"]
+
+    def synced(self, version, state, slot):
+        seed = deployment(release.API, OLD)
+        if slot == SLOT:
+            seed["spec"]["replicas"] = 0
+            if self.mode == "sync-extra-change":
+                seed["spec"]["template"]["spec"]["nodeName"] = "unplanned"
+        if self.mode == "sync-chart-mismatch":
+            seed["spec"]["paused"] = True
+        return self.status(version, state, OLD, seed, slot=slot)
+
+    def slot_sync(self, args):
+        config = self.values(args)
+        self.mutations.append(("slot-sync", config))
+        if self.mode == "sync-fails":
+            return False
+        version = 8 if self.mode == "sync-readback" else 7
+        slot = self.live_slot = config["cutover"]["refreshSlot"]
+        self.current = self.history[version] = self.synced(
+            version, "deployed", slot
+        )
+        return True
 
     def rollback(self, args):
         self.mutations.append(("helm", args[:3]))
+        seconds = int(args[args.index("--timeout") + 1].removesuffix("s"))
+        if self.mode == "rollback-budget":
+            # Helm overruns its wait until the read-back deadline.
+            self.clock_offset += seconds + release.COMMAND_TIMEOUT_GRACE + 40
+            self.slow_reads = True
+        if self.applied is None:
+            row = deployment(release.API, OLD)
+            row["metadata"]["uid"] = "recreated"
+            self.live[release.API] = row
         row = self.live[release.API]
-        if release._annotations(self.applied):
+        upgraded = self.current["config"]["images"][release.API] == NEW
+        if upgraded and self.applied and release._annotations(self.applied):
             # The previous manifest has no annotations. Helm deletes the map.
             row["spec"]["template"]["metadata"].pop("annotations", None)
         row["metadata"]["resourceVersion"] = "2"
-        self.current = {**self.previous, "version": 8}
+        target = self.history[int(args[2])]
+        self.live_slot = target["config"]["cutover"]["refreshSlot"]
+        version = self.current["version"] + 1
+        self.current = {**target, "version": version}
+        self.current["info"] = {"status": "deployed"}
+        self.history[version] = self.current
         return True
 
     def upgrade(self):
         self.mutations.append(("upgrade", NEW))
         if self.mode == "no-revision":
             return False
-        self.current = self.status(7, "pending-upgrade", NEW, self.applied)
+        revision = self.current["version"] + 1
+        self.current = self.status(
+            revision, "pending-upgrade", NEW, self.applied
+        )
+        self.live_slot = self.render_slot
+        if self.applied is None:
+            del self.live[release.API]
+            return False
         self.live[release.API]["spec"]["template"]["metadata"][
             "annotations"
         ].update(release._annotations(self.applied))
@@ -119,7 +284,7 @@ class FakeCommands:
             return False
         failed = self.mode in {"failed", "both-fail"}
         self.current = self.status(
-            7, "failed" if failed else "deployed", NEW, self.applied
+            revision, "failed" if failed else "deployed", NEW, self.applied
         )
         self.order.append("helm")
         self.helm_finished.set()
@@ -128,9 +293,9 @@ class FakeCommands:
     def kube(self, args):
         match = (args[0], args[1])
         if match == ("get", "service"):
-            slot = "seed" if self.mode == "rendered-non-seed" else SLOT
-            spec = {"selector": {release.SLOT: slot}}
-            return {"metadata": {"uid": "service"}, "spec": spec}
+            result = service(self.live_slot)
+            result["spec"]["clusterIP"] = "192.0.2.10"
+            return result
         if match == ("get", "deployments"):
             return {"items": list(self.live.values())}
         if match == ("get", "nodes"):
@@ -139,11 +304,46 @@ class FakeCommands:
             return {
                 "items": [{"metadata": {"name": "fixture"}, "status": status}]
             }
+        if match == ("get", "replicasets"):
+            return {
+                "items": [replica_set("old", "1"), replica_set("new", "2")]
+            }
         if match == ("get", "pods"):
-            return {"items": []}
+            return {"items": self.pods() if "-l" in args else []}
+        if match == ("get", "endpointslices"):
+            return self.endpoints()
         if args[0] == "patch":
             return self.patch_deployment(args)
+        if args[2] == f"deployment/{release.API}":
+            assert release._annotations(self.live[release.API]) == {
+                RESTART: "saved"
+            }
+            self.order.append("seed-rollout")
+            return self.mode != "seed-rollout-unfinished"
         return self.rollout()
+
+    def pods(self):
+        unready = self.mode == "endpoint-unready" and not self.endpoint_reads
+        pods = [pod("new", "new-hash", ready=not unready)]
+        if self.mode == "slow-endpoint":
+            pods.append(pod("old", "old-hash", deleting=True))
+        if self.mode == "failed-leftover":
+            pods.append(pod("evicted", "old-hash", phase="Failed"))
+        return pods
+
+    def endpoints(self):
+        self.endpoint_reads += 1
+        ready = {"new": True}
+        if self.mode == "slow-endpoint":
+            # The old Pod stays ready in the first read, then terminates.
+            ready["old"] = self.endpoint_reads == 1
+            if self.endpoint_reads == 1:
+                self.clock_offset = 145
+        endpoints = [
+            {"conditions": {"ready": state}, "targetRef": {"uid": uid}}
+            for uid, state in ready.items()
+        ]
+        return {"items": [{"endpoints": endpoints}]}
 
     def rollout(self):
         row = self.live[ROUTED]
@@ -164,7 +364,22 @@ class FakeCommands:
         if not self.helm_finished.wait(4):
             return False
         self.order.append("api")
-        return self.mode == "helm-first"
+        if self.mode == "rollback-route":
+            self.live_slot = FORMER_SLOT
+        if self.mode == "rollback-identity":
+            self.live[release.API]["metadata"]["uid"] = "replaced"
+        return self.mode not in {
+            "rollback-route",
+            "rollback-identity",
+            "seed-rollout-unfinished",
+            "rollback-budget",
+            "guard-fails",
+            "late-failure",
+            "patch-fails",
+            "annotations-lost",
+            "rollback-unready",
+            "rollback-wrong-image",
+        }
 
     def patch_deployment(self, args):
         operations = json.loads(args[-1])
@@ -173,9 +388,8 @@ class FakeCommands:
         self.mutations.append((name, value))
         if name == ROUTED:
             for change in operations:
-                if change["op"] == "replace":
-                    group, index, _ = change["path"].split("/")[-3:]
-                    template["spec"][group][int(index)]["image"] = value
+                self.patch_template(template, change)
+            self.routed_templates.append(deepcopy(self.live[name]))
         else:
             version = self.live[name]["metadata"]["resourceVersion"]
             if self.mode == "patch-fails" or operations[1]["value"] != version:
@@ -184,22 +398,54 @@ class FakeCommands:
                 template["metadata"]["annotations"] = value
         return True
 
+    @staticmethod
+    def patch_template(template, change):
+        if change["op"] == "test":
+            return
+        *path, key = change["path"].split("/")[3:]
+        parent = template
+        for component in path:
+            parent = (
+                parent[int(component)]
+                if isinstance(parent, list)
+                else parent[component]
+            )
+        if change["op"] == "remove":
+            del parent[key]
+        else:
+            parent[key] = change["value"]
+
 
 class ReleaseTests(unittest.TestCase):
-    def run_release(self, mode, *, slot=SLOT, options=()):
-        fake = FakeCommands(mode)
+    def run_release(
+        self,
+        mode,
+        *,
+        slot=SLOT,
+        options=(),
+        promoted=False,
+        answers=(),
+        incumbent_chart=True,
+    ):
+        fake = FakeCommands(
+            mode, slot=slot, promoted=promoted, answers=answers
+        )
+        clock = release.time.monotonic
+        if mode == "slow-endpoint":
+            fake.live[ROUTED]["spec"]["template"]["spec"][
+                "terminationGracePeriodSeconds"
+            ] = 145
         with TemporaryDirectory() as directory:
-            manifest = Path(directory) / "rendered.yaml"
-            document = json.dumps(fake.applied)
-            if mode == "rendered-non-seed":
-                document += "\n---\n" + json.dumps(
-                    {
-                        "kind": "Service",
-                        "metadata": {"name": release.API},
-                        "spec": {"selector": {release.SLOT: SLOT}},
-                    }
-                )
-            manifest.write_text(document)
+            root = Path(directory)
+            render = root / "rendered.yaml"
+            render.write_text(manifest(fake.applied, fake.render_slot))
+            journal = root / "refresh.json"
+            active = {"slot": slot, "manifest": MANIFEST}
+            journal.write_text(json.dumps({"active": active}))
+            journal.chmod(0o600)
+            chart = root / "incumbent"
+            if promoted and incumbent_chart:
+                chart.mkdir()
             out, err = StringIO(), StringIO()
             with (
                 patch.object(
@@ -209,23 +455,223 @@ class ReleaseTests(unittest.TestCase):
                         "release",
                         "fixture",
                         "fixture",
-                        slot,
-                        str(manifest),
+                        str(root) if slot else "",
+                        str(render),
                         *options,
                     ],
                 ),
                 patch.object(subprocess, "run", fake.run),
+                patch.object(verify, "HTTPConnection", fake.connect),
+                patch.object(
+                    verify, "read_secret", return_value="fixture-key"
+                ),
+                patch.object(
+                    release.time,
+                    "monotonic",
+                    side_effect=lambda: clock() + fake.clock_offset,
+                ),
+                patch.dict(
+                    os.environ,
+                    {
+                        "K3S_RELEASE_REVISION": REVISION,
+                        "API_KEY_FILE": "/example/key",
+                        "K3S_INCUMBENT_CHART": str(chart),
+                        "HELM_MAX_HISTORY": "1",
+                    },
+                ),
                 redirect_stdout(out),
                 redirect_stderr(err),
             ):
                 code = release.main()
         return fake, code, out.getvalue(), err.getvalue()
 
+    def test_promotion_syncs_incumbent_values_before_upgrade(self):
+        fake, code, out, err = self.run_release("helm-first", promoted=True)
+        self.assertEqual(0, code, err)
+        config = deepcopy(fake.previous["config"])
+        config["cutover"]["refreshSlot"] = SLOT
+        self.assertEqual(
+            [("slot-sync", config), ("upgrade", NEW), (ROUTED, NEW)],
+            fake.mutations,
+        )
+        self.assertEqual(SLOT, fake.live_slot)
+        self.assertIn("release_slot_sync=ok", out)
+        self.assertIn("release_slot_sync_revision=7", out)
+        self.assertIn("release_revision=8", out)
+        upgrades = [a for a, _ in fake.calls if a[0] == "upgrade"]
+        self.assertEqual(3, len(upgrades))  # preview, slot-sync and release
+        for args in upgrades[1:]:
+            self.assertEqual(release.WAIT, tuple(args[-len(release.WAIT) :]))
+
+    def test_interrupted_slot_sync_rolls_forward(self):
+        for mode in ("resume-failed", "resume-pending"):
+            with self.subTest(mode=mode):
+                fake, code, out, err = self.run_release(mode, promoted=True)
+                self.assertEqual(0, code, err)
+                self.assertEqual(
+                    [
+                        ("helm", ["rollback", "fixture", "7"]),
+                        ("upgrade", NEW),
+                        (ROUTED, NEW),
+                    ],
+                    fake.mutations,
+                )
+                self.assertIn("release_slot_sync=resumed", out)
+                self.assertIn("release_slot_sync_revision=8", out)
+                self.assertIn("release_revision=9", out)
+
+    def test_failed_slot_sync_reports_without_rollback(self):
+        for mode, guard in (
+            ("sync-fails", "helm upgrade failed"),
+            ("sync-readback", "slot-sync Helm read-back"),
+        ):
+            with self.subTest(mode=mode):
+                fake, code, out, err = self.run_release(mode, promoted=True)
+                self.assertEqual(1, code)
+                self.assertIn(guard, err)
+                self.assertIn("release_slot_sync=failed", out)
+                self.assertEqual(["slot-sync"], [m[0] for m in fake.mutations])
+
+    def test_slot_sync_requires_the_incumbent_chart(self):
+        fake, code, out, err = self.run_release(
+            "helm-first", promoted=True, incumbent_chart=False
+        )
+        self.assertEqual(1, code)
+        self.assertIn("incumbent chart required for slot-sync", err)
+        self.assertNotIn("release_slot_sync=", out)
+        self.assertEqual([], fake.mutations)
+
+    def test_route_reads_require_a_service_read_back(self):
+        transaction = release.Release("fixture", "fixture", SLOT)
+        with self.assertRaisesRegex(
+            commands.ReleaseError, "missing Service read-back"
+        ):
+            transaction.route_selector()
+
+    def test_equal_slots_skip_sync(self):
+        fake, code, out, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        self.assertNotIn(7, fake.history)
+        self.assertIn("release_revision=7", out)
+
+    def test_unplanned_renders_and_failed_revisions_refuse_first(self):
+        for mode, guard, promoted in (
+            ("sync-extra-change", "slot-sync render diff", True),
+            ("sync-chart-mismatch", "incumbent chart and values", True),
+            ("sync-wrong-selector", "slot-sync Service selector", True),
+            ("resume-upgrade", "slot-sync resume target", True),
+            ("resume-failed", "incumbent Helm status", False),
+        ):
+            with self.subTest(mode=mode):
+                fake, code, _, err = self.run_release(mode, promoted=promoted)
+                self.assertEqual(1, code)
+                self.assertIn(guard, err)
+                self.assertEqual([], fake.mutations)
+
+    def test_failed_upgrade_rolls_back_to_sync_and_restores_drain(self):
+        fake, code, _, err = self.run_release("failed", promoted=True)
+        self.assertEqual(1, code)
+        self.assertIn("release_rollback=ok", err)
+        self.assertIn(("helm", ["rollback", "fixture", "7"]), fake.mutations)
+        self.assertEqual(9, fake.current["version"])
+        self.assertEqual(fake.history[7]["config"], fake.current["config"])
+        self.assertEqual(SLOT, fake.live_slot)
+        [rollback] = [a for a, _ in fake.calls if a[0] == "rollback"]
+        self.assertEqual(commands.HELM_HISTORY, tuple(rollback[-2:]))
+        # Incumbent, sync, upgrade and rollback revisions stay in history.
+        self.assertGreaterEqual(int(commands.HELM_HISTORY[1]), 4)
+        # The routed drain settings roll and are restored with the image.
+        rolled, restored = fake.routed_templates
+        self.assertEqual(NEW, release._api_image(rolled))
+        self.assertEqual(
+            (145, {"sleep": {"seconds": 8}}), release._drain_values(rolled)
+        )
+        self.assertEqual(OLD, release._api_image(restored))
+        self.assertEqual((45, None), release._drain_values(restored))
+
     def test_capacity_refusal_precedes_upgrade(self):
         fake, code, out, _ = self.run_release("low-cpu")
         self.assertEqual(1, code)
         self.assertEqual([], fake.mutations)
         self.assertIn('"reasons": ["cpu"]', out)
+
+    def test_waits_for_new_endpoint_under_live_grace_budget(self):
+        fake, code, out, err = self.run_release("slow-endpoint")
+        self.assertEqual(0, code, err)
+        self.assertEqual(2, fake.endpoint_reads)
+        peer, port = fake.connect.call_args.args
+        self.assertEqual(("192.0.2.10", 8000), (peer, port))
+        self.assertEqual(2, fake.version.request.call_count)
+        fake.version.request.assert_called_with(
+            "GET",
+            "/v1/version",
+            headers={"Authorization": "Bearer fixture-key"},
+        )
+        self.assertIn("routed_version_baseline=ok", out)
+        self.assertIn("routed_version_attempts=1", out)
+
+    def test_endpoint_wait_needs_the_ready_new_pod_only(self):
+        for mode, reads in (("endpoint-unready", 2), ("failed-leftover", 1)):
+            with self.subTest(mode=mode):
+                fake, code, _, err = self.run_release(mode)
+                self.assertEqual(0, code, err)
+                self.assertEqual(reads, fake.endpoint_reads)
+
+    def test_version_retries_refused_connections(self):
+        refused = (ConnectionRefusedError(), ConnectionRefusedError())
+        fake, code, out, err = self.run_release("helm-first", answers=refused)
+        self.assertEqual(0, code, err)
+        self.assertEqual(4, fake.version.request.call_count)
+        self.assertIn("routed_version_attempts=3", out)
+        self.assertIn("routed_version_first_error=ConnectionRefusedError", out)
+
+    def test_version_retries_answers_from_the_incumbent_pod(self):
+        stale = (BASELINE, BASELINE)
+        fake, code, out, err = self.run_release("helm-first", answers=stale)
+        self.assertEqual(0, code, err)
+        self.assertIn("routed_version_attempts=3", out)
+        self.assertIn("routed_version_stale_answers=2", out)
+
+    def test_version_http_503_fails_without_retry(self):
+        fake, code, out, err = self.run_release("helm-first", answers=(503,))
+        self.assertEqual(1, code)
+        self.assertIn("routed HTTP 503", err)
+        self.assertIn("routed_version_attempts=1", out)
+        self.assertIn("routed_version_first_error=routed HTTP 503", out)
+        fake.responses[-1].read.assert_not_called()
+
+    def test_version_mismatch_rolls_back(self):
+        for key in VERSION:
+            with self.subTest(key=key):
+                answer = {**VERSION, key: "c"}
+                fake, code, out, err = self.run_release(
+                    "helm-first", answers=(answer,)
+                )
+                self.assertEqual(1, code)
+                self.assertIn("routed version mismatch", err)
+                self.assertIn("release_rollback=ok", err)
+                self.assertIn("routed_version_attempts=1", out)
+                self.assertIn("routed_version_stale_answers=0", out)
+                self.assertEqual(8, fake.current["version"])
+
+    def test_version_reads_refuse_a_missing_service_or_key_file(self):
+        transaction = release.Release("fixture", "fixture", "")
+        with (
+            patch.object(transaction, "kube", return_value=b""),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "missing routed API Service"
+            ),
+        ):
+            transaction.routed_service()
+        row = deployment(ROUTED, OLD, slot=SLOT)
+        with (
+            patch.dict(os.environ, {"K3S_RELEASE_REVISION": REVISION}),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "routed API requires API_KEY_FILE"
+            ),
+        ):
+            os.environ.pop("API_KEY_FILE", None)
+            verify._version_plan(row, MANIFEST)
 
     def test_helm_finishes_first(self):
         fake, code, _, err = self.run_release("helm-first")
@@ -253,12 +699,70 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("release_rollback=refused (rollback Helm history)", err)
         self.assertEqual([("upgrade", NEW), (ROUTED, NEW)], fake.mutations)
 
+    def test_route_and_identity_guards_refuse_before_rollback_mutations(self):
+        for mode, guard in (
+            ("rollback-route", "Service slot"),
+            (
+                "rollback-identity",
+                f"rollback Deployment identity {release.API}",
+            ),
+        ):
+            with self.subTest(mode=mode):
+                fake, code, _, err = self.run_release(mode)
+                self.assertEqual(1, code)
+                self.assertIn(f"release_rollback=refused ({guard})", err)
+                self.assertEqual(
+                    [("upgrade", NEW), (ROUTED, NEW)], fake.mutations
+                )
+
     def test_rollback_restores_annotations_after_helm_deletes_them(self):
         fake = self.assert_full_rollback("late-failure")
-        self.assertEqual(["helm", "api", "api-restored"], fake.order)
+        self.assertEqual(
+            ["helm", "api", "api-restored", "seed-rollout"], fake.order
+        )
         self.assertEqual(
             {RESTART: "saved"}, release._annotations(fake.live[release.API])
         )
+
+    def test_rollback_waits_for_the_annotation_rollout(self):
+        fake, code, _, err = self.run_release("seed-rollout-unfinished")
+        self.assertEqual(1, code)
+        self.assertIn(
+            f"release_rollback=failed (Deployment {release.API} "
+            "annotations rollout)",
+            err,
+        )
+        self.assertEqual("seed-rollout", fake.order[-1])
+        self.assertEqual(
+            {RESTART: "saved"}, release._annotations(fake.live[release.API])
+        )
+
+    def test_rollback_restores_annotations_on_a_recreated_deployment(self):
+        fake, code, _, err = self.run_release("removed-deployment", slot="")
+        self.assertEqual(1, code)
+        self.assertIn("release_rollback=ok", err)
+        row = fake.live[release.API]
+        self.assertEqual("recreated", row["metadata"]["uid"])
+        self.assertEqual({RESTART: "saved"}, release._annotations(row))
+
+    def test_helm_overrun_keeps_annotation_and_routed_reserves(self):
+        fake = self.assert_full_rollback(
+            "rollback-budget", result="failed (Helm rollback)"
+        )
+        rollout = ["rollout", "status", f"deployment/{ROUTED}"]
+        args, timeout = [c for c in fake.calls if c[0][:3] == rollout][-1]
+        self.assertGreaterEqual(timeout, 60)
+        self.assertEqual(
+            timeout - 10,
+            int(args[-1].removeprefix("--timeout=").removesuffix("s")),
+        )
+
+    def test_run_deadline_refuses_before_mutation(self):
+        fake, code, out, err = self.run_release("run-deadline")
+        self.assertEqual(1, code)
+        self.assertIn("release run deadline before Helm upgrade", err)
+        self.assertIn("release_worst_case_seconds=", out)
+        self.assertEqual([], fake.mutations)
 
     def test_annotation_write_failure_reports_failed_rollback(self):
         self.assert_full_rollback("patch-fails", result="failed")
@@ -278,7 +782,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("kubectl detail", err)
         self.assertIn("helm detail", err)
         self.assertIn("release_helm=failed", err)
-        self.assertNotIn("x" * release.STDERR_LIMIT, err)
+        self.assertNotIn("x" * commands.STDERR_LIMIT, err)
 
     def test_routed_rollout_uses_remaining_helm_wait(self):
         transaction = release.Release("fixture", "fixture", SLOT)
@@ -307,7 +811,7 @@ class ReleaseTests(unittest.TestCase):
             "status",
             f"deployment/{ROUTED}",
             "--timeout=195s",
-            timeout=195,
+            timeout=205,
         )
 
     def test_helm_may_finish_during_a_status_read(self):
@@ -336,7 +840,7 @@ class ReleaseTests(unittest.TestCase):
             "--atomic --rollback-on-failure --wait --wait=false "
             "--wait-for-jobs --timeout --timeout=1s --force --force-replace "
             "--reset-values --reuse-values --reset-then-reuse-values "
-            "--cleanup-on-fail"
+            "--cleanup-on-fail --history-max --history-max=1"
         )
         for flag in flags.split():
             with self.subTest(flag=flag):
