@@ -543,8 +543,8 @@ const zhTW = {
   fillExample: (label: string) => `${label}：填入搜尋範例`,
   searchExamples: [
     {
-      label: "北部土壤樣本（CSV）",
-      query: "找北部從 2020 到 2025 年的土壤樣本 CSV",
+      label: "北部土壤溫度（CSV）",
+      query: "找北部的土壤溫度，2022 年，只要 CSV",
     },
     {
       label: "臺北市河川水質（CSV）",
