@@ -307,6 +307,63 @@ class HeartbeatSettingsTests(HeartbeatFixtures):
         self.assertEqual(failure["error_code"], "heartbeat_urls_unsafe")
 
 
+class HeartbeatBudgetTests(HeartbeatFixtures):
+    def test_timeout_still_delivers_fail_within_total_budget(self):
+        budget = 2
+        ping_duration = 0.25
+        now = 100.0
+        deadline = now + budget
+        actions = []
+
+        def run_worker(command, **options):
+            nonlocal now
+            task = strict_json(options["input"])
+            action = task["action"]
+            actions.append(action)
+            limit = options["timeout"]
+            self.assertLessEqual(now + limit, deadline)
+            if action == "probe" or limit < ping_duration:
+                now += limit
+                raise subprocess.TimeoutExpired(command, limit)
+            now += ping_duration
+            code = runner._network_call(task)
+            return subprocess.CompletedProcess(
+                command, 0, code.encode("ascii")
+            )
+
+        with (
+            patch.object(runner, "monotonic", lambda: now),
+            patch.object(runner.subprocess, "run", side_effect=run_worker),
+            patch.object(runner, "_connection") as connect,
+        ):
+            connection = connect.return_value
+            reply = connection.getresponse.return_value.__enter__.return_value
+            reply.status = 200
+            reply.length = 0
+            reply.read.return_value = b"OK"
+            result = runner.run_once(
+                self.root / "heartbeat",
+                ["fixture-worker"],
+                URLS["host"],
+                "https://website.example.test",
+                True,
+                budget,
+            )
+
+        self.assertEqual(actions, ["probe", "ping"])
+        self.assertLess(now, deadline)
+        self.assert_sanitized(result)
+        self.assertEqual(result["last_attempt"]["delivery"], "delivered")
+        self.assertIsNotNone(result["last_sent"])
+        self.assertEqual(result["last_sent"]["code"], "checker_timeout")
+        connection.request.assert_called_once_with(
+            "POST",
+            f"/{HOST_ID}/fail",
+            body=canonical_json({"status": "fail", "code": "checker_timeout"}),
+            headers={"Content-Type": "application/json"},
+        )
+
+
 class LoopbackHandler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         # The request path is the synthetic secret.
@@ -314,9 +371,6 @@ class LoopbackHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.get_paths.append(self.path)
-        if self.server.stall:
-            sleep(self.server.stall)
-            return
         status, body, mime = {
             "/healthz": (
                 self.server.health_status,
@@ -379,7 +433,6 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
         server.home = HOME
         server.javascript = (200, b"void 0", "application/javascript")
         server.content_lengths = {}
-        server.stall = 0
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(thread.join)
@@ -564,14 +617,6 @@ socket.getaddrinfo = lambda _, *args, **kw: resolve("127.0.0.1", *args, **kw)
         self.assert_sanitized(receipt)
         self.assertEqual(strict_json(receipt), {"state": "available", **last})
         self.assertEqual(last["last_sent"]["code"], "ok")
-
-    def test_timeout_still_delivers_fail_within_total_budget(self):
-        self.website.stall = 2
-        start = monotonic()
-        result = self.heartbeat(timeout=2)
-        self.assertLess(monotonic() - start, 2)
-        self.assertEqual(result["last_sent"]["code"], "checker_timeout")
-        self.assertEqual(self.sink.pings[0][0].endswith("/fail"), True)
 
     def test_retry_limit_last_sent_and_never_follow_redirect(self):
         self.receipts = self.root / "state" / "heartbeat"
