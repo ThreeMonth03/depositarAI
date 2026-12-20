@@ -16,7 +16,7 @@ select = [
     "BLE", "DTZ", "PLE", "PGH004", "RUF006", "RUF008", "RUF012", "RUF024",
     "S102", "S113", "S307", "S602", "S604", "S608",
     "PLW0120", "PLW0642", "PLW1508", "PLW1509",
-    "LOG004", "LOG014",
+    "LOG004", "LOG014", "G101",
 ]
 # The changed-line gate checks loop-variable captures (B023).
 ignore = ["B023"]
