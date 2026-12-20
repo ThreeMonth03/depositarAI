@@ -9,6 +9,7 @@ import pytest
 from _pytest.mark import MarkMatcher
 from _pytest.mark.expression import Expression
 from hypothesis import settings
+from hypothesis.configuration import set_hypothesis_home_dir
 
 # Property tests are derandomized, so an example database adds nothing.
 # CI images mount the checkout read-only, where the default location is
@@ -270,7 +271,13 @@ class PytestProof:
 
 
 def pytest_configure(config):
-    if suite := config.getoption("--ci-test-suite"):
+    if hasattr(config, "workerinput"):
+        cache = tempfile.TemporaryDirectory(prefix="depositarai-hypothesis-")
+        config.add_cleanup(cache.cleanup)
+        os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = cache.name
+        set_hypothesis_home_dir(cache.name)
+    elif suite := config.getoption("--ci-test-suite"):
+        # The controller receives every worker's test reports.
         config.pluginmanager.register(PytestProof(suite))
 
 

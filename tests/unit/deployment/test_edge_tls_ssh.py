@@ -17,6 +17,8 @@ from pathlib import Path
 from shlex import join
 from threading import Thread
 
+import pytest
+
 from search.operations.deployment import edge_tls_ssh
 from search.operations.deployment.edge_tls_assets import ASSETS, LOOPBACK
 
@@ -106,6 +108,8 @@ class ReverseSettingsTests(unittest.TestCase):
                     edge_tls_ssh.reverse_command(path)
 
 
+# OpenSSH takes numeric ports after the fixture releases its reservations.
+@pytest.mark.xdist_group("reverse-ssh")
 @unittest.skipUnless(
     os.geteuid() != 0 and Path(SSHD).is_file(), "requires unprivileged sshd"
 )

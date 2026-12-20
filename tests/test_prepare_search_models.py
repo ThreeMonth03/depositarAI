@@ -456,8 +456,15 @@ class RegistryTests(unittest.TestCase):
             resolved.set()
             return []
 
-        deadline = models.time.monotonic() + 0.15
-        with patch.object(models.socket, "getaddrinfo", side_effect=resolve):
+        # Set up the TLS context before starting the DNS deadline.
+        connection = models._RegistryConnection(models.REGISTRY, 0)
+        with (
+            patch.object(
+                models, "_RegistryConnection", return_value=connection
+            ),
+            patch.object(models.socket, "getaddrinfo", side_effect=resolve),
+        ):
+            deadline = connection.deadline = models.time.monotonic() + 0.15
             try:
                 with self.assertRaisesRegex(TimeoutError, "deadline expired"):
                     with models._registry_blob(
@@ -467,7 +474,7 @@ class RegistryTests(unittest.TestCase):
                 self.assertFalse(resolved.is_set())
             finally:
                 release.set()
-        self.assertTrue(resolved.wait(2))
+            self.assertTrue(resolved.wait(2))
 
     @staticmethod
     def connection(status, location=None):

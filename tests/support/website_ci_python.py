@@ -31,9 +31,15 @@ if __name__ == "__main__":
         "-B",
         "scripts/ci/registry.py",
         "background-pull",
-    ] and mode in {"timeout", "stubborn-timeout"}:
+    ] and mode in {"cached", "timeout", "stubborn-timeout"}:
         from scripts.ci import registry
 
+        if mode == "cached":
+            from unittest.mock import patch
+
+            # Only the cached result's timing record uses the fixture clock.
+            with patch.object(registry.time, "monotonic", return_value=0):
+                sys.exit(registry._background_pull(arguments[3:]))
         assert registry.PULL_TIMEOUT == 180
         # Start the short fixture deadline after the fake client has started.
         registry._collect = arm_pull_budget(registry._collect)

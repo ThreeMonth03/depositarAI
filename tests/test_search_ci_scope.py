@@ -1227,6 +1227,7 @@ def collected_runtime_ids(selector):
 class WebsiteBrowserPullInvocationTests(unittest.TestCase):
     """Exercise the shell lifecycle with fake clients and real child groups."""
 
+    @pytest.mark.xdist_group("website-runtime-collection")
     def test_oss_groups_partition_runtime_cases_exactly_once(self):
         selected = {}
         for suite in (
@@ -1251,6 +1252,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         )
         self.assertTrue(all(count == 1 for count in selected["all"].values()))
 
+    @pytest.mark.xdist_group("website-runtime-collection")
     def test_oss_policy_shards_partition_runtime_ids_and_common_checks(self):
         full, full_calls, _ = self.run_website_gate("cold", suite="oss-policy")
         self.assertEqual(0, full.returncode, full.stderr)
