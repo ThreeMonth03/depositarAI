@@ -1,6 +1,7 @@
 """Exercise the repository release entry point with fake Helm and kubectl."""
 
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -11,24 +12,35 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from search.operations.deployment import k3s_release as release
+from search.operations.deployment import k3s_release_commands as commands
+from search.operations.deployment import k3s_release_verify as verify
 
 SLOT = "0123456789abcdef"
 ROUTED = f"{release.API}-{SLOT}"
 RESTART = "kubectl.kubernetes.io/restartedAt"
 OLD = "example.test/api:old"
 NEW = "example.test/api:new"
+REVISION = "a" * 40
+MANIFEST = "b" * 64
+VERSION = {
+    "revision": REVISION,
+    "catalog_manifest_sha256": MANIFEST,
+    "conversation_contract_version": verify.CONVERSATION_CONTRACT_VERSION,
+}
+BASELINE = {**VERSION, "revision": "d" * 40}
 
 
 def deployment(name, image, *, slot="seed", annotations=None):
-    labels = {release.SLOT: slot}
+    labels = {commands.SLOT: slot}
     requests = {"cpu": "2", "memory": "2Gi"}
     container = {
         "name": release.API,
         "image": image,
         "resources": {"requests": requests},
+        "env": [{"name": "SEARCH_API_MANIFEST_SHA256", "value": MANIFEST}],
     }
     init = {"name": "private-files", "image": image}
     return {
@@ -44,8 +56,28 @@ def deployment(name, image, *, slot="seed", annotations=None):
     }
 
 
+def pod(uid, template_hash, *, ready=True, phase="Running", deleting=False):
+    metadata = {"uid": uid, "labels": {"pod-template-hash": template_hash}}
+    if deleting:
+        metadata["deletionTimestamp"] = "2026-12-20T00:00:00Z"
+    condition = {"type": "Ready", "status": str(ready)}
+    return {
+        "metadata": metadata,
+        "status": {"phase": phase, "conditions": [condition]},
+    }
+
+
+def replica_set(name, revision):
+    metadata = {
+        "labels": {"pod-template-hash": f"{name}-hash"},
+        "annotations": {verify.RS_REVISION: revision},
+        "ownerReferences": [{"uid": ROUTED}],
+    }
+    return {"metadata": metadata}
+
+
 class FakeCommands:
-    def __init__(self, mode):
+    def __init__(self, mode, *, answers=()):
         self.mode = mode
         seed = deployment(release.API, OLD)
         self.applied = deployment(
@@ -58,10 +90,27 @@ class FakeCommands:
             release.API: seed,
             ROUTED: deployment(ROUTED, OLD, slot=SLOT),
         }
+        routed = self.live[ROUTED]["metadata"]
+        routed["annotations"] = {verify.RS_REVISION: "2"}
         self.mutations = []
         self.order = []
         self.api_ready = Event()
         self.helm_finished = Event()
+        self.endpoint_reads = 0
+        self.clock_offset = 0
+        self.answers, self.responses = [BASELINE, *answers], []
+        self.version = MagicMock()
+        self.version.getresponse.side_effect = self.respond
+
+    def respond(self):
+        answer = self.answers.pop(0) if self.answers else VERSION
+        if isinstance(answer, Exception):
+            raise answer
+        response = MagicMock(status=answer if isinstance(answer, int) else 200)
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps(answer).encode()
+        self.responses.append(response)
+        return response
 
     @staticmethod
     def status(revision, state, image, seed):
@@ -76,7 +125,7 @@ class FakeCommands:
         tool, _, _, *args = args
         data = self.helm(args) if tool == "helm" else self.kube(args)
         if data is False:
-            stderr = b"x" * release.STDERR_LIMIT + f"{tool} detail".encode()
+            stderr = b"x" * commands.STDERR_LIMIT + f"{tool} detail".encode()
             raise subprocess.CalledProcessError(1, args, stderr=stderr)
         return subprocess.CompletedProcess(args, 0, json.dumps(data).encode())
 
@@ -129,7 +178,8 @@ class FakeCommands:
         match = (args[0], args[1])
         if match == ("get", "service"):
             slot = "seed" if self.mode == "rendered-non-seed" else SLOT
-            spec = {"selector": {release.SLOT: slot}}
+            spec = {"selector": {commands.SLOT: slot}}
+            spec["clusterIP"] = "192.0.2.10"
             return {"metadata": {"uid": "service"}, "spec": spec}
         if match == ("get", "deployments"):
             return {"items": list(self.live.values())}
@@ -139,11 +189,40 @@ class FakeCommands:
             return {
                 "items": [{"metadata": {"name": "fixture"}, "status": status}]
             }
+        if match == ("get", "replicasets"):
+            return {
+                "items": [replica_set("old", "1"), replica_set("new", "2")]
+            }
         if match == ("get", "pods"):
-            return {"items": []}
+            return {"items": self.pods() if "-l" in args else []}
+        if match == ("get", "endpointslices"):
+            return self.endpoints()
         if args[0] == "patch":
             return self.patch_deployment(args)
         return self.rollout()
+
+    def pods(self):
+        unready = self.mode == "endpoint-unready" and not self.endpoint_reads
+        pods = [pod("new", "new-hash", ready=not unready)]
+        if self.mode == "slow-endpoint":
+            pods.append(pod("old", "old-hash", deleting=True))
+        if self.mode == "failed-leftover":
+            pods.append(pod("evicted", "old-hash", phase="Failed"))
+        return pods
+
+    def endpoints(self):
+        self.endpoint_reads += 1
+        ready = {"new": True}
+        if self.mode == "slow-endpoint":
+            # The old Pod stays ready in the first read, then terminates.
+            ready["old"] = self.endpoint_reads == 1
+            if self.endpoint_reads == 1:
+                self.clock_offset = 145
+        endpoints = [
+            {"conditions": {"ready": state}, "targetRef": {"uid": uid}}
+            for uid, state in ready.items()
+        ]
+        return {"items": [{"endpoints": endpoints}]}
 
     def rollout(self):
         row = self.live[ROUTED]
@@ -164,7 +243,14 @@ class FakeCommands:
         if not self.helm_finished.wait(4):
             return False
         self.order.append("api")
-        return self.mode == "helm-first"
+        return self.mode not in {
+            "guard-fails",
+            "late-failure",
+            "patch-fails",
+            "annotations-lost",
+            "rollback-unready",
+            "rollback-wrong-image",
+        }
 
     def patch_deployment(self, args):
         operations = json.loads(args[-1])
@@ -186,8 +272,13 @@ class FakeCommands:
 
 
 class ReleaseTests(unittest.TestCase):
-    def run_release(self, mode, *, slot=SLOT, options=()):
-        fake = FakeCommands(mode)
+    def run_release(self, mode, *, slot=SLOT, options=(), answers=()):
+        fake = FakeCommands(mode, answers=answers)
+        clock = release.time.monotonic
+        if mode == "slow-endpoint":
+            fake.live[ROUTED]["spec"]["template"]["spec"][
+                "terminationGracePeriodSeconds"
+            ] = 145
         with TemporaryDirectory() as directory:
             manifest = Path(directory) / "rendered.yaml"
             document = json.dumps(fake.applied)
@@ -196,7 +287,7 @@ class ReleaseTests(unittest.TestCase):
                     {
                         "kind": "Service",
                         "metadata": {"name": release.API},
-                        "spec": {"selector": {release.SLOT: SLOT}},
+                        "spec": {"selector": {commands.SLOT: SLOT}},
                     }
                 )
             manifest.write_text(document)
@@ -215,6 +306,24 @@ class ReleaseTests(unittest.TestCase):
                     ],
                 ),
                 patch.object(subprocess, "run", fake.run),
+                patch.object(
+                    verify, "HTTPConnection", return_value=fake.version
+                ),
+                patch.object(
+                    verify, "read_secret", return_value="fixture-key"
+                ),
+                patch.object(
+                    release.time,
+                    "monotonic",
+                    side_effect=lambda: clock() + fake.clock_offset,
+                ),
+                patch.dict(
+                    os.environ,
+                    {
+                        "K3S_RELEASE_REVISION": REVISION,
+                        "API_KEY_FILE": "/example/key",
+                    },
+                ),
                 redirect_stdout(out),
                 redirect_stderr(err),
             ):
@@ -226,6 +335,82 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertEqual([], fake.mutations)
         self.assertIn('"reasons": ["cpu"]', out)
+
+    def test_waits_for_new_endpoint_under_live_grace_budget(self):
+        fake, code, out, err = self.run_release("slow-endpoint")
+        self.assertEqual(0, code, err)
+        self.assertEqual(2, fake.endpoint_reads)
+        self.assertEqual(2, fake.version.request.call_count)
+        fake.version.request.assert_called_with(
+            "GET",
+            "/v1/version",
+            headers={"Authorization": "Bearer fixture-key"},
+        )
+        self.assertIn("routed_version_baseline=ok", out)
+        self.assertIn("routed_version_attempts=1", out)
+
+    def test_endpoint_wait_needs_the_ready_new_pod_only(self):
+        for mode, reads in (("endpoint-unready", 2), ("failed-leftover", 1)):
+            with self.subTest(mode=mode):
+                fake, code, _, err = self.run_release(mode)
+                self.assertEqual(0, code, err)
+                self.assertEqual(reads, fake.endpoint_reads)
+
+    def test_version_retries_refused_connections(self):
+        refused = (ConnectionRefusedError(), ConnectionRefusedError())
+        fake, code, out, err = self.run_release("helm-first", answers=refused)
+        self.assertEqual(0, code, err)
+        self.assertEqual(4, fake.version.request.call_count)
+        self.assertIn("routed_version_attempts=3", out)
+        self.assertIn("routed_version_first_error=ConnectionRefusedError", out)
+
+    def test_version_retries_answers_from_the_incumbent_pod(self):
+        stale = (BASELINE, BASELINE)
+        fake, code, out, err = self.run_release("helm-first", answers=stale)
+        self.assertEqual(0, code, err)
+        self.assertIn("routed_version_attempts=3", out)
+        self.assertIn("routed_version_stale_answers=2", out)
+
+    def test_version_http_503_fails_without_retry(self):
+        fake, code, out, err = self.run_release("helm-first", answers=(503,))
+        self.assertEqual(1, code)
+        self.assertIn("routed HTTP 503", err)
+        self.assertIn("routed_version_attempts=1", out)
+        self.assertIn("routed_version_first_error=routed HTTP 503", out)
+        fake.responses[-1].read.assert_not_called()
+
+    def test_version_mismatch_rolls_back(self):
+        for key in VERSION:
+            with self.subTest(key=key):
+                answer = {**VERSION, key: "c"}
+                fake, code, out, err = self.run_release(
+                    "helm-first", answers=(answer,)
+                )
+                self.assertEqual(1, code)
+                self.assertIn("routed version mismatch", err)
+                self.assertIn("release_rollback=ok", err)
+                self.assertIn("routed_version_attempts=1", out)
+                self.assertIn("routed_version_stale_answers=0", out)
+                self.assertEqual(8, fake.current["version"])
+
+    def test_version_reads_refuse_a_missing_service_or_key_file(self):
+        transaction = release.Release("fixture", "fixture", "")
+        with (
+            patch.object(transaction, "kube", return_value=b""),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "missing routed API Service"
+            ),
+        ):
+            transaction.routed_service()
+        row = deployment(ROUTED, OLD, slot=SLOT)
+        with (
+            patch.dict(os.environ, {"K3S_RELEASE_REVISION": REVISION}),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "routed API requires API_KEY_FILE"
+            ),
+        ):
+            os.environ.pop("API_KEY_FILE", None)
+            verify._version_plan(row)
 
     def test_helm_finishes_first(self):
         fake, code, _, err = self.run_release("helm-first")
@@ -278,7 +463,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("kubectl detail", err)
         self.assertIn("helm detail", err)
         self.assertIn("release_helm=failed", err)
-        self.assertNotIn("x" * release.STDERR_LIMIT, err)
+        self.assertNotIn("x" * commands.STDERR_LIMIT, err)
 
     def test_routed_rollout_uses_remaining_helm_wait(self):
         transaction = release.Release("fixture", "fixture", SLOT)

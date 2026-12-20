@@ -909,7 +909,16 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 4. 預檢通過後，比對 Helm dry run 與已檢查的 manifest。執行 Helm 升級並等待
    ready，同時更新現役 slot Deployment 的 API 映像。Helm 和 API 可以用任一
    順序完成。成功時讀回預期的 Helm revision、`deployed` 狀態與映像 values，
-   並確認現役路由與 API 映像，再恢復 refresh 排程。
+   並確認現役路由與 API 映像。以 Deployment 目前 ReplicaSet 的
+   `pod-template-hash` 找出新 Pod，略過 `Failed` 或 `Succeeded` Pod，等到它
+   Ready 且是 Service 唯一的 ready endpoint，等候預算為現役 Deployment 的
+   termination grace 加 30 秒。
+   接著由操作節點透過 Service ClusterIP 呼叫 `/v1/version`，使用獨立的
+   30 秒預算。只重試 connection refused、reset、timeout，以及帶有升級前
+   現役 revision 的 200 回應（`routed_version_stale_answers`）。任何非 200
+   回應、其他不符或格式錯誤立即失敗。核對映像 revision、現役目錄 manifest
+   與 conversation contract，並記錄 `routed_version_attempts` 和
+   `routed_version_first_error`。
 5. 既有 release 升級失敗時，先核對 Helm revision 與歷史、現役路由、
    Deployment 身分和映像，再準備全部還原操作。任一核對失敗即回報原因，
    rollback 不變更任何資源。先還原現役 API 映像，再執行
@@ -920,7 +929,9 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 
 傳入 release 名稱、namespace、refresh root 和部署所需的 values 或
 `--set` 選項。尚未啟用 refresh 的初次安裝或隔離演練，第三個參數傳入
-空字串。操作環境須備妥 `KUBECONFIG`、PyYAML 與 jq，並具備讀取節點及列出
+空字串。有現役 slot 的 release 須在可直連 ClusterIP 的操作節點執行，
+並匯出核可映像的完整來源 SHA（`K3S_RELEASE_REVISION`）和既有 API key 檔案
+路徑（`API_KEY_FILE`）。操作環境須備妥 `KUBECONFIG`、PyYAML 與 jq，並具備讀取節點及列出
 所有 namespace Pods 的權限。憑證預檢依同一 chart
 render 讀取有掛載憑證 key 的 Secret，以及未指定 `items` 的整卷 Secret。
 辨識副檔名 `.pem`、
