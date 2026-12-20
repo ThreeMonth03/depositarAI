@@ -11,7 +11,19 @@ from tests.support.website_ci_client import (
     record,
     root,
     suite,
+    wait_for_marker,
 )
+
+
+def arm_pull_budget(collect):
+    def collect_with_fixture_budget(process, budget):
+        if process.args[:2] == ["docker", "pull"]:
+            wait_for_marker("pull-pid", process)
+            budget.deadline = time.monotonic() + 0.8
+        return collect(process, budget)
+
+    return collect_with_fixture_budget
+
 
 if __name__ == "__main__":
     record("python")
@@ -23,7 +35,8 @@ if __name__ == "__main__":
         from scripts.ci import registry
 
         assert registry.PULL_TIMEOUT == 180
-        registry.PULL_TIMEOUT = 0.8
+        # Start the short fixture deadline after the fake client has started.
+        registry._collect = arm_pull_budget(registry._collect)
         sys.exit(registry._background_pull(arguments[3:]))
     if arguments[:2] == ["-B", "scripts/ci/registry.py"]:
         os.execv(sys.executable, [sys.executable, *arguments])
@@ -58,11 +71,7 @@ if __name__ == "__main__":
             "cached",
             "redis-client",
         }:
-            deadline = time.monotonic() + 3
-            while not (root / "pull-pid").exists():
-                if time.monotonic() > deadline:
-                    sys.exit(24)
-                time.sleep(0.005)
+            wait_for_marker("pull-pid")
         if mode == "early-failure":
             sys.exit(19)
         signals = {"signal-term": signal.SIGTERM, "signal-int": signal.SIGINT}

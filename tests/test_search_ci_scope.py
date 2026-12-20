@@ -27,9 +27,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# Coverage measurement of child processes adds start-up time to every Python
-# process the web script starts, so widen this hang guard while it runs.
-WEB_SCRIPT_TIMEOUT = 40 if "COVERAGE_PROCESS_CONFIG" in os.environ else 8
+# Allow for Python startup under coverage and concurrent fixture processes.
+WEB_SCRIPT_TIMEOUT = 90 if "COVERAGE_PROCESS_CONFIG" in os.environ else 20
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 WEBSITE_SUITES = {
     "private-website-fixture": "oss-policy-common",
@@ -1397,6 +1396,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 DEPOSITAR_WEB_CI_TEST_ROOT=str(temporary),
                 DEPOSITAR_WEB_CI_TEST_MODE=mode,
                 DEPOSITAR_WEB_CI_TEST_SUITE=suite or "all",
+                DEPOSITAR_WEB_CI_TEST_TIMEOUT=str(WEB_SCRIPT_TIMEOUT),
                 PYTHONDONTWRITEBYTECODE="1",
             )
             if arguments is None:
@@ -2086,7 +2086,11 @@ class CorePhaseInvocationTests(unittest.TestCase):
         self.binary = self.root / "bin"
         self.binary.mkdir()
         fixture = ROOT / "tests/unit/ci/fixtures/core_phase_cli.py"
-        program = f"#!{sys.executable}\n" + fixture.read_text(encoding="utf-8")
+        # The fake tools use only the standard library. The registry fixture
+        # execs the regular interpreter with coverage enabled.
+        program = f"#!{sys.executable} -S\n" + fixture.read_text(
+            encoding="utf-8"
+        )
         for name in ("python3", "docker", "shellcheck"):
             target = self.binary / name
             target.write_text(program)
