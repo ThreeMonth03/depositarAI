@@ -4,6 +4,8 @@ indexOnly: false
 # Set only after verifying the scheduled node-side source log cleanup.
 sourceLogExpiryReady: false
 rawQuestionEvents: false
+# Set a new string per Deployment name to roll its Pod template through Helm.
+restartNonce: {}
 # Optional egress for entry settings rendered with country observations.
 countryCollector:
   namespace: ""

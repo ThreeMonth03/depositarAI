@@ -876,7 +876,8 @@ python3 scripts/depositarai.py index-tls expiry --secret-json "$PRIVATE_SECRET_J
 由協調者持有站台 lease，停用 refresh timer 並確認 writer 結束。先備份
 Secret、refresh CA 檔及 Pod UID。先將雙根 bundle 寫入 Secret 和 refresh
 CA，逐一滾動對話 API（包括保留的 standby），核對替代 Pod 的信任檔與現役
-路由。再以單次 Secret 更新安裝新根、葉憑證與 node key，保留
+路由。Helm-managed Deployment 依[下方 Helm 重啟流程](#k3s-helm-restart)操作。
+再以單次 Secret 更新安裝新根、葉憑證與 node key，保留
 `internal_users.yml`。OpenSearch 為單節點，安排重啟的短暫中斷，待 Pod
 Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為新根，
 滾動對話 API 移除舊根，再從辦公室入口驗證有搜尋結果，並執行下方 refresh
@@ -991,6 +992,33 @@ refresh service 使用的 CPython 3.13 執行檔路徑。
 PATH=/usr/local/bin:/usr/bin:/bin \
   "$REFRESH_PYTHON" -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --preflight
 ```
+
+<a id="k3s-helm-restart"></a>
+
+#### Restart a Helm-managed Deployment
+
+Follow the release maintenance window, timer pause, site lease and refresh root
+lock above. Confirm the installed release is `deployed` and use its exact chart
+with `restartNonce` support. On a refresh-enabled site, confirm the Helm revision's
+`cutover.refreshSlot` matches the journal's active slot and the live Service
+selector. If they differ, use the release procedure above to sync the slot first.
+Check scheduler headroom for the target Deployment's update strategy.
+
+Set `RELEASE`, `NAMESPACE`, and `INCUMBENT_CHART` to the installed release,
+namespace and chart path. Set `DEPLOYMENT` to the Helm-managed Deployment to
+restart, for example `web`. A new nonce changes that Deployment's Pod template.
+
+```bash
+nonce=$(date -u +%Y%m%dT%H%M%S%NZ)
+helm upgrade "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
+  --reuse-values --set-string "restartNonce.$DEPLOYMENT=$nonce" \
+  --atomic --wait --timeout 5m --history-max 10 &&
+  kubectl --namespace "$NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout=5m
+```
+
+Verify readiness before restoring the timer. Helm records the nonce in the new
+revision and uses the preceding value on rollback. Carry the nonce forward in
+the approved values for subsequent releases to keep the same Pod template.
 
 ### 需要管理者的步驟
 
