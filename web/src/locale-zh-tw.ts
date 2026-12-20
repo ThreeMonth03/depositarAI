@@ -634,6 +634,10 @@ const zhTW = {
   regionEast: "東部",
   regionIslands: "離島",
   regionWest: "西部",
+  regionNortheast: "東北部",
+  regionNorthwest: "西北部",
+  regionSoutheast: "東南部",
+  regionSouthwest: "西南部",
   counties: {
     "09007": "連江縣",
     "09020": "金門縣",

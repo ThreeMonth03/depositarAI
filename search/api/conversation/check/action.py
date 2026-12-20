@@ -15,6 +15,7 @@ from ..choice_grounding import (
     is_result_reference,
     names_result_subject,
     refers_to_result_subset,
+    stated_result_resolution,
 )
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..file_grounding import stated_formats
@@ -243,7 +244,12 @@ def _names_committed_topic(plan, request):
 def _refine_result_subset(plan, request):
     plan = plan.model_copy(update={"action": "refine"})
     if not plan.topic or is_result_reference(plan.topic):
-        return replace_plan_topic(plan, None)
+        topic = (
+            stated_result_resolution(request.query)
+            if request.state.browse
+            else None
+        )
+        return replace_plan_topic(plan, topic)
     old = request.state.topic
     if old and not _names_committed_topic(plan, request):
         topic = extract.join_fallback_topic((old, plan.topic), separator=" ")

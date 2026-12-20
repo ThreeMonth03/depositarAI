@@ -20,6 +20,7 @@ from .condition_edits import ConditionEditRequest
 from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
 from .file_grounding import _file_exclusion_evidence, _mask_file_edits
 from .notice_codes import coded
+from .notices import is_direction_omission
 
 
 @dataclass(frozen=True)
@@ -28,7 +29,6 @@ class PlaceNotice:
 
 
 DIRECTION_CONDITION = condition_notices.DIRECTION_CONDITION
-_DIRECTION_OMISSIONS = {DIRECTION_CONDITION, english_regions.WEST_REGION}
 _DIRECTIONS = re.compile(cues.CHINESE_REGIONS)
 _ADJACENT = r"附近|[鄰邻]近|周[邊边]|周遭"
 _NEAR = rf"{_ADJACENT}|一[帶带]"
@@ -971,7 +971,7 @@ def legacy_place(
         return browse
     area, omitted, choices = _turn_area(request)
     if not supported:
-        return state, omitted if omitted in _DIRECTION_OMISSIONS else None
+        return state, omitted if is_direction_omission(omitted) else None
     if state.has_map_area:
         return state.with_place(None), None
     return _literal_place_result(request, state, area, omitted, choices)
@@ -1036,7 +1036,7 @@ def decided_place(plan, request, state, supported, *, keeps_condition):
     candidate, _ = outcome
     if not (candidate.place or candidate.place_anchor):
         _, omitted, _ = _turn_area(request)
-        if omitted in _DIRECTION_OMISSIONS:
+        if is_direction_omission(omitted):
             return candidate, omitted
     return outcome
 

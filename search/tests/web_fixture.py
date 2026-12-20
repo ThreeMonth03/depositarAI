@@ -132,6 +132,10 @@ _FIXTURE_PLANS["Find kite launch counts in Western Taiwan"] = {
     **PLAN,
     "topic": "kite launch counts",
 }
+_FIXTURE_PLANS["Find kite launch counts in Northeastern Taiwan"] = {
+    **PLAN,
+    "topic": "kite launch counts",
+}
 _FIXTURE_PLANS["找台湾西部的纸鸢放飞次数"] = {**PLAN, "topic": "纸鸢放飞次数"}
 _FIXTURE_PLANS["Find noise measurements for 2020 in CSV."] = {
     **PLAN,
