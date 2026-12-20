@@ -483,16 +483,16 @@ function ResultNotices({
     ),
   );
   const label = [...places].join(m.listSeparator);
+  const place = result.state.place ?? result.search?.applied_conditions?.place;
   const localizedPlace =
-    locale === "en" && result.applied_place_label && result.state.place
-      ? placeConditionLabel(result.state.place)
-      : undefined;
+    locale === "en" && place ? placeConditionLabel(place) : undefined;
   const applied = notices.find((notice) =>
     hasNoticeCode(notice, "applied_area"),
   );
-  const area = result.applied_place_label
-    ? m.appliedAreaNotice(localizedPlace ?? result.applied_place_label)
-    : applied && renderNotice(applied, m.notices);
+  const appliedLabel = result.applied_place_label ?? applied?.params.value;
+  const area = appliedLabel
+    ? m.appliedAreaNotice(localizedPlace ?? appliedLabel)
+    : undefined;
   const summary = notices.find(
     (notice) => "code" in notice && SUMMARY_NOTICE_CODES.has(notice.code),
   );

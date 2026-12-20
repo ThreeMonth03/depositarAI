@@ -1813,7 +1813,8 @@ class WebHTTPTests(unittest.TestCase):
             return reply.message
         self.assertIsNotNone(reply.search)
         self.assertEqual("none", reply.reason)
-        self.assertIn(checked_query(query), "".join(reply.notices))
+        label = checked_query(query).rstrip(" .!?。！？")
+        self.assertIn(f"{label}。", "".join(reply.notices))
         self.assertNotIn(
             "conversation_plan", [op for op, _, _ in backend.calls]
         )
@@ -1846,12 +1847,7 @@ class WebHTTPTests(unittest.TestCase):
 
                 reply = self.reference_turn(f"改成 {previous}", 3)
                 self.assertEqual(reply.state, original)
-                payload = next(
-                    data
-                    for op, data, _ in backend.calls
-                    if op == "conversation_plan"
-                )
-                self.assertIsNone(payload["pending"])
+                self.assertIsNone(self.upstream.calls[-1]["pending"])
                 self.assertIsNone(self.store.get(self.token).pending)
         self.assertEqual(len(requests), 2)
         self.assertEqual(requests[0], requests[1])

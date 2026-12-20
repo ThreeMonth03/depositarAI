@@ -2,13 +2,8 @@
 
 import re
 
-from pydantic import ValidationError
-
 from .. import cues, extract, place_names, places
-from ..file_edits import FormatConflict, apply_format_edit
-from ..file_grounding import _FORMAT_WORD, _split_clauses, literal_format_patch
 from ..time import resolve_relative
-from ..wire_types import SearchState
 
 _REQUEST_FILLER = re.compile(
     r"^(?:(?:the|these|those|same|all)\b\s*|(?:這些|那些|相同的|同樣的)\s*|的\s*)+"
@@ -121,54 +116,6 @@ def has_resolved_scope(plan, request, text):
     except (ValueError, OverflowError):
         return False
     return True
-
-
-_FILE_SUBJECT = re.compile(
-    r"\s*(?:(?:tools?|tooling|librar(?:y|ies)|pars(?:ers?|ing)|readers?|"
-    r"writers?|convert(?:ers?|ing)|conversion|validation|specifications?|"
-    r"schemas?|standards?|errors?|bugs?|software|plugins?|packages?|"
-    r"compatibility|tutorials?|notebooks?)\b|工具|[解剖]析|[轉转]換|規格|"
-    r"[標标]準|[錯错][誤误]|函式庫|套件|程式|[軟软][體件]|教[學学程])",
-    re.I,
-)
-_FILE_WRAPPER = re.compile(
-    r"\b(?:only|files?|formats?|downloads?)\b|格式|副[檔档]名", re.I
-)
-
-
-def without_format_subjects(query):
-    """Mask format words that modify a subject noun in file evidence."""
-    parts = list(_split_clauses(query))
-    for index in range(0, len(parts), 2):
-        part = parts[index]
-        for match in reversed(list(_FORMAT_WORD.finditer(part))):
-            if _FILE_SUBJECT.match(part, match.end()) and not (
-                _FILE_WRAPPER.search(part, 0, match.start())
-            ):
-                start, end = match.span()
-                part = part[:start] + " " * (end - start) + part[end:]
-        parts[index] = part
-    return "".join(parts)
-
-
-def applied_format_clause(clause, plan):
-    if plan is None or plan.formats == "keep":
-        return False
-    try:
-        edit = literal_format_patch(clause, SearchState())
-        return bool(
-            edit
-            and apply_format_edit(None, edit)
-            == apply_format_edit(None, plan.formats)
-        )
-    except (FormatConflict, ValidationError):
-        return False
-
-
-def format_topic(request, plan, fallback):
-    if without_format_subjects(request.query) == request.query:
-        return fallback(request, plan)
-    return None
 
 
 def clarified_switch(reply, request, calendar, clauses, literal_plan):

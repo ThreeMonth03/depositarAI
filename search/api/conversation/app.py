@@ -404,7 +404,7 @@ class SlotSearch(PrivateView):
         )
 
     def response_data(self, value):
-        data = value.model_dump()
+        data = value.model_dump(exclude={"plan": {"negated_time"}})
         if isinstance(value, TurnResponse) and (
             details := notice_details(value)
         ):

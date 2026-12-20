@@ -23,7 +23,8 @@
 # 18: degraded text searches commit their literal query and clear conditions.
 #     The BFF preserves a displayed choice's literal reply for fallback.
 # 19: search state carries typed versus map area provenance.
-CONVERSATION_CONTRACT_VERSION = 19
+# 20: localized file conflict and open coverage omission labels.
+CONVERSATION_CONTRACT_VERSION = 20
 
 
 def verify_ready(value, documents):

@@ -66,13 +66,6 @@
     "search/api/conversation/check/evidence.py": {
       "_grounded_omissions": 16
     },
-    "search/api/conversation/check/files.py": {
-      "recover_named_condition": 16,
-      "_ground_named_formats": 20,
-      "_suffix_patch": 21,
-      "_file_proposal_matches": 19,
-      "literal_extension_edits": 17
-    },
     "search/api/conversation/check/place.py": {
       "preserve_search_subject": 18
     },

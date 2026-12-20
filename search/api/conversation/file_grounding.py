@@ -49,7 +49,9 @@ _MAX_FORMAT_CANDIDATES = 32
 # between the word and the first value; values are separated by commas
 # or conjunctions. Text is NFKC-normalized, so "，" and "：" are ASCII.
 _LISTED = r"\.?[a-z0-9]+(?:\.[a-z0-9]+)*"
-_LIST_SEPARATOR = r"\s*(?:[,、/]|和|與|与|及|或|\band\b|\bor\b)\s*"
+_LIST_SEPARATOR = (
+    r"\s*(?:,\s*(?:and|or)\b|[,、/]|和|與|与|及|或|\band\b|\bor\b)\s*"
+)
 _EXTENSION_WORD = (
     r"(?:副檔名|副档名|延伸檔名|擴展名|扩展名|"
     r"\bextensions?\b|\bsuffix(?:es)?\b)"
@@ -117,7 +119,7 @@ _FORMAT_NAMES = (*FORMATS, *FORMAT_SPELLINGS)
 _BARE_FORMAT_WORDS = _format_tokens(_FORMAT_NAMES)
 _FORMAT_NAME = rf"(?<![a-z0-9]){_BARE_FORMAT_WORDS}(?![a-z0-9])"
 _SHORT_FORMAT_WORDS = _format_tokens(
-    (*_FORMAT_NAMES, "JPG", "TIF", "HTM", "YML", "SHAPEFILE")
+    (*_FORMAT_NAMES, "JPG", "TIF", "HTM", "YML", "SHAPEFILE", "MARKDOWN")
 )
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
@@ -136,7 +138,15 @@ _SUFFIX_FILTER = re.compile(
 
 def extension_filter_operand(text):
     """Read a labelled extension filter or a standalone dotted list."""
-    match = _SUFFIX_FILTER.fullmatch(text.strip().casefold())
+    text = text.strip().casefold()
+    stripped = re.sub(
+        r"\s*(?:副[檔档]名|(?:file\s+)?(?:suffix|extension)(?:es|s)?)$",
+        "",
+        text,
+    )
+    match = _SUFFIX_FILTER.fullmatch(text) or _SUFFIX_FILTER.fullmatch(
+        stripped
+    )
     if not match:
         return None
     values = re.split(_LIST_SEPARATOR, match["listed"] or match["dotted"])
@@ -161,7 +171,7 @@ _OFFICE_WORD = (
 _OFFICE_FORMAT = re.compile(rf"(?<![a-z0-9.])(?:{_OFFICE_WORD})", re.I)
 # Singular and plural short names share the same trailing word boundary.
 _FORMAT_TOKEN = (
-    rf"{_FULL_FORMAT_WORDS}|{_SHORT_FORMAT_WORDS}s?+"
+    rf"{_FULL_FORMAT_WORDS}s?+|{_SHORT_FORMAT_WORDS}s?+"
     rf"|逗[號号]分隔|{_OFFICE_WORD}"
 )
 _FORMAT_WORD = re.compile(
@@ -256,12 +266,12 @@ def narrow_adjacent_format_inclusion(plan, state, texts):
 def ungrounded_formats(plan, state, texts):
     """Check both format groups against the stated and committed values."""
     return _ungrounded_file_groups(
-        plan, state.formats, texts, "formats", _states_format
+        plan,
+        state.formats,
+        texts,
+        "formats",
+        lambda value, text: value in stated_formats(text),
     )
-
-
-def _states_format(value, text):
-    return value in stated_formats(text)
 
 
 def _ungrounded_file_groups(plan, current, texts, field, stated):
@@ -397,14 +407,6 @@ def _stated_branch_file_values(text):
         except ValueError:
             continue
     return frozenset(values)
-
-
-def restates_alternative(text, pending):
-    """A reply supplies the time and any file dimension of the question."""
-    return bool(_stated_branch_times(text)) and (
-        not _FILE_CONDITION.search(pending)
-        or bool(_FILE_CONDITION.search(text))
-    )
 
 
 def cross_field_alternatives(text):
@@ -886,7 +888,7 @@ def _mask_file_edits(text, edits):
     return "".join(masked)
 
 
-def checked_file_groups(plan, state, texts, field):
+def checked_file_groups(plan, state, texts, field, *, affirmative_formats=()):
     """Protect existing groups before applying the planner's file edits."""
     current = getattr(state, field)
     commands = _group_commands(texts, field)
@@ -902,7 +904,7 @@ def checked_file_groups(plan, state, texts, field):
         stated_formats if field == "formats" else (_mentions_extension_values)
     )
     for group in _FILE_GROUPS:
-        mentioned = any(
+        mentioned = (group == "include" and affirmative_formats) or any(
             mentions(t) for t in _file_group_sources(texts, field, group)
         )
         edit[group] = _protected_file_group(
@@ -1107,16 +1109,6 @@ _FILE_DESCRIPTION = re.compile(
     r"都可以|可下[載载]",
     re.I,
 )
-_FORMAT_PHRASE = re.compile(
-    rf"{_QUOTED.pattern}|(?:\bonly\s+)?(?P<format>{_FORMAT_WORD.pattern})"
-    r"(?:\s*(?:\bdocuments?\b|"
-    r"(?:的\s*)?(?:[電电]子)?文件(?=[\s\W的和與与及或]|$)))?"
-    r"(?:\s+only\b)?"
-    rf"(?:\s+and\b(?=\s+(?:only\s+)?{_FORMAT_WORD.pattern}))?",
-    re.IGNORECASE,
-)
-
-
 # Request verbs, pronouns, politeness and generic file nouns. English uses
 # whole words. Chinese fillers are trimmed at the edges of residual text.
 _FILE_REQUEST_EN = re.compile(
@@ -1226,11 +1218,6 @@ def request_extension_operand(query, *, with_topic=False):
     if all(stated_extension(value.lstrip("."), evidence) for value in values):
         return values, True
     return None
-
-
-def without_format_phrase_words(text):
-    """Remove generic words attached to format operands outside titles."""
-    return _FORMAT_PHRASE.sub(lambda match: match["format"] or match[0], text)
 
 
 def only_file_format(query):
@@ -1595,3 +1582,16 @@ def paired_conditions(text):
     if len({(choice.time.start, choice.time.end) for choice in choices}) < 2:
         return []
     return choices
+
+
+group_commands = _group_commands
+format_evidence = _format_evidence
+split_clauses = _split_clauses
+exclusion_clauses = _exclusion_clauses
+format_addition = _format_addition
+format_removal = _format_removal
+file_evidence_text = _file_evidence_text
+EXTENSION_LIST = _EXTENSION_LIST
+FORMAT_WORD = _FORMAT_WORD
+LIST_SEPARATOR = _LIST_SEPARATOR
+STANDALONE_SUFFIX = _STANDALONE_SUFFIX

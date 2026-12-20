@@ -105,7 +105,7 @@ spec:
       {{- if or $conversation $nonce }}
       annotations:
         {{- if $conversation }}
-        io.depositar.ai.conversation.version: "19"
+        io.depositar.ai.conversation.version: "20"
         {{- end }}
         {{- if $nonce }}
         io.depositar.ai/restart-nonce: {{ $nonce | quote }}

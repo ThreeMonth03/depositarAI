@@ -579,7 +579,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             "reason": "unsupported_condition",
         }
         for query, name in (
-            ("請找水文資料，格式要 Parquet", "PARQUET"),
+            ("請找水文資料，格式要 Parquet", "Parquet"),
             ("請找海浪圖的WEBP格式", "WEBP"),
         ):
             with self.subTest(query=query):

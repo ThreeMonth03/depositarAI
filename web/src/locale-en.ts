@@ -210,6 +210,8 @@ const en: Messages = {
     last_updated_date: "last updated date",
     publication_date: "listing or publication date",
     unconfirmed_format: "unconfirmed file format",
+    conflicting_format: "conflicting file format",
+    conflicting_extension: "conflicting file extension",
     place: "area",
     time: "date range",
     unapplied_time: "lunar date",
@@ -251,6 +253,11 @@ const en: Messages = {
     extension_mode: (value: string) =>
       `match ${value === "all" ? "all" : "any"} extensions`,
     period: noticePeriod,
+    period_before: (value: string) => `through ${value}`,
+    period_after: (value: string) => `from ${value} onward`,
+    excluded_period_before: (value: string) => `exclude dates through ${value}`,
+    excluded_period_after: (value: string) =>
+      `exclude dates from ${value} onward`,
   },
   locationExcluded: (label: string) => `exclude ${label}`,
   exclusionUnsupported:

@@ -67,7 +67,7 @@ session sidecars carrying `place_source`, losing their saved area and extended
 conditions.
 
 The integer `conversation_contract_version` in `/v1/version` is currently
-`19` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
+`20` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
 added `degraded`. Version 12 added `source` to card `temporal_coverage`.
 Format, publisher, data type, and language use the `{mode, include, exclude}`
 groups below. Dataset cards must include `temporal_coverage`,
@@ -86,6 +86,8 @@ original text. On success, it commits a new search state with empty
 conditions.
 
 Contract 19 adds optional `state.place_source` for map and typed areas.
+Contract 20 adds the `conflicting_format` and `conflicting_extension` notice
+label categories.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results
