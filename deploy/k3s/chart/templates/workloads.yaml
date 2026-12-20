@@ -94,7 +94,7 @@ spec:
     metadata:
       {{- if and (not $.Values.cpuOnly) (has $group (list "conversation-api" "web")) }}
       annotations:
-        io.depositar.ai.conversation.version: "19"
+        io.depositar.ai.conversation.version: "20"
       {{- end }}
       labels:
         {{- include "shadow.selector" $group | nindent 8 }}

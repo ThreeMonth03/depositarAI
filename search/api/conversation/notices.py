@@ -12,6 +12,7 @@ from .calendar_masking import (
     without_quantities,
     without_titles,
 )
+from .check.file_polarity import file_polarities, format_subjects
 from .civil_dates import (
     compares_quantities,
     exclusion_lower_bound,
@@ -19,8 +20,8 @@ from .civil_dates import (
     stated_years,
 )
 from .file_grounding import (
-    _split_clauses,
     omitted_file_formats,
+    split_clauses,
     stated_format_conditions,
 )
 from .notice_codes import coded
@@ -71,6 +72,8 @@ def stated_condition_notice(
             year for year in requested_years if not first <= year <= last
         }
     formats = stated_format_conditions(query)
+    _, withdrawn = file_polarities(query, "formats")
+    formats.difference_update(withdrawn | format_subjects(query))
     if state.formats:
         formats.difference_update(state.formats.include, state.formats.exclude)
     values = []
@@ -111,6 +114,8 @@ _OMISSION_CATEGORIES = {
     "資料最後更新日期": "last_updated_date",
     "資料上架或發布日期": "publication_date",
     "無法確認的檔案格式": "unconfirmed_format",
+    "衝突的檔案格式": "conflicting_format",
+    "衝突的副檔名": "conflicting_extension",
     "壓縮檔": "archive_format",
     "試算表": "spreadsheet_format",
     "可編輯文件": "editable_format",
@@ -121,11 +126,13 @@ _OMISSION_OPERANDS = {
     "副檔名": "extension",
     "納入格式": "include_format",
     "排除格式": "exclude_format",
+    "撤回格式": "remove_included_format",
     "撤回納入格式": "remove_included_format",
     "撤回排除格式": "remove_excluded_format",
     "變更格式模式為": "format_mode",
     "納入副檔名": "include_extension",
     "排除副檔名": "exclude_extension",
+    "撤回副檔名": "remove_included_extension",
     "撤回納入副檔名": "remove_included_extension",
     "撤回排除副檔名": "remove_excluded_extension",
     "變更副檔名模式為": "extension_mode",
@@ -151,6 +158,20 @@ def _civil_values(value):
     )
 
 
+_NOTICE_OPEN_PERIOD = re.compile(r"(.+?)(以前|起)")
+
+
+def _omission_period(value, excluded):
+    prefix = "excluded_" if excluded else ""
+    if match := _NOTICE_OPEN_PERIOD.fullmatch(value):
+        period = _civil_values(match[1])
+        bound = "before" if match[2] == "以前" else "after"
+        return f"{prefix}period_{bound} {period}" if period else None
+    if period := _civil_values(value):
+        return f"{prefix}period {period}"
+    return None
+
+
 def _omission_category(value):
     if category := _OMISSION_CATEGORIES.get(value):
         return category
@@ -159,12 +180,13 @@ def _omission_category(value):
     prefix, _, operand = value.partition(" ")
     if operand and (category := _OMISSION_OPERANDS.get(prefix)):
         return f"{category} {operand}"
+    if prefix == "排除" and operand.startswith("."):
+        return f"exclude_extension {operand}"
+    if prefix == "排除" and (named := stated_format_conditions(operand)):
+        return f"exclude_format {' / '.join(sorted(named))}"
     if value.startswith("地區（") and value.endswith("）"):
         return "area_list " + value.removeprefix("地區（").removesuffix("）")
-    if period := _civil_values(value.removeprefix("排除 ")):
-        category = "excluded_period" if prefix == "排除" else "period"
-        return f"{category} {period}"
-    return None
+    return _omission_period(value.removeprefix("排除 "), prefix == "排除")
 
 
 def omission_labels(values):
@@ -276,7 +298,7 @@ def cross_period_words(query):
 def add_stated_notices(notices, state, calendar, query, *, decisions=None):
     clauses = [
         clause.strip()
-        for clause in list(_split_clauses(query))[::2]
+        for clause in list(split_clauses(query))[::2]
         if compares_quantities(clause)
     ]
     lower = satisfied_lower_bound(state, calendar, query)
