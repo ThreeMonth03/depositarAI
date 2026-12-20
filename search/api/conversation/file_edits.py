@@ -18,6 +18,16 @@ from ..shared.schemas import StrictModel
 MAX_FORMAT_VALUES = 4
 
 FORMAT_FULL_NAMES = {
+    "JUPYTER NOTEBOOK": "IPYNB",
+    "JUPYTER 筆記本": "IPYNB",
+    "JUPYTER 笔记本": "IPYNB",
+    "NETCDF": "NC",
+    "NETWORK COMMON DATA FORM": "NC",
+    "PORTABLE DOCUMENT FORMAT": "PDF",
+    "PORTABLE NETWORK GRAPHICS": "PNG",
+    "SCALABLE VECTOR GRAPHICS": "SVG",
+    "TAGGED IMAGE FILE FORMAT": "TIFF",
+    "EXTENSIBLE MARKUP LANGUAGE": "XML",
     # https://www.ogc.org/standards/kml/
     "KEYHOLE MARKUP LANGUAGE": "KML",
     # https://www.ogc.org/standards/gml/

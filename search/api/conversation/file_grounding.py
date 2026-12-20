@@ -161,7 +161,7 @@ _OFFICE_WORD = (
 _OFFICE_FORMAT = re.compile(rf"(?<![a-z0-9.])(?:{_OFFICE_WORD})", re.I)
 # Singular and plural short names share the same trailing word boundary.
 _FORMAT_TOKEN = (
-    rf"{_FULL_FORMAT_WORDS}|{_SHORT_FORMAT_WORDS}s?+"
+    rf"{_FULL_FORMAT_WORDS}s?+|{_SHORT_FORMAT_WORDS}s?+"
     rf"|逗[號号]分隔|{_OFFICE_WORD}"
 )
 _FORMAT_WORD = re.compile(
@@ -256,12 +256,12 @@ def narrow_adjacent_format_inclusion(plan, state, texts):
 def ungrounded_formats(plan, state, texts):
     """Check both format groups against the stated and committed values."""
     return _ungrounded_file_groups(
-        plan, state.formats, texts, "formats", _states_format
+        plan,
+        state.formats,
+        texts,
+        "formats",
+        lambda value, text: value in stated_formats(text),
     )
-
-
-def _states_format(value, text):
-    return value in stated_formats(text)
 
 
 def _ungrounded_file_groups(plan, current, texts, field, stated):
@@ -397,14 +397,6 @@ def _stated_branch_file_values(text):
         except ValueError:
             continue
     return frozenset(values)
-
-
-def restates_alternative(text, pending):
-    """A reply supplies the time and any file dimension of the question."""
-    return bool(_stated_branch_times(text)) and (
-        not _FILE_CONDITION.search(pending)
-        or bool(_FILE_CONDITION.search(text))
-    )
 
 
 def cross_field_alternatives(text):
@@ -1107,16 +1099,6 @@ _FILE_DESCRIPTION = re.compile(
     r"都可以|可下[載载]",
     re.I,
 )
-_FORMAT_PHRASE = re.compile(
-    rf"{_QUOTED.pattern}|(?:\bonly\s+)?(?P<format>{_FORMAT_WORD.pattern})"
-    r"(?:\s*(?:\bdocuments?\b|"
-    r"(?:的\s*)?(?:[電电]子)?文件(?=[\s\W的和與与及或]|$)))?"
-    r"(?:\s+only\b)?"
-    rf"(?:\s+and\b(?=\s+(?:only\s+)?{_FORMAT_WORD.pattern}))?",
-    re.IGNORECASE,
-)
-
-
 # Request verbs, pronouns, politeness and generic file nouns. English uses
 # whole words. Chinese fillers are trimmed at the edges of residual text.
 _FILE_REQUEST_EN = re.compile(
@@ -1226,11 +1208,6 @@ def request_extension_operand(query, *, with_topic=False):
     if all(stated_extension(value.lstrip("."), evidence) for value in values):
         return values, True
     return None
-
-
-def without_format_phrase_words(text):
-    """Remove generic words attached to format operands outside titles."""
-    return _FORMAT_PHRASE.sub(lambda match: match["format"] or match[0], text)
 
 
 def only_file_format(query):
@@ -1595,3 +1572,19 @@ def paired_conditions(text):
     if len({(choice.time.start, choice.time.end) for choice in choices}) < 2:
         return []
     return choices
+
+
+# Share operands and cue readers with the condition checks.
+group_commands = _group_commands
+civil_bounds = _civil_bounds
+affirmative_format_text = _affirmative_format_text
+format_evidence = _format_evidence
+split_clauses = _split_clauses
+exclusion_clauses = _exclusion_clauses
+format_addition = _format_addition
+format_removal = _format_removal
+file_evidence_text = _file_evidence_text
+EXTENSION_LIST = _EXTENSION_LIST
+FORMAT_WORD = _FORMAT_WORD
+LIST_SEPARATOR = _LIST_SEPARATOR
+STANDALONE_SUFFIX = _STANDALONE_SUFFIX
