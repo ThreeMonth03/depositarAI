@@ -22,6 +22,8 @@ CALL = re.compile(r"bash scripts/ci/ci\.sh ([a-z][a-z0-9-]*)")
 # Checkout, runtime setup, cache and artifact transfer.
 SETUP_ACTIONS = {
     "./.github/actions/checkout-tests",
+    "./.github/actions/ci-image-env",
+    "./.github/actions/ci-image-receipt",
     "actions/cache/restore",
     "actions/cache/save",
     "actions/checkout",
@@ -36,10 +38,9 @@ SETUP_RUNS = {
     "Compute CI image and environment keys",
     "Resolve CI image digest",
     "Provision or link the lock environment",
+    "Mark checkout safe for the container user",
     "Write CI receipt",
     "ci-tools",
-    "Fetch and verify Helm and kubeconform for the offline fixtures",
-    "Fetch and verify staging API schemas",
     "Install verified Helm and Trivy",
     "Install and self-test the verified secret scanner",
     "Install verified Docker Compose",
@@ -49,7 +50,6 @@ SETUP_RUNS = {
     "Install verified Trivy",
     "Install locked documentation dependencies",
     "Install the locked detector",
-    "Prepare verified Helm and schema validator",
 }
 WORKFLOW_CONTROL = {
     "Record actual checkout",
@@ -161,7 +161,17 @@ def test_manifest_covers_hosted_check_steps_in_both_directions():
 def guarded_events(definition):
     condition = definition.get("if", "")
     condition = condition.removeprefix("${{").removesuffix("}}").strip()
-    if condition in ("", "github.event.pull_request.draft != true"):
+    condition = condition.removeprefix("always() && ")
+    condition = condition.removeprefix(
+        "github.event.pull_request.draft != true && "
+    )
+    if condition in (
+        "",
+        "github.event.pull_request.draft != true",
+        "always() && !cancelled()",
+        "!cancelled()",
+        "steps.scope.outputs.run != 'false'",
+    ):
         return None
     match = re.fullmatch(r"github\.event_name == '([a-z_]+)'", condition)
     assert match, f"unsupported hosted condition {condition!r}"
@@ -236,9 +246,7 @@ def check_environments(jobs, definitions, remaining, previous):
         location = (parent["workflow"], parent["job"])
         definition = definitions[location]
         image = definition.get("container", {}).get("image")
-        in_image = image == CI_IMAGE and (
-            parent is entry or "command" in entry
-        )
+        in_image = image == CI_IMAGE and "command" in entry
         if in_image:
             assert name in eligible, (
                 f"{name}: CI image requires a Docker-free check"

@@ -144,13 +144,15 @@ def validate_receipt(
         raise ValueError("receipt contains a failed result")
 
 
-def job_results(jobs: dict, job_name: str, steps: dict) -> dict:
+def job_results(jobs: dict, workflow: str, job_name: str, steps: dict) -> dict:
     results = {
         name: {
             "result": OUTCOMES[steps.get(name, {}).get("outcome", "skipped")]
         }
         for name, job in jobs.items()
-        if job.get("job") == job_name and job.get("environment") == "ci-image"
+        if job.get("workflow") == workflow
+        and job.get("job") == job_name
+        and job.get("environment") == "ci-image"
     }
     if not results:
         raise ValueError(f"no CI image checks for job {job_name!r}")
@@ -162,9 +164,17 @@ def hosted_skip(job: dict, event: str | None) -> bool:
     return events is not None and event is not None and event not in events
 
 
-def job_passed(jobs: dict, lanes: dict, event: str) -> bool:
+def job_passed(
+    jobs: dict, lanes: dict, event: str, *, unaffected: bool = False
+) -> bool:
     for name, lane in lanes.items():
-        expected = "skipped" if hosted_skip(jobs[name], event) else "pass"
+        job = jobs[name]
+        if hosted_skip(job, event) or (
+            unaffected and job.get("scope") == "observability-offline"
+        ):
+            expected = "skipped"
+        else:
+            expected = "pass"
         if lane["result"] != expected:
             return False
     return True
@@ -183,13 +193,20 @@ def main() -> None:
     if report["environment_key"] != os.environ["CI_ENVIRONMENT_KEY"]:
         raise ValueError("CI receipt environment does not match preparation")
     jobs = manifest(ROOT)
+    workflow = os.environ["GITHUB_WORKFLOW_REF"].split("@", 1)[0]
+    report["workflow"] = Path(workflow).stem
+    steps = json.loads(os.environ["CI_STEP_RESULTS"])
     report["lanes"] = job_results(
-        jobs,
-        os.environ["GITHUB_JOB"],
-        json.loads(os.environ["CI_STEP_RESULTS"]),
+        jobs, report["workflow"], os.environ["GITHUB_JOB"], steps
     )
-    if job_passed(jobs, report["lanes"], report["event"]):
+    scope_outputs = steps.get("scope", {}).get("outputs", {})
+    unaffected = scope_outputs.get("run") == "false"
+    if job_passed(
+        jobs, report["lanes"], report["event"], unaffected=unaffected
+    ):
         report["result"] = "pass"
+        if unaffected:
+            report["scope_skipped"] = True
     directory = Path(os.environ["RUNNER_TEMP"]) / "ci-receipt"
     directory.mkdir(exist_ok=True)
     write_receipt(directory, report)

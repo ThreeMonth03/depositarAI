@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: >-
@@ -18,39 +19,62 @@ concurrency:
 jobs:
   observability-offline:
     if: github.event.pull_request.draft != true
+    needs: prepare-ci-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    env:
+      CI_IMAGE_DIGEST: ${{ needs.prepare-ci-image.outputs.digest }}
+      CI_ENVIRONMENT_KEY: ${{ needs.prepare-ci-image.outputs.environment_key }}
+    timeout-minutes: 12
+    container:
+      image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 0
+      volumes:
+        - /tmp
+      env:
+        CI_ENV: /opt/ci-env
     steps:
       - name: Check out the workflow source
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
+      - uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
       - name: Select affected specialist gate
         id: scope
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: python3 scripts/ci/changed-scope.py observability-offline >> "$GITHUB_OUTPUT"
-      - name: Prepare verified Helm and schema validator
+      - uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
         if: steps.scope.outputs.run != 'false'
-        run: |
-          bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
-          bash scripts/ci/install-kubeconform.sh "$RUNNER_TEMP"
+        with:
+          environment-key: ${{ needs.prepare-ci-image.outputs.environment_key }}
       - name: Lint the observability chart
+        id: observability-lint
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/ci.sh observability-lint
       - name: Validate with networking disabled
+        id: observability-chart
+        shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh {0}
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/ci.sh observability-chart
-      - name: Install locked checkout test dependencies
-        if: steps.scope.outputs.run != 'false'
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Test the producer pipeline and alert queries offline
+        id: observability-offline
+        shell: bash scripts/ci/run-as-ci-user.sh {0}
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/ci.sh observability-offline
       - name: Report unaffected gate
         if: steps.scope.outputs.run == 'false'
         run: echo 'No observability input changed.'
+      - uses: ./.github/actions/ci-image-receipt # zizmor: ignore[self-repository]
+        if: "!cancelled() && steps.checkout.outcome == 'success'"
+        with: {step-results: '${{ toJSON(steps) }}'}
+
+  prepare-ci-image:
+    if: github.event.pull_request.draft != true
+    uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]

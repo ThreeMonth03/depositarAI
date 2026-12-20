@@ -570,9 +570,6 @@
     },
     "tests/unit/operations/test_refresh.py": {
       "RefreshTests::test_full_catalog_refresh_keeps_storage_if_metadata_full_or_late": 18
-    },
-    "tests/unit/ci/test_jobs_manifest.py": {
-      "check_environments": 16
     }
   }
 }

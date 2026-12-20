@@ -113,14 +113,25 @@ def identity_rows(local: dict, hosted: list[dict], tree: str) -> list[Row]:
 
 def combine_checks(hosted: list[dict]) -> dict:
     event = hosted[0].get("event")
+    workflow = hosted[0].get("workflow", "ci")
     lanes = {}
+    scope_skips = set()
     for report in hosted:
         if report.get("event") != event:
             raise ValueError("hosted receipts disagree on the workflow event")
+        if report.get("workflow", "ci") != workflow:
+            raise ValueError("hosted receipts disagree on the workflow")
         if lanes.keys() & report["lanes"].keys():
             raise ValueError("hosted receipts contain duplicate check IDs")
         lanes.update(report["lanes"])
-    return {"event": event, "lanes": lanes}
+        if report.get("scope_skipped") is True:
+            scope_skips.update(report["lanes"])
+    return {
+        "event": event,
+        "workflow": workflow,
+        "lanes": lanes,
+        "scope_skips": scope_skips,
+    }
 
 
 def _required_checks(jobs: dict) -> set[str]:
@@ -146,30 +157,57 @@ def _expected_skip_row(
 
 
 def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
-    required = _required_checks(jobs)
+    workflow = hosted["workflow"]
+    scoped = {
+        name: job
+        for name, job in jobs.items()
+        if job.get("workflow", "ci") == workflow
+    }
+    required = _required_checks(scoped)
     hosted_only = {
         name
-        for name, job in jobs.items()
+        for name, job in scoped.items()
         if job["container"] or "hosted" in job
     }
     rows = []
     passed = 0
     event = hosted.get("event")
-    for name in sorted(jobs.keys() - hosted_only):
+    for name in sorted(scoped.keys() - hosted_only):
         left, right = outcome(local, name), outcome(hosted, name)
         job = jobs[name]
         if event and hosted_skip(job, event):
             rows.append(_expected_skip_row(name, left, right, event, job))
         elif left == right == "pass":
             passed += 1
+        elif left == right == "skipped" and name in hosted["scope_skips"]:
+            rows.append((name, "match", "local and hosted skipped by scope"))
         elif name in required or right == "skipped" or {left, right} <= RAN:
             status = "match" if left == right == "fail" else "mismatch"
             rows.append((name, status, f"local {left}, hosted {right}"))
+    rows.extend(hosted_only_failures(hosted, scoped, required & hosted_only))
     return [
         ("Checks passed", "match", str(passed)),
         *rows,
         ("Hosted-only IDs", "listed", ", ".join(sorted(hosted_only))),
     ]
+
+
+def hosted_only_failures(
+    hosted: dict, jobs: dict, names: set[str]
+) -> list[Row]:
+    rows = []
+    event = hosted.get("event")
+    for name in sorted(names):
+        result = outcome(hosted, name)
+        job = jobs[name]
+        expected = {"pass"}
+        if hosted_skip(job, event):
+            expected = {"skipped"}
+            if job.get("hosted_event_guard") == "job":
+                expected.add("missing")
+        if result not in expected:
+            rows.append((name, "mismatch", f"hosted-only check {result}"))
+    return rows
 
 
 def print_table(rows: list[Row]) -> None:

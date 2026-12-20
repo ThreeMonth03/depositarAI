@@ -95,7 +95,7 @@ def test_checkout_recipe_changes_environment_key(tmp_path, recipe):
 
 
 def preparation_step(step_id):
-    workflow = ci_image.ROOT / ".github/workflows/ci.yml"
+    workflow = ci_image.ROOT / ".github/workflows/ci-image.yml"
     jobs = yaml.safe_load(workflow.read_text())["jobs"]
     return next(
         step["run"]

@@ -1,0 +1,43 @@
+name: Prepare CI image
+
+on:
+  workflow_call:
+    inputs:
+      allow-publish:
+        type: boolean
+        default: false
+      wait-for-image:
+        type: boolean
+        default: true
+    outputs:
+      image:
+        value: ${{ jobs.prepare-ci-image.outputs.image }}
+      digest:
+        value: ${{ jobs.prepare-ci-image.outputs.digest }}
+      environment_key:
+        value: ${{ jobs.prepare-ci-image.outputs.environment_key }}
+
+jobs:
+  prepare-ci-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      image: ${{ steps.registry.outputs.image }}
+      digest: ${{ steps.registry.outputs.digest }}
+      environment_key: ${{ steps.keys.outputs.environment_key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Compute CI image and environment keys
+        id: keys
+        run: bash scripts/ci/ci-image.sh keys >> "$GITHUB_OUTPUT"
+      - name: Resolve CI image digest
+        id: registry
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IMAGE_KEY: ${{ steps.keys.outputs.image_key }}
+          ALLOW_CI_IMAGE_PUSH: ${{ inputs.allow-publish }}
+          WAIT_FOR_CI_IMAGE: ${{ inputs.wait-for-image }}
+        run: bash scripts/ci/ci-image.sh publish

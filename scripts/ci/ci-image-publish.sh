@@ -16,14 +16,28 @@ if ! printf '%s' "${GITHUB_TOKEN:?}" |
 fi
 unset GITHUB_TOKEN
 
-if docker pull --platform linux/amd64 "$tag" >"$DOCKER_CONFIG/pull" 2>&1; then
-  digest=$(awk '/^Digest: / { print $2 }' "$DOCKER_CONFIG/pull")
-elif ! grep -Eqi 'manifest unknown|name unknown' "$DOCKER_CONFIG/pull" &&
-  ! grep -Fq "$tag: not found" "$DOCKER_CONFIG/pull"; then
-  printf 'Could not pull required CI image %s.\n' "$tag" >&2
-  cat "$DOCKER_CONFIG/pull" >&2
-  exit 1
-elif [[ ${ALLOW_CI_IMAGE_PUSH:-false} == true ]]; then
+# A read-only workflow can start before CI publishes a new recipe's image.
+deadline=$((SECONDS + 600))
+publish=false
+while ! docker pull --platform linux/amd64 "$tag" >"$DOCKER_CONFIG/pull" 2>&1; do
+  if ! grep -Eqi 'manifest unknown|name unknown' "$DOCKER_CONFIG/pull" &&
+    ! grep -Fq "$tag: not found" "$DOCKER_CONFIG/pull"; then
+    printf 'Could not pull required CI image %s.\n' "$tag" >&2
+    cat "$DOCKER_CONFIG/pull" >&2
+    exit 1
+  fi
+  if [[ ${ALLOW_CI_IMAGE_PUSH:-false} == true ]]; then
+    publish=true
+    break
+  fi
+  if [[ ${WAIT_FOR_CI_IMAGE:-false} != true ]] || ((SECONDS >= deadline)); then
+    printf 'Required CI image %s is missing. This event cannot publish it.\n' "$tag" >&2
+    exit 1
+  fi
+  sleep 15
+done
+
+if [[ $publish == true ]]; then
   # shellcheck source=scripts/ci/tools.env
   source scripts/ci/tools.env
   bash scripts/ci/install-buildx.sh "$DOCKER_CONFIG/cli-plugins"
@@ -36,8 +50,7 @@ elif [[ ${ALLOW_CI_IMAGE_PUSH:-false} == true ]]; then
     --file deploy/docker/ci/Dockerfile .
   digest=$(jq -er '."containerimage.digest"' "$DOCKER_CONFIG/build.json")
 else
-  printf 'Required CI image %s is missing. This event cannot publish it.\n' "$tag" >&2
-  exit 1
+  digest=$(awk '/^Digest: / { print $2 }' "$DOCKER_CONFIG/pull")
 fi
 
 if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then

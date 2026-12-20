@@ -776,7 +776,8 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         )
         validate = jobs["validate"]
         self.assertCountEqual(
-            [*validate_dependencies, "python-coverage"], validate["needs"]
+            [*validate_dependencies, "python-coverage", "prepare-ci-image"],
+            validate["needs"],
         )
         self.assertEqual(AGGREGATE_GUARD, validate["if"])
         results = next(
@@ -812,7 +813,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             with self.subTest(job=name):
                 self.assert_website_job(name, suite, jobs[name])
         aggregate = jobs["private-website"]
-        self.assertCountEqual(WEBSITE_SUITES, aggregate["needs"])
+        self.assertCountEqual(
+            [*WEBSITE_SUITES, "prepare-ci-image"], aggregate["needs"]
+        )
         self.assertEqual(AGGREGATE_GUARD, aggregate["if"])
         for step in aggregate["steps"]:
             self.assertNotIn(
@@ -909,7 +912,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         for step in runtime["steps"]:
             self.assertNotIn("continue-on-error", step)
         for job in jobs.values():
-            for step in job["steps"]:
+            for step in job.get("steps", []):
                 self.assertNotIn(
                     "web/node_modules", step.get("with", {}).get("path", "")
                 )

@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: weekly-exception-review
@@ -13,17 +14,39 @@ concurrency:
 jobs:
   report:
     if: github.event.pull_request.draft != true && github.event_name == 'schedule'
+    needs: prepare-ci-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
     permissions:
       contents: read
+      packages: read
       issues: write
+    env:
+      CI_IMAGE_DIGEST: ${{ needs.prepare-ci-image.outputs.digest }}
+      CI_ENVIRONMENT_KEY: ${{ needs.prepare-ci-image.outputs.environment_key }}
+    timeout-minutes: 10
+    container:
+      image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 0
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
       - name: Update the rolling exception review
+        id: exception-review
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/ci.sh exception-review
+      - uses: ./.github/actions/ci-image-receipt # zizmor: ignore[self-repository]
+        if: "!cancelled() && steps.checkout.outcome == 'success'"
+        with: {step-results: '${{ toJSON(steps) }}'}
+
+  prepare-ci-image:
+    if: github.event.pull_request.draft != true
+    uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]

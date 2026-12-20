@@ -218,6 +218,40 @@ def test_unmigrated_checks_compare_when_both_run(receipts, tmp_path, capsys):
     )
 
 
+@pytest.mark.parametrize("scope_skipped", [True, False])
+def test_independent_workflow_requires_its_checks_and_scope_evidence(
+    scope_skipped,
+):
+    jobs = {
+        "core": {
+            "workflow": "ci",
+            "container": False,
+            "environment": "ci-image",
+        },
+        "chart": {
+            "workflow": "observability-offline",
+            "container": False,
+            "environment": "ci-image",
+            "scope": "observability-offline",
+        },
+    }
+    local = {"lanes": {"chart": {"result": "skipped"}}}
+    hosted = ci_parity.combine_checks(
+        [
+            {
+                **local,
+                "workflow": "observability-offline",
+                "scope_skipped": scope_skipped,
+            }
+        ]
+    )
+    rows = ci_parity.check_rows(local, hosted, jobs)
+    assert all(name != "core" for name, _, _ in rows)
+    assert next(status for name, status, _ in rows if name == "chart") == (
+        "match" if scope_skipped else "mismatch"
+    )
+
+
 def test_duplicate_hosted_check_is_ambiguous(receipts, tmp_path, capsys):
     local, hosted = receipts
     hosted[1]["lanes"].update(hosted[0]["lanes"])

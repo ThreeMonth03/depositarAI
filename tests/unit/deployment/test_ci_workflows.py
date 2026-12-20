@@ -50,7 +50,8 @@ def workflow_jobs(name):
 
 def workflow_job_steps(name):
     return {
-        job: config["steps"] for job, config in workflow_jobs(name).items()
+        job: config.get("steps", [])
+        for job, config in workflow_jobs(name).items()
     }
 
 
@@ -75,6 +76,72 @@ def literal_run_blocks(source: str) -> list[str]:
             body.append(following)
         blocks.append(textwrap.dedent("\n".join(body)) + "\n")
     return blocks
+
+
+# A container step without a shell runs as `sh -e {0}`, and the image's sh
+# rejects these Bash features.
+BASH_ONLY_SYNTAX = {
+    "pipefail": r"\bpipefail\b",
+    "[[ test": r"\[\[",
+    "array": (
+        r"\b[A-Za-z_]\w*\+?=\(|\$\{[A-Za-z_]\w*\[|"
+        r"\b(?:declare|local|readonly) -[aA]\b|\b(?:readarray|mapfile)\b"
+    ),
+    "ANSI-C quote": r"\$'",
+    "process substitution": r"[<>]\(",
+    "source": r"(?m)(?:^|[;&|({]|\bthen|\bdo|\belse)\s*source\s",
+}
+# run-as-ci-user.sh runs the step file with Bash. offline.py executes the
+# shell command that follows it.
+BASH_WRAPPERS = ("bash scripts/ci/run-as-ci-user.sh ",)
+COMMAND_WRAPPERS = ("python3 -B -m scripts.ci.offline ",)
+# Options such as `-o pipefail` take a lowercase argument.
+BASH_COMMAND = re.compile(r"bash(?: -\S+(?: [a-z]+)?)* \{0\}")
+
+
+def bash_only_syntax(script: str) -> list[str]:
+    return [
+        name
+        for name, pattern in BASH_ONLY_SYNTAX.items()
+        if re.search(pattern, script)
+    ]
+
+
+def runs_with_bash(shell: str | None) -> bool:
+    if shell is None:
+        return False
+    for wrapper in COMMAND_WRAPPERS:
+        shell = shell.removeprefix(wrapper)
+    return (
+        shell == "bash"
+        or shell.startswith(BASH_WRAPPERS)
+        or BASH_COMMAND.fullmatch(shell) is not None
+    )
+
+
+def default_shell(definition: dict, inherited: str | None) -> str | None:
+    defaults = definition.get("defaults", {}).get("run", {})
+    return defaults.get("shell", inherited)
+
+
+def container_run_steps():
+    """Yield each run step of a container job with its effective shell."""
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        inherited = default_shell(workflow, None)
+        for name, job in workflow["jobs"].items():
+            if "container" not in job:
+                continue
+            shell = default_shell(job, inherited)
+            for index, step in enumerate(job.get("steps", [])):
+                if "run" in step:
+                    label = step.get("name", step.get("id", str(index)))
+                    yield (
+                        f"{path.name}:{name}",
+                        label,
+                        step.get("shell", shell),
+                        step["run"],
+                    )
 
 
 class TestInventoryTests(unittest.TestCase):
@@ -216,6 +283,8 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 condition = DRAFT_GATE
                 if workflow == "container-images.yml":
                     condition = f"always() && {condition}"
+                elif workflow == "observability-offline.yml":
+                    self.assertEqual("prepare-ci-image", definition["needs"])
                 else:
                     self.assertNotIn("needs", definition)
                 self.assertEqual(condition, definition["if"])
@@ -242,6 +311,8 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     ' >> "$GITHUB_OUTPUT"',
                     steps[index]["run"],
                 )
+                if workflow == "observability-offline":
+                    steps = steps[:-1]  # Receipt upload follows the gate.
                 for step in steps[index + 1 : -1]:
                     self.assertEqual(
                         "steps.scope.outputs.run != 'false'", step.get("if")
@@ -350,10 +421,13 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         workflow = yaml.load(source, yaml.BaseLoader)
         self.assertEqual({"schedule"}, workflow["on"].keys())
-        self.assertEqual({"contents": "read"}, workflow["permissions"])
+        self.assertEqual(
+            {"contents": "read", "packages": "read"}, workflow["permissions"]
+        )
         job = workflow["jobs"]["report"]
         self.assertEqual(
-            {"contents": "read", "issues": "write"}, job["permissions"]
+            {"contents": "read", "packages": "read", "issues": "write"},
+            job["permissions"],
         )
         self.assertEqual(
             f"{DRAFT_GATE} && github.event_name == 'schedule'", job["if"]
@@ -363,7 +437,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             [
                 workflow_program(step["run"])
                 for step in job["steps"]
-                if "run" in step
+                if step.get("id") == "exception-review"
             ],
         )
 
@@ -380,6 +454,75 @@ class WorkflowSyntaxTests(unittest.TestCase):
                         check=False,
                     )
                     self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_container_steps_with_bash_syntax_select_bash(self) -> None:
+        jobs = set()
+        for job, step, shell, run in container_run_steps():
+            jobs.add(job)
+            if runs_with_bash(shell):
+                continue
+            with self.subTest(job=job, step=step):
+                self.assertEqual(
+                    [],
+                    bash_only_syntax(run),
+                    "Set `shell: bash` on this container step.",
+                )
+        for job in (
+            "ci.yml:validate",
+            "ci.yml:k3s-offline",
+            "ci.yml:private-website",
+            "contribution.yml:description",
+            "dependency-security.yml:python-audit",
+            "exception-review.yml:report",
+            "observability-offline.yml:observability-offline",
+        ):
+            with self.subTest(inventory=job):
+                self.assertIn(job, jobs)
+
+    def test_bash_syntax_detector_and_shell_selection(self) -> None:
+        for script in (
+            "set -euo pipefail\n",
+            "set -o pipefail\n",
+            '[[ "$a" == b ]]\n',
+            "names=(a b)\n",
+            'echo "${names[0]}"\n',
+            "declare -a names\n",
+            "mapfile -t lines < file\n",
+            "printf $'\\t'\n",
+            "diff <(a) <(b)\n",
+            "source env.sh\n",
+            "test -f env.sh && source env.sh\n",
+        ):
+            with self.subTest(script=script):
+                self.assertNotEqual([], bash_only_syntax(script))
+        for script in (
+            'test "$RESULT" = success\n',
+            'echo "$(date)" >> "$GITHUB_OUTPUT"\n',
+            "value=$((1 + 2))\n",
+            "bash scripts/ci/ci.sh validate\n",
+            "echo 'No source change.'\n",
+            "python3 -B -m scripts.ci.ci_image_receipt\n",
+        ):
+            with self.subTest(script=script):
+                self.assertEqual([], bash_only_syntax(script))
+        for shell, expected in (
+            ("bash", True),
+            ("bash --noprofile --norc -eo pipefail {0}", True),
+            ("bash scripts/ci/run-as-ci-user.sh python-coverage {0}", True),
+            (
+                "python3 -B -m scripts.ci.offline "
+                "bash scripts/ci/run-as-ci-user.sh {0}",
+                True,
+            ),
+            (None, False),
+            ("sh", False),
+            ("sh -e {0}", False),
+            ("python3 -B -m scripts.ci.offline sh -e {0}", False),
+            ("python {0}", False),
+            ("bash scripts/ci/other.sh {0}", False),
+        ):
+            with self.subTest(shell=shell):
+                self.assertIs(expected, runs_with_bash(shell))
 
     def test_extractor_preserves_an_unclosed_loop(self) -> None:
         source = (
@@ -801,7 +944,10 @@ class SourcePackageWorkflowTests(unittest.TestCase):
             )
         needs = ci_jobs["private-website"].split("needs:\n", 1)[1]
         self.assertCountEqual(
-            ["private-website-" + suite for suite, _ in WEBSITE_SUITES],
+            [
+                "prepare-ci-image",
+                *("private-website-" + s for s, _ in WEBSITE_SUITES),
+            ],
             re.findall(r"(?m)^      - ([a-z-]+)$", needs),
         )
         self.assertIn("if: always()", ci_jobs["private-website"])
@@ -809,6 +955,7 @@ class SourcePackageWorkflowTests(unittest.TestCase):
     def test_jobs_work_in_public_repositories_and_use_explicit_event_sha(self):
         for workflow, source in (("ci", self.ci), ("package", self.package)):
             for name, steps in workflow_job_steps(workflow).items():
+                steps = steps or workflow_job_steps("ci-image")[name]
                 with self.subTest(workflow=workflow, job=name):
                     checkout = next(
                         step
@@ -879,7 +1026,7 @@ class WebsiteAggregateTests(unittest.TestCase):
         self.aggregate = next(
             step["run"]
             for step in self.job_config["private-website"]["steps"]
-            if step.get("id") == "aggregate"
+            if step.get("id") == "private-website"
         )
 
     @staticmethod
@@ -931,7 +1078,8 @@ class WebsiteAggregateTests(unittest.TestCase):
         aggregate = self.jobs["private-website"]
         self.assertIn("timeout-minutes: 3", aggregate)
         self.assertIn(
-            "id: aggregate\n        if: always() && !cancelled()", aggregate
+            "id: private-website\n        if: always() && !cancelled()",
+            aggregate,
         )
         self.assertIn(
             (
@@ -1416,14 +1564,16 @@ class CoreAggregateTests(unittest.TestCase):
         self.assertIn(
             "needs: [lint, core-source, core-host, "
             "core-host-contracts, core-host-docker, core-api, "
-            "web-static, image-policy, k3s-offline, python-coverage]",
+            "web-static, image-policy, k3s-offline, python-coverage, "
+            "prepare-ci-image]",
             validate,
         )
         self.assertIn("if: always()", validate)
         self.assertIn("if: cancelled()\n        run: exit 1", validate)
         self.assertNotIn("continue-on-error", validate)
         self.assertLess(
-            validate.index('test "$LINT_RESULT"'), validate.index("uses:")
+            validate.index('test "$LINT_RESULT"'),
+            validate.index("*checkout-ci-image-source"),
         )
         source = self.jobs["core-source"]
         self.assertIn("needs: prepare-ci-image", source)
