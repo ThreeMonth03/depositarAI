@@ -171,6 +171,14 @@ class CandidateCLIInputTests(unittest.TestCase):
                 read.assert_not_called()
 
 
+# The child's input deadline is 0.2 s. A child that waits for EOF never exits
+# while stdin stays open, so the wait limit detects that regression. The exit
+# budget only bounds interpreter startup, which takes seconds when parallel CI
+# lanes share the CPUs.
+EXIT_BUDGET_S = 20
+EOF_WAIT_LIMIT_S = 30
+
+
 class CandidateCLIProcessTests(unittest.TestCase):
     def arguments(self):
         return [
@@ -277,7 +285,7 @@ class CandidateCLIProcessTests(unittest.TestCase):
         writer.start()
         started = time.monotonic()
         try:
-            process.wait(timeout=5)
+            process.wait(timeout=EOF_WAIT_LIMIT_S)
             output, errors = process.stdout.read(), process.stderr.read()
         finally:
             cancelled.set()
@@ -293,7 +301,7 @@ class CandidateCLIProcessTests(unittest.TestCase):
             process.stderr.close()
         self.assertFalse(writer.is_alive())
         self.assertEqual(process.returncode, 1)
-        self.assertLess(time.monotonic() - started, 4)
+        self.assertLess(time.monotonic() - started, EXIT_BUDGET_S)
         self.assertEqual(
             json.loads(output), {"error": "shared_backend_query_input_timeout"}
         )
