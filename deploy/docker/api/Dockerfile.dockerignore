@@ -33,3 +33,5 @@ search/operations/**
 search/operations/shared/**
 !search/operations/shared/__init__.py
 !search/operations/shared/runtime_probe.py
+!scripts/ci/install-os-packages.sh
+!scripts/ci/os-packages/bookworm.packages

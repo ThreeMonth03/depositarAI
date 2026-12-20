@@ -86,3 +86,5 @@
 !search/web/origin.py
 !search/web/public_reply.py
 !search/web/public_models.py
+!scripts/ci/install-os-packages.sh
+!scripts/ci/os-packages/bookworm.packages
