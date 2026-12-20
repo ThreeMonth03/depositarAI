@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from dataclasses import dataclass
+from typing import Literal
 
 from .calendar_eras import number
 from .calendar_masking import without_quoted_titles
@@ -274,6 +275,7 @@ _KEEP_SWITCH_AREA = re.compile(
     r"[\s.!?。]*$",
     re.I,
 )
+_EN_RESOLUTION = r"(?:hourly|daily|weekly|monthly|yearly|annual)"
 _HAN_RESOLUTION = rf"每(?:{NUMBER_WORD})?(?:小[時时]|[日天週周月年])"
 _RESULT_REFERENCE = re.compile(
     r"(?:(?:[\w-]+\s+)*ones|(?:only\s+)?"
@@ -289,11 +291,30 @@ _RESULT_REFERENCE = re.compile(
     re.I,
 )
 _RESULT_RESOLUTION = re.compile(
-    r"(?:only\s+)?(?:the\s+)?(hourly|daily|weekly|monthly|yearly|annual)"
+    rf"(?:only\s+)?(?:the\s+)?({_EN_RESOLUTION})"
     r"\s+ones?|"
     rf"(?:只[看找要]\s*)?({_HAN_RESOLUTION})的?",
     re.I,
 )
+# An unqualified cadence describes the data's temporal resolution. A cadence
+# explicitly attached to updates describes a separate facet. A unit that
+# begins a longer word, as in 每年度 or 每週期, is not a cadence.
+_HAN_CADENCE = (
+    rf"{_HAN_RESOLUTION}(?![度級级份齡龄]|(?<=[週周])[期年]|(?<=天)然)"
+)
+_QUALIFIER = (
+    rf"(?P<update>(?<![\w-])(?:updated\s+{_EN_RESOLUTION}"
+    rf"|{_EN_RESOLUTION}\s+updates?)(?![\w-])|{_HAN_RESOLUTION}更新)"
+    rf"|(?P<resolution>(?<![\w-]){_EN_RESOLUTION}(?:\s+resolution)?(?![\w-])"
+    rf"|{_HAN_CADENCE}(?:解析度|分辨率)?)"
+)
+_TOPIC_QUALIFIER = re.compile(_QUALIFIER, re.I)
+_QUALIFIER_OPERAND = re.compile(
+    rf"(?:(?:only\s+)?(?:the\s+)?(?:ones?\s+)?|(?:只[看找要]\s*)?)"
+    rf"(?:{_QUALIFIER})(?:\s+ones?|的)?",
+    re.I,
+)
+_QUALIFIER_SWITCH = re.compile(rf"(?:{REPLACEMENT})\s*")
 _SWITCH_CLAUSE_BREAK = re.compile(r"[,、;。!?]|\.(?![a-zA-Z0-9])")
 _RETAIN_CONDITIONS = re.compile(
     r"沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]|照之前"
@@ -347,6 +368,40 @@ def stated_result_resolution(query):
     if match := _RESULT_RESOLUTION.fullmatch(target):
         return match[1] or match[2]
     return None
+
+
+def qualifier_edit(
+    query, subject
+) -> tuple[Literal["update", "resolution"], str] | None:
+    """Read a literal qualifier operand for a replacement or subject set."""
+    target = switch_operand(query)
+    if target is None and (cue := _QUALIFIER_SWITCH.match(query)):
+        target = query[cue.end() :]
+    if target is None:
+        if subject is None or subject.operation != "set":
+            return None
+        # A subject set can provide the edit type. The whole turn must still
+        # name a qualifier, so a new title mentioning a cadence stays a title.
+        target = query
+    match = _QUALIFIER_OPERAND.fullmatch(target.strip(" .!?。！？"))
+    if match is None:
+        return None
+    if update := match["update"]:
+        return "update", update
+    return "resolution", match["resolution"]
+
+
+def topic_qualifiers(topic, *, trailing):
+    """Yield the contiguous modifiers at one edge, from outside in."""
+    matches = list(_TOPIC_QUALIFIER.finditer(without_quoted_titles(topic)))
+    edge = len(topic) if trailing else 0
+    for match in reversed(matches) if trailing else matches:
+        start, end = match.span()
+        gap = topic[end:edge] if trailing else topic[edge:start]
+        if gap.strip():
+            break
+        yield match
+        edge = start if trailing else end
 
 
 def names_result_subject(query):

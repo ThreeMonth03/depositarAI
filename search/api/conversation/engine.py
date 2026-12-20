@@ -1939,19 +1939,29 @@ def _grounded_search(
 
 
 async def _prepare_decided_plan(
-    plan, request, raw, original, planning_request, waived, text, translate
+    plan, request, raw, original, inputs, waived, translate, settings
 ):
     if isinstance(plan, TurnResponse):
         return plan
+    text = inputs.evidence
     if plan.browse and not request.state.topic:
-        return _apply_grounded_subject_and_place(plan, planning_request)
+        return _apply_grounded_subject_and_place(plan, inputs.request)
     if not (plan.decisions and plan.decisions.subject):
         legacy = place_check.keep_nearby_refinement(
             plan, request, raw, _read_value(text.clauses)
         )
         plan = _keep_decided_operands(plan, legacy)
-    plan = _apply_grounded_subject_and_place(plan, planning_request)
-    plan = await _ground_action(plan, request, text, translate)
+    plan = _apply_grounded_subject_and_place(plan, inputs.request)
+    clauses = _read_value(text.clauses)
+    plan = await action_check.ground_search_action(
+        plan,
+        request,
+        text,
+        translate,
+        clauses,
+        _switches_topic(request, clauses),
+        settings=settings,
+    )
     if request.state.browse:
         plan = action_check.browse_followup(plan, request, text)
     if not (plan.decisions and plan.decisions.time):
@@ -1959,18 +1969,6 @@ async def _prepare_decided_plan(
             plan, original, waived, extract.read_text(original)
         )
     return plan
-
-
-async def _ground_action(plan, request, text, translate):
-    clauses = _read_value(text.clauses)
-    return await action_check.ground_search_action(
-        plan,
-        request,
-        text,
-        translate,
-        clauses,
-        _switches_topic(request, clauses),
-    )
 
 
 def _switch_base(request, plan):
@@ -2394,10 +2392,10 @@ async def _plan(
             request,
             raw,
             original,
-            inputs.request,
+            inputs,
             waived,
-            text,
             translate,
+            settings,
         )
     sources = files_check.format_sources(
         original,

@@ -1,9 +1,12 @@
 """Check search actions after the planner proposes them."""
 
+import asyncio
 import re
 
 from search.catalog.policy import CATALOG_FIELDS
+from search.catalog.query import MAX_QUERY_CHARS
 
+from ...shared.catalog import catalog_has_exact_title
 from ...shared.stages import (
     Action,
     current_trace,
@@ -14,8 +17,10 @@ from .. import cues, extract
 from ..choice_grounding import (
     is_result_reference,
     names_result_subject,
+    qualifier_edit,
     refers_to_result_subset,
     stated_result_resolution,
+    topic_qualifiers,
 )
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..file_grounding import stated_formats
@@ -193,7 +198,11 @@ def _matches_committed_search(previous, state):
     )
 
 
-async def ground_search_action(plan, request, text, translate, clauses, cue):
+async def ground_search_action(
+    plan, request, text, translate, clauses, cue, *, settings
+):
+    if refined := await _replace_qualifier(plan, request, settings):
+        return refined
     if _narrows_results(plan, request):
         return _refine_result_subset(plan, request)
     # The full switch cue deliberately stops at explicit continuity wording.
@@ -216,6 +225,93 @@ async def ground_search_action(plan, request, text, translate, clauses, cue):
     if english and forms:
         plan = language_check.with_topic_zh(plan, forms[0])
     return ground_topic(plan, request, text, switch_cue=cue, forms=forms)
+
+
+async def _replace_qualifier(plan, request, settings):
+    old = request.state.topic
+    if not old or request.pending or isinstance(request, ChoiceTurn):
+        return None
+    subject = plan.decisions.subject if plan.decisions else None
+    edit = qualifier_edit(request.query, subject)
+    if edit is None:
+        return None
+    family, value = edit
+    edges = (
+        tuple(topic_qualifiers(old, trailing=True)),
+        tuple(topic_qualifiers(old, trailing=False)),
+    )
+    previous = next(
+        (
+            match
+            for edge in edges
+            for match in edge
+            if match.lastgroup == family
+        ),
+        None,
+    )
+    if previous is None and _narrows_results(plan, request):
+        return None
+    if not _keeps_script(old, value, previous):
+        return None
+    topic = f"{old} {value}"
+    if previous is not None and not await asyncio.to_thread(
+        _qualifier_in_title, old, previous, edges, settings
+    ):
+        start, end = previous.span()
+        topic = old[:start] + value + old[end:]
+    return replace_plan_topic(
+        plan.model_copy(update={"action": "refine"}),
+        topic if len(topic) <= MAX_QUERY_CHARS else None,
+    )
+
+
+def _qualifier_in_title(topic, previous, edges, settings):
+    # An exact saved title remains literal even after adding a modifier
+    # outside it. Preserve it when the title catalog cannot be checked.
+    start, end = previous.span()
+    titles = (
+        topic,
+        *(
+            topic[: match.start()]
+            for match in edges[0]
+            if match.start() >= end
+        ),
+        *(topic[match.end() :] for match in edges[1] if match.end() <= start),
+    )
+    return any(
+        catalog_has_exact_title(settings, title, if_unavailable=True)
+        for title in titles
+    )
+
+
+def _keeps_script(topic, value, previous):
+    # A replacement keeps the replaced qualifier's language and an addition
+    # keeps the topic's. Neither mixes Traditional and Simplified forms.
+    reference, rest = topic, topic
+    if previous is not None:
+        start, end = previous.span()
+        reference, rest = previous[0], topic[:start] + topic[end:]
+    if needs_translation(value) != needs_translation(reference):
+        return False
+    added, kept = _han_forms(value), _han_forms(rest)
+    return not (added and kept and added != kept)
+
+
+def _han_forms(text):
+    """Name the script of each character that only Big5 or only GB2312 has."""
+    return {
+        "traditional" if big5 else "simplified"
+        for char in text
+        if (big5 := _encodes(char, "big5")) != _encodes(char, "gb2312")
+    }
+
+
+def _encodes(char, codec):
+    try:
+        char.encode(codec)
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _narrows_results(plan, request):
