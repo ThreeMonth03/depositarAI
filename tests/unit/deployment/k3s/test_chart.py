@@ -13,7 +13,7 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import yaml
 
@@ -41,6 +41,51 @@ CPU_VALUES = DEPLOY / "k3s/values-shadow-cpu.yaml"
 STAGING_VALUES = Path(__file__).with_name("values-staging.yaml")
 NAMESPACE = "depositarai-shadow"
 KUBERNETES_VERSION = "1.36.0"
+DRAIN_ALLOWANCE_SECONDS = 130
+# Deployments on the request path: public edge, web-nginx, web and the API.
+# A RollingUpdate one behind a Service drains while the Service moves traffic
+# to the surge Pod. A Recreate Deployment has no other endpoint, so a preStop
+# delay and a longer grace period would only extend its outage.
+SERVING = {"public-edge", "web-nginx", "web", "conversation-api"}
+ROLLING_SERVING = SERVING - {"public-edge"}
+
+
+def prestop_sleep(container):
+    hook = container.get("lifecycle", {}).get("preStop", {})
+    return hook.get("sleep", {}).get("seconds", 0)
+
+
+def assert_pod_drains(test, pod):
+    grace = pod.get("terminationGracePeriodSeconds", 0)
+    for container in pod["containers"]:
+        with test.subTest(container=container["name"]):
+            delay = prestop_sleep(container)
+            test.assertGreater(delay, 0, "native preStop sleep is required")
+            test.assertGreater(grace, delay + DRAIN_ALLOWANCE_SECONDS)
+
+
+def drained_deployments(test, objects):
+    """Check the drain rule and return the rolling and Recreate names."""
+    objects = list(objects)
+    # The chart names each Service after the Deployment it serves.
+    services = {
+        o["metadata"]["name"] for o in objects if o["kind"] == "Service"
+    }
+    rolling, recreated = set(), set()
+    for row in objects:
+        if row["kind"] != "Deployment":
+            continue
+        name, pod = row["metadata"]["name"], row["spec"]["template"]["spec"]
+        strategy = row["spec"].get("strategy", {}).get("type", "RollingUpdate")
+        with test.subTest(deployment=name, strategy=strategy):
+            if strategy == "Recreate":
+                test.assertNotIn("terminationGracePeriodSeconds", pod)
+                test.assertFalse(any(map(prestop_sleep, pod["containers"])))
+                recreated.add(name)
+            elif name in SERVING & services:
+                assert_pod_drains(test, pod)
+                rolling.add(name)
+    return rolling, recreated
 
 
 def rewrite_fixture(root, script):
@@ -402,6 +447,8 @@ class AssetsTests(unittest.TestCase):
         self.assertIn("ssl_verify_client on;", edge["config.yaml"])
         self.assertIn("listen 127.0.0.1:9443 ssl;", edge["config.yaml"])
         gateway = data["gatewaySettings"]["active.conf"]
+        bound = f"worker_shutdown_timeout {DRAIN_ALLOWANCE_SECONDS}s;\n"
+        self.assertTrue(gateway.startswith(bound))
         self.assertIn("ssl_verify_client on;", gateway)
         self.assertIn("if ($ssl_client_serial != AA)", gateway)
         self.assertIn("server web:8000;", gateway)
@@ -537,6 +584,11 @@ class HelmTests(unittest.TestCase):
             for pod in cls.pods.values()
             for c in pod["containers"]
         }
+
+    def test_only_rolling_serving_deployments_drain(self):
+        rolling, recreated = drained_deployments(self, self.objects)
+        self.assertEqual(ROLLING_SERVING, rolling)
+        self.assertIn("public-edge", recreated)
 
     def test_conversation_images_and_pods_declare_the_same_contract(self):
         key = "io.depositar.ai.conversation.version"
@@ -1402,6 +1454,15 @@ class CatalogStagingChartTests(unittest.TestCase):
 
 
 class CPUShadowTests(unittest.TestCase):
+    def test_recreated_deployments_do_not_drain(self):
+        result = helm("-f", str(CPU_VALUES))
+        self.assertEqual(0, result.returncode, result.stderr)
+        rolling, recreated = drained_deployments(
+            self, yaml.safe_load_all(result.stdout)
+        )
+        self.assertEqual(set(), rolling)
+        self.assertLessEqual({"web", "web-nginx", "public-edge"}, recreated)
+
     def test_cpu_rehearsal_uses_the_prepared_public_refs(self):
         images = {
             name: f"example.test/{name}@sha256:{i:064x}"
@@ -1661,6 +1722,42 @@ class CutoverChartTests(unittest.TestCase):
             "cutover.publicOrigin=https://office.example.test,placement.gpuNodeLabel=",
             *settings,
         )
+
+    def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
+        from search.operations.deployment import k3s_refresh
+
+        result = self.render(
+            "--set-string", "cutover.refreshSlot=0123456789abcdef"
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        objects = list(yaml.safe_load_all(result.stdout))
+        rolling, recreated = drained_deployments(self, objects)
+        self.assertEqual(ROLLING_SERVING, rolling)
+        self.assertIn("public-edge", recreated)
+        seed = next(
+            obj
+            for obj in objects
+            if obj["kind"] == "Deployment"
+            and obj["metadata"]["name"] == "conversation-api"
+        )
+        cluster = Mock(key="fixture")
+        cluster.get.return_value = seed
+        active = {"slot": "seed"}
+        for slot in ("0123456789abcdef", "fedcba9876543210"):
+            k3s_refresh.deploy(
+                cluster,
+                "catalog",
+                active,
+                {"slot": slot, "bundle_id": "a" * 64, "manifest": "b" * 64},
+                {},
+                "fixture",
+            )
+            args, fields = cluster.create.call_args
+            self.assertEqual(("Deployment", f"conversation-api-{slot}"), args)
+            deployment = fields["spec"]
+            assert_pod_drains(self, deployment["template"]["spec"])
+            cluster.get.return_value = {"spec": deployment}
+            active = {"slot": slot}
 
     def test_trace_is_off_by_default(self):
         result = self.render("--set", "cutover.redisEnabled=true")

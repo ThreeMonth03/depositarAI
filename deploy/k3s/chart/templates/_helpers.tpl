@@ -190,6 +190,12 @@ timeoutSeconds: 5
   {{- if .sidecar }}
   restartPolicy: Always
   {{- end }}
+  {{- with .preStopSeconds }}
+  lifecycle:
+    preStop:
+      sleep:
+        seconds: {{ . }}
+  {{- end }}
   {{- with $c.command }}
   command: {{ . | toJson }}
   {{- end }}
