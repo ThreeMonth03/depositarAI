@@ -182,8 +182,7 @@ def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
         elif left == right == "skipped" and name in hosted["scope_skips"]:
             rows.append((name, "match", "local and hosted skipped by scope"))
         elif name in required or right == "skipped" or {left, right} <= RAN:
-            status = "match" if left == right == "fail" else "mismatch"
-            rows.append((name, status, f"local {left}, hosted {right}"))
+            rows.append((name, "mismatch", f"local {left}, hosted {right}"))
     rows.extend(hosted_only_failures(hosted, scoped, required & hosted_only))
     return [
         ("Checks passed", "match", str(passed)),
