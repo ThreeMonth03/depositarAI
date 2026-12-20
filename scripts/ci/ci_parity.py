@@ -14,6 +14,7 @@ from scripts.ci.ci_image import ROOT
 from scripts.ci.ci_image_dev import TEMP_ROOT, git
 from scripts.ci.ci_image_receipt import (
     RAN,
+    hosted_skip,
     load_receipt,
     outcome,
     validate_receipt,
@@ -63,6 +64,23 @@ def hosted_receipts(directory: Path) -> list[dict]:
     return [load_receipt(path) for path in paths]
 
 
+def legacy_hosted_events(commit: str, jobs: dict, read_git) -> None:
+    """Apply declarations to pre-policy receipts with identical workflows."""
+    if any("hosted_events" in job for job in jobs.values()):
+        return
+    current = tomllib.loads(read_git("show", f"HEAD:{MANIFEST}"))["jobs"]
+    for name, job in jobs.items():
+        entry = current.get(name, {})
+        if "hosted_events" not in entry or any(
+            job.get(key) != entry[key] for key in ("workflow", "job", "step")
+        ):
+            continue
+        path = f".github/workflows/{entry['workflow']}.yml"
+        if not read_git("diff", "--name-only", commit, "HEAD", "--", path):
+            job["hosted_events"] = entry["hosted_events"]
+            job["hosted_event_guard"] = entry.get("hosted_event_guard")
+
+
 def source(commit: str, *, read_git=None) -> tuple[str, dict]:
     if read_git is None:
         read_git = partial(git, ROOT)
@@ -71,6 +89,7 @@ def source(commit: str, *, read_git=None) -> tuple[str, dict]:
             raise ValueError("receipt commit does not name a Git commit")
         tree = read_git("rev-parse", f"{commit}^{{tree}}")
         jobs = tomllib.loads(read_git("show", f"{commit}:{MANIFEST}"))["jobs"]
+        legacy_hosted_events(commit, jobs, read_git)
     except subprocess.CalledProcessError as error:
         raise ValueError("receipt commit or manifest unavailable") from error
     return tree, jobs
@@ -93,12 +112,15 @@ def identity_rows(local: dict, hosted: list[dict], tree: str) -> list[Row]:
 
 
 def combine_checks(hosted: list[dict]) -> dict:
+    event = hosted[0].get("event")
     lanes = {}
     for report in hosted:
+        if report.get("event") != event:
+            raise ValueError("hosted receipts disagree on the workflow event")
         if lanes.keys() & report["lanes"].keys():
             raise ValueError("hosted receipts contain duplicate check IDs")
         lanes.update(report["lanes"])
-    return {"lanes": lanes}
+    return {"event": event, "lanes": lanes}
 
 
 def _required_checks(jobs: dict) -> set[str]:
@@ -112,6 +134,17 @@ def _required_checks(jobs: dict) -> set[str]:
     return required
 
 
+def _expected_skip_row(
+    name: str, left: str, right: str, event: str, job: dict
+) -> Row:
+    expected = {"skipped"}
+    if job.get("hosted_event_guard") == "job":
+        expected.add("missing")
+    agrees = right in expected and left in {"pass", "skipped"}
+    status = "match" if agrees else "mismatch"
+    return name, status, f"local {left}, hosted {right} (expected on {event})"
+
+
 def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
     required = _required_checks(jobs)
     hosted_only = {
@@ -121,15 +154,17 @@ def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
     }
     rows = []
     passed = 0
+    event = hosted.get("event")
     for name in sorted(jobs.keys() - hosted_only):
         left, right = outcome(local, name), outcome(hosted, name)
-        if name not in required and not (left in RAN and right in RAN):
-            continue
-        if left == right == "pass":
+        job = jobs[name]
+        if event and hosted_skip(job, event):
+            rows.append(_expected_skip_row(name, left, right, event, job))
+        elif left == right == "pass":
             passed += 1
-            continue
-        status = "match" if left == right == "fail" else "mismatch"
-        rows.append((name, status, f"local {left}, hosted {right}"))
+        elif name in required or right == "skipped" or {left, right} <= RAN:
+            status = "match" if left == right == "fail" else "mismatch"
+            rows.append((name, status, f"local {left}, hosted {right}"))
     return [
         ("Checks passed", "match", str(passed)),
         *rows,

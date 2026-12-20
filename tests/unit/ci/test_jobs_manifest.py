@@ -158,6 +158,35 @@ def test_manifest_covers_hosted_check_steps_in_both_directions():
     check_manifest(ROOT / WORKFLOWS, manifest(ROOT))
 
 
+def guarded_events(definition):
+    condition = definition.get("if", "")
+    condition = condition.removeprefix("${{").removesuffix("}}").strip()
+    if condition in ("", "github.event.pull_request.draft != true"):
+        return None
+    match = re.fullmatch(r"github\.event_name == '([a-z_]+)'", condition)
+    assert match, f"unsupported hosted condition {condition!r}"
+    return {match[1]}
+
+
+def test_ci_image_hosted_events_match_workflow_conditions():
+    definitions = dict(workflow_jobs(ROOT / WORKFLOWS))
+    for name, entry in manifest(ROOT).items():
+        if entry.get("environment") != "ci-image":
+            continue
+        job = definitions[entry["workflow"], entry["job"]]
+        step = next(step for step in job["steps"] if step.get("id") == name)
+        job_events = guarded_events(job)
+        guards = [
+            events for events in (job_events, guarded_events(step)) if events
+        ]
+        expected = sorted(set.intersection(*guards)) if guards else None
+        assert entry.get("hosted_events") == expected, name
+        job_guard = expected is not None and job_events == set(expected)
+        assert entry.get("hosted_event_guard") == (
+            "job" if job_guard else None
+        ), name
+
+
 def test_migrated_core_and_k3s_checks_use_the_same_local_command():
     jobs = manifest(ROOT)
     for name in (

@@ -5,6 +5,16 @@ environment = "ci-image"
 [jobs.web]
 container = false
 environment = "ci-image"
+hosted_events = ["pull_request"]
+
+[jobs.coverage]
+container = false
+environment = "ci-image"
+workflow = "ci"
+job = "coverage"
+step = "Test"
+hosted_events = ["pull_request"]
+hosted_event_guard = "job"
 
 [jobs.docs]
 container = false

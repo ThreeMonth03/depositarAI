@@ -157,10 +157,14 @@ def job_results(jobs: dict, job_name: str, steps: dict) -> dict:
     return results
 
 
+def hosted_skip(job: dict, event: str | None) -> bool:
+    events = job.get("hosted_events")
+    return events is not None and event is not None and event not in events
+
+
 def job_passed(jobs: dict, lanes: dict, event: str) -> bool:
     for name, lane in lanes.items():
-        pr_only = jobs[name].get("scope") == "pull_request"
-        expected = "skipped" if pr_only and event != "pull_request" else "pass"
+        expected = "skipped" if hosted_skip(jobs[name], event) else "pass"
         if lane["result"] != expected:
             return False
     return True
