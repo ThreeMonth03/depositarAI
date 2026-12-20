@@ -77,14 +77,19 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 topic="harbor depths",
                 formats=include("CSV", "PDF"),
             )
+        supported = excluded in {"ZIP", "PDF"}
+        operand = {
+            "include": {"mode": "any", "values": included}
+            if included
+            else "keep",
+            "exclude": [excluded],
+        }
         result = self.planned_turn(
             query,
             prior,
             action="refine" if action == "refine" else "new_search",
             topic=None if action == "refine" else topic,
-            formats=include(excluded)
-            if excluded in {"ZIP", "PDF"}
-            else "keep",
+            formats=operand if supported else "keep",
             decisions=decisions(
                 None if action == "refine" else topic,
                 date=decision("keep", "time", source="previous"),
@@ -99,7 +104,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
         committed = excluded in (applied or {}).get("exclude", [])
         omitted = excluded in " ".join(result["notices"])
         self.assertNotEqual(committed, omitted, result)
-        self.assertEqual(excluded in {"ZIP", "PDF"}, committed)
+        self.assertEqual(supported, committed)
 
     def test_format_in_title_or_not_only_is_not_excluded(self):
         for query, topic in (
@@ -302,7 +307,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertEqual("reversed_time", result["reason"])
                 self.assertEqual(prior, result["state"])
 
-    def test_open_whole_years_replace_a_closed_planner_year(self):
+    def test_open_whole_years_disclose_a_closed_planner_year(self):
         for query, topic, upper in (
             ("Seal counts for 2014 or earlier", "Seal counts", True),
             ("Fire permits for 2014 or before", "Fire permits", True),
@@ -318,15 +323,18 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
             ("查診所名冊，到2014年為止", "診所名冊", True),
         ):
             with self.subTest(query=query):
-                state = self.planned_turn(
+                result = self.planned_turn(
                     query, topic=topic, time={"start": "2014", "end": "2014"}
-                )["state"]
+                )
+                self.assertIsNone(result["state"]["time"])
+                self.assertIn("2014", " ".join(result["notices"]))
                 interval = (
                     {"start": None, "end": "2014"}
                     if upper
                     else {"start": "2014", "end": None}
                 )
-                self.assertEqual(interval, state["time"])
+                result = self.planned_turn(query, topic=topic, time=interval)
+                self.assertEqual(interval, result["state"]["time"])
 
     def test_named_year_role_and_quotes(self):
         for query, topic, omitted in (

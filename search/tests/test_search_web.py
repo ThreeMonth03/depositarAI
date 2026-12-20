@@ -1846,12 +1846,7 @@ class WebHTTPTests(unittest.TestCase):
 
                 reply = self.reference_turn(f"改成 {previous}", 3)
                 self.assertEqual(reply.state, original)
-                payload = next(
-                    data
-                    for op, data, _ in backend.calls
-                    if op == "conversation_plan"
-                )
-                self.assertIsNone(payload["pending"])
+                self.assertIsNone(self.upstream.calls[-1]["pending"])
                 self.assertIsNone(self.store.get(self.token).pending)
         self.assertEqual(len(requests), 2)
         self.assertEqual(requests[0], requests[1])

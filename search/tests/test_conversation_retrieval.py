@@ -2674,13 +2674,12 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
         }
 
     def test_explicit_all_wording_commits_every_format(self):
-        # Reported: the model read 要有 CSV 也要有 PDF as any one of them.
         value = self.turn(
             "河川資料，要有 CSV 也要有 PDF，但不要 ZIP 跟 SHP，2023 年第一季",
             topic="河川",
             time_op="set",
             time={"start": "2023-01", "end": "2023-03"},
-            formats=include("CSV", "PDF", exclude=["ZIP", "SHP"]),
+            formats=include("CSV", "PDF", mode="all", exclude=["ZIP", "SHP"]),
         )
         self.assertEqual(
             (
@@ -2701,7 +2700,9 @@ class FormatConditionAcceptanceTests(unittest.TestCase):
             ("找河川資料，CSV 和 PDF 其中一個可有可無", "any"),
         ):
             with self.subTest(query=query):
-                value = self.turn(query, formats=include("CSV", "PDF"))
+                value = self.turn(
+                    query, formats=include("CSV", "PDF", mode=mode)
+                )
                 self.assertEqual(
                     formats(["CSV", "PDF"], mode=mode),
                     value["state"]["formats"],

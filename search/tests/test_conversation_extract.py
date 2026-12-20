@@ -347,7 +347,7 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
                             [
                                 f"WARNING:{LOGGER.name}:conversation_failed "
                                 f"request_id={request_id} "
-                                "stage=scope kind=ValueError"
+                                "stage=scope kind=TypeError"
                             ],
                             captured.output,
                         )
@@ -431,8 +431,8 @@ class ReadOrderingTests(unittest.IsolatedAsyncioTestCase):
         read_cue = extract.cue_text
         for query, persistent in product(
             (
-                "change dates to 2024-02-30, only .tiff files",
-                "日期改成 2024-02-30，只要 .tiff 檔案",
+                "change dates to 2024-02-30, suffix: tiff",
+                "日期改成 2024-02-30，副檔名：tiff",
             ),
             (False, True),
         ):

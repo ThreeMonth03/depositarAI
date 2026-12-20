@@ -903,7 +903,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 ("2010", "2015"),
                 ("2010", "2018-12-31"),
             ),
-            ("從 2012 年起", ("2015", "2018"), ("2012", "2018")),
+            ("從 2012 年起", ("2015", "2018"), ("2012", None)),
         ):
             with self.subTest(query=query):
                 previous = SearchState(
@@ -933,7 +933,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                         {
                             "start": new[0] + "-01-01",
                             "end": new[1] + "-12-31"
-                            if len(new[1]) == 4
+                            if new[1] and len(new[1]) == 4
                             else new[1],
                         }
                     ],

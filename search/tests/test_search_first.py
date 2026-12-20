@@ -231,7 +231,7 @@ class SearchFirstHTTPTests(unittest.TestCase):
                     **PLAN,
                     "topic": topic,
                     "formats": {"include": "keep", "exclude": ["ZIP"]},
-                    "extensions": include(*suffixes),
+                    "extensions": include(*suffixes, mode="all"),
                 }
                 reply = self.search(query)
                 applied = reply["search"]["applied_conditions"]
@@ -591,7 +591,9 @@ class SearchFirstHTTPTests(unittest.TestCase):
                     "action": "refine",
                     "topic": None,
                     "time_op": "set",
-                    "time": {"start": proposed, "end": proposed},
+                    "time": expected
+                    if omitted is None
+                    else {"start": proposed, "end": proposed},
                     "decisions": {
                         "time": {
                             "operation": "set",
@@ -644,7 +646,7 @@ class SearchFirstHTTPTests(unittest.TestCase):
                 self.backend.plan = {
                     **PLAN,
                     "topic": topic,
-                    "extensions": include("txt", "rdf"),
+                    "extensions": include("txt", "rdf", mode="all"),
                     "decisions": {
                         field: {
                             "operation": "clear",
