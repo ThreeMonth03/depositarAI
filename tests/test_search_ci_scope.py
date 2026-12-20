@@ -1204,6 +1204,11 @@ class SearchCIStyleInvocationTests(unittest.TestCase):
         self.assertEqual("format", calls[1][calls[1].index("ruff") + 1])
 
 
+# A safety net for a hung collection, not a speed check: pytest collection
+# takes several seconds when parallel CI lanes share the CPUs.
+COLLECT_TIMEOUT_S = 120
+
+
 @cache
 def collected_runtime_ids(selector):
     result = subprocess.run(
@@ -1221,7 +1226,7 @@ def collected_runtime_ids(selector):
         capture_output=True,
         text=True,
         check=True,
-        timeout=30,
+        timeout=COLLECT_TIMEOUT_S,
     )
     return [line for line in result.stdout.splitlines() if "::" in line]
 
@@ -2311,7 +2316,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
                     cwd=self.root,
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=COLLECT_TIMEOUT_S,
                 )
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(diagnostic, result.stderr)
