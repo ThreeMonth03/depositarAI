@@ -18,7 +18,9 @@ BATCH_COLD_START_S = 0.75
 BATCH_MIN_ESTIMATE_S = 0.05
 BATCH_MAX_ESTIMATE_S = 3.0
 REQUEST_PROBE_INTERVAL_S = 30
-batch_metrics = ContextVar("reranker_batch_metrics", default=None)
+batch_metrics: ContextVar[list[list[int]] | None] = ContextVar(
+    "reranker_batch_metrics", default=None
+)
 
 MODEL_HASHES = {
     "model.safetensors": MODEL_SHA256,
@@ -125,7 +127,7 @@ class Ranker:
                     .tolist()
                 )
         finally:
-            if tick is not None and mask is not None:
+            if metrics is not None and tick is not None and mask is not None:
                 elapsed = perf_counter_ns() - tick
                 count = mask.sum().item()
                 if type(count) is int:

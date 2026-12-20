@@ -212,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(504, {"error": "timeout"})
         except (ValueError, UnicodeError, RecursionError, OSError):
             return self.reply(400, {"error": "invalid_request"})
-        metrics = []
+        metrics: list[list[int]] = []
         token = batch_metrics.set(metrics)
         try:
             status, value = self._rank_before(query, passages, deadline)
