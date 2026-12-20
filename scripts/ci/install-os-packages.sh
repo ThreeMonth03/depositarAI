@@ -35,26 +35,27 @@ read_floor() {
 }
 
 apt_patch() {
-    pending=
+    # Replace consumed specs with the names of packages needing upgrades.
     for spec; do
+        shift
         read_floor "$spec"
         if ! dpkg --compare-versions "$installed" ge "$minimum"; then
-            pending="$pending $package"
+            set -- "$@" "$package"
         fi
     done
-    if [ -n "$pending" ]; then
+    if [ "$#" -gt 0 ]; then
         apt_update
-        # The package names are whitespace-delimited and globbing is disabled.
-        # shellcheck disable=SC2086
-        apt_install --only-upgrade $pending
+        apt_install --only-upgrade "$@"
     fi
-    for spec; do
+    while IFS= read -r spec; do
         read_floor "$spec"
         if ! dpkg --compare-versions "$installed" ge "$minimum"; then
             printf 'Package %s did not reach security floor %s\n' "$package" "$minimum" >&2
             exit 1
         fi
-    done
+    done <<EOF
+$entries
+EOF
 }
 
 manifest=$1
@@ -65,10 +66,12 @@ entries=$(awk -v section="[$profile]" '
     selected && NF && !/^#/ { print }
 ' "$manifest")
 test -n "$entries"
-set -f
-# Each selected line is one package specification or the snapshot timestamp.
-# shellcheck disable=SC2086
-set -- $entries
+set --
+while IFS= read -r entry; do
+    set -- "$@" "$entry"
+done <<EOF
+$entries
+EOF
 
 case "$profile" in
     ci) install_ci "$@" ;;

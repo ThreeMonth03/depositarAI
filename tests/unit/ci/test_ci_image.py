@@ -26,6 +26,7 @@ def image_inputs(root: Path) -> tuple[Path, ...]:
         ci_image.DOCKERFILE,
         ci_image.DOCKERIGNORE,
         ci_image.TOOLS,
+        ci_image.OS_PACKAGES,
         Path("scripts/ci/install-a.sh"),
         Path("scripts/ci/install-z.sh"),
     )
