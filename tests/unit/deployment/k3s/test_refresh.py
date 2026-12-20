@@ -8,7 +8,7 @@ import sys
 import time
 import unittest
 from configparser import ConfigParser
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
@@ -266,7 +266,7 @@ class RefreshTests(unittest.TestCase):
         self.deploy_candidate = refresh.deploy
         self.manifests = {"seed": bundle.manifest_sha256}
         self.indexes = {self.seed.index: self.seed}
-        self.standbys = {}
+        self.standbys = {refresh.API: self.deployment("seed")}
         self.scale_error = None
         self.users = {}
         self.probes = []
@@ -336,7 +336,9 @@ class RefreshTests(unittest.TestCase):
         self.tls_check.side_effect = (
             refresh.k3s_certificates.CertificateRefusal(report)
         )
-        self.assertEqual((1, report), self.run_cli())
+        self.assertEqual(
+            (1, {**report, "idle_api": "skipped"}), self.run_cli()
+        )
         self.assertFalse((self.root / refresh.STATE).exists())
         self.assertEqual([], self.patches)
 
@@ -416,40 +418,8 @@ class RefreshTests(unittest.TestCase):
                 "deployment/" + refresh.name(self.routed), args[0]
             )
             return None
-        if verb == "get" and kind == "deployment":
-            if "--ignore-not-found" in args:
-                return self.standbys.get(args[0])
-            selector = {refresh.SLOT: "seed"}
-            pod = {
-                "metadata": {"labels": selector.copy()},
-                "spec": {
-                    "containers": [
-                        {
-                            "image": embedding.IMAGE,
-                            "env": [],
-                            "volumeMounts": [],
-                            "resources": {
-                                "requests": {"cpu": "2", "nvidia.com/gpu": "1"}
-                            },
-                        }
-                    ],
-                    "volumes": [
-                        {
-                            "name": "catalog-bundle",
-                            "persistentVolumeClaim": {},
-                        },
-                        {"name": "query-binding", "configMap": {}},
-                        {"name": "query-credentials", "secret": {}},
-                    ],
-                },
-            }
-            return {
-                "spec": {
-                    "replicas": 1,
-                    "selector": {"matchLabels": selector},
-                    "template": pod,
-                }
-            }
+        if kind in {"deployment", "pods", "configmap", "secret"}:
+            return self.workload_call(verb, kind, *args)
         self.assertEqual("service", kind)
         if verb == "get":
             return {
@@ -462,10 +432,68 @@ class RefreshTests(unittest.TestCase):
                     "clusterIP": SERVICE_IP,
                 },
             }
+        return self.patch_route(args)
+
+    @property
+    def replicas(self):
+        return {
+            row["spec"]["selector"]["matchLabels"][refresh.SLOT]: row["spec"][
+                "replicas"
+            ]
+            for row in self.standbys.values()
+        }
+
+    def workload_call(self, verb, kind, *args):
+        if verb in {"patch", "delete"}:
+            return self.change_standby(verb, kind, *args)
+        self.assertEqual("get", verb)
+        if kind == "pods":
+            slot = args[1].removeprefix(refresh.SLOT + "=")
+            return {"items": self.standby_pods(refresh.name(slot))}
+        if "--ignore-not-found" in args:
+            return self.standbys.get(args[0])
+        return json.loads(json.dumps(self.standbys[args[0]]))
+
+    def deployment(self, slot):
+        selector = {refresh.SLOT: slot}
+        pod = {
+            "metadata": {"labels": selector.copy()},
+            "spec": {
+                "containers": [
+                    {
+                        "image": embedding.IMAGE,
+                        "env": [],
+                        "volumeMounts": [],
+                        "resources": {
+                            "requests": {"cpu": "2", "nvidia.com/gpu": "1"}
+                        },
+                    }
+                ],
+                "volumes": [
+                    {
+                        "name": "catalog-bundle",
+                        "persistentVolumeClaim": {},
+                    },
+                    {"name": "query-binding", "configMap": {}},
+                    {"name": "query-credentials", "secret": {}},
+                ],
+            },
+        }
+        return {
+            "metadata": {"uid": f"fixture-{slot}"},
+            "spec": {
+                "replicas": 1,
+                "selector": {"matchLabels": selector},
+                "template": pod,
+            },
+        }
+
+    def patch_route(self, args):
         uid, version, old, new, _ = json.loads(args[3])
         self.assertEqual("fixture", uid["value"])
         self.assertEqual(str(len(self.patches)), version["value"])
         self.assertEqual(self.routed, old["value"])
+        self.assertEqual(1, self.replicas[new["value"]])
         if new["value"] != "seed" and not self.patches:
             self.assertEqual(20, self.wall.hour)
             self.assertGreaterEqual(self.wall.minute, 40)
@@ -480,22 +508,14 @@ class RefreshTests(unittest.TestCase):
             raise subprocess.CalledProcessError(1, "resourceVersion test")
         self.routed = new["value"]
         self.patches.append(self.routed)
-        return None
-
-    def standby_kube_call(self, verb, kind, *args):
-        if verb in {"patch", "delete"} and kind != "service":
-            return self.change_standby(verb, kind, *args)
-        if verb == "get" and kind == "pods":
-            slot = args[1].removeprefix(refresh.SLOT + "=")
-            return {"items": self.standby_pods(refresh.name(slot))}
-        return self.kube_call(verb, kind, *args)
 
     def standby_pods(self, deployment):
         row = self.standbys.get(deployment)
         if row is None:
             return []
         spec = row["spec"]
-        return [spec["template"]] * spec["replicas"]
+        pod = {**spec["template"], "status": {"phase": "Running"}}
+        return [pod] * spec["replicas"]
 
     def change_standby(self, verb, kind, deployment, *args):
         self.assertNotEqual(refresh.name(self.routed), deployment)
@@ -521,6 +541,8 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(binding, load_binding(path, self.bundle))
         release = active if self.wrong_candidate_manifest else candidate
         self.manifests[candidate["slot"]] = release["manifest"]
+        slot = candidate["slot"]
+        self.standbys[refresh.name(slot)] = self.deployment(slot)
 
     def use_candidate_rollout(self, *, ready_after, budget=None):
         self.use_patch(refresh, "deploy", self.deploy_candidate)
@@ -554,7 +576,7 @@ class RefreshTests(unittest.TestCase):
                         1, command, stderr=b"fixture rollout error"
                     )
             elif verb != "create":
-                value = self.standby_kube_call(verb, *args)
+                value = self.kube_call(verb, *args)
             return subprocess.CompletedProcess(
                 command,
                 0,
@@ -671,6 +693,7 @@ class RefreshTests(unittest.TestCase):
                 "schema_version": 1,
                 "status": "skipped",
                 "reason": "product_operation_busy",
+                "idle_api": "skipped",
             },
             result,
         )
@@ -720,6 +743,7 @@ class RefreshTests(unittest.TestCase):
                 "reason": "k3s_refresh_blocked",
                 "stage": "stage_candidate",
                 "exception": "RuntimeError",
+                "idle_api": "ok",
             },
             report,
         )
@@ -752,6 +776,7 @@ class RefreshTests(unittest.TestCase):
         self.assert_rolled_back()
         self.assertEqual(["seed"], self.patches)
         self.assertEqual(candidate, self.state()["previous"])
+        self.assertNotIn(candidate["slot"], self.replicas)
 
     def test_recovers_journal_with_candidate_already_routed(self):
         # Simulate interruption after the forward patch, before completion
@@ -766,11 +791,13 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(candidate["slot"], self.routed)
         self.set_window(minute=30)
         self.assertEqual(
-            (0, {"status": "rolled_back"}), self.run_cli("--rollback")
+            (0, {"status": "rolled_back", "idle_api": "ok"}),
+            self.run_cli("--rollback"),
         )
         self.assert_rolled_back()
         self.assertEqual([candidate["slot"], "seed"], self.patches)
         self.assertEqual(candidate, self.state()["previous"])
+        self.assertEqual(0, self.replicas[candidate["slot"]])
 
     def test_routed_incumbent_manifest_refuses_promotion(self):
         self.wrong_manifest = True
@@ -808,6 +835,7 @@ class RefreshTests(unittest.TestCase):
                 "status": "deferred",
                 "reason": "prepare_deadline",
                 "stage": "candidate_readiness",
+                "idle_api": "ok",
             },
             report,
         )
@@ -876,6 +904,7 @@ class RefreshTests(unittest.TestCase):
                     "stage": "candidate_readiness",
                     "exception": "CalledProcessError",
                     "kubectl_subcommand": "rollout status",
+                    "idle_api": "ok",
                 },
             ),
             self.run_cli(),
@@ -970,6 +999,7 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertEqual([], self.patches)
         self.assert_rolled_back()
+        self.assertEqual(0, self.replicas[self.deployed_candidate["slot"]])
 
     def test_candidate_manifest_mismatch_fails_before_readiness_retry(self):
         self.wrong_candidate_manifest = True
@@ -1097,6 +1127,169 @@ class RefreshTests(unittest.TestCase):
         standby = self.standbys[refresh.name(candidate)]
         self.assertEqual(0, standby["spec"]["replicas"])
 
+    def test_failed_candidate_is_retired_before_the_next_candidate(self):
+        self.candidate_status.side_effect = [200, 503]
+        self.set_window()
+        code, report = self.run_cli()
+        self.assertEqual((1, "ok"), (code, report["idle_api"]))
+        previous = self.state()["previous"]
+        self.assertEqual(0, self.replicas[previous["slot"]])
+        self.assertIn(refresh.release_index(previous), self.indexes)
+
+        self.candidate_status.side_effect = None
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        self.assertNotIn(previous["slot"], self.replicas)
+        self.assertNotIn(refresh.release_index(previous), self.indexes)
+
+    def test_idle_wait_counts_pods_until_they_exit(self):
+        def pod(phase, **metadata):
+            return {"metadata": metadata, "status": {"phase": phase}}
+
+        evicted = pod("Failed")
+        evicted["status"]["reason"] = "Evicted"
+        terminating = pod("Running", deletionTimestamp="2026-12-15T20:00:00Z")
+        holding = [
+            [pod("Pending")],
+            [pod("Running")],
+            [terminating],
+            [pod("Unknown")],
+        ]
+        exited = [evicted, pod("Failed"), pod("Succeeded")]
+        self.candidate_status.side_effect = [200, 503]
+        with (
+            patch.object(
+                self.cluster, "pods", side_effect=[*holding, exited]
+            ) as pods,
+            self.assertRaises(refresh.APIStatusError),
+        ):
+            self.run_window()
+        self.assertEqual(len(holding) + 1, pods.call_count)
+        self.assertEqual(
+            [call(0.5)] * len(holding),
+            self.time.sleep.call_args_list[-len(holding) :],
+        )
+
+    def test_promotion_keeps_former_slot_warm_until_next_retirement(self):
+        self.assertEqual("refreshed", self.run_window()["status"])
+        first = self.routed
+        self.standbys[refresh.API]["spec"]["replicas"] = (
+            0  # A release rendered the new slot selector.
+        )
+        self.extent(EXTENT_A)
+        scale = self.use_patch(
+            refresh, "scale_down_candidate", wraps=refresh.scale_down_candidate
+        )
+        self.set_window(day=16)
+        code, result = self.run_cli()
+        self.assertEqual(
+            (0, "refreshed", "skipped"),
+            (code, result["status"], result["idle_api"]),
+        )
+        self.assertEqual(first, self.state()["previous"]["slot"])
+        self.assertEqual({"seed": 0, first: 1, self.routed: 1}, self.replicas)
+        self.extent(EXTENT_B)
+        self.assertEqual("refreshed", self.run_window(day=17)["status"])
+        self.assertNotIn(first, self.replicas)
+        scale.assert_not_called()
+
+    def test_scale_failure_preserves_the_refresh_failure(self):
+        self.candidate_status.side_effect = [200, 503]
+        error = subprocess.CalledProcessError(
+            1, "scale", stderr=b"private command output"
+        )
+        scale = self.use_patch(
+            refresh,
+            "scale_down_candidate",
+            side_effect=error,
+            wraps=refresh.scale_down_candidate,
+        )
+        self.set_window()
+        stderr = StringIO()
+        with redirect_stderr(stderr):
+            outcome = self.run_cli()
+        self.assertEqual(
+            (
+                1,
+                {
+                    "status": "failed",
+                    "reason": "k3s_refresh_blocked",
+                    "stage": "reverify_candidate",
+                    "exception": "APIStatusError",
+                    "http_status": 503,
+                    "idle_api": "failed",
+                    "candidate_scale_down_error": "CalledProcessError",
+                },
+            ),
+            outcome,
+        )
+        self.assertEqual(
+            "k3s_refresh_idle_api_failed CalledProcessError\n",
+            stderr.getvalue(),
+        )
+        standby = self.state()["previous"]["slot"]
+        self.assertEqual(1, self.replicas[standby])
+
+        scale.side_effect = None
+        self.candidate_status.side_effect = None
+        self.set_window(day=16)
+        stderr = StringIO()
+        with redirect_stderr(stderr):
+            code, result = self.run_cli()
+        self.assertEqual(
+            (0, "refreshed", "ok"),
+            (code, result["status"], result["idle_api"]),
+        )
+        self.assertEqual("", stderr.getvalue())
+        self.assertEqual(
+            [call(self.cluster, standby)] * 2, scale.call_args_list
+        )
+        self.assertNotIn(standby, self.replicas)
+
+    def fail_scale_retry(self):
+        self.candidate_status.side_effect = [200, 503]
+        scale = self.use_patch(
+            refresh, "scale_down_candidate", side_effect=TimeoutError
+        )
+        with (
+            redirect_stderr(StringIO()),
+            self.assertRaises(refresh.APIStatusError),
+        ):
+            self.run_window()
+        self.candidate_status.side_effect = None
+        self.set_window(day=16)
+        return scale, self.state()["previous"]["slot"]
+
+    def test_deleted_slot_clears_a_failed_scale_retry(self):
+        scale, standby = self.fail_scale_retry()
+        stderr = StringIO()
+        with redirect_stderr(stderr):
+            code, result = self.run_cli()
+        self.assertEqual(
+            (0, "refreshed", "ok"),
+            (code, result["status"], result["idle_api"]),
+        )
+        self.assertEqual(
+            "k3s_refresh_idle_api_failed TimeoutError\n", stderr.getvalue()
+        )
+        self.assertEqual(
+            [call(self.cluster, standby)] * 2, scale.call_args_list
+        )
+        self.assertNotIn(standby, self.replicas)
+
+    def test_failed_scale_retry_is_reported_while_pods_remain(self):
+        _, standby = self.fail_scale_retry()
+        running = {"metadata": {}, "status": {"phase": "Running"}}
+        with (
+            patch.object(self.cluster, "pods", return_value=[running]),
+            redirect_stderr(StringIO()),
+        ):
+            code, result = self.run_cli()
+        self.assertEqual(
+            (1, "retire_previous", "failed"),
+            (code, result["stage"], result["idle_api"]),
+        )
+        self.assertEqual(standby, self.state()["previous"]["slot"])
+
     def test_reverted_extent_builds_new_index_without_writing_seed(self):
         self.run_window()
         self.extent(EXTENT_A)
@@ -1111,14 +1304,11 @@ class RefreshTests(unittest.TestCase):
 
         alias = dict(self.cfg["seed"], slot="old-candidate")
         state.update(previous=alias, pending=alias)
-        refresh.retire(self.cluster, self.cfg, state, self.root)
+        progress = refresh.Progress()
+        refresh.retire(self.cluster, self.cfg, state, self.root, progress)
         state["previous"] = None
         refresh.recover(
-            self.cluster,
-            state,
-            lambda: None,
-            self.seed.index,
-            refresh.Progress(),
+            self.cluster, state, lambda: None, self.seed.index, progress
         )
         self.assertIsNone(state["previous"])
         self.assertNotIn("pending", state)

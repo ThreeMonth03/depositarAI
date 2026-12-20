@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -72,6 +73,7 @@ class APIStatusError(ValueError):
 class Progress:
     stage: str = "config"
     candidate_scale_down_error: str | None = None
+    idle_api: str = "skipped"
 
 
 @dataclass(frozen=True)
@@ -259,7 +261,7 @@ class Cluster:
         return strict_json(response.body)
 
     def target(self, release):
-        items = self.get("pods", "-l", f"{SLOT}={release['slot']}")["items"]
+        items = self.pods(release["slot"])
         pods = [
             pod
             for pod in items
@@ -274,6 +276,9 @@ class Cluster:
             )
         )
         return pod["metadata"]["uid"], pod["status"]["podIP"]
+
+    def pods(self, slot):
+        return self.get("pods", "-l", f"{SLOT}={slot}")["items"]
 
     def verify_route(self, release, uid):
         target = self.target(release)
@@ -425,6 +430,7 @@ def admin(cluster, cfg, peer, *, ca_pem=None, **options):
 def deploy(cluster, claim, active, candidate, binding, password):
     new = name(candidate["slot"])
     spec = cluster.get("deployment", name(active["slot"]))["spec"]
+    spec["replicas"] = 1
     spec["selector"]["matchLabels"][SLOT] = candidate["slot"]
     pod = spec["template"]
     pod["metadata"]["labels"][SLOT] = candidate["slot"]
@@ -495,8 +501,12 @@ def scale_down_candidate(cluster, slot):
         "json",
         timeout=5,
     )
-    if row is None:
+    if row is None or row["spec"]["replicas"] == 0:
         return
+    set_api_replicas(cluster, slot, row, 0)
+
+
+def set_api_replicas(cluster, slot, row, replicas):
     patch = [
         {
             "op": "test",
@@ -508,12 +518,12 @@ def scale_down_candidate(cluster, slot):
             "path": f"/spec/selector/matchLabels/{SLOT}",
             "value": slot,
         },
-        {"op": "replace", "path": "/spec/replicas", "value": 0},
+        {"op": "replace", "path": "/spec/replicas", "value": replicas},
     ]
     cluster.call(
         "patch",
         "deployment",
-        deployment,
+        name(slot),
         "--type=json",
         "-p",
         json.dumps(patch),
@@ -521,33 +531,69 @@ def scale_down_candidate(cluster, slot):
     )
 
 
-def retain_candidate(cluster, state, save, seed_index, progress):
+def idle_api(cluster, state, slot, progress, *, wait=True):
+    # A queued forward patch must be fenced before idling its target.
+    try:
+        active = state["active"]["slot"]
+        service = cluster.service(state["service_uid"], timeout=5)
+        check(slot != active and service["spec"]["selector"][SLOT] == active)
+        scale_down_candidate(cluster, slot)
+        if wait:
+            wait_for_pod_drain(cluster, slot)
+    except (
+        KeyError,
+        OSError,
+        TypeError,
+        ValueError,
+        subprocess.SubprocessError,
+    ) as error:
+        detail = type(error).__name__
+        print(f"k3s_refresh_idle_api_failed {detail}", file=sys.stderr)
+        progress.idle_api = "failed"
+        progress.candidate_scale_down_error = detail
+        return False
+    if progress.idle_api == "skipped":
+        progress.idle_api = "ok"
+    return True
+
+
+def wait_for_pod_drain(cluster, slot):
+    # Terminating Pods retain requests until they exit.
+    while any(
+        pod.get("status", {}).get("phase") in {"Pending", "Running", "Unknown"}
+        for pod in cluster.pods(slot)
+    ):
+        time.sleep(remaining(cluster.deadline, 0.5))
+
+
+def retain_candidate(
+    cluster, state, save, seed_index, progress, *, route_unchanged=False
+):
     pending, active = state["pending"], state["active"]
-    cluster.verify_route(active, state["service_uid"])
+    slot = pending["slot"]
     retirable = release_index(pending) not in {
         seed_index,
         release_index(active),
     }
     if retirable:
-        check(pending["slot"] not in {"seed", active["slot"]})
-        state["previous"] = pending
-    del state["pending"]
-    # Save the record first so retirement can retry cleanup on the next run.
-    save()
+        check(slot not in {"seed", active["slot"]})
+    try:
+        cluster.verify_route(active, state["service_uid"])
+    except BaseException:
+        if route_unchanged and retirable:
+            idle_api(cluster, state, slot, progress)
+        raise
     if retirable:
-        try:
-            scale_down_candidate(cluster, pending["slot"])
-        except (
-            OSError,
-            subprocess.SubprocessError,
-            KeyError,
-            TypeError,
-            ValueError,
-        ) as error:
-            progress.candidate_scale_down_error = type(error).__name__
+        state["previous"] = {**pending, "idle_retry": True}
+    del state["pending"]
+    # Save before scaling so interruption still leaves a retirement record.
+    save()
+    if retirable and idle_api(cluster, state, slot, progress):
+        state["previous"] = pending
+        save()
 
 
-def retire(cluster, cfg, state, root):
+def retire(cluster, cfg, state, root, progress):
     previous, active = state.get("previous"), state["active"]
     if not previous or previous["slot"] == "seed":
         return
@@ -558,7 +604,12 @@ def retire(cluster, cfg, state, root):
         previous["slot"] != active["slot"] and index != release_index(active)
     )
     cluster.verify_route(active, state["service_uid"])
-    old = name(previous["slot"])
+    slot = previous["slot"]
+    prior = progress.idle_api
+    if previous.get("idle_retry"):
+        # Foreground deletion waits for the Pods even if this retry fails.
+        idle_api(cluster, state, slot, progress, wait=False)
+    old = name(slot)
     cluster.call(
         "delete",
         "deployment",
@@ -569,7 +620,10 @@ def retire(cluster, cfg, state, root):
         "name",
         kubectl_timeout_margin=ROLLOUT_TIMEOUT_MARGIN,
     )
-    check(not cluster.get("pods", "-l", f"{SLOT}={previous['slot']}")["items"])
+    check(not cluster.pods(slot))
+    if previous.get("idle_retry"):
+        # The deleted slot holds no requests, even if its scale retry failed.
+        progress.idle_api = "failed" if prior == "failed" else "ok"
     for kind in ("configmap", "secret"):
         cluster.call("delete", kind, old, "--ignore-not-found", "-o", "name")
     client = admin(
@@ -583,7 +637,7 @@ def retire(cluster, cfg, state, root):
         check(status in {200, 404})
     status, _ = client.request("DELETE", "/" + index)
     check(status in {200, 404})
-    work = root / previous["slot"]
+    work = root / slot
     if work.exists():
         shutil.rmtree(work)
 
@@ -674,7 +728,7 @@ def build_candidate(cluster, cfg, state, save, root, candidate, progress):
     seed_index = release_index(cfg["seed"])
     check(release_index(candidate) not in {seed_index, release_index(active)})
     progress.stage = "retire_previous"
-    retire(cluster, cfg, state, root)
+    retire(cluster, cfg, state, root, progress)
     remaining(cluster.deadline, 1)
     progress.stage = "stage_candidate"
     state.update(previous=None, pending=candidate)
@@ -746,7 +800,12 @@ def refresh_once(
             # No patch was attempted. Verify the incumbent without writing
             # its selector, then retain the standby for normal retirement.
             retain_candidate(
-                cluster, state, save, release_index(cfg["seed"]), progress
+                cluster,
+                state,
+                save,
+                release_index(cfg["seed"]),
+                progress,
+                route_unchanged=True,
             )
             progress.stage = failed_stage
         if isinstance(error, RefreshDeferredError):
@@ -855,13 +914,11 @@ def main(argv=None):
         else:
             result = run(config, rollback=args.rollback, progress=progress)
     except k3s_certificates.CertificateRefusal as error:
-        print(json.dumps(error.report))
-        return 1
+        result = error.report
+        exit_code = 1
     except BlockingIOError:
         result = refresh_policy.skipped()
-        if args.preflight:
-            print(json.dumps(result))
-            return 1
+        exit_code = int(args.preflight)
     except Exception as error:  # noqa: BLE001
         # The CLI reports unexpected failures with a fixed result schema.
         result = {
@@ -879,5 +936,7 @@ def main(argv=None):
         result["candidate_scale_down_error"] = (
             progress.candidate_scale_down_error
         )
+    if not args.preflight:
+        result = {**result, "idle_api": progress.idle_api}
     print(json.dumps(result))
     return exit_code or int(result["status"] == "paused")
