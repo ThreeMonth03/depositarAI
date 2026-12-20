@@ -16,6 +16,7 @@ suites = [
   "unittest/dependency-versions",
   "unittest/python-gates",
   "unittest/shellcheck-changed",
+  "unittest/dockerfile-style",
   "unittest/yaml-lint",
   "unittest/lua-lint",
   "node/office-smoke",

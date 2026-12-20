@@ -23,12 +23,27 @@ def exact(value: str) -> None:
     )
 
 
+def dockerfile_debt_keys(value: list) -> Iterator[tuple[str, str, int]]:
+    seen = set()
+    for path, rule, digest, count in value:
+        exact(rule)
+        require(public_text.DIGEST.fullmatch(digest), "invalid finding hash")
+        identity = (path, rule, digest)
+        require(identity not in seen, "duplicate Dockerfile finding")
+        require(type(count) is int and count > 0, "invalid finding count")
+        seen.add(identity)
+        yield path, f"{rule} {digest}", count
+
+
 def debt_keys(name: str, data: bytes) -> Iterator[tuple[str, str, int]]:
     """Read the native baseline as path, identity and multiplicity."""
     if name in {"layout", "ruff", "import-linter"}:
         yield from toml_debt_keys(name, tomllib.loads(data.decode()))
         return
     value = json.loads(data)
+    if name == "dockerfile-style":
+        yield from dockerfile_debt_keys(value)
+        return
     if name == "typecheck":
         for path, rows in value["files"].items():
             for row in rows:

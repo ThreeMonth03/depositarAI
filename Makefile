@@ -63,7 +63,8 @@ static-lint:
 	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."
 	python3 -B -m scripts.ci.unittest_proof shellcheck-changed -v tests.unit.ci.test_shellcheck_changed
 	bash scripts/ci/static-check.sh shell
-	bash -o pipefail -ec "git ls-files -z -- ':(glob)**/Dockerfile' ':(glob)**/*.Dockerfile' ':(glob)**/Dockerfile.*' ':(exclude,glob)**/*.dockerignore' | xargs -0 -r hadolint --config .hadolint.yaml"
+	python3 -B -m scripts.ci.unittest_proof dockerfile-style -v tests.unit.ci.test_dockerfile_style
+	python3 -B -m scripts.ci.dockerfile_style
 	actionlint -color=false
 	python3 -B -m scripts.ci.unittest_proof yaml-lint -v tests.unit.ci.test_yaml_lint
 	bash scripts/ci/static-check.sh yaml
