@@ -23,6 +23,7 @@ from . import cues, places
 from . import notices as condition_notices
 from .calendar import half_year_reply, uncertain_date_text
 from .calendar_masking import (
+    date_is_title,
     quantity_only_evidence,
     without_quantities,
     without_titles,
@@ -76,7 +77,7 @@ class PreparedTurn:
     followup_notice: str | None = None
     file_browse_unverified: bool = False
     switch_topic: bool = False
-    files_checked: bool = False
+    conditions_checked: bool = False
     evidence: "TurnEvidence[TextEvidence | None] | None" = None
 
 
@@ -190,6 +191,7 @@ def _applied_state(plan, request, calendar, time_omission):
         calendar is not None
         and not (plan.decisions and plan.decisions.time)
         and not calendar.reason
+        and not date_is_title(request.query)
         and date_commit_question(request, state, calendar)
     ):
         fixed = _apply_first_turn_time(plan, request, calendar, time_omission)
@@ -552,8 +554,17 @@ def _undisclosed_labels(omitted, cues):
     return [
         label
         for label in _omission_labels(omitted)
-        if not any(label in notice and "未套用" in notice for notice in cues)
+        if not any(_disclosed(label, notice) for notice in cues)
     ]
+
+
+def _disclosed(label, notice):
+    if "未套用" not in notice:
+        return False
+    if label in notice:
+        return True
+    years = re.findall(r"(?<![0-9])[12]\d{3}(?![0-9])", label)
+    return len(years) >= 1 and all(year in notice for year in years)
 
 
 def _decided_notices(calendar, cues, committed, decisions, ranges):
@@ -745,6 +756,7 @@ def _decision_time_results(plan, state, request, *, lunar_fallback):
         return missing, [], [MESSAGES["lunar_time_unapplied"]]
     if (
         not plan.period_selection
+        and not plan.negated_time
         and decision.operation in {"set", "relax"}
         and not quantity_only_evidence(
             request.query, decision.text, incidental_only=True

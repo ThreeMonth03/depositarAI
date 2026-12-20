@@ -2046,7 +2046,7 @@ def _switch_commit_base(request, plan):
 
 
 def _checked_commit(
-    request, base, committed, calendar, supports_place, files_checked
+    request, base, committed, calendar, supports_place, conditions_checked
 ):
     if isinstance(request, (ConditionEditRequest, ChoiceTurn)) or (
         _CLEAR_ALL.fullmatch(request.query)
@@ -2062,15 +2062,15 @@ def _checked_commit(
     )
     state = committed.state
     time, date_misses = (
-        (None, [])
-        if waived and committed.plan.time_op == "clear"
+        (state.time, [])
+        if conditions_checked or waived and committed.plan.time_op == "clear"
         else time_check.commit_coverage(
             request, committed.plan, base.time, state.time, calendar
         )
     )
     formats, extensions = state.formats, state.extensions
     format_misses, suffix_misses = [], []
-    if not files_checked:
+    if not conditions_checked:
         formats, format_misses = files_check.commit_file_group(
             without_format_subjects(file_query),
             base,
@@ -2101,7 +2101,7 @@ def _checked_commit(
     )
     if action_check.checks_literal_switch(committed.plan, latest):
         state, other_omissions = _reconcile_literal_conditions(
-            latest, committed.plan, state, files_checked
+            latest, committed.plan, state, conditions_checked
         )
         literal_omissions += other_omissions
     omissions = tuple(
@@ -2125,11 +2125,12 @@ def _checked_commit(
     ), missed
 
 
-def _reconcile_literal_conditions(request, plan, state, files_checked):
+def _reconcile_literal_conditions(request, plan, state, conditions_checked):
     """Account for stated operands after the planner and commit decisions."""
-    time, date_misses = time_check.reconcile_period(request, plan, state.time)
+    time, date_misses = state.time, []
     formats, format_misses = state.formats, []
-    if not files_checked:
+    if not conditions_checked:
+        time, date_misses = time_check.reconcile_period(request, plan, time)
         formats, format_misses = files_check.reconcile_formats(
             without_format_subjects(request.query), plan, formats
         )
@@ -2149,41 +2150,6 @@ def _reconcile_literal_conditions(request, plan, state, files_checked):
         )
         if labels
     )
-
-
-def _guard_coverage_edit(planned, request):
-    if not isinstance(request, TurnRequest) or not request.state.has_search:
-        return planned
-    if planned.switch_topic or _switches_topic(request) or request.pending:
-        return planned
-    edit = time_check.checked_coverage_edit(request.query, request.state.time)
-    if edit is None:
-        return planned
-    interval, clause = edit
-    plan = without_time(planned.plan).model_copy(
-        update={"time_op": "set" if interval else "keep", "time": interval}
-    )
-    notices = []
-    if any(part != clause for part in extract.query_clauses(request.query)):
-        date_notice = (
-            _date_omission(planned.calendar, request.query)
-            if planned.calendar
-            else _time_omission(request)
-        )
-        notices = [
-            notice
-            for notice in planned.notices
-            if notice not in {date_notice, _time_omission(request)}
-        ]
-    if plan.decisions and plan.decisions.time:
-        plan = plan.model_copy(
-            update={
-                "decisions": plan.decisions.model_copy(update={"time": None})
-            }
-        )
-    if not interval:
-        notices.append(condition_notices.other_clause_notice([clause]))
-    return replace(planned, plan=plan, calendar=None, notices=notices)
 
 
 async def _turn_planner_context(settings, request, plan, preplanned):
@@ -2430,6 +2396,9 @@ async def _plan(
             else recovered
         )
     plan, translate, notices = grounded
+    calendar = time_check.confirmed_referential_calendar(
+        calendar, plan, raw_original.query
+    )
     calendar, notices = _lunar_fallback(calendar, notices, raw_original.query)
     return PreparedTurn(
         plan=language_check.with_dataset_language(plan, text.language),
@@ -2438,7 +2407,7 @@ async def _plan(
         notices=notices + _cue_notices(found, waived),
         file_browse_unverified=file_browse_unverified,
         switch_topic=switch_topic,
-        files_checked=True,
+        conditions_checked=True,
         evidence=evidence,
     )
 
@@ -3379,7 +3348,6 @@ class ConversationEngine:
         turn.stage = "state_application"
         request = turn.request
         with observe_stage("Commit"):
-            planned = _guard_coverage_edit(planned, request)
             base = (
                 _switch_commit_base(request, planned.plan)
                 if planned.switch_topic
@@ -3404,7 +3372,7 @@ class ConversationEngine:
                 committed,
                 planned.calendar,
                 self.search.supports_place,
-                planned.files_checked,
+                planned.conditions_checked,
             )
             turn.applied = committed.plan
             notices, outcomes = finish_search(

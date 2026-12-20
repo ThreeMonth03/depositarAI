@@ -101,6 +101,14 @@ _NAMED = {
     "前天": ("day", -2),
     "this year": ("year", 0),
     "last year": ("year", -1),
+    "previous year": ("year", -1),
+    "previous calendar year": ("year", -1),
+    "last calendar year": ("year", -1),
+    "this calendar year": ("year", 0),
+    "上一個年度": ("year", -1),
+    "上一个年度": ("year", -1),
+    "前一個年度": ("year", -1),
+    "前一个年度": ("year", -1),
     "this month": ("month", 0),
     "last month": ("month", -1),
     "this week": ("week", 0),
@@ -116,6 +124,12 @@ _NAMED_RE = re.compile(
         for k in sorted(_NAMED, key=len, reverse=True)
     ),
     re.IGNORECASE,
+)
+_YEARS_AGO = re.compile(
+    rf"(?<![a-z0-9])(?P<en>{_E})\s+years?\s+ago\b"
+    r"|(?P<zh>(?<![0-9])[0-9]{1,3}|[零〇一二三四五六七八九十百千兩两]{1,7})"
+    r"\s*年前",
+    re.I,
 )
 _TO_DATE = re.compile(
     (
@@ -145,6 +159,13 @@ _UNITS = {
 }
 
 
+def _years_ago(match):
+    if match["zh"]:
+        return number(match["zh"])
+    value = match["en"].lower()
+    return _EN_NUMBERS[value] if value in _EN_NUMBERS else int(value)
+
+
 def literal_spec(text):
     """Closed supported phrases, used only to check the model's typed claim."""
     text = checked_query(text)
@@ -167,6 +188,12 @@ def literal_spec(text):
             else "week"
         )
         return "to_date", unit, 0
+    return _calendar_spec(text)
+
+
+def _calendar_spec(text):
+    if match := _YEARS_AGO.fullmatch(text):
+        return "calendar", "year", -_years_ago(match)
     offset = fiscal_year_offset(text)
     if offset is not None:
         return "calendar", "year", offset
@@ -205,9 +232,19 @@ def open_time_operand(text):
     return None
 
 
+_COMPARED = re.compile(
+    r"\b(?:compar(?:e|ed|ing)|versus|vs\.?|against)\b[^.,;!?]{0,24}$"
+    r"|(?:比較|比较|相比|對比|对比)\s*$",
+    re.I,
+)
+
+
 def _affirms_year_coverage(before, after):
+    # "compare with the previous year" names a reference, not coverage.
     return not (
-        catalog_date_clause(before, after) or excludes_period(before, after)
+        catalog_date_clause(before, after)
+        or excludes_period(before, after)
+        or _COMPARED.search(before)
     )
 
 
@@ -258,10 +295,11 @@ def _relative_matches(query):
     for pattern, source in (
         (_TO_DATE, cue_text),
         (_ROLLING, cue_text),
+        (_YEARS_AGO, unquoted),
         (FISCAL_YEAR, cue_text),
         (_NAMED_RE, unquoted),
     ):
-        for match in pattern.finditer(source):
+        for match in _coverage_matches(pattern, source):
             if match[0] in _PREVIOUS_MONTH and _has_civil_anchor(query, match):
                 continue
             if not any(
@@ -280,6 +318,14 @@ def _relative_matches(query):
         ):
             return []
     return sorted(spans, key=lambda match: match.start())
+
+
+def _coverage_matches(pattern, source):
+    return (
+        match
+        for match in pattern.finditer(source)
+        if not _COMPARED.search(source, 0, match.start())
+    )
 
 
 def _has_civil_anchor(query, relative):
@@ -322,7 +368,7 @@ def _year_to_present(query, match):
 
 def without_named_year_coverage(query):
     """Remove the verified named-year wording from a browse candidate."""
-    (match,) = _NAMED_RE.finditer(without_quoted_titles(query))
+    (match,) = _relative_matches(query)
     if end := _year_to_present(query, match):
         start = _FROM_YEAR.search(query, 0, match.start())
         assert start is not None
@@ -352,8 +398,13 @@ def literal_named_year(query, context):
     if len(matches) != 1 or stated_civil_periods(query):
         return None
     (match,) = matches
-    named = _NAMED.get(match[0].lower())
-    if not named or named[0] != "year" or _modified_named_year(query, match):
+    try:
+        mode, unit, offset = literal_spec(match[0])
+    except ValueError:
+        return None
+    if (mode, unit) != ("calendar", "year") or _modified_named_year(
+        query, match
+    ):
         return None
     if not _affirms_year_coverage(
         query[: match.start()], query[match.end() :]
@@ -363,7 +414,7 @@ def literal_named_year(query, context):
         kind="relative",
         mode="calendar",
         unit="year",
-        value=named[1],
+        value=offset,
         text=match[0],
     )
     try:

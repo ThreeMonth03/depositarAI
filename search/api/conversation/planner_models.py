@@ -4,6 +4,7 @@ import unicodedata
 from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.contract import checked_query
@@ -103,6 +104,9 @@ class TurnPlan(StrictModel):
     time: Interval | None
     lunar_time: LunarTime | None = None
     relative_time: RelativeTime | None = None
+    negated_time: SkipJsonSchema[bool] = Field(
+        default=False, exclude_if=lambda value: not value
+    )
     formats: Literal["keep", "clear"] | ConditionFormatEdit
     # Defaults to keep so that recorded plans without it still replay.
     extensions: Literal["keep", "clear"] | ExtensionEdit = "keep"
@@ -315,6 +319,7 @@ class ModelTurnPlan(StrictModel):
     )
     topic: ModelTopic = Field(max_length=256)
     time: Literal["keep", "clear"] | Interval | LunarTime | RelativeTime
+    negated_time: SkipJsonSchema[bool] = False
     decisions: ConditionDecisions | None = None
     period_selection: PeriodSelection | None = None
     time_clear_text: str | None = Field(
