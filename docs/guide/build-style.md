@@ -89,12 +89,32 @@ Dockerfile with a version-and-digest-pinned frontend and
 shipped stage last, and set a numeric non-root `USER`. Put programs longer
 than five lines in files. For example, `deploy/docker/api/Dockerfile`
 starts with the pinned frontend and ends with the `production` stage.
-`tests/unit/deployment/test_dockerfile_policy.py` checks the frontend,
-base declarations, final user, and `RUN` heredoc length. The `lint` job runs
-Hadolint with `.hadolint.yaml`. Context and target come from the build
-recipe. The OpenSearch recipe retains its frozen template exception.
-The Redis and Ollama charts supply their runtime users, and the extractor
-has a bounded heredoc exception.
+Context and target come from the build recipe.
+
+| Template | Current rule | 目前規則 |
+| --- | --- | --- |
+| Base image | Put the tag and digest in a literal `FROM … AS name-base`. Later stages refer to that alias, as the API's `runtime` stage refers to `python-base`. | 在字面 `FROM … AS name-base` 指令中指定標籤與摘要。後續階段引用該別名，例如 API 的 `runtime` 使用 `python-base`。 |
+| Installer | Use the shared installer when the image already integrates it. The CI image calls `install-ci-image-tools.sh`, which invokes the verified standalone tool installers. The remaining image install commands are tracked in `remaining-install-sites.json`. | 映像已接入共用安裝程式時，請沿用該入口。CI 映像呼叫 `install-ci-image-tools.sh`，再由它呼叫會驗證下載檔的獨立工具安裝程式。其餘映像安裝指令記錄於 `remaining-install-sites.json`。 |
+| Runtime user | Set a numeric non-root `USER` in the shipped stage or inherit it from an earlier stage. For example, the API ends with `USER 1000:1000`. | 在交付階段設定非 root 的數字 `USER`，或從先前階段繼承。例如 API 以 `USER 1000:1000` 結尾。 |
+| Labels | Keep the existing labels for the image's role. The API, web, web-nginx and reranker use `org.opencontainers.image.revision=$SOURCE_REVISION`. The CI image uses `org.opencontainers.image.source`. Preserve each role's existing `io.depositar.ai.*.version` contract labels. | 保留各映像角色現有的標籤。API、web、web-nginx 與 reranker 使用 `org.opencontainers.image.revision=$SOURCE_REVISION`。CI 映像使用 `org.opencontainers.image.source`。各角色現有的 `io.depositar.ai.*.version` 契約標籤也須保留。 |
+
+The local and hosted `lint` lane runs the Dockerfile guard on all tracked
+Dockerfiles under `deploy/docker/` and requires Dockerfiles to live there.
+The guard checks the frontend, bases, runtime user and heredoc length, and
+runs Hadolint with `.hadolint.yaml`. That configuration keeps the reviewed
+`DL3008` apt-version waiver. The shrink-only baseline records the following
+findings. Remove an entry when its finding is fixed.
+
+`lint` 在本機與 GitHub CI 執行 Dockerfile 檢查。所有受 Git 追蹤的 Dockerfile
+都須放在 `deploy/docker/` 下。檢查涵蓋 frontend、基底映像、執行使用者與
+heredoc 長度，並以 `.hadolint.yaml` 執行 Hadolint。該設定保留已審核的 apt
+版本豁免 `DL3008`。下列基準僅可縮減，修正一項就移除對應項目。
+
+| Rule | Remaining findings | 仍保留的項目 |
+| --- | --- | --- |
+| `frontend`, `base-outside-from`, `base-stage` | Frozen OpenSearch recipe uses an ARG for its base and lacks the pinned frontend and build check directives (#910). | 受凍結的 OpenSearch 配方透過 ARG 指定基底，且缺少已固定的 frontend 與建置檢查指令（#910）。 |
+| `final-user` | Redis and Ollama get their runtime user from the charts. | Redis 與 Ollama 的執行使用者由 Helm chart 指定。 |
+| `run-heredoc` | The extractor still has a 50-line `RUN` heredoc. | Extractor 仍有一段 50 行的 `RUN` heredoc。 |
 
 For the four sealed runtime recipes in `search/operations/image_recipes.py`,
 the structural check compares the ordered external stage aliases and image
