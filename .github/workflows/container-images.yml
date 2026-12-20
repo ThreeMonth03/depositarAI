@@ -13,7 +13,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: container-images-${{ github.ref }}
+  group: >-
+    container-images-${{ github.ref }}${{
+    github.event_name == 'pull_request' &&
+    (github.event.pull_request.draft && '-draft' || '-ready') || '' }}
   cancel-in-progress: true
 
 jobs:
