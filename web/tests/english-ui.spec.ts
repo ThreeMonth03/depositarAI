@@ -123,11 +123,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await capture("search-improvement", banner(page));
         await trace.press("Escape");
         const example = page.getByRole("button", {
-          name: /Northern Taiwan soil samples \(CSV\): use this example/,
+          name: /Northern Taiwan soil temperature \(CSV\): use this example/,
         });
         await example.press("Enter");
         await expect(advance(page)).toHaveValue(
-          "Find northern Taiwan soil samples for 2024, CSV only.",
+          "Find soil temperature in northern Taiwan, 2022, CSV only.",
         );
         await capture("example-draft");
         await banner(page)
@@ -279,7 +279,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
           .getByRole("button", { name: "Enter a dataset topic" })
           .press("Enter");
         await expect(advance(page)).toHaveValue(
-          "Find northern Taiwan soil samples for 2024, CSV only.",
+          "Find soil temperature in northern Taiwan, 2022, CSV only.",
         );
         await capture("search-anyway-off-topic");
         await expect(

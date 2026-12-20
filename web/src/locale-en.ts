@@ -629,8 +629,8 @@ const en: Messages = {
   fillExample: (label: string) => `${label}: use this example`,
   searchExamples: [
     {
-      label: "Northern Taiwan soil samples (CSV)",
-      query: "Find northern Taiwan soil samples for 2024, CSV only.",
+      label: "Northern Taiwan soil temperature (CSV)",
+      query: "Find soil temperature in northern Taiwan, 2022, CSV only.",
     },
     {
       label: "Taipei river water quality (CSV)",

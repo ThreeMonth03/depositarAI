@@ -250,6 +250,8 @@ def _fixture_catalog_plan(query, catalog_topic):
 def _fixture_topic(query):
     if MAP_TOPIC in query or "土壤樣本" in query or "soil samples" in query:
         return MAP_TOPIC
+    if SOIL_TEMPERATURE_TOPIC in query or "soil temperature" in query:
+        return SOIL_TEMPERATURE_TOPIC
     if WATER_TOPIC in query or "river water quality monitoring" in query:
         return WATER_TOPIC
     name = query.removeprefix("找")
@@ -445,11 +447,14 @@ def _catalog_fixture(operation, payload, built, metadata):
 
 MAP_TOPIC = "地圖土壤樣本"
 WATER_TOPIC = "河川水質監測"
+SOIL_TEMPERATURE_TOPIC = "土壤溫度"
 _GEO_TOPICS = {
     MAP_TOPIC: MAP_TOPIC,
     WATER_TOPIC: WATER_TOPIC,
+    SOIL_TEMPERATURE_TOPIC: SOIL_TEMPERATURE_TOPIC,
     "soil samples": MAP_TOPIC,
     "river water quality monitoring": WATER_TOPIC,
+    "soil temperature": SOIL_TEMPERATURE_TOPIC,
 }
 _MAP_ROWS = {
     result(i, 1 / i)["dataset_id"]: {
@@ -462,13 +467,28 @@ _MAP_ROWS = {
             "東京土壤樣本",
             "未標示位置的土壤樣本",
             "臺北市河川水質監測紀錄",
+            "北部土壤溫度觀測紀錄",
         ),
         401,
     )
 }
 _MAP_IDS = tuple(_MAP_ROWS)
+_GEO_TOPIC_IDS = {
+    MAP_TOPIC: _MAP_IDS[:3],
+    WATER_TOPIC: _MAP_IDS[3:4],
+    SOIL_TEMPERATURE_TOPIC: _MAP_IDS[4:],
+}
 _MAP_POINTS = dict(
-    zip(_MAP_IDS, ((121.55, 25.04), (139.75, 35.68), None, (121.55, 25.04)))
+    zip(
+        _MAP_IDS,
+        (
+            (121.55, 25.04),
+            (139.75, 35.68),
+            None,
+            (121.55, 25.04),
+            (121.55, 25.04),
+        ),
+    )
 )
 _MAP_METADATA = {
     key: {
@@ -509,11 +529,7 @@ def _map_fixture(operation, payload):
     place = conditions.get("place")
     if operation == "retrieve":
         topic = payload["query"]
-        ids = (
-            _MAP_IDS[-1:]
-            if _GEO_TOPICS[topic] == WATER_TOPIC
-            else _MAP_IDS[:-1]
-        )
+        ids = _GEO_TOPIC_IDS[_GEO_TOPICS[topic]]
         envelope = report(topic, 0, conditions=conditions)
         envelope["results"] = [
             _MAP_ROWS[key]

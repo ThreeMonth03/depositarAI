@@ -125,7 +125,7 @@ test("offers a keyboard-accessible search after a first off-topic refusal", asyn
   await expect(searchAnyway).toBeFocused();
   await primary.press("Enter");
   await expect(input).toBeFocused();
-  await expect(input).toHaveValue("找北部從 2020 到 2025 年的土壤樣本 CSV");
+  await expect(input).toHaveValue("找北部的土壤溫度，2022 年，只要 CSV");
   await expect(page.locator(".message.user")).toHaveCount(1);
   await page.screenshot({
     path: "test-results/ui-preview/search-anyway-off-topic.png",

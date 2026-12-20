@@ -260,10 +260,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
       const path = new URL(request.url()).pathname;
       if (path === "/api/session" || path === "/api/turn") requests.push(path);
     });
-    await page.getByRole("button", { name: /^北部土壤樣本（CSV）/ }).click();
+    await page.getByRole("button", { name: /^北部土壤溫度（CSV）/ }).click();
     await expect(textbox(page)).toBeFocused();
     await expect(textbox(page)).toHaveValue(
-      "找北部從 2020 到 2025 年的土壤樣本 CSV",
+      "找北部的土壤溫度，2022 年，只要 CSV",
     );
     await page
       .getByRole("button", { name: /^臺北市河川水質（CSV）/ })

@@ -305,28 +305,32 @@ for (const [device, viewport] of Object.entries({
 const examples = [
   {
     lang: "zh-TW",
-    button: /^北部土壤樣本/,
-    title: "臺北土壤樣本",
+    button: /^北部土壤溫度/,
+    title: "北部土壤溫度觀測紀錄",
     place: "region:北部",
+    year: "2022",
   },
   {
     lang: "zh-TW",
     button: /^臺北市河川水質/,
     title: "臺北市河川水質監測紀錄",
     place: "prefer:63000",
+    year: "2024",
   },
   { lang: "zh-TW", button: /^颱風路徑/, title: /資料集/ },
   {
     lang: "en",
-    button: /^Northern Taiwan soil samples/,
-    title: "臺北土壤樣本",
+    button: /^Northern Taiwan soil temperature/,
+    title: "北部土壤溫度觀測紀錄",
     place: "region:北部",
+    year: "2022",
   },
   {
     lang: "en",
     button: /^Taipei river water quality/,
     title: "臺北市河川水質監測紀錄",
     place: "prefer:63000",
+    year: "2024",
   },
   { lang: "en", button: /^Typhoon tracks/, title: /資料集/ },
 ] as const;
@@ -347,7 +351,8 @@ for (const example of examples)
       const { result } = await (await response).json();
       expect(result.state.place).toBe(example.place);
       expect(result.search.applied_conditions).toMatchObject({
-        time: { start: expect.any(String), end: expect.any(String) },
+        place: example.place,
+        time: { start: `${example.year}-01-01`, end: `${example.year}-12-31` },
         formats: { include: ["CSV"] },
       });
     }
