@@ -67,21 +67,6 @@ def recover_retained_switch(output, request, scope_search, clauses):
     ).model_dump()
 
 
-def catalogue_plan(plan, clauses):
-    """Recover a closed lookup only after successful scope classification."""
-    if plan.reason == "off_topic":
-        if topic := clauses.titled_lookup or clauses.catalog_use_subject:
-            return TurnPlan(
-                action="new_search",
-                topic=topic,
-                time_op="keep",
-                time=None,
-                formats="keep",
-                reason="none",
-            )
-    return plan
-
-
 def topic_switch_plan(plan, request, text: extract.TextEvidence):
     clauses = extract.read_planning_value(text.clauses)
     if (
@@ -555,39 +540,6 @@ def browse_followup(plan, request, text: extract.TextEvidence):
         if subjects:
             return replace_plan_topic(plan, ", ".join(subjects))
     return plan
-
-
-def override_rejected_search(reply, request, scope_search):
-    if not (
-        scope_search
-        and isinstance(reply, TurnResponse)
-        and reply.status == "rejected"
-        and reply.reason == "off_topic"
-    ):
-        return None
-    if request.state.topic:
-        previous = request.previous_search
-        if request.previous_dataset_ids or not _matches_committed_search(
-            previous, request.state
-        ):
-            return None
-        return TurnPlan(
-            action="refine",
-            topic=None,
-            topic_zh=previous.query_zh,
-            time_op="keep",
-            time=None,
-            formats="keep",
-            reason="none",
-        )
-    return TurnPlan(
-        action="new_search",
-        topic=request.query,
-        time_op="keep",
-        time=None,
-        formats="keep",
-        reason="none",
-    )
 
 
 def recover_condition_question(reply, request, text: extract.TextEvidence):

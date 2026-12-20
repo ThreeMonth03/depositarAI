@@ -344,7 +344,7 @@ class RankReplayTests(ConversationHTTPCase):
             patch.object(RetrievalEngine, "supports_place", True)
         )
 
-    def test_place_free_search_can_repeat_after_unanswered_followup(self):
+    def test_place_free_search_is_kept_after_rejected_followup(self):
         backend_call = self.backend.call
 
         async def no_cards(operation, payload, timeout):
@@ -382,11 +382,8 @@ class RankReplayTests(ConversationHTTPCase):
                     state={**prior["state"], "topic": topic},
                     previous_search=prior["retrieval_text"],
                 ).json()
-                self.assertEqual("ok", reply["status"], reply)
-                self.assertTrue(reply["followup_notice"])
-                self.assertEqual(
-                    prior["retrieval_text"], reply["retrieval_text"]
-                )
+                self.assertEqual("rejected", reply["status"], reply)
+                self.assertEqual(topic, reply["state"]["topic"])
 
     def test_plain_text_place_change_cleans_both_rank_languages(self):
         # The former area leaves both languages; the new preference stays.

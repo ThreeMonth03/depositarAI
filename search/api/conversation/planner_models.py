@@ -160,7 +160,7 @@ class TurnPlan(StrictModel):
                 "unsupported_condition",
                 "location_not_supported",
             },
-            Action.REJECT: {"off_topic", "unsafe"},
+            Action.REJECT: {"off_topic", "unsafe", "none"},
         }
         if self.reason not in allowed[self.action]:
             raise ValueError("action reason mismatch")

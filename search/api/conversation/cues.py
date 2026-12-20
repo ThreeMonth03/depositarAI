@@ -1136,7 +1136,7 @@ def condition_switch_target(query):
 
 
 def topic_switch_target(query, topic):
-    target = replacement_subject(query)
+    target = replacement_subject(query, topic)
     if target:
         rest = (target.replace(topic, "", 1) if topic else target).strip()
         if _condition_target(rest) is None and searchable_clue(rest):
