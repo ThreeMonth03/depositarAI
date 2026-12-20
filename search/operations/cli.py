@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -26,158 +24,6 @@ PUBLIC_COMMANDS = frozenset(
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.
 
-_REFRESH_COMMANDS = frozenset({"refresh-catalog"})
-
-_RUNTIME_DOCKER_CODES = frozenset(
-    {
-        "inference_command_budget_invalid",
-        "inference_client_guard_invalid",
-        "inference_command_budget",
-        "inference_command_invalid",
-        "inference_output_limit",
-        "inference_command_timeout",
-        "inference_command_failed",
-        "inference_gpu_ownership_blocked",
-        "inference_recorded_slot_holds_gpu",
-        "inference_image_inspection_invalid",
-        "inference_container_inventory_invalid",
-        "inference_network_inventory_invalid",
-        "inference_partial_state_recovery_required",
-        "inference_completed_runtime_changed",
-        "inference_start_identity_changed",
-    }
-)
-
-# The slot a GPU refusal names; equal to the inference owner's pattern, which
-# the failure path does not import.
-_INFERENCE_SLOT = re.compile(r"inference-[0-9a-f]{12}\Z")
-
-_INFERENCE_RUNTIME_CODES = frozenset(
-    {
-        "inference_runtime_resource_or_health_changed",
-        "inference_runtime_network_peers_changed",
-        "inference_runtime_snapshot_invalid",
-    }
-)
-
-# Release codes raised only to summarize the component error they replace
-# (``except ...: raise ReleaseError(code) from None``).
-SUMMARY_CODES = frozenset(
-    {"release_verification_failed", "release_acceptance_probe_failed"}
-)
-
-# Every code the release controller, its runtime observer and its
-# acceptance probe raise; a CLI test compares these with the source.
-_RELEASE_CODES = frozenset(
-    {
-        "release_acceptance_blocked",
-        "release_acceptance_invalid",
-        "release_acceptance_probe_failed",
-        "release_api_identity_changed",
-        "release_authority_changed",
-        "release_catalog_runtime_changed",
-        "release_client_configuration_changed",
-        "release_completed_required",
-        "release_completed_runtime_changed",
-        "release_compose_interpolation_forbidden",
-        "release_daemon_unsupported",
-        "release_existing_runtime_not_adopted",
-        "release_inference_incomplete",
-        "release_inference_inventory_changed",
-        "release_inference_receipt_changed",
-        "release_network_snapshot_invalid",
-        "release_operation_deadline",
-        "release_partial_state_recovery_required",
-        "release_peer_catalog_changed",
-        "release_peer_gateway_changed",
-        "release_peer_pointer_changed",
-        "release_product_state_invalid",
-        "release_retention_limit",
-        "release_runtime_changed_during_acceptance",
-        "release_runtime_changed_during_verification",
-        "release_runtime_identity_collision",
-        "release_runtime_inventory_changed",
-        "release_runtime_snapshot_invalid",
-        "release_session_project_collision",
-        "release_session_store_unverified",
-        "release_source_image_changed",
-        "release_state_inventory_changed",
-        "release_unknown_state",
-        "release_verification_failed",
-    }
-)
-
-# Refusals to start beside the routed release; the controller reraises
-# them as release errors with the same code.
-_RELEASE_PEER_CODES = frozenset(
-    {
-        "release_peer_api_identity_changed",
-        "release_peer_catalog_changed",
-        "release_peer_catalog_not_shared",
-        "release_peer_catalog_unverified",
-        "release_peer_image_changed",
-        "release_peer_images_unverified",
-        "release_peer_inference_not_shared",
-        "release_peer_pointer_unsupported",
-        "release_peer_profile_incompatible",
-        "release_peer_records_invalid",
-        "release_peer_standby_recorded",
-        "release_peer_runtime_changed",
-        "release_peer_switch_open",
-    }
-)
-
-_RELEASE_RUNTIME_CODES = frozenset(
-    {
-        "release_runtime_api_image_env_changed",
-        "release_runtime_client_lease_invalid",
-        "release_runtime_command_changed",
-        "release_runtime_container_invalid",
-        "release_runtime_embedding_plan_invalid",
-        "release_runtime_environment_changed",
-        "release_runtime_environment_invalid",
-        "release_runtime_health_plan_invalid",
-        "release_runtime_healthcheck_changed",
-        "release_runtime_identity_changed",
-        "release_runtime_identity_collision",
-        "release_runtime_image_contract_changed",
-        "release_runtime_image_identity_changed",
-        "release_runtime_image_revision_changed",
-        "release_runtime_inventory_invalid",
-        "release_runtime_mount_plan_invalid",
-        "release_runtime_mounts_changed",
-        "release_runtime_network_attachment_changed",
-        "release_runtime_network_inventory_changed",
-        "release_runtime_process_changed",
-        "release_runtime_public_contract_changed",
-        "release_runtime_publishes_port",
-        "release_runtime_resource_plan_invalid",
-        "release_runtime_resource_policy_changed",
-        "release_runtime_service_plan_invalid",
-        "release_runtime_shared_client_changed",
-        "release_runtime_snapshot_invalid",
-        "release_runtime_user_plan_invalid",
-        "release_runtime_web_alias_changed",
-        "release_runtime_web_plan_invalid",
-        "release_runtime_website_peers_changed",
-    }
-)
-
-_RELEASE_PROBE_CODES = frozenset(
-    {
-        "release_probe_api_contract_invalid",
-        "release_probe_clock_invalid",
-        "release_probe_command_failed",
-        "release_probe_deadline_exceeded",
-        "release_probe_identity_invalid",
-        "release_probe_output_invalid",
-        "release_probe_warmup_contract_invalid",
-        "release_probe_web_contract_invalid",
-    }
-)
-
-# Every catalog module raises the shared policy RuntimeError; a test keeps
-# this list equal to the codes their source can raise.
 _CATALOG_RUNTIME_CODES = frozenset(
     {
         "catalog_admin_bundle_id_invalid",
@@ -351,35 +197,6 @@ def _catalog_error_policy(owner):
     return ProjectionError, _CATALOG_PROJECTION_CODES
 
 
-_PRIVATE_RUNTIME_POLICIES = {
-    "search.operations.deployment.runtime_docker": (
-        "InferenceError",
-        _RUNTIME_DOCKER_CODES,
-    ),
-    "search.operations.deployment.inference_runtime": (
-        "InferenceRuntimeError",
-        _INFERENCE_RUNTIME_CODES,
-    ),
-    "search.operations.deployment.release.controller": (
-        "ReleaseError",
-        _RELEASE_CODES | _RELEASE_PEER_CODES,
-    ),
-    "search.operations.deployment.release.runtime": (
-        "ReleaseRuntimeError",
-        _RELEASE_RUNTIME_CODES,
-    ),
-    "search.operations.deployment.release.probe": (
-        "ReleaseProbeError",
-        _RELEASE_PROBE_CODES,
-    ),
-}
-
-
-def _private_runtime_error_policy(owner):
-    name, codes = _PRIVATE_RUNTIME_POLICIES[owner]
-    return getattr(importlib.import_module(owner), name), codes
-
-
 def _lifecycle_error_policy(_owner):
     from search.operations import lifecycle_errors
 
@@ -457,16 +274,6 @@ def _image_error_policy(owner):
     return retention.RetentionError, retention.ERROR_CODES
 
 
-def _gateway_error_policy(owner):
-    if owner == "search.operations.deployment.gateway.preparation":
-        from search.operations.deployment.gateway import preparation
-
-        return preparation.GatewayError, preparation.ERROR_CODES
-    from search.operations.deployment.gateway import activation
-
-    return activation.GatewayActivationError, activation.ERROR_CODES
-
-
 def _public_entry_error_policy(owner):
     if owner == "search.operations.deployment.public_entry.profile":
         from search.operations.deployment.public_entry import profile
@@ -517,38 +324,12 @@ def _network_pool_error_policy(_owner):
     return network_pool.NetworkPoolError, network_pool.ERROR_CODES
 
 
-def _cutover_error_policy(_owner):
-    from search.operations.deployment import cutover
-
-    return cutover.CutoverError, cutover.ERROR_CODES
-
-
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
     "search.operations.catalog.policy": (None, _catalog_error_policy),
     "search.operations.catalog.access": (None, _catalog_error_policy),
     "search.operations.catalog.projection": (None, _catalog_error_policy),
-    "search.operations.deployment.runtime_docker": (
-        _REFRESH_COMMANDS,
-        _private_runtime_error_policy,
-    ),
-    "search.operations.deployment.inference_runtime": (
-        _REFRESH_COMMANDS,
-        _private_runtime_error_policy,
-    ),
-    "search.operations.deployment.release.controller": (
-        _REFRESH_COMMANDS,
-        _private_runtime_error_policy,
-    ),
-    "search.operations.deployment.release.runtime": (
-        _REFRESH_COMMANDS,
-        _private_runtime_error_policy,
-    ),
-    "search.operations.deployment.release.probe": (
-        _REFRESH_COMMANDS,
-        _private_runtime_error_policy,
-    ),
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
     "search.operations.config": (None, _state_error_policy),
     "search.operations.heartbeat.settings": (None, _heartbeat_error_policy),
@@ -564,29 +345,23 @@ _ERROR_POLICIES = {
             {
                 "start-index",
                 "stage-catalog",
-                "refresh-catalog",
             }
         ),
         _network_pool_error_policy,
     ),
     "search.operations.deployment.teardown": (None, _teardown_error_policy),
-    "search.operations.deployment.cutover": (
-        _REFRESH_COMMANDS,
-        _cutover_error_policy,
-    ),
     "search.operations.deployment.catalog_stop": (
         frozenset(
             {
                 "stop-catalog",
                 "set-catalog-embedding",
                 "retire-catalogs",
-                "refresh-catalog",
             }
         ),
         _teardown_error_policy,
     ),
     "search.operations.deployment.catalog_retire": (
-        frozenset({"retire-catalogs", "refresh-catalog"}),
+        frozenset({"retire-catalogs"}),
         _teardown_error_policy,
     ),
     # Staged-evidence readers in other commands raise the same fixed codes.
@@ -601,14 +376,6 @@ _ERROR_POLICIES = {
     "search.operations.withdrawals": (
         frozenset({"check-visibility", "withdraw-dataset", "restore-dataset"}),
         _withdrawal_error_policy,
-    ),
-    "search.operations.deployment.gateway.preparation": (
-        _REFRESH_COMMANDS,
-        _gateway_error_policy,
-    ),
-    "search.operations.deployment.gateway.activation": (
-        _REFRESH_COMMANDS,
-        _gateway_error_policy,
     ),
     "search.operations.deployment.public_entry.profile": (
         None,
@@ -648,13 +415,12 @@ _ERROR_POLICIES = {
                 "profile-resources",
                 "sync",
                 "stage-catalog",
-                "refresh-catalog",
             }
         ),
         _document_error_policy,
     ),
     "search.operations.documents.enrichment": (
-        frozenset({"sync", "stage-catalog", "refresh-catalog"}),
+        frozenset({"sync", "stage-catalog"}),
         _document_error_policy,
     ),
 }
@@ -666,13 +432,6 @@ def _diagnostic_argument(error):
         return None
     candidate = arguments[0]
     return candidate if type(candidate) is str else None
-
-
-def _valid_slot_diagnostic(error, candidate):
-    if candidate != "inference_recorded_slot_holds_gpu":
-        return True
-    slot = error.__dict__.get("inference_slot_to_stop")
-    return type(slot) is str and _INFERENCE_SLOT.fullmatch(slot) is not None
 
 
 def _operator_error_code(error, command):
@@ -687,42 +446,7 @@ def _operator_error_code(error, command):
     if error_type is not canonical_type:
         return None
     candidate = _diagnostic_argument(error)
-    if candidate is None or not _valid_slot_diagnostic(error, candidate):
-        return None
     return candidate if candidate in codes else None
-
-
-def _activation_outcome(error, command):
-    owner = type(error).__module__
-    if (
-        command != "refresh-catalog"
-        or type(owner) is not str
-        or owner != "search.operations.state"
-    ):
-        return None
-    from search.operations.state import ActivationOutcomeError
-
-    arguments = error.args
-    if (
-        type(error) is not ActivationOutcomeError
-        or type(arguments) is not tuple
-        or len(arguments) != 1
-        or type(arguments[0]) is not str
-        or arguments[0] != "product_activation_outcome_unconfirmed"
-        or "active_changed" not in error.__dict__
-    ):
-        return None
-    changed = error.__dict__["active_changed"]
-    if changed is not True and changed is not None:
-        return None
-    return {
-        "status": "recovery_required",
-        "error_code": "product_activation_outcome_unconfirmed",
-        "active_changed": changed,
-        "activation_performed": changed,
-        "runtime_verified": False,
-        "confers_runtime_authority": False,
-    }
 
 
 def _profile_selection(arguments, *, allow_active=False):
@@ -1005,42 +729,6 @@ def parser():
             "nothing and exits 1"
         ),
     )
-    refresh = commands.add_parser(
-        "refresh-catalog",
-        help=(
-            "sync public metadata; when searches would change within the "
-            "limits, stage a new catalog, start a release on it beside the "
-            "routed one and switch the gateway; a new inference slot "
-            "pauses by default and a busy product lock skips the run"
-        ),
-    )
-    refresh.add_argument(
-        "--max-missing",
-        type=int,
-        help="pause when more datasets disappear; default 20",
-    )
-    refresh.add_argument(
-        "--max-changed",
-        type=int,
-        help="pause when more datasets change; default 200",
-    )
-    refresh.add_argument(
-        "--inference-policy",
-        choices=("shared-only", "allow-outage"),
-        default="shared-only",
-        help="keep the current inference slot (default) or allow an outage",
-    )
-    refresh.add_argument(
-        "--deadline-seconds",
-        type=int,
-        help=(
-            "pause before cutover if it cannot finish within this many "
-            "seconds from the start of the refresh"
-        ),
-    )
-    _profile_selection(refresh)
-    refresh.add_argument("--max-passes", type=int, default=16)
-    refresh.add_argument("--wall-seconds", type=int, default=7200)
     for name, text in (
         ("withdraw-dataset", "withdraw one catalogued dataset until restored"),
         ("restore-dataset", "return one withdrawn dataset to results"),
@@ -1281,23 +969,6 @@ def _stage_report(lifecycle, config, options):
     )
 
 
-def _refresh_report(lifecycle, config, options):
-    return lifecycle.refresh_catalog(
-        config,
-        max_missing=options.max_missing,
-        max_changed=options.max_changed,
-        allow_inference_outage=options.inference_policy == "allow-outage",
-        deadline_seconds=options.deadline_seconds,
-        max_passes=options.max_passes,
-        wall_seconds=options.wall_seconds,
-        # The summary records the same closed code stderr reports.
-        describe=lambda error: _failure_report(error, options.command).get(
-            "error_code"
-        ),
-        **_selected_profiles(options),
-    )
-
-
 def _set_catalog_embedding_report(lifecycle, config, options):
     return lifecycle.set_catalog_embedding(
         config, slot=options.catalog, start=options.state == "running"
@@ -1313,7 +984,6 @@ _CATALOG_REPORTS = {
     "retire-catalogs": _retire_catalogs_report,
     "sync": _sync_report,
     "stage-catalog": _stage_report,
-    "refresh-catalog": _refresh_report,
 }
 
 
@@ -1553,7 +1223,7 @@ def _command_report(options):
 
 
 # Outcomes that change nothing yet need a person; the exit code shows them.
-_ATTENTION = {"check-visibility": "anomaly", "refresh-catalog": "paused"}
+_ATTENTION = {"check-visibility": "anomaly"}
 
 
 def _exit_status(options, report):
@@ -1647,7 +1317,6 @@ def _metadata_diagnostic(error, command):
     if command not in {
         "sync",
         "stage-catalog",
-        "refresh-catalog",
     }:
         return {}
     from search.operations.metadata.sync import known_failure_diagnostic
@@ -1655,46 +1324,14 @@ def _metadata_diagnostic(error, command):
     return known_failure_diagnostic(error)
 
 
-def _failure_outcome(error, command):
+def _failure_outcome(error):
     owner = type(error).__module__
     if type(owner) is str and owner == "search.operations.deployment.cutover":
         from search.operations.deployment.cutover import RecoveryReceiptError
 
         if type(error) is RecoveryReceiptError:
             return error.operation_error, {"activation_performed": False}
-    return error, _activation_outcome(error, command) or {}
-
-
-def _release_cleanup_diagnostic(error):
-    cleanup = getattr(error, "cleanup_error", None)
-    if cleanup is None:
-        return {}
-    if isinstance(cleanup, KeyboardInterrupt):
-        return {"cleanup": "interrupted"}
-    # Cleanup is internal. Only diagnostics without a command scope apply.
-    cleanup, _ = _failure_outcome(cleanup, None)
-    code = _operator_error_code(cleanup, None)
-    if type(cleanup) is ValueError and _diagnostic_argument(cleanup) == (
-        "product_source_dirty"
-    ):
-        code = "product_source_dirty"
-    return {
-        "cleanup": f"stop_release_refused:{code or 'product_operation_failed'}"
-    }
-
-
-def _release_failure_details(error, command, error_code):
-    if command != "refresh-catalog":
-        return {}
-    details = _release_cleanup_diagnostic(error)
-    if error_code in {
-        "release_acceptance_blocked",
-        "release_acceptance_probe_failed",
-    }:
-        from search.operations.shared import release_diagnostics as diagnostics
-
-        details.update(diagnostics.fields(vars(error)))
-    return details
+    return error, {}
 
 
 def _operation_failed(error):
@@ -1708,17 +1345,13 @@ def _operation_failed(error):
 
 
 def _failure_report(error, command):
-    error, outcome = _failure_outcome(error, command)
+    error, outcome = _failure_outcome(error)
     report = _operation_failed(error)
     report.update(outcome)
     report.update(_metadata_diagnostic(error, command))
     error_code = _operator_error_code(error, command)
     if error_code is not None:
         report["error_code"] = error_code
-        if error_code == "inference_recorded_slot_holds_gpu":
-            report["inference_slot_to_stop"] = error.__dict__[
-                "inference_slot_to_stop"
-            ]
         if error_code == "catalog_projection_transport_failed":
             report.update(_projection_diagnostic(error))
         if error_code == "legacy_dual_host_state":
@@ -1726,10 +1359,6 @@ def _failure_report(error, command):
     report.update(_public_entry_diagnostic(error, error_code))
     if error_code == "product_cutover_operation_started":
         report.update(_cutover_operation_diagnostic(error))
-    cause_code = _cause_code(error, error_code, command)
-    if cause_code is not None:
-        report["cause_code"] = cause_code
-    report.update(_release_failure_details(error, command, error_code))
     return report
 
 
@@ -1806,21 +1435,6 @@ def _projection_diagnostic(error):
     return {}
 
 
-def _cause_code(error, error_code, command):
-    """Return the fixed code of the component error a summary replaced.
-
-    ``raise ... from None`` hides the original error from tracebacks but
-    keeps it as the context. A context only shows what was being handled,
-    not what caused a later failure, so only a summary code may name it,
-    and only the directly replaced error counts. The code must pass the
-    same owner policy as a top-level error; messages never leave.
-    """
-    inner = error.__context__
-    if error_code not in SUMMARY_CODES or inner is None:
-        return None
-    return _operator_error_code(inner, command)
-
-
 def _print_report(report):
     print(
         json.dumps(report, ensure_ascii=False, sort_keys=True, allow_nan=False)
@@ -1879,9 +1493,5 @@ def main(argv=None):
         if not _handled_error(error):
             raise
         failure = _failure_report(error, options.command)
-        interrupted = failure.get("cleanup") == "interrupted"
-        if interrupted:
-            del failure["cleanup"]
-            print("cleanup: interrupted", file=sys.stderr)
         print(json.dumps(failure), file=sys.stderr)
-        return 130 if interrupted else 1
+        return 1

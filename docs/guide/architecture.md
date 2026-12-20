@@ -83,7 +83,7 @@ website edge. See [deployment and operations](operations.md).
 Maintenance workflows handle data updates, indexing, model preparation, and
 service startup. Search requests use the active runtime and catalog.
 
-A daily `refresh-catalog` job can sync sources and activate a validated
+The daily k3s refresh can sync sources and activate a validated
 catalog. See [daily catalog refresh](operations.md#catalog-daily-refresh) for
 installation and troubleshooting.
 

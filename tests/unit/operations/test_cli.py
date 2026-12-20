@@ -202,236 +202,25 @@ class CLIStartupTests(unittest.TestCase):
                 )
 
 
-class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
-    def run_error(self, command, error):
-        from unittest.mock import patch
+def run_error(test, command, error):
+    from unittest.mock import patch
 
-        from search.operations import cli
+    from search.operations import cli
 
-        output, errors = io.StringIO(), io.StringIO()
-        with (
-            patch.object(cli, "_runtime_report", side_effect=error),
-            redirect_stdout(output),
-            redirect_stderr(errors),
-        ):
-            result = cli.main(["--config", "/unused/product.json", command])
-        self.assertEqual(result, 1)
-        self.assertEqual(output.getvalue(), "")
-        return json.loads(errors.getvalue())
-
-    def test_private_runtime_commands_report_fixed_release_diagnostics(
-        self,
+    output, errors = io.StringIO(), io.StringIO()
+    with (
+        patch.object(cli, "_runtime_report", side_effect=error),
+        redirect_stdout(output),
+        redirect_stderr(errors),
     ):
-        from search.operations.deployment.release.controller import (
-            ReleaseError,
-        )
-
-        for code in (
-            "release_acceptance_blocked",
-            "release_acceptance_invalid",
-            "release_acceptance_probe_failed",
-            # A refusal to start beside the routed release keeps its code.
-            "release_peer_catalog_not_shared",
-            "release_peer_pointer_changed",
-        ):
-            with self.subTest(code=code):
-                self.assertEqual(
-                    self.run_error("refresh-catalog", ReleaseError(code)),
-                    {
-                        "schema_version": 1,
-                        "status": "failed",
-                        "code": "product_operation_failed",
-                        "error_type": "ReleaseError",
-                        "active_changed": False,
-                        "error_code": code,
-                    },
-                )
-
-    def test_release_diagnostics_reject_untrusted_errors_without_raw_arguments(
-        self,
-    ):
-        from search.operations.deployment.release.controller import (
-            ReleaseError,
-        )
-
-        private = "private-release-detail-must-not-be-printed"
-        similar = type(
-            "ReleaseError",
-            (ValueError,),
-            {"__module__": ReleaseError.__module__},
-        )
-        subclass = type(
-            "DerivedReleaseError",
-            (ReleaseError,),
-            {"__module__": ReleaseError.__module__},
-        )
-        for kind, command, error in (
-            ("unknown", "refresh-catalog", ReleaseError(private)),
-            (
-                "similar",
-                "refresh-catalog",
-                similar("release_acceptance_blocked"),
-            ),
-            (
-                "subclass",
-                "refresh-catalog",
-                subclass("release_acceptance_blocked"),
-            ),
-            (
-                "wrong-command",
-                "doctor",
-                ReleaseError("release_acceptance_blocked"),
-            ),
-            (
-                "multiple-arguments",
-                "refresh-catalog",
-                ReleaseError("release_acceptance_blocked", private),
-            ),
-        ):
-            with self.subTest(kind=kind):
-                report = self.run_error(command, error)
-                self.assertEqual(
-                    report,
-                    {
-                        "schema_version": 1,
-                        "status": "failed",
-                        "code": "product_operation_failed",
-                        "error_type": type(error).__name__,
-                        "active_changed": False,
-                    },
-                )
-                self.assertNotIn(private, json.dumps(report))
-
-    def test_release_failure_names_the_component_code_it_replaced(self):
-        from search.operations.deployment.release.controller import (
-            ReleaseError,
-        )
-        from search.operations.deployment.release.probe import (
-            ReleaseProbeError,
-        )
-        from search.operations.deployment.release.runtime import (
-            ReleaseRuntimeError,
-        )
-        from search.operations.deployment.runtime_docker import InferenceError
-
-        for outer, inner in (
-            (
-                "release_verification_failed",
-                InferenceError("inference_gpu_ownership_blocked"),
-            ),
-            (
-                "release_verification_failed",
-                ReleaseRuntimeError("release_runtime_mounts_changed"),
-            ),
-            (
-                "release_acceptance_probe_failed",
-                ReleaseProbeError("release_probe_command_failed"),
-            ),
-        ):
-            with self.subTest(inner=inner.args[0]):
-                report = self.run_error(
-                    "refresh-catalog", chained(ReleaseError(outer), inner)
-                )
-                self.assertEqual(
-                    {
-                        "schema_version": 1,
-                        "status": "failed",
-                        "code": "product_operation_failed",
-                        "error_type": "ReleaseError",
-                        "active_changed": False,
-                        "error_code": outer,
-                        "cause_code": inner.args[0],
-                    },
-                    report,
-                )
-
-    def test_release_runtime_and_probe_codes_are_reported_directly(self):
-        from search.operations.deployment.release.probe import (
-            ReleaseProbeError,
-        )
-        from search.operations.deployment.release.runtime import (
-            ReleaseRuntimeError,
-        )
-
-        for error in (
-            ReleaseRuntimeError("release_runtime_publishes_port"),
-            ReleaseProbeError("release_probe_deadline_exceeded"),
-        ):
-            with self.subTest(error=type(error).__name__):
-                report = self.run_error("refresh-catalog", error)
-                self.assertEqual(error.args[0], report["error_code"])
-                self.assertNotIn("cause_code", report)
-
-    def test_cause_code_never_exposes_untrusted_or_distant_errors(self):
-        from search.operations.deployment.release.controller import (
-            ReleaseError,
-        )
-        from search.operations.deployment.runtime_docker import InferenceError
-
-        private = "/private/state/path-must-not-be-printed"
-        summary = "release_verification_failed"
-        gpu = InferenceError("inference_gpu_ownership_blocked")
-        for kind, command, outer, inner in (
-            ("message", "refresh-catalog", summary, OSError(private)),
-            (
-                "unknown-code",
-                "refresh-catalog",
-                summary,
-                ReleaseError(private),
-            ),
-            (
-                "extra-argument",
-                "refresh-catalog",
-                summary,
-                InferenceError("inference_gpu_ownership_blocked", private),
-            ),
-            ("wrong-command", "doctor", summary, gpu),
-            # A context shows what was being handled, not what caused a
-            # specific failure, so only summary codes name one.
-            (
-                "not-a-summary",
-                "refresh-catalog",
-                "release_partial_state_recovery_required",
-                gpu,
-            ),
-            (
-                "indirect",
-                "refresh-catalog",
-                summary,
-                chained(OSError("between"), gpu),
-            ),
-        ):
-            with self.subTest(kind=kind):
-                report = self.run_error(
-                    command, chained(ReleaseError(outer), inner)
-                )
-                self.assertNotIn("cause_code", report)
-                self.assertNotIn(private, json.dumps(report))
-
-    def test_cli_lists_every_release_code_the_source_can_raise(self):
-        from search.operations import cli
-
-        root = Path(__file__).resolve().parents[3]
-        release = root / "search/operations/deployment/release"
-        for path, codes in (
-            (release / "controller.py", cli._RELEASE_CODES),
-            (release / "runtime.py", cli._RELEASE_RUNTIME_CODES),
-            (release / "probe.py", cli._RELEASE_PROBE_CODES),
-            (release / "peer.py", cli._RELEASE_PEER_CODES),
-        ):
-            with self.subTest(module=path.name):
-                self.assertEqual(raised_codes(path), codes)
-
-    def test_peer_codes_are_one_list(self):
-        """The refresh reports peer codes from the module's own list."""
-        from search.operations import cli
-        from search.operations.deployment.release import peer
-
-        self.assertEqual(cli._RELEASE_PEER_CODES, peer.ERROR_CODES)
+        result = cli.main(["--config", "/unused/product.json", command])
+    test.assertEqual(result, 1)
+    test.assertEqual(output.getvalue(), "")
+    return json.loads(errors.getvalue())
 
 
 class ImageStagingDiagnosticTests(unittest.TestCase):
-    run_error = ReleaseDiagnosticBoundaryTests.run_error
+    run_error = run_error
 
     def test_staging_lists_every_code_its_source_can_raise(self):
         from search.operations.deployment.images import staging
@@ -477,7 +266,7 @@ class ImageStagingDiagnosticTests(unittest.TestCase):
 
 
 class CatalogDiagnosticTests(unittest.TestCase):
-    run_error = ReleaseDiagnosticBoundaryTests.run_error
+    run_error = run_error
 
     def test_cli_lists_every_catalog_code_the_source_can_raise(self):
         from search.operations import cli
@@ -654,17 +443,6 @@ def _literals(value):
     return set()
 
 
-def chained(outer, inner):
-    """Raise outer while handling inner, as controllers do with from None."""
-    try:
-        try:
-            raise inner
-        except type(inner):
-            raise outer from None
-    except type(outer) as error:
-        return error
-
-
 def raised_codes(path):
     """Collect the string codes a release module passes to its error
     classes, directly or through helpers that raise with a code parameter
@@ -710,67 +488,6 @@ def raised_codes(path):
                 if isinstance(value, ast.Constant) and type(value.value) is str
             )
     return found
-
-
-class ActivationDiagnosticBoundaryTests(unittest.TestCase):
-    def test_only_closed_activation_errors_can_claim_a_changed_pointer(self):
-        from unittest.mock import patch
-
-        from search.operations import cli
-        from search.operations.state import ActivationOutcomeError
-
-        private = "private-storage-detail-must-not-be-printed"
-        wrong_arguments = ActivationOutcomeError(active_changed=True)
-        wrong_arguments.args = (private,)
-        wrong_flag = ActivationOutcomeError(active_changed=True)
-        wrong_flag.active_changed = 1
-        missing_flag = ActivationOutcomeError(active_changed=True)
-        del missing_flag.active_changed
-        forged_type = type(
-            "ActivationOutcomeError",
-            (ValueError,),
-            {"__module__": "search.operations.state"},
-        )
-        forged = forged_type("product_activation_outcome_unconfirmed")
-        forged.active_changed = True
-        subclass = type(
-            "DerivedActivationError",
-            (ActivationOutcomeError,),
-            {"__module__": "search.operations.state"},
-        )(active_changed=True)
-        cases = [
-            ("refresh-catalog", error)
-            for error in (
-                wrong_arguments,
-                wrong_flag,
-                missing_flag,
-                forged,
-                subclass,
-            )
-        ]
-        cases.append(("sync", ActivationOutcomeError(active_changed=True)))
-        for command, error in cases:
-            with self.subTest(
-                command=command, error_type=type(error).__name__
-            ):
-                output, errors = io.StringIO(), io.StringIO()
-                with (
-                    patch.object(cli, "_runtime_report", side_effect=error),
-                    redirect_stdout(output),
-                    redirect_stderr(errors),
-                ):
-                    result = cli.main(
-                        ["--config", "/unused/product.json", command]
-                    )
-                self.assertEqual(result, 1)
-                self.assertEqual(output.getvalue(), "")
-                report = json.loads(errors.getvalue())
-                self.assertEqual(report["status"], "failed")
-                self.assertIs(report["active_changed"], False)
-                self.assertNotIn("error_code", report)
-                self.assertNotIn("activation_performed", report)
-                self.assertNotIn("confers_runtime_authority", report)
-                self.assertNotIn(private, errors.getvalue())
 
 
 class ResourceBatchCLITests(unittest.TestCase):
@@ -1079,7 +796,6 @@ class ResourceBatchCLITests(unittest.TestCase):
             ("stage-catalog", carry + profile_set),
             ("stage-catalog", carry + profile_file),
             ("sync", carry),
-            ("refresh-catalog", carry),
         ):
             with (
                 self.subTest(command=command, selection=selection),
@@ -1188,16 +904,11 @@ class ResourceBatchCLITests(unittest.TestCase):
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
         from search.operations.catalog import access, policy, projection
-        from search.operations.deployment import (
-            inference_runtime,
-            runtime_docker,
-        )
         from search.operations.deployment.images import retention, staging
         from search.operations.deployment.public_entry import (
             preflight,
             updates,
         )
-        from search.operations.deployment.release import controller as release
         from search.operations.documents import (
             batches,
             controller,
@@ -1214,21 +925,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 projection.ProjectionError,
                 "catalog_projection_index_changed",
                 None,
-            ),
-            (
-                runtime_docker.InferenceError,
-                "inference_command_failed",
-                "refresh-catalog",
-            ),
-            (
-                inference_runtime.InferenceRuntimeError,
-                "inference_runtime_snapshot_invalid",
-                "refresh-catalog",
-            ),
-            (
-                release.ReleaseError,
-                "release_acceptance_invalid",
-                "refresh-catalog",
             ),
             (staging.ImageStagingError, "image_staging_retention_limit", None),
             (

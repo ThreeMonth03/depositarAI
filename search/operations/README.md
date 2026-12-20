@@ -13,7 +13,7 @@ receipts.
 | [config.py](config.py), [doctor.py](doctor.py) | Validate operator configuration and perform read-only preflight |
 | [state.py](state.py), [lifecycle.py](lifecycle.py) | Private state, operation locks/receipts, metadata lifecycle and first private activation orchestration |
 | [local_status.py](local_status.py) | Local preparation/activation records and recovery reasons; never live service health |
-| [refresh.py](refresh.py) | Compose refresh preflight and per-run receipts; `lifecycle.refresh_catalog` runs the existing steps |
+| [refresh.py](refresh.py) | Read existing local Compose refresh receipts |
 | [refresh_policy.py](refresh_policy.py) | Refresh change limits, diff review and busy receipts shared by both runtimes |
 | [metadata/](metadata/sync.py) | Public source acquisition, bounded sync and metadata cache |
 | [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |
@@ -61,8 +61,6 @@ The catalog path still imports mixed modules required by the pinned recipe,
 including the existing model-volume module. Its Docker probe loads when
 the legacy volume operation calls it.
 
-The CLI keeps `--config … refresh-catalog` and
-`--config … stage-catalog` available through their original options.
 The k3s notice continues to use the shared record validation in
 [site_notice.py](../web/site_notice.py).
 

@@ -113,10 +113,7 @@ probe 可能建立有界、無網路／無 GPU 的臨時容器，所需 probe im
 `catalog_slots` 列出 `catalogs/` 下的 slot（`slots`）、有 `stopped.json` 的 slot
 （`stopped`）與上限（`limit`）；無法安全讀取時前兩者為 `null`。它只讀紀錄，見
 [停止舊 catalog slot](#停止舊-catalog-slot)。
-`catalog_refresh` 是最近一次 `refresh-catalog` 的摘要，從未執行時為 `null`，無法
-讀取時為 `{"status": "invalid"}`；見[每日更新 catalog](#每日更新-catalog)。
-候選發布前的更新失敗可在 `active_recorded` 的 `warnings` 裡看到 `refresh_last_failed`
-及錯誤代碼。處理方式見[每日更新故障處理](DATA_FRESHNESS.md#結果與故障處理)。
+既有 Compose 狀態的 `catalog_refresh` 摘要無法讀取時為 `{"status": "invalid"}`。
 `active_release` 只列出已核對的本地啟用身分；若指標與完成紀錄相符，但操作收據
 未完成，仍保留此身分並回報 `recovery_required`。`active_release=null` 不表示
 gateway 一定停止。所有結果的 `runtime_verified` 都是 `false`，不能當成網頁、
@@ -1003,8 +1000,7 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 
 #### 兩個 release 共用 reranker
 
-在路由中的 release 旁邊啟動新 release 時（手動更新或每日 `refresh-catalog`），兩個 API
-共用同一個推論 slot 的 reranker。每個 API 一次只排序一輪，但兩個 API 的排序可能同時到達，
+並行的兩個 release 可共用同一個推論 slot 的 reranker。每個 API 一次只排序一輪，但兩個 API 的排序可能同時到達，
 而 reranker 一次只跑一個。以下三層都有上限：短暫撞在一起的排序排隊完成，真的等不到才退回。
 
 | 層 | 行為 | 上限 |
@@ -1098,7 +1094,6 @@ Release 以摘要碼取代元件錯誤時，若被直接取代的錯誤帶有同
 | `1`、`blocked` | 修正列出的主機、模型、儲存或權限條件，再執行檢查 |
 | `1`、`failed`／`recovery_required` | 停止後續操作，保留 stderr、state、intent 與 helper/runtime 證據，先查明原因 |
 | `1`、`anomaly` | `check-visibility` 發現過多缺漏，未改撤下清單；先確認來源狀態 |
-| `1`、`paused` | `refresh-catalog` 未更新；依 `reason` 處理，見[資料新鮮度](DATA_FRESHNESS.md#結果與故障處理) |
 | `1`、`deployment_failed` | 公眾入口部署失敗，未自動回退；確認入口已停止，保留 pending，依[公眾入口指南](PUBLIC_ACCESS.md#更新與人工回退)人工回退或重試首次啟動 |
 
 ### 故障診斷與人工停用
@@ -1166,8 +1161,8 @@ peers 來通過檢查。
 
 產品操作採 nonblocking lock；同一 state 正在操作時，不另開另一個命令競爭。
 product 操作收據最多 128 筆、catalog slots 最多 16 個、staged 映像來源最多 16 組、
-向量歷史最多 128 輪，沒有自動 prune；只有 `refresh-catalog` 會在容量不足時移走已完成的
-收據。`stop-catalog` 移除舊 slot 的容器和網路，保留的 slot 紀錄仍計入上限。達上限時先規劃封存與明確退役，不能手動刪 lock／receipt 或
+向量歷史最多 128 輪。`stop-catalog` 保留的 slot 紀錄仍計入上限。
+達上限時先規劃封存與明確退役，不能手動刪 lock／receipt 或
 `docker rm -f` 來跳過狀態檢查。
 SIGKILL 可留下 started intent；失敗收據不會改寫成成功，也不會套用其他 commit 的完成紀錄。
 
