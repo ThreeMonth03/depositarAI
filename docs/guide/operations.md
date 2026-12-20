@@ -913,7 +913,7 @@ key、憑證序號位置與到期時間。
 k3s_release() (
   set -euo pipefail
   umask 077
-  local release=$1 namespace=$2 refresh_root=$3 render slot
+  local release=$1 namespace=$2 refresh_root=$3 render slot=''
   local -a slot_check=()
   shift 3 || exit 1
   if [[ -n $refresh_root ]]; then
@@ -928,9 +928,8 @@ k3s_release() (
   helm template "$release" deploy/k3s/chart --namespace "$namespace" "$@" >"$render" || exit 1
   python3 -B -m search.operations.deployment.k3s_preflight --release-tls "$render" \
     --kubeconfig "$KUBECONFIG" --namespace "$namespace" "${slot_check[@]}" || exit 1
-  guard_image_space helm upgrade --install "$release" deploy/k3s/chart \
-    --namespace "$namespace" \
-    --wait --timeout 5m --atomic "$@"
+  guard_image_space python3 -B -m search.operations.deployment.k3s_release \
+    "$release" "$namespace" "$slot" "$render" "$@"
 )
 ```
 

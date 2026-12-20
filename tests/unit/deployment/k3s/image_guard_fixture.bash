@@ -16,6 +16,13 @@ python3() {
     fi
     return "${tls_refusal:-0}"
   fi
+  if [[ $3 == search.operations.deployment.k3s_release ]]; then
+    [[ -s $7 ]] || return 2
+    local release=$4 namespace=$5
+    shift 7
+    helm upgrade --install "$release" deploy/k3s/chart --namespace "$namespace" "$@"
+    return
+  fi
   local usage=${image_usage:-79}
   [[ $1 == -I && $2 == -B && $3 == */image-filesystem.py &&
      $4 == guard && $5 == "$K3S_IMAGE_STORE" ]] || return 2
