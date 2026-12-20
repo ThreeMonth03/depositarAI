@@ -79,11 +79,17 @@ def drained_deployments(test, objects):
         strategy = row["spec"].get("strategy", {}).get("type", "RollingUpdate")
         with test.subTest(deployment=name, strategy=strategy):
             if strategy == "Recreate":
+                test.assertNotIn("minReadySeconds", row["spec"])
                 test.assertNotIn("terminationGracePeriodSeconds", pod)
                 test.assertFalse(any(map(prestop_sleep, pod["containers"])))
                 recreated.add(name)
             elif name in SERVING & services:
                 assert_pod_drains(test, pod)
+                if name == "web":
+                    delay = prestop_sleep(pod["containers"][0])
+                    test.assertGreaterEqual(
+                        row["spec"].get("minReadySeconds", 0), delay
+                    )
                 rolling.add(name)
     return rolling, recreated
 
