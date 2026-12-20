@@ -20,7 +20,6 @@
       "measure": 21
     },
     "scripts/ci/install_policy.py": {
-      "command_sites": 16,
       "python_commands": 23
     },
     "scripts/ci/programs_in_strings.py": {

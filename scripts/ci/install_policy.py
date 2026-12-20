@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import argparse
 import ast
 import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
@@ -62,6 +65,46 @@ PROBE = {
 }
 INFO = re.compile(r"(?<!\S)--(?:version|help)(?=\s|$)")
 CURL_HEAD = re.compile(r"(?<!\S)(?:-I|--head)(?=\s|$)")
+# A printing probe is one whole command, or one plain capture, with no
+# shell operator.
+PROBE_LINE = re.compile(
+    r"(?:(?P<name>[A-Za-z_]\w*)=\$\()?(?P<tool>curl|wget)\s+"
+    r"(?P<args>[^|<>;&`()]*)(?(name)\))"
+)
+# Words are quoted or bare text; a bare `$` or backslash fails closed.
+WORD = r"""(?:'[^']*'|"(?:[^"\\$]|\$\{?\w+\}?)*"|[^\s'"\\$])+"""
+PROBE_WORDS = re.compile(rf"\s*(?:{WORD}(?:\s+{WORD})*)?\s*")
+NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+TEXT = re.compile(r"[^@].*")
+WRITE_OUT = re.compile(r"(?!@)(?!.*%output).*")
+# Options that never write a file or read a configuration file.
+PROBE_FLAGS = {
+    "curl": re.compile(r"-[fsSkLI]+|--(?:fail|silent|show-error|head)"),
+    "wget": re.compile(r"-q+|--spider"),
+}
+PROBE_OPTIONS = {
+    "curl": {
+        "--max-time": NUMBER,
+        "--connect-timeout": NUMBER,
+        "--retry": NUMBER,
+        "-H": TEXT,
+        "-w": WRITE_OUT,
+        "--write-out": WRITE_OUT,
+        "--cacert": TEXT,
+        "--resolve": TEXT,
+        "-X": re.compile(r"GET|HEAD"),
+    },
+    "wget": {"-T": NUMBER, "--timeout=": NUMBER},
+}
+# Keywords and helpers that keep the output of an argument list.
+CAPTURE = {
+    "stdout",
+    "stderr",
+    "capture_output",
+    "check_output",
+    "getoutput",
+    "getstatusoutput",
+}
 FENCE = re.compile(
     r"(?ms)^([ \t]*)\x60{3,}(?:sh|bash|shell|zsh|console|make|dockerfile)"
     r"[^\n]*\n(.*?)^\1\x60{3,}[ \t]*$"
@@ -78,13 +121,26 @@ class Site(NamedTuple):
     fingerprint: str
 
 
+class Argv(str):
+    """A joined argument list; ``plain`` when no caller keeps its output."""
+
+    plain: bool
+
+    def __new__(cls, text: str, plain: bool):
+        argv = super().__new__(cls, text)
+        argv.plain = plain
+        return argv
+
+
 def logical_lines(source: str, start: int = 1):
     parts = []
     first = start
     for lineno, line in enumerate(source.splitlines(), start):
         if not parts:
             first = lineno
-        if line.endswith("\\"):
+        # A comment ends at its newline, even after a backslash.
+        comment = not parts and line.lstrip().startswith("#")
+        if line.endswith("\\") and not comment:
             parts.append(line[:-1])
             continue
         yield " ".join([*parts, line]), first
@@ -93,15 +149,43 @@ def logical_lines(source: str, start: int = 1):
         yield " ".join(parts), first
 
 
-def is_probe(tool: str, args: str) -> bool:
+def probe_options(tool: str, argv: list[str]) -> bool:
+    words = iter(argv)
+    for word in words:
+        if not word.startswith("-") or PROBE_FLAGS[tool].fullmatch(word):
+            continue
+        name, equals, value = word.partition("=")
+        pattern = PROBE_OPTIONS[tool].get(name + equals)
+        if pattern is None:
+            return False
+        if not equals:
+            value = next(words, None)
+        if value is None or not pattern.fullmatch(value):
+            return False
+    # Wget saves the response unless it only checks that the URL exists.
+    return tool == "curl" or "--spider" in argv
+
+
+def prints_response(line: str) -> bool:
+    shape = PROBE_LINE.fullmatch(line)
+    if shape is None or not PROBE_WORDS.fullmatch(shape["args"]):
+        return False
+    return probe_options(shape["tool"], shlex.split(shape["args"]))
+
+
+def is_probe(tool: str, line: str, end: int, *, plain: bool) -> bool:
+    # Discarded responses and HEAD requests are runtime probes.
+    args = re.split(r"\s+(?:&&|\|\||[|;])", line[end:])[0]
     return bool(
         INFO.search(args)
         or (tool == "curl" and CURL_HEAD.search(args))
         or PROBE[tool].search(args)
+        or (plain and prints_response(line))
     )
 
 
 def command_sites(path: str, text: str, start: int):
+    plain = getattr(text, "plain", True)
     for line, lineno in logical_lines(text, start):
         line = line.strip()
         if not line or line.startswith("#"):
@@ -112,19 +196,38 @@ def command_sites(path: str, text: str, start: int):
             command = match[kind]
             if kind in INSTALLERS.get(path, ()):
                 continue
-            if kind == "download":
-                # Discarded responses and HEAD requests are runtime probes.
-                args = re.split(r"\s+(?:&&|\|\||[|;])", line[match.end() :])[0]
-                if is_probe(command, args):
-                    continue
+            if kind == "download" and is_probe(
+                command, line, match.end(), plain=plain
+            ):
+                continue
             fingerprint = hashlib.sha256(
                 " ".join(line.split()).encode()
             ).hexdigest()
             yield Site(path, command, fingerprint), lineno
 
 
+def plain_argv(tree: ast.AST) -> set[int]:
+    """Literal argument lists given alone to a call that keeps no output."""
+    plain = set()
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or len(call.args) > 1:
+            continue
+        keywords = {keyword.arg for keyword in call.keywords}
+        function = getattr(call.func, "attr", getattr(call.func, "id", None))
+        if None in keywords or CAPTURE & (keywords | {function}):
+            continue
+        for value in [*call.args, *(item.value for item in call.keywords)]:
+            if isinstance(value, (ast.List, ast.Tuple)) and all(
+                isinstance(item, ast.Constant) and isinstance(item.value, str)
+                for item in value.elts
+            ):
+                plain.add(id(value))
+    return plain
+
+
 def python_commands(path: str, source: str, *, argv_tools):
     tree = ast.parse(source, filename=path)
+    plain = plain_argv(tree)
     skip = {
         id(part)
         for node in ast.walk(tree)
@@ -142,7 +245,13 @@ def python_commands(path: str, source: str, *, argv_tools):
             if any(
                 argv_tools.fullmatch(arg.rsplit("/", 1)[-1]) for arg in args
             ):
-                yield " ".join(arg or "$value" for arg in args), node.lineno
+                yield (
+                    Argv(
+                        " ".join(arg or "$value" for arg in args),
+                        id(node) in plain,
+                    ),
+                    node.lineno,
+                )
         elif isinstance(node, (ast.Constant, ast.JoinedStr)):
             text, _ = programs_in_strings.literal(node)
             if text:
@@ -276,3 +385,39 @@ def repository_errors(repo: Path, base: str | None = None):
         repo, base or os.getenv("BASE_SHA") or "origin/main", listed
     )
     yield from ratchet(inventory(repo), listed, previous)
+
+
+def prune(repo: Path) -> list[str]:
+    path = repo / BASELINE
+    source = path.read_text()
+    listed = read_baseline(source)
+    sites = list(inventory(repo))
+    observed = Counter(site for site, _ in sites)
+    errors = list(ratchet(sites, listed & observed, listed))
+    if errors:
+        return errors
+    rows = [
+        [name, command, fingerprint, count, phase]
+        for name, command, fingerprint, _, phase in json.loads(source)
+        if (count := observed[Site(name, command, fingerprint)])
+    ]
+    entries = ",\n".join("  " + json.dumps(row) for row in rows)
+    path.write_text("[\n" + entries + "\n]\n" if entries else "[]\n")
+    return []
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--prune", action="store_true", help="drop stale baseline entries"
+    )
+    args = parser.parse_args()
+    repo = Path.cwd()
+    errors = prune(repo) if args.prune else list(repository_errors(repo))
+    for error in errors:
+        print(error, file=sys.stderr)
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
