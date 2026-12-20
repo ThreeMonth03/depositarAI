@@ -1,18 +1,83 @@
 """Exercise the documented k3s maintenance guard with a fixed UTC clock."""
 
+import ast
+import re
+import shlex
 import subprocess
 import unittest
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-HANDBOOK = Path(__file__).resolve().parents[4] / "docs/guide/operations.md"
+ROOT = Path(__file__).resolve().parents[4]
+HANDBOOK = ROOT / "docs/guide/operations.md"
+# Map any approved direct operator command's repository path to its rationale.
+# The release transaction's guarded restoration uses saved annotations.
+DIRECT_RESTART_ALLOWLIST: dict[str, str] = {}
+KUBECTL = re.compile(r"\bkubectl[ \t]+((?:'[^']*'|\"[^\"]*\"|[^'\";|&\n])*)")
+TEMPLATE_ANNOTATIONS = re.compile(
+    r"/spec/template/metadata/annotations\b|"
+    r"template[\"']?\s*:\s*\{?\s*[\"']?metadata[\"']?\s*:\s*\{?"
+    r"[^}]*\bannotations\b"
+)
 FIXTURES = Path(__file__).with_name("fixtures")
 IMAGE_GUARD_STUB = (
     Path(__file__)
     .with_name("image_guard_fixture.bash")
     .read_text(encoding="utf-8")
 )
+
+
+def direct_restart(args):
+    command = " ".join(args)
+    return " rollout restart " in f" {command} " or (
+        "patch" in args and TEMPLATE_ANNOTATIONS.search(command)
+    )
+
+
+def command_terms(node):
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return node.elts
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in {"kube", "call"}
+    ):
+        return [*node.args, *(item.value for item in node.keywords)]
+    return ()
+
+
+def python_kubectl_args(tree):
+    for node in ast.walk(tree):
+        args = [
+            term.value
+            if isinstance(term, ast.Constant) and isinstance(term.value, str)
+            else ast.unparse(term)
+            for term in command_terms(node)
+        ]
+        if args and (
+            args[0].endswith("kubectl") or args[0] in {"rollout", "patch"}
+        ):
+            yield args
+
+
+def has_direct_restart(source, *, python=False):
+    for command in KUBECTL.findall(source.replace("\\\n", " ")):
+        if direct_restart(shlex.split(command, comments=True)):
+            return True
+    return python and any(
+        map(direct_restart, python_kubectl_args(ast.parse(source)))
+    )
+
+
+def operator_sources():
+    for directory in ("docs", "deploy", "scripts", "search/operations"):
+        for path in (ROOT / directory).rglob("*"):
+            if (
+                path.suffix in {".bash", ".md", ".py", ".sh", ".zsh"}
+                and path.is_file()
+            ):
+                yield path
 
 
 def read_fixture(name):
@@ -47,6 +112,47 @@ def run_at(now, shell):
 
 
 class RunbookTests(unittest.TestCase):
+    def test_operator_sources_use_helm_for_deployment_restarts(self):
+        violations = {
+            path.relative_to(ROOT).as_posix()
+            for path in operator_sources()
+            if has_direct_restart(
+                path.read_text(encoding="utf-8"), python=path.suffix == ".py"
+            )
+        }
+        self.assertEqual(violations, set(DIRECT_RESTART_ALLOWLIST))
+
+    def test_restart_guard_recognizes_shell_and_python_commands(self):
+        for source, python in (
+            ("kubectl -n fixture rollout restart deployment/web", False),
+            ("kubectl rollout \\\n  restart deployment/web", False),
+            (
+                "kubectl patch deploy/web -p "
+                '\'{"spec":{"template":{"metadata":{"annotations":{}}}}}\'',
+                False,
+            ),
+            (
+                'subprocess.run(["kubectl", "rollout",\n'
+                '    "restart", "deployment/web"])',
+                True,
+            ),
+            (
+                'self.kube("patch", "deploy/web", "-p", '
+                '"/spec/template/metadata/annotations")',
+                True,
+            ),
+        ):
+            with self.subTest(source=source):
+                self.assertTrue(has_direct_restart(source, python=python))
+        self.assertFalse(
+            has_direct_restart("kubectl rollout status deployment/web")
+        )
+        self.assertFalse(
+            has_direct_restart(
+                'kubectl patch deploy/web -p \'{"spec":{"replicas":0}}\''
+            )
+        )
+
     def test_product_docker_verifier_requires_both_rotation_options(self):
         section = HANDBOOK.read_text().split('id="compose-retention-gate"', 1)[
             1
@@ -108,13 +214,14 @@ kubectl() { printf '%s\n' "$@"; }
         cases = (
             ("2026-12-15 04:29:59", False),
             ("2026-12-15 04:30:00", True),
-            ("2026-12-15 19:49:59", True),
-            ("2026-12-15 19:50:00", False),
-            ("2026-12-15 20:04:59", False),
-            ("2026-12-15 20:05:00", False),
+            ("2026-12-15 19:09:59", True),
+            ("2026-12-15 19:10:00", False),
+            ("2026-12-15 19:24:59", False),
+            ("2026-12-15 19:25:00", False),
             ("2026-12-15 20:45:59", False),
-            ("2026-12-15 20:46:00", True),
-            ("2026-12-16 19:50:00", False),
+            ("2026-12-15 20:47:59", False),
+            ("2026-12-15 20:48:00", True),
+            ("2026-12-16 19:10:00", False),
         )
         for now, allowed in cases:
             with self.subTest(now=now):
@@ -126,7 +233,7 @@ kubectl() { printf '%s\n' "$@"; }
 
     def test_forward_mutation_refuses_budget_that_spans_the_blackout(self):
         result = run_at(
-            "2026-12-15 19:49:00",
+            "2026-12-15 19:09:00",
             self.guard + "\nmutate 300 3600 300 printf changed",
         )
         self.assertNotEqual(0, result.returncode)
@@ -144,7 +251,7 @@ kubectl() { printf '%s\n' "$@"; }
 
     def test_release_guard_refuses_inside_a_shell_conditional(self):
         result = run_at(
-            "2026-12-15 19:36:59",
+            "2026-12-15 18:56:59",
             "helm() { printf '%s\\n' \"$1\"; }\n"
             + IMAGE_GUARD_STUB
             + image_guard()
@@ -184,10 +291,10 @@ helm() { printf '%s\n' "$@"; }
 kubectl() { :; }
 """
         cases = (
-            ("19:36:59", 79, 0, True, True),
-            ("19:36:59", 80, 0, True, False),
-            ("19:36:59", 79, 1, False, False),
-            ("19:37:00", 79, 0, False, False),
+            ("18:56:59", 79, 0, True, True),
+            ("18:56:59", 80, 0, True, False),
+            ("18:56:59", 79, 1, False, False),
+            ("18:57:00", 79, 0, False, False),
         )
         for now, usage, expired, measured, allowed in cases:
             with self.subTest(rollout=now, usage=usage):
@@ -208,7 +315,7 @@ kubectl() { :; }
                 self.assertEqual(
                     allowed, "route.enabled=true" in result.stdout.splitlines()
                 )
-        for now in ("19:55:00", "20:05:00", "20:45:59"):
+        for now in ("19:55:00", "19:25:00", "20:45:59"):
             with self.subTest(rollback=now):
                 result = run_at(
                     f"2026-12-15 {now}",

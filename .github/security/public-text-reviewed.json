@@ -964,11 +964,6 @@
         "f7499c2d214f2c20e7f8b1d7d255c0531ea318470be1f34777e1726fddca6d45"
       ]
     },
-    "tests/unit/catalog/test_existing_service.py": {
-      "host_port": [
-        "4dea1d83aee480d73f37443e9181530995b85eb48f65bf496a9c773061a3fbb0"
-      ]
-    },
     "tests/unit/catalog/test_format_evidence.py": {
       "host_port": [
         "58fb19166710efec4780bc3472bfe868cb1af3f614adc36fb9fe2fb82cbf66de"

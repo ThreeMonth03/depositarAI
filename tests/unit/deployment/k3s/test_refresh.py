@@ -7,8 +7,9 @@ import subprocess
 import sys
 import time
 import unittest
+from configparser import ConfigParser
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,6 +23,7 @@ from search.api.retrieval.index import load_binding
 from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
 from search.operations.catalog import access, transport, writer
+from search.operations.deployment import k3s_preflight
 from search.operations.deployment import k3s_refresh as refresh
 from search.operations.metadata import sync
 from search.transport.http import HTTPResponse, UrllibTransport
@@ -37,6 +39,70 @@ POD_IP = "10.91.0.11"
 REVISION = "1" * 40
 KEY = "a" * 64
 EXTENT_A, EXTENT_B = [121, 25], [139.7, 35.6]
+
+
+@pytest.mark.parametrize(
+    ("instant", "budget"),
+    [
+        ("19:29:59.999999", None),
+        ("19:30:00", 3900),
+        ("19:31:59.999999", 3780.000001),
+        ("19:32:00", None),
+        ("20:35:00", None),
+        ("20:40:00", None),
+    ],
+)
+def test_prepare_window(instant, budget):
+    now = datetime.fromisoformat(f"2026-12-18T{instant}+00:00")
+    schedule = refresh.window(now)
+    if budget is None:
+        assert schedule is None
+    else:
+        assert (schedule.prepare_end - now).total_seconds() == budget
+        assert (schedule.promote_start - schedule.prepare_end).seconds == 300
+        assert (schedule.promote_end - schedule.promote_start).seconds == 300
+
+
+@pytest.mark.parametrize(
+    ("instant", "budget"),
+    [
+        ("20:39:59.999999", None),
+        ("20:40:00", 300),
+        ("20:42:59.999999", 120.000001),
+        ("20:43:00", None),
+        ("20:45:00", None),
+    ],
+)
+def test_promotion_admission(instant, budget):
+    now = datetime.fromisoformat(f"2026-12-18T{instant}+00:00")
+    schedule = refresh.window(now.replace(hour=19, minute=30, second=0))
+    with patch.object(refresh, "datetime") as clock:
+        clock.now.return_value = now
+        with patch.object(refresh.time, "monotonic", return_value=100):
+            if budget is None:
+                with pytest.raises(refresh.RefreshDeferredError):
+                    refresh.promotion_deadline(schedule, 1000)
+            else:
+                deadline = refresh.promotion_deadline(schedule, 1000)
+                assert deadline == 100 + budget
+
+
+def test_host_units_match_operator_windows():
+    units = Path(__file__).resolve().parents[4] / "deploy" / "systemd"
+    timer, service = ConfigParser(), ConfigParser()
+    timer.read(units / "depositarai-k3s-refresh.timer")
+    service.read(units / "depositarai-k3s-refresh.service.example")
+    _, start, zone = timer["Timer"]["OnCalendar"].split()
+    assert zone == "UTC"
+    assert not timer["Timer"].getboolean("Persistent")
+    now = datetime.fromisoformat(f"2026-12-18T{start}+00:00")
+    schedule = refresh.window(now)
+    assert schedule.prepare_end - now == refresh.PREPARE_BUDGET
+    timeout = service["Service"]["TimeoutStartSec"]
+    minutes = int(timeout.removesuffix("min"))
+    assert now + timedelta(
+        minutes=minutes
+    ) == schedule.promote_end + timedelta(minutes=1)
 
 
 class ClusterCallTests(unittest.TestCase):
@@ -71,6 +137,20 @@ class ClusterCallTests(unittest.TestCase):
         self.assertEqual(error.exception.returncode, 1)
         self.assertEqual(error.exception.stderr, b"kubectl failed")
         self.assertEqual(error.exception.kubectl_subcommand, "delete")
+
+    def test_expired_deadline_stops_before_kubectl(self):
+        self.cluster.deadline = time.monotonic()
+        with patch.object(refresh.subprocess, "run") as run:
+            with self.assertRaisesRegex(
+                TimeoutError, "^k3s_refresh_deadline$"
+            ):
+                self.cluster.call(
+                    "rollout",
+                    "status",
+                    "deployment/fixture",
+                    kubectl_timeout_margin=5,
+                )
+        run.assert_not_called()
 
     @staticmethod
     def pod(uid, address, *, terminating=False):
@@ -186,6 +266,8 @@ class RefreshTests(unittest.TestCase):
         self.deploy_candidate = refresh.deploy
         self.manifests = {"seed": bundle.manifest_sha256}
         self.indexes = {self.seed.index: self.seed}
+        self.standbys = {}
+        self.scale_error = None
         self.users = {}
         self.probes = []
         self.patches = []
@@ -218,6 +300,11 @@ class RefreshTests(unittest.TestCase):
             return_value=REVISION,
         )
         self.clock = self.use_patch(refresh, "datetime")
+        self.clock.now.side_effect = lambda _: self.wall
+        self.tick = time.monotonic()
+        self.time = self.use_patch(refresh, "time", wraps=time)
+        self.time.monotonic.side_effect = lambda: self.tick
+        self.time.sleep.side_effect = self.advance
         self.use_patch(sync, "sync", self.sync_bundle)
         self.use_patch(transport.ssl, "SSLContext")
         self.use_patch(
@@ -227,6 +314,7 @@ class RefreshTests(unittest.TestCase):
             side_effect=self.opensearch,
         )
         self.use_patch(UrllibTransport, "send", self.send)
+        self.use_patch(refresh, "read_routed_version", self.routed_version)
 
     def test_read_only_preflight_does_not_start_a_refresh(self):
         code, report = self.run_cli("--preflight")
@@ -307,6 +395,10 @@ class RefreshTests(unittest.TestCase):
                 value = {username: value[access.USER]}
             return status, value
         index = path.split("/")[1]
+        if method == "DELETE":
+            self.assertEqual("/" + index, path)
+            self.assertNotEqual(self.seed.index, index)
+            return (200 if self.indexes.pop(index, None) else 404), {}
         if index not in self.indexes:
             self.assertEqual(client._shadow_index, index)
             shadow = ShadowIndex(self.bundle)
@@ -318,7 +410,15 @@ class RefreshTests(unittest.TestCase):
         )
 
     def kube_call(self, verb, kind, *args, **_):
+        if verb == "rollout":
+            self.assertEqual("status", kind)
+            self.assertNotEqual(
+                "deployment/" + refresh.name(self.routed), args[0]
+            )
+            return None
         if verb == "get" and kind == "deployment":
+            if "--ignore-not-found" in args:
+                return self.standbys.get(args[0])
             selector = {refresh.SLOT: "seed"}
             pod = {
                 "metadata": {"labels": selector.copy()},
@@ -328,6 +428,9 @@ class RefreshTests(unittest.TestCase):
                             "image": embedding.IMAGE,
                             "env": [],
                             "volumeMounts": [],
+                            "resources": {
+                                "requests": {"cpu": "2", "nvidia.com/gpu": "1"}
+                            },
                         }
                     ],
                     "volumes": [
@@ -342,6 +445,7 @@ class RefreshTests(unittest.TestCase):
             }
             return {
                 "spec": {
+                    "replicas": 1,
                     "selector": {"matchLabels": selector},
                     "template": pod,
                 }
@@ -362,6 +466,10 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual("fixture", uid["value"])
         self.assertEqual(str(len(self.patches)), version["value"])
         self.assertEqual(self.routed, old["value"])
+        if new["value"] != "seed" and not self.patches:
+            self.assertEqual(20, self.wall.hour)
+            self.assertGreaterEqual(self.wall.minute, 40)
+            self.assertLess(self.wall.minute, 43)
         if self.race and self.delayed is None:
             self.delayed = new["value"]
             raise subprocess.TimeoutExpired("forward patch", 0)
@@ -374,6 +482,40 @@ class RefreshTests(unittest.TestCase):
         self.patches.append(self.routed)
         return None
 
+    def standby_kube_call(self, verb, kind, *args):
+        if verb in {"patch", "delete"} and kind != "service":
+            return self.change_standby(verb, kind, *args)
+        if verb == "get" and kind == "pods":
+            slot = args[1].removeprefix(refresh.SLOT + "=")
+            return {"items": self.standby_pods(refresh.name(slot))}
+        return self.kube_call(verb, kind, *args)
+
+    def standby_pods(self, deployment):
+        row = self.standbys.get(deployment)
+        if row is None:
+            return []
+        spec = row["spec"]
+        return [spec["template"]] * spec["replicas"]
+
+    def change_standby(self, verb, kind, deployment, *args):
+        self.assertNotEqual(refresh.name(self.routed), deployment)
+        if verb == "delete":
+            if kind == "deployment":
+                self.standbys.pop(deployment, None)
+            return
+        self.assertEqual("deployment", kind)
+        patch = json.loads(args[-1])
+        row = self.standbys[deployment]
+        self.assertEqual(row["metadata"]["uid"], patch[0]["value"])
+        slot = row["spec"]["selector"]["matchLabels"][refresh.SLOT]
+        self.assertEqual(slot, patch[1]["value"])
+        self.assertEqual(
+            {"op": "replace", "path": "/spec/replicas", "value": 0}, patch[2]
+        )
+        if self.scale_error:
+            raise self.scale_error
+        row["spec"]["replicas"] = patch[2]["value"]
+
     def deploy(self, _cluster, _claim, active, candidate, binding, _password):
         path = self.root / candidate["slot"] / access.BINDING_NAME
         self.assertEqual(binding, load_binding(path, self.bundle))
@@ -381,8 +523,6 @@ class RefreshTests(unittest.TestCase):
         self.manifests[candidate["slot"]] = release["manifest"]
 
     def use_candidate_rollout(self, *, ready_after, budget=None):
-        clock = self.use_patch(refresh, "time")
-        clock.monotonic.return_value = time.monotonic()
         self.use_patch(refresh, "deploy", self.deploy_candidate)
         self.use_patch(self.cluster, "call", self.cluster_call)
 
@@ -390,27 +530,35 @@ class RefreshTests(unittest.TestCase):
             verb, *args = command[5:]
             value = {}
             if verb == "create" and json.loads(input)["kind"] == "Deployment":
+                row = json.loads(input)
+                row["metadata"]["uid"] = "fixture-candidate"
+                self.standbys[row["metadata"]["name"]] = row
                 candidate = self.state()["pending"]
                 self.deployed_candidate = candidate
                 self.manifests[candidate["slot"]] = candidate["manifest"]
                 if budget is not None:
-                    clock.monotonic.return_value = (
-                        self.cluster.deadline - budget
+                    prepare_end = self.wall.replace(
+                        hour=20, minute=35, second=0, microsecond=0
+                    )
+                    self.advance(
+                        (prepare_end - self.wall).total_seconds() - budget
                     )
             if verb == "rollout":
                 wait = int(
                     args[-1].removeprefix("--timeout=").removesuffix("s")
                 )
                 elapsed = min(ready_after, wait, timeout)
-                clock.monotonic.return_value += elapsed
+                self.advance(elapsed)
                 if ready_after > elapsed:
                     raise subprocess.CalledProcessError(
                         1, command, stderr=b"fixture rollout error"
                     )
             elif verb != "create":
-                value = self.kube_call(verb, *args)
+                value = self.standby_kube_call(verb, *args)
             return subprocess.CompletedProcess(
-                command, 0, stdout=json.dumps(value).encode()
+                command,
+                0,
+                stdout=b"" if value is None else json.dumps(value).encode(),
             )
 
         process = SimpleNamespace(**vars(subprocess))
@@ -451,19 +599,35 @@ class RefreshTests(unittest.TestCase):
             }
         else:
             self.assertEqual("/v1/version", path)
-            manifest = self.manifests[slot]
-            if self.wrong_manifest and peer == SERVICE_IP and slot != "seed":
-                manifest = self.manifests["seed"]
-                self.cluster.deadline = time.monotonic()
-            data = {"revision": REVISION, "catalog_manifest_sha256": manifest}
+            data = self.version_fixture(slot)
         return HTTPResponse(200, (), json.dumps(data).encode(), request.url)
 
-    def set_window(self, day=15, minute=10):
-        self.clock.now.return_value = datetime(
-            2026, 12, day, 20, minute, tzinfo=timezone.utc
-        )
+    def version_fixture(self, slot):
+        return {
+            "revision": REVISION,
+            "catalog_manifest_sha256": self.manifests[slot],
+        }
 
-    def run_window(self, day=15, minute=10, *, rollback=False):
+    def routed_version(self, peer, key, timeout):
+        self.assertEqual(SERVICE_IP, peer)
+        self.assertEqual(KEY, key)
+        self.assertGreater(timeout, 0)
+        self.assertLessEqual(timeout, 30)
+        slot = self.routed
+        self.probes.append((peer, slot, "/v1/version"))
+        if self.wrong_manifest and slot != "seed":
+            self.cluster.deadline = time.monotonic()
+            return self.version_fixture("seed")
+        return self.version_fixture(slot)
+
+    def advance(self, seconds):
+        self.tick += seconds
+        self.wall += timedelta(seconds=seconds)
+
+    def set_window(self, day=15, minute=30):
+        self.wall = datetime(2026, 12, day, 19, minute, tzinfo=timezone.utc)
+
+    def run_window(self, day=15, minute=30, *, rollback=False):
         self.set_window(day, minute)
         return refresh.run(self.cfg, rollback=rollback)
 
@@ -490,7 +654,7 @@ class RefreshTests(unittest.TestCase):
     def test_late_start_leaves_seed_and_state_untouched(self):
         self.assertEqual(
             {"status": "skipped", "reason": "outside_start_window"},
-            self.run_window(minute=15),
+            self.run_window(minute=32),
         )
         self.assertFalse((self.root / refresh.STATE).exists())
         self.assertEqual("seed", self.routed)
@@ -560,7 +724,7 @@ class RefreshTests(unittest.TestCase):
             report,
         )
         self.assert_rolled_back()
-        self.assertEqual(["seed"], self.patches)
+        self.assertEqual([], self.patches)
         self.assertEqual({"seed"}, self.manifests.keys())
         self.assertEqual("seed", self.routed)
 
@@ -569,7 +733,9 @@ class RefreshTests(unittest.TestCase):
         # patch. Recovery must still update the selector to fence queued work.
         with (
             patch.object(refresh, "deploy", side_effect=TimeoutError),
-            patch.object(refresh, "recover", side_effect=InterruptedError),
+            patch.object(
+                refresh, "retain_candidate", side_effect=InterruptedError
+            ),
             self.assertRaises(InterruptedError),
         ):
             self.run_window()
@@ -615,56 +781,76 @@ class RefreshTests(unittest.TestCase):
         self.assert_rolled_back()
 
     def test_candidate_readiness_retries_a_503_before_switching(self):
-        self.candidate_status.side_effect = [503, 200]
-        with patch.object(refresh, "time", wraps=time) as clock:
-            clock.sleep.return_value = None
-            report = self.run_window()
+        self.candidate_status.side_effect = [503, 200, 200]
+        report = self.run_window()
         self.assertEqual("refreshed", report["status"])
         self.assertEqual(
-            [call(30), call(30)], self.candidate_status.call_args_list
+            [call(30), call(30), call(30)],
+            self.candidate_status.call_args_list,
         )
-        clock.sleep.assert_called_once_with(3)
+        self.assertEqual([call(3), call(4197)], self.time.sleep.call_args_list)
         self.assertEqual([self.routed], self.patches)
 
-    def test_candidate_readiness_exhausts_budget_before_route_switch(self):
+    def test_candidate_readiness_exhausts_prepare_budget(self):
         self.candidate_status.return_value = 503
-        start = time.monotonic()
-        candidate_deadline = start + 35 * 60 - refresh.VERIFY_RESERVE
 
         def late_deploy(*args):
             self.deploy(*args)
-            clock.monotonic.return_value = candidate_deadline - 7
-
-        def sleep(seconds):
-            clock.monotonic.return_value += seconds
+            self.advance(65 * 60 - 7)
 
         self.set_window()
-        with (
-            patch.object(refresh, "time", wraps=time) as clock,
-            patch.object(refresh, "deploy", side_effect=late_deploy),
-        ):
-            clock.monotonic.return_value = start
-            clock.sleep.side_effect = sleep
+        with patch.object(refresh, "deploy", side_effect=late_deploy):
             code, report = self.run_cli()
 
-        self.assertEqual(1, code)
+        self.assertEqual(0, code)
         self.assertEqual(
             {
-                "status": "failed",
-                "reason": "k3s_refresh_blocked",
+                "status": "deferred",
+                "reason": "prepare_deadline",
                 "stage": "candidate_readiness",
-                "exception": "APIStatusError",
-                "http_status": 503,
             },
             report,
         )
         self.assertEqual(
             [call(7), call(4), call(1)], self.candidate_status.call_args_list
         )
-        self.assertEqual([call(3), call(3)], clock.sleep.call_args_list)
-        self.assertEqual(start + 35 * 60, self.cluster.deadline)
-        self.assertEqual(["seed"], self.patches)
+        self.assertEqual(
+            [call(3), call(3), call(1)], self.time.sleep.call_args_list
+        )
+        self.assertEqual([], self.patches)
         self.assert_rolled_back()
+        standby = self.state()["previous"]
+        self.assertIn(standby["slot"], self.manifests)
+        self.assertEqual(
+            {"status": "skipped", "reason": "already_started"},
+            self.run_window(),
+        )
+
+    def test_slow_sync_defers_without_a_candidate(self):
+        def slow_sync(*args, **kwargs):
+            report = self.sync_bundle(*args, **kwargs)
+            self.advance(65 * 60)
+            return report
+
+        with patch.object(sync, "sync", side_effect=slow_sync):
+            report = self.run_window()
+        self.assertEqual("deferred", report["status"])
+        self.assertEqual("prepare_deadline", report["reason"])
+        self.assertEqual([], self.patches)
+        self.assertEqual({"seed"}, self.manifests.keys())
+        self.assertNotIn("pending", self.state())
+
+    def test_vector_checkpoint_defers_with_the_candidate_retained(self):
+        with patch.object(
+            refresh.vectors, "build", return_value={"status": "checkpoint"}
+        ):
+            report = self.run_window()
+        self.assertEqual("deferred", report["status"])
+        self.assertEqual("prepare_deadline", report["reason"])
+        self.assertEqual("stage_candidate", report["stage"])
+        self.assertEqual([], self.patches)
+        self.assert_rolled_back()
+        self.assertNotEqual("seed", self.state()["previous"]["slot"])
 
     def test_promotes_candidate_ready_after_30_seconds(self):
         kube = self.use_candidate_rollout(ready_after=40)
@@ -678,7 +864,7 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual("--timeout=600s", rollout.args[0][-1])
         self.assertEqual(605, rollout.kwargs["timeout"])
 
-    def test_rollout_timeout_preserves_reserve_and_recovers(self):
+    def test_rollout_uses_remaining_prepare_budget_and_retains_candidate(self):
         kube = self.use_candidate_rollout(ready_after=60, budget=50.75)
         self.set_window()
         self.assertEqual(
@@ -687,7 +873,7 @@ class RefreshTests(unittest.TestCase):
                 {
                     "status": "failed",
                     "reason": "k3s_refresh_blocked",
-                    "stage": "deploy_candidate",
+                    "stage": "candidate_readiness",
                     "exception": "CalledProcessError",
                     "kubectl_subcommand": "rollout status",
                 },
@@ -699,7 +885,7 @@ class RefreshTests(unittest.TestCase):
         ]
         self.assertEqual("--timeout=45s", rollout.args[0][-1])
         self.assertEqual(50, rollout.kwargs["timeout"])
-        self.assertEqual(["seed"], self.patches)
+        self.assertEqual([], self.patches)
         self.assert_rolled_back()
         self.assertEqual("seed", self.routed)
         previous = self.state()["previous"]
@@ -707,6 +893,59 @@ class RefreshTests(unittest.TestCase):
             self.deployed_candidate,
             {key: previous[key] for key in self.deployed_candidate},
         )
+
+    def test_failed_candidate_releases_requests_and_is_retired(self):
+        self.use_candidate_rollout(ready_after=60, budget=50.75)
+        self.set_window()
+        code, _ = self.run_cli()
+        self.assertEqual(1, code)
+        standby = self.state()["previous"]
+        deployment = refresh.name(standby["slot"])
+        self.assertEqual(0, self.standbys[deployment]["spec"]["replicas"])
+        self.assertEqual([], self.standby_pods(deployment))
+        self.assert_rolled_back()
+
+        kube = self.use_candidate_rollout(ready_after=0)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        self.assertNotIn(deployment, self.standbys)
+        self.assertFalse((self.root / standby["slot"]).exists())
+        deletes = [
+            c.args[0][6:8]
+            for c in kube.call_args_list
+            if c.args[0][5] == "delete"
+        ]
+        self.assertEqual(
+            [
+                [kind, deployment]
+                for kind in ("deployment", "configmap", "secret")
+            ],
+            deletes,
+        )
+        index = refresh.release_index(standby)
+        self.assertNotIn(index, self.indexes)
+
+    def test_scale_down_failure_is_reported_and_candidate_is_retirable(self):
+        self.use_candidate_rollout(ready_after=60, budget=50.75)
+        self.scale_error = subprocess.CalledProcessError(1, "fixture patch")
+        self.set_window()
+        code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual("candidate_readiness", report["stage"])
+        self.assertEqual("rollout status", report["kubectl_subcommand"])
+        self.assertEqual(
+            "CalledProcessError", report["candidate_scale_down_error"]
+        )
+        self.assert_rolled_back()
+        standby = refresh.name(self.state()["previous"]["slot"])
+        [pod] = self.standby_pods(standby)
+        [api] = pod["spec"]["containers"]
+        self.assertEqual(
+            {"cpu": "2", "nvidia.com/gpu": "1"}, api["resources"]["requests"]
+        )
+
+        self.use_candidate_rollout(ready_after=0)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        self.assertNotIn(standby, self.standbys)
 
     def test_exhausted_rollout_budget_skips_the_subprocess(self):
         kube = self.use_candidate_rollout(ready_after=40, budget=5.75)
@@ -716,19 +955,72 @@ class RefreshTests(unittest.TestCase):
             "rollout", [c.args[0][5] for c in kube.call_args_list]
         )
 
+    def test_expired_prepare_deadline_defers_without_a_rollout(self):
+        kube = self.use_candidate_rollout(ready_after=40, budget=0)
+        self.assertEqual(
+            {
+                "status": "deferred",
+                "reason": "prepare_deadline",
+                "stage": "candidate_readiness",
+            },
+            self.run_window(),
+        )
+        self.assertNotIn(
+            "rollout", [c.args[0][5] for c in kube.call_args_list]
+        )
+        self.assertEqual([], self.patches)
+        self.assert_rolled_back()
+
     def test_candidate_manifest_mismatch_fails_before_readiness_retry(self):
         self.wrong_candidate_manifest = True
-        with patch.object(refresh, "time", wraps=time) as clock:
-            with self.assertRaisesRegex(
-                ValueError, "^k3s_refresh_verification_failed$"
-            ):
-                self.run_window()
+        with self.assertRaisesRegex(
+            ValueError, "^k3s_refresh_verification_failed$"
+        ):
+            self.run_window()
         self.candidate_status.assert_not_called()
-        clock.sleep.assert_not_called()
-        self.assertEqual(["seed"], self.patches)
+        self.time.sleep.assert_not_called()
+        self.assertEqual([], self.patches)
+        self.assert_rolled_back()
+
+    def test_missed_promotion_window_keeps_incumbent(self):
+        self.time.sleep.side_effect = lambda seconds: self.advance(
+            seconds + 180
+        )
+        report = self.run_window()
+        self.assertEqual("deferred", report["status"])
+        self.assertEqual("promotion_window_missed", report["reason"])
+        self.candidate_status.assert_called_once_with(30)
+        self.assertEqual([], self.patches)
+        self.assert_rolled_back()
+
+    def test_reverification_fails_before_the_first_route_patch(self):
+        self.candidate_status.side_effect = [200, 503]
+        with self.assertRaisesRegex(
+            refresh.APIStatusError, "^k3s_refresh_api_status$"
+        ):
+            self.run_window()
+        self.assertEqual(
+            [call(30), call(30)], self.candidate_status.call_args_list
+        )
+        self.assertEqual([], self.patches)
         self.assert_rolled_back()
 
     def test_ready_route_confirms_candidate_and_query_only_access(self):
+        def wait_with_lock(seconds):
+            self.assertEqual([], self.patches)
+            self.assertEqual("seed", self.routed)
+            self.assertEqual(
+                (POD_IP, self.state()["pending"]["slot"], "/readyz"),
+                self.probes[-1],
+            )
+            with (
+                self.assertRaises(BlockingIOError),
+                refresh.exclusive(self.root),
+            ):
+                self.fail("refresh lock released before promotion")
+            self.advance(seconds)
+
+        self.time.sleep.side_effect = wait_with_lock
         report = self.run_window()
         self.assertEqual("refreshed", report["status"])
         state = self.state()
@@ -755,6 +1047,37 @@ class RefreshTests(unittest.TestCase):
             refresh.scoped_query_user(active_index.index), self.users
         )
 
+    def test_release_preflight_consumes_the_refresh_journal(self):
+        def active_slot():
+            output = StringIO()
+            with redirect_stdout(output):
+                status = k3s_preflight.main(
+                    ["--active-refresh-slot", str(self.root)]
+                )
+            return status, json.loads(output.getvalue())
+
+        def hold_candidate(seconds):
+            self.assertEqual(
+                (
+                    1,
+                    {
+                        "status": "blocked",
+                        "code": k3s_preflight.REFRESH_SLOT_REFUSAL,
+                    },
+                ),
+                active_slot(),
+            )
+            self.advance(seconds)
+
+        self.time.sleep.side_effect = hold_candidate
+        self.assertEqual("refreshed", self.run_window()["status"])
+        self.time.sleep.assert_called_once()
+        self.assertNotEqual("seed", self.routed)
+        self.assertEqual(
+            (0, {"status": "ready", "code": "ok", "slot": self.routed}),
+            active_slot(),
+        )
+
     def test_rollback_rereads_after_timed_out_forward_commits(self):
         self.race = True
         with self.assertRaises(subprocess.TimeoutExpired):
@@ -763,6 +1086,7 @@ class RefreshTests(unittest.TestCase):
         self.assert_rolled_back()
 
     def test_routed_readiness_failure_rolls_back(self):
+        self.use_candidate_rollout(ready_after=0)
         self.reject_routed = True
         with self.assertRaises(TimeoutError):
             self.run_window()
@@ -770,6 +1094,8 @@ class RefreshTests(unittest.TestCase):
         self.assertIn((POD_IP, candidate, "/readyz"), self.probes)
         self.assertIn((SERVICE_IP, candidate, "/readyz"), self.probes)
         self.assert_rolled_back()
+        standby = self.standbys[refresh.name(candidate)]
+        self.assertEqual(0, standby["spec"]["replicas"])
 
     def test_reverted_extent_builds_new_index_without_writing_seed(self):
         self.run_window()
@@ -787,6 +1113,12 @@ class RefreshTests(unittest.TestCase):
         state.update(previous=alias, pending=alias)
         refresh.retire(self.cluster, self.cfg, state, self.root)
         state["previous"] = None
-        refresh.recover(self.cluster, state, lambda: None, self.seed.index)
+        refresh.recover(
+            self.cluster,
+            state,
+            lambda: None,
+            self.seed.index,
+            refresh.Progress(),
+        )
         self.assertIsNone(state["previous"])
         self.assertNotIn("pending", state)

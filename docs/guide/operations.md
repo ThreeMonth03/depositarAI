@@ -181,8 +181,8 @@ cutover from the recorded destinations as well.
 ## k3s 測試站的離線準備
 
 用 Helm 產出隔離測試站的 manifests，先以 fixtures 核對。辦公室入口維持原有
-Docker 轉送。實機並行、還原驗收與入口切換由管理者安排，避開每日
-**20:05–20:45 UTC** 的 refresh 時段。
+Docker 轉送。實機測試、還原驗收、部署與入口切換由管理者安排，避開每日
+**19:25–20:48 UTC** 的 refresh 排除時段。
 
 <a id="k3s-helm-inputs"></a>
 
@@ -876,7 +876,8 @@ python3 scripts/depositarai.py index-tls expiry --secret-json "$PRIVATE_SECRET_J
 由協調者持有站台 lease，停用 refresh timer 並確認 writer 結束。先備份
 Secret、refresh CA 檔及 Pod UID。先將雙根 bundle 寫入 Secret 和 refresh
 CA，逐一滾動對話 API（包括保留的 standby），核對替代 Pod 的信任檔與現役
-路由。再以單次 Secret 更新安裝新根、葉憑證與 node key，保留
+路由。Helm-managed Deployment 依[下方 Helm 重啟流程](#k3s-helm-restart)操作。
+再以單次 Secret 更新安裝新根、葉憑證與 node key，保留
 `internal_users.yml`。OpenSearch 為單節點，安排重啟的短暫中斷，待 Pod
 Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為新根，
 滾動對話 API 移除舊根，再從辦公室入口驗證有搜尋結果，並執行下方 refresh
@@ -888,9 +889,10 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 
 #### Release 交易與 refresh 憑證預檢
 
-1. 已啟用 refresh 的站台須停用 timer、確認 writer 結束，並持有站台 lease
-   與同一 refresh root 的目錄鎖直到升級驗證完成。以持有 refresh root
-   的操作帳號執行，將現役 refresh 設定的 `root` 傳給下列函式。
+1. 已啟用 refresh 的站台須避開每日 19:25–20:48 UTC 排除時段。停用 timer，
+   確認 refresh service 已結束，再持有站台 lease 與同一 refresh root 的
+   目錄鎖直到升級驗證完成。以持有 refresh root 的操作帳號執行，將現役
+   refresh 設定的 `root` 傳給下列函式。
 2. Release 的 `cutover.refreshSlot` 須與 refresh 紀錄的 `.active.slot` 及
    現役 `conversation-api` Service 的 `depositarai-catalog-slot` selector
    一致。函式從紀錄取值，使用同一組 Helm 選項渲染及升級。紀錄缺失、
@@ -991,6 +993,33 @@ PATH=/usr/local/bin:/usr/bin:/bin \
   "$REFRESH_PYTHON" -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --preflight
 ```
 
+<a id="k3s-helm-restart"></a>
+
+#### Restart a Helm-managed Deployment
+
+Follow the release maintenance window, timer pause, site lease and refresh root
+lock above. Confirm the installed release is `deployed` and use its exact chart
+with `restartNonce` support. On a refresh-enabled site, confirm the Helm revision's
+`cutover.refreshSlot` matches the journal's active slot and the live Service
+selector. If they differ, use the release procedure above to sync the slot first.
+Check scheduler headroom for the target Deployment's update strategy.
+
+Set `RELEASE`, `NAMESPACE`, and `INCUMBENT_CHART` to the installed release,
+namespace and chart path. Set `DEPLOYMENT` to the Helm-managed Deployment to
+restart, for example `web`. A new nonce changes that Deployment's Pod template.
+
+```bash
+nonce=$(date -u +%Y%m%dT%H%M%S%NZ)
+helm upgrade "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
+  --reuse-values --set-string "restartNonce.$DEPLOYMENT=$nonce" \
+  --atomic --wait --timeout 5m --history-max 10 &&
+  kubectl --namespace "$NAMESPACE" rollout status "deployment/$DEPLOYMENT" --timeout=5m
+```
+
+Verify readiness before restoring the timer. Helm records the nonce in the new
+revision and uses the preceding value on rollback. Carry the nonce forward in
+the approved values for subsequent releases to keep the same Pod template.
+
 ### 需要管理者的步驟
 
 1. 主機管理者安裝單節點 k3s `v1.36.7+k3s1`，第一階段的 k3s 設定須含
@@ -1024,14 +1053,14 @@ direct connections from those workloads to the resolved external addresses.
 ### k3s 第二階段並行驗收
 
 維護窗口自 **2026-12-15 04:30 UTC** 開始，由協調者確認可執行。每日
-**20:05–20:45 UTC** 為現役更新窗口。Docker 在演練期間服務辦公室入口並獨占
+**19:25–20:48 UTC** 為現役 refresh 排除時段。Docker 在演練期間服務辦公室入口並獨占
 GPU 和 catalog writer。使用已審查的來源，將 inventory、憑證和結果留在私人紀錄。
 
 在 Bash 操作 shell 定義以下函式。每一項正向變更及 server dry-run 前，依序傳入
 操作、驗證及回復的秒數，再執行 `mutate`。手動操作前用相同三項預算執行
 `phase2_window`。預算涵蓋該次變更後的全部檢查和回復命令。範例的秒數是預留值，
 依封存大小、節點及探測速度增加預算。無法估計上限時延後。三項合計必須嚴格早於
-下一次 20:05 UTC，20:05 至 20:45 的整個區間暫停正向變更。
+下一次 19:25 UTC，自 19:25 起至 20:48 前暫停正向變更。
 操作或驗證用完各自預算、失敗或中斷時，停止後續步驟，確認當前狀態後立即直接執行
 該步回復命令。回復在任何時刻皆可執行。
 
@@ -1044,8 +1073,8 @@ export KUBECONFIG="$HOME/.kube/config"
 umask 077
 phase2_window() {
   local now opens clock reserve=0 seconds
-  local day=86400 refresh_start=$((20 * 3600 + 5 * 60))
-  local refresh_end=$((20 * 3600 + 46 * 60))
+  local day=86400 refresh_start=$((19 * 3600 + 25 * 60))
+  local refresh_end=$((20 * 3600 + 48 * 60))
   if (( $# != 3 )); then
     printf '%s\n' 'Provide rollout, verification and rollback seconds.' >&2
     return 1
@@ -1065,7 +1094,7 @@ phase2_window() {
     return 1
   fi
   if (( reserve >= (refresh_start - clock + day) % day )); then
-    printf '%s\n' 'Rollout, verification and rollback must finish before 20:05 UTC.' >&2
+    printf '%s\n' 'Rollout, verification and rollback must finish before 19:25 UTC.' >&2
     return 1
   fi
 }
@@ -1760,7 +1789,7 @@ device holders，回復後重新核對 runtime、GPU ownership、模型暖機與
 由協調者批准冷切換窗口，暫停並排空研究及量測呼叫，持有量測鎖，再由單一
 操作者執行。從第一個影響服務的動作起計時，正向停機上限 **60 分鐘**。
 任一驗收失敗或到達上限即開始復原，復原上限 **30 分鐘**。每一步正向操作
-及 server dry-run 前都檢查 UTC，避開 **20:05–20:45 UTC**。緊急復原可在
+及 server dry-run 前都檢查 UTC，避開 **19:25–20:48 UTC**。緊急復原可在
 排除時段繼續。記錄服務恢復時間，復原超過 30 分鐘記為 AC-4 未達標。
 
 2026-12-16 前四個窗口失敗後自動啟動復原，復原分別耗時 744、118、141、900 秒。
@@ -2085,15 +2114,30 @@ and require its mount before starting the refresh service.
   及 `api_key`、`admin_password`、`ca` 的檔案路徑。JSON 與憑證用 0600。
 - 使用專用 namespace 的操作憑證，允許讀 Pods、EndpointSlices、Deployments
   和 Service，建立／清除 standby Deployments、ConfigMaps、Secrets，及
-  patch conversation API Service。[憑證預檢](#k3s-internal-tls)沿用 refresh 的
+  patch standby Deployments 的 replicas 和 conversation API Service。
+  [憑證預檢](#k3s-internal-tls)沿用 refresh 的
   CA 檔和索引連線。先驗收節點到兩個後端與 API 的私有路徑。
-  同一 root 的 flock 涵蓋讀取至切換。維護者須停用 timer、確認 service
+  同一 root 的 flock 涵蓋準備、等候及切換。維護者須停用 timer、確認 service
   結束並取得同一目錄鎖後才執行 Helm、staging 或切回 Compose。
 - 配置 `depositarai-k3s-refresh.service.example`，安裝配對 user timer。
-  用 `systemctl --user list-timers` 核對 UTC 20:10。20:12 起拒絕啟動，
-  20:43 前須備妥 standby，20:44 前經 Service 驗證已路由的版本、catalog
-  manifest 與具認證的 `/readyz`，保留最後一分鐘撤回。
-  切換前在隔離環境完成遲啟、重複、驗證失敗及向量重用的受控測試。
+  用 `systemctl --user list-timers` 核對 UTC 19:30，且 19:32 起拒絕啟動。
+  `TimeoutStartSec=76min` 從 service 啟動起算，涵蓋兩階段、等候與收尾。
+  準備階段最長 65 分鐘，20:35 前完成雙掃描一致性檢查、bundle 與索引驗證，
+  並確認 standby 完全就緒。20:40 UTC 開始五分鐘切換窗口。重新確認 standby，
+  20:43 前才允許切換，20:44 前經 Service 驗證版本、catalog manifest 與
+  具認證的 `/readyz`，保留最後一分鐘撤回。部署、實機測試及其他共用 writer
+  的操作一律避開 19:25 UTC 至 20:48 UTC 前，涵蓋啟動前五分鐘緩衝
+  及遲啟 service 的 systemd 啟動逾時。
+- 排程結果 `deferred`（退出碼 0）代表延至下次排程。原因
+  `prepare_deadline` 表示準備超時或剩餘時間不足以完成下一批向量，
+  `promotion_window_missed` 表示錯過仍能保留驗證與撤回預算的切換時間。
+  原路由持續服務，heartbeat 仍依獨立探測判定健康。若已建立候選，沿用
+  失敗候選的保留規則。確認現役路由後，將候選記為 `previous` 並縮至零個
+  replicas。Pod 終止後釋放 requests。若輸出 `candidate_scale_down_error`，
+  檢查 standby 的副本數與 refresh 權限。下次建立候選前仍會清除舊 standby。
+  重複延後時，檢查
+  journal 的 `stage` 及來源、建索引或冷啟耗時，再確認現役健康。
+- 切換前在隔離環境完成遲啟、重複、驗證失敗及向量重用的受控測試。
   核對拒絕結果，並確認原路由與現役 writer 保持原狀。
   切換後驗收兩次經正式路由的 k3s 排程 refresh，記錄
   推論與搜尋延遲，並作為 AC-5 退役的前置條件。#683 AC-5 的 extent

@@ -84,7 +84,7 @@ class RoutedVerification(ReleaseCommands):
         peer = str(IPv4Address(self.routed_service()["spec"]["clusterIP"]))
         # The incumbent's revision identifies answers from a draining Pod.
         try:
-            stale = _version_request(peer, key, 5)["revision"]
+            stale = read_routed_version(peer, key, 5)["revision"]
         except (ReleaseError, HTTPException, OSError, KeyError, TypeError):
             stale = None
         state = "ok" if stale else "unavailable"
@@ -151,8 +151,8 @@ def _end_request(sock):
         sock.shutdown(SHUT_RDWR)
 
 
-def _version_request(peer, key, timeout):
-    # The refresh verifier also reaches the Service directly by ClusterIP.
+def read_routed_version(peer, key, timeout):
+    """Read the authenticated Service version within the call budget."""
     deadline = time.monotonic() + timeout
     with closing(HTTPConnection(peer, 8000, timeout=timeout)) as connection:
         connection.connect()
@@ -185,6 +185,13 @@ def _read_version(connection, key):
             raise ReleaseError("routed version response read") from None
 
 
+def version_matches(version, expected):
+    """Check the version fields required by the caller."""
+    return isinstance(version, dict) and all(
+        version.get(key) == value for key, value in expected.items()
+    )
+
+
 def _check_version(peer, key, expected, stale):
     deadline = time.monotonic() + VERSION_SECONDS
     attempts, stale_answers, first_error = 0, 0, "none"
@@ -192,7 +199,7 @@ def _check_version(peer, key, expected, stale):
         while (remaining := deadline - time.monotonic()) > 0:
             attempts += 1
             try:
-                version = _version_request(peer, key, min(5, remaining))
+                version = read_routed_version(peer, key, min(5, remaining))
             except (
                 ConnectionRefusedError,
                 ConnectionResetError,
@@ -214,11 +221,7 @@ def _check_version(peer, key, expected, stale):
                 time.sleep(min(0.5, max(0, deadline - time.monotonic())))
                 continue
             _require(
-                isinstance(version, dict)
-                and all(
-                    version.get(key) == value
-                    for key, value in expected.items()
-                ),
+                version_matches(version, expected),
                 "routed version mismatch",
             )
             _require(time.monotonic() < deadline, "routed version budget")

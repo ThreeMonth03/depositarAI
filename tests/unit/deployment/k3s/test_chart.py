@@ -614,6 +614,35 @@ class HelmTests(unittest.TestCase):
                     version, deployments[workload]["annotations"][key]
                 )
 
+    def test_helm_restart_nonce_changes_only_the_target_pod_template(self):
+        for nonce in ("001", "002"):
+            with self.subTest(nonce=nonce):
+                render = helm("--set-string", f"restartNonce.web={nonce}")
+                self.assertEqual(0, render.returncode, render.stderr)
+                validated = validate(render.stdout)
+                self.assertEqual(0, validated.returncode, validated.stderr)
+                objects = list(yaml.safe_load_all(render.stdout))
+                [web] = [
+                    obj
+                    for obj in objects
+                    if obj["kind"] == "Deployment"
+                    and obj["metadata"]["name"] == "web"
+                ]
+                annotations = web["spec"]["template"]["metadata"][
+                    "annotations"
+                ]
+                self.assertEqual(
+                    nonce, annotations.pop("io.depositar.ai/restart-nonce")
+                )
+                self.assertEqual(self.objects, objects)
+
+    def test_restart_nonce_rejects_non_deployments(self):
+        for name in ("opensearch-search", "missing-deployment"):
+            with self.subTest(name=name):
+                result = helm("--set-string", f"restartNonce.{name}=fixture")
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"restartNonce target {name}", result.stderr)
+
     def test_gpu_shadow_suppresses_anubis_request_metadata(self):
         _, antibot = self.containers["antibot"]
         self.assertIn(
@@ -2159,7 +2188,12 @@ class CutoverChartTests(unittest.TestCase):
 
     def test_refresh_slot_release_preserves_the_seed_deployment(self):
         def api_objects(slot):
-            result = self.render("--set-string", f"cutover.refreshSlot={slot}")
+            result = self.render(
+                "--set",
+                "cutover.gpuEnabled=true",
+                "--set-string",
+                f"cutover.refreshSlot={slot}",
+            )
             self.assertEqual(0, result.returncode, result.stderr)
             return {
                 row["kind"]: row
@@ -2173,9 +2207,12 @@ class CutoverChartTests(unittest.TestCase):
         key = "depositarai-catalog-slot"
         self.assertEqual(slot, promoted["Service"]["spec"]["selector"][key])
         self.assertEqual(seed["Deployment"], promoted["Deployment"])
+        spec = promoted["Deployment"]["spec"]
+        self.assertEqual("seed", spec["selector"]["matchLabels"][key])
+        self.assertEqual(1, spec["replicas"])
+        [api] = spec["template"]["spec"]["containers"]
         self.assertEqual(
-            "seed",
-            promoted["Deployment"]["spec"]["selector"]["matchLabels"][key],
+            {"cpu": "2", "memory": "2Gi"}, api["resources"]["requests"]
         )
 
     def test_cutover_starts_with_gpu_redis_and_office_disabled(self):
