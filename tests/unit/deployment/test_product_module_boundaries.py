@@ -947,7 +947,6 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
             "release/controller",
             "gateway/preparation",
             "gateway/activation",
-            "payload/collect",
         ):
             relative = Path(f"search/operations/deployment/{name}.py")
             _, package = module_context(relative)
@@ -972,10 +971,9 @@ class PayloadBoundaryTests(unittest.TestCase):
         directory = ROOT / "search/operations/deployment/payload"
         owner = "search.operations.deployment.payload."
         boundaries = {
-            "contract": ("plan", "archive", "export", "collect"),
-            "plan": ("archive", "export", "collect"),
-            "archive": ("plan", "export", "collect"),
-            "export": ("collect",),
+            "contract": ("plan", "archive"),
+            "plan": ("archive",),
+            "archive": ("plan",),
         }
         for name, forbidden in boundaries.items():
             with self.subTest(owner=name):

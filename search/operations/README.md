@@ -23,7 +23,7 @@ receipts.
 | [catalog/](catalog/execution.py) | Sealed source preparation, CPU runtime, import/reconciliation, permissions, projection, vector passes and leases |
 | [catalog/commands.py](catalog/commands.py) | Catalog text-command runner and stdout validation; command selection and runtime authority stay with callers |
 | [deployment/](deployment/composition.py) | Images/models, private release, gateway activation, product packages and offline restore |
-| [payload/](deployment/payload/collect.py) | Product collection, closed manifest policy, archive validation, export and offline restore |
+| [payload/](deployment/payload/plan.py) | Package manifest and archive validation |
 | [images/](deployment/images/staging.py) | Product image staging, controlled builds and completed source/image evidence; shared COPY/source contracts remain in source_bundle.py |
 | [images/retention.py](deployment/images/retention.py) | Retire staged sources that no state record names, keeping every source a reader of completed evidence uses |
 | [candidate/](deployment/candidate/controller.py), [batch/](deployment/candidate/batch/execution.py) | Shared-model CPU candidates, independently verified catalog authority and bounded private case capture |

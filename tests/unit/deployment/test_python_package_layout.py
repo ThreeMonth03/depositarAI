@@ -40,9 +40,6 @@ PACKAGE_PATHS = (
     "search/api/shared",
 )
 MODULE_MOVES = {
-    "search/operations/deployment/packaging.py": (
-        "search/operations/deployment/payload/collect.py"
-    ),
     "search/operations/deployment/image_authority.py": (
         "search/operations/deployment/images/authority.py"
     ),

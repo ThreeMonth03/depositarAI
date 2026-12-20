@@ -241,9 +241,6 @@
     "search/operations/deployment/k3s_certificates.py": {
       "references": 24
     },
-    "search/operations/deployment/payload/archive.py": {
-      "_read_members": 17
-    },
     "search/operations/deployment/payload/plan.py": {
       "catalog_images": 22
     },

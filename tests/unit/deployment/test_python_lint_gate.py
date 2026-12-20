@@ -126,8 +126,6 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("tests/unit/deployment/release_runtime_fixtures.py", "")
         self.write("search/operations/deployment/payload/contract.py", "")
         self.write("search/operations/deployment/payload/plan.py", "")
-        self.write("search/operations/deployment/payload/archive.py", "")
-        self.write("search/operations/deployment/payload/export.py", "")
         self.write("search/operations/deployment/public_entry/host.py", "")
         self.write("search/operations/deployment/public_entry/profile.py", "")
         self.environment = {

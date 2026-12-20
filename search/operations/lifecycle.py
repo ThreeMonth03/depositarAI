@@ -1283,52 +1283,6 @@ def build_catalog_images(
     )
 
 
-def package_product(
-    config: ProductConfig,
-    *,
-    destination,
-    scanner,
-    include_models=True,
-    repo_root=ROOT,
-    source_runner=None,
-    docker_runner=None,
-    catalog_runner=None,
-):
-    """Scan/roundtrip source and package completed same-source product
-    assets.
-    """
-    from search.operations.deployment.payload import collect
-
-    source_revision = revision(repo_root)
-    with locked_state(config) as store:
-        _require_revision(source_revision, repo_root)
-        with operation(store, "package-product", source_revision) as outcome:
-            candidate = _candidate(store)
-            plan = _index_plan(
-                store,
-                candidate,
-                source_revision,
-                repo_root=repo_root,
-                runner=catalog_runner,
-            )
-            result = collect.package_product(
-                config,
-                store,
-                source_revision,
-                plan,
-                repo_root=repo_root,
-                destination=destination,
-                scanner=scanner,
-                include_models=include_models,
-                source_runner=source_runner,
-                docker_runner=docker_runner,
-                catalog_runner=catalog_runner,
-            )
-            _require_revision(source_revision, repo_root)
-            outcome.update(_outcome(candidate))
-            return result
-
-
 def build_images(
     config: ProductConfig,
     *,

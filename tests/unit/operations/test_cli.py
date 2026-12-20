@@ -84,7 +84,6 @@ class CLIStartupTests(unittest.TestCase):
             (["unknown"], 2),
             (["recover-public-entry"], 2),
             (["up-private"], 2),
-            (["package-product"], 2),
             (["--config", "/unused/product.json", "notice", "show"], 2),
             (["profile-resources", "derive"], 2),
         ):

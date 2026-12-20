@@ -23,7 +23,6 @@
 | 純 JSON 解析、私有 service-key 檔案讀取 | `search.serialization`、`search.secrets` |
 | 已建立 process 的雙 pipe 擷取與清理 | `search.operations.shared.bounded_process` |
 | Runtime Docker client、完成映像證據 | `search.operations.deployment.runtime_docker`、`images.authority` |
-| 產品素材收集與離線還原工作流 | `search.operations.deployment.payload` 下的 `collect`、`restore`；共用 `contract`、`plan`、`archive`，由 `export` 負責素材輸出與完成標記 |
 | 離線案例載入、擷取及收據重播 | `search.quality.capture`、`search.quality.batches` |
 | 離線 metadata 正規化、封存及 builder CLI | `search.catalog.build` 的明確子模組；入口為 `python3 -m search.catalog.build` |
 | 封存資料與精確 inventory | `search.catalog.bundle`、`inventory` |

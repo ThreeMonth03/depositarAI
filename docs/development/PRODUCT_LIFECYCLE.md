@@ -933,7 +933,7 @@ slot 名稱是 `catalogs/` 下的目錄名（bundle 與配方 revision 各取前
 
 | 紀錄 | 讀取該版本建置紀錄的命令 |
 |---|---|
-| `image-candidate.json` | `start-inference`、`start-release`、`prepare-gateway`、`activate-gateway`、`package-product` 與共用後端 provider，讀最新的建置 |
+| `image-candidate.json` | `start-inference`、`start-release`、`prepare-gateway`、`activate-gateway`，讀最新的建置 |
 | `active.json` | 在路由中的 release 旁邊啟動新 release 時，讀路由中版本自己的建置 |
 | `releases/` 的 slot、`gateway/`、`gateway-standby/`、`release-candidate.json` | 回退期間的 `switch-gateway` 讀待命舊版本自己的建置；release 可能沿用其他版本建置的推論映像，由下一列保留 |
 | `inference/` 的 slot、`inference-candidate.json` | 推論服務的原始建置版本；只改網站的更新會繼續使用比網站舊的推論映像 |
@@ -1041,34 +1041,7 @@ APISIX、Anubis 和 Redis 配額會跨 release 切換保留。請在產品設定
 獨立網站以同一版本的 BFF／Nginx 映像成對更新，更新期間暫停入口並保留 Redis 配額。
 設定、HTTPS 與瀏覽器驗證前置條件、配額及更新用法見[公眾入口](PUBLIC_ACCESS.md)。
 
-## 產品素材打包
-
-`package-product` 需要目前的 metadata candidate、prepared catalog plan，以及完成的
-app／catalog image 收據與本機映像。命令以現有快照與映像素材離線打包。操作見
-[打包交接與離線核對](../guide/operations.md#打包交接與離線核對)。
-
-`--destination` 必須是不含 `..` 的絕對路徑且尚未存在；不能與 repository、state 或
-模型目錄重疊。父目錄須已存在、由操作帳號擁有且為 `0700`。
-`--scanner` 使用 [private release](SOURCE_PACKAGE.md) 指定的 Gitleaks 與 reviewed
-history policy；來源先通過 exact Git／archive／CLI roundtrip，才匯出素材。
-
-| 產物 | 內容 |
-|---|---|
-| `source/` | clean committed source、Git history bundle 與來源掃描證據 |
-| `metadata/` | 已封存 metadata bundle 與 manifest |
-| `models/` | 固定模型清單與經完整 hash 核對的內容 |
-| `images.tar` | 四個 app images、OpenSearch、hash helper、共用 Ollama 的映像素材 |
-| `catalog-images.json` | 原 catalog revision 的映像收據，供明確選擇本機 prebuilt images |
-| `package.json`、`SHA256SUMS` | 固定 schema 的素材身分、來源與 checksum |
-
-包內不含真實 product config、password、API key、host paths、Docker inspect 原文或
-已建好的索引 snapshot。`--external-models` 省略模型 bytes 並標為 external；
-接收者仍需另備相同模型內容，不能把這種包當完整素材交接。
-
-若重用相容 catalog，package 頂層 revision 是當前 app source；catalog 與
-`catalog-images.json` 保留原 catalog revision，不重新標記舊映像來源。
-只有 payload、checksum、source 與 image authority 最後核對成功，才發布 `package.json`。
-失敗目的目錄保留診斷，不覆寫、不自動刪除或續寫；修正原因後改用新的目的目錄。
+## 既有素材與離線還原
 
 使用既有 prepared slot 與本機映像，且已完成本 slot 的
 `admin-image.json` 核對時，可明確避免重新 build／pull：
