@@ -170,6 +170,7 @@ DECISION_OPERANDS = {
     "subject": ("topic", "topic_zh"),
     "time": (
         "time_op",
+        "negated_time",
         "time",
         "lunar_time",
         "relative_time",

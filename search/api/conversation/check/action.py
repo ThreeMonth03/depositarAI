@@ -563,6 +563,7 @@ def override_rejected_search(reply, request, scope_search):
         and isinstance(reply, TurnResponse)
         and reply.status == "rejected"
         and reply.reason == "off_topic"
+        and not topic_check.independent_search(request.query)
     ):
         return None
     if request.state.topic:

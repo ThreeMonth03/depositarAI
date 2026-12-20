@@ -1,13 +1,14 @@
 """Check proposed time conditions against Read evidence and prior state."""
 
 import re
+from dataclasses import replace
 
 from pydantic import ValidationError
 
 from search.planning.predicates import date_bounds
 
 from ...shared.dates import Interval
-from .. import cues, extract
+from .. import cues, extract, notices
 from ..calendar import closed_range_edit, literal_interval
 from ..calendar_masking import quantity_only_evidence
 from ..calendar_ranges import (
@@ -40,14 +41,28 @@ from ..planner_models import TurnPlan
 from ..public_replies import MESSAGES
 from ..time import (
     literal_named_year,
+    literal_spec,
     named_years,
+    relative_literals,
     resolve_relative,
     stated_open_year,
-    time_only,
 )
 from ..turn_replies import TurnResponse
 from ..wire_types import LunarTime
 from . import evidence as decision_evidence
+from .time_cues import (
+    BOUND_EDIT,
+    abbreviated_period,
+    checked_closed_interval,
+    endpoint_interval,
+    grounded_interval,
+    matches_filled_period,
+    negated_range,
+    stated_interval,
+    time_shape,
+    time_shape_label,
+    unwritten_interval,
+)
 
 _KEEP_WHOLE_YEAR = re.compile(
     r"(?:仍|繼續|继续)?\s*(?:保留|沿用|維持|维持)\s*"
@@ -72,15 +87,6 @@ def literal_time_patch(clause, previous):
     )
 
 
-_BOUND_EDIT = re.compile(
-    r"^(?:please\s+)?(?:change|move|set|shift|update)\s+(?:only\s+)?(?:the\s+)?"
-    r"(?:(?:coverage|date|time)\s+)?(?:(?P<start>start|lower)|end|upper)"
-    r"(?:\s+(?:date|bound|boundary))?\s+to\s+(?P<value>.+)"
-    r"|^(?:請\s*)?(?:只\s*)?(?:把|將|将)?\s*(?:涵蓋|覆蓋|期間|時間)?"
-    r"(?:(?P<first>起始|開始|下限)|結束|終止|上限)(?:日期|日|時間)?"
-    r"\s*(?:改[到成為为]|調整[到成為为]|設[為为])\s*(?P<literal>.+)",
-    re.I,
-)
 _UNSAFE_PERIOD_EDIT = re.compile(
     r"\b(?:overlap(?:s|ping)?|disjoint|separate (?:coverage |date )?window|"
     r"(?:extend|expand|adjust|broaden|include|incorporate|bring in|take in)"
@@ -106,19 +112,8 @@ def checked_coverage_edit(query, previous):
 def coverage_edit_guard(query, previous):
     """Return a checked single-bound edit or the unrepresentable clause."""
     for clause in extract.query_clauses(query):
-        if match := _BOUND_EDIT.fullmatch(clause):
-            value = match["value"] or match["literal"]
-            bounds = literal_interval(value)
-            if not bounds or not previous or not time_only(value):
-                return None, clause
-            start = match["start"] or match["first"]
-            try:
-                return Interval(
-                    start=bounds[0] if start else previous.start,
-                    end=previous.end if start else bounds[1],
-                ), clause
-            except ValidationError:
-                return None, clause
+        if match := BOUND_EDIT.fullmatch(clause):
+            return endpoint_interval(match, previous), clause
         added = extract.added_period(clause)
         if not added and extract._ADDED_TIME.fullmatch(clause):
             added = next(
@@ -315,24 +310,13 @@ def _can_recover_year(plan, query):
 
 
 def _initial_open_year(plan, request, calendar):
-    if (
+    if not (
         request.state.has_search
         or request.pending
         or calendar.lunar_date
-        or not _can_recover_year(plan, request.query)
+        or plan.time_op != "keep"
     ):
-        return None
-    bounds = stated_open_year(calendar.query)
-    if not bounds or plan.time_op == "keep":
-        return bounds
-    # A planner can mistake the written endpoint for a closed whole year.
-    year = bounds[0] or bounds[1]
-    if (
-        plan.time
-        and plan.time.role == "coverage"
-        and plan.time.compile() == Interval(start=year, end=year).compile()
-    ):
-        return bounds
+        return stated_open_year(calendar.query)
     return None
 
 
@@ -574,34 +558,43 @@ def _checked_decision_time(
         if inputs.evidence.grounds_time_clear(decision.text):
             return without_time(plan), []
         return carried_time(plan, request.state), []
-    if decision.operation == "keep" or (
-        plan.time and plan.time.role != "coverage"
-    ):
+    if decision.operation == "keep":
         return carried_time(plan, request.state), []
     if inputs.calendar.lunar_date and plan.time_op == "set":
         return _apply_decision_time(
             plan, request, inputs, confirmed, response, time_omission
         )
-    sources = (inputs.evidence, inputs.planner_text)
-    if operand := _decided_date(sources, decision.text or ""):
-        candidate = with_confirmed_time(plan, (operand.start, operand.end))
+    quote = decision.text or ""
+    if plan.time and (
+        bounds := grounded_interval(plan.time, request.state.time, quote)
+    ):
+        candidate = with_confirmed_time(plan, bounds)
         return _accepted_time_change(candidate, plan, request.state), []
-    if time_qualifier(
-        date_edit_text(decision.text)
-    ) and not extract.committed_year(request.state.time):
+    if plan.time_op == "keep":
+        return _recover_decision_period(plan, request, inputs, quote, response)
+    return _apply_decision_time(
+        plan, request, inputs, confirmed, response, time_omission
+    )
+
+
+def _recover_decision_period(plan, request, inputs, quote, response):
+    if time_qualifier(date_edit_text(quote)) and not extract.committed_year(
+        request.state.time
+    ):
         return response(
             "clarification_required",
             MESSAGES["ambiguous_time"],
             reason="ambiguous_time",
         )
-    if plan.time_op == "keep" or (
-        plan.time_op == "set"
-        and not _stated_time_operand(sources, decision.text or "")
+    for source in (inputs.evidence, inputs.planner_text):
+        if operand := source.date_operand(quote):
+            return with_confirmed_time(plan, (operand.start, operand.end)), []
+    if re.fullmatch(r"[12]\d{3}\s*年?", quote) and re.search(
+        r"\bcoverage\s+(?:in|during)\s+", request.query, re.I
     ):
-        return carried_time(plan, request.state), []
-    return _apply_decision_time(
-        plan, request, inputs, confirmed, response, time_omission
-    )
+        year = quote[:4]
+        return with_confirmed_time(plan, (year, year)), []
+    return carried_time(plan, request.state), []
 
 
 def _apply_decision_time(
@@ -616,25 +609,6 @@ def _apply_decision_time(
     return (
         _accepted_time_change(candidate, plan, request.state),
         time_notices,
-    )
-
-
-def _decided_date(sources, text):
-    return next(
-        (
-            operand
-            for source in sources
-            if (operand := source.date_operand(text))
-        ),
-        None,
-    )
-
-
-def _stated_time_operand(sources, text):
-    return any(
-        literal in text
-        for source in sources
-        for literal in source.coverage_date_literals()
     )
 
 
@@ -662,18 +636,13 @@ def _recover_coverage_year(plan, request, planner_text, calendar, dates):
         return first_turn_named_year(plan, request, planner_text, calendar)
     if plan.time_op == "keep":
         return year
-    decision = plan.decisions.time if plan.decisions else None
+    decision = getattr(plan.decisions, "time", None)
     if decision and decision.operation == "relax":
         return None
-    if (
-        plan.time
-        and plan.time.role == "coverage"
-        and (
-            plan.time.compile() == year.compile()
-            or _ungrounded_time(plan.time, request, dates)
-            or decision
-            and quantity_only_evidence(request.query, decision.text)
-        )
+    if plan.time and (
+        _ungrounded_time(plan.time, request, dates)
+        or decision
+        and quantity_only_evidence(request.query, decision.text)
     ):
         return year
     return None
@@ -707,15 +676,15 @@ def check_time(
     calendar = inputs.calendar
     if limits.time:
         return limits.apply(plan, request.state), []
+    if plan.time and plan.time.role != "coverage":
+        return _non_coverage_time(plan, request, time_omission)
+    if checked := _checked_time_cues(plan, request, inputs, calendar):
+        return checked
     if calendar.reason:
         return carried_time(plan, request.state), [
             date_omission(calendar, request.query),
         ]
     if bounds := confirmed or calendar.assumed_range:
-        return with_confirmed_time(plan, bounds), []
-    if plan.time and plan.time.role != "coverage":
-        return carried_time(plan, request.state), [time_omission(request)]
-    if bounds := _initial_open_year(plan, request, calendar):
         return with_confirmed_time(plan, bounds), []
     if year := _recover_coverage_year(
         plan,
@@ -725,6 +694,10 @@ def check_time(
         extract.read_planning_value(inputs.evidence.dates),
     ):
         return with_confirmed_time(plan, (year.start, year.end)), []
+    if checked := _check_absolute_interval(plan, request, inputs):
+        return checked
+    if interval := _untouched_switch_period(plan, request, inputs, calendar):
+        return with_confirmed_time(plan, (interval.start, interval.end)), []
     checked = (
         _checked_decision_time(
             plan, request, inputs, confirmed, response, time_omission
@@ -742,6 +715,157 @@ def check_time(
         else [time_omission(request)]
     )
     return carried_time(plan, request.state), notice
+
+
+def _check_absolute_interval(plan, request, inputs):
+    calendar = inputs.calendar
+    if not plan.time or calendar.lunar_date or calendar.edit_range:
+        return None
+    evidence = inputs.evidence
+    decision = getattr(plan.decisions, "time", None)
+    query = evidence.temporal_query
+    if bounds := stated_interval(query):
+        candidate, missed = checked_closed_interval(plan, request, bounds)
+        if decision:
+            candidate = _accepted_time_change(candidate, plan, request.state)
+        return candidate, missed
+    if not decision or not decision.text:
+        return None
+    quote = decision.text
+    if quantity_only_evidence(request.query, quote):
+        return carried_time(plan, request.state), []
+    if not evidence.has_raw_time or not (
+        extract.time_wording(quote) or re.search(r"[12]\d{3}", quote)
+    ):
+        return unwritten_interval(plan, request, quote)
+    return None
+
+
+def _non_coverage_time(plan, request, time_omission):
+    decision = getattr(plan.decisions, "time", None)
+    omitted = [] if decision else [time_omission(request)]
+    return carried_time(plan, request.state), omitted
+
+
+def _untouched_switch_period(plan, request, inputs, calendar):
+    if (
+        plan.time_op in {"keep", "clear"}
+        and plan.action == "new_search"
+        and not inputs.evidence.initial_topic
+        and not inputs.evidence.explicit_time_clear
+    ):
+        return _switch_literal_period(request, calendar)
+    return None
+
+
+def _checked_time_cues(plan, request, inputs, calendar):
+    query = inputs.evidence.temporal_query
+    if calendar.lunar_date or plan.lunar_time or plan.period_selection:
+        return None
+    if cues.before_final_time_clear(query) is not None:
+        return without_time(plan), []
+    if omitted := negated_range(query, plan):
+        plan = carried_time(plan, request.state).model_copy(
+            update={"negated_time": True}
+        )
+        return plan, [notices.omitted_notice([omitted])]
+    if plan.time_op == "clear" and inputs.evidence.explicit_time_clear:
+        return plan, []
+    if calendar.excluded_range or exclusion_lower_bound(calendar):
+        return None
+    context = request.context.model_dump() if request.context else None
+    if bounds := literal_named_year(query, context):
+        return with_confirmed_time(plan, (bounds["start"], bounds["end"])), []
+    if not plan.relative_time and (phrases := _calendar_year_phrases(query)):
+        return carried_time(plan, request.state), [
+            notices.omitted_notice(phrases)
+        ]
+    if absolute := _checked_absolute_plan(plan, request.query, query):
+        return absolute, []
+    if calendar.reason:
+        return None
+    return _checked_period_shape(plan, request, query)
+
+
+def _referential_year(query):
+    match = _REFERENTIAL_YEAR.fullmatch(cues.switch_operand(query) or "")
+    return match[1] if match else None
+
+
+def _checked_absolute_plan(plan, original, temporal):
+    if year := _referential_year(original):
+        return with_confirmed_time(plan, (year, year))
+    return (
+        plan if plan.time and abbreviated_period(plan.time, temporal) else None
+    )
+
+
+def confirmed_referential_calendar(calendar, plan, query):
+    year = _referential_year(query)
+    if year and plan.time and (plan.time.start, plan.time.end) == (year, year):
+        return replace(calendar, edit_range=(year, year))
+    return calendar
+
+
+def _calendar_year_phrases(query):
+    phrases = []
+    for phrase in relative_literals(query):
+        try:
+            if literal_spec(phrase)[:2] == ("calendar", "year"):
+                phrases.append(phrase)
+        except ValueError:
+            continue
+    return phrases
+
+
+def _checked_period_shape(plan, request, query):
+    if shape := time_shape(query, request.state.time):
+        interval, _ = shape
+        if (
+            interval
+            and interval.end
+            and len(interval.end) == 10
+            and not getattr(plan.decisions, "time", None)
+        ):
+            # The legacy calendar distinguishes a new cutoff from an
+            # endpoint edit of an existing interval.
+            return None
+        return _match_period_shape(plan, request.state, shape)
+    if edit := checked_coverage_edit(query, request.state.time):
+        interval, clause = edit
+        if interval:
+            if plan.time and plan.time.compile() == interval.compile():
+                return plan, []
+            if plan.time and grounded_interval(
+                plan.time, request.state.time, query
+            ):
+                return None
+            return with_confirmed_time(
+                plan, (interval.start, interval.end)
+            ), []
+        return carried_time(plan, request.state), [
+            notices.other_clause_notice([clause])
+        ]
+    return None
+
+
+def _match_period_shape(plan, state, shape):
+    expected, clause = shape
+    if expected and plan.time_op == "keep":
+        return with_confirmed_time(plan, (expected.start, expected.end)), []
+    if expected and plan.time and matches_filled_period(plan.time, expected):
+        plan = with_confirmed_time(plan, (expected.start, expected.end))
+        if (
+            getattr(getattr(plan.decisions, "time", None), "operation", None)
+            == "relax"
+        ):
+            return _accepted_time_change(plan, plan, state), []
+        return plan, []
+    return carried_time(plan, state), [
+        notices.omitted_notice(
+            [time_shape_label(expected, state.time, clause)]
+        )
+    ]
 
 
 def _checked_legacy_time(
@@ -855,8 +979,10 @@ def reconcile_period(request, plan, proposed):
     ):
         return proposed, []
     decision = getattr(plan.decisions, "time", None)
-    if plan.action == "new_search" and (
-        decision is None or decision.operation in {"keep", "clear"}
+    if (
+        plan.action == "new_search"
+        and plan.time_op == "keep"
+        and (decision is None or decision.operation in {"keep", "clear"})
     ):
         proposed = _switch_literal_period(request, calendar) or proposed
     return proposed, _unapplied_periods(query, proposed)

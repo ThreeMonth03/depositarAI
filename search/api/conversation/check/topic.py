@@ -3,7 +3,9 @@
 import re
 
 from .. import cues, extract, places
+from ..planner_models import TurnPlan
 from ..time import resolve_relative
+from ..turn_replies import TurnResponse
 
 _REQUEST_FILLER = re.compile(
     r"^(?:(?:the|these|those|same|all)\b\s*|(?:這些|那些|相同的|同樣的)\s*|的\s*)+"
@@ -116,3 +118,41 @@ def has_resolved_scope(plan, request, text):
     except (ValueError, OverflowError):
         return False
     return True
+
+
+_INDEPENDENT_SEARCH = re.compile(
+    r"^(?:unrelated(?: question| search)?|(?:a )?separate search|"
+    r"(?:on )?a different topic|另一[個个][主題题]+|"
+    r"另(?:外|行)?查|[換换]成搜[尋寻])"
+    r"\s*(?:[:：,，]\s*|(?<=[查尋寻])\s*|\s+)(?P<topic>.+)",
+    re.I,
+)
+
+
+def independent_search(query):
+    """Read the subject of an explicitly independent search."""
+    match = _INDEPENDENT_SEARCH.fullmatch(query)
+    return match["topic"] if match else None
+
+
+def independent_subject(query, clauses):
+    """Read a new subject from an explicit independent search."""
+    if subject := independent_search(query):
+        return subject
+    return clauses.topic_switch or clauses.retained_switch
+
+
+def switch_fallback(reply, request, scope_search, clauses):
+    # A rejection stands; only an unanswered clarification is recovered.
+    if (
+        scope_search
+        and request.state.has_search
+        and isinstance(reply, TurnResponse)
+        and isinstance(reply.plan, TurnPlan)
+        and reply.plan.action == "clarify"
+        and reply.plan.reason not in {"unsafe", "none"}
+    ):
+        subject = independent_subject(request.query, clauses)
+        if subject and cues.searchable_clue(subject):
+            return subject
+    return None

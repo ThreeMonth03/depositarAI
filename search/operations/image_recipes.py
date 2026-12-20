@@ -83,8 +83,9 @@ API = (
     )
     | _paths(
         "search/api/conversation/check/",
-        "__init__.py action.py evidence.py files.py language.py "
-        "language_cues.py place.py time.py topic.py",
+        "__init__.py action.py evidence.py file_polarity.py files.py "
+        "format_members.py language.py language_cues.py place.py "
+        "suffix_edits.py time.py time_cues.py topic.py",
     )
     | _paths(
         "search/api/conversation/execute/",

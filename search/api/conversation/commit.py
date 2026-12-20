@@ -42,13 +42,13 @@ from .civil_dates import (
 from .condition_edits import choose_formats
 from .file_edits import FormatConflict, apply_format_edit
 from .file_grounding import (
-    _affirmative_format_text,
-    _civil_bounds,
-    _format_evidence,
-    _split_clauses,
+    affirmative_format_text,
+    civil_bounds,
+    format_evidence,
     literal_format_patch,
     omitted_file_formats,
     only_file_format,
+    split_clauses,
     stated_formats,
     unsupported_format_only,
 )
@@ -75,6 +75,7 @@ class PreparedTurn:
     followup_notice: str | None = None
     file_browse_unverified: bool = False
     switch_topic: bool = False
+    conditions_checked: bool = False
     evidence: "TurnEvidence[TextEvidence | None] | None" = None
 
 
@@ -164,7 +165,7 @@ def closed_replacement_period(query, calendar, *, ignore_rolling=False):
         start, end = periods.pop()
         # Bare-year ranges can reach this fallback before order is resolved.
         if start <= end:
-            return _civil_bounds(start, end)
+            return civil_bounds(start, end)
     return None
 
 
@@ -317,7 +318,7 @@ def _negated_exclusivity(query):
         references_period(clause)
         and re.search(r"[不非別别勿沒没未無无]", clause)
         and re.search(r"[只僅仅限光]|唯一", clause)
-        for clause in list(_split_clauses(without_quantities(query)))[::2]
+        for clause in list(split_clauses(without_quantities(query)))[::2]
         if not _KEPT_CONDITION.fullmatch(clause.strip())
     )
 
@@ -481,7 +482,7 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
             plan, state, request, area_omission, lunar_fallback=lunar_fallback
         )
         outcomes.extend(omitted)
-        if labels := _omission_labels(omitted):
+        if labels := _undisclosed_labels(omitted, cue_notices):
             notices.append(condition_notices.omitted_notice(labels))
         committed_notices = _literal_omission_notices(
             committed.omissions, omitted, committed_notices, cue_notices
@@ -511,13 +512,42 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
     return notices, outcomes
 
 
+def _undisclosed_labels(omitted, cues):
+    return [
+        label
+        for label in _omission_labels(omitted)
+        if not any(label in notice and "未套用" in notice for notice in cues)
+    ]
+
+
 def _decided_notices(calendar, cues, committed, decisions, ranges):
     carried = (
         notice
         for notice in cues
-        if calendar and calendar.reason or "目前無法依此篩選，未套用" in notice
+        if calendar
+        and calendar.reason
+        or "目前無法依此篩選，未套用" in notice
+        or any(
+            item["code"] == "conditions_omitted"
+            for item in getattr(notice, "items", ())
+        )
     )
     return list(dict.fromkeys((*carried, *committed, *decisions, *ranges)))
+
+
+def _has_new_omission(notice, decisions):
+    labels = [
+        label
+        for decision in decisions
+        for item in getattr(decision, "items", ())
+        if item["code"] == "conditions_omitted"
+        for label in item["params"]["labels"]
+    ]
+    return any(
+        item["code"] == "conditions_omitted"
+        and any(label not in labels for label in item["params"]["labels"])
+        for item in getattr(notice, "items", ())
+    )
 
 
 def _finish_legacy_notices(
@@ -697,6 +727,7 @@ def _decision_time_results(plan, state, request, *, lunar_fallback):
         return missing, [], [MESSAGES["lunar_time_unapplied"]]
     if (
         not plan.period_selection
+        and not plan.negated_time
         and decision.operation in {"set", "relax"}
         and not quantity_only_evidence(
             request.query, decision.text, incidental_only=True
@@ -717,6 +748,8 @@ def _unapplied_file_decision(plan, state, request):
     text = decision.text or ""
     if omitted := omitted_file_formats(text):
         return omitted
+    if plan.formats != "keep" or plan.extensions != "keep":
+        return []
     if _applied_format_specialization(request.query, text, state.formats):
         return []
     previous = request.state
@@ -733,13 +766,13 @@ def _unapplied_file_decision(plan, state, request):
         present.update(state.formats.include + state.formats.exclude)
     if named := stated_formats(text):
         return [text] if named - present else []
-    return [text] if plan.formats == plan.extensions == "keep" else []
+    return [text]
 
 
 def _applied_format_specialization(query, quote, formats):
     if not formats:
         return False
-    named, alternatives = _format_evidence(_affirmative_format_text(query))
+    named, alternatives = format_evidence(affirmative_format_text(query))
     quoted = stated_formats(quote)
     return bool(
         alternatives

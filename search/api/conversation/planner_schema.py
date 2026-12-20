@@ -170,6 +170,7 @@ def _plan_branch(base, action, reasons, relative_only):
         del fields["decisions"]
         del fields["period_selection"]
         del fields["time_clear_text"]
+        del fields["negated_time"]
         del fields["resource_target"]
         fields["topic"] = {"type": "null"}
         for key in ("time", "formats", "extensions"):
