@@ -74,7 +74,7 @@ def _compose_plan(config, source_revision, inference_source_sha256):
 
 
 def planned_slot(config, source_revision, inference_source_sha256):
-    """Name the slot ``start-inference`` starts or reuses for this recipe.
+    """Name the inference slot associated with this recipe.
 
     :param inference_source_sha256: the staged reranker source digest.
     """

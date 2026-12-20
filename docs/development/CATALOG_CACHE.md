@@ -1,6 +1,6 @@
 # Reuse catalog data across application releases
 
-`stage-catalog` can reuse a completed catalog after an application, frontend or
+`prepare-index` can reuse a completed catalog after an application, frontend or
 gateway change. It retains the original catalog plan, images, build receipts
 and query identities. New application images and release receipts still belong
 to the current clean Git commit. For command/configuration details, use the
@@ -14,19 +14,27 @@ Use the same private product configuration and state root:
 Set `product_config` to the product settings and `catalog_snapshot` to the saved snapshot.
 
 ```bash
-python3 scripts/depositarai.py --config "$product_config" stage-catalog \
-  --snapshot "$catalog_snapshot"
-python3 scripts/depositarai.py --config "$product_config" prepare-query
+(
+  set -e
+  catalog_cli() {
+    python3 scripts/depositarai.py --config "$product_config" "$@"
+  }
+  catalog_cli sync --snapshot "$catalog_snapshot"
+  catalog_cli prepare-index
+  catalog_cli start-index
+  catalog_cli build-vectors
+  catalog_cli prepare-query
+)
 ```
 
 With identical metadata and compatible data-producing sources, preparation
 selects an existing complete slot instead of creating one for the new app
 commit. The writer rechecks its completion receipt with
-`passes_this_invocation: 0`. The stage result reports the current
-`source_revision`, original `catalog_revision` and actual `catalog_reused` flag.
+`passes_this_invocation: 0`. Retain the candidate and catalog receipts to record
+the current application source and the original catalog revision.
 
-The normal image, inference, release and gateway commands follow staging. Their
-application source identity remains current; catalog provenance is not retagged.
+For k3s deployment, verify the catalog binding and application source in the
+[operations guide](../guide/operations.md#k3s-serving-identity).
 Moving development to a different source checkout preserves the original
 sealed Compose build-path metadata. Actual builds use the verified minimal
 staged sources, and startup uses immutable images with `--no-build`; the old
@@ -129,8 +137,8 @@ the current schema fails closed, rather than falling back to unknown. See the
 Existing state also needs a deliberate handoff. TTL cache verifies its sealed
 bundle, and lifecycle sync automatically uses the previous staged metadata as
 the diff baseline. That baseline is validated before either download or offline
-build. An incompatible baseline therefore stops `sync` and `stage-catalog` even
-with `--snapshot` or `--force`; the CLI does not provide a baseline-reset or
+build. An incompatible baseline therefore stops `sync` even with `--snapshot` or
+`--force`; the CLI does not provide a baseline-reset or
 automatic migration option. Preserve the old state and running consumers, then
 plan isolated metadata/catalog preparation and the deployment handoff. Building
 a standalone bundle alone does not migrate product state or activate a release.

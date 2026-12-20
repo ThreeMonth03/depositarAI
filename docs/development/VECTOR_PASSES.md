@@ -22,7 +22,7 @@ python3 scripts/depositarai.py --config "$product_config" build-vectors
 == document_count`，再以 `prepare-query` 獨立核對投影和查詢權限。
 
 舊索引的收據仍可核對。回滾時恢復窗口內保留的舊 slot，窗口關閉後由
-既有的 `stop-catalog` 和 retirement 流程處理。
+各版本的部署流程處理。
 
 ## 在隔離環境比對同一份 bundle
 
@@ -32,16 +32,22 @@ python3 scripts/depositarai.py --config "$product_config" build-vectors
 bundle，核對 bundle 和 manifest 雜湊相同。
 
 ```sh
-catalog_cli() (
-  cd "$1" && shift
-  python3 scripts/depositarai.py --config "$@"
+build_catalog() (
+  source=$1 config=$2
+  set -e
+  cd "$source"
+  catalog_cli() {
+    python3 scripts/depositarai.py --config "$config" "$@"
+  }
+  catalog_cli sync --snapshot "$SNAPSHOT"
+  catalog_cli prepare-index
+  catalog_cli start-index
+  catalog_cli build-vectors
+  catalog_cli prepare-query
 )
-catalog_cli "$OLD_SOURCE" "$WARM_CONFIG" stage-catalog --snapshot "$SNAPSHOT"
-catalog_cli "$OLD_SOURCE" "$WARM_CONFIG" prepare-query
-catalog_cli "$NEW_SOURCE" "$WARM_CONFIG" stage-catalog --snapshot "$SNAPSHOT"
-catalog_cli "$NEW_SOURCE" "$WARM_CONFIG" prepare-query
-catalog_cli "$NEW_SOURCE" "$COLD_CONFIG" stage-catalog --snapshot "$SNAPSHOT"
-catalog_cli "$NEW_SOURCE" "$COLD_CONFIG" prepare-query
+build_catalog "$OLD_SOURCE" "$WARM_CONFIG"
+build_catalog "$NEW_SOURCE" "$WARM_CONFIG"
+build_catalog "$NEW_SOURCE" "$COLD_CONFIG"
 ```
 
 任一新版回報 `checkpoint` 時，先以同一設定續跑 `build-vectors` 到
@@ -77,13 +83,14 @@ python3 "$SCORER/evaluate_dev.py" --questions "$DEV_QUESTIONS" \
 
 在相同硬體、封存輸入、映像及冷暖條件下，分別量測舊版與新版的空快取
 及 cache-hit 建置。將 `gnu_time` 設為 GNU time 的執行檔路徑。各次保留
-`stage-catalog` JSON 與時間報告。建置結束
+`build-vectors` JSON 與時間報告。先用指定快照完成 `sync`、`prepare-index` 與
+`start-index`。建置結束
 後，在 cgroup v2 的每個 catalog 容器採集記憶體峰值，等待就緒後採集
 閒置值。舊版另記錄額外的建置服務。
 
 ```sh
 "$gnu_time" -v -o "$TIME_REPORT" python3 scripts/depositarai.py \
-  --config "$CONFIG" stage-catalog --snapshot "$SNAPSHOT" > "$BUILD_REPORT"
+  --config "$CONFIG" build-vectors > "$BUILD_REPORT"
 docker exec "$CONTAINER_ID" cat /sys/fs/cgroup/memory.peak
 docker exec "$CONTAINER_ID" cat /sys/fs/cgroup/memory.current
 ```
@@ -92,10 +99,9 @@ docker exec "$CONTAINER_ID" cat /sys/fs/cgroup/memory.current
 wall time、操作者 RSS 峰值以及每個服務的 peak／idle bytes。
 用 build JSON 的 bundle、配方、模型及 cache-hit／computed 數綁定各次量測。
 
-驗收通過後，由協調者依[跨模型停機流程](../guide/operations.md#embedding-model-cutover)
-完成測試站切換。在目標 checkout 以獨立 state 的目標設定執行 `prepare-query`、
-`build-images` 和 `prepare-secrets`，再用 `status` 與 `doctor --deep` 核對準備結果。
-保留 `prepare-query` 的 `query-ready` 收據及切換寫入的 `active.json`。
+驗收通過後，由協調者依 [k3s 離線準備](../guide/operations.md#k3s-offline-prep)
+核對映像及目標 catalog，並按 [k3s 正式流量切換](../guide/operations.md#k3s-product-cutover)
+完成測試站切換。保留 query readiness、catalog binding 與 Service selector 的驗證證據。
 在辦公室入口用瀏覽器搜尋，記錄該次請求與新版 slot 的繫結，再執行：
 
 ```sh

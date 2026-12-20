@@ -2,7 +2,7 @@
 
 `profile-resources` 把明確選取的公開檔案下載到私有快取，再用 Temurin 21 上的
 Tika Core、CodeLibs crawler CSV 與 PDF 抽取器產生欄位及文字摘要。整份計畫可以分批執行、中斷後續跑；
-完成後把明確的 profile-set 交給既有 `sync`／`stage-catalog` 流程，封入搜尋 catalog。
+完成後把明確的 profile-set 交給`sync`，封入搜尋 catalog。
 搜尋請求不觸發下載或解析。
 
 這個流程分開處理摘要與啟用：`profile-resources` 準備摘要，`sync` 匯入本次選取的
@@ -157,7 +157,7 @@ python3 scripts/depositarai.py profile-resources status \
 從 Fess 映像版遷移時，未完成計畫可由原版 checkout 使用原 helper 續跑。
 若要改用 Temurin 版，使用原始 metadata-only bundle、manifest SHA256、選取清單
 與解析政策，在新的 `state-root` 執行 `prepare` 和 `run`。`derive` 要求來源與目標
-使用相同的抽取器身分。[沿用現役摘要](../guide/operations.md#stage-catalog-for-release)時保留原抽取器映像與來源 SHA-256。
+使用相同的抽取器身分。沿用現役摘要時保留原抽取器映像與來源 SHA-256。
 
 素材、profiles 與進度記錄留在私有目錄。每個完整原檔最多 16 MiB；容量需涵蓋
 所選原檔、解析快取與 profiles。`run` 會先檢查剩餘空間，空間不足時停止。
@@ -259,7 +259,7 @@ metadata。空文字、格式不符或沒有欄名政策的 profile 會列出 sk
 重試後產生的新集合使用新的內容雜湊；同步時選擇要採用的那份集合。
 
 少量手動選取也可重複使用 `--profile-file`，最多 20 份；它與 `--profile-set`
-互斥。相同選項可交給 `stage-catalog`／`up-private`，沿用同一個匯入器。
+互斥。請在 `sync` 選取要納入 bundle 的摘要。
 每次同步都需明確提供選取；省略時產生 metadata-only catalog，不沿用上次的集合。
 
 ## 摘要的範圍

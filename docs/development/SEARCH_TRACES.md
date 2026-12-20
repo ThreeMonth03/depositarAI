@@ -88,7 +88,7 @@ native BFF 的 trace 掛載點。私有 loopback 與公開入口都會提供同�
 共用下表的預設預算、`0600` 紀錄檔、TTL 與撤回流程。
 
 開啟或移除這個掛載會變更封存的 release 設定。依
-[停機順序](../guide/operations.md#gateway-outage-order)交付設定。已同意的搜尋留在當前 BFF，
+[原始版本的 Compose 停機順序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#gateway-outage-order)交付設定。已同意的搜尋留在當前 BFF，
 停止、切換或回退後需開始新搜尋。一般搜尋仍可透過共用 Redis 接續。
 停止 writer 後，使用下方的私有維護命令匯出或修剪紀錄。
 

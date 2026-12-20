@@ -15,8 +15,8 @@ to the product host. For frontend development, use the
 
 [`web/`](../web/) contains the React app. `web-nginx` serves the built static
 assets and proxies website API calls. [`search/web/`](../search/web/) contains
-the Django BFF. It runs as the `web` Compose service and manages the website
-API and search sessions.
+the Django BFF. Its `web` workload manages the website API and search
+sessions.
 
 Start with the [product.json example](env/product.example.json).
 [composition.py](../search/operations/deployment/composition.py) generates the
@@ -24,11 +24,11 @@ product Compose definitions by component.
 
 | Component | Image recipe | Compose and configuration | Operator code |
 |---|---|---|---|
-| Conversation API | [API Dockerfile](docker/api/Dockerfile) | [k3s chart](k3s/chart/) |
-| `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | Generated release Compose | [composition.py](../search/operations/deployment/composition.py) generates product configuration, [validate_search_web.py](../scripts/validate_search_web.py) validates the website fixture |
-| `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) | [k3s chart](k3s/chart/) |
+| Conversation API | [API Dockerfile](docker/api/Dockerfile) | [k3s chart](k3s/chart/) | [API configuration](../search/api/shared/config.py) |
+| `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | [k3s chart](k3s/chart/) and [website test fixtures](../tests/fixtures/website/) | [validate_search_web.py](../scripts/validate_search_web.py) validates the website fixture |
+| `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) | [k3s chart](k3s/chart/) | [Nginx configuration](config/web-nginx/) |
 | Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | Generated inference Compose, with the model specified in the product configuration | [composition.py](../search/operations/deployment/composition.py) generates configuration, [inference.py](../search/operations/deployment/inference.py) controls inference services |
-| Ollama model service | Pinned upstream image | Generated inference and release Compose and [catalog Compose](compose/compose.catalog.yaml), with [model manifests](models/ollama/) | [composition.py](../search/operations/deployment/composition.py), [catalog/backend.py](../search/operations/catalog/backend.py) |
+| Ollama model service | Pinned upstream image | Generated inference Compose and [catalog Compose](compose/compose.catalog.yaml), with [model manifests](models/ollama/) | [composition.py](../search/operations/deployment/composition.py), [catalog/backend.py](../search/operations/catalog/backend.py) |
 | OpenSearch and CPU Ollama | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [Catalog Compose](compose/compose.catalog.yaml), [OpenSearch configuration](config/opensearch/) | [Catalog bootstrap](../scripts/bootstrap-catalog.sh) |
 | Document extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | One-off container job with job arguments and [logging configuration](docker/extractor/log4j2.xml) | [documents/extractor.py](../search/operations/documents/extractor.py) builds and runs extraction |
 | Website session Redis | Pinned upstream Redis image | Generated Compose and Redis configuration | [session_store.py](../search/operations/deployment/session_store.py) generates configuration and controls the service |
