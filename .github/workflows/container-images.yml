@@ -3,6 +3,7 @@ name: Container image security
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # A push scans and publishes only the images whose inputs changed.
   push:
     branches: [main]
   schedule:
@@ -14,7 +15,8 @@ permissions:
 
 concurrency:
   group: >-
-    container-images-${{ github.ref }}${{
+    container-images-${{ github.event_name }}-${{ github.ref }}${{
+    github.event_name == 'push' && format('-{0}', github.sha) || '' }}${{
     github.event_name == 'pull_request' &&
     (github.event.pull_request.draft && '-draft' || '-ready') || '' }}
   cancel-in-progress: true
@@ -34,16 +36,17 @@ jobs:
       - name: Validate scan policy and select deployment images
         id: inventory
         env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: bash scripts/ci/ci.sh inventory
+      # Empty results on main would close the alerts of unscanned images.
       - name: Prepare SARIF for skipped PR categories
-        if: steps.inventory.outputs.skipped != '[]'
+        if: github.event_name == 'pull_request' && steps.inventory.outputs.skipped != '[]'
         env:
           SKIPPED_IMAGES: ${{ steps.inventory.outputs.skipped }}
         run: bash scripts/ci/ci.sh inventory-sarif
       - name: Retain skipped category SARIF
-        if: steps.inventory.outputs.skipped != '[]'
+        if: github.event_name == 'pull_request' && steps.inventory.outputs.skipped != '[]'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: container-sarif-skipped
@@ -197,7 +200,8 @@ jobs:
     needs: [inventory, container-image-security]
     if: >-
       github.event.pull_request.draft != true &&
-      !cancelled() && needs.inventory.result == 'success'
+      !cancelled() && needs.inventory.result == 'success' &&
+      (github.event_name != 'push' || needs.inventory.outputs.images != '[]')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:

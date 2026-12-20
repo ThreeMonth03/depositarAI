@@ -3,6 +3,8 @@ name: Observability offline
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: '31 0 * * *'
   workflow_dispatch:
 
 permissions:
@@ -11,7 +13,7 @@ permissions:
 
 concurrency:
   group: >-
-    observability-offline-${{ github.ref }}${{
+    observability-offline-${{ github.event_name }}-${{ github.ref }}${{
     github.event_name == 'pull_request' &&
     (github.event.pull_request.draft && '-draft' || '-ready') || '' }}
   cancel-in-progress: true

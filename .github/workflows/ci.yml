@@ -1,10 +1,10 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: '31 0 * * *'
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: >-
-    ci-${{ github.workflow }}-${{ github.ref }}${{
+    ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}${{
     github.event_name == 'pull_request' &&
     (github.event.pull_request.draft && '-draft' || '-ready') || '' }}
   cancel-in-progress: true
@@ -27,7 +27,7 @@ jobs:
     with:
       wait-for-image: false
       allow-publish: >-
-        ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        ${{ (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
             (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
 
   lint:
@@ -79,7 +79,7 @@ jobs:
       - &save-ci-env
         name: Save the lock environment on main
         if: >-
-          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
           steps.ci-env-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 2

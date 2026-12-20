@@ -189,20 +189,66 @@ def test_workflow_scope_step(checkout, workflow, event, path, expected):
     assert output.read_text() == f"run={expected}\n"
 
 
-def test_push_uses_full_container_inventory(checkout, monkeypatch):
+def test_main_push_skips_full_graph_in_manifest(checkout):
     root, base = checkout
-    monkeypatch.setattr(
-        ci_image_scope.container_inventory,
-        "inventory",
-        lambda: [{"name": "web", "dockerfile": "web/Dockerfile"}],
-    )
     scope = ci_image_scope.scope(root, base, base, "push")
     local, outcomes = ci_image_dev.plan(scope)
-    assert outcomes["scan-web"]["result"] == "hosted"
+    assert outcomes["verify-main-tree"]["result"] == "hosted"
+    for name in (
+        "lint",
+        "core-api",
+        "scan",
+        "private-website-browser",
+        "python-audit",
+        "observability-offline",
+        "contribution",
+        "inventory-sarif",
+    ):
+        assert outcomes[name]["result"] == "skipped"
+    images = {"inventory", "chart-config", "chart-config-gate"}
+    assert set(local) == {"network-probe", "duplication", *images}
+
+
+def test_nightly_selects_full_inventory_without_source_changes(checkout):
+    root, base = checkout
+    images = ci_image_scope.container_inventory.inventory()
+    scope = ci_image_scope.scope(root, base, base, "schedule")
+    local, outcomes = ci_image_dev.plan(scope)
+    for image in images:
+        name = image["name"]
+        assert outcomes[f"scan-{name}"]["result"] == "hosted"
+        if "dockerfile" in image:
+            assert outcomes[f"scan-build-{name}"]["result"] == "hosted"
     assert outcomes["private-website-browser"]["result"] == "hosted"
-    assert outcomes["contribution"]["result"] == "skipped"
     assert outcomes["python-audit"]["result"] == "hosted"
-    assert {"docs", "observability-offline"}.isdisjoint(local)
+    assert outcomes["verify-main-tree"]["result"] == "skipped"
+    assert {"lint", "core-unit", "observability-offline"} <= local.keys()
+
+
+@pytest.mark.parametrize("event", ["pull_request", "push"])
+@pytest.mark.parametrize(
+    "path",
+    ["deploy/docker/web-nginx/Dockerfile", "web/package-lock.json"],
+)
+def test_ready_and_push_keep_affected_container_lanes(checkout, path, event):
+    root, base = checkout
+    changed = root / path
+    changed.parent.mkdir(parents=True, exist_ok=True)
+    changed.touch()
+    head = commit(root)
+    scope = ci_image_scope.scope(root, base, head, event)
+    local, outcomes = ci_image_dev.plan(scope)
+    ready = event == "pull_request"
+    for name in ("scan-build-web-nginx", "scan-web-nginx"):
+        assert outcomes[name]["result"] == "hosted"
+    assert ("scan-web" in outcomes) is False
+    for name in ("private-website-browser", "core-api"):
+        assert outcomes[name]["result"] == ("hosted" if ready else "skipped")
+        assert name not in local
+    assert ("inventory-sarif" in local) is ready
+    assert outcomes["verify-main-tree"]["result"] == (
+        "skipped" if ready else "hosted"
+    )
 
 
 @pytest.mark.parametrize("stage", [False, True])

@@ -109,7 +109,7 @@ def changed_paths(cwd, base, head, *, merge_commit=True):
 
 
 def select_images(images, environment, *, cwd, merge_commit=True):
-    if environment.get("GITHUB_EVENT_NAME") != "pull_request":
+    if environment.get("GITHUB_EVENT_NAME") not in {"pull_request", "push"}:
         return images
     base = environment.get("CI_BASE_SHA", "")
     head = environment.get("CI_HEAD_SHA", "")

@@ -23,7 +23,8 @@ def paths_trigger(workflow: Path, event: str, paths: set[str]) -> bool:
     events = document.get("on", document.get(True))
     if event not in events:
         return False
-    patterns = (events[event] or {}).get("paths")
+    options = events[event]
+    patterns = options.get("paths") if isinstance(options, dict) else None
     return patterns is None or any(
         fnmatchcase(path, pattern)
         and ("**" in pattern or path.count("/") == pattern.count("/"))
@@ -103,7 +104,7 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
         "website": "private-website" in scoped_jobs,
         "docs": "docs" in scoped_jobs,
         "observability-offline": "observability-offline" in scoped_jobs,
-        "skipped_images": bool(skipped),
+        "skipped_images": bool(skipped) and event == "pull_request",
     }
     return {
         "checks": selected_checks(
