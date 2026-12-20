@@ -895,8 +895,7 @@ class ColleagueSearchTests(unittest.TestCase):
             identifier_clarification() if clarify else {**PLAN, "topic": query}
         )
         preferred = query.startswith("找淡水區")
-        subject = topic.removeprefix("淡水區 ") if preferred else topic
-        self.backend.retrieval = report(subject, count=3)
+        self.backend.retrieval = report(topic, count=3)
         reply = self.turn(query, top_k=3)
         self.assertEqual("ok", reply["status"])
         self.assertEqual(topic, reply["state"]["topic"])
@@ -922,7 +921,7 @@ class ColleagueSearchTests(unittest.TestCase):
         (retrieval,) = [
             p for op, p, _ in self.backend.calls if op == "retrieve"
         ]
-        self.assertEqual(subject, retrieval["query"])
+        self.assertEqual(topic, retrieval["query"])
         self.assertEqual({}, retrieval["conditions"])
         self.assertEqual(
             1, sum(op == "conversation_plan" for op, *_ in self.backend.calls)

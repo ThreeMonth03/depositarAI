@@ -556,6 +556,7 @@ def _finish_legacy_notices(
 
 def _literal_omission_notices(omissions, omitted, notices, cues):
     existing = _omission_labels(omitted)
+    reported = _reported_categories(existing, (*notices, *cues))
     for notice in (*notices, *cues):
         if "未套用" in notice:
             existing.append(notice)
@@ -566,10 +567,35 @@ def _literal_omission_notices(omissions, omitted, notices, cues):
         value
         for value in _omission_labels(omissions)
         if not any(value in item for item in existing)
+        and _omission_category(value) not in reported
     ]
     if not missing:
         return notices
     return [*notices, condition_notices.omitted_notice(missing)]
+
+
+def _reported_categories(labels, notices):
+    """Return the omission categories that labels and notices report.
+
+    Spellings of one region, such as 臺灣西部 and 西部, share a category,
+    so a literal omission is reported once whatever its spelling.
+    """
+    reported = set(map(_omission_category, labels))
+    reported.update(
+        label["value"]
+        for notice in notices
+        for item in getattr(notice, "items", ())
+        if item.get("code") == "conditions_omitted"
+        for label in item["params"]["labels"]
+        if label["kind"] == "category"
+    )
+    reported.discard(None)
+    return reported
+
+
+def _omission_category(value):
+    (label,) = condition_notices.omission_labels([value])
+    return label["value"] if label["kind"] == "category" else None
 
 
 def _legacy_place_notice(notices, state, outcomes, omission, distance_omitted):

@@ -6,6 +6,7 @@ from dataclasses import replace
 from functools import partial
 
 from search.planning.clock import normalize_context
+from search.planning.conditions import is_area_preference
 
 from ...retrieval.engine import public_conditions
 from ...retrieval.schemas import (
@@ -359,7 +360,7 @@ async def _retrieval_text(request, committed, planned, has_title):
     )
     strip_place = partial(
         _strip_rank_places,
-        areas=tuple(dict.fromkeys((prior_area, state.place))),
+        areas=_rank_areas(prior_area, state.place),
         titles=titles,
     )
     if replay:
@@ -409,6 +410,22 @@ def _english_forms(english, strip_place):
     return list(dict.fromkeys(filter(None, map(strip_place, english))))
 
 
+def _rank_areas(prior, current):
+    """Return the committed areas whose words leave the rank text.
+
+    Only a filter verifies that every candidate lies inside its area. A
+    preference ranks datasets anywhere, and its words are the only place
+    evidence of an in-area dataset without structured coverage, so they
+    stay in every ranking form. A replaced area is stale either way.
+    Each area comes with whether it is stale.
+    """
+    return tuple(
+        (area, area != current)
+        for area in dict.fromkeys((prior, current))
+        if area != current or not is_area_preference(area)
+    )
+
+
 async def _rank_subject(topic, strip_place, has_title):
     subject = strip_place(topic, qualifiers_only=True) or topic
     cleaned = strip_place(subject) or subject
@@ -420,13 +437,14 @@ async def _rank_subject(topic, strip_place, has_title):
 def _strip_rank_places(
     topic, areas, titles, *, source_subject=None, qualifiers_only=False
 ):
-    for area in areas:
+    for area, stale in areas:
         topic = place_check.ranking_subject(
             topic,
             area,
             titles,
             source_subject=source_subject,
             qualifiers_only=qualifiers_only,
+            stale=stale,
         )
     return topic
 

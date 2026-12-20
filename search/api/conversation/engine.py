@@ -2843,7 +2843,7 @@ async def _search_answer(request, result, preferred_area_matches):
         notices = [n for n in notices if n != MESSAGES["time_unapplied"]]
     if is_area_preference(result.state.place):
         search, area_notices = await catalog_answers.publish_area_preference(
-            search, result.state.place, preferred_area_matches
+            search, result, preferred_area_matches
         )
         notices.extend(area_notices)
     return result.model_copy(

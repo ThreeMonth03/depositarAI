@@ -259,7 +259,11 @@ def checked_area(
             clears_all,
             unavailable,
         )
-    listed = places.listed_place(request, state, supports_place)
+    listed = (
+        places.listed_place(request, state, supports_place)
+        if isinstance(request, TurnRequest) and not request.map_area
+        else None
+    )
     if listed is not None:
         area_state = listed
     elif (
@@ -350,28 +354,46 @@ def without_applied_area(topic, area, titles=()):
     if not topic or not area or is_area_preference(area):
         return topic
     stripped = topic_check.strip_stated_places(
-        topic, covers=lambda keys: _covers_place(area, keys), titles=titles
+        topic,
+        covers=lambda keys: _covers_place(area, keys),
+        titles=titles,
+        keep=_names_feature,
     )
     if stripped == topic:
         return topic
     return " ".join(stripped.strip(" ,，、").split()) or topic
 
 
-# A place prefix can belong to a named feature rather than stand for its
+# A place prefix can begin a feature's name rather than stand for its
 # administrative area. Longer or differently worded names use catalog
-# and quoted-title evidence.
+# and quoted-title evidence. 溪流, 河川 and 山區 are generic words, but
+# 溪流域 is one river's basin.
 _FEATURE_SUFFIX = re.compile(
-    r"(?:河(?!川)|溪(?!流)|山(?![區区])|公[園园]|[車车測测]?站|"
+    r"河(?!川)|溪(?!流(?!域))|山(?![區区])|公[園园]|[車车測测]?站|"
     r"港|盆地|[縱纵]谷|(?:立)?[動动]物[園园]|捷[運运](?:路[網网])?|"
-    r"(?:[監监][測测]|[觀观][測测])[網网])"
-    r"|\s+(?:[A-Z][a-z]+\s+){0,2}(?:River|Mountain|Park|Station|Network)\b"
+    r"(?:[監监][測测]|[觀观][測测])[網网]"
+    r"|\s+(?:River|Creek|Mountain|Park|Station|Network)\b"
+)
+# A county can also qualify a named feature, as in <County><Name>溪 or
+# "<County> <Name> River". A Chinese name part has two or three
+# characters without a feature word. A generic word such as 野溪, 登山,
+# 高山, 淺山, 運河, 山區河流 or 溪流河口 names a kind of place, not one.
+_QUALIFIED_FEATURE = re.compile(
+    r"(?:(?![的之與与和及或在河溪山])[\u3400-\u9fff]){2,3}?"
+    r"(?<![野登爬高深淺浅運运火冰江大小上下])"
+    r"(?:河(?!川)|溪(?!流(?!域))|山(?![區区]))"
+    r"|\s+(?:[A-Z][a-z]+\s+){1,2}"
+    r"(?:River|Creek|Mountain|Park|Station|Network)\b"
 )
 _DIRECT_ENGLISH_FEATURE = re.compile(
-    r"\s+(?:harbou?r|basin|zoo|river|metro(?: network)?|mrt)\b", re.I
+    r"\s+(?:harbou?r|basin|zoo|river|creek|metro(?: network)?|mrt)\b", re.I
 )
 _ADMINISTRATIVE_NAME = re.compile(
-    r"\s+(?:city|county|district|township)$", re.I
+    r"[市縣县鄉乡鎮镇區区]$|\s+(?:city|county|district|township)$", re.I
 )
+# After a full administrative name these begin generic words, as in
+# <County>山崩 or <County>河道, not a feature named after the place.
+_GENERIC_START = re.compile(r"山[崩坡洪]|河[濱滨道岸床堤]")
 _FORMOSAN = re.compile(r"\bFormosan\b", re.I)
 _RANKING_LOCATION_PREFIX = re.compile(
     r"(?:\b(?:in|within|near|around|across|throughout|from|of)\s+"
@@ -395,9 +417,19 @@ def state_query(state, *, topic=None):
 
 
 def ranking_subject(
-    topic, area, titles=(), *, source_subject=None, qualifiers_only=False
+    topic,
+    area,
+    titles=(),
+    *,
+    source_subject=None,
+    qualifiers_only=False,
+    stale=False,
 ):
-    """Remove the committed area from rank text outside subject names."""
+    """Remove the committed area from rank text outside subject names.
+
+    :param stale: whether the area was replaced or removed. Its words also
+        leave a named feature they qualify, but never one they begin.
+    """
     if not topic or not area:
         return topic
     masked = cues._without_quoted_text(topic)
@@ -423,7 +455,9 @@ def ranking_subject(
         # the country name when it belongs to the source subject itself.
         names.update(match[0] for match in _TAIWAN_NAME.finditer(masked))
     spans = tuple(
-        _ranking_place_spans(masked, names, qualifiers_only=qualifiers_only)
+        _ranking_place_spans(
+            masked, names, qualifiers_only=qualifiers_only, stale=stale
+        )
     )
     if not spans:
         return topic
@@ -435,7 +469,19 @@ def ranking_subject(
     return " ".join(" ".join(parts).split()).strip(" ,，、;；")
 
 
-def _ranking_place_spans(text, names, *, qualifiers_only):
+def _names_feature(text, span, *, stale=False):
+    start, end = span
+    administrative = _ADMINISTRATIVE_NAME.search(text, start, end)
+    if administrative and _GENERIC_START.match(text, end):
+        return False
+    return bool(
+        _FEATURE_SUFFIX.match(text, end)
+        or (not stale and _QUALIFIED_FEATURE.match(text, end))
+        or (not administrative and _DIRECT_ENGLISH_FEATURE.match(text, end))
+    )
+
+
+def _ranking_place_spans(text, names, *, qualifiers_only, stale=False):
     spellings = [
         _WORD_EDGE.format(re.escape(name))
         if name.isascii()
@@ -446,10 +492,7 @@ def _ranking_place_spans(text, names, *, qualifiers_only):
         return
     for match in re.finditer("|".join(spellings), text, re.I):
         start, end = match.span()
-        if _FEATURE_SUFFIX.match(text, end) or (
-            not _ADMINISTRATIVE_NAME.search(match[0])
-            and _DIRECT_ENGLISH_FEATURE.match(text, end)
-        ):
+        if _names_feature(text, match.span(), stale=stale):
             continue
         prefix = _RANKING_LOCATION_PREFIX.search(text, 0, start)
         suffix = _RANKING_LOCATION_SUFFIX.match(text, end)

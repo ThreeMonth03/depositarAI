@@ -552,8 +552,10 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 committed = bool(
                     region and applied.get("place") == f"region:{region}"
                 )
-                omitted = alias in " ".join(result["notices"])
-                self.assertNotEqual(committed, omitted, result)
+                # One notice names an unsupported alias by its region.
+                named = alias if region else "西部"
+                omitted = sum(named in notice for notice in result["notices"])
+                self.assertEqual(int(not committed), omitted, result)
                 self.assertEqual(region is not None, committed, result)
                 if committed:
                     self.assertNotIn(alias, result["state"]["topic"])
@@ -959,7 +961,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 "Yilan County",
                 f"prefer:{10002}",
                 "Yilan well levels",
-                "well levels",
+                "Yilan well levels",
             ),
             (
                 "找花蓮縣的河岸監測",
@@ -967,7 +969,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 "花蓮縣",
                 f"prefer:{10015}",
                 "花蓮的河岸監測",
-                "河岸監測",
+                "花蓮的河岸監測",
             ),
         )
         for query, proposed, name, key, chip, wanted in cases:
@@ -1047,7 +1049,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertEqual(wanted, reply["state"]["topic"])
                 self.assertEqual(wanted, reply["retrieval_text"]["query"])
                 self.assertEqual(
-                    "噪音監測", reply["retrieval_text"]["query_zh"]
+                    "新竹市 噪音監測", reply["retrieval_text"]["query_zh"]
                 )
                 self.assertEqual(f"prefer:{10018}", reply["state"]["place"])
                 self.assertEqual(coverage("2020"), reply["state"]["time"])
