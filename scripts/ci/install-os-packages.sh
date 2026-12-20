@@ -28,18 +28,18 @@ install_ci() {
     apt_install "$@"
 }
 
-requires_upgrade() {
+read_floor() {
     package=${1%%>=*}
     minimum=${1#*>=}
-    installed=$(dpkg-query -W -f='${Version}' "$package") || exit 1
-    ! dpkg --compare-versions "$installed" ge "$minimum"
+    installed=$(dpkg-query -W -f='${Version}' "$package")
 }
 
 apt_patch() {
     pending=
     for spec; do
-        if requires_upgrade "$spec"; then
-            pending="$pending ${spec%%>=*}"
+        read_floor "$spec"
+        if ! dpkg --compare-versions "$installed" ge "$minimum"; then
+            pending="$pending $package"
         fi
     done
     if [ -n "$pending" ]; then
@@ -49,7 +49,8 @@ apt_patch() {
         apt_install --only-upgrade $pending
     fi
     for spec; do
-        if requires_upgrade "$spec"; then
+        read_floor "$spec"
+        if ! dpkg --compare-versions "$installed" ge "$minimum"; then
             printf 'Package %s did not reach security floor %s\n' "$package" "$minimum" >&2
             exit 1
         fi
