@@ -1,5 +1,4 @@
 import copy
-import time
 import unittest
 from unittest.mock import patch
 
@@ -243,12 +242,17 @@ class CatalogPresentationTests(unittest.TestCase):
         self.assertIsNone(row["file_name"])
         self.assertIsNone(row["alternate_urls"][0])
         self.assertEqual((), row["edition"])
-        start = time.perf_counter()
-        self.assertEqual(
-            [2022],
-            card_presentation(document, display, coverage)["filename_years"],
+        with patch.object(
+            presentation_metadata,
+            "_filename_years",
+            wraps=presentation_metadata._filename_years,
+        ) as filename_years:
+            presentation = card_presentation(document, display, coverage)
+        filename_years.assert_called_once_with(
+            ["測站 CSV", "歷年資料", "records_2022.csv"],
+            document["metadata_modified"],
         )
-        self.assertLess(time.perf_counter() - start, 0.05)
+        self.assertEqual([2022], presentation["filename_years"])
 
     def test_presentation_does_not_mutate_input(self):
         before = copy.deepcopy((self.document, self.metadata, self.coverage))
