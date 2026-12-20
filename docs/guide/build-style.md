@@ -409,6 +409,8 @@ to its commit.
   the operation.
 - Ruff `ARG003` and `ARG004` check unused class and static method parameters
   across the tree.
+- Ruff checks for exception logging without an active exception
+  (`LOG004`, `LOG014`) across the tree.
 - Reviewdog checks Ruff diagnostics on added or edited lines for
   `ARG001`, `B023` (loop-variable capture), `N804`/`N805`/`N818` (method
   receiver and exception names), `PERF401` (list-building loops), `PTH`,
