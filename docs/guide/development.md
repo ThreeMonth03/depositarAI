@@ -13,7 +13,10 @@ the repository. From the repository root, install the current checkout.
 ```sh
 python3 -m venv /absolute/private/depositarai-dev
 . /absolute/private/depositarai-dev/bin/activate
-python -m pip install -e . --no-deps
+bash scripts/ci/install-uv.sh "$VIRTUAL_ENV/bin"
+bash scripts/ci/install-python-profile.sh --profile build-backend \
+  --python "$VIRTUAL_ENV/bin/python" --prefix "$VIRTUAL_ENV"
+bash scripts/ci/install-checkout-tests.sh --editable "$VIRTUAL_ENV/bin/python" .
 ```
 
 Install runtime and test dependencies from the existing service locks for
@@ -544,14 +547,10 @@ reviewed source hashes before test-site acceptance.
 ## Preview the handbook
 
 MkDocs builds the handbook from `docs/guide/`. Create an isolated environment
-with Python 3.10 or newer and install the locked dependencies.
+with Python 3.10 or newer on `PATH` as `python3` and install the locked dependencies.
 
 ```sh
-python3.13 -m venv .venv-docs
-bash scripts/ci/install-uv.sh .venv-docs/bin
-PATH="$PWD/.venv-docs/bin:$PATH" bash scripts/ci/install-python-profile.sh \
-  --profile docs --python .venv-docs/bin/python --prefix "$PWD/.venv-docs"
-mv .venv-docs/build-requirements.txt .venv-docs/build-backend.txt
+bash scripts/ci/docs-env.sh "$PWD/.venv-docs"
 .venv-docs/bin/python -m mkdocs serve
 ```
 
