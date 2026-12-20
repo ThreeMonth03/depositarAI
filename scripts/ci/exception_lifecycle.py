@@ -756,6 +756,9 @@ def debt_entries(
         return size_entries(repo, source)
     if source.name == "embedded-programs":
         return embedded_entries(repo, source, today, base, strict)
+    if source.name == "dockerfile-style":
+        # The lint lane also checks live findings and first-time adoption.
+        return baseline(repo, source, None)
     return baseline(repo, source, base)
 
 
