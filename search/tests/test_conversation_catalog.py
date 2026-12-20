@@ -190,9 +190,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
         query = "《昭和六十五年的海岸踏查》書目在哪裡？"
         self.backend.plan = {
             **PLAN,
-            "action": "reject",
-            "topic": None,
-            "reason": "off_topic",
+            "action": "new_search",
+            "topic": "昭和六十五年的海岸踏查",
+            "reason": "none",
         }
         self.backend.scope = {"decision": "out_of_scope"}
         value = self.send(query=query).json()

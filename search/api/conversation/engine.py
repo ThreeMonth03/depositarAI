@@ -70,6 +70,7 @@ from .check import files as files_check
 from .check import language as language_check
 from .check import place as place_check
 from .check import time as time_check
+from .check import topic as topic_check
 from .choice_grounding import resume_choice, unresolved_reference
 from .civil_dates import (
     CalendarText,
@@ -142,7 +143,6 @@ from .translation import (
     TranslationReplyError,
     call_adapter,
     checked_forms,
-    needs_translation,
 )
 from .turn_replies import TurnResponse
 from .wire_types import PlanRequest, SearchState, TurnRequest
@@ -651,7 +651,7 @@ def _initial_condition_notices(request, reason, plan=None):
         text
         for text in extract.query_clauses(request.query)
         if (extract.condition_clause(text) or compares_quantities(text))
-        and not _applied_format_clause(text, plan)
+        and not topic_check.applied_format_clause(text, plan)
         and not only_file_format(text)
     ]
     if clauses:
@@ -673,20 +673,6 @@ def _initial_condition_notices(request, reason, plan=None):
             value=request.query,
         )
     ]
-
-
-def _applied_format_clause(clause, plan):
-    if plan is None or plan.formats == "keep":
-        return False
-    try:
-        edit = literal_format_patch(clause, SearchState())
-        if edit is None:
-            return False
-        return apply_format_edit(None, edit) == apply_format_edit(
-            None, plan.formats
-        )
-    except (FormatConflict, ValidationError):
-        return False
 
 
 def _switches_topic(request, clauses=None):
@@ -1244,13 +1230,17 @@ def _model_plan(output, request, request_id, waived, response, calendar, text):
             return corrected or failed
         return failed
     plan = action_check.validate_proposal(output)
-    if plan.action != "reject":
-        if repaired := files_check.date_and_format_search(
-            request, plan, calendar, text
-        ):
-            return repaired
-    clauses = _read_value(text.clauses)
-    plan = action_check.catalogue_plan(plan, clauses)
+    if plan.action == "reject":
+        return response(
+            "rejected",
+            MESSAGES.get(plan.reason, MESSAGES["off_topic"]),
+            reason=plan.reason,
+            plan=plan,
+        )
+    if repaired := files_check.date_and_format_search(
+        request, plan, calendar, text
+    ):
+        return repaired
     plan = files_check.recover_named_condition(
         plan,
         request,
@@ -1266,16 +1256,14 @@ def _model_plan(output, request, request_id, waived, response, calendar, text):
             text,
         )
         plan = _keep_decided_operands(plan, legacy)
-    if plan.action in {"reject", "clarify"}:
+    if plan.action == "clarify":
         message_key = plan.reason
         if plan.reason == "unsupported_condition" and _UPDATE_DATE.search(
             request.query
         ):
             message_key = "update_date_unsupported"
         return response(
-            "rejected"
-            if plan.action == "reject"
-            else "clarification_required",
+            "clarification_required",
             _clarification_message(plan) or MESSAGES[message_key],
             reason=plan.reason,
             plan=plan,
@@ -1584,7 +1572,9 @@ def _check_plan(
     if limits.formats:
         return limits.apply(plan, request.state), []
     plan, unapplied = files_check.checked_formats(
-        plan, request, format_sources
+        plan,
+        request,
+        tuple(map(topic_check.without_format_subjects, format_sources)),
     )
     notices = (
         [
@@ -1662,20 +1652,6 @@ def _limit_plan(plan, request, limits):
     return plan
 
 
-def _prepare_rejected_search(request, plan, found, translate, evidence):
-    if plan.action == "refine":
-        key = "followup_not_answered"
-        if needs_translation(request.query):
-            key += "_en"
-        return PreparedTurn(
-            plan=plan, followup_notice=MESSAGES[key], evidence=evidence
-        )
-    plan, translate = language_check.prepare_translation(
-        request, plan, found, translate
-    )
-    return PreparedTurn(plan=plan, translate=translate, evidence=evidence)
-
-
 def _distance_free_request(request):
     return request.model_copy(
         update={
@@ -1683,6 +1659,22 @@ def _distance_free_request(request):
             "pending": places.without_distance(request.pending or "") or None,
         }
     )
+
+
+def _recover_clue(reply, request, calendar, scope_search, clauses):
+    if (
+        scope_search
+        and isinstance(reply, TurnResponse)
+        and reply.plan is not None
+        and reply.plan.action == "clarify"
+        and (
+            plan := topic_check.clarified_switch(
+                reply, request, calendar, clauses, _literal_clue_plan
+            )
+        )
+    ):
+        return plan, []
+    return _clue_fallback(reply, request, calendar, scope_search, clauses)
 
 
 def _clue_fallback(reply, request, calendar, scope_search, clauses):
@@ -1774,7 +1766,10 @@ def _answered_direction(reply, request, calendar, options):
 def _literal_clue_plan(request, calendar, topic):
     topic = _bounded_fallback_topic(topic)
     interval = closed_replacement_period(request.query, calendar)
-    stated = stated_format_edit(request.query, include_standard=True)
+    stated = stated_format_edit(
+        topic_check.without_format_subjects(request.query),
+        include_standard=True,
+    )
     formats = (
         FormatEdit(include=IncludeEdit(**stated), exclude="keep")
         if stated
@@ -1905,7 +1900,9 @@ def _grounded_search(
     if not (plan.browse or plan.decisions and plan.decisions.subject):
         plan = place_check.preserve_search_subject(request, plan, text)
     if (
-        topic := files_check.topic_without_file_requirement(request, plan)
+        topic := topic_check.format_topic(
+            request, plan, files_check.topic_without_file_requirement
+        )
     ) and topic != plan.topic:
         plan = replace_plan_topic(plan, topic)
     plan = _cue_plan(request, plan, clauses, response)
@@ -2082,7 +2079,11 @@ def _checked_commit(request, base, committed, calendar, supports_place):
         )
     )
     formats, format_misses = files_check.commit_formats(
-        file_query, latest.query, base, committed.plan, state.formats
+        topic_check.without_format_subjects(file_query),
+        latest.query,
+        base,
+        committed.plan,
+        state.formats,
     )
     extensions, suffix_misses = files_check.commit_file_group(
         file_query, base, committed.plan, state.extensions, "extensions"
@@ -2135,7 +2136,7 @@ def _reconcile_literal_conditions(request, plan, state):
     """Account for time and format after the planner and commit decisions."""
     time, date_misses = time_check.reconcile_period(request, plan, state.time)
     formats, format_misses = files_check.reconcile_formats(
-        request.query, plan, state.formats
+        topic_check.without_format_subjects(request.query), plan, state.formats
     )
     return state.model_copy(
         update={
@@ -2373,13 +2374,7 @@ async def _plan(
             request,
             limits,
         )
-        if override := action_check.override_rejected_search(
-            plan, request, scope_search
-        ):
-            return _prepare_rejected_search(
-                request, override, found, translate, evidence
-            )
-        plan, clue_notices = _clue_fallback(
+        plan, clue_notices = _recover_clue(
             plan,
             request,
             calendar,

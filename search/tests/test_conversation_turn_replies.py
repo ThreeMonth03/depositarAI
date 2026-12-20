@@ -98,91 +98,91 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 )
                 self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
 
-    def test_scope_approved_first_turn_searches_the_rejected_utterance(self):
-        self.backend.plan = {
-            **PLAN,
-            "action": "reject",
-            "topic": None,
-            "reason": "off_topic",
-        }
-        self.backend.english = {"topic_en": ["river water level"]}
-        for query in (
-            "找 2024 年的河川水位 CSV 資料",
-            "找河川水位資料" + "觀測紀錄" * 126 + "水",
-        ):
-            with self.subTest(query=query):
-                self.backend.calls.clear()
-                value = self.send(query=query).json()
-                self.assertEqual("ok", value["status"], value)
-                self.assertEqual("new_search", value["plan"]["action"])
-                self.assertEqual(query, value["plan"]["topic"])
-                self.assertEqual(
-                    SearchState(topic=query).model_dump(), value["state"]
-                )
-                self.assertEqual([], value["notices"])
-                self.assertNotIn("followup_notice", value)
-                calls = [
-                    p for op, p, _ in self.backend.calls if op == "retrieve"
-                ]
-                translated = [
-                    p
-                    for op, p, _ in self.backend.calls
-                    if op == "conversation_translate"
-                ]
-                self.assertEqual([{"topic": query}], translated)
-                self.assertEqual(
-                    [(query, {}, ["river water level"])],
-                    [
-                        (p["query"], p["conditions"], p.get("alternates"))
-                        for p in calls
-                    ],
-                )
+    def test_scope_approved_planner_rejections_are_terminal(self):
+        state = SearchState(topic="meadow insects").model_dump()
+        for reason in ("off_topic", "unsafe", "none"):
+            for query, context in (
+                ("Find community weaving datasets", {}),
+                (
+                    "Unrelated: searchable glacial sediment records",
+                    {"state": state},
+                ),
+                (
+                    "Tell me which charts you like",
+                    {
+                        "state": state,
+                        "previous_search": {"query": "meadow insects"},
+                    },
+                ),
+            ):
+                with self.subTest(query=query, reason=reason):
+                    self.backend.calls.clear()
+                    self.backend.plan = {
+                        **PLAN,
+                        "action": "reject",
+                        "topic": None,
+                        "reason": reason,
+                    }
+                    value = self.send(query=query, **context).json()
+                    self.assertEqual(
+                        ("rejected", reason),
+                        (
+                            value["status"],
+                            value["reason"],
+                        ),
+                    )
+                    self.assertEqual(
+                        context.get("state", SearchState().model_dump()),
+                        value["state"],
+                    )
+                    self.assertNotIn(
+                        "retrieve", [op for op, _, _ in self.backend.calls]
+                    )
 
-    def test_planner_rejected_followups_repeat_the_committed_search(self):
-        self.backend.plan = {
-            **PLAN,
-            "topic": "河川水位",
-            "time_op": "set",
-            "time": {"start": "2024", "end": "2024"},
-            "formats": include("CSV"),
-        }
-        self.backend.english = {"topic_en": ["river water level"]}
-        prior = self.send(query="找 2024 年的河川水位 CSV 資料").json()
-        self.assertEqual("ok", prior["status"], prior)
-        self.assertTrue(prior["search"]["cards"])
-        original = [p for op, p, _ in self.backend.calls if op == "retrieve"]
-        self.backend.plan = {
-            **PLAN,
-            "action": "reject",
-            "topic": None,
-            "reason": "off_topic",
-        }
-        for query, message in (
-            ("總共有幾筆觀測紀錄？", "followup_not_answered"),
-            ("用河川水位幫我發想咖啡店名", "followup_not_answered"),
+    def test_explicit_switches_keep_format_subjects_and_replace_the_topic(
+        self,
+    ):
+        for query, target in (
+            ("Switch over to NetCDF tools", "NetCDF tools"),
+            ("改找 CSV 解析錯誤", "CSV 解析錯誤"),
             (
-                "Which station reported the highest water level?",
-                ("followup_not_answered_en"),
+                "camera trapping rather than river measurements",
+                "camera trapping",
+            ),
+            ("先不找水位了，改看溪流昆蟲", "溪流昆蟲"),
+            (
+                "Unrelated: glacial sediment records",
+                "glacial sediment records",
             ),
         ):
             with self.subTest(query=query):
-                self.backend.calls.clear()
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "refine",
+                    "topic": target,
+                }
                 value = self.send(
                     query=query,
-                    state=prior["state"],
-                    previous_search=prior["retrieval_text"],
+                    state=SearchState(
+                        topic="river measurements",
+                        formats=format_state(["TSV"]),
+                    ).model_dump(),
                 ).json()
-                self.assertEqual("ok", value["status"], value)
-                self.assertEqual(MESSAGES[message], value["followup_notice"])
-                self.assertEqual([], value["notices"])
-                self.assertEqual(prior["state"], value["state"])
-                self.assertEqual(
-                    prior["retrieval_text"], value["retrieval_text"]
-                )
-                calls = {op: p for op, p, _ in self.backend.calls}
-                self.assertEqual(original, [calls["retrieve"]])
-                self.assertNotIn("previous_search", calls["conversation_plan"])
-                self.assertNotIn("conversation_translate", calls)
+                self.assertEqual(target, value["state"]["topic"])
+                self.assertIsNone(value["state"]["formats"])
+
+    def test_missing_switch_plan_uses_the_written_subject(self):
+        self.backend.plan = {
+            **PLAN,
+            "action": "clarify",
+            "topic": None,
+            "reason": "missing_topic",
+        }
+        value = self.send(
+            query="Switch over to NetCDF tools",
+            state={"topic": "river levels"},
+        ).json()
+        self.assertEqual("NetCDF tools", value["state"]["topic"])
 
     def test_rejection_override_guards_first_turns_and_followups(self):
         state = {"topic": "河川水位"}
@@ -331,7 +331,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             (
                 "reject",
                 "off_topic",
-                "ok",
+                "rejected",
                 "裡面有寫到怎麼用 pandas 嗎？",
                 True,
             ),

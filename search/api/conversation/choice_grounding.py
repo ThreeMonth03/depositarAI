@@ -252,9 +252,9 @@ def _ordered_options(text, options):
 
 _SWITCH_SEARCH = r"(?:find|(?:search|look) for|show(?: me)?)"
 _TOPIC_SWITCH = re.compile(
-    rf"^(?:(?:不要[這这][個个]了\s*[,，、。]\s*)?"
-    rf"(?:(?:那)?[請请]?\s*)(?:改[找查搜]|[換换]找)\s*"
-    rf"|(?:please\s+)?(?:switch to|(?:search|look) instead for"
+    rf"^(?:(?:(?:不要[這这][個个]了|先不(?:找|查|看)[^,，、。]+了)\s*[,，、。]\s*)?"
+    rf"(?:(?:那)?[請请]?\s*)(?:改[找查搜看]|[換换]找)\s*"
+    rf"|(?:please\s+)?(?:switch (?:over )?to|(?:search|look) instead for"
     rf"|instead,?\s+{_SWITCH_SEARCH})\s+)",
     re.I,
 )
@@ -322,9 +322,20 @@ _RETAIN_CONDITIONS = re.compile(
 )
 
 
+_TOPIC_CONTRAST = re.compile(
+    r"^(?P<target>.+?)\s+rather than\s+(?P<prior>.+?)[.!?]*$",
+    re.I,
+)
+_INDEPENDENT = re.compile(
+    r"^(?:unrelated(?: question| search)?|(?:a )?separate search)\s*[:：]\s*|"
+    r"^另(?:外|行)?查\s*",
+    re.I,
+)
+
+
 def switch_operand(query):
     """Read the text after a replacement cue or before postfix instead."""
-    if match := _TOPIC_SWITCH.match(query):
+    if match := _TOPIC_SWITCH.match(query) or _INDEPENDENT.match(query):
         return query[match.end() :]
     if match := _SWITCH_SUFFIX.match(without_quoted_titles(query)):
         start, end = match.span("target")
@@ -415,9 +426,13 @@ def names_result_subject(query):
     return bool(relation) and relation.casefold() in {"about", "with"}
 
 
-def replacement_subject(query):
+def replacement_subject(query, previous=""):
     """Return the explicit replacement topic apart from trailing conditions."""
     target = switch_operand(query)
+    if not target and previous:
+        contrast = _TOPIC_CONTRAST.fullmatch(query)
+        if contrast and contrast["prior"].casefold() == previous.casefold():
+            target = contrast["target"]
     if not target:
         return None
     unquoted = without_quoted_titles(target)

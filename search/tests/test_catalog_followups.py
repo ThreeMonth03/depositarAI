@@ -743,7 +743,7 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.backend.scope = {"decision": decision}
             reply = await self.turn(
-                query, action="reject", topic=None, reason="off_topic"
+                query, action="new_search", topic="濕地", reason="none"
             )
             self.assertEqual(expected, reply.status)
             if expected == "ok":
