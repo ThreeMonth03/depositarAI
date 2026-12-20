@@ -11,6 +11,7 @@ from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..extract import read_planning_value as _read_value
 from ..file_edits import FormatConflict
 from ..file_grounding import file_format_filter, literal_format_patch
+from ..place_names import names_feature
 from ..planner_models import TurnPlan
 from ..wire_types import TurnRequest
 from . import evidence as decision_evidence
@@ -357,43 +358,13 @@ def without_applied_area(topic, area, titles=()):
         topic,
         covers=lambda keys: _covers_place(area, keys),
         titles=titles,
-        keep=_names_feature,
+        keep=names_feature,
     )
     if stripped == topic:
         return topic
     return " ".join(stripped.strip(" ,，、").split()) or topic
 
 
-# A place prefix can begin a feature's name rather than stand for its
-# administrative area. Longer or differently worded names use catalog
-# and quoted-title evidence. 溪流, 河川 and 山區 are generic words, but
-# 溪流域 is one river's basin.
-_FEATURE_SUFFIX = re.compile(
-    r"河(?!川)|溪(?!流(?!域))|山(?![區区])|公[園园]|[車车測测]?站|"
-    r"港|盆地|[縱纵]谷|(?:立)?[動动]物[園园]|捷[運运](?:路[網网])?|"
-    r"(?:[監监][測测]|[觀观][測测])[網网]"
-    r"|\s+(?:River|Creek|Mountain|Park|Station|Network)\b"
-)
-# A county can also qualify a named feature, as in <County><Name>溪 or
-# "<County> <Name> River". A Chinese name part has two or three
-# characters without a feature word. A generic word such as 野溪, 登山,
-# 高山, 淺山, 運河, 山區河流 or 溪流河口 names a kind of place, not one.
-_QUALIFIED_FEATURE = re.compile(
-    r"(?:(?![的之與与和及或在河溪山])[\u3400-\u9fff]){2,3}?"
-    r"(?<![野登爬高深淺浅運运火冰江大小上下])"
-    r"(?:河(?!川)|溪(?!流(?!域))|山(?![區区]))"
-    r"|\s+(?:[A-Z][a-z]+\s+){1,2}"
-    r"(?:River|Creek|Mountain|Park|Station|Network)\b"
-)
-_DIRECT_ENGLISH_FEATURE = re.compile(
-    r"\s+(?:harbou?r|basin|zoo|river|creek|metro(?: network)?|mrt)\b", re.I
-)
-_ADMINISTRATIVE_NAME = re.compile(
-    r"[市縣县鄉乡鎮镇區区]$|\s+(?:city|county|district|township)$", re.I
-)
-# After a full administrative name these begin generic words, as in
-# <County>山崩 or <County>河道, not a feature named after the place.
-_GENERIC_START = re.compile(r"山[崩坡洪]|河[濱滨道岸床堤]")
 _FORMOSAN = re.compile(r"\bFormosan\b", re.I)
 _RANKING_LOCATION_PREFIX = re.compile(
     r"(?:\b(?:in|within|near|around|across|throughout|from|of)\s+"
@@ -469,18 +440,6 @@ def ranking_subject(
     return " ".join(" ".join(parts).split()).strip(" ,，、;；")
 
 
-def _names_feature(text, span, *, stale=False):
-    start, end = span
-    administrative = _ADMINISTRATIVE_NAME.search(text, start, end)
-    if administrative and _GENERIC_START.match(text, end):
-        return False
-    return bool(
-        _FEATURE_SUFFIX.match(text, end)
-        or (not stale and _QUALIFIED_FEATURE.match(text, end))
-        or (not administrative and _DIRECT_ENGLISH_FEATURE.match(text, end))
-    )
-
-
 def _ranking_place_spans(text, names, *, qualifiers_only, stale=False):
     spellings = [
         _WORD_EDGE.format(re.escape(name))
@@ -492,7 +451,7 @@ def _ranking_place_spans(text, names, *, qualifiers_only, stale=False):
         return
     for match in re.finditer("|".join(spellings), text, re.I):
         start, end = match.span()
-        if _names_feature(text, match.span(), stale=stale):
+        if names_feature(text, match.span(), stale=stale):
             continue
         prefix = _RANKING_LOCATION_PREFIX.search(text, 0, start)
         suffix = _RANKING_LOCATION_SUFFIX.match(text, end)
