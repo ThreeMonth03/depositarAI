@@ -342,7 +342,8 @@ def run_gpu_ownership(
         nonlocal calls, output_bytes
         now = clock()
         if (
-            type(started) not in {int, float}
+            started is None
+            or type(started) not in {int, float}
             or type(now) not in {int, float}
             or not math.isfinite(started)
             or not math.isfinite(now)
