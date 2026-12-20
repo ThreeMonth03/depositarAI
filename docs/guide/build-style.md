@@ -413,6 +413,8 @@ to its commit.
   (`LOG004`, `LOG014`) across the tree.
 - Ruff catches logging `extra` keys that collide with reserved record
   fields (`G101`) across the tree.
+- Ruff catches strings formatted before gettext can look up their
+  translation (`INT001`, `INT002`, `INT003`) across the tree.
 - Reviewdog checks Ruff diagnostics on added or edited lines for
   `ARG001`, `B023` (loop-variable capture), `N804`/`N805`/`N818` (method
   receiver and exception names), `PERF401` (list-building loops), `PTH`,
