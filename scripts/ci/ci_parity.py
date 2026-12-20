@@ -11,7 +11,7 @@ from textwrap import fill
 import tomllib
 
 from scripts.ci.ci_image import ROOT
-from scripts.ci.ci_image_dev import TEMP_ROOT, git
+from scripts.ci.ci_image_dev import COVERAGE_LANE, TEMP_ROOT, git
 from scripts.ci.ci_image_receipt import (
     RAN,
     hosted_skip,
@@ -170,7 +170,7 @@ def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
         if job["container"] or "hosted" in job
     }
     rows = []
-    passed = 0
+    passed = set()
     event = hosted.get("event")
     for name in sorted(scoped.keys() - hosted_only):
         left, right = outcome(local, name), outcome(hosted, name)
@@ -178,14 +178,16 @@ def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
         if event and hosted_skip(job, event):
             rows.append(_expected_skip_row(name, left, right, event, job))
         elif left == right == "pass":
-            passed += 1
+            passed.add(name)
         elif left == right == "skipped" and name in hosted["scope_skips"]:
             rows.append((name, "match", "local and hosted skipped by scope"))
         elif name in required or right == "skipped" or {left, right} <= RAN:
             rows.append((name, "mismatch", f"local {left}, hosted {right}"))
+    if COVERAGE_LANE in passed:
+        rows.append((COVERAGE_LANE, "match", "local pass, hosted pass"))
     rows.extend(hosted_only_failures(hosted, scoped, required & hosted_only))
     return [
-        ("Checks passed", "match", str(passed)),
+        ("Checks passed", "match", str(len(passed))),
         *rows,
         ("Hosted-only IDs", "listed", ", ".join(sorted(hosted_only))),
     ]

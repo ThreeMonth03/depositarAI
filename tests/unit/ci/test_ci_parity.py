@@ -49,14 +49,14 @@ def receipts(tmp_path, monkeypatch):
         "lanes": {
             "lint": {"result": "pass"},
             "web": {"result": "pass"},
-            "coverage": {"result": "pass"},
+            "python-coverage": {"result": "pass"},
             "docs": {"result": "pass"},
             "docker": {"result": "hosted"},
             "network-probe": {"result": "pass"},
         },
     }
     hosted = []
-    for name in ("lint", "web", "coverage"):
+    for name in ("lint", "web", "python-coverage"):
         report = deepcopy(local)
         del report["dirty"]  # Pre-parity receipts were clean at creation.
         report["image_digest"] = "sha256:" + "e" * 64
@@ -80,6 +80,7 @@ def test_matching_receipts(receipts, tmp_path, capsys):
     assert ci_parity.main(args) == 0
     table = capsys.readouterr().out
     assert "Checks passed          match     3" in table
+    assert "python-coverage        match     local pass, hosted pass" in table
     assert "docker, sarif" in table
     assert "network-probe" not in table
     assert "mismatch" not in table
@@ -356,9 +357,9 @@ def test_negative_fixture_fails_parity(
         ("web", "push", "missing", 1),
         ("web", "pull_request", "skipped", 1),
         ("web", None, "skipped", 1),
-        ("coverage", "push", "missing", 0),
-        ("coverage", "push", "pass", 1),
-        ("coverage", "pull_request", "missing", 1),
+        ("python-coverage", "push", "missing", 0),
+        ("python-coverage", "push", "pass", 1),
+        ("python-coverage", "pull_request", "missing", 1),
     ],
 )
 def test_hosted_event_skip(
@@ -374,7 +375,7 @@ def test_hosted_event_skip(
             else:
                 lanes[name]["result"] = result
         elif event == "push":
-            lanes.pop("coverage", None)
+            lanes.pop("python-coverage", None)
             if "web" in lanes:
                 lanes["web"]["result"] = "skipped"
     assert ci_parity.main(write_artifacts(tmp_path, local, hosted)) == expected
@@ -385,7 +386,13 @@ def test_hosted_event_skip(
 
 @pytest.mark.parametrize("changed", [False, True])
 def test_legacy_hosted_events_require_the_same_workflow(changed):
-    jobs = {"coverage": {"workflow": "ci", "job": "coverage", "step": "Test"}}
+    jobs = {
+        "python-coverage": {
+            "workflow": "ci",
+            "job": "python-coverage",
+            "step": "Test",
+        }
+    }
 
     def read_git(command, *args):
         if command == "show":
@@ -394,7 +401,7 @@ def test_legacy_hosted_events_require_the_same_workflow(changed):
         return args[-1] if changed else ""
 
     ci_parity.legacy_hosted_events("legacy", jobs, read_git)
-    assert ("hosted_events" in jobs["coverage"]) is not changed
+    assert ("hosted_events" in jobs["python-coverage"]) is not changed
 
 
 def test_hosted_receipts_must_agree_on_event(receipts, tmp_path, capsys):

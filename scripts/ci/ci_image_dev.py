@@ -30,6 +30,7 @@ from scripts.ci.ci_test_counts import COUNTS_PREFIX
 
 RUNNER = Path("/opt/ci-runner")
 TEMP_ROOT = Path("/var/tmp")
+COVERAGE_LANE = "python-coverage"
 CI_HOME = "/tmp/home"
 
 
@@ -184,6 +185,22 @@ def lane_counts(log: Path) -> dict:
     return {}
 
 
+def coverage_environment(name, producers, revision):
+    if name == COVERAGE_LANE:
+        return {
+            "CI_COVERAGE_SHARDS": "\n".join(map(str, producers.values())),
+            "COVERAGE_PR": os.environ.get("COVERAGE_PR", ""),
+        }
+    shard = producers.get(name)
+    if shard is None:
+        return {}
+    shard.mkdir(parents=True)
+    (shard / "source").write_text(
+        f"{revision['commit']}\n{revision['tree']}\n"
+    )
+    return {"COVERAGE_FILE": str(shard / "coverage")}
+
+
 def run_lanes(checkout, environment, scratch, identity, report, directory):
     selection = select(checkout, environment, scratch, identity, report)
     local, results = plan(selection)
@@ -197,6 +214,11 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
             else (),
         )
         for name, check in local.items()
+    }
+
+    producers = {
+        name: scratch / "python-coverage-local" / name
+        for name in local.get(COVERAGE_LANE, {}).get("needs", ())
     }
 
     def run_lane(name):
@@ -222,7 +244,10 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                         temporary=temporary,
                         disk_tmp=True,
                         profile=check.get("profile"),
-                        extra_env=env,
+                        extra_env={
+                            **env,
+                            **coverage_environment(name, producers, report),
+                        },
                         account_mounts=accounts,
                     ),
                     stdout=output,

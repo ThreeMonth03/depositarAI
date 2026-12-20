@@ -386,10 +386,20 @@ record a temporary risk acceptance in the `python-coverage` reviews in
 The gate still checks the remaining eligible lines and the summary states
 which files were excepted. Remove the entry once the coverage gap is resolved.
 
-`make ci-dev` runs the local unit, offline integration, contract, and
-offline runtime lanes and the CPU-only coverage collection. Hosted PR CI
-applies the coverage gate after downloading the host, contract, and Docker
-runtime shards.
+`make ci-dev` measures the unit, offline integration, contract, and
+offline runtime lanes alongside CPU-only checkout coverage. Its
+`python-coverage` receipt lane combines the five shards and runs the shared
+80% gate against the merge base with `origin/main`. Set `COVERAGE_PR` to the
+PR number when using a reviewed exception. The lane log records the percentage.
+
+Hosted PR CI also combines the Docker runtime shard. For local comparisons,
+`coverage_exclusions` on the Docker lane in `scripts/ci/jobs.toml` identifies
+exact statements observed to be covered only by that shard. The local report
+omits their uncovered lines for the declared Git blob and prints the file
+names. All remaining statements in those files still count. For source edits
+that change the blob, use fresh offline and Docker shard evidence to review
+and update the exact line declarations. The hosted gate measures every
+eligible line from its combined coverage.
 
 ### Python size and changed-line checks
 
