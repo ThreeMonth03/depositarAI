@@ -417,9 +417,10 @@ def _rank_areas(prior, current):
     preference ranks datasets anywhere, and its words are the only place
     evidence of an in-area dataset without structured coverage, so they
     stay in every ranking form. A replaced area is stale either way.
+    Each area comes with whether it is stale.
     """
     return tuple(
-        area
+        (area, area != current)
         for area in dict.fromkeys((prior, current))
         if area != current or not is_area_preference(area)
     )
@@ -436,13 +437,14 @@ async def _rank_subject(topic, strip_place, has_title):
 def _strip_rank_places(
     topic, areas, titles, *, source_subject=None, qualifiers_only=False
 ):
-    for area in areas:
+    for area, stale in areas:
         topic = place_check.ranking_subject(
             topic,
             area,
             titles,
             source_subject=source_subject,
             qualifiers_only=qualifiers_only,
+            stale=stale,
         )
     return topic
 

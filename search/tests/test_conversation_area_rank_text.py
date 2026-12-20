@@ -1,9 +1,15 @@
 """Keep area evidence and named features in the text that ranks a turn."""
 
+import unittest
+from itertools import product
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.api.conversation.catalog_answers import _with_subject
+from search.api.conversation.check.place import (
+    ranking_subject,
+    without_applied_area,
+)
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.retrieval.schemas import RetrievalText
 from search.api.shared import catalog
@@ -55,6 +61,28 @@ CATALOG = {
     },
 }
 SUBJECT_MATCHES = ("A", "B", "D", "E", "G", *(f"F{i}" for i in range(11)))
+# Generic words that end in a feature word but name no one feature.
+GENERIC_FEATURES = (
+    "野溪整治",
+    "登山步道",
+    "熱門登山步道",
+    "高山植物",
+    "淺山生態",
+    "山區河流",
+    "溪流河口",
+    "運河水質",
+    "岡山雨量",
+    "水質監測北港溪測站",
+    "山崩",
+    "山坡地",
+    "河道整治",
+    "河濱公園",
+)
+COUNTIES = (
+    ("雲林縣", "雲林", "Yunlin County", "Yunlin", YUNLIN),
+    ("臺東縣", "臺東", "Taitung County", "Taitung", "10014"),
+    ("高雄市", "高雄", "Kaohsiung City", "Kaohsiung", "64000"),
+)
 
 
 def _rows(language):
@@ -284,6 +312,7 @@ class FeatureRankTextTests(ConversationHTTPCase):
         decisions = (
             ("keep", "area", f"prefer:{YUNLIN}"),
             ("set", "preference", f"prefer:{YUNLIN}"),
+            ("set", "area", f"county:{YUNLIN}"),
         )
         for query, topic, place, forms in cases:
             for operation, role, key in decisions:
@@ -297,6 +326,80 @@ class FeatureRankTextTests(ConversationHTTPCase):
                         self.assertEqual(
                             {"query": topic, **forms}, turn["retrieval_text"]
                         )
+
+
+def _named_features():
+    """Yield topics whose place begins a river, creek or mountain name."""
+    tails = ("", "流域", "上游", "下游", "水系")
+    english_tails = ("", " basin", " upstream", " watershed")
+    for county, short, english, english_short, code in COUNTIES:
+        key = f"county:{code}"
+        for name, feature, tail in product((short, county), "溪河山", tails):
+            yield f"{name}{feature}{tail} 魚類調查", key
+        for name, feature, tail in product(
+            (english_short, english),
+            ("River", "Creek", "Mountain"),
+            english_tails,
+        ):
+            yield f"{name} {feature}{tail} fish surveys", key
+        # A county qualifier before a feature name, in both languages.
+        for feature, english_feature in (
+            ("溪", "River"),
+            ("溪流域", "Creek basin"),
+            ("山", "Mountain"),
+        ):
+            yield f"{county}鹿鳴{feature} 巡查", key
+            yield f"{english} Luming {english_feature} patrols", key
+
+
+def _generic_words():
+    """Yield topics whose place precedes a generic word, and the rest."""
+    for county, short, english, english_short, code in COUNTIES:
+        key = f"county:{code}"
+        for generic in GENERIC_FEATURES:
+            yield f"{county}{generic} 紀錄", key, f"{generic} 紀錄"
+        yield from (
+            (f"{short}溪流 魚類調查", key, "溪流 魚類調查"),
+            (f"{county}的溪流魚類", key, "溪流魚類"),
+            (f"{short}河川 水質", key, "河川 水質"),
+            (f"{short}山區 步道", key, "山區 步道"),
+            (f"{county}雨量紀錄", key, "雨量紀錄"),
+            (
+                f"{english_short} streams fish surveys",
+                key,
+                "streams fish surveys",
+            ),
+            (f"{english} rainfall records", key, "rainfall records"),
+            (f"rivers in {english}", key, "rivers"),
+        )
+
+
+class FilterFeatureTests(unittest.TestCase):
+    """Remove a filter area from rank and committed text, never a name."""
+
+    def test_named_features_keep_their_place_in_both_languages(self):
+        for clean in (ranking_subject, without_applied_area):
+            for topic, key in _named_features():
+                with self.subTest(clean=clean.__name__, topic=topic):
+                    self.assertEqual(topic, clean(topic, key))
+            for topic, key, subject in _generic_words():
+                with self.subTest(clean=clean.__name__, topic=topic):
+                    self.assertEqual(subject, clean(topic, key))
+
+    def test_stale_area_leaves_a_name_it_qualifies(self):
+        for county, short, english, english_short, code in COUNTIES:
+            for topic, subject in (
+                (f"{county}鹿鳴溪 巡查", "鹿鳴溪 巡查"),
+                (f"{county}山崩 紀錄", "山崩 紀錄"),
+                (f"{english} Luming River patrols", "Luming River patrols"),
+                (f"{short}溪流域 魚類", None),
+                (f"{english_short} River basin fish", None),
+            ):
+                with self.subTest(topic=topic):
+                    self.assertEqual(
+                        subject or topic,
+                        ranking_subject(topic, f"county:{code}", stale=True),
+                    )
 
 
 class PreferenceReplayTests(ConversationHTTPCase):
@@ -320,21 +423,40 @@ class PreferenceReplayTests(ConversationHTTPCase):
             ({"op": "update", "value": replace}, f"county:{CHIAYI}", stripped),
             ({"op": "remove", "group": "place"}, None, stripped),
         ):
-            with (
-                self.subTest(edit=edit),
-                patch.object(RetrievalEngine, "supports_place", True),
-            ):
-                reply = self.client.post(
-                    "/v1/turn",
-                    headers={"Authorization": "Bearer " + KEY},
-                    json={
-                        "context": CLOCK,
-                        "edit": edit,
-                        "state": state,
-                        "retrieval_text": saved,
-                    },
-                )
-                self.assertEqual(200, reply.status_code, reply.text)
-                body = reply.json()
+            with self.subTest(edit=edit):
+                body = self.replay(edit, state, saved)
                 self.assertEqual(area, body["state"].get("place"))
                 self.assertEqual(expected, body["retrieval_text"])
+
+    def test_removed_filter_leaves_a_feature_it_qualifies(self):
+        state = {"topic": "雲林縣鹿鳴溪巡查", "place": f"county:{YUNLIN}"}
+        saved = {
+            "query": "雲林縣鹿鳴溪巡查",
+            "query_zh": None,
+            "query_en": ["Yunlin County Luming River patrols"],
+        }
+        body = self.replay({"op": "remove", "group": "place"}, state, saved)
+        self.assertIsNone(body["state"].get("place"))
+        self.assertEqual(
+            {
+                "query": "鹿鳴溪巡查",
+                "query_zh": None,
+                "query_en": ["Luming River patrols"],
+            },
+            body["retrieval_text"],
+        )
+
+    def replay(self, edit, state, saved):
+        with patch.object(RetrievalEngine, "supports_place", True):
+            reply = self.client.post(
+                "/v1/turn",
+                headers={"Authorization": "Bearer " + KEY},
+                json={
+                    "context": CLOCK,
+                    "edit": edit,
+                    "state": state,
+                    "retrieval_text": saved,
+                },
+            )
+        self.assertEqual(200, reply.status_code, reply.text)
+        return reply.json()

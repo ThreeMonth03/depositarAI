@@ -23,9 +23,13 @@ def refers_to_result(subject, request):
 
 
 def strip_stated_places(
-    text, *, covers=None, include_unresolved=False, titles=()
+    text, *, covers=None, include_unresolved=False, titles=(), keep=None
 ):
-    """Remove only positive place mentions outside quoted titles."""
+    """Remove only positive place mentions outside quoted titles.
+
+    :param keep: whether the name at a ``(start, end)`` span of a text
+        begins a longer name, such as a river's, and stays.
+    """
     named = places.stated_places(text)
     eligible = (
         name
@@ -33,7 +37,7 @@ def strip_stated_places(
         if (keys or include_unresolved) and (covers is None or covers(keys))
     )
     for name in sorted(eligible, key=len, reverse=True):
-        text = _remove_place_span(text, name, titles)
+        text = _remove_place_span(text, name, titles, keep)
     return text
 
 
@@ -43,8 +47,8 @@ def comparison_subject(text):
     return extract.coverage_subject(cues._FOREIGN_QUALIFIER.sub(" ", text))
 
 
-def _remove_place_span(text, name, titles):
-    spelling = re.escape(name)
+def _remove_place_span(text, name, titles, keep=None):
+    spelling = rf"(?P<name>{re.escape(name)})"
     if name.isascii():
         preposition = r"(?:(?:in|within|near|around|across|from)\s+)?"
         spelling = rf"(?<![\w-]){preposition}{spelling}(?![\w-])"
@@ -54,7 +58,13 @@ def _remove_place_span(text, name, titles):
     pattern = re.compile(
         "|".join((*protected, rf"(?P<place>{spelling})")), re.I
     )
-    return pattern.sub(lambda match: " " if match["place"] else match[0], text)
+
+    def removed(match):
+        if match["place"] and not (keep and keep(text, match.span("name"))):
+            return " "
+        return match[0]
+
+    return pattern.sub(removed, text)
 
 
 def quoted_titles(query):
