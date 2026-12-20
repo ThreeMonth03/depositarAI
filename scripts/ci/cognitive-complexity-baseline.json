@@ -126,7 +126,6 @@
       "_neighbor": 20
     },
     "search/api/conversation/places.py": {
-      "_area_list_head": 25,
       "resolve_area": 19
     },
     "search/api/conversation/planner_schema.py": {

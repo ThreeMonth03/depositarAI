@@ -395,7 +395,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ),
             "南投稻米產量",
         )
-        self.assertEqual([f"未套用的條件：{omitted}。"], value["notices"])
+        self.assertEqual(
+            [f"未套用的條件：{omitted}。", "未套用的條件：南投。"],
+            value["notices"],
+        )
         self.assertEqual(2, generate.call_count)
 
     def test_research_search_uses_the_narrowed_scope_of_this_turn(self):

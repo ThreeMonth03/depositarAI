@@ -534,9 +534,9 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
         ):
             with self.subTest(alias=alias):
                 query = (
-                    f"Find {topic} across {alias}"
+                    f"Find {topic} only in {alias}"
                     if alias.isascii()
-                    else f"找{alias}的{topic}"
+                    else f"找{topic}，僅限{alias}"
                 )
                 result = self.planned_turn(
                     query,
@@ -582,12 +582,15 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
         ):
             topic = "fire permits" if region.isascii() else "漁獲"
             query = (
-                f"Find {topic} in {region} {phrase}, JSON or CSV."
+                f"Find {topic} {phrase}, only in {region}, JSON or CSV."
                 if region.isascii()
-                else f"找{phrase}的{region}{topic}，CSV 或 JSON 皆可"
+                else f"找{phrase}的{region}{topic}，只限{region}，"
+                "CSV 或 JSON 皆可"
             )
             if phrase.startswith("Not "):
-                query = f"{phrase}. Find {topic} in {region}, JSON or CSV."
+                query = (
+                    f"{phrase}. Find {topic} only in {region}, JSON or CSV."
+                )
             with self.subTest(query=query):
                 result = self.planned_turn(
                     query,
@@ -629,21 +632,22 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
             city,
         ) in (
             (
-                "Find northern Taiwan soil samples for 2024, CSV only.",
+                "Find soil samples for 2024 only in northern Taiwan, "
+                "CSV only.",
                 "northern Taiwan soil samples",
                 coverage("2024"),
                 "northern Taiwan",
-                "Find Taipei City river water quality monitoring data for "
-                "2024, CSV only.",
+                "Find river water quality monitoring data for 2024, CSV only, "
+                "only in Taipei City.",
                 "river water quality monitoring",
                 "Taipei City",
             ),
             (
-                "找北部從 2020 到 2025 年的土壤樣本 CSV",
+                "找從 2020 到 2025 年的土壤樣本 CSV，只限北部",
                 "土壤樣本",
                 {"start": "2020", "end": "2025"},
                 "北部",
-                "找 2024 年臺北市的河川水質監測 CSV",
+                "找 2024 年臺北市的河川水質監測 CSV，只限臺北市",
                 "河川水質監測",
                 "臺北市",
             ),
@@ -848,7 +852,9 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 place=decision(operation, alias, **options),
             )
         reply = self.planned_turn(
-            f"Find lichen counts in {alias}.", topic="lichen counts", **fields
+            f"Find lichen counts only in {alias}.",
+            topic="lichen counts",
+            **fields,
         )
         if region is None or options.get("reference") == "unresolved":
             self.assertIn(alias, " ".join(reply["notices"]))
@@ -873,7 +879,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 "truck counts",
                 "reef species inventories",
                 "Find eastern Taiwan reef species inventories for 2019 "
-                "to 2021 in JSON.",
+                "to 2021 in JSON, only in eastern Taiwan.",
                 "region:東部",
             ),
             (
@@ -940,7 +946,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
     def test_committed_place_keeps_chip_policy_and_leaves_recall(self):
         cases = (
             (
-                "Find East Taiwan marine species counts",
+                "Find East Taiwan marine species counts, only in East Taiwan",
                 "eastern Taiwan marine species counts",
                 "East Taiwan",
                 "region:東部",
@@ -948,7 +954,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 "marine species counts",
             ),
             (
-                "找東部的漁獲統計",
+                "找漁獲統計，只限東部",
                 "東部的漁獲統計",
                 "東部",
                 "region:東部",

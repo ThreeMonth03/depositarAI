@@ -468,6 +468,9 @@ def commit_search(
 
 def finish_search(committed, request, calendar, cue_notices, distance_omitted):
     """Report the omissions from the decisions that ran."""
+    committed = _with_distance_omission(
+        committed, request.query, distance_omitted
+    )
     plan, state = committed.plan, committed.state
     area_omission = committed.area_omission
     committed_notices = committed.notices
@@ -496,8 +499,9 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
             ), outcomes
         cue_notices = (*cue_notices, *notices)
     else:
+        legacy = (_omitted("place", [area_omission]),) if area_omission else ()
         committed_notices = _literal_omission_notices(
-            committed.omissions, (), committed_notices, cue_notices
+            committed.omissions, legacy, committed_notices, cue_notices
         )
     notices = _finish_legacy_notices(
         [*cue_notices, *committed_notices],
@@ -506,9 +510,30 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
         calendar,
         range_notices,
         outcomes,
-        distance_omitted,
     )
     return notices, outcomes
+
+
+def _with_distance_omission(committed, query, distance_omitted):
+    distance = condition_notices.DISTANCE_CONDITION
+    omission = committed.area_omission
+    place = committed.state.place
+    # A named area's coverage or ranking does not apply a written radius.
+    numeric = places._radius(cues._without_quoted_text(query)) is not None
+    if place and (place.startswith("radius:") or not numeric):
+        return (
+            replace(committed, area_omission=None)
+            if omission == distance
+            else committed
+        )
+    if omission == distance or not distance_omitted():
+        return committed
+    if not omission:
+        return replace(committed, area_omission=distance)
+    return replace(
+        committed,
+        omissions=(*committed.omissions, _omitted("place", [distance])),
+    )
 
 
 def _decided_notices(calendar, cues, committed, decisions, ranges):
@@ -527,13 +552,12 @@ def _finish_legacy_notices(
     calendar,
     range_notices,
     outcomes,
-    distance_omitted,
 ):
     state, decisions = committed.state, committed.plan.decisions
     query = places.without_distance(request.query)
     if not (decisions and decisions.place):
         omitted = _legacy_place_notice(
-            notices, state, outcomes, committed.area_omission, distance_omitted
+            notices, state, outcomes, committed.area_omission
         )
         if omitted:
             outcomes.append(omitted)
@@ -598,9 +622,7 @@ def _omission_category(value):
     return label["value"] if label["kind"] == "category" else None
 
 
-def _legacy_place_notice(notices, state, outcomes, omission, distance_omitted):
-    if not omission and not state.place and distance_omitted():
-        omission = condition_notices.DISTANCE_CONDITION
+def _legacy_place_notice(notices, state, outcomes, omission):
     if not state.browse and any(
         result.field == "place"
         and result.outcome is not ConditionOutcome.DROPPED_WITH_NOTICE

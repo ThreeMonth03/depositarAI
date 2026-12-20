@@ -357,12 +357,12 @@ class RankReplayTests(ConversationHTTPCase):
         self.enterContext(patch.object(self.backend, "call", no_cards))
         for query, topic, followup in (
             (
-                "找臺北市的紙鳶放飛次數",
+                "找臺北市的紙鳶放飛次數，只限臺北市",
                 "臺北市的紙鳶放飛次數",
                 "Which park hosts the most launches?",
             ),
             (
-                "找台北市的河川水质监测",
+                "找台北市的河川水质监测，只限台北市",
                 "台北市的河川水质监测",
                 "總共有幾筆觀測紀錄？",
             ),
@@ -549,7 +549,7 @@ class RankReplayTests(ConversationHTTPCase):
                     self.use_model_output(
                         topic=topic, decisions=filter_on(topic)
                     )
-                    reply = self.send(query=f"找{topic}").json()
+                    reply = self.send(query=f"找{topic}，只限臺北市").json()
                     self.assertEqual(
                         expected, reply["retrieval_text"]["query"]
                     )

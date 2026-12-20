@@ -502,7 +502,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 "臺南 地下水位",
                 [
                     "未套用的條件：偏好測站經緯度。"
-                    + MESSAGES["preference_unapplied"]
+                    + MESSAGES["preference_unapplied"],
+                    "未套用的條件：臺南。",
                 ],
             ),
             # A publisher keeps its name and gets no place notice.
@@ -610,7 +611,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             for taiwan in ("台灣", "臺灣", "台湾"):
                 with self.subTest(taiwan=taiwan):
                     value = self.send(
-                        query=f"找{taiwan}北部的德國蟑螂觀測資料"
+                        query=f"找德國蟑螂觀測資料，只限{taiwan}北部"
                     ).json()
                     self.assertEqual("ok", value["status"])
                     self.assertEqual(
@@ -620,7 +621,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
     def test_taiwan_area_is_applied_reported_and_ranked_first(self):
         with patch.object(RetrievalEngine, "supports_place", True):
-            value = self.send(query="查台灣北部的潮汐觀測").json()
+            value = self.send(query="查潮汐觀測，只限台灣北部").json()
         self.assertEqual("ok", value["status"])
         self.assertEqual("region:北部", value["state"]["place"])
         self.assertEqual(
@@ -639,7 +640,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
     def test_a_year_and_a_region_reach_retrieval(self):
         self.backend.plan = {**PLAN, "topic": "空氣品質"}
         with patch.object(RetrievalEngine, "supports_place", True):
-            reply = self.send(query="找2024年北部的空氣品質資料")
+            reply = self.send(query="找2024年的空氣品質資料，只限北部")
         self.assertEqual(200, reply.status_code, reply.text)
         applied = reply.json()["search"]["applied_conditions"]
         self.assertEqual("region:北部", applied["place"])
@@ -655,7 +656,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
         with patch.object(RetrievalEngine, "supports_place", True):
             for comma in ("", "，"):
                 with self.subTest(comma=comma):
-                    reply = self.send(query=f"找北部的潮汐資料{comma}不要 PDF")
+                    reply = self.send(
+                        query=f"找潮汐資料，只限北部{comma}不要 PDF"
+                    )
                     self.assertEqual(200, reply.status_code, reply.text)
                     expected = {
                         "place": "region:北部",
@@ -799,27 +802,40 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
 
     def test_distance_wording_is_omitted_from_planning_and_search(self):
-        for query, cleaned, topic in (
-            ("尋找苗栗附近的蒸發量", "尋找苗栗 蒸發量", "苗栗 蒸發量"),
-            ("嘉義鄰近的日照觀測", "嘉義 日照觀測", "嘉義 日照觀測"),
-            ("新竹半徑 2.5 公里內的風速", "新竹 風速", "新竹 風速"),
-            ("彰化方圓三公里的淹水紀錄", "彰化 淹水紀錄", "彰化 淹水紀錄"),
-            ("雲林十公里以內的濕度", "雲林 濕度", "雲林 濕度"),
-            ("Keelung nearby wave data", "Keelung wave data", "Keelung wave"),
+        for query, cleaned, topic, place in (
+            ("尋找苗栗附近的蒸發量", "尋找苗栗 蒸發量", "苗栗 蒸發量", "苗栗"),
+            ("嘉義鄰近的日照觀測", "嘉義 日照觀測", "嘉義 日照觀測", "嘉義"),
+            ("新竹半徑 2.5 公里內的風速", "新竹 風速", "新竹 風速", "新竹"),
+            (
+                "彰化方圓三公里的淹水紀錄",
+                "彰化 淹水紀錄",
+                "彰化 淹水紀錄",
+                "彰化",
+            ),
+            ("雲林十公里以內的濕度", "雲林 濕度", "雲林 濕度", "雲林"),
+            (
+                "Keelung nearby wave data",
+                "Keelung wave data",
+                "Keelung wave",
+                "Keelung",
+            ),
             (
                 "tide gauges within 3.5 km of Penghu",
                 "tide gauges Penghu",
                 "Penghu tide gauges",
+                "Penghu",
             ),
             (
                 "座標 (23.56, 120.81) 半徑 4 公里的潮位資料",
                 "潮位資料",
                 "潮位",
+                None,
             ),
             (
                 "salinity within 2 km of lat 23.62, lon 119.53",
                 "salinity",
                 "salinity",
+                None,
             ),
         ):
             with self.subTest(query=query):
@@ -828,9 +844,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 value = self.send(query=query).json()
                 self.assertEqual("ok", value["status"])
                 self.assertTrue(value["search"]["cards"])
-                self.assertEqual(
-                    ["未套用的條件：附近或距離篩選。"], value["notices"]
-                )
+                expected = ["未套用的條件：附近或距離篩選。"]
+                if place:
+                    expected.insert(0, f"未套用的條件：{place}。")
+                self.assertEqual(expected, value["notices"])
                 calls = {op: p for op, p, _ in self.backend.calls}
                 self.assertIn(query, calls["scope"]["query"])
                 self.assertEqual(cleaned, calls["conversation_plan"]["query"])
@@ -935,6 +952,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             [
                 "未套用的條件：排除桃園。"
                 + MESSAGES["place_exclusion_unapplied"],
+                "未套用的條件：彰化。",
                 "未套用的條件：附近或距離篩選。",
             ],
             value["notices"],

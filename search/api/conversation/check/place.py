@@ -3,17 +3,20 @@
 import re
 from dataclasses import replace
 
+from search.catalog import spatial
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.conditions import is_area_preference
 
+from ...shared.stages import ConditionOutcome
 from .. import cues, extract, places
 from ..commit import ChoiceTurn, carried_time, replace_plan_topic
 from ..extract import read_planning_value as _read_value
 from ..file_edits import FormatConflict
 from ..file_grounding import file_format_filter, literal_format_patch
-from ..place_names import names_feature
+from ..place_names import names_feature, unique_labels
 from ..planner_models import TurnPlan
 from ..wire_types import TurnRequest
+from . import ConditionResult
 from . import evidence as decision_evidence
 from . import topic as topic_check
 
@@ -175,7 +178,7 @@ _AREA_CHANGE = re.compile(r"^change (?:it )?to\s+", re.I)
 def _area_edit(query):
     """Read a whole area change, including an explicit clear."""
     text = query.strip(" .!?。！？")
-    if _AREA_CLEAR.fullmatch(text):
+    if _AREA_CLEAR.fullmatch(text) or places.waives_area(text):
         return "clear", None
     target = _AREA_ONLY.sub("", text)
     if update := places.area_update(target, whole=True):
@@ -326,7 +329,9 @@ def initial_browse_area(request):
     if request.state.has_search or request.pending:
         return None
     mentioned = places.stated_places(request.query)
-    area = _literal_place_key(request, mentioned) if mentioned else None
+    area, _, _ = places.resolve_area(request.query)
+    if not area and mentioned:
+        area = _literal_place_key(request, mentioned)
     # A subjectless catalog browse has no relevance ranking to prefer an area.
     if area is not None and is_area_preference(area):
         return area.replace("prefer:", "county:", 1)
@@ -347,6 +352,11 @@ def _covers_place(key, options):
     if kind in {"county", "near", "prefer"}:
         if f"county:{value}" in options:
             return True
+    if kind == "prefer" and len(value) == 5:
+        towns = spatial.townships((value,))
+        return all(
+            option.removeprefix("county:") in towns for option in options
+        )
     return key in options
 
 
@@ -482,69 +492,88 @@ def clean_committed_topic(committed, state, query):
     )
 
 
-def _literal_place_key(request, mentioned):
+def _literal_place_key(request, mentioned, foreign=()):
+    name, options = (
+        next(iter(mentioned.items())) if len(mentioned) == 1 else ("", ())
+    )
+    single = options[0] if len(options) == 1 else None
+    if single and places.restricts_place(request.query, (name,)):
+        return single
     key, omitted, choices = places._turn_area(request)
-    if key and all(
-        _covers_place(key, options) for options in mentioned.values()
-    ):
+    if key and all(_covers_place(key, keys) for keys in mentioned.values()):
         return key
-    if omitted or choices or len(mentioned) != 1:
-        return None
-    ((_, options),) = mentioned.items()
-    if len(options) != 1:
-        return None
-    return options[0].replace("county:", "prefer:", 1)
+    if single and not choices and (not omitted or foreign):
+        return places._applied_area(single, "preference")
+    return None
 
 
 def reconcile_place(request, plan, state, supported):
-    """Keep a verified area or recover a single safe literal area."""
-    mentioned = places.stated_places(request.query)
-    if not mentioned:
-        return state, []
+    """Account for every stated place on a committed search."""
+    if plan.action not in {"new_search", "refine"}:
+        return state, ()
+    foreign = cues.stated_foreign_places(request.query)
+    missing = ()
+    if not places.waives_area(request.query):
+        state, missing = _reconcile_domestic_places(
+            request, plan, state, supported, foreign
+        )
+    labels = unique_labels((*missing, *foreign))
+    if not labels:
+        return state, ()
+    return state, (
+        ConditionResult("place", ConditionOutcome.DROPPED_WITH_NOTICE, labels),
+    )
+
+
+def _reconcile_domestic_places(request, plan, state, supported, foreign):
+    listed = places._listed_areas(places._area_list_query(request))
+    mentioned = places.stated_places(request.query) | listed
     anchor = state.place_anchor
     anchor_key = (
         anchor.key
         if anchor and _ANCHOR_WORDING.search(request.query)
         else None
     )
-    missing = {
-        name: options
-        for name, options in mentioned.items()
-        if not _covers_place(state.place, options)
-        and not _covers_place(anchor_key, options)
-    }
-    missing = _unlisted_mentions(request.query, state.place, missing)
-    decision = getattr(plan.decisions, "place", None)
     if (
-        missing
+        mentioned
         and supported
-        and not request.map_area
-        and not anchor_key
-        and not request.pending
-        and not (decision and decision.reference == "unresolved")
-        and (
-            not state.place
-            or decision
-            and decision.operation in {"keep", "clear"}
-        )
-        and (key := _literal_place_key(request, mentioned))
+        and not (request.map_area or anchor_key or request.pending)
     ):
-        # A broad region has no supported preference mode.
-        state = state.with_place(key)
-        missing = {
-            name: options
-            for name, options in missing.items()
-            if not _covers_place(key, options)
-        }
-    return state, list(missing)
+        key = _recover_place(request, plan, state.place, mentioned, foreign)
+        if key and key != state.place:
+            state = state.with_place(key)
+    applied_list = (
+        state.place
+        and listed
+        and places._exact_list_area(listed) == state.place
+    )
+    return state, tuple(
+        name
+        for name, options in mentioned.items()
+        if not (applied_list and name in listed)
+        and not _covers_place(state.place, options)
+        and not _covers_place(anchor_key, options)
+    )
 
 
-def _unlisted_mentions(query, area, missing):
-    listed = places._listed_areas(query)
-    if area and listed and places._exact_list_area(listed) == area:
-        return {
-            name: options
-            for name, options in missing.items()
-            if name not in listed
-        }
-    return missing
+def _recover_place(request, plan, current, mentioned, foreign):
+    decision = getattr(plan.decisions, "place", None)
+    if decision and (
+        decision.reference == "unresolved"
+        or (current and decision.operation not in {"keep", "clear"})
+    ):
+        return None
+    candidate = _literal_place_key(request, mentioned, foreign)
+    if (
+        candidate
+        and candidate.startswith("region:")
+        and decision
+        and decision.operation in {"set", "relax"}
+        and decision.role == "preference"
+    ):
+        return None
+    if not current or (
+        candidate and places._applied_area(candidate, "preference") == current
+    ):
+        return candidate
+    return None

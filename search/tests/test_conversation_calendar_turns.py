@@ -91,7 +91,10 @@ class CalendarEngineTests(unittest.TestCase):
                 )
                 self.assertIsNone(result.state.unapplied_time)
                 self.assertEqual(CSV_ONLY, result.state.formats)
-                self.assertEqual(["111年已換算為西元 2022。"], result.notices)
+                self.assertEqual(
+                    ["未套用的條件：澎湖。", "111年已換算為西元 2022。"],
+                    result.notices,
+                )
 
     def test_unmarked_era_applies_in_followup(self):
         previous = SearchState(topic="澎湖古蹟", formats=CSV_ONLY)

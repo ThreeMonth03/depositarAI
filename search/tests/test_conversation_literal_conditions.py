@@ -140,19 +140,27 @@ class LiteralConditionsTests(ConversationHTTPCase):
                 self.assertEqual([], second["notices"])
 
     def test_direction_omission_identifies_localizable_category(self):
-        for query, subject in (
-            ("Find coastal erosion in northern Canada", "coastal erosion"),
-            ("找加拿大東部的海岸侵蝕", "海岸侵蝕"),
+        for query, subject, place in (
+            (
+                "Find coastal erosion in northern Canada",
+                "coastal erosion",
+                "Canada",
+            ),
+            ("找加拿大東部的海岸侵蝕", "海岸侵蝕", "加拿大"),
         ):
             with self.subTest(query=query):
                 reply = self.turn(query, subject)
                 self.assertIn("未套用的條件：地區篩選。", reply["notices"])
-                item = reply["notice_details"]["notices"][0]
-                self.assertEqual("conditions_omitted", item["code"])
+                labels = [
+                    label
+                    for item in reply["notice_details"]["notices"]
+                    if item["code"] == "conditions_omitted"
+                    for label in item["params"]["labels"]
+                ]
                 self.assertIn(
-                    {"kind": "category", "value": "area_filter"},
-                    item["params"]["labels"],
+                    {"kind": "category", "value": "area_filter"}, labels
                 )
+                self.assertIn({"kind": "literal", "value": place}, labels)
 
     def test_western_taiwan_notice_keeps_canonical_region_through_bff(self):
         for query, topic in (

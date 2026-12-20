@@ -2,7 +2,7 @@
 
 import re
 
-from .. import cues, extract, places
+from .. import cues, extract, place_names, places
 from ..time import resolve_relative
 
 _REQUEST_FILLER = re.compile(
@@ -44,7 +44,7 @@ def strip_stated_places(
 def comparison_subject(text):
     """Ignore geographic and filter words when comparing research topics."""
     text = strip_stated_places(text, include_unresolved=True)
-    return extract.coverage_subject(cues._FOREIGN_QUALIFIER.sub(" ", text))
+    return extract.coverage_subject(place_names.without_foreign_places(text))
 
 
 def _remove_place_span(text, name, titles, keep=None):
