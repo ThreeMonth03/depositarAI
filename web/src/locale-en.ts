@@ -731,6 +731,7 @@ const en: Messages = {
   regionNorthwest: "Northwestern Taiwan",
   regionSoutheast: "Southeastern Taiwan",
   regionSouthwest: "Southwestern Taiwan",
+  regionCentralSouth: "Central and southern Taiwan",
   counties: {
     "09007": "Lienchiang County",
     "09020": "Kinmen County",

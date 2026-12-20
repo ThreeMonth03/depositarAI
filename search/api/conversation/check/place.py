@@ -259,7 +259,11 @@ def checked_area(
             clears_all,
             unavailable,
         )
-    listed = places.listed_place(request, state, supports_place)
+    listed = (
+        places.listed_place(request, state, supports_place)
+        if isinstance(request, TurnRequest) and not request.map_area
+        else None
+    )
     if listed is not None:
         area_state = listed
     elif (

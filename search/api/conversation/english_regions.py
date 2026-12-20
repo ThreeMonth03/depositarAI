@@ -15,7 +15,8 @@ _UNSUPPORTED_DIRECTIONS = {
     "東南部": "south[- ]?east(?:ern)?",
     "西南部": "south[- ]?west(?:ern)?",
 }
-UNSUPPORTED_REGIONS = frozenset(_UNSUPPORTED_DIRECTIONS)
+# 中南部 spans two catalog regions and has no English form here.
+UNSUPPORTED_REGIONS = frozenset((*_UNSUPPORTED_DIRECTIONS, "中南部"))
 
 _DIRECTIONS = {
     "北部": "north(?:ern)?",

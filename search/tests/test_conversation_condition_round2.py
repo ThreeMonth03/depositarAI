@@ -552,8 +552,10 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 committed = bool(
                     region and applied.get("place") == f"region:{region}"
                 )
-                omitted = alias in " ".join(result["notices"])
-                self.assertNotEqual(committed, omitted, result)
+                # One notice names an unsupported alias by its region.
+                named = alias if region else "西部"
+                omitted = sum(named in notice for notice in result["notices"])
+                self.assertEqual(int(not committed), omitted, result)
                 self.assertEqual(region is not None, committed, result)
                 if committed:
                     self.assertNotIn(alias, result["state"]["topic"])

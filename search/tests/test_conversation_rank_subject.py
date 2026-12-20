@@ -8,6 +8,7 @@ import pytest
 
 from search.api.conversation.check.action import _committed_topics
 from search.api.conversation.commit import CommittedSearch, PreparedTurn
+from search.api.conversation.english_regions import UNSUPPORTED_REGIONS
 from search.api.conversation.execute.search import _retrieval_text
 from search.api.conversation.places import resolve_area
 from search.api.conversation.planner_models import TurnPlan
@@ -61,7 +62,7 @@ def rank_text(query, topic, area, forms, *, chinese=None, catalog=False):
     [
         (alias, region)
         for alias, region in REGION_ALIASES.items()
-        if region != "西部"
+        if region not in UNSUPPORTED_REGIONS
     ],
 )
 def test_chinese_alias_is_removed_before_translation(alias, region):

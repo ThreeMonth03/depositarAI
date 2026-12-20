@@ -505,7 +505,7 @@ def _area_list_item(text, *, at_end):
         part = match[0]
         candidates.extend(part[start:] for start in range(len(part) - 1))
     for name in candidates:
-        if area := _list_name(name):
+        if (area := _list_name(name)) or is_direction_omission(name):
             return name, area
     return next(
         (
@@ -590,7 +590,7 @@ def _listed_areas(query):
     return {
         name: options
         for group in (*runs, run)
-        if any(group.values())
+        if any(group.values()) or all(map(is_direction_omission, group))
         for name, options in group.items()
     }
 
@@ -611,38 +611,37 @@ def _area_list_query(request):
     return query
 
 
-def _exact_list_area(areas):
+def _exact_list_area(areas, partial=False):
     if any(len(options) != 1 for options in areas.values()):
         return None
     keys = {options[0] for options in areas.values()}
     towns = set().union(*map(_area_codes, keys))
     for key in (*sorted(keys), *(f"region:{r}" for r in spatial.regions())):
         if _area_codes(key) == towns:
-            return key
+            return _applied_area(key, "preference") if partial else key
     return None
 
 
 def listed_place(request, state, supported):
-    """Apply an entire area list, or preserve each name for relevance."""
-    if isinstance(request, ConditionEditRequest) or request.map_area:
+    """Filter by a whole list, prefer part of one, or keep each name."""
+    if not (areas := _listed_areas(query := _area_list_query(request))):
         return None
-    query = _area_list_query(request)
-    if not (areas := _listed_areas(query)):
+    if (found := cues.read(query)).value_question or found.places:
         return None
-    found = cues.read(query)
-    if found.value_question or found.places:
-        return None
-    if supported and (key := _exact_list_area(areas)):
-        return state.with_place(key), None
-    names = tuple(areas)
-    topic = state.topic.casefold()
-    missing = " ".join(name for name in names if name.casefold() not in topic)
+    words = {n: areas[n] for n in areas if not is_direction_omission(n)}
+    key = supported and _exact_list_area(words, partial=words != areas)
+    labels = [f"地區（{'、'.join(areas)}）"]
+    if key or not words:
+        state = state.with_place(key or None)
+        labels = sorted({*areas} - {*words})
+    else:
+        topic = state.topic.casefold()
+        missing = " ".join(n for n in words if n.casefold() not in topic)
+        state = with_keyword(state, missing).with_place(None)
     omission = ConditionResult(
-        "place",
-        ConditionOutcome.DROPPED_WITH_NOTICE,
-        (f"地區（{'、'.join(names)}）",),
+        "place", ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
     )
-    return with_keyword(state, missing).with_place(None), omission
+    return state, omission if labels else None
 
 
 def ambiguous_keyword(

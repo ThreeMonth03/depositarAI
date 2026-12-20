@@ -132,6 +132,12 @@ _REGION_NAMES = {
     "離島": "外島 澎金馬 金馬澎",
     # NDC 國土空間發展策略 uses 西部, outside the catalog region filter.
     "西部": "西臺灣 臺灣西部 臺灣的西部",
+    # Compound directions are outside it too. Their full names keep 北部
+    # and 南部 from matching inside 東北部, 西南部 or 中南部.
+    **{
+        name: f"臺灣{name} 臺灣的{name}"
+        for name in ("東北部", "西北部", "東南部", "西南部", "中南部")
+    },
 }
 _SIMPLIFIED_REGION = str.maketrans("灣東離島兩縣馬區", "湾东离岛两县马区")
 REGION_ALIASES = {
