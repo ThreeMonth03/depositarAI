@@ -83,6 +83,9 @@ spec:
             storage: {{ get $.Values.storage $claim }}
   {{- else if $recreate }}
   strategy: {type: Recreate}
+  {{- else if eq $group "web" }}
+  # Give Service routing time to see the Ready replacement before scale-down.
+  minReadySeconds: {{ $preStopSeconds }}
   {{- end }}
   selector:
     matchLabels:
