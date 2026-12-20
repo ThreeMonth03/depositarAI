@@ -244,7 +244,7 @@ def _verify_aof(fd):
 
 
 def _identity(fd):
-    value = image_build._record(fd, "identity.json")
+    value: dict[str, str] = image_build._record(fd, "identity.json")
     _require(
         type(value) is dict
         and set(value) == {"container", "image", "network"}
@@ -685,20 +685,5 @@ def ensure(
             os.close(fd)
     except (network_pool.NetworkPoolError, SessionStoreError):
         raise
-    except (OSError, ValueError, KeyError, TypeError):
-        raise SessionStoreError() from None
-
-
-@contextmanager
-def maintenance_recovery(store, docker, sleep, *, project):
-    """Verify a recorded store with no release peers under the product lock."""
-    try:
-        root = store.root / DIRECTORY
-        fd = private_io.open_child_directory(store.fd, DIRECTORY)
-        try:
-            prepared = _verified_restart(root, fd, docker, project)
-            yield lambda: _restart_verified(docker, prepared, sleep)
-        finally:
-            os.close(fd)
     except (OSError, ValueError, KeyError, TypeError):
         raise SessionStoreError() from None

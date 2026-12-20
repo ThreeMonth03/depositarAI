@@ -840,7 +840,6 @@ project），並略過
 | `stop-release --release SLOT [--end-rollback]` | 移除該 release 的容器與自有網路，把 slot、指向它的 `release-candidate.json` 與它的 `gateway-standby/` 移到 `retired/`；被 `active.json` 或 `gateway/intent.json` 綁定時回報 `teardown_release_routed`；上次切換前路由的 release 須加 `--end-rollback`（否則 `teardown_release_previous`），對其他 release 加上它回報 `teardown_rollback_not_open`；切換紀錄存在時回報 `teardown_switch_open` |
 | `stop-inference --inference SLOT` | 移除推論容器與網路；仍有 release 連線時回報 `teardown_inference_clients_attached` |
 | `stop-catalog --catalog SLOT` | 停止並移除沒有紀錄使用的 catalog slot 的容器和網路，保留索引資料與 slot 紀錄；見[停止舊 catalog slot](#停止舊-catalog-slot) |
-| `retire-images` | 把沒有紀錄使用的 staged source 連同收據移到 `retired-images/NNNN/`；規則與拒絕條件見下節 |
 | `retire-receipts` | 把已完成與失敗的操作收據移到 `retired/NNNN-receipts/`；保留支撐 `active.json` 的啟用或切換收據、所有 `prepare-secrets` 收據（防止遺失 key 紀錄後被悄悄重建）與目前 candidate 的 import／reconcile 收據；生效中以外的 runtime epoch 一併移入；手動執行時也封存需要復原的更新摘要；有 `started` 收據時回報 `teardown_receipt_recovery_required` |
 
 `stop-gateway`、`stop-release` 與 `stop-inference` 都會寫操作收據。它們只處理
@@ -917,53 +916,6 @@ slot 名稱是 `catalogs/` 下的目錄名（bundle 與配方 revision 各取前
 | `catalog_stop_container_state_ambiguous` | 容器暫停、重啟中或 dead；等狀態穩定後再執行。 |
 | `catalog_stop_clients_attached` | slot 的網路上還有其他容器，例如未記錄的 release API。 |
 | `catalog_stop_failed` | 其他讀寫或 Docker 錯誤；在收據之後發生時收據為 `failed`。查明後重新執行。 |
-
-### 映像來源保留
-
-`build-images` 在 `image-builds/` 為每個版本保留 `source-<revision>/` 與
-`stage-started`、`stage-complete`、`image-complete` 三份紀錄。`image-builds/` 最多
-16 個版本；第 17 個版本回報 `image_staging_retention_limit`。
-
-`retire-images` 在 product lock 下把沒有紀錄使用的版本移到
-`state_root/retired-images/NNNN/`，並寫入 `retired.json`。每個讀取 staged 紀錄的
-命令都從同一 state 的紀錄取得版本，下列紀錄寫到的版本一律保留：
-
-| 紀錄 | 讀取該版本建置紀錄的命令 |
-|---|---|
-| `image-candidate.json` | `start-inference`、`start-release`、`prepare-gateway`、`activate-gateway`，讀最新的建置 |
-| `active.json` | 在路由中的 release 旁邊啟動新 release 時，讀路由中版本自己的建置 |
-| `releases/` 的 slot、`gateway/`、`gateway-standby/`、`release-candidate.json` | 回退期間的 `switch-gateway` 讀待命舊版本自己的建置；release 可能沿用其他版本建置的推論映像，由下一列保留 |
-| `inference/` 的 slot、`inference-candidate.json` | 推論服務的原始建置版本；只改網站的更新會繼續使用比網站舊的推論映像 |
-
-沒有任何紀錄寫到的版本不會被任何命令讀取。輸出的 `sources` 是這次移走的版本，
-`kept` 是保留的版本與寫到它的紀錄，`staged` 是剩下的數量。保留的版本本身達到 16 個
-時，先停止不再需要的 release 或推論服務。退役紀錄放在 `retired-images/`，不放在
-`retired/`，所以回退到較舊版本後，它的停止與切換命令仍能使用 `retired/`。
-
-拒絕時不移動任何東西：
-
-| `error_code` | 含義與下一步 |
-|---|---|
-| `image_retention_operation_incomplete` | 有 `started` 操作收據，可能有建置中斷；先查明該操作 |
-| `image_retention_switch_open` | `gateway-switch/` 存在；先依切換中斷的步驟恢復 |
-| `image_retention_provider_managed` | 無法確認 state 目錄及其祖先的安全性 |
-| `legacy_dual_host_state` | state 仍有舊雙主機紀錄，依[升級手冊](../guide/operations.md#legacy-dual-host-state)封存 |
-| `image_retention_unknown_state` | `image-builds/` 有不屬於 staged source 的項目或類型 |
-| `image_retention_partial_source` | 某版本只有部分來源或紀錄，通常是來源 staging 中斷；`build-images` 對該版本也回報 `image_staging_partial_source_state`。保留紀錄並查明原因 |
-| `image_retention_reference_invalid` | 上表的紀錄無法讀取、缺 `revision`、slot 名稱不明，或 slot 有檔案卻缺第一份紀錄（`started.json`、`intent.json`） |
-| `image_retention_retired_state_invalid` | `retired-images/` 有不明項目、多個未完成的退役，或未完成的退役與 `image-builds/` 不一致 |
-| `image_retention_failed` | 其他讀寫錯誤；若已開始移動，見下段 |
-
-每個版本依 `stage-started`、`image-complete`、`stage-complete`、來源目錄的順序移動，
-完成後才寫 `retired.json`。中途中斷時，`build-images` 會把該版本視為不完整而拒絕；
-下次執行 `retire-images` 先完成那個沒有 `retired.json` 的項目（輸出 `resumed`），
-再退役其他版本。
-
-`build-images` 失敗時，CLI 以 `error_code` 回報 `image_staging_*` 固定碼，例如
-`image_staging_retention_limit`（版本數已滿）、`image_staging_partial_source_state`
-（該版本的 staging 不完整）、`image_staging_unknown_state`（`image-builds/` 有不明
-項目）；其他碼表示來源、紀錄或建置結果與預期不符。讀取 staged 紀錄的其他命令遇到
-相同問題時回報相同的碼。
 
 ### 撤下資料集
 

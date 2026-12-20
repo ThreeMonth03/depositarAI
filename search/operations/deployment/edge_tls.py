@@ -206,7 +206,7 @@ def _load_plan(state, generation, *, verify_budget=False):
 
 def _read_record(fd):
     try:
-        record = strict_json(_read(fd, ACTIVE))
+        record: dict[str, str] = strict_json(_read(fd, ACTIVE))
     except FileNotFoundError:
         return None
     _require(

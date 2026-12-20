@@ -264,14 +264,10 @@ def _teardown_error_policy(owner):
     return teardown.TeardownError, teardown.ERROR_CODES
 
 
-def _image_error_policy(owner):
-    if owner == "search.operations.deployment.images.staging":
-        from search.operations.deployment.images import staging
+def _image_error_policy(_owner):
+    from search.operations.deployment.images import staging
 
-        return staging.ImageStagingError, staging.ERROR_CODES
-    from search.operations.deployment.images import retention
-
-    return retention.RetentionError, retention.ERROR_CODES
+    return staging.ImageStagingError, staging.ERROR_CODES
 
 
 def _public_entry_error_policy(owner):
@@ -367,10 +363,6 @@ _ERROR_POLICIES = {
     # Staged-evidence readers in other commands raise the same fixed codes.
     "search.operations.deployment.images.staging": (
         None,
-        _image_error_policy,
-    ),
-    "search.operations.deployment.images.retention": (
-        frozenset({"retire-images"}),
         _image_error_policy,
     ),
     "search.operations.withdrawals": (
@@ -748,14 +740,6 @@ def parser():
             "refused while an operation is interrupted"
         ),
     )
-    commands.add_parser(
-        "retire-images",
-        help=(
-            "archive staged image sources that no release, inference, "
-            "candidate or active pointer names; refused while an "
-            "operation is interrupted"
-        ),
-    )
     build_images = commands.add_parser(
         "build-images",
         help="build sealed private images",
@@ -1045,7 +1029,6 @@ def _runtime_report(options):
         )
     actions = {
         "retire-receipts": lifecycle.retire_receipts,
-        "retire-images": lifecycle.retire_images,
         "check-visibility": lifecycle.check_visibility,
         "prepare-secrets": lifecycle.prepare_secrets,
         "build-images": lifecycle.build_images,

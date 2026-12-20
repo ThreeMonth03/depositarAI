@@ -55,7 +55,3 @@ intent、created／routed／complete 紀錄、路由及實際容器，不能只�
 [更新到新版本與回退](../guide/operations.md#release-upgrade-and-rollback)。
 兩者都不提供零停機保證。[辦公室 HTTPS](../guide/operations.md#office-edge-tls)透過 native 公開入口使用現役 gateway。
 同主機獨立候選使用[獨立網站更新及人工回退](PUBLIC_ACCESS.md#更新與人工回退)。
-
-來源責任分別是 `deployment/gateway/preparation.py`、`activation.py`、`switch.py`、
-`recovery.py`、`bindings.py`、`runtime.py` 與 probes；測試鏡射於
-`tests/unit/deployment/gateway/`。

@@ -144,7 +144,6 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.deployment.public_entry.profile",
     "search.operations.deployment.public_entry.updates",
     "search.operations.deployment.release",
-    "search.operations.deployment.restart.controller",
     "search.operations.deployment.restart.epoch",
     "search.operations.deployment.restart.host",
     "search.operations.deployment.runtime_docker",

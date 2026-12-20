@@ -1,11 +1,9 @@
 """First gateway activation only; failed intents require explicit recovery.
 
-The product lifecycle owns its lock; this facade additionally holds the catalog
-lock. Completed private CPU3 acceptance is mandatory before any mutation. The
+The lifecycle holds product and catalog locks before activation. The
 routed host preserves unfiltered catalog/GPU networks and proves the website
 and ingress peers. An active pointer is published last, after real loopback
-search/reset acceptance and a fresh proof. No retry, rollback or adoption
-exists.
+search/reset acceptance and proof.
 """
 
 from __future__ import annotations
@@ -21,6 +19,7 @@ import uuid
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 from search.operations.catalog import execution, query
 from search.operations.config import ProductConfig
@@ -252,7 +251,7 @@ def _http_report(value, *, revision, bundle_id, manifest_sha256, run_id):
         expected,
         "http_contract_invalid",
     )
-    runtime = value["probe_runtime"]
+    runtime = cast(dict[str, str | bool], value["probe_runtime"])
     _require(
         type(runtime) is dict
         and set(runtime)
@@ -263,7 +262,8 @@ def _http_report(value, *, revision, bundle_id, manifest_sha256, run_id):
             "host_network_verified",
         }
         and type(runtime.get("container_id")) is str
-        and re.fullmatch(r"[0-9a-f]{64}", runtime["container_id"]) is not None,
+        and re.fullmatch(r"[0-9a-f]{64}", cast(str, runtime["container_id"]))
+        is not None,
         "http_contract_invalid",
     )
     _same(

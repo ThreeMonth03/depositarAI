@@ -904,7 +904,7 @@ class ResourceBatchCLITests(unittest.TestCase):
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
         from search.operations.catalog import access, policy, projection
-        from search.operations.deployment.images import retention, staging
+        from search.operations.deployment.images import staging
         from search.operations.deployment.public_entry import (
             preflight,
             updates,
@@ -927,11 +927,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 None,
             ),
             (staging.ImageStagingError, "image_staging_retention_limit", None),
-            (
-                retention.RetentionError,
-                "image_retention_partial_source",
-                "retire-images",
-            ),
             (
                 preflight.PublicEntryPreflightError,
                 "public_entry_backend_plan_invalid",

@@ -25,8 +25,6 @@ receipts.
 | [deployment/](deployment/composition.py) | Images/models, private release, gateway activation, product packages and offline restore |
 | [payload/](deployment/payload/plan.py) | Package manifest and archive validation |
 | [images/](deployment/images/staging.py) | Product image staging, controlled builds and completed source/image evidence; shared COPY/source contracts remain in source_bundle.py |
-| [images/retention.py](deployment/images/retention.py) | Retire staged sources that no state record names, keeping every source a reader of completed evidence uses |
-| [candidate/](deployment/candidate/controller.py), [batch/](deployment/candidate/batch/execution.py) | Shared-model CPU candidates, independently verified catalog authority and bounded private case capture |
 | [frontend/](deployment/frontend/policy.py) | CPU development website admission, trace mounts and retained monitor receipt handling |
 | [office_edge.py](deployment/office_edge.py), [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener verification, maintenance, configuration and reverse transport |
 | [edge_tls_assets.py](deployment/edge_tls_assets.py), [edge_tls.py](deployment/edge_tls.py) | Shared mTLS origin assets and legacy Docker origin sealing and ownership |

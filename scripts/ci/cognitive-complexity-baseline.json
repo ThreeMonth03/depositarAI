@@ -208,9 +208,6 @@
     "search/operations/deployment/gateway/preparation.py": {
       "_prepare": 19
     },
-    "search/operations/deployment/gateway/switch.py": {
-      "check": 17
-    },
     "search/operations/deployment/gpu/collect.py": {
       "bounded_runner": 17,
       "run_gpu_ownership": 18

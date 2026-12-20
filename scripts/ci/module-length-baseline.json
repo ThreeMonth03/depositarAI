@@ -41,12 +41,6 @@
     "search/operations/deployment/gateway/activation.py": {
       "<module>": 1362
     },
-    "search/operations/deployment/gateway/recovery.py": {
-      "<module>": 1357
-    },
-    "search/operations/deployment/gateway/switch.py": {
-      "<module>": 1496
-    },
     "search/operations/deployment/inference.py": {
       "<module>": 1006
     },
