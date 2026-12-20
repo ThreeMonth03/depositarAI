@@ -179,14 +179,74 @@ def pull_request_workflows():
 
 
 class WorkflowSyntaxTests(unittest.TestCase):
-    def test_ci_and_image_security_keep_non_pr_triggers(self) -> None:
-        for name in ("ci.yml", "container-images.yml"):
+    def test_main_push_only_starts_light_workflows(self) -> None:
+        push = set()
+        for path in WORKFLOWS.glob("*.yml"):
+            workflow = yaml.load(path.read_text(), yaml.BaseLoader)
+            if "push" in workflow["on"]:
+                push.add(path.stem)
+                self.assertEqual(["main"], workflow["on"]["push"]["branches"])
+        self.assertEqual(
+            {"main-push", "docs", "duplication", "container-images"}, push
+        )
+
+        jobs = workflow_jobs("main-push")
+        self.assertEqual(
+            {"verify-main-tree", "prepare-ci-image", "save-ci-env"},
+            jobs.keys(),
+        )
+        self.assertEqual("verify-main-tree", jobs["prepare-ci-image"]["needs"])
+        self.assertIs(jobs["prepare-ci-image"]["with"]["allow-publish"], True)
+        proof = jobs["verify-main-tree"]
+        (step,) = [step for step in proof["steps"] if "run" in step]
+        self.assertEqual("bash scripts/ci/ci.sh verify-main-tree", step["run"])
+        for gate in (proof, step, jobs["prepare-ci-image"]):
+            self.assertNotIn("if", gate)
+            self.assertNotIn("continue-on-error", gate)
+        cache = jobs["save-ci-env"]
+        self.assertEqual("prepare-ci-image", cache["needs"])
+        lookup, *rest = cache["steps"]
+        self.assertTrue(lookup["with"]["lookup-only"])
+        miss = "steps.ci-env-cache.outputs.cache-hit != 'true'"
+        self.assertEqual([miss] * 3, [step["if"] for step in rest])
+
+    def test_main_push_scans_only_images_with_changed_inputs(self) -> None:
+        jobs = workflow_jobs("container-images")
+        inventory = jobs["inventory"]["steps"]
+        self.assertIn(
+            "github.event.before", inventory[1]["env"]["CI_BASE_SHA"]
+        )
+        for step in inventory[2:]:
+            self.assertTrue(
+                step["if"].startswith("github.event_name == 'pull_request'")
+            )
+        self.assertIn(
+            "(github.event_name != 'push' || "
+            "needs.inventory.outputs.images != '[]')",
+            jobs["publish"]["if"],
+        )
+
+    def test_nightly_starts_the_full_main_graph(self) -> None:
+        for name in (
+            "ci",
+            "container-images",
+            "dependency-security",
+            "observability-offline",
+        ):
             with self.subTest(workflow=name):
-                source = (WORKFLOWS / name).read_text(encoding="utf-8")
-                self.assertIn("  push:\n    branches: [main]\n", source)
-                self.assertIn("  workflow_dispatch:", source)
-                self.assertIn("  cancel-in-progress: true", source)
-                self.assertNotIn("pull_request_target", source)
+                path = WORKFLOWS / f"{name}.yml"
+                workflow = yaml.load(path.read_text(), yaml.BaseLoader)
+                triggers = workflow["on"]
+                self.assertIn("schedule", triggers)
+                cron = (
+                    "31 */6 * * *"
+                    if name == "container-images"
+                    else "31 0 * * *"
+                )
+                self.assertIn({"cron": cron}, triggers["schedule"])
+                self.assertNotIn("pull_request_target", triggers)
+                if name != "dependency-security":
+                    self.assertIn("workflow_dispatch", triggers)
 
     def test_pull_request_workflows_run_when_ready(self) -> None:
         for workflow, event, options, _definition in pull_request_workflows():
@@ -370,7 +430,9 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         self.assertEqual(
             f"{DRAFT_GATE} && "
-            "!cancelled() && needs.inventory.result == 'success'",
+            "!cancelled() && needs.inventory.result == 'success' && "
+            "(github.event_name != 'push' || "
+            "needs.inventory.outputs.images != '[]')",
             publisher["if"],
         )
         download, upload, check = publisher["steps"]

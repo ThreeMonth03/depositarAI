@@ -266,10 +266,10 @@ def check_environments(jobs, definitions, remaining, previous):
         assert entry.get("environment") == expected, (
             f"{name}: environment drift"
         )
-    # Issue publication is hosted infrastructure outside the CI migration.
-    pending = (
-        eligible - migrated - issue_publishers(jobs, definitions, eligible)
-    )
+    # The proof must run before the workflow can resolve or publish the image.
+    infrastructure = issue_publishers(jobs, definitions, eligible)
+    infrastructure.add("verify-main-tree")
+    pending = eligible - migrated - infrastructure
     assert remaining == pending, "update remaining CI image IDs"
     assert remaining <= previous, "remaining CI image IDs must only shrink"
 

@@ -3,8 +3,8 @@ name: Dependency security
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
+  schedule:
+    - cron: '31 0 * * *'
 
 permissions:
   contents: read
@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: >-
-    dependency-security-${{ github.ref }}${{
+    dependency-security-${{ github.event_name }}-${{ github.ref }}${{
     github.event_name == 'pull_request' &&
     (github.event.pull_request.draft && '-draft' || '-ready') || '' }}
   cancel-in-progress: true

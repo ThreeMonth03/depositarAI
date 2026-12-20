@@ -6,9 +6,11 @@ on:
     workflows:
       - CI
       - Container image security
+      - Dependency security
       - Contribution
       - Documentation
       - Duplication
+      - Main push
       - Observability offline
     types: [completed]
     branches: [main]

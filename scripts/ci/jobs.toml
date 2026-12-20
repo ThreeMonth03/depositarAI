@@ -561,6 +561,14 @@ hosted_events = ["schedule"]
 hosted_event_guard = "job"
 hosted = "Scheduled GitHub issue update"
 
+[jobs.verify-main-tree]
+workflow = "main-push"
+job = "verify-main-tree"
+step = "Verify the squash merge tree against ready CI"
+command = "python3 -B -m scripts.ci.verify_main_tree"
+container = false
+hosted = "GitHub merged pull request and ready CI run records"
+
 [jobs.main-alert]
 workflow = "main-alert"
 job = "report"

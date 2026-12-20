@@ -1,0 +1,78 @@
+name: Main push
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-main-tree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the squash merge tree against ready CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/ci.sh verify-main-tree
+
+  prepare-ci-image:
+    needs: verify-main-tree
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]
+    with:
+      allow-publish: true
+      wait-for-image: false
+
+  # A lock change misses the main cache until a main run saves its environment.
+  save-ci-env:
+    needs: prepare-ci-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --user 0
+    steps:
+      - name: Look up the lock environment
+        id: ci-env-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: /opt/ci-env
+          key: ci-env-${{ needs.prepare-ci-image.outputs.environment_key }}
+          lookup-only: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.ci-env-cache.outputs.cache-hit != 'true'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Provision or link the lock environment
+        if: steps.ci-env-cache.outputs.cache-hit != 'true'
+        run: bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" false
+      - name: Save the lock environment on main
+        if: steps.ci-env-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: /opt/ci-env
+          key: ci-env-${{ needs.prepare-ci-image.outputs.environment_key }}
