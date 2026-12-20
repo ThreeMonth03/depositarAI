@@ -430,9 +430,6 @@
     "tests/integration/network_fixture.py": {
       "compose_networks": 22
     },
-    "tests/integration/public_entry/test_antibot_gateway.py": {
-      "AntibotGatewayTests::compose": 20
-    },
     "tests/test_search_ci_scope.py": {
       "SpecialistChangedScopeTests::test_cache_is_downloads_only_bounded_and_not_a_test_skip": 26,
       "WebsiteBrowserPullInvocationTests::test_split_suites_keep_the_common_checks_and_select_the_runtime_phases": 77
