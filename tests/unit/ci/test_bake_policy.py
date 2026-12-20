@@ -43,7 +43,7 @@ class BakePolicyTest(unittest.TestCase):
 
     def test_changed_build_coordinates_and_tag_fail(self):
         for field, value in {
-            "context": ".",
+            "context": "deploy/docker/ollama",
             "dockerfile": "../redis/Dockerfile",
             "target": "scope-model",
             "platforms": ["linux/arm64"],
