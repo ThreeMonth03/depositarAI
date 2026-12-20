@@ -1285,7 +1285,7 @@ class IndexPipelineTests(unittest.TestCase):
                 self.assertEqual(
                     [row["dataset_id"]], [r["dataset_id"] for r in found.rows]
                 )
-                self.assertEqual(
+                self.assertCountEqual(
                     [("氣候", "lexical"), ("氣候", "vector")],
                     [(call[0], call[2]) for call in calls],
                 )

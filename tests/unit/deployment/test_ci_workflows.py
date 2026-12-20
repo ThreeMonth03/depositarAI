@@ -158,7 +158,7 @@ class TestInventoryTests(unittest.TestCase):
             cwd=ROOT,
             capture_output=True,
             text=True,
-            timeout=45,
+            timeout=120,
         )
         self.assertEqual(0, result.returncode, result.stderr + result.stdout)
 

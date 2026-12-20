@@ -7,7 +7,13 @@ import sys
 import time
 from pathlib import Path
 
-from tests.support.website_ci_client import arguments, mode, record, root
+from tests.support.website_ci_client import (
+    arguments,
+    mode,
+    record,
+    root,
+    wait_for_marker,
+)
 
 if __name__ == "__main__":
     record("docker")
@@ -62,7 +68,13 @@ if __name__ == "__main__":
         sys.exit("current context refused Redis")
     if arguments[:2] == ["image", "inspect"]:
         if "playwright" in arguments[-1]:
-            sys.exit(0 if mode in {"cached", "redis-client"} else 1)
+            if mode == "cached" and os.environ.get(
+                "DEPOSITAR_TEST_STALL_BROWSER_INSPECT"
+            ):
+                (root / "inspect-pid").write_text(str(os.getpid()))
+                signal.pause()
+            image_cached = mode in {"cached", "redis-client", "missing-marker"}
+            sys.exit(0 if image_cached else 1)
         if mode == "registry-limit" and arguments[-1].startswith(probe):
             sys.exit(1)
         print("sha256:" + "a" * 64)
@@ -90,15 +102,16 @@ if __name__ == "__main__":
         ready = root / "pull-pid.tmp"
         ready.write_text(str(os.getpid()))
         ready.replace(root / "pull-pid")
-        if mode in {"early-failure", "signal-term", "signal-int"}:
+        # Stalled pulls must stay alive until the registry budget expires.
+        if mode in {
+            "early-failure",
+            "signal-term",
+            "signal-int",
+            "timeout",
+            "stubborn-timeout",
+        }:
             time.sleep(10)
-        deadline = time.monotonic() + 3
-        while not (root / "work-started").exists():
-            if time.monotonic() > deadline:
-                sys.exit(24)
-            time.sleep(0.005)
-        if mode in {"timeout", "stubborn-timeout"}:
-            time.sleep(10)
+        wait_for_marker("work-started")
         if mode == "pull-failure":
             sys.exit(23)
         record("pull-completed")

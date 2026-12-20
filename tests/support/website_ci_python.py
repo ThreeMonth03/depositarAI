@@ -11,7 +11,19 @@ from tests.support.website_ci_client import (
     record,
     root,
     suite,
+    wait_for_marker,
 )
+
+
+def arm_pull_budget(collect):
+    def collect_with_fixture_budget(process, budget):
+        if process.args[:2] == ["docker", "pull"]:
+            wait_for_marker("pull-pid", process)
+            budget.deadline = time.monotonic() + 0.8
+        return collect(process, budget)
+
+    return collect_with_fixture_budget
+
 
 if __name__ == "__main__":
     record("python")
@@ -19,11 +31,16 @@ if __name__ == "__main__":
         "-B",
         "scripts/ci/registry.py",
         "background-pull",
-    ] and mode in {"timeout", "stubborn-timeout"}:
+    ] and mode in {"cached", "timeout", "stubborn-timeout"}:
         from scripts.ci import registry
 
         assert registry.PULL_TIMEOUT == 180
-        registry.PULL_TIMEOUT = 0.8
+        if mode == "cached":
+            # Expire a hung inspect before the outer shell test times out.
+            registry.PULL_TIMEOUT = 5
+        else:
+            # Start the fixture deadline after the fake pull has started.
+            registry._collect = arm_pull_budget(registry._collect)
         sys.exit(registry._background_pull(arguments[3:]))
     if arguments[:2] == ["-B", "scripts/ci/registry.py"]:
         os.execv(sys.executable, [sys.executable, *arguments])
@@ -31,7 +48,7 @@ if __name__ == "__main__":
         from scripts.ci import registry
         from scripts.ci.web_images import pull_suite_images
 
-        registry._Budget.sleep = lambda budget, delay: None
+        registry._Budget.sleep = lambda self, delay: None
         sys.exit(pull_suite_images(os.environ["DEPOSITAR_WEB_CI_SUITE"]))
     if (
         arguments[:3] == ["-B", "-m", "scripts.ci.web_sessions"]
@@ -41,7 +58,7 @@ if __name__ == "__main__":
 
         from scripts.ci import registry
 
-        registry._Budget.sleep = lambda budget, delay: None
+        registry._Budget.sleep = lambda self, delay: None
         from scripts.ci.web_sessions import prepare
 
         prepare(Path(arguments[3]), arguments[4])
@@ -58,11 +75,7 @@ if __name__ == "__main__":
             "cached",
             "redis-client",
         }:
-            deadline = time.monotonic() + 3
-            while not (root / "pull-pid").exists():
-                if time.monotonic() > deadline:
-                    sys.exit(24)
-                time.sleep(0.005)
+            wait_for_marker("pull-pid")
         if mode == "early-failure":
             sys.exit(19)
         signals = {"signal-term": signal.SIGTERM, "signal-int": signal.SIGINT}

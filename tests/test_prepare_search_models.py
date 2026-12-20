@@ -11,7 +11,8 @@ import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
-from threading import Event
+from threading import Event, Timer
+from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, Mock, patch
 
 from search.operations import doctor
@@ -344,7 +345,7 @@ class RegistryTests(unittest.TestCase):
             recipe,
             re.DOTALL,
         )
-        self.assertIsNotNone(match)
+        assert match is not None
         template, license_text, parser, parameter_lines = match.groups()
         parameters = {}
         for line in parameter_lines.decode().splitlines():
@@ -426,19 +427,34 @@ class RegistryTests(unittest.TestCase):
 
     def test_registry_aborts_a_blocked_header_read(self):
         connection = self.connection(200)
+        clock = Mock(return_value=0.0)
+        deadline = 0.15
+        reading = Event()
         aborted = Event()
         connection.abort.side_effect = aborted.set
 
         def blocked_headers():
+            reading.set()
             self.assertTrue(aborted.wait(2), "socket was not aborted")
             raise OSError("socket aborted")
 
+        def watchdog_after_read(delay, abort):
+            self.assertEqual(deadline, delay)
+
+            def expire():
+                if reading.wait(2):
+                    clock.return_value = deadline
+                    abort()
+
+            return Timer(0, expire)
+
         connection.getresponse.side_effect = blocked_headers
-        deadline = models.time.monotonic() + 0.15
         with (
             patch.object(
                 models, "_RegistryConnection", return_value=connection
             ),
+            patch.object(models, "time", SimpleNamespace(monotonic=clock)),
+            patch.object(models, "Timer", side_effect=watchdog_after_read),
             self.assertRaisesRegex(TimeoutError, "deadline expired"),
             models._registry_blob("example:one", "a" * 64, deadline),
         ):
@@ -450,14 +466,33 @@ class RegistryTests(unittest.TestCase):
     def test_stalled_dns_cannot_hold_the_registry_past_deadline(self):
         release = Event()
         resolved = Event()
+        deadline = 0.15
+        clock = Mock(return_value=0.0)
+        future = models.Future()
+        wait = future.result
+
+        def wait_for_dns(timeout=None):
+            self.assertEqual(deadline, timeout)
+            try:
+                return wait(timeout)
+            finally:
+                clock.return_value = deadline
 
         def resolve(*args, **kwargs):
             release.wait(2)
             resolved.set()
             return []
 
-        deadline = models.time.monotonic() + 0.15
-        with patch.object(models.socket, "getaddrinfo", side_effect=resolve):
+        connection = models._RegistryConnection(models.REGISTRY, deadline)
+        with (
+            patch.object(
+                models, "_RegistryConnection", return_value=connection
+            ),
+            patch.object(models.socket, "getaddrinfo", side_effect=resolve),
+            patch.object(models, "time", SimpleNamespace(monotonic=clock)),
+            patch.object(models, "Future", return_value=future),
+            patch.object(future, "result", side_effect=wait_for_dns),
+        ):
             try:
                 with self.assertRaisesRegex(TimeoutError, "deadline expired"):
                     with models._registry_blob(
@@ -467,7 +502,7 @@ class RegistryTests(unittest.TestCase):
                 self.assertFalse(resolved.is_set())
             finally:
                 release.set()
-        self.assertTrue(resolved.wait(2))
+            self.assertTrue(resolved.wait(2))
 
     @staticmethod
     def connection(status, location=None):

@@ -128,6 +128,7 @@ markers = [
     "host_runtime: host runtime CI shard",
     "docker_daemon: requires a real Docker daemon",
     "host_contracts: host contract CI shard",
+    "xdist_group(name): keep tests that share a fixture on one pytest worker",
     "image_dependency(reason): dependency intentionally absent in the core host profile",
     "api_checkout: API tests using the full checkout mount",
     "web_common: suite shared by the website common jobs",

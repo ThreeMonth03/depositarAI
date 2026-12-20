@@ -304,6 +304,12 @@ image_ids=$(make -s verify-api-images) &&
   API_IMAGE_IDS="$image_ids" make test-api
 ```
 
+`make test-integration SUITE=core-offline` and `SUITE=contracts` use
+pytest-xdist with up to four available CPUs. In `make ci-dev`, each suite
+defaults to half the available CPUs, rounded up, within the same cap.
+Set `PYTEST_WORKERS` when invoking a suite directly to choose a worker
+count within that cap or use `0` for a serial run.
+
 Add tests to the existing test trees. The root conftest supplies a default
 tier by path. Legacy modules use pytest markers when their required fixture
 or shard differs from the directory default. CI checks that every module
