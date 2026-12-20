@@ -299,13 +299,17 @@ def sync_model_cache(config, destination):
     try:
         path = _cache_path(config, destination)
         with _cache_directory(path) as cache:
-            generation, pending, value, identity = integrity.bounded_model_io(
-                lambda: _stage(cache, config),
-                error_type=ModelCacheError,
-                error_codes=ERROR_CODES,
-                fallback="product_model_cache_io_failed",
-                keep_fds=cache.descriptors,
-            )
+            try:
+                generation, pending, value, identity = (
+                    integrity.bounded_model_io(
+                        lambda: _stage(cache, config),
+                        error_codes=ERROR_CODES,
+                        fallback="product_model_cache_io_failed",
+                        keep_fds=cache.descriptors,
+                    )
+                )
+            except integrity.ModelIntegrityError as error:
+                raise ModelCacheError(*error.args) from None
             status = _publish(
                 cache, generation, pending, ModelDigests(**value), identity
             )

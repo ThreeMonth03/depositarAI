@@ -31,9 +31,7 @@ from search.operations.deployment import (
 from search.operations.deployment.gpu import collect as gpu_collect
 from search.operations.deployment.images import authority as image_authority
 from search.operations.deployment.images import build as image_build
-from search.operations.deployment.runtime_docker import (
-    InferenceError,
-)
+from search.operations.deployment.runtime_docker import InferenceError
 from search.operations.models import preparation as prepare_search_models
 from search.operations.shared import network_pool, phase_timer, private_io
 from search.operations.shared.digests import canonical_json_sha256
@@ -47,9 +45,13 @@ RESIDENT_METADATA_BYTES = 32 * 1024**2
 SLOT = re.compile(r"inference-[0-9a-f]{12}\Z")
 SLOT_FILES = frozenset({"started.json", "compose.json", "complete.json"})
 PROJECT_PREFIX = "depositar-ai-"
-# The refusal that names another recorded slot holding the GPUs. The CLI
-# prints its validated ``inference_slot_to_stop`` with the code.
 SLOT_HOLDS_GPU = "inference_recorded_slot_holds_gpu"
+
+
+class _RecordedGPUHolderError(InferenceError):
+    def __init__(self, slot: str):
+        super().__init__(SLOT_HOLDS_GPU)
+        self.inference_slot_to_stop = slot
 
 
 def _equal(actual, expected, code):
@@ -660,9 +662,7 @@ def _require_free_gpus(config, docker, compose, gpu_runner, parent_fd):
         holder = _gpu_holder(config, docker, gpu_runner, parent_fd, planned)
         if holder is None:
             raise
-        error = InferenceError(SLOT_HOLDS_GPU)
-        error.inference_slot_to_stop = holder
-        raise error from None
+        raise _RecordedGPUHolderError(holder) from None
 
 
 def _require_empty_project(

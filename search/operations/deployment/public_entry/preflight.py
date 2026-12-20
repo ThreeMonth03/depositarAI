@@ -5,11 +5,15 @@ namespaces. Keep credentials and daemon output out of operator diagnostics.
 """
 
 import hashlib
+import http.client
 import json
 import os
 import re
 import subprocess
+from collections.abc import Callable
+from io import BytesIO
 from pathlib import Path
+from typing import Literal, cast
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import composition, tls
@@ -78,6 +82,24 @@ class PublicEntryPreflightError(ValueError):
 def _require(condition, code):
     if not condition:
         raise PublicEntryPreflightError("public_entry_backend_" + code)
+
+
+class _CapturedHTTP:
+    def __init__(self, wire: bytes):
+        self.wire = wire
+
+    def makefile(self, _mode: Literal["rb"], /) -> BytesIO:
+        return BytesIO(self.wire)
+
+
+def captured_http_response(wire: bytes) -> http.client.HTTPResponse:
+    """Parse a peer's captured response with the stdlib HTTP parser."""
+    # The parser consumes makefile("rb"); typeshed requires a socket.
+    parse = cast(
+        Callable[[_CapturedHTTP], http.client.HTTPResponse],
+        http.client.HTTPResponse,
+    )
+    return parse(_CapturedHTTP(wire))
 
 
 def _output(runner, argv, *, input_bytes=None):
@@ -233,6 +255,16 @@ def _verify_notice_mount(profile, key_source):
         ) from None
 
 
+def _healthy(health: object) -> bool:
+    if not health:
+        return False
+    if type(health) is not dict:
+        raise PublicEntryPreflightError(
+            "public_entry_backend_inspection_failed"
+        )
+    return health.get("Status") == "healthy"
+
+
 def _verify_private_backend(profile, release, runner):
     project, network_name, expected_image, key_source = _plan(profile, release)
     _verify_notice_mount(profile, key_source)
@@ -312,7 +344,7 @@ def _verify_private_backend(profile, release, runner):
         and state.get("Paused") is False
         and state.get("Restarting") is False
         and state.get("Dead") is False
-        and (state.get("Health") or {}).get("Status") == "healthy",
+        and _healthy(state.get("Health")),
         "unhealthy",
     )
     _require(api.get("Image") == expected_image, "image_changed")
@@ -469,7 +501,10 @@ def compatible_running_entry(call, native_public):
     if native_public is None and version is None and ingress is None:
         # A standalone entry has its own website.
         return None
-    _require(native_public is not None, "contract_changed")
+    if native_public is None:
+        raise PublicEntryPreflightError(
+            "public_entry_backend_contract_changed"
+        )
     subnet = native_gateway_network(native_public["subnet"])
     _require(
         version == composition.NATIVE_ENTRY_VERSION

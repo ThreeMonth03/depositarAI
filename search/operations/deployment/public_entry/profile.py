@@ -52,7 +52,7 @@ PROJECT = "depositar-ai-public-entry"
 MAX_CONFIG_BYTES = 16384
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 PRIVATE_IPV4 = tuple(
-    ipaddress.ip_network(cidr)
+    ipaddress.IPv4Network(cidr)
     for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 )
 ROOT = Path(__file__).resolve().parents[4]
@@ -139,6 +139,8 @@ NETWORK_SHARE = 4
 class PublicEntryError(ValueError):
     """Closed diagnostics: never interpolate secret or operator input bytes."""
 
+    remove_fields: tuple[str, ...]
+
 
 @dataclass(frozen=True)
 class PublicEntryConfig:
@@ -202,14 +204,13 @@ class PublicEntryConfig:
 
     def publishing_subnet(self) -> ipaddress.IPv4Network:
         """Reserve the deterministic publishing subnet for a new profile."""
-        peers = (
-            *self.network_subnets.values(),
-            self.native_gateway_subnet,
-            self.edge_tls_subnet,
-        )
+        if (subnets := self.network_subnets) is None:
+            raise PublicEntryError("public_entry_network_subnets_required")
+        reserved = (self.native_gateway_subnet, self.edge_tls_subnet)
+        peers = (*subnets.values(), *reserved)
         try:
             return network_pool.publishing_subnet(
-                self.network_subnets[NETWORK],
+                subnets[NETWORK],
                 (subnet for subnet in peers if subnet is not None),
             )
         except network_pool.NetworkPoolError:
@@ -332,29 +333,28 @@ def validate_public_origin(raw: str) -> SplitResult:
         "url_invalid",
     )
     value = urlsplit(raw)
-    _require(
-        value.scheme == "https"
-        and value.hostname
-        and value.username is None
-        and value.password is None
-        and not value.query
-        and not value.fragment
-        and "\\" not in raw,
-        "url_invalid",
-    )
+    if (
+        value.scheme != "https"
+        or not (hostname := value.hostname)
+        or value.username is not None
+        or value.password is not None
+        or value.query
+        or value.fragment
+        or "\\" in raw
+    ):
+        raise PublicEntryError("public_entry_url_invalid")
     _require(value.port is None or 1 <= value.port <= 65535, "url_invalid")
     try:
-        ipaddress.ip_address(value.hostname)
+        ipaddress.ip_address(hostname)
     except ValueError:
         _require(
-            len(value.hostname) <= 253
+            len(hostname) <= 253
             and all(
                 re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
-                for label in value.hostname.split(".")
+                for label in hostname.split(".")
             ),
             "url_host_invalid",
         )
-    # IPv6 scope IDs also become literal text in the proxy configuration.
     _require(
         raw == value.geturl()
         and re.fullmatch(r"[a-z0-9.:\[\]%_~-]+", value.netloc),
@@ -471,7 +471,6 @@ def _validate_access(value):
 
 
 def _read_secrets(value, parsed, *, repo_root, uid):
-    """Check every configured secret file's format; return their fields."""
     fields = [
         field
         for field in (
@@ -498,7 +497,6 @@ def _read_secrets(value, parsed, *, repo_root, uid):
 
 
 def _parse_network_subnets(value):
-    """Return canonical private Docker subnets for the entry's networks."""
     subnets = value["network_subnets"]
     _require(
         type(subnets) is dict
@@ -516,10 +514,11 @@ def _parse_network_subnets(value):
     networks = []
     normalized = {}
     for name, raw in subnets.items():
-        _require(type(raw) is str, "network_subnets_invalid")
+        if type(raw) is not str:
+            raise PublicEntryError("public_entry_network_subnets_invalid")
         network = ipaddress.ip_network(raw, strict=True)
         _require(
-            network.version == 4
+            isinstance(network, ipaddress.IPv4Network)
             and 24 <= network.prefixlen <= 28
             and any(network.subnet_of(private) for private in PRIVATE_IPV4),
             "network_subnets_invalid",
@@ -552,7 +551,8 @@ def _parse_abuse_settings(value, parsed):
     _require(type(entries) is list and len(entries) <= 32, "abuse_allowlist")
     networks = []
     for entry in entries:
-        _require(type(entry) is str and "%" not in entry, "abuse_allowlist")
+        if type(entry) is not str or "%" in entry:
+            raise PublicEntryError("public_entry_abuse_allowlist")
         network = ipaddress.ip_network(entry, strict=True)
         _require(
             network.prefixlen >= (24 if network.version == 4 else 64)

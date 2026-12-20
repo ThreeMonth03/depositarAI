@@ -17,10 +17,8 @@ import subprocess
 import sys
 import uuid
 from contextlib import closing, contextmanager
-from io import BytesIO
 from pathlib import Path
 from socket import timeout as SocketTimeout
-from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from search.operations.deployment import tls
@@ -419,12 +417,13 @@ def _verify_website_images(profile, snapshot, inspector):
         image = snapshot[field]
         proof = inspector(image)
         labels = proof.get("Labels") if type(proof) is dict else None
+        if type(labels) is not dict:
+            raise PublicEntryUpdateError("public_entry_profile_changed")
         _require(
             type(image) is str
             and host.IMAGE.fullmatch(image)
             and type(proof) is dict
             and proof.get("Id") == image
-            and type(labels) is dict
             and profile["services"][role]["image"] == image
             and labels.get(capability)
             == (
@@ -502,6 +501,10 @@ def _http_check(connection, authority, path, probe):
 
 
 def _internal_check(target, runner, authority, path, probe):
+    """Read the mode-selected response through the entry container.
+
+    The bounded capture includes the status line, headers and body.
+    """
     # Use APISIX's own loopback from inside the sealed container. The public
     # listener has no header, query parameter or path that bypasses the mode.
     body_limit = health.ASSET_LIMIT if probe in ASSET_TYPES else DOCUMENT_LIMIT
@@ -524,8 +527,8 @@ def _internal_check(target, runner, authority, path, probe):
             str(wire_limit),
             timeout=5,
         )
-        wire = SimpleNamespace(makefile=lambda _: BytesIO(result.stdout))
-        with closing(http.client.HTTPResponse(wire)) as response:
+        response = preflight.captured_http_response(result.stdout)
+        with closing(response):
             response.begin()
             # The capture may end before the upstream response does.
             if len(result.stdout) >= wire_limit:
@@ -938,7 +941,10 @@ def _record_after_cleanup(root, report):
 
 
 def _cleanup(target, runner, removable):
-    cleanup = {"stop_entrance": "succeeded", "remove": "not_needed"}
+    cleanup: dict[str, object] = {
+        "stop_entrance": "succeeded",
+        "remove": "not_needed",
+    }
     try:
         _stop(target, runner)
     except (OSError, subprocess.SubprocessError) as error:
@@ -948,15 +954,8 @@ def _cleanup(target, runner, removable):
         )
     if removable:
         try:
-            _compose(
-                target,
-                runner,
-                "rm",
-                "--stop",
-                "--force",
-                *sorted(removable),
-                timeout=90,
-            )
+            arguments = ("rm", "--stop", "--force", *sorted(removable))
+            _compose(target, runner, *arguments, timeout=90)
             cleanup["remove"] = "succeeded"
         except (OSError, subprocess.SubprocessError) as error:
             cleanup.update(
@@ -966,18 +965,19 @@ def _cleanup(target, runner, removable):
     final = diagnostics.capture(target, runner)
     states = {role: row["state"] for role, row in final.items()}
     cleanup["services"] = states
-    cleanup["still_running"] = sorted(
+    still_running = sorted(
         role
         for role, state in states.items()
         if state in {"running", "restarting", "paused"}
     )
+    cleanup["still_running"] = still_running
     if cleanup["stop_entrance"] == "failed" or cleanup["remove"] == "failed":
         cleanup["status"] = "failed"
     elif "unknown" in states.values():
         cleanup["status"] = "unverified"
-    elif any(states[role] != "absent" for role in removable):
-        cleanup["status"] = "failed"
-    elif set(_entry_services(target)).intersection(cleanup["still_running"]):
+    elif any(states[role] != "absent" for role in removable) or set(
+        _entry_services(target)
+    ).intersection(still_running):
         cleanup["status"] = "failed"
     else:
         cleanup["status"] = "complete"
