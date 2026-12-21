@@ -68,6 +68,7 @@ from .file_polarity import (
     format_subjects,
     suffix_operation,
     unnamed_file_negation,
+    widening_format_members,
 )
 
 _OPEN_SUBJECT = re.compile(
@@ -439,6 +440,15 @@ def _file_filter_relaxes(before, after):
 
 
 def checked_formats(plan, request, sources):
+    decision = getattr(plan.decisions, "format", None)
+    if (
+        plan.formats == "clear"
+        or getattr(decision, "operation", None) in {"clear", "relax"}
+    ) and (
+        not stated_formats(sources[0])
+        and widening_format_members(sources[0]) is not None
+    ):
+        return plan.model_copy(update={"formats": "clear"}), []
     ordered = format_members.ordered_file_plan(
         plan,
         request,

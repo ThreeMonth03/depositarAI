@@ -743,6 +743,44 @@ def test_format_withdrawal_of_unsaved_alias_member_is_a_noop(api, query):
 
 
 @pytest.mark.parametrize(
+    ("query", "operation", "widens"),
+    [
+        ("Any other file format is fine too", "clear", True),
+        ("其他文件格式也可以", "relax", True),
+        ("Show clear scans", "clear", False),
+        ("也顯示清除影像雜訊的資料", "relax", False),
+    ],
+)
+def test_unnamed_format_widening_needs_its_own_clause(
+    api, query, operation, widens
+):
+    time = {"start": "2007", "end": "2013"}
+    previous = {
+        "topic": "Tide gauge",
+        "time": time,
+        "formats": {"include": ["PNG"]},
+    }
+    result = typed_turn(
+        api,
+        query,
+        previous,
+        [],
+        action="refine",
+        topic=None,
+        decisions={
+            "format": {"operation": operation, "source": "turn", "text": query}
+        },
+    )
+    assert result["state"]["time"] == time
+    formats = result["state"]["formats"]
+    assert (formats["include"] if formats else []) == (
+        [] if widens else ["PNG"]
+    )
+    if widens:
+        assert result["notices"] == []
+
+
+@pytest.mark.parametrize(
     "query",
     [
         "Lift the PNG restriction for 2007 or use PDF for 2013",

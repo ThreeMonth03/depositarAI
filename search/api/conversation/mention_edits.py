@@ -24,7 +24,7 @@ from .check.file_polarity import (
     optional_members,
     slot_conflict_polarity,
     suffix_operation,
-    widens_format_restriction,
+    widening_format_members,
 )
 from .check.time import ground_lunar_time
 from .check.time_cues import BOUND_EDIT, negated_range
@@ -163,8 +163,8 @@ class SlotEdits:
             return self
         negative, named = file_polarities(self.query, "formats")
         saved = set(previous.include + previous.exclude)
-        if widens_format_restriction(self.query):
-            named.update(set(previous.include) - negative)
+        widened = widening_format_members(self.query) or set()
+        named.update(widened.intersection(previous.include) - negative)
         withdrawn = named - saved | named & _permitted_withdrawals(
             previous, saved, output
         )

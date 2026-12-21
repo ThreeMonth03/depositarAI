@@ -129,12 +129,15 @@ _WIDEN_FORMATS = re.compile(
 )
 
 
-def widens_format_restriction(query):
-    """Read a clause that accepts formats beyond the requested ones."""
-    return any(
-        _WIDEN_FORMATS.search(clause.strip(" ."))
-        for clause in split_clauses(query)
-    )
+def widening_format_members(query):
+    """Return named formats widened by the last such clause, if present."""
+    clauses = list(split_clauses(file_evidence_text(query, "formats")))[::2]
+    for index in reversed(range(len(clauses))):
+        if _WIDEN_FORMATS.search(clauses[index].strip()):
+            return stated_formats(
+                " ".join(clauses[: index + 1])
+            ) - stated_formats(" ".join(clauses[index + 1 :]))
+    return None
 
 
 def _tokens(text, field):
