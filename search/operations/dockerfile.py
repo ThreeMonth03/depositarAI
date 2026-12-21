@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import re
 import shlex
@@ -17,9 +18,12 @@ FROM = re.compile(
     r"(\S+)(?:\s+AS\s+([\w.-]+))?",
     re.IGNORECASE,
 )
-HEREDOC = re.compile(
-    r"(?:^|\s|\d)<<(?!<)(-?)(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))(?=\s|$)"
+_CONTINUATION = re.compile(r"\\[ \t]*$")
+# Keep quotes and escapes attached to their word when looking for a marker.
+_SHELL_WORD = re.compile(
+    r"""(?:[^\s'"\\]|\\(?:.|$)|'[^']*(?:'|$)|"(?:[^"\\]|\\(?:.|$))*(?:"|$))+"""
 )
+_HEREDOC = re.compile(r"[0-9]*<<(-?)([^<]*)")
 
 
 class Instruction(NamedTuple):
@@ -31,20 +35,12 @@ class Instruction(NamedTuple):
 
 def instructions(source: str):
     """Read logical instructions, skipping comments and heredoc bodies."""
-    lines = iter(enumerate(source.splitlines(), 1))
+    lines = enumerate((row.rstrip("\r") for row in source.split("\n")), 1)
     for number, line in lines:
-        line = line.strip()
+        line = line.lstrip()
         if not line or line.startswith("#"):
             continue
-        while line.endswith("\\"):
-            line = line[:-1] + next(
-                (
-                    row
-                    for _, row in lines
-                    if row.strip() and not row.lstrip().startswith("#")
-                ),
-                "",
-            )
+        line = _join_continuations(line, lines)
         command, *arguments = line.split(None, 1)
         command = command.upper()
         argument = arguments[0] if arguments else ""
@@ -56,11 +52,39 @@ def instructions(source: str):
         yield Instruction(number, command, argument, lengths)
 
 
+def _join_continuations(line, lines):
+    parts = []
+    while match := _CONTINUATION.search(line):
+        parts.append(line[: match.start()])
+        line = next(
+            (
+                row
+                for _, row in lines
+                if row.strip() and not row.lstrip().startswith("#")
+            ),
+            "",
+        )
+    parts.append(line if parts else line.rstrip(" \t\v\f"))
+    return "".join(parts)
+
+
+def _heredoc_delimiters(arguments):
+    for word in _SHELL_WORD.finditer(arguments):
+        match = _HEREDOC.fullmatch(word[0])
+        if match is None or not match[2]:
+            continue
+        strip_tabs, delimiter = match.groups()
+        try:
+            (end,) = shlex.split(delimiter)
+        except ValueError:
+            raise ValueError("dockerfile_heredoc_invalid") from None
+        if end:
+            yield strip_tabs, end
+
+
 def _heredoc_lengths(lines, arguments):
     lengths = []
-    for match in HEREDOC.finditer(arguments):
-        strip_tabs, *choices = match.groups()
-        end = next(choice for choice in choices if choice is not None)
+    for strip_tabs, end in _heredoc_delimiters(arguments):
         for count, (_, row) in enumerate(lines):
             if (row.lstrip("\t") if strip_tabs else row) == end:
                 lengths.append(count)
@@ -101,7 +125,7 @@ def base(path: str, alias: str) -> str:
 
 
 def external_stages(source: str) -> tuple[Stage, ...]:
-    """Require distinct pinned external bases and valid earlier stage refs."""
+    """Require pinned external bases and declared stage references."""
     if re.search(r"^\s*#\s*escape\s*=", source, re.I | re.M):
         raise ValueError("dockerfile_escape_invalid")
     stages = set()
@@ -120,6 +144,59 @@ def external_stages(source: str) -> tuple[Stage, ...]:
         if stage.alias:
             stages.add(stage.alias)
     return tuple(external)
+
+
+_FLAG_QUOTED_OR_ESCAPED = r"""(?:\\.|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
+_RUN_FLAG = re.compile(
+    rf"--(?:[^\s'\"\\]|{_FLAG_QUOTED_OR_ESCAPED})*(?=\s|$)", re.ASCII
+)
+_FLAG_PART = re.compile(_FLAG_QUOTED_OR_ESCAPED)
+
+
+def _unquote_flag_part(match):
+    part = match[0]
+    if part.startswith("\\"):
+        return part[1:]
+    return re.sub(r"\\(.)", r"\1", part[1:-1])
+
+
+def _run_flags(arguments):
+    # Builder flags precede the command and use Dockerfile quoting.
+    while arguments.startswith("--"):
+        match = _RUN_FLAG.match(arguments)
+        if match is None or not match[0].isascii():
+            raise ValueError("dockerfile_run_flag_invalid")
+        flag = _FLAG_PART.sub(_unquote_flag_part, match[0])
+        if flag == "--":
+            return
+        yield flag
+        arguments = arguments[match.end() :].lstrip(" \t\r\n\v\f")
+
+
+def _run_mount_sources(arguments):
+    for flag in _run_flags(arguments):
+        if not flag.startswith("--mount="):
+            continue
+        options = flag.removeprefix("--mount=")
+        try:
+            fields = next(csv.reader([options], strict=True))
+        except csv.Error:
+            raise ValueError("dockerfile_run_mount_invalid") from None
+        for field in fields:
+            key, _, value = field.partition("=")
+            if key.lower() == "from":
+                yield value
+
+
+def check_run_mount_sources(source: str) -> None:
+    """Require RUN mount sources to name declared build stages."""
+    stages = {stage.alias for stage in from_stages(source) if stage.alias}
+    for row in instructions(source):
+        if row.command == "RUN" and any(
+            name.lower() not in stages
+            for name in _run_mount_sources(row.arguments)
+        ):
+            raise ValueError("dockerfile_run_mount_stage_invalid")
 
 
 _COPY_FLAG = re.compile(r"--([a-z-]+)=([^\s]+)\s+")

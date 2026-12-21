@@ -379,13 +379,31 @@ class SourceBundlePlanTests(unittest.TestCase):
         ):
             self.plan()
 
-    def test_undeclared_copy_sources_and_bases_fail_closed(self):
+    def test_undeclared_dockerfile_sources_and_bases_fail_closed(self):
         path = image_recipes.RECIPES["web"]["dockerfile"]
         original = self.sources[path]
         for change, diagnostic in (
             (b'COPY ["missing.txt", "/tmp/"]', "recipe_unreviewed"),
             (b"ADD missing.txt /tmp/", "recipe_unreviewed"),
             (b"COPY --from=busybox /bin/sh /tmp/", "recipe_unreviewed"),
+            (
+                b"RUN --mount=from=missing-stage,target=/input true",
+                "recipe_unreviewed",
+            ),
+            (
+                b"RUN --mount=type=bind,target=/input,"
+                b"from=example.test/input:v1 true",
+                "recipe_unreviewed",
+            ),
+            (
+                b"RUN --mount=target=/context \\\n"
+                b" --mount='\"FROM=missing-stage\",target=/input' true",
+                "recipe_unreviewed",
+            ),
+            (
+                b"RUN --mount='from=uv,\"target=/build input\"' true",
+                None,
+            ),
             (b"FROM scratch AS stray", None),
             (
                 b"FROM published:tag@sha256:" + b"a" * 64 + b" AS stray-base",
