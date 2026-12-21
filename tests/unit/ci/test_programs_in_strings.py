@@ -212,6 +212,17 @@ class ProgramsInStringsTests(TestCase):
                     programs.ratchet([], listed, listed)[0],
                 )
 
+    def test_empty_baseline_rejects_a_new_heredoc(self):
+        script = "\n".join(("bash <<'EOF'", SHELL, "EOF"))
+        (snippet,) = programs.shell_heredocs("script.sh", script)
+        for listed in ({}, programs.read_baseline(baseline(snippet))):
+            messages = programs.ratchet([snippet], listed, {})
+            self.assertTrue(
+                any(
+                    "extract to a real file" in message for message in messages
+                )
+            )
+
     def test_baseline_edit_cannot_admit_an_added_program(self):
         [snippet] = programs.python_strings("script.py", python_source(PYTHON))
         listed = programs.read_baseline(baseline(snippet))

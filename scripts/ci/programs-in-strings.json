@@ -1,16 +1,5 @@
 {
   "kind": "debt baseline",
   "tracking_issue": 913,
-  "entries": [
-    {"path": "scripts/bootstrap-catalog.sh", "kind": "heredoc", "sha256": "1ea7b54745f96ab596165018d965c1765899633230fb6f45ed412c0f5dfa67d8", "count": 1, "reason": "Sealed catalog bootstrap input (#910), pending Compose retirement (#710)."},
-    {"path": "scripts/bootstrap-catalog.sh", "kind": "heredoc", "sha256": "2a7ec00fc7830d269a3cfb50da1d96db8895acad2cb897687328c7e6cba4b754", "count": 1, "reason": "Sealed catalog bootstrap input (#910), pending Compose retirement (#710)."},
-    {"path": "scripts/bootstrap-catalog.sh", "kind": "heredoc", "sha256": "2ebea28641c77f8c666255faa0263ee8622ddc3c62e672c3740ac5054e183fe3", "count": 1, "reason": "Sealed catalog bootstrap input (#910), pending Compose retirement (#710)."},
-    {"path": "scripts/bootstrap-catalog.sh", "kind": "heredoc", "sha256": "5995d09cea009db1d52d801a3642e3032155f72c2a96b874ff6eb9aff027c0e1", "count": 1, "reason": "Sealed catalog bootstrap input (#910), pending Compose retirement (#710)."},
-    {"path": "scripts/bootstrap-catalog.sh", "kind": "heredoc", "sha256": "c86e68ecddba8ac0d3f241d99cda830b1dea73488c4685f913252c26f142bade", "count": 1, "reason": "Sealed catalog bootstrap input (#910), pending Compose retirement (#710)."},
-    {"path": "scripts/bootstrap-catalog.sh", "kind": "heredoc", "sha256": "e5d4d5481355bef7087db1282208023f12290b44e87fa66b8551743d84a22059", "count": 1, "reason": "Sealed catalog bootstrap input (#910), pending Compose retirement (#710)."},
-    {"path": "search/operations/catalog/writer.py", "kind": "python-string", "sha256": "3fcdd11f56ee3dae5d1f11e6972aad22b63a9d775474b5b5cb469358e93d4fab", "count": 1, "reason": "Byte-pinned catalog recipe input (#910), with a Compose probe pending #710."},
-    {"path": "tests/test_search_ci_scope.py", "kind": "python-string", "sha256": "7167d474f4d22478fd82466ea21c2c7277c17568d70bf2d0451a2946bbd30914", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary.", "findings": ["E401@2:1"]},
-    {"path": "tests/unit/catalog/test_legacy_query.py", "kind": "python-string", "sha256": "275d158812f3100f61586adddc3913a9b8ddd599f12931467d5d0b501be49997", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
-    {"path": "tests/unit/deployment/test_edge_tls.py", "kind": "shell-string", "sha256": "d1779241d8db8e85aee75c82a1967491150e41ddbf48e5e34dcf3e2f4125e973", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."}
-  ]
+  "entries": []
 }

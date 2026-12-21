@@ -1,22 +1,22 @@
 """Build one exact index using complete, create-only catalog documents."""
 
 import hashlib
-from itertools import islice
 import os
 import time
+from itertools import islice
+from pathlib import Path
 
 from search.catalog import embedding, spatial
-from search.catalog.policy import SHA256_RE
-from search.serialization import strict_json
 from search.catalog.codec import _json_wire_copy
 from search.catalog.index_name import catalog_index
+from search.catalog.policy import SHA256_RE
 from search.operations.catalog import chunks, commands, projection, schema
 from search.operations.catalog.policy import RuntimeError
 from search.operations.catalog.transport import MAX_REQUEST_BYTES
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
+from search.serialization import strict_json
 from search.transport.http import UrllibTransport
-
 
 PAGE = 8
 DOCUMENT_FIELDS = (
@@ -270,30 +270,6 @@ def _write(client, index, documents):
         _bulk(client, index, identifiers, body)
 
 
-# This runs inside the verified OpenSearch namespace, which already has
-# Python for its health check. Use stdin for catalog text and fixed loopback
-# HTTP with no proxies or redirects.
-_LOOPBACK_REQUEST = """
-import http.client
-import sys
-
-limit = 2 * 1024**2
-body = sys.stdin.buffer.read(limit + 1)
-if len(body) > limit:
-    sys.exit(1)
-client = http.client.HTTPConnection(
-    "127.0.0.1", 11434, timeout=float(sys.argv[2])
-)
-client.request("POST" if body else "GET", sys.argv[1], body or None,
-               {"Content-Type": "application/json"})
-reply = client.getresponse()
-data = reply.read(limit + 1)
-if reply.status != 200 or len(data) > limit:
-    sys.exit(1)
-sys.stdout.buffer.write(data)
-"""
-
-
 def slot_embedding(context, runtime, deadline):
     def request(path, payload):
         body = (
@@ -312,6 +288,9 @@ def slot_embedding(context, runtime, deadline):
                 payload,
                 timeout=seconds,
             )
+        # The verified OpenSearch container supplies Python and loopback
+        # access to Ollama. Keep the catalog payload on stdin.
+        probe = Path(__file__).with_name("embedding_probe.py")
         raw = commands.command_output(
             context["runner"],
             [
@@ -322,7 +301,7 @@ def slot_embedding(context, runtime, deadline):
                 "python3",
                 "-I",
                 "-c",
-                _LOOPBACK_REQUEST,
+                probe.read_text(encoding="utf-8"),
                 path,
                 str(seconds),
             ],

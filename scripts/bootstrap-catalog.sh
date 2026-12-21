@@ -8,6 +8,7 @@ cd "$project_dir"
 
 search_project=""
 readonly search_env_file="$project_dir/.env.catalog"
+readonly bootstrap_checks="$project_dir/search/operations/catalog/bootstrap_checks.py"
 readonly model_source_helper="$project_dir/scripts/search_model_source.py"
 
 isolated_project_seen=false
@@ -107,6 +108,8 @@ assert_no_symlink_components() {
 
 require_command python3
 require_command timeout
+[[ -f "$bootstrap_checks" && ! -L "$bootstrap_checks" ]] \
+  || die "$bootstrap_checks is missing or unsafe"
 [[ -f "$model_source_helper" && ! -L "$model_source_helper" ]] \
   || die "$model_source_helper is missing or unsafe"
 assert_regular_owned_mode "$search_env_file" 600 ".env.catalog"
@@ -320,86 +323,8 @@ flock -n 9 || die "another catalog deploy/down/bootstrap operation is already ru
 assert_recoverable_secret_initialization_state() {
   local existing_catalog_containers existing_index_volumes
 
-  python3 - "$SEARCH_CATALOG_DATA_ROOT" "$(id -u)" <<'PY'
-from pathlib import Path
-import stat
-import sys
-
-root = Path(sys.argv[1])
-operator_uid = int(sys.argv[2])
-
-
-def fail(message: str) -> None:
-    raise SystemExit(f"Error: credential initialization state is not pristine: {message}")
-
-
-def entry_names(directory: Path) -> set[str]:
-    try:
-        return {entry.name for entry in directory.iterdir()}
-    except OSError as error:
-        fail(f"cannot inspect {directory}: {error}")
-
-
-expected_root_entries = {
-    ".depositar-catalog-root",
-    "opensearch",
-    "ollama",
-    "state",
-}
-actual_root_entries = entry_names(root)
-if ".snap" in actual_root_entries:
-    snapshot_directory = root / ".snap"
-    try:
-        snapshot_metadata = snapshot_directory.lstat()
-    except OSError as error:
-        fail(f"cannot inspect {snapshot_directory}: {error}")
-    if not stat.S_ISDIR(snapshot_metadata.st_mode):
-        fail(f"the allowlisted snapshot entry is not a directory: {snapshot_directory}")
-    actual_root_entries.remove(".snap")
-if actual_root_entries != expected_root_entries:
-    fail(
-        "managed-root entries changed "
-        f"(extras={sorted(actual_root_entries - expected_root_entries)!r}, "
-        f"missing={sorted(expected_root_entries - actual_root_entries)!r})"
-    )
-
-expected_children = {
-    "opensearch": {"data", "dictionary", "config"},
-    "ollama": {"models"},
-    "state": {"operations.lock"},
-}
-for relative, expected in expected_children.items():
-    directory = root / relative
-    actual = entry_names(directory)
-    if actual != expected:
-        fail(
-            f"{directory} entries changed "
-            f"(extras={sorted(actual - expected)!r}, missing={sorted(expected - actual)!r})"
-        )
-
-for relative in (
-    "opensearch/data",
-    "opensearch/dictionary",
-    "opensearch/config",
-    "ollama/models",
-):
-    directory = root / relative
-    if entry_names(directory):
-        fail(f"service state is not empty: {directory}")
-
-lock_file = root / "state" / "operations.lock"
-try:
-    lock_metadata = lock_file.lstat()
-except OSError as error:
-    fail(f"cannot inspect {lock_file}: {error}")
-if (
-    not stat.S_ISREG(lock_metadata.st_mode)
-    or lock_metadata.st_uid != operator_uid
-    or stat.S_IMODE(lock_metadata.st_mode) != 0o600
-    or lock_metadata.st_nlink != 1
-):
-    fail(f"operations lock metadata is unsafe: {lock_file}")
-PY
+  python3 -IB "$bootstrap_checks" pristine-state \
+    "$SEARCH_CATALOG_DATA_ROOT" "$SEARCH_CATALOG_RUNTIME_UID"
 
   require_command docker
   if ! existing_catalog_containers="$({
@@ -518,16 +443,8 @@ verify_security_material() {
     || die "rendered roles_mapping.yml differs from its reviewed template"
   ! grep -Fq '__ADMIN_HASH__' "$security_config_dir/internal_users.yml" \
     || die "admin hash placeholder remains in internal_users.yml"
-  python3 - "$security_config_dir/internal_users.yml" <<'PY'
-import re
-import sys
-from pathlib import Path
-
-text = Path(sys.argv[1]).read_text(encoding="utf-8")
-hashes = re.findall(r'^\s*hash:\s*"(\$2y\$12\$[./A-Za-z0-9]{53})"\s*$', text, re.MULTILINE)
-if len(hashes) != 1:
-    raise SystemExit("Error: internal_users.yml must contain one BCrypt-12 hash")
-PY
+  python3 -IB "$bootstrap_checks" validate-users \
+    "$security_config_dir/internal_users.yml"
 
   manifest_schema="$(sed -n 's/^schema=//p' "$security_manifest")"
   [[ "$manifest_schema" == 2 ]] \
@@ -594,37 +511,8 @@ else
   [[ ${#hash_image_metadata} -le 4096 ]] \
     || die "password-hash image metadata exceeds its limit"
   verified_hash_image_id="$({
-    python3 - "$hash_image" "$hash_image_id" "$hash_image_metadata" <<'PY'
-import json
-import re
-import sys
-
-
-def unique_object(pairs):
-    value = {}
-    for key, item in pairs:
-        if key in value:
-            raise ValueError("duplicate image metadata field")
-        value[key] = item
-    return value
-
-
-try:
-    image, expected_id, raw = sys.argv[1:]
-    value = json.loads(raw, object_pairs_hook=unique_object)
-    if (
-        type(value) is not dict
-        or set(value) != {"id", "revision"}
-        or value["revision"] != image.rsplit(":", 1)[1]
-        or type(value["id"]) is not str
-        or re.fullmatch(r"sha256:[0-9a-f]{64}", value["id"]) is None
-        or value["id"] != expected_id
-    ):
-        raise ValueError("unqualified image")
-except (ValueError, TypeError):
-    raise SystemExit("Error: password-hash image provenance mismatch") from None
-print(value["id"])
-PY
+    python3 -IB "$bootstrap_checks" validate-image \
+      "$hash_image" "$hash_image_id" "$hash_image_metadata"
   })" || die "password-hash image provenance mismatch"
   readonly verified_hash_image_id
 
@@ -679,19 +567,9 @@ PY
     "$security_stage/roles.yml"
   install -m 0400 "$security_template_dir/roles_mapping.yml" \
     "$security_stage/roles_mapping.yml"
-  python3 - \
+  python3 -IB "$bootstrap_checks" render-users \
     "$security_template_dir/internal_users.yml.in" \
-    "$security_stage/internal_users.yml" "$admin_hash" <<'PY'
-import sys
-from pathlib import Path
-
-source, destination, admin_hash = sys.argv[1:]
-text = Path(source).read_text(encoding="utf-8")
-if text.count("__ADMIN_HASH__") != 1:
-    raise SystemExit("invalid internal_users.yml template placeholder")
-text = text.replace("__ADMIN_HASH__", admin_hash)
-Path(destination).write_text(text, encoding="utf-8")
-PY
+    "$security_stage/internal_users.yml" "$admin_hash"
   chmod 400 "$security_stage/internal_users.yml"
   unset admin_hash
 
@@ -858,74 +736,12 @@ copy_or_verify_model_file "blobs/sha256-$embedding_model_sha256" "$embedding_mod
 copy_or_verify_model_file "blobs/sha256-$embedding_config_sha256" "$embedding_config_sha256" 138
 copy_or_verify_model_file "blobs/sha256-$embedding_params_sha256" "$embedding_params_sha256" 17
 
-python3 - "$model_root" "$(id -u)" \
+python3 -IB "$bootstrap_checks" verify-model-tree "$model_root" "$SEARCH_CATALOG_RUNTIME_UID" \
   "$embedding_manifest_relative" \
   "$embedding_v2_manifest_relative" \
   "blobs/sha256-$embedding_model_sha256" \
   "blobs/sha256-$embedding_config_sha256" \
-  "blobs/sha256-$embedding_params_sha256" <<'PY'
-import os
-from pathlib import Path
-import stat
-import sys
-
-root = Path(sys.argv[1])
-operator_uid = int(sys.argv[2])
-expected_files = set(sys.argv[3:])
-expected_directories = {"."}
-for file_name in expected_files:
-    parent = Path(file_name).parent
-    while str(parent) != ".":
-        expected_directories.add(parent.as_posix())
-        parent = parent.parent
-
-actual_files: set[str] = set()
-actual_directories = {"."}
-stack = [root]
-while stack:
-    directory = stack.pop()
-    directory_metadata = directory.lstat()
-    if (
-        stat.S_ISLNK(directory_metadata.st_mode)
-        or not stat.S_ISDIR(directory_metadata.st_mode)
-        or directory_metadata.st_uid != operator_uid
-        or stat.S_IMODE(directory_metadata.st_mode) != 0o700
-    ):
-        raise SystemExit(f"Error: unsafe directory in catalog model tree: {directory}")
-    with os.scandir(directory) as entries:
-        for entry in entries:
-            path = Path(entry.path)
-            relative = path.relative_to(root).as_posix()
-            metadata = entry.stat(follow_symlinks=False)
-            if stat.S_ISLNK(metadata.st_mode):
-                raise SystemExit(f"Error: symlink is forbidden in catalog model tree: {relative}")
-            if stat.S_ISDIR(metadata.st_mode):
-                actual_directories.add(relative)
-                stack.append(path)
-            elif stat.S_ISREG(metadata.st_mode):
-                if (
-                    metadata.st_uid != operator_uid
-                    or stat.S_IMODE(metadata.st_mode) != 0o400
-                    or metadata.st_nlink != 1
-                ):
-                    raise SystemExit(f"Error: unsafe file in catalog model tree: {relative}")
-                actual_files.add(relative)
-            else:
-                raise SystemExit(f"Error: special file is forbidden in catalog model tree: {relative}")
-
-if actual_directories != expected_directories or actual_files != expected_files:
-    extras = sorted(
-        (actual_directories - expected_directories)
-        | (actual_files - expected_files)
-    )
-    missing = sorted(
-        (expected_directories - actual_directories)
-        | (expected_files - actual_files)
-    )
-    raise SystemExit(
-        f"Error: catalog model tree is not exact; extras={extras!r}, missing={missing!r}"
-    )
-PY
+  "blobs/sha256-$embedding_params_sha256"
 
 fi
 
@@ -936,33 +752,7 @@ fi
 converge_private_catalog_directory() {
   local directory=$1
   ensure_runtime_directory "$directory"
-  python3 - "$directory" "$(id -u)" <<'PY'
-import os
-import stat
-import sys
-
-path, uid_text = sys.argv[1:]
-uid = int(uid_text)
-flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_DIRECTORY", 0)
-flags |= getattr(os, "O_NOFOLLOW", 0)
-descriptor = os.open(path, flags)
-try:
-    opened = os.fstat(descriptor)
-    if not stat.S_ISDIR(opened.st_mode) or opened.st_uid != uid:
-        raise SystemExit(f"Error: private catalog path is unsafe: {path}")
-    os.fchmod(descriptor, 0o700)
-    current = os.lstat(path)
-    if (
-        stat.S_ISLNK(current.st_mode)
-        or not stat.S_ISDIR(current.st_mode)
-        or (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino)
-        or current.st_uid != uid
-        or stat.S_IMODE(current.st_mode) != 0o700
-    ):
-        raise SystemExit(f"Error: private catalog path changed during convergence: {path}")
-finally:
-    os.close(descriptor)
-PY
+  python3 -IB "$bootstrap_checks" private-directory "$directory" "$SEARCH_CATALOG_RUNTIME_UID"
 }
 converge_private_catalog_directory "$SEARCH_CATALOG_DATA_ROOT/catalog"
 converge_private_catalog_directory "$SEARCH_CATALOG_DATA_ROOT/state/catalog-imports"

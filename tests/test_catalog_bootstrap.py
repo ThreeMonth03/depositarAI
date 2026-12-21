@@ -7,6 +7,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +85,7 @@ class CatalogBootstrapTests(unittest.TestCase):
         fake_bin.mkdir(parents=True)
         for relative in (
             "scripts/bootstrap-catalog.sh",
+            "search/operations/catalog/bootstrap_checks.py",
             "scripts/search-lib.sh",
             "scripts/read_env.py",
             "scripts/search_dictionary_permissions.py",
@@ -91,6 +93,7 @@ class CatalogBootstrapTests(unittest.TestCase):
         ):
             source = REPOSITORY / relative
             destination = project / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
         shutil.copytree(
             REPOSITORY / "deploy" / "config" / "opensearch",
@@ -235,7 +238,9 @@ class CatalogBootstrapTests(unittest.TestCase):
                 HASH_IMAGE_ID,
             )
         environment = os.environ.copy()
-        environment["PATH"] = f"{fake_bin}:/usr/bin:/bin"
+        environment["PATH"] = (
+            f"{fake_bin}:{Path(sys.executable).parent}:/usr/bin:/bin"
+        )
         if (fake_bin / "sha256sum").exists():
             environment.update(
                 FAKE_MODEL_MANIFEST=MODEL_MANIFEST,
@@ -608,7 +613,9 @@ exit 46
         counter = self.base / "openssl-count"
         install_fixture(fake_bin / "openssl", "openssl_generation_failure.sh")
         environment = os.environ.copy()
-        environment["PATH"] = f"{fake_bin}:/usr/bin:/bin"
+        environment["PATH"] = (
+            f"{fake_bin}:{Path(sys.executable).parent}:/usr/bin:/bin"
+        )
         environment["FAKE_OPENSSL_COUNT"] = str(counter)
         result = subprocess.run(
             [
@@ -635,7 +642,9 @@ exit 46
         docker_count = self.base / "bcrypt-docker-count"
         install_fixture(fake_bin / "docker", "docker_bcrypt.sh")
         environment = os.environ.copy()
-        environment["PATH"] = f"{fake_bin}:/usr/bin:/bin"
+        environment["PATH"] = (
+            f"{fake_bin}:{Path(sys.executable).parent}:/usr/bin:/bin"
+        )
         environment["FAKE_DOCKER_LOG"] = str(docker_log)
         environment["FAKE_DOCKER_COUNT"] = str(docker_count)
 

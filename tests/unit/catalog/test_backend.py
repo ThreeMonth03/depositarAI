@@ -929,11 +929,18 @@ class CatalogBackendTests(unittest.TestCase):
         self.assertTrue(all(argv[0] == "git" for argv, _ in self.calls))
 
     def test_dirty_bootstrap_source_fails_before_any_slot_is_created(self):
-        self.dirty_source = "scripts/bootstrap-catalog.sh"
-        with self.assertRaisesRegex(commands.BackendError, "commit"):
-            self.prepare()
-        self.assertFalse((self.config.state_root / "catalogs").exists())
-        self.assertTrue(all(argv[0] == "git" for argv, _ in self.calls))
+        for relative in (
+            "scripts/bootstrap-catalog.sh",
+            "search/operations/catalog/bootstrap_checks.py",
+        ):
+            self.dirty_source = relative
+            with (
+                self.subTest(source=relative),
+                self.assertRaisesRegex(commands.BackendError, "commit"),
+            ):
+                self.prepare()
+            self.assertFalse((self.config.state_root / "catalogs").exists())
+            self.assertTrue(all(argv[0] == "git" for argv, _ in self.calls))
 
     def test_dirty_build_source_fails_before_bootstrap(self):
         self.dirty_source = "deploy/docker/opensearch/Dockerfile"

@@ -212,7 +212,10 @@ class VolumeBootstrapPolicyTests(unittest.TestCase):
             bootstrap.chmod(0o700)
             for name in ("search-lib.sh", "read_env.py"):
                 shutil.copy2(ROOT / "scripts" / name, scripts / name)
-            # The prefix only verifies these helpers exist; neither is invoked.
+            checks = Path("search/operations/catalog/bootstrap_checks.py")
+            (project / checks).parent.mkdir(parents=True)
+            shutil.copy2(ROOT / checks, project / checks)
+            # The prefix only verifies that these helpers exist.
             for name in (
                 "search_dictionary_permissions.py",
                 "search_model_source.py",

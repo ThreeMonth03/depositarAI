@@ -36,6 +36,7 @@ APPROVED_OPENSEARCH_BASE = (
 MAX_SLOTS = 16
 DICTIONARY_ROOT = "deploy/config/opensearch/dictionary/"
 STAGED_FILES = (
+    "search/operations/catalog/bootstrap_checks.py",
     "deploy/config/opensearch/dictionary/mapping.txt",
     "deploy/config/opensearch/dictionary/synonym.txt",
     "deploy/config/opensearch/dictionary/en/stopwords.txt",
@@ -109,6 +110,7 @@ DATA_FILES = (
     "search/operations/catalog/backend.py",
     "search/operations/catalog/vectors.py",
     "search/operations/catalog/writer.py",
+    "search/operations/catalog/embedding_probe.py",
     "search/operations/catalog/schema.py",
     "search/operations/catalog/chunk_boundary.py",
     "search/operations/catalog/chunk_unicode.txt",
@@ -1257,6 +1259,7 @@ def load_legacy(config, plan, bundle, *, repo_root, revision, runner):
         ],
     )
     names = set(STAGED_FILES) - {
+        "search/operations/catalog/bootstrap_checks.py",
         *DICTIONARY_FILES,
         DICTIONARY_ROOT + "SHA256SUMS",
     } | {
