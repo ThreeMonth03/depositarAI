@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
+from unicodedata import category
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -211,8 +212,20 @@ def measure(
     return merged, matches
 
 
+def unicode_escape(char: str) -> str:
+    if ord(char) > 0xFFFF:
+        return json.dumps(char)[1:-1]
+    return f"\\u{ord(char):04x}"
+
+
 def pr_cell(pr: PullRequest) -> str:
     title = re.sub(r"([\\|`*_\[\]#])", r"\\\1", escape(pr.title))
+    title = "".join(
+        unicode_escape(char)
+        if category(char).startswith(("C", "Zl", "Zp"))
+        else char
+        for char in title
+    )
     return f"#{pr.number} {title}"
 
 
