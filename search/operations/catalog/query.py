@@ -70,7 +70,7 @@ class _ProjectionRequests:
 
     def __init__(self, client):
         self.client = client
-        self.failure = None
+        self.failure: dict[str, str] = {}
 
     def request(self, method, path, payload=None, **kwargs):
         phase = PROJECTION_PHASES[path.rsplit("/", 1)[-1]]
@@ -78,16 +78,16 @@ class _ProjectionRequests:
             try:
                 return self.client.request(method, path, payload, **kwargs)
             except Exception as error:
-                self.failure = (phase, failure_kind(error))
+                self.failure.update(phase=phase, transport=failure_kind(error))
                 raise
 
     def run(self, operation, *args):
-        self.failure = None
+        self.failure.clear()
         try:
             return operation(self, *args)
         except projection.ProjectionError as error:
-            if self.failure is not None:
-                error.phase, error.transport = self.failure
+            # The operator CLI classifies the exact exception type.
+            vars(error).update(self.failure)
             raise
 
 
