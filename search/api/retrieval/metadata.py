@@ -348,11 +348,7 @@ def _editions(document, metadata, resources, names):
 
 def _duplicate_key(document, metadata, coverage, urls, names, years):
     title = catalog_comparison_key(document["title"])
-    publisher = catalog_comparison_key(
-        document["organization_title"]
-        or document["organization_name"]
-        or document["organization_id"]
-    )
+    publisher = document["organization_id"]
     if not urls or not title or not publisher:
         return None
     editions = _editions(document, metadata, metadata["resources"], names)
