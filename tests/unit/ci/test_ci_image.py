@@ -322,6 +322,43 @@ def test_container_lane_classification():
     assert not ci_image.container_lane("network-probe")
 
 
+@pytest.mark.parametrize("snapshot", [True, False])
+def test_network_probe_mounts_have_no_nested_targets(monkeypatch, snapshot):
+    scratch = Path("/ci-scratch")
+    checkout = scratch / "source" if snapshot else Path("/checkout")
+    temporary = scratch / "network-probe" if snapshot else Path("/ci-temp")
+    runner = Path("/tmp/worktree/tree") if snapshot else checkout
+    git_dir = checkout / ".git"
+    monkeypatch.setattr(ci_image, "ROOT", runner)
+    monkeypatch.setattr(
+        ci_image.subprocess,
+        "check_output",
+        lambda *_args, **_options: f"{git_dir}\n{git_dir}\n{checkout}\n",
+    )
+    lane = "network-probe"
+    command = ci_image.default_command(checkout, lane)
+    argv = ci_image.run_command(
+        checkout,
+        Path("/environment"),
+        scratch,
+        "image",
+        lane,
+        command,
+        temporary=temporary,
+        disk_tmp=True,
+        offline=True,
+    )
+    binds = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--mount"]
+    source = runner / "scripts/ci/ci_image_probe.py"
+    probe = "/opt/ci-image-probe.py"
+    assert f"type=bind,src={source},dst={probe},readonly" in binds
+    assert argv[-4:] == ["python3", "-I", "-B", probe]
+    assert f"type=bind,src={temporary},dst=/tmp" in binds
+    targets = {Path(bind.split(",dst=")[1].split(",")[0]) for bind in binds}
+    for target in targets:
+        assert targets.isdisjoint(target.parents)
+
+
 @pytest.mark.skipif(
     os.environ.get("CI_IMAGE_PROBE") != "1",
     reason="requires the locally built CI image and lock environment",
@@ -366,7 +403,7 @@ def test_short_temp_path_is_bound_at_same_location(tmp_path, monkeypatch):
         ci_image, "docker_run", lambda _network, **_options: []
     )
     monkeypatch.setattr(
-        ci_image, "checkout_mount", lambda _checkout, *, readonly: []
+        ci_image, "checkout_mount", lambda _checkout, **_options: []
     )
     scratch, temporary = tmp_path / "receipts", tmp_path / "t"
     argv = ci_image.run_command(
