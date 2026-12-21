@@ -66,7 +66,7 @@ depositar AI runs on a private test deployment. Public access has yet to open.
 | --- | --- | --- |
 | Use depositar AI | [Get started](docs/guide/index.md), [search guide](docs/guide/using-search.md) | [Documentation index](docs/README.md) |
 | Deploy and operate on premises with k3s and Helm | [Operations guide](docs/guide/operations.md), [Helm prerequisites](docs/guide/operations.md#k3s-offline-prep), [site recovery](docs/guide/operations.md#k3s-recovery) | [Deployment assets](deploy/README.md), [model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) |
-| Understand the system | [Architecture](docs/guide/architecture.md) | [Conversation API](docs/API.md), [technical reference](docs/REFERENCE.md) |
+| Understand the system | [Architecture](docs/guide/architecture.md), [reading the code](docs/guide/reading-the-code.md) | [Conversation API](docs/API.md), [technical reference](docs/REFERENCE.md) |
 | Develop and contribute | [Development guide](docs/guide/development.md), [preview the handbook](docs/guide/development.md#preview-handbook) | [Contributing](CONTRIBUTING.md), [style guide](STYLE.md), [search source map](search/README.md) |
 
 ## Data source and disclaimer
