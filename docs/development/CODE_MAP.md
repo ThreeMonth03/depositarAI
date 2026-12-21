@@ -2,8 +2,8 @@
 
 Use this map to follow a search from the browser to the returned dataset cards
 and AI overview, then trace the catalog that supplies their data. The
-[architecture guide](../guide/architecture.md#how-one-search-works) shows
-the full request flow.
+[architecture guide](../guide/architecture.md#what-happens-when-someone-searches)
+shows the full request flow.
 
 The [planned Python package rename](https://github.com/ThreeMonth03/depositarAI/issues/838)
 will move `search/` to `src/depositarai/` in one pass alongside a catalog recipe
