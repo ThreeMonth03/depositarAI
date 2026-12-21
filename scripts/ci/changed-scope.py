@@ -12,8 +12,11 @@ from pathlib import Path
 PATH_SCOPES = {
     "docs": (
         "docs/guide/**",
+        "scripts/ci/docs-env.sh",
         "dependencies/**",
         "scripts/ci/install-*.sh",
+        "scripts/ci/install_python_profile.py",
+        "scripts/ci/python-profiles.json",
         "scripts/ci/tools.env",
         "scripts/ci/github-env.sh",
         "mkdocs.yml",

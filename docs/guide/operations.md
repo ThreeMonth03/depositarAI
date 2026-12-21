@@ -2924,7 +2924,9 @@ python3 scripts/edge_tls.py vm-downtime --vm-dir "${EDGE_TLS_VM_DIR:?}" \
 Node.js、Playwright 和 Chromium。第一次準備工具時，在 checkout 根目錄執行：
 
 ```sh
-npm --prefix web ci --ignore-scripts
+bash scripts/ci/install-node.sh "$HOME/.local/depositarai-node"
+export PATH="$HOME/.local/depositarai-node/bin:$PATH"
+bash scripts/ci/install-npm.sh web
 (cd web && npm exec -- playwright install chromium)
 ```
 

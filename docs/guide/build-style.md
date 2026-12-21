@@ -95,15 +95,22 @@ Review frozen OpenSearch inputs under the catalog recipe rules tracked in
 downloads via `curl`, `wget`, or `gh release download`. It scans tracked
 shell, Makefiles, workflow commands, Python strings and argument lists,
 Dockerfile `RUN` instructions, and shell examples in Markdown. The policy
-allows specific installer files and recognizes information requests and
-download probes that discard the response.
+allows specific installer files, information and HEAD requests, and responses
+discarded to `/dev/null`. A command that prints the response is a probe only
+when it is the whole line, or a plain `NAME=$(...)` capture, without pipes,
+redirects, substitutions or command lists. It may use only options that never
+write a file or read a configuration, and `wget` also needs `--spider`. A
+Python argument list qualifies only when it is literal and is the sole input
+of a call that keeps no output.
 
 `scripts/ci/remaining-install-sites.json` records inherited sites by path,
 command, fingerprint, count, and planned removal phase. For example, the
-web-nginx Dockerfile still has an inline npm install. Some hosted setup
-steps, including the handbook dependency install, still use direct
-commands too. When you remove a retained command, delete its entry or
-reduce its count. The check rejects growth and stale entries.
+web-nginx Dockerfile still has an inline npm install. The document source
+fetcher retains its bounded runtime download of public data. The hosted
+handbook uses `scripts/ci/docs-env.sh` to install the locked `docs` profile.
+When you remove a retained command, run
+`python3 -m scripts.ci.install_policy --prune` from the repository root.
+The check rejects growth and stale entries.
 
 ## Images
 

@@ -1,6 +1,9 @@
 {
   "api": {"groups": ["api"], "python": "==3.13", "artifacts": "wheels"},
   "audit": {"groups": ["audit"], "python": "==3.13", "artifacts": "wheels"},
+  "build-backend": {
+    "groups": ["build-backend"], "python": ">=3.12", "artifacts": "wheels"
+  },
   "checkout": {
     "groups": ["checkout"], "python": "==3.13",
     "artifacts": "wheels", "export": "requirements.txt"

@@ -37,7 +37,7 @@ jobs:
           node-version: ${{ steps.ci-tools.outputs.node }}
           package-manager-cache: false
       - name: Install the locked detector
-        run: npm ci --prefix scripts/ci/jscpd --ignore-scripts --no-audit --no-fund
+        run: bash scripts/ci/install-npm.sh scripts/ci/jscpd
       - name: Install checkout test dependencies
         # Load the action from the exact source checkout under a read-only token.
         uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]

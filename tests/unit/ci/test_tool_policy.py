@@ -1,8 +1,11 @@
 """Fixtures for the single-source CI tool rules."""
 
+import json
 import unittest
 from collections import Counter
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from scripts.ci import install_policy, pin_policy, tool_policy
 
@@ -168,6 +171,138 @@ class ToolPolicyTests(unittest.TestCase):
             ),
             [],
         )
+
+    def test_whole_http_probes_do_not_add_install_sites(self):
+        curl = "curl"
+        wget = "wget"
+        fence = chr(96) * 3
+        url = "https://example.test/healthz"
+        probes = (
+            ("check.sh", f'{curl} --fail --silent "http://$host/"'),
+            (
+                "check.sh",
+                f"{curl} -fsSL -H 'Accept: text/html' -w '%{{http_code}}' "
+                f"--max-time 5 {url}",
+            ),
+            (
+                "check.sh",
+                f'{curl} -X HEAD --retry 2 --connect-timeout 3 --cacert "$ca"'
+                f" \\\n  --resolve example.test:443:127.0.0.1 {url}",
+            ),
+            ("check.sh", f'page=$({curl} -fsS --cacert "$ca" "$origin/")'),
+            ("check.sh", f"{wget} -q --spider -T 2 {url}"),
+            ("check.sh", f"{wget} --spider --timeout=2 {url}"),
+            ("check.sh", f"{curl} -o /dev/null {url} && {curl} -I {url}"),
+            ("check.sh", f"{wget} -q -O /dev/null {url} 2>headers"),
+            ("guide.md", f"{fence}sh\n{curl} -fsS {url}\n{fence}\n"),
+            ("probe.py", f'run(["{curl}", "-fsS", "{url}"], check=True)'),
+        )
+        for path, probe in probes:
+            with self.subTest(probe=probe):
+                self.assertEqual(list(install_policy.scan(path, probe)), [])
+
+    def test_downloads_and_shell_uses_are_install_sites(self):
+        curl = "curl"
+        wget = "wget"
+        fence = chr(96) * 3
+        url = "https://example.test/payload"
+        get = f"{curl} -fsSL {url}"
+        shell = (
+            *(f'sh -c "$({get})"', f"bash <({get})", f"source <({get})"),
+            *(f'eval "$({curl} {url})"', f'python -c "$({get})"'),
+            *(f's=$({curl} {url}); bash -c "$s"', f"{get} | sh"),
+            *(f"{curl} $(cat u) | bash", f"{curl} $(cat u) -o artifact"),
+            *(f'{curl} -fsS "$(cat u)"', f"{curl} $options {url}"),
+            *(f"{curl} -sRo artifact {url}", f"{curl} -Lio artifact {url}"),
+            *(f"{curl} -4o artifact {url}", f"{curl} -fsSLRO {url}"),
+            *(f"{curl} -ZO {url}", f"{curl} -K config {url}"),
+            *(f"{curl} --config config {url}", f"# a | b |\n{get} | sh"),
+            *(f"# note \\\n{get} | sh", f"{{ {curl} {url}; }} > artifact"),
+            *(f"({curl} {url}) > artifact", f"> artifact {curl} {url}"),
+            *(f"{curl} --remote-name {url}", f"{curl} {url} >> artifact"),
+            *(f"{curl} {url} &> artifact", f"{curl} -o - {url}"),
+            *(f"{curl} --trace-ascii dump {url}", f"{curl} --remote-na {url}"),
+            *(f"{curl} --outp artifact {url}", f"{curl} {url}>artifact"),
+            *(f"{get}|grep -v skip | env bash", f"{curl} -sSLoartifact {url}"),
+            *(f"{curl} --output=artifact {url}", f"{curl} -fsSLOJ {url}"),
+            *(f"{curl} --dump-header h {url}", f"{curl} {url} | jq . >out"),
+            *(f"{curl} {url} | grep -q OK", f"{curl} --max-filesize 9 {url}"),
+            *(f"{curl} -w '%output{{x}}' {url}", f"{curl} -H @headers {url}"),
+            *(f"{curl} -X POST {url}", f"{curl} -fsS -- {url}"),
+            *(f'p=$({curl} {url}) && sh -c "$p"', f"export p=$({curl} {url})"),
+            *(f"{wget} {url}", f"{wget} -O- {url}", f"{wget} -O- {url}|sh"),
+            *(f"{wget} -qO- {url} | grep -q OK", f"{wget} -Oartifact {url}"),
+            f"{wget} --output-document=artifact {url}",
+        )
+        python = (
+            *(", stdout=fh", ", capture_output=True", ", **options"),
+            ", -1, None, None, fh",
+        )
+        cases = (
+            *(("fetch.sh", source) for source in shell),
+            ("x.yml", f"jobs: {{a: {{steps: [{{run: 'bash <({get})'}}]}}}}"),
+            ("Dockerfile", f'RUN bash -c "$({get})"'),
+            ("guide.md", f'{fence}sh\nsh -c "$({get})"\n{fence}\n'),
+            *(
+                ("x.py", f'run(["{curl}", "-fsS", "{url}"]{p})')
+                for p in python
+            ),
+            ("x.py", f'check_output(["{curl}", "-fsS", "{url}"])'),
+            ("x.py", f'command = ["{curl}", "-fsS", "{url}"]'),
+            ("x.py", f'run(["{curl}", "-fsS", url])'),
+        )
+        for path, source in cases:
+            with self.subTest(source=source):
+                self.assertTrue(list(install_policy.scan(path, source)))
+
+    def test_write_options_cannot_join_the_probe_allowlist(self):
+        url = "https://example.test/x"
+        writes = {
+            "curl": "-o -O -D -K -J -c --output --output-dir --remote-name "
+            "--remote-name-all --remote-header-name --dump-header --config "
+            "--trace --trace-ascii --cookie-jar --etag-save --stderr",
+            "wget": "-O -o -a -P -r -m -K -x -e --output-document --mirror "
+            "--output-file --append-output --directory-prefix --recursive "
+            "--execute --config",
+        }
+        for tool, options in writes.items():
+            base = f"{tool} -s" if tool == "curl" else f"{tool} --spider -q"
+            for option in options.split():
+                forms = [f"{tool} {option}", f"{base} {option}"]
+                if option.startswith("--"):
+                    forms.append(f"{base} {option}=artifact")
+                else:
+                    forms.append(f"{base}{option[1]}")
+                for form in forms:
+                    command = f"{form} artifact {url}"
+                    with self.subTest(command=command):
+                        self.assertTrue(
+                            list(install_policy.scan("probe.sh", command))
+                        )
+
+    def test_prune_preserves_phases_and_refuses_new_sites(self):
+        npm = "npm"
+        (existing,) = install_policy.scan("Dockerfile", f"RUN {npm} ci")
+        (added,) = install_policy.scan("new.sh", f"{npm} ci")
+        site, _ = existing
+        with TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            baseline = repo / install_policy.BASELINE
+            baseline.parent.mkdir(parents=True)
+            source = "[\n  " + json.dumps([*site, 2, 4]) + "\n]\n"
+            baseline.write_text(source)
+            with patch.object(
+                install_policy, "inventory", return_value=[existing, added]
+            ):
+                self.assertTrue(install_policy.prune(repo))
+            self.assertEqual(baseline.read_text(), source)
+            with patch.object(
+                install_policy, "inventory", return_value=[existing]
+            ):
+                self.assertEqual(install_policy.prune(repo), [])
+            self.assertEqual(
+                baseline.read_text(), source.replace(", 2, 4]", ", 1, 4]")
+            )
 
     def test_runtime_inputs_need_the_manifest_step(self):
         manifest_step = {"id": "ci-tools", "run": tool_policy.VERSION_STEP}

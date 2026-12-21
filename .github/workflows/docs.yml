@@ -52,20 +52,7 @@ jobs:
           python-version: ${{ steps.ci-tools.outputs.python }}
       - name: Install locked documentation dependencies
         if: steps.scope.outputs.run != 'false'
-        run: |
-          python -m venv "$RUNNER_TEMP/depositar-docs"
-          docs_python="$RUNNER_TEMP/depositar-docs/bin/python"
-          bash scripts/ci/install-uv.sh "$RUNNER_TEMP/bin"
-          uv="$RUNNER_TEMP/bin/uv"
-          "$uv" export --quiet --project dependencies --frozen --no-python-downloads \
-            --only-group build-backend -o "$RUNNER_TEMP/docs-backend.txt"
-          "$docs_python" -m pip install --disable-pip-version-check --require-hashes \
-            --only-binary=:all: -r "$RUNNER_TEMP/docs-backend.txt"
-          "$uv" export --quiet --project dependencies --frozen --no-python-downloads \
-            --only-group docs -o "$RUNNER_TEMP/doc-requirements.txt"
-          "$docs_python" -m pip install --disable-pip-version-check --require-hashes \
-            --no-build-isolation --only-binary=:all: --no-binary=jieba \
-            -r "$RUNNER_TEMP/doc-requirements.txt"
+        run: bash scripts/ci/docs-env.sh "$RUNNER_TEMP/depositar-docs"
       - name: Build reader handbook
         if: steps.scope.outputs.run != 'false'
         env:
