@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -114,8 +115,10 @@ def check_closing_references(info):
         raise ValueError("GitHub closing references differ from Issue section")
 
 
-def candidate(number):
+def candidate(number, *, approved_head=None):
     info = json.loads(pr("view", number, "--json", PR_FIELDS))
+    if approved_head is not None and info["headRefOid"] != approved_head:
+        raise ValueError("PR head differs from the approved head")
     if info["state"] != "OPEN" or info["baseRefName"] != "main":
         raise ValueError("expected an open PR targeting main")
     author = (info["author"] or {}).get("login", "").casefold()
@@ -394,11 +397,12 @@ def reread_after_push(number, info, head):
     raise ValueError("pushed PR head not visible on GitHub; retry")
 
 
-def merge(number, required, result):
-    info = candidate(number)
+def merge(number, approved_head, required, result):
+    info = candidate(number, approved_head=approved_head)
     require_green_main(info)
     base = fetch_main()
     head = update_head(number, info, base, result)
+    result["head"] = head
     rebased = head != info["headRefOid"]
     if rebased:
         info = reread_after_push(number, info, head)
@@ -454,12 +458,14 @@ def detail(exc):
     return error.strip() if isinstance(error, str) and error else str(exc)
 
 
-def batch(numbers):
+def batch(approvals):
     status = 0
-    for number in numbers:
+    for number, approved_head in approvals:
         result = {"pr": number, "code": 0}
         try:
-            result.update(merge(number, required_checks(), result))
+            result.update(
+                merge(number, approved_head, required_checks(), result)
+            )
         except ChecksFailed as exc:
             result.update(code=1, error=detail(exc))
         except Conflict as exc:
@@ -473,12 +479,21 @@ def batch(numbers):
     return status
 
 
+def parse_approval(value):
+    match = re.fullmatch(r"([0-9]+)@([0-9a-fA-F]{40})", value)
+    if not match or int(match[1]) < 1:
+        raise argparse.ArgumentTypeError(
+            "expected NUMBER@HEADSHA with a positive number and 40-hex SHA"
+        )
+    return int(match[1]), match[2].lower()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("prs", metavar="PR", type=int, nargs="+")
+    parser.add_argument(
+        "prs", metavar="NUMBER@HEADSHA", type=parse_approval, nargs="+"
+    )
     args = parser.parse_args(argv)
-    if min(args.prs) < 1:
-        parser.error("PR numbers must be positive")
     try:
         common = Path(git("rev-parse", "--git-common-dir"))
         with (common / "merge-pr.lock").open("a") as lock:

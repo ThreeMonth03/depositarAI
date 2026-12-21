@@ -254,8 +254,31 @@ def fake(tmp_path, monkeypatch):
 
 
 def result(capsys, code):
-    assert merge_pr.main(["42"]) == code
+    assert merge_pr.main([f"42@{HEAD}"]) == code
     return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(
+    "ref", ["42", "42@abc", f"42@{'b' * 64}", f"0@{HEAD}"]
+)
+def test_merge_requires_full_approved_head(fake, capsys, ref):
+    with pytest.raises(SystemExit) as exc:
+        merge_pr.main([ref])
+    assert exc.value.code == 2
+    assert "40-hex SHA" in capsys.readouterr().err
+    assert not fake.calls
+
+
+def test_changed_approved_head_stops_before_updates(fake, capsys):
+    fake.behind = True
+    assert merge_pr.main([f"42@{OLD_BASE}"]) == 2
+    outcome = json.loads(capsys.readouterr().out)
+    assert "differs from the approved head" in outcome["error"]
+    assert not any(call[3:4] == ("fetch",) for call in fake.calls)
+    assert not any(
+        call[:2] == ("gh", "pr") and call[2] in {"ready", "merge"}
+        for call in fake.calls
+    )
 
 
 def test_red_main_stops_before_rebase(fake, capsys):
@@ -410,7 +433,9 @@ def test_stray_commit_directive(fake, capsys):
 
 def test_draft_rebase_requires_receipt_for_new_tree(fake, capsys):
     fake.behind = True
-    assert REBASED in result(capsys, 2)["error"]
+    outcome = result(capsys, 2)
+    assert outcome["head"] == REBASED
+    assert REBASED in outcome["error"]
     (push,) = [call for call in fake.calls if call[3:4] == ("push",)]
     assert f"--force-with-lease=refs/heads/topic:{HEAD}" in push
     assert push[-1] == f"{REBASED}:refs/heads/topic"
@@ -551,7 +576,7 @@ def test_tree_mismatch_after_merge(fake, capsys):
 
 
 def test_queue_continues_and_merges_exact_head(fake, capsys):
-    assert merge_pr.main(["41", "42"]) == 2
+    assert merge_pr.main([f"41@{HEAD}", f"42@{HEAD.upper()}"]) == 2
     first, second = map(json.loads, capsys.readouterr().out.splitlines())
     assert first["code"] == 2
     assert second == {
@@ -573,7 +598,7 @@ def test_queue_continues_and_merges_exact_head(fake, capsys):
 def test_lock_refuses_second_invocation(fake):
     with (fake.directory / "merge-pr.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        assert merge_pr.main(["42"]) == 2
+        assert merge_pr.main([f"42@{HEAD}"]) == 2
     assert not any(call[0] == "gh" for call in fake.calls)
 
 
