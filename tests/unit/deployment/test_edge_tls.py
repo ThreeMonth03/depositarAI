@@ -39,6 +39,7 @@ BASELINE_FIXTURE = (
     "440a97e201cd4f78600bddb61c2641e20be54ebc:"
     "tests/unit/deployment/edge_rollback_fixture.py"
 )
+ROLLBACK_RUNBOOK = "9a1e590297c99d07b14ef4064ec105c959d21b44"
 
 
 class OriginRunner(FakeRunner):
@@ -1132,13 +1133,21 @@ class EdgeOriginTests(unittest.TestCase):
         restored = preflight(baseline)
         self.assertEqual(restored.returncode, 0, restored.stderr)
 
-        handbook = (
-            Path(__file__).resolve().parents[3] / "docs/guide/operations.md"
-        ).read_text()
-        anchor = 'id="rollback-office-edge-tls"'
-        self.assertIn(anchor, handbook)
-        rollback = handbook.split(anchor, 1)[1]
-        rollback = rollback.split("\n## ", 1)[0]
+        guide = "docs/guide/operations.md"
+        handbook = (Path(__file__).resolve().parents[3] / guide).read_text()
+        anchor = "rollback-office-edge-tls"
+        section = f'id="{anchor}"'
+        self.assertIn(section, handbook)
+        current = handbook.split(section, 1)[1].split("\n## ", 1)[0]
+        self.assertIn("](#k3s-recovery)", current)
+        self.assertIn("](#k3s-release-rollback)", current)
+        self.assertIn(f"/blob/{ROLLBACK_RUNBOOK}/{guide}#{anchor})", current)
+
+        archived = subprocess.check_output(
+            ["git", "show", f"{ROLLBACK_RUNBOOK}:{guide}"], text=True
+        )
+        self.assertIn(section, archived)
+        rollback = archived.split(section, 1)[1].split("\n## ", 1)[0]
         self.assertNotIn("switch-gateway", rollback)
         stages = (
             "build-images",
@@ -1146,6 +1155,7 @@ class EdgeOriginTests(unittest.TestCase):
             "stop edge",
             "stop-origin",
             "stop-gateway --for-update",
+            "stop-release",
             "rollback_cli start-inference",
         )
         offsets = [rollback.index(stage) for stage in stages]

@@ -576,9 +576,27 @@ class NativeGatewayPreflightTests(unittest.TestCase):
                 returncode=0,
             )
         self.assertEqual(
-            argv[:6], ["docker", "exec", "-i", API_ID, "curl", "--disable"]
+            argv,
+            [
+                "docker",
+                "exec",
+                "-i",
+                API_ID,
+                "curl",
+                "--disable",
+                "--silent",
+                "--noproxy",
+                "*",
+                "--max-time",
+                "5",
+                "--dump-header",
+                "-",
+                "--output",
+                "/dev/null",
+                "--config",
+                "-",
+            ],
         )
-        self.assertEqual(argv[-2:], ["--config", "-"])
         self.assertIn(
             b"http://127.0.0.1:8081/_depositar_check", options["input"]
         )

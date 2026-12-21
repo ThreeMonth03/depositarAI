@@ -944,7 +944,6 @@ class PayloadBoundaryTests(unittest.TestCase):
         boundaries = {
             "contract": ("plan", "archive"),
             "plan": ("archive",),
-            "archive": ("plan",),
         }
         for name, forbidden in boundaries.items():
             with self.subTest(owner=name):
@@ -955,6 +954,7 @@ class PayloadBoundaryTests(unittest.TestCase):
                         tuple(owner + value for value in forbidden),
                     ),
                 )
+        self.assertFalse((directory / "archive.py").exists())
         self.assertFalse((directory.parent / "product_package.py").exists())
         for path in directory.parent.rglob("*.py"):
             self.assertNotIn(
