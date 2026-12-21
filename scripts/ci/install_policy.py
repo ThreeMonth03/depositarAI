@@ -43,6 +43,33 @@ REVIEWED_PYTHON_PROBES = {
         "c5bd0266cad9a47dd0c8bb5aa9d8fbc444e02e946bd453faa3b65383938327da",
     ),
 }
+DOCUMENT_SOURCE = "search/operations/documents/source.py"
+# The runner captures bytes through bounded Python pipes with no shell.
+DOCUMENT_FETCH_RUNNER = (
+    "f27de7118419ae29159e890c8ce94e3fd2cb397aeac540124093512913eed14b"
+)
+DOCUMENT_FETCH_ARGS = (
+    repr("curl"),
+    *map(
+        repr,
+        shlex.split(
+            "-q --globoff --silent --show-error --fail --include "
+            "--proxy '' --noproxy '*' --proto =https --proto-redir =https "
+            "--max-redirs 0 --connect-timeout 5 --max-time"
+        ),
+    ),
+    "str(DEADLINE_SECONDS)",
+    repr("--max-filesize"),
+    "str(MAX_FILE_BYTES)",
+    *map(
+        repr,
+        shlex.split(
+            "--header 'Accept-Encoding: identity' "
+            "--user-agent depositar-resource-profile/1"
+        ),
+    ),
+    "resource['url']",
+)
 TEXT_SUFFIXES = {
     ".sh",
     ".bash",
@@ -140,6 +167,23 @@ PROBE_OPTIONS = {
 }
 WGET_BODY_DISCARD = {"-O", "--output-document", "--spider"}
 WGET_LOG_DISCARD = {"-o", "--output-file", "-a", "--append-output", "--quiet"}
+QUOTED_VARIABLE = r'"\$[a-zA-Z_][a-zA-Z_0-9]*"'
+# Match the whole line. The credential pipe requires /dev/stdin as netrc.
+OPERATOR_JSON_READ = re.compile(
+    r"(?P<stdin_netrc>printf\s+'machine %s login admin password %s\\n'\s+"
+    rf"{QUOTED_VARIABLE}\s+{QUOTED_VARIABLE}\s+\|\s+)?"
+    r"curl\s+--disable\s+--fail\s+--silent\s+--show-error\s+"
+    r"--max-time\s+[1-9][0-9]*\s+--max-filesize\s+[1-9][0-9]*\s+"
+    r"--noproxy\s+'\*'\s+--proto\s+'=https'\s+"
+    rf"--cacert\s+{QUOTED_VARIABLE}\s+--netrc-file\s+"
+    rf"(?(stdin_netrc)/dev/stdin|{QUOTED_VARIABLE})\s+"
+    rf"(?:--connect-to\s+{QUOTED_VARIABLE}\s+)?"
+    r"(?:--header\s+'Content-Type: application/json'\s+"
+    rf"--data-raw\s+{QUOTED_VARIABLE}\s+)?"
+    rf"--url\s+{QUOTED_VARIABLE}\s+\|\s+jq\s+-e\s+"
+    rf"(?:--arg\s+[a-zA-Z_][a-zA-Z_0-9]*\s+{QUOTED_VARIABLE}\s+)*"
+    r"'[^']+'\s+>/dev/null"
+)
 FENCE = re.compile(
     r"(?ms)^([ \t]*)(?P<fence>(?P<marker>\x60|~)(?P=marker){2,})"
     r"(?:sh|bash|shell|zsh|console|make|dockerfile)[^\n]*\n"
@@ -250,6 +294,8 @@ def site(path: str, command: str, line: str) -> Site:
 def command_sites(path: str, text: str, start: int):
     for line, lineno in logical_lines(text, start):
         line = line.strip()
+        if path.endswith(".md") and OPERATOR_JSON_READ.fullmatch(line):
+            continue
         if line and not line.startswith("#"):
             for command in site_commands(path, text, line):
                 yield site(path, command, line), lineno
@@ -445,6 +491,68 @@ def reviewed_probe_lines(path: str, source: str, digest: str) -> range:
     return range(0)
 
 
+def document_fetch_call(node: ast.expr) -> tuple[Site, int] | None:
+    if (
+        not isinstance(node, ast.Call)
+        or not isinstance(node.func, ast.Name)
+        or node.func.id != "_run"
+        or node.keywords
+        or len(node.args) != 1
+    ):
+        return None
+    (args,) = node.args
+    if not isinstance(args, ast.List) or (
+        tuple(map(ast.unparse, args.elts)) != DOCUMENT_FETCH_ARGS
+    ):
+        return None
+    argv = python_argv(args, node, ARGV_TOOLS)
+    assert argv is not None
+    return site(DOCUMENT_SOURCE, "curl", argv), args.lineno
+
+
+def document_fetch_site(source: str) -> tuple[Site, int] | None:
+    functions = {
+        node.name: node
+        for node in ast.parse(source, filename=DOCUMENT_SOURCE).body
+        if isinstance(node, ast.FunctionDef)
+    }
+    runner = functions.get("_run")
+    fetch = functions.get("fetch")
+    if runner is None or fetch is None:
+        return None
+    region = ast.get_source_segment(source, runner)
+    if (
+        region is None
+        or hashlib.sha256(region.encode()).hexdigest() != DOCUMENT_FETCH_RUNNER
+    ):
+        return None
+    sites = [
+        finding
+        for statement in fetch.body
+        if isinstance(statement, ast.Assign)
+        and (finding := document_fetch_call(statement.value)) is not None
+    ]
+    return sites[0] if len(sites) == 1 else None
+
+
+def unreviewed_commands(path: str, source: str):
+    data_fetch = (
+        document_fetch_site(source) if path == DOCUMENT_SOURCE else None
+    )
+    tool, digest = REVIEWED_PYTHON_PROBES.get(path, ("", ""))
+    reviewed = (
+        reviewed_probe_lines(path, source, digest) if digest else range(0)
+    )
+    for block, lineno in command_blocks(path, source):
+        if not isinstance(block, Argv):
+            block = yield from shell_array_sites(path, block, lineno)
+        for finding, line in command_sites(path, block, lineno):
+            if (finding, line) == data_fetch:
+                data_fetch = None
+            elif finding.command != tool or line not in reviewed:
+                yield finding, line
+
+
 def scan(path: str, source: str):
     file = Path(path)
     if not (
@@ -462,16 +570,7 @@ def scan(path: str, source: str):
         return
     if "templates" in file.parts and "{{" in source:
         source = yield from template_downloads(path, source)
-    tool, digest = REVIEWED_PYTHON_PROBES.get(path, ("", ""))
-    reviewed = (
-        reviewed_probe_lines(path, source, digest) if digest else range(0)
-    )
-    for block, lineno in command_blocks(path, source):
-        if not isinstance(block, Argv):
-            block = yield from shell_array_sites(path, block, lineno)
-        for finding, line in command_sites(path, block, lineno):
-            if finding.command != tool or line not in reviewed:
-                yield finding, line
+    yield from unreviewed_commands(path, source)
 
 
 def template_downloads(path: str, source: str):
@@ -586,8 +685,10 @@ def prune(repo: Path) -> list[str]:
         if (count := observed[Site(name, command, fingerprint)])
     ]
     entries = ",\n".join("    " + json.dumps(row) for row in rows)
+    if entries:
+        entries = f"\n{entries}\n  "
     path.write_text(
-        f'{{\n  "version": {version},\n  "sites": [\n{entries}\n  ]\n}}\n'
+        f'{{\n  "version": {version},\n  "sites": [{entries}]\n}}\n'
     )
     return []
 

@@ -253,14 +253,6 @@
       ]
     }
   },
-  "Runbook commands use project-defined service endpoints and loopback listeners.": {
-    "docs/guide/operations.md": {
-      "host_port": [
-        "a1f13fa2a28999e5933682e325d049c3bebe6a88478423d83118c82614bd459b",
-        "f9ea73f8690db7081dfb29719277bf85c4da7ec5ba4b8a6e51937d210e8433b6"
-      ]
-    }
-  },
   "Sample environment files illustrate local binds and synthetic ingress and backend settings.": {
     "deploy/env/public-entry.example.json": {
       "private_ipv4": [

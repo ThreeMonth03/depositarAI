@@ -104,13 +104,32 @@ response discard or spider mode, and quiet mode or a log destination of
 Python argument lists must be passed directly to a call. The reviewed gateway
 and antibot probes bind their generated arguments to exact source regions.
 Standalone help and version commands are allowed.
+
+Operator JSON checks in Markdown shell examples use the restricted curl form
+below. It has literal time and size limits, an HTTPS URL and a CA file.
+Credentials go in a netrc file, or on standard input with
+`--netrc-file /dev/stdin`, and never on the command line. For a local
+port-forward, add `--connect-to "$address"` after `--netrc-file`. For a JSON
+request body, add `--header 'Content-Type: application/json' --data-raw "$body"`
+before `--url`. End the pipeline with `jq -e`, a quoted filter and
+`>/dev/null`, and put any `--arg NAME "$value"` options before the filter.
+
+```sh
+curl --disable --fail --silent --show-error --max-time 10 --max-filesize 1048576 \
+  --noproxy '*' --proto '=https' --cacert "$ca" --netrc-file "$netrc" \
+  --url "$url" | jq -e '.ready == true' >/dev/null
+```
+
 The extractor verifies each JAR against its own lock. Shared tool-installer
 edits leave the extractor recipe identity unchanged.
 
 `scripts/ci/remaining-install-sites.json` records inherited sites by path,
-command, fingerprint, count, and planned removal phase. The document source
-fetcher retains its bounded runtime download of public data. The hosted
-handbook uses `scripts/ci/docs-env.sh` to install the locked `docs` profile.
+command, fingerprint, count and planned removal phase. It is now empty. The
+document source download is not an install: the policy classifies it as a
+data fetch, matching its fixed curl arguments and the reviewed Python runner
+that validates the response and stores it in the document cache.
+The hosted handbook uses `scripts/ci/docs-env.sh` to install the locked
+`docs` profile.
 When you remove a retained command, run
 `python3 -m scripts.ci.install_policy --prune` from the repository root.
 The check rejects growth and stale entries.

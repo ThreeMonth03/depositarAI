@@ -559,11 +559,14 @@ chunk 需要重算，就計為一份 miss。先驗證所有候選 donor，再計
      password=$(kubectl -n depositarai-shadow get secret "$STAGING_SECRET" \
        -o go-template='{{index .data "opensearch_admin_password"}}' | base64 --decode)
      [[ "$password" =~ ^[a-f0-9]{64}$ ]]
-     printf 'user = "admin:%s"\n' "$password" \
-       | curl --disable --config - --fail --silent --show-error --max-time 10 --noproxy '*' \
-         --cacert "$SHADOW_CA_FILE" --connect-to opensearch-search:9200:127.0.0.1:19200 \
-         https://opensearch-search:9200/_plugins/_security/authinfo \
-       | jq -e '.user_name == "admin" and (.roles | index("all_access") != null)'
+     auth_host=opensearch-search
+     auth_address="$auth_host:9200:127.0.0.1:19200"
+     auth_url="https://$auth_host:9200/_plugins/_security/authinfo"
+     printf 'machine %s login admin password %s\n' "$auth_host" "$password" | \
+       curl --disable --fail --silent --show-error --max-time 10 --max-filesize 1048576 \
+       --noproxy '*' --proto '=https' --cacert "$SHADOW_CA_FILE" --netrc-file /dev/stdin \
+       --connect-to "$auth_address" --url "$auth_url" \
+       | jq -e '.user_name == "admin" and (.roles | index("all_access") != null)' >/dev/null
    )
    ~~~
 
@@ -1654,23 +1657,29 @@ rm -f -- "$CPU_STATE/cordon.done"
    ```
 
    確認 port-forward 程序仍在執行，且日誌顯示 `Forwarding from 127.0.0.1:29200 -> 9200`。
-   在已定義窗口函式的另一個操作 shell 透過該 forward 查詢。使用 `shadow-query` 查詢認證與私有 CA，另以管理者的唯讀設定查詢核對
-   write block。核對失敗時停止，不啟動 UI。
+   In the shell that defines the window functions, use the shadow CA in
+   `SHADOW_CA_FILE` and private netrc files for the loopback host. Set
+   `SHADOW_QUERY_NETRC` to the `shadow-query` credentials and
+   `SHADOW_ADMIN_NETRC` to the admin credentials. Set each file mode to 0600.
+   Stop before starting the UI if the fixture query or write-block check fails.
 
    ```bash
    set -euo pipefail
    index=depositar-shadow-fixture
    id=00000000-0000-4000-8000-000000000101
    url="https://127.0.0.1:29200/$index"
-   curl --fail --silent --show-error --config "$SHADOW_QUERY_CURL_CONFIG" \
-     --header 'Content-Type: application/json' \
-     --data "{\"query\":{\"ids\":{\"values\":[\"$id\"]}}}" "$url/_search" |
-     jq -e --arg index "$index" --arg id "$id" \
-       '.timed_out == false and ._shards.failed == 0 and
-        any(.hits.hits[]; ._index == $index and ._id == $id)' >/dev/null
-   curl --fail --silent --show-error --config "$SHADOW_ADMIN_CURL_CONFIG" \
-     "$url/_settings?flat_settings=true" |
-     jq -e --arg index "$index" \
+   query_url="$url/_search"
+   settings_url="$url/_settings?flat_settings=true"
+   query_body=$(jq -cn --arg id "$id" '{query: {ids: {values: [$id]}}}')
+   curl --disable --fail --silent --show-error --max-time 10 --max-filesize 1048576 \
+     --noproxy '*' --proto '=https' --cacert "$SHADOW_CA_FILE" --netrc-file "$SHADOW_QUERY_NETRC" \
+     --header 'Content-Type: application/json' --data-raw "$query_body" --url "$query_url" \
+     | jq -e --arg index "$index" --arg id "$id" \
+       '.timed_out == false and ._shards.failed == 0 and any(.hits.hits[]; ._index == $index and ._id == $id)' >/dev/null
+   curl --disable --fail --silent --show-error --max-time 10 --max-filesize 1048576 \
+     --noproxy '*' --proto '=https' --cacert "$SHADOW_CA_FILE" --netrc-file "$SHADOW_ADMIN_NETRC" \
+     --url "$settings_url" \
+     | jq -e --arg index "$index" \
        '.[$index].settings["index.blocks.write"] == "true"' >/dev/null
    mutate 360 600 660 k3s_release shadow depositarai-shadow "" -f "$SHADOW_VALUES" -f deploy/k3s/values-shadow-cpu.yaml
    kubectl -n depositarai-shadow get pods,services,ingress,cronjobs
@@ -3109,22 +3118,29 @@ python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 
 ### 驗證辦公室使用的私有 loopback
 
-首次啟用、切換和回退後，先在 gateway 主機確認 loopback 的健康檢查和首頁。
-`loopback_ipv4` 使用 IPv4 loopback 的數字位址。
+After initial setup, cutover, or rollback, check the loopback health endpoint
+and home page from the gateway host.
 
 ```sh
-python3 - "$loopback_ipv4" <<'PYTHON'
-import sys
+(
+  set -e
+  status=$(curl --disable --fail --silent --show-error --max-time 5 --noproxy '*' \
+    --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18083/healthz)
+  test "$status" = 200
+
+  python3 - <<'PYTHON'
 from contextlib import closing
 from http.client import HTTPConnection
 
-with closing(HTTPConnection(sys.argv[1], 18083, timeout=5)) as conn:
-    conn.request("GET", "/healthz")
+with closing(HTTPConnection("127.0.0.1", 18083, timeout=5)) as conn:
+    conn.request("GET", "/")
     with conn.getresponse() as response:
         if response.status != 200:
-            raise SystemExit("loopback health check failed")
+            raise SystemExit("loopback home page request failed")
+        if b'<div id="root"></div>' not in response.read(1024**2):
+            raise SystemExit("loopback home page check failed")
 PYTHON
-curl --fail --silent --show-error "http://$loopback_ipv4:18083/" | grep -F '<div id="root"></div>'
+)
 ```
 
 需要從操作端診斷私有網站時，可用 SSH 轉送完成一次搜尋。辦公室網站透過

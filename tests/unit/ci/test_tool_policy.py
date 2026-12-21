@@ -402,6 +402,100 @@ class ToolPolicyTests(unittest.TestCase):
         with_body = source.replace('"/dev/null",', '"-",')
         self.assertTrue(list(install_policy.scan(path, with_body)))
 
+    def test_only_the_registered_document_fetch_is_data(self):
+        path = "search/operations/documents/source.py"
+        source = (Path(__file__).resolve().parents[3] / path).read_text()
+        self.assertEqual(list(install_policy.scan(path, source)), [])
+        self.assertTrue(list(install_policy.scan("other.py", source)))
+
+        start = source.index("    status, raw = _run(")
+        end = source.index("    if status == 63:", start)
+        call = source[start:end]
+        unbounded = source
+        for flag, value in (
+            ("--connect-timeout", '"5"'),
+            ("--max-time", "str(DEADLINE_SECONDS)"),
+            ("--max-filesize", "str(MAX_FILE_BYTES)"),
+        ):
+            unbounded = unbounded.replace(
+                f'            "{flag}",\n            {value},\n', ""
+            )
+        alterations = (
+            source.replace('            "--fail",\n', ""),
+            unbounded,
+            source.replace(
+                '            "--include",',
+                '            "--output", "/usr/local/bin/x",',
+            ),
+            source.replace("            stdin=subprocess.DEVNULL,", ""),
+            source.replace(call, call * 2),
+        )
+        for number, changed in enumerate(alterations):
+            with self.subTest(alteration=number):
+                self.assertTrue(list(install_policy.scan(path, changed)))
+        tool = "curl"
+        unrelated_call = f'run(["{tool}", "--fail", "https://example.test"])'
+        self.assertTrue(list(install_policy.scan(path, unrelated_call)))
+
+    def test_operator_json_reads_require_a_bounded_terminal_filter(self):
+        tool = "curl"
+        fence = chr(96) * 3
+        command = (
+            f"{tool} --disable --fail --silent --show-error --max-time 10 "
+            "--max-filesize 1048576 --noproxy '*' --proto '=https' "
+            '--cacert "$ca" --netrc-file "$netrc" --url "$url"'
+        )
+        read = command + " | jq -e '.ready == true' >/dev/null"
+
+        def scan(line):
+            return list(
+                install_policy.scan("guide.md", f"{fence}sh\n{line}\n{fence}")
+            )
+
+        self.assertEqual(scan(read), [])
+        self.assertTrue(list(install_policy.scan("operator.sh", read)))
+        for changed in (
+            f"{command} | sh",
+            read.replace("--fail ", ""),
+            read.replace("--max-time 10 --max-filesize 1048576 ", ""),
+            read.replace('--netrc-file "$netrc"', '--config "$netrc"'),
+            read.replace('--url "$url"', '-o /usr/local/bin/x --url "$url"'),
+            read.removesuffix(" >/dev/null"),
+            read.removesuffix(" >/dev/null") + " | python3",
+        ):
+            with self.subTest(changed=changed):
+                self.assertTrue(scan(changed))
+
+    def test_operator_json_read_accepts_a_stdin_netrc(self):
+        tool = "curl"
+        fence = chr(96) * 3
+        credentials = (
+            r"printf 'machine %s login admin password %s\n'"
+            ' "$host" "$password" | \\\n'
+        )
+        read = (
+            f"{tool} --disable --fail --silent --show-error --max-time 10 "
+            "--max-filesize 1048576 --noproxy '*' --proto '=https' \\\n"
+            '--cacert "$ca" --netrc-file /dev/stdin \\\n'
+            '--connect-to "$address" --url "$url" '
+            "| jq -e '.ready == true' >/dev/null"
+        )
+
+        def scan(line):
+            return list(
+                install_policy.scan("guide.md", f"{fence}sh\n{line}\n{fence}")
+            )
+
+        self.assertEqual(scan(credentials + read), [])
+        config_read = read.replace("--netrc-file /dev/stdin", "--config -")
+        for changed in (
+            read,
+            credentials + config_read,
+            credentials + read.replace("/dev/stdin", '"$netrc"'),
+        ):
+            with self.subTest(changed=changed):
+                self.assertTrue(scan(changed))
+
     def test_downloads_and_shell_uses_are_install_sites(self):
         curl = "curl"
         wget = "wget"
@@ -506,6 +600,12 @@ class ToolPolicyTests(unittest.TestCase):
             self.assertEqual(
                 json.loads(baseline.read_text()),
                 {"version": version, "sites": [[*site, 1, 4]]},
+            )
+            with patch.object(install_policy, "inventory", return_value=[]):
+                self.assertEqual(install_policy.prune(repo), [])
+            self.assertEqual(
+                json.loads(baseline.read_text()),
+                {"version": version, "sites": []},
             )
 
     def test_legacy_baseline_requires_migration(self):
