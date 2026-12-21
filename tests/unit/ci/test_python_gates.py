@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from scripts.ci.python_size import GATES, baseline_path, inventory
+from search.operations.shared.paths import repository_root
 
 # This module is also imported under unittest without pytest.
 if "pytest" in sys.modules:
@@ -17,7 +18,7 @@ if "pytest" in sys.modules:
 
     pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 COGNITIVE = "cognitive-complexity"
 LENGTH = "module-length"
 SOURCE = "search/example.py"

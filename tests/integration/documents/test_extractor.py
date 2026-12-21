@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from search.operations.documents import extractor
+from search.operations.shared.paths import repository_root
 from search.serialization import strict_json
 
 # This module is also imported under unittest without pytest.
@@ -19,7 +20,7 @@ if "pytest" in sys.modules:
 
     pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 def _stream(payload):

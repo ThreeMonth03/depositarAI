@@ -10,9 +10,11 @@ from pathlib import Path
 
 import pytest
 
+from search.operations.shared.paths import repository_root
+
 pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 CATALOG_COMPOSE = "deploy/compose/compose.catalog.yaml"
 WEBSITE_FIXTURE = "tests/fixtures/website/compose.yaml"
 ENV_NAMES = ("catalog.env.example",)

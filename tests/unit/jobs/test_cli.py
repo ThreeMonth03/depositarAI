@@ -14,6 +14,7 @@ import pytest
 from search.operations.jobs import archive, queue
 from search.operations.jobs import cli as search_jobs
 from search.operations.jobs.pueue import JobError
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.integration
 
@@ -102,7 +103,7 @@ class JobsCLITests(unittest.TestCase):
                 str(
                     Path(__file__).with_name("fixtures") / "import_jobs_cli.py"
                 ),
-                str(Path(__file__).resolve().parents[3]),
+                str(repository_root()),
             ],
             capture_output=True,
             text=True,

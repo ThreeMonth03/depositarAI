@@ -20,9 +20,10 @@ from scripts.ci import (
     ci_image_scope,
     ci_job,
 )
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 def git(checkout, *args):

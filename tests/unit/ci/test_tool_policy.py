@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.ci import install_policy, pin_policy, tool_policy
+from search.operations.shared.paths import repository_root
 
 # This module is also imported under unittest without pytest.
 if "pytest" in sys.modules:
@@ -61,7 +62,7 @@ class ToolPolicyTests(unittest.TestCase):
 
     def test_development_guide_uses_shared_installers(self):
         path = "docs/guide/development.md"
-        source = (Path(__file__).resolve().parents[3] / path).read_text()
+        source = (repository_root() / path).read_text()
         self.assertEqual(list(install_policy.scan(path, source)), [])
 
     def test_only_reviewed_exception_data_is_exempt(self):

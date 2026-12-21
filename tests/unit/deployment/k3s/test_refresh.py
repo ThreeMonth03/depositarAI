@@ -34,6 +34,7 @@ from search.operations.catalog import policy as catalog_policy
 from search.operations.deployment import k3s_preflight
 from search.operations.deployment import k3s_refresh as refresh
 from search.operations.metadata import storage, sync
+from search.operations.shared.paths import repository_root
 from search.transport.http import HTTPResponse, UrllibTransport
 from tests.unit.catalog.test_access import AccessClient
 from tests.unit.catalog.test_existing_service import VECTOR, ShadowIndex
@@ -111,7 +112,7 @@ def test_promotion_admission(instant, budget):
 
 
 def test_host_units_match_operator_windows():
-    units = Path(__file__).resolve().parents[4] / "deploy" / "systemd"
+    units = repository_root() / "deploy" / "systemd"
     timer, service = ConfigParser(), ConfigParser()
     timer.read(units / "depositarai-k3s-refresh.timer")
     service.read(units / "depositarai-k3s-refresh.service.example")

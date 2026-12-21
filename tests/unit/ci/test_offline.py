@@ -11,9 +11,10 @@ from pathlib import Path
 import pytest
 
 from scripts.ci import offline
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 PROBE = Path(__file__).with_name("fixtures") / "socket_probe.py"
 SOCKET_SYSCALL = 41
 CONTEXT = 0x5EC

@@ -16,10 +16,11 @@ from unittest.mock import patch
 import pytest
 
 from search.operations.catalog import backend
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.integration
 
-REPOSITORY = Path(__file__).resolve().parents[1]
+REPOSITORY = repository_root()
 FIXTURES = Path(__file__).resolve().with_name("fixtures") / "catalog_bootstrap"
 APPROVED_OS_IMAGE = backend.APPROVED_OPENSEARCH_BASE
 HASH_REVISION = "a" * 40

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 import pytest
 
+from search.operations.shared.paths import repository_root
+
 pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repository_root()
 
 
 class SearchImageHardeningTests(unittest.TestCase):

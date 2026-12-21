@@ -13,10 +13,12 @@ from pathlib import Path
 
 import pytest
 
+from search.operations.shared.paths import repository_root
+
 pytestmark = [pytest.mark.integration, pytest.mark.api_checkout]
 
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/python-unused.sh"
 
 

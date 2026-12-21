@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from dataclasses import replace
@@ -24,6 +25,7 @@ from search.operations.config import (
     ProductConfig,
 )
 from search.operations.shared import private_io
+from search.operations.shared.paths import repository_root
 from tests.test_validate_catalog_compose import (
     CATALOG_ROOT,
     RUNTIME_GID,
@@ -34,13 +36,25 @@ from tests.unit.operations.test_metadata_sync import dataset
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 REVISION = "a" * 40
 HASH_IMAGE_ID = "sha256:" + "c" * 64
 RECEIPT_WRITE_REVISIONS = (
     "1c17aed5fff5dee19c76aa952519f11d34a70f37",
     "cbc99f97187bd7aefddff59db24fa67f1525cc2d",
 )
+
+
+def test_recipe_comparison_starts_in_isolated_python(tmp_path):
+    script = ROOT / "search/tests/compare_catalog_recipe.py"
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", str(script), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Compare catalog recipe and embedding input bytes" in result.stdout
 
 
 def adapted_config(data_root, project):

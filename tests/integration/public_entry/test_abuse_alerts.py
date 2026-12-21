@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 import yaml
 
+from search.operations.shared.paths import repository_root
 from tests.integration.public_entry.test_challenge_edge import render_plan
 
 # This module is also imported under unittest without pytest.
@@ -22,7 +23,7 @@ if "pytest" in sys.modules:
 
     pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 CHART = ROOT / "deploy/charts/observability"
 RULES = CHART / "files/abuse-alerts.yaml"
 ALLOY = shutil.which("alloy")

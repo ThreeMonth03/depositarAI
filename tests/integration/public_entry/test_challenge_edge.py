@@ -18,6 +18,7 @@ from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
     validate_public_entry_config,
 )
+from search.operations.shared.paths import repository_root
 from tests.support.public_entry_compose import render_public_entry
 
 # This module is also imported under unittest without pytest.
@@ -27,7 +28,7 @@ if "pytest" in sys.modules:
     pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 SOURCE = "/source/tests/integration/public_entry"
 LUA_PATH = (
     SOURCE + "/?.lua;/usr/local/apisix/deps/share/lua/5.1/?.lua;"

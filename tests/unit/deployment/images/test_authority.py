@@ -18,6 +18,7 @@ from search.operations.deployment import (
 from search.operations.deployment.images import authority as image_authority
 from search.operations.deployment.images import build as image_build
 from search.operations.shared import private_io
+from search.operations.shared.paths import repository_root
 from search.operations.state import locked_state
 from tests.unit.deployment.images.fixtures import (
     ImageStagingFixture,
@@ -26,7 +27,7 @@ from tests.unit.deployment.images.fixtures import (
 
 pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = repository_root()
 
 
 class ImageAuthorityBoundaryTests(unittest.TestCase):

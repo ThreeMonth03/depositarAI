@@ -47,6 +47,7 @@ from search.api.retrieval.metadata import (
 from search.api.shared.admission import Busy, FairQueue, ScoreSession
 from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from search.api.shared.config import Settings
+from search.operations.shared.paths import repository_root
 from search.planning.contract import checked_query
 from search.reranker.contract import rank_scores
 from search.tests.asgi_client import ASGITestClient
@@ -3963,7 +3964,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertIs(FakeUpstream, web_support.FakeUpstream)
         self.assertIs(SETTINGS, web_support.SETTINGS)
         self.assertEqual(ORIGIN, web_support.ORIGIN)
-        root = Path(__file__).resolve().parents[2]
+        root = repository_root()
         probe = root / "search/tests/fixtures/import_web_fixtures.py"
         completed = subprocess.run(
             [sys.executable, "-I", "-B", str(probe), str(root)],

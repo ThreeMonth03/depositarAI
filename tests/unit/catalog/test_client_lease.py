@@ -26,6 +26,7 @@ from search.operations.deployment.composition import (
     render_composition,
 )
 from search.operations.shared import private_io
+from search.operations.shared.paths import repository_root
 from tests.unit.catalog import test_backend as backend_fixture
 from tests.unit.catalog import test_runtime as runtime_fixture
 
@@ -1016,7 +1017,7 @@ class ClientLeaseTests(unittest.TestCase):
             client_lease.lease_digest("x" * (2 * 1024**2))
 
     def test_closed_startup_profile_matches_reviewed_dockerfile(self):
-        root = Path(__file__).resolve().parents[3]
+        root = repository_root()
         source = (root / "deploy/docker/api/Dockerfile").read_text()
         commands = [
             line[4:] for line in source.splitlines() if line.startswith("CMD ")

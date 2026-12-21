@@ -12,10 +12,11 @@ import pytest
 
 from search.operations.deployment import inference, runtime_docker
 from search.operations.deployment.images import build as image_build
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 class RuntimeDockerTests(unittest.TestCase):

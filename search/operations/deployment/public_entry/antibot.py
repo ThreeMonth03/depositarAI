@@ -10,18 +10,16 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import re
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from search.operations.deployment import edge_tls_assets, tls
+from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json, strict_json
 
 from .policy import MAINTENANCE_CODE, MAINTENANCE_MARKER, MODE_OPEN_FILE
 from .quota import REDIS
 
-ASSET_ROOT = (
-    Path(__file__).resolve().parents[4] / "deploy/config/public-entry/antibot"
-)
+ASSET_ROOT = repository_root() / "deploy/config/public-entry/antibot"
 NETWORK = "antibot-gateway"
 INGRESS = "public-ingress"
 POLICY = ASSET_ROOT / "policy.json"

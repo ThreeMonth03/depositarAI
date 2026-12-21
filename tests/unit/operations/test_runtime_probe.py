@@ -19,6 +19,7 @@ from search.model_policy import (
     SCOPE_MODEL_DIGEST,
 )
 from search.operations.shared import runtime_probe
+from search.operations.shared.paths import repository_root
 from search.operations.shared.runtime_probe import ProbeTransport, probe_models
 from search.planning.model import LocalPlanner
 from search.scope import OllamaAdapterError, OllamaScopeClassifier
@@ -383,7 +384,7 @@ class RuntimeProbeTests(unittest.TestCase):
     def test_probe_import_does_not_load_worker_or_application_configuration(
         self,
     ):
-        root = Path(__file__).resolve().parents[3]
+        root = repository_root()
         result = subprocess.run(
             [
                 sys.executable,

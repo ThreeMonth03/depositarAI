@@ -14,10 +14,11 @@ from unittest.mock import Mock, call, patch
 import pytest
 
 from search.operations.shared import bounded_process
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 class BoundedProcessCleanupTests(unittest.TestCase):

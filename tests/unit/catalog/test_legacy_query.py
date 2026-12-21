@@ -16,6 +16,7 @@ import pytest
 
 from search.catalog.bundle import CatalogBundle
 from search.operations.catalog import connection, execution, query
+from search.operations.shared.paths import repository_root
 from tests.unit.catalog.test_query import QueryClient
 
 pytestmark = pytest.mark.unit
@@ -31,7 +32,7 @@ class LegacyQueryTests(unittest.TestCase):
             base = Path(temp)
             origin = base / "source"
             origin.mkdir()
-            repo = Path(__file__).resolve().parents[3]
+            repo = repository_root()
             archive = subprocess.check_output(
                 ["git", "archive", FESS_V8, "search", "tests", "scripts"],
                 cwd=repo,

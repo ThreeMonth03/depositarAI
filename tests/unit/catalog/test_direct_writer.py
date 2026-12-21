@@ -32,6 +32,7 @@ from search.operations.catalog.policy import (
 )
 from search.operations.catalog.transport import OFF_INDEX, _operation
 from search.operations.shared import private_io
+from search.operations.shared.paths import repository_root
 from search.planning import index_filters as filters
 from tests.unit.catalog.test_projection import make_bundle
 
@@ -270,7 +271,7 @@ class WriterTests(unittest.TestCase):
                     / "interrupt_published_intent.py"
                 ),
                 str(self.intents),
-                str(Path(__file__).resolve().parents[3]),
+                str(repository_root()),
             ],
             timeout=15,
         )

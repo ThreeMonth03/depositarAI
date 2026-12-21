@@ -6,9 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from search.operations.shared.paths import repository_root
+
 pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 COMMON = ROOT / "scripts/ci/install-common.sh"
 FIXTURE = Path(__file__).with_name("fixtures") / "install-scratch-mode.sh"
 

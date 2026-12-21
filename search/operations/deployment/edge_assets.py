@@ -2,7 +2,6 @@
 
 import json
 import re
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from search.operations.deployment import tls
@@ -21,8 +20,9 @@ from search.operations.deployment.public_entry.quota import (
     render_quota_selection,
     render_refund,
 )
+from search.operations.shared.paths import repository_root
 
-ASSETS = Path(__file__).resolve().parents[3] / "deploy/config/public-entry"
+ASSETS = repository_root() / "deploy/config/public-entry"
 PUBLIC_GATEWAY_PORT = 8081
 NATIVE_PUBLIC_TARGET = PUBLIC_GATEWAY_PORT
 PRIVATE_LISTENER_ALIAS = "depositar-private-listener"

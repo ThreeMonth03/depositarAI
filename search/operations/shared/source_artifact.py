@@ -21,7 +21,9 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Literal, overload
 
-ROOT = Path(__file__).resolve().parents[3]
+from search.operations.shared.paths import repository_root
+
+ROOT = repository_root()
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
 SCANNER_VERSION = "8.30.1"
 MAX_ARTIFACT_BYTES = 512 * 1024 * 1024

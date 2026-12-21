@@ -1,15 +1,14 @@
 """Bound the on-disk Redis journal without weakening synchronous writes."""
 
-from pathlib import Path
-
 from search.operations.shared import persistent_usage, redis_retention
+from search.operations.shared.paths import repository_root
 
 FILE_KIB = 112 * 1024
 METADATA_KIB = 2 * 1024
 
 # Redis reopens the last incremental AOF. During rewriting it retains the
 # old files while writing a new base and a new incremental file.
-ASSETS = Path(__file__).resolve().parents[4] / "deploy/config/public-entry"
+ASSETS = repository_root() / "deploy/config/public-entry"
 # Skip the lint header when composing the byte-checked startup script.
 GUARD_PATH = ASSETS / "quota-redis-disk.sh"
 START_GUARD = GUARD_PATH.read_text(encoding="utf-8").partition("\n")[2]

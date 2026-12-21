@@ -12,10 +12,11 @@ from unittest.mock import Mock, patch
 import pytest
 
 from search.operations.catalog import commands
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 class CatalogCommandTests(unittest.TestCase):

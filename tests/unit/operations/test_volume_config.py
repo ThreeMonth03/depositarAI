@@ -20,10 +20,11 @@ from search.operations.config import (
     load_config,
     validate_config,
 )
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 PROJECT = "depositar-ai-catalog-" + "a" * 12 + "-" + "b" * 12
 
 

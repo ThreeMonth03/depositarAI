@@ -14,6 +14,7 @@ import tomllib
 
 from search.operations import dockerfile as dockerfile_parser
 from search.operations import image_recipes
+from search.operations.shared.paths import repository_root
 from tests.unit.deployment.test_product_module_boundaries import (
     module_context,
     source_dependencies,
@@ -21,7 +22,7 @@ from tests.unit.deployment.test_product_module_boundaries import (
 
 pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 API_DOCKERFILE = "deploy/docker/api/Dockerfile"
 RERANKER_DOCKERFILE = "deploy/docker/reranker/Dockerfile"
 PROFILE_INSTALLER = "scripts/ci/install_python_profile.py"

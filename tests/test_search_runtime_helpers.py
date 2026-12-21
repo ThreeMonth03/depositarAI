@@ -5,14 +5,15 @@ import io
 import re
 import unittest
 import urllib.error
-from pathlib import Path
 from unittest import mock
 
 import pytest
 
+from search.operations.shared.paths import repository_root
+
 pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repository_root()
 HEALTHCHECK_PATH = ROOT / "deploy/docker/opensearch/opensearch_healthcheck.py"
 
 

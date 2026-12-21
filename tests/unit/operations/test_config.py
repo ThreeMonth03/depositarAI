@@ -26,6 +26,7 @@ from search.operations.config import (
     validate_gpu_inventory,
 )
 from search.operations.deployment import tls
+from search.operations.shared.paths import repository_root
 from search.operations.state import locked_state
 
 pytestmark = pytest.mark.unit
@@ -196,7 +197,7 @@ class ProductConfigTests(unittest.TestCase):
             target.write_bytes(
                 subprocess.check_output(
                     ["git", "show", f"{PRE_PUBLIC_ENTRY_MAIN}:{relative}"],
-                    cwd=Path(__file__).resolve().parents[3],
+                    cwd=repository_root(),
                     timeout=10,
                 )
             )

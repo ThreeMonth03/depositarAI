@@ -16,10 +16,11 @@ from scripts.validate_catalog_compose import (
     assert_exact_runtime_device_requests,
     validate,
 )
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.integration
 
-PROJECT_DIR = Path(__file__).resolve().parents[1]
+PROJECT_DIR = repository_root()
 
 
 DIGEST_B = "b" * 64

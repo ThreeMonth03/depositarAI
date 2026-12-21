@@ -16,6 +16,7 @@ from search.catalog import resources
 from search.catalog.errors import BundleError
 from search.operations.documents import controller, extractor, sets, source
 from search.operations.shared import private_io
+from search.operations.shared.paths import repository_root
 from search.serialization import strict_json
 
 MAX_PLAN_BYTES = 8 * 1024**2
@@ -61,9 +62,7 @@ class BatchError(ValueError):
 
 
 def _source_root(path):
-    return (
-        Path(path) if path is not None else Path(__file__).resolve().parents[3]
-    )
+    return Path(path) if path is not None else repository_root()
 
 
 def _read(parent, name, maximum):

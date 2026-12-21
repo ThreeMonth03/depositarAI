@@ -2,7 +2,6 @@
 
 import json
 import unittest
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -10,11 +9,12 @@ import pytest
 from search.api.shared.model_transport import ModelTransport
 from search.api.worker import run
 from search.model_policy import OLLAMA_BASE_URL
+from search.operations.shared.paths import repository_root
 from search.transport.http import HTTPRequest, HTTPResponse
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 class RuntimeModelPolicyTests(unittest.TestCase):

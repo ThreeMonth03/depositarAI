@@ -1,9 +1,9 @@
 """Redis startup and AOF layout for the website session store."""
 
 import os
-from pathlib import Path
 
 from search.operations.shared import private_io, redis_retention
+from search.operations.shared.paths import repository_root
 from search.web.session_limits import REDIS_MAX_MEMORY, SNAPSHOT_TTL_SECONDS
 
 SERVICE = "session-redis"
@@ -17,10 +17,9 @@ AOF_MANIFEST = "appendonly.aof.manifest"
 AOF_INITIAL_LOG = "appendonly.aof.1.incr.aof"
 
 START = (
-    (
-        Path(__file__).resolve().parents[3]
-        / "deploy/config/session-redis/start-acl.sh"
-    ).read_text(encoding="utf-8")
+    (repository_root() / "deploy/config/session-redis/start-acl.sh").read_text(
+        encoding="utf-8"
+    )
     + f"snapshot_ttl_ms={SNAPSHOT_TTL_SECONDS * 1000}\n"
     + redis_retention.START_REWRITE
     + "exec redis-server /run/session-store/redis.conf\n"

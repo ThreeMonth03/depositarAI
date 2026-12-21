@@ -18,6 +18,7 @@ import pytest
 from search.catalog.build.policy import BundleError
 from search.operations.metadata import storage
 from search.operations.shared import private_io
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
 
@@ -43,7 +44,7 @@ class MetadataStorageTests(unittest.TestCase):
         self.assertEqual(4 * 1024**2, storage.MAX_RECORD_BYTES)
 
     def test_import_does_not_load_cache_or_catalog_orchestrators(self):
-        root = Path(__file__).resolve().parents[3]
+        root = repository_root()
         fixture = (
             Path(__file__).with_name("fixtures") / "import_metadata_storage.py"
         )

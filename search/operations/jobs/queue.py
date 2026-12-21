@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from search.operations.shared import namespace, private_io
+from search.operations.shared.paths import repository_root
 from search.serialization import strict_json
 
 from . import execution, profiles
@@ -39,7 +40,7 @@ from .namespace import check_transport
 from .pueue import ENVIRONMENT, MAX_OUTPUT, JobError, Pueue, command, require
 from .sources import restore_modes
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 NAME = re.compile(r"[a-z][a-z0-9-]{0,47}\Z")
 
 

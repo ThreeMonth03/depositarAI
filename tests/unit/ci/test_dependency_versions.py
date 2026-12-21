@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from datetime import date
 from io import StringIO
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from unittest.mock import Mock, patch
 
 import yaml
@@ -19,6 +19,7 @@ from scripts.ci import (
     exception_registry,
     tool_policy,
 )
+from search.operations.shared.paths import repository_root
 
 # This module is also imported under unittest without pytest.
 if "pytest" in sys.modules:
@@ -38,7 +39,7 @@ def python_lock(*versions):
 
 class DependabotCoverageTests(unittest.TestCase):
     def test_tracked_manifests_have_an_update_directory(self):
-        root = Path(__file__).resolve().parents[3]
+        root = repository_root()
         config = yaml.safe_load((root / ".github/dependabot.yml").read_text())
         directories = {}
         for update in config["updates"]:
@@ -73,7 +74,7 @@ class DependabotCoverageTests(unittest.TestCase):
     def test_dependabot_leaves_checked_base_copies_alone(self):
         # A base version that another file must repeat cannot pass a
         # Dependabot pull request, because Dependabot edits only Dockerfiles.
-        root = Path(__file__).resolve().parents[3]
+        root = repository_root()
         config = yaml.safe_load((root / ".github/dependabot.yml").read_text())
         (docker,) = (
             update

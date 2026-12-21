@@ -5,16 +5,16 @@ import io
 import json
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from search.operations import cli, lifecycle_errors
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 class ClosedCodeInventoryTests(unittest.TestCase):

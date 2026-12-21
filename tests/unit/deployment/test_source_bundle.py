@@ -24,6 +24,7 @@ from search.operations import dockerfile as dockerfile_parser
 from search.operations import image_recipes
 from search.operations.deployment import source_bundle as bundle
 from search.operations.shared import private_io, source_identity
+from search.operations.shared.paths import repository_root
 from tests.unit.deployment.images.fixtures import blob as blob
 from tests.unit.deployment.images.fixtures import (
     fixture_sources as fixture_sources,
@@ -32,7 +33,7 @@ from tests.unit.deployment.images.fixtures import fixture_tree as fixture_tree
 
 pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 REVISION = "a" * 40
 IMAGE = "sha256:" + "b" * 64
 

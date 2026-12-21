@@ -13,11 +13,12 @@ from pathlib import Path
 import pytest
 
 from search import request_policy as policy
+from search.operations.shared.paths import package_parent, repository_root
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = repository_root()
 REVIEWED_MAIN = "1897919d4d7f5e6e7ffc1438c79c1feb769efc3d"
 PRE_DEADLINE_POLICY = "04470970fae5b260cc9c3b0cdb14cf8ae3552268"
 CURRENT_SOURCES = (
@@ -39,7 +40,7 @@ class SharedRequestPolicyTests(unittest.TestCase):
             for relative in CURRENT_SOURCES:
                 destination = root / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(ROOT / relative, destination)
+                shutil.copyfile(package_parent() / relative, destination)
 
     def invoke(self):
         return policy.validate_shared_request_policy(
@@ -498,6 +499,10 @@ class SharedRequestPolicyTests(unittest.TestCase):
     def test_runtime_validates_the_same_policy_and_rejects_unreadable_source(
         self,
     ):
+        self.assertEqual(
+            policy.runtime_request_policy_sha256(package_parent()),
+            self.invoke()["request_policy_sha256"],
+        )
         self.assertEqual(
             self.invoke()["request_policy_sha256"],
             policy.runtime_request_policy_sha256(self.baseline),

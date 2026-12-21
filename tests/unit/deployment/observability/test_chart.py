@@ -19,13 +19,15 @@ from unittest.mock import patch
 
 import yaml
 
+from search.operations.shared.paths import repository_root
+
 # This module is also imported under unittest without pytest.
 if "pytest" in sys.modules:
     import pytest
 
     pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = repository_root()
 CHART = ROOT / "deploy/charts/observability"
 METRICS_VALUES = ROOT / "deploy/k3s/values-metrics.yaml"
 PRODUCT_VALUES = ROOT / "deploy/k3s/values-observability.yaml"

@@ -17,6 +17,7 @@ from search.operations import withdrawals
 from search.operations.deployment import k3s_refresh
 from search.operations.deployment import k3s_visibility as watchdog
 from search.operations.metadata import visibility
+from search.operations.shared.paths import repository_root
 
 # This module is also imported under unittest without pytest.
 if "pytest" in sys.modules:
@@ -82,7 +83,7 @@ class VisibilityTests(unittest.TestCase):
             return watchdog.run({"root": "fixture"}, watchdog.CHECK)
 
     def run_cli(self, *arguments):
-        root = Path(__file__).resolve().parents[4]
+        root = repository_root()
         launcher = root / "scripts/k3s_visibility.py"
         stdout, stderr = StringIO(), StringIO()
         with TemporaryDirectory() as temporary:

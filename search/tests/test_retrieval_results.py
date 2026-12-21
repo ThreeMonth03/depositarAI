@@ -8,7 +8,6 @@ import subprocess
 import sys
 import unittest
 import urllib.parse
-from pathlib import Path
 from time import perf_counter
 
 import pytest
@@ -22,6 +21,7 @@ from search.api.retrieval.results import (
 )
 from search.catalog.metadata import STRING_LIMITS
 from search.catalog.query import normalize_query
+from search.operations.shared.paths import repository_root
 from search.tests.fixtures import IDS, formats, report, result
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
@@ -78,7 +78,7 @@ class RetrievalResultTests(unittest.TestCase):
         self.assertIs(IDS, fixtures.IDS)
         self.assertIs(report, fixtures.report)
         self.assertIs(result, fixtures.result)
-        root = Path(__file__).resolve().parents[2]
+        root = repository_root()
         probe = root / "search/tests/fixtures/import_retrieval_fixtures.py"
         completed = subprocess.run(
             [sys.executable, "-I", "-S", "-B", str(probe), str(root)],

@@ -9,10 +9,11 @@ from pathlib import Path
 import pytest
 
 from scripts.ci.tool_policy import MANIFEST, read_manifest
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/install-gitleaks.sh"
 PINS = read_manifest((ROOT / MANIFEST).read_text())
 

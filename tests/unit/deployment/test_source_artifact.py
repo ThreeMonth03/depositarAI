@@ -17,10 +17,11 @@ from unittest import mock
 import pytest
 
 from search.operations.shared import source_artifact as artifact
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.integration
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 class SourceArtifactTests(unittest.TestCase):

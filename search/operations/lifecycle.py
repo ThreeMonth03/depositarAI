@@ -14,6 +14,7 @@ from search.operations.config import ProductConfig
 from search.operations.lifecycle_errors import ProductLifecycleError
 from search.operations.metadata import sync as catalog_sync
 from search.operations.shared import phase_timer, private_io
+from search.operations.shared.paths import repository_root
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import (
     OPERATION_BUSY,
@@ -25,7 +26,7 @@ from search.operations.state import (
     sync_failure_name,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = repository_root()
 
 
 UP_PRIVATE_ERROR_CODES = frozenset(

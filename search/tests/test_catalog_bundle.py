@@ -39,6 +39,7 @@ from search.catalog.bundle import (
     title_coverage,
 )
 from search.catalog.errors import BundleError
+from search.operations.shared.paths import repository_root
 from search.planning import index_filters
 from search.planning.conditions import classify
 from search.planning.predicates import project
@@ -1828,7 +1829,7 @@ class CatalogBundleTests(unittest.TestCase):
 
     def copied_builder_sources(self):
         root = self.base / "builder-source"
-        source_root = Path(__file__).resolve().parents[2]
+        source_root = repository_root()
         for name in EXPECTED_BUILDER_SOURCES | {
             GAZETTEER,
             *spatial.TABLE_FILES,
@@ -2016,7 +2017,7 @@ class CatalogBundleTests(unittest.TestCase):
     def test_builder_imports_match_sealed_stdlib_recipe(
         self,
     ):
-        root = Path(__file__).resolve().parents[2]
+        root = repository_root()
         sources, packages = self.builder_source_modules()
         # An uninstalled interpreter can load its stdlib from the build tree.
         # Isolated mode and -S exclude checkout, user and site paths.

@@ -6,10 +6,11 @@ import csv
 import json
 import re
 import shlex
-from pathlib import Path
 from typing import NamedTuple
 
-ROOT = Path(__file__).resolve().parents[2]
+from search.operations.shared.paths import repository_root
+
+ROOT = repository_root()
 PIN = re.compile(
     r"(?P<repository>[a-z0-9][a-z0-9._/-]*(?::\d+/[a-z0-9][a-z0-9._/-]*)?):"
     r"[\w][\w.-]*@sha256:[0-9a-f]{64}"

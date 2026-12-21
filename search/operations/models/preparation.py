@@ -38,9 +38,10 @@ from search.operations.shared import private_io
 from search.operations.shared.bounded_http import (
     AbortableConnection,
 )
+from search.operations.shared.paths import repository_root
 from search.serialization import strict_json
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 PINS = {SCOPE_MODEL: SCOPE_MODEL_DIGEST, PLANNER_MODEL: PLANNER_MODEL_DIGEST}
 RECEIPT = "verified-models.json"
 PINNED_MANIFESTS = ROOT / "deploy/models/ollama"

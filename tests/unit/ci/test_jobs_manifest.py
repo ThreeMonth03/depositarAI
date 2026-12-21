@@ -12,9 +12,10 @@ import yaml
 from scripts.ci.ci_image_dev import git
 from scripts.ci.ci_image_scope import WORKFLOWS
 from scripts.ci.ci_job import MANIFEST, manifest
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 REMAINING = Path("scripts/ci/remaining-ci-image-ids.txt")
 CI_IMAGE = "${{ needs.prepare-ci-image.outputs.image }}"
 CALL = re.compile(r"bash scripts/ci/ci\.sh ([a-z][a-z0-9-]*)")

@@ -21,12 +21,13 @@ from yaml.nodes import ScalarNode
 
 from scripts.ci.programs_in_strings import yaml_fields
 from search.operations import dockerfile
+from search.operations.shared.paths import repository_root
 from tests.support.ci_workflow import workflow_program
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repository_root()
 # Allow for Python startup under coverage and concurrent fixture processes.
 WEB_SCRIPT_TIMEOUT = 90 if "COVERAGE_PROCESS_CONFIG" in os.environ else 20
 WEB_MARKER_TIMEOUT = WEB_SCRIPT_TIMEOUT // 3

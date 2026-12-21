@@ -16,10 +16,11 @@ from scripts.validate_search_web import validate
 from search.api.conversation.civil_dates import stated_coverage_dates
 from search.api.conversation.file_grounding import stated_format_edit
 from search.api.conversation.places import resolve_area
+from search.operations.shared.paths import repository_root
 
 pytestmark = [pytest.mark.web, pytest.mark.web_contract]
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repository_root()
 
 
 @pytest.mark.parametrize("locale", ["en", "zh-tw"])

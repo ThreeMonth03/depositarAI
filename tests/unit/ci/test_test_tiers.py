@@ -4,16 +4,16 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
 from scripts.ci.image_python_lock import BAKE, lock_packages
 from search.operations import dockerfile
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 def stage_commands(source: str, target: str):

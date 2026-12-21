@@ -22,11 +22,12 @@ from search.operations.deployment.public_entry.profile import (
 )
 from search.operations.deployment.public_entry.quota import render_refund
 from search.operations.image_recipes import REDIS_BASE
+from search.operations.shared.paths import repository_root
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 PLUGIN = ROOT / "search/operations/deployment/public_entry/quota_refund.lua"
 EDGE_KEY = "d" * 64
 NONCE = "0123456789abcdef" * 2

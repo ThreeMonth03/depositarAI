@@ -12,9 +12,11 @@ from pathlib import Path
 
 import pytest
 
+from search.operations.shared.paths import repository_root
+
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 LAUNCHER = ROOT / "scripts/depositarai.py"
 CLI_PROBE = Path(__file__).resolve().with_name("fixtures") / "cli_startup.py"
 
