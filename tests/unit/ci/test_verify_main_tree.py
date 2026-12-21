@@ -341,3 +341,96 @@ def test_git_revision_resolves_one_revision(monkeypatch):
     assert calls == [
         (["git", "rev-parse", "--verify", "HEAD^{tree}"], True, 10)
     ]
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("matched", "light"),
+        ("github-ui", "full"),
+        ("gh-pr-merge", "full"),
+        ("revert-button", "full"),
+        ("missing-status", "full"),
+        ("failed-status", "full"),
+        ("pending-status", "full"),
+        ("late-status", "full"),
+        ("wrong-base", "full"),
+        ("wrong-head", "full"),
+        ("invalid-head", "full"),
+        ("unidentified-merge", "full"),
+        ("unknown-variable", "full"),
+        ("misspelled-variable-no-parity", "full"),
+        ("set-true", "full"),
+        ("set-false", "full"),
+        ("set-empty", "full"),
+        ("set-space", "full"),
+        ("set-zero", "full"),
+    ],
+)
+def test_main_mode_requires_positive_evidence(github, case, expected):
+    proof = "1" * 32
+    trailer = f"{verify_main_tree.PARITY_TRAILER}: {proof}"
+    statuses = f"commits/{HEAD}/statuses?per_page=100"
+    success = {
+        "context": verify_main_tree.PARITY_CONTEXT,
+        "state": "success",
+        "description": verify_main_tree.parity_description(1085, BASE, proof),
+        "created_at": COMPLETED,
+    }
+    github[statuses] = [success]
+    variable_name = "CI_RECEIPT_DIVERGENCE"
+    variables = {}
+    base = BASE
+    if case in {"github-ui", "gh-pr-merge", "revert-button"}:
+        trailer = "Ordinary squash without the helper trailer."
+    elif case == "misspelled-variable-no-parity":
+        variables["CI_RECEIPT_DIVERGANCE"] = "true"
+        github[statuses] = []
+    elif case == "missing-status":
+        github[statuses] = [success | {"context": "other"}]
+    elif case in {"failed-status", "pending-status"}:
+        github[statuses].insert(
+            0,
+            success
+            | {"state": case.split("-")[0].replace("failed", "failure")},
+        )
+    elif case == "late-status":
+        success["created_at"] = LATER
+    elif case == "wrong-base":
+        base = OTHER
+    elif case in {"wrong-head", "invalid-head"}:
+        github[PRS][0]["head"]["sha"] = (
+            OTHER if case == "wrong-head" else "invalid"
+        )
+    elif case == "unidentified-merge":
+        github[PRS] = []
+    elif case.startswith("set-"):
+        value = case.removeprefix("set-")
+        variables[variable_name] = {
+            "empty": "",
+            "space": " ",
+            "zero": "0",
+        }.get(value, value)
+
+    present = str(variable_name in variables).lower()
+    assert (
+        verify_main_tree.main_mode(
+            lambda path, **_kwargs: github[path],
+            MERGE,
+            base,
+            trailer,
+            None if case == "unknown-variable" else present,
+            sleep=lambda _seconds: None,
+        )
+        == expected
+    )
+
+
+def test_main_mode_only_emits_even_without_tree_proof(monkeypatch, tmp_path):
+    calls = stub_main(monkeypatch, {"HEAD": MERGE})
+    output = tmp_path / "outputs"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("CI_VERIFY_MAIN_TREE", "false")
+    assert verify_main_tree.main() == 0
+    assert output.read_text() == "mode=full\n"
+    assert calls == []

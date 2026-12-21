@@ -42,7 +42,15 @@ WEBSITE_SUITES = {
     "private-website-browser": "browser",
 }
 WEBSITE_SCOPE_GUARD = "steps.scope.outputs.run != 'false'"
-AGGREGATE_GUARD = "always() && github.event.pull_request.draft != true"
+AGGREGATE_GUARD = (
+    "always() && github.event.pull_request.draft != true && "
+    "(github.event_name != 'push' || "
+    "needs.prepare-ci-image.result != 'skipped')"
+)
+FULL_WORKFLOW_GUARD = (
+    "!cancelled() && github.event.pull_request.draft != true && "
+    "(github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')"
+)
 LINT_ROOTS = ("search", "scripts", "tests", "deploy/docker")
 WEB_NPM_INSTALL = ["bash", "/install-npm.sh", "/web", "--prefer-offline"]
 PYTHON_BASE = dockerfile.base("deploy/docker/api/Dockerfile", "python-base")
@@ -752,6 +760,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         self.assertEqual(
             {
                 *validate_dependencies,
+                "main-mode",
                 "prepare-ci-image",
                 "python-coverage",
                 "validate",
@@ -760,6 +769,11 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             },
             set(jobs),
         )
+        self.assertEqual(
+            "github.event_name == 'push'", jobs["main-mode"]["if"]
+        )
+        self.assertEqual("main-mode", jobs["prepare-ci-image"]["needs"])
+        self.assertEqual(FULL_WORKFLOW_GUARD, jobs["prepare-ci-image"]["if"])
         validate = jobs["validate"]
         self.assertCountEqual(
             [*validate_dependencies, "python-coverage", "prepare-ci-image"],
@@ -815,7 +829,8 @@ class SpecialistChangedScopeTests(unittest.TestCase):
     def assert_website_job(self, name, suite, job):
         self.assertEqual("ubuntu-24.04", job["runs-on"])
         if name == "private-website-fixture":
-            self.assertNotIn("needs", job)
+            self.assertEqual("main-mode", job["needs"])
+            self.assertEqual(FULL_WORKFLOW_GUARD, job["if"])
         else:
             self.assertEqual(["private-website-fixture"], job["needs"])
         checkout = next(

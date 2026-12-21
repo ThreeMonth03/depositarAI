@@ -173,6 +173,8 @@ def guarded_events(definition):
     if condition in (
         "",
         "github.event.pull_request.draft != true",
+        "(github.event_name != 'push' || "
+        "needs.prepare-ci-image.result != 'skipped')",
         "always() && !cancelled()",
         "!cancelled()",
         "steps.scope.outputs.run != 'false'",

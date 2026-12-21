@@ -1,0 +1,41 @@
+name: Verify main push mode
+
+on:
+  workflow_call:
+    inputs:
+      divergence-set:
+        required: true
+        type: boolean
+      verify-tree:
+        type: boolean
+        default: false
+    outputs:
+      mode:
+        value: ${{ jobs.verify-main-tree.outputs.mode }}
+
+permissions: {}
+
+jobs:
+  verify-main-tree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      statuses: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.verify.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the squash merge tree against ready CI
+        id: verify
+        env:
+          CI_BASE_SHA: ${{ github.event.before }}
+          CI_DIVERGENCE_SET: ${{ inputs.divergence-set }}
+          CI_VERIFY_MAIN_TREE: ${{ inputs.verify-tree }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/ci.sh verify-main-tree

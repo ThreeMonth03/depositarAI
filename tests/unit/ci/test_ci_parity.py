@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ci import ci_image, ci_image_dev, ci_image_receipt, ci_parity
+from scripts.ci.ci_invocation import read_invocation
 from scripts.ci.ci_job import MANIFEST
 
 pytestmark = pytest.mark.unit
@@ -59,7 +60,6 @@ def receipts(tmp_path, monkeypatch):
     for name in ("lint", "web", "python-coverage"):
         report = deepcopy(local)
         del report["dirty"]  # Pre-parity receipts were clean at creation.
-        report["image_digest"] = "sha256:" + "e" * 64
         report["lanes"] = {name: {"result": "pass"}}
         hosted.append(report)
     return local, hosted
@@ -94,6 +94,7 @@ def test_matching_receipts(receipts, tmp_path, capsys):
         ("hosted", "tree", "f" * 40, "Hosted 1 tree"),
         ("local", "dirty", True, "dirty tree"),
         ("hosted", "image_tag", "depositarai-ci:" + "f" * 64, "Image key"),
+        ("hosted", "image_digest", "sha256:" + "f" * 64, "Image digest"),
         (
             "hosted",
             "environment_key",
@@ -195,6 +196,7 @@ def receipt_environment(local, folder, job, steps, workflow="ci"):
         "CI_IMAGE_DIGEST": local["image_digest"],
         "CI_COMPARISON_BASE": local["base"],
         "CI_ENVIRONMENT_KEY": local["environment_key"],
+        "CI_INVOCATION_DIR": str(folder / "ci-invocations"),
         "CI_STEP_RESULTS": json.dumps(steps),
         "GITHUB_JOB": job,
         "GITHUB_SHA": local["commit"],
@@ -207,9 +209,16 @@ def receipt_environment(local, folder, job, steps, workflow="ci"):
 
 
 def write_hosted_fixture(root, folder, local, name, job):
-    step = run_fixture(root, ["bash", "scripts/ci/ci.sh", name])
-    assert step.returncode in {0, 1}, step.stderr
     folder.mkdir(parents=True)
+    step = run_fixture(
+        root,
+        ["bash", "scripts/ci/ci.sh", name],
+        GITHUB_ACTIONS="true",
+        RUNNER_TEMP=str(folder),
+        CI_INVOCATION_DIR=str(folder / "ci-invocations"),
+        CI_ENVIRONMENT_KEY=local["environment_key"],
+    )
+    assert step.returncode in {0, 1}, step.stderr
     steps = {name: {"outcome": "failure" if step.returncode else "success"}}
     receipt = run_fixture(
         root,
@@ -293,9 +302,10 @@ def test_receipt_records_the_workflow_checks_and_scope_skip(
     # checks belong in its receipt.
     report = write_receipt(workflow, steps)
     assert report["workflow"] == workflow
-    assert report["lanes"] == {
-        name: {"result": outcome} for name, outcome in lanes.items()
-    }
+    assert {
+        name: lane["result"] for name, lane in report["lanes"].items()
+    } == lanes
+    assert all("invocation" not in lane for lane in report["lanes"].values())
     assert report["result"] == result
     scope_skipped = workflow == "observability-offline" and result == "pass"
     assert report.get("scope_skipped", False) is scope_skipped
@@ -321,14 +331,27 @@ def test_negative_fixture_fails_parity(
         ("fixture-pass", "passing-check", 0),
         ("fixture-fail", "failing-check", 1),
     ):
-        step = run_fixture(root, ["bash", "scripts/ci/ci.sh", "--local", name])
+        step = run_fixture(
+            root,
+            ["bash", "scripts/ci/ci.sh", "--local", name],
+            CI_INVOCATION_DIR=str(tmp_path),
+            CI_ENVIRONMENT_KEY=local["environment_key"],
+        )
         assert step.returncode == expected, step.stderr
         result = "fail" if expected else "pass"
-        local["lanes"][name] = {"result": result}
+        local["lanes"][name] = {
+            "result": result,
+            **read_invocation(tmp_path, name),
+        }
         folder = directory / job
         hosted = write_hosted_fixture(root, folder, local, name, job)
         assert hosted["result"] == result
-        assert hosted["lanes"] == {name: {"result": result}}
+        hosted_lane = hosted["lanes"][name]
+        assert hosted_lane["result"] == result
+        assert (
+            hosted_lane["invocation"]["argv"][-1]
+            == local["lanes"][name]["invocation"]["argv"][-1]
+        )
         if expected and not received:
             shutil.rmtree(folder)
     ci_image_dev.write_receipt(tmp_path, local)
@@ -520,13 +543,45 @@ def test_run_id_can_use_the_same_artifact_reader(
 ):
     local, _, directory = write_artifacts(tmp_path, *receipts)
 
-    def download(run_id, destination):
+    def download(run_id, destination, attempt):
         assert run_id == "1234"
+        assert attempt == 2
         shutil.copytree(directory, destination, dirs_exist_ok=True)
 
     monkeypatch.setattr(ci_parity, "TEMP_ROOT", tmp_path)
     monkeypatch.setattr(ci_parity, "download_receipts", download)
-    assert ci_parity.main([local, "--run-id", "1234"]) == 0
+    assert ci_parity.main([local, "--run-id", "1234", "--attempt", "2"]) == 0
+
+
+@pytest.mark.parametrize(
+    ("attempt", "pattern"),
+    [(None, "ci-receipt-*"), (3, "ci-receipt-*-attempt-3")],
+)
+def test_download_filters_for_the_selected_attempt(
+    tmp_path, monkeypatch, attempt, pattern
+):
+    def run(command, **_options):
+        assert command == [
+            "gh",
+            "run",
+            "download",
+            "1234",
+            "--pattern",
+            pattern,
+            "--dir",
+            str(tmp_path),
+        ]
+
+    monkeypatch.setattr(ci_parity.subprocess, "run", run)
+    ci_parity.download_receipts("1234", tmp_path, attempt)
+
+
+def test_attempt_requires_a_workflow_run(capsys):
+    with pytest.raises(SystemExit, match="2"):
+        ci_parity.main(
+            ["local.json", "--hosted-dir", "hosted", "--attempt", "2"]
+        )
+    assert "--attempt requires --run-id" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

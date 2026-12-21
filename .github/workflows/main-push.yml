@@ -9,24 +9,14 @@ permissions:
 
 jobs:
   verify-main-tree:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Verify the squash merge tree against ready CI
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/ci.sh verify-main-tree
+    permissions: {actions: read, contents: read, pull-requests: read, statuses: read}
+    uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
+    with:
+      divergence-set: ${{ contains(toJSON(vars), '"CI_RECEIPT_DIVERGENCE":') }}
+      verify-tree: true
 
   prepare-ci-image:
+    if: needs.verify-main-tree.outputs.mode == 'light'
     needs: verify-main-tree
     permissions:
       contents: read

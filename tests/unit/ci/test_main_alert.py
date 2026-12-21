@@ -54,8 +54,10 @@ class GitHub:
                 ][: int(per_page)]
             }
         if path == "actions/runs/10/attempts/1/jobs?per_page=100":
-            assert flags == ("--paginate", "--slurp")
-            return [{"jobs": self.jobs}]
+            if flags:
+                assert flags == ("--paginate", "--slurp")
+                return [{"jobs": self.jobs}]
+            return {"jobs": self.jobs}
         if "/attempts/" in path:
             return self.attempts[path]
         assert path.startswith("issues?state=all&creator=")
@@ -200,3 +202,14 @@ def test_late_success_reports_failure_from_earlier_attempt(github, completion):
     assert (path, method) == ("issues", "POST")
     assert URL in payload["body"]
     assert "actions/runs/10/attempts/1/jobs?per_page=100" in github.reads
+
+
+def test_light_ci_run_leaves_existing_failure_open(github, completion):
+    completion["workflow"]["name"] = "CI"
+    completion["workflow_run"].update(event="push", conclusion="success")
+    github.jobs = [
+        {"name": "main-mode / verify-main-tree", "conclusion": "success"},
+        {"name": "validate", "conclusion": "skipped"},
+    ]
+    main_alert.handle(completion, github)
+    assert not github.writes

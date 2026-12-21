@@ -8,7 +8,12 @@ from pathlib import Path
 
 from scripts.ci.ci_image import IMAGE_ID, ROOT
 from scripts.ci.ci_image_dev import clean_revision, receipt, write_receipt
-from scripts.ci.ci_job import COUNT_FIELDS, TEST_RUNNERS, manifest
+from scripts.ci.ci_invocation import invocation_directory, read_invocation
+from scripts.ci.ci_job import (
+    COUNT_FIELDS,
+    TEST_RUNNERS,
+    manifest,
+)
 
 OUTCOMES = {
     "success": "pass",
@@ -42,6 +47,12 @@ def load_receipt(path: Path) -> dict:
         raise ValueError("receipt must be a JSON object")
     for field, pattern in IDENTITY_FIELDS.items():
         value = report.get(field)
+        if (
+            field == "image_digest"
+            and value is None
+            and report.get("image_digest_source") == "unpublished"
+        ):
+            continue
         if not isinstance(value, str) or not pattern.fullmatch(value):
             raise ValueError(f"invalid receipt field {field}")
     locks = report.get("lock_digests")
@@ -144,10 +155,12 @@ def validate_receipt(
         raise ValueError("receipt contains a failed result")
 
 
-def job_results(jobs: dict, workflow: str, job_name: str, steps: dict) -> dict:
+def job_results(
+    jobs: dict, workflow: str, job_name: str, steps: dict, directory: Path
+) -> dict:
     results = {
         name: {
-            "result": OUTCOMES[steps.get(name, {}).get("outcome", "skipped")]
+            "result": OUTCOMES[steps.get(name, {}).get("outcome", "skipped")],
         }
         for name, job in jobs.items()
         if job.get("workflow") == workflow
@@ -156,6 +169,9 @@ def job_results(jobs: dict, workflow: str, job_name: str, steps: dict) -> dict:
     }
     if not results:
         raise ValueError(f"no CI image checks for job {job_name!r}")
+    for name, lane in results.items():
+        if lane["result"] in RAN:
+            lane.update(read_invocation(directory, name))
     return results
 
 
@@ -196,8 +212,13 @@ def main() -> None:
     workflow = os.environ["GITHUB_WORKFLOW_REF"].split("@", 1)[0]
     report["workflow"] = Path(workflow).stem
     steps = json.loads(os.environ["CI_STEP_RESULTS"])
+    temp = Path(os.environ["RUNNER_TEMP"])
     report["lanes"] = job_results(
-        jobs, report["workflow"], os.environ["GITHUB_JOB"], steps
+        jobs,
+        report["workflow"],
+        os.environ["GITHUB_JOB"],
+        steps,
+        invocation_directory(),
     )
     scope_outputs = steps.get("scope", {}).get("outputs", {})
     unaffected = scope_outputs.get("run") == "false"
@@ -207,7 +228,7 @@ def main() -> None:
         report["result"] = "pass"
         if unaffected:
             report["scope_skipped"] = True
-    directory = Path(os.environ["RUNNER_TEMP"]) / "ci-receipt"
+    directory = temp / "ci-receipt"
     directory.mkdir(exist_ok=True)
     write_receipt(directory, report)
 

@@ -651,7 +651,7 @@ class PythonLintWorkflowTests(unittest.TestCase):
             "prepare-ci-image]",
             validate,
         )
-        self.assertIn("if: always()", validate)
+        self.assertIn("      always() &&", validate)
         self.assertIn("LINT_RESULT: ${{ needs.lint.result }}", validate)
         command = 'test "$LINT_RESULT" = success'
         block = re.search(
