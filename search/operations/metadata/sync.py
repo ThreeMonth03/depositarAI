@@ -785,7 +785,7 @@ def _stage_snapshot(
             run_fd, "reconciliation.json", {"ids": reconciled}
         )
     ordered = sorted(
-        ((metadata.normalize_package(item, {})[0], item) for item in records),
+        ((metadata.package_identity(item, {})[0], item) for item in records),
         key=lambda pair: pair[0],
     )
     if len({identifier for identifier, _ in ordered}) != len(ordered):

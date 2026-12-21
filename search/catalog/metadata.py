@@ -467,7 +467,7 @@ def _normalize_resource(
     }
 
 
-def _package_identity(
+def package_identity(
     package: Any, counters: MutableMapping[str, Any]
 ) -> Tuple[str, str, str]:
     """Validate public admission and derive the dataset identity."""
@@ -611,7 +611,7 @@ def normalize_package(
     verified_spatial=None,
     geometry_fallback_ids=None,
 ) -> Tuple[str, str, Dict[str, Any]]:
-    dataset_id, slug, dataset_url = _package_identity(package, counters)
+    dataset_id, slug, dataset_url = package_identity(package, counters)
 
     resources_raw = package.get("resources")
     if resources_raw is None:

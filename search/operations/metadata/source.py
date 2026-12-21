@@ -359,13 +359,18 @@ def _page_items(page, rows):
     return count, items
 
 
-def _record_id(item):
+def _record_id(item, *, oversized):
     if not isinstance(item, dict):
         raise MetadataSourceError(
             "invalid CKAN record", code="source_record_invalid"
         )
     try:
-        identifier, _, _ = metadata.normalize_package(item, {})
+        if oversized:
+            identifier, _, _ = metadata.package_identity(item, {})
+        else:
+            identifier, _, _ = metadata.normalize_package(
+                item, {}, shape_codes=()
+            )
     except policy.BundleError:
         raise MetadataSourceError(
             "invalid CKAN record", code="source_record_invalid"
@@ -373,39 +378,42 @@ def _record_id(item):
     return identifier
 
 
-def _append_page(records, items, seen, previous_id, expanded):
-    if len(records) + len(items) > policy.MAX_ROWS:
+def _append_page(records, items, seen, oversized_ids, previous_id, expanded):
+    if len(seen) + len(items) > policy.MAX_ROWS:
         raise MetadataSourceError(
             "CKAN snapshot exceeds its row limit",
             code="source_snapshot_limit",
         )
     for item in items:
-        identifier = _record_id(item)
+        line_bytes = len(canonical(item)) + 1
+        oversized = line_bytes > policy.MAX_LINE_BYTES
+        identifier = _record_id(item, oversized=oversized)
         raw_id = item["id"]
         if raw_id <= previous_id or identifier in seen:
             raise MetadataSourceError(
                 "CKAN IDs are repeated or not in stable order",
                 code="source_id_order",
             )
-        line_bytes = len(canonical(item)) + 1
         expanded += line_bytes
-        if (
-            line_bytes > policy.MAX_LINE_BYTES
-            or expanded > policy.MAX_EXPANDED_BYTES
-        ):
+        if expanded > policy.MAX_EXPANDED_BYTES:
             raise MetadataSourceError(
                 "CKAN snapshot exceeds its byte limit",
                 code="source_snapshot_limit",
             )
         seen.add(identifier)
-        records.append(item)
         previous_id = raw_id
+        if oversized:
+            oversized_ids.add(identifier)
+        else:
+            records.append(item)
     return previous_id, expanded
 
 
-def collect(fetch, deadline, *, rows=PAGE_ROWS):
+def collect(fetch, deadline, *, rows=PAGE_ROWS, oversized_ids=None):
     if type(rows) is not int or not 1 <= rows <= PAGE_ROWS:
         raise MetadataSourceError("page size exceeds its cap")
+    if oversized_ids is None:
+        oversized_ids = set()
     records, seen, cursor, expanded = [], set(), "", 0
     min_total, max_total = math.inf, 0
     while True:
@@ -415,7 +423,7 @@ def collect(fetch, deadline, *, rows=PAGE_ROWS):
             )
         count, items = _page_items(fetch(cursor or None, rows, deadline), rows)
         # CKAN counts only matches after this page's exclusive lower bound.
-        total = len(records) + count
+        total = len(seen) + count
         min_total, max_total = min(min_total, total), max(max_total, total)
         if not items:
             if count:
@@ -424,18 +432,24 @@ def collect(fetch, deadline, *, rows=PAGE_ROWS):
                     code="source_page_missing",
                 )
             break
-        cursor, expanded = _append_page(records, items, seen, cursor, expanded)
-    scanned = len(records)
-    if not scanned:
+        cursor, expanded = _append_page(
+            records, items, seen, oversized_ids, cursor, expanded
+        )
+    scanned = len(seen)
+    if not records:
         raise MetadataSourceError(
             "CKAN returned an empty snapshot", code="source_incomplete"
         )
-    return records, {
+    check = {
         "scanned_count": scanned,
         "min_delta": min_total - scanned,
         "max_delta": max_total - scanned,
         "tolerance": max(5, scanned // 200),
     }
+    if oversized_ids:
+        check["oversized_records"] = len(oversized_ids)
+        check["oversized_record_ids"] = sorted(oversized_ids)[:20]
+    return records, check
 
 
 def _check_count(check, checks):
@@ -455,7 +469,7 @@ def records_digest(records):
 
 
 def _stored_record(item):
-    _, _, corpus = metadata.normalize_package(item, {})
+    _, _, corpus = metadata.normalize_package(item, {}, shape_codes=())
     # Profile reuse also consults source fields before text normalization.
     resources = sorted(
         canonical([resource.get(field) for field in PROFILE_SOURCE_FIELDS])
@@ -531,15 +545,26 @@ def stable_download(deadline, fetch=None, *, reconciliation=None):
         def show(identifier):
             return fetch_package(identifier, deadline)
 
-    first, first_check = collect(fetch, deadline)
+    first_oversized, second_oversized = set(), set()
+    first, first_check = collect(
+        fetch, deadline, oversized_ids=first_oversized
+    )
     checks = [first_check]
     first_digest = records_digest(first)
     try:
-        second, second_check = collect(fetch, deadline)
+        second, second_check = collect(
+            fetch, deadline, oversized_ids=second_oversized
+        )
     except (ValueError, OSError, http.client.HTTPException) as error:
         error.count_checks = checks
         raise
     checks.append(second_check)
+    if first_oversized != second_oversized:
+        raise MetadataSourceError(
+            "CKAN oversized record membership changed between scans",
+            code="source_content_changed",
+            count_checks=checks,
+        )
     records, disputed = _compare_scans(
         first, first_digest, second, checks, show, reconciliation.unconfirmed
     )

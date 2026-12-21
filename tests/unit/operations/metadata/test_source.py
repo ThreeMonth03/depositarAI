@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
+from search.catalog import spatial
 from search.operations.metadata import source, sync
 from tests.unit.operations.metadata.fixtures import keyset_page
 
@@ -714,18 +715,75 @@ class CollectTests(unittest.TestCase):
         self.assertEqual([(None, 1, 10), (dataset()["id"], 1, 10)], self.calls)
 
     def test_line_limit_counts_original_utf8_bytes_and_newline(self):
-        item = dataset(unindexed="水")
+        item, other = dataset(unindexed="水"), dataset(2)
         size = len(source.canonical(item) + b"\n")
-        pages = [{"count": 1, "results": [item]}, {"count": 0, "results": []}]
+        pages = [
+            {"count": 2, "results": [item]},
+            {"count": 1, "results": [other]},
+            {"count": 0, "results": []},
+        ]
         with patch.object(source.policy, "MAX_LINE_BYTES", size):
             records, _ = self.collect(pages)
             self.assertIs(item, records[0])
+        with patch.object(source.policy, "MAX_LINE_BYTES", size - 1):
+            records, check = self.collect(pages)
+            self.assertEqual([other], records)
+            self.assertEqual(1, check["oversized_records"])
+            self.assertEqual([item["id"]], check["oversized_record_ids"])
+            self.assertEqual((0, 0), (check["min_delta"], check["max_delta"]))
+            self.assertEqual(
+                [None, item["id"], other["id"]], [c[0] for c in self.calls]
+            )
+
+    def test_collection_skips_township_membership(self):
+        item = dataset(
+            spatial={"type": "Point", "coordinates": [121.3, 24.56]}
+        )
+        pages = [{"count": 1, "results": [item]}, {"count": 0, "results": []}]
+        with patch.object(
+            spatial, "_intersecting_townships", side_effect=AssertionError
+        ):
+            records, _ = self.collect(pages)
+            source._stored_record(item)
+        self.assertEqual([item], records)
+
+    def test_receipt_bounds_the_number_of_oversized_record_ids(self):
+        items = [
+            dataset(number, unindexed="水" * 100) for number in range(1, 24)
+        ]
+        last = dataset(24)
+        rows = [*items, last]
+        pages = [
+            {"count": len(rows), "results": rows},
+            {"count": 0, "results": []},
+        ]
+        with patch.object(
+            source.policy, "MAX_LINE_BYTES", len(source.canonical(last)) + 1
+        ):
+            records, check = self.collect(pages, rows=len(rows))
+        self.assertEqual([last], records)
+        self.assertEqual(23, check["oversized_records"])
+        self.assertEqual(
+            [item["id"] for item in items[:20]], check["oversized_record_ids"]
+        )
+
+    def test_expanded_limit_counts_skipped_records(self):
+        first, last = dataset(unindexed="水" * 100), dataset(2)
+        first_size = len(source.canonical(first)) + 1
+        limit = first_size + len(source.canonical(last))
         with (
-            patch.object(source.policy, "MAX_LINE_BYTES", size - 1),
+            patch.object(source.policy, "MAX_LINE_BYTES", first_size - 1),
+            patch.object(source.policy, "MAX_EXPANDED_BYTES", limit),
             self.assertRaises(source.MetadataSourceError) as caught,
         ):
-            self.collect([{"count": 1, "results": [item]}])
+            self.collect(
+                [
+                    {"count": 2, "results": [first]},
+                    {"count": 1, "results": [last]},
+                ]
+            )
         self.assertEqual("source_snapshot_limit", caught.exception.code)
+        self.assertEqual([(None, 1, 10), (first["id"], 1, 10)], self.calls)
 
     def test_expanded_limit_counts_both_pages_without_dropping_items(self):
         items = [dataset(), dataset(2)]
@@ -779,6 +837,34 @@ class StabilityTests(unittest.TestCase):
 
         with patch.object(source.time, "monotonic", return_value=0):
             return source.stable_download(10, fetch)
+
+    def test_scan_rejects_changes_in_oversized_record_membership(self):
+        large_field = "水" * 100
+        first = [self.first, dataset(2, unindexed=large_field)]
+        second = [self.first, dataset(3, unindexed=large_field)]
+        pages = [
+            keyset_page(first, None, 100),
+            self.empty,
+            keyset_page(second, None, 100),
+            self.empty,
+        ]
+        with (
+            patch.object(
+                source.policy,
+                "MAX_LINE_BYTES",
+                len(source.canonical(self.first)) + 1,
+            ),
+            self.assertRaises(source.MetadataSourceError) as caught,
+        ):
+            self.stable(pages)
+        self.assertEqual("source_content_changed", caught.exception.code)
+        self.assertEqual(
+            [1, 1],
+            [
+                row["oversized_records"]
+                for row in caught.exception.count_checks
+            ],
+        )
 
     def test_two_complete_scans_accept_alternating_counts(self):
         first = [dataset(index) for index in range(1, 102)]
