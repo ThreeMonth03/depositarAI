@@ -518,7 +518,7 @@ const en: Messages = {
     "The record includes filters before and after the search, requests for clarification, datasets and their order, warnings, and processing time.",
   traceId: (id: string) => `Record ID: ${id}`,
   traceDetailedSteps:
-    "The record also includes datasets and scores considered at each step, plus overview citations and validation metadata, including which citations were kept.",
+    "The record also includes the datasets and scores considered at each step, plus AI summary citations and validation metadata, including which citations were kept.",
   traceRanking:
     "It also includes the search text used to rank the results, including translations, and the versions used to reproduce that ranking.",
   traceConsent: "I understand and agree to share a record of this search",
@@ -548,17 +548,17 @@ const en: Messages = {
   traceStatus: "Record status",
   helpImprove: "Help improve search",
   traceSummary:
-    "Share a record of this search to help maintainers improve results.",
-  traceWarning: "Do not enter passwords or other secrets.",
+    "If you opt in, the maintainers save your questions in this search and how the site handled them, so they can improve results.",
+  traceWarning:
+    "Questions are saved as typed. Don’t enter passwords or other secrets.",
   traceFullDetails: "Full details",
   tracePurpose:
-    "If you opt in, the maintainers privately save your questions and how the site processed them to find problems and improve search. You can search without sharing.",
+    "If you opt in, the maintainers privately save your questions and how the site handled them. They use this to find where search goes wrong or falls short, and to improve the site. You can search without sharing.",
   traceSensitiveData:
-    "The site normalizes Unicode and whitespace in your questions and saves them without redaction, including any addresses or credentials you type. Do not enter passwords or other secrets. A random ID labels the record, and the contents may still identify you.",
+    "The site saves your questions as you typed them. It only standardizes character forms, such as full-width letters, and removes extra spaces. Nothing is redacted, including any addresses or credentials you type. Don’t enter passwords or other secrets. The record is labeled with a random ID, but its contents may still identify you.",
   traceDeleteHelp:
     "While the search is active, select Stop sharing and delete this record to stop recording and request deletion.",
-  traceDeletionViaPrivacy:
-    "Keep the record ID. For deletion after expiry or a reload, see the contact on the Data and privacy page.",
+  traceDeletionViaPrivacy: "Keep your record ID.",
   traceUnavailable: "Test recording is unavailable.",
   traceDeletionContactMissing:
     "Public test recording is unavailable because no deletion contact is configured.",
@@ -631,13 +631,13 @@ const en: Messages = {
       null,
       "See ",
       link,
-      " for what the site keeps about searches, feedback, and connections, how long it keeps it, and who can access it.",
+      " for what the site records about searches, feedback, and connections, how long it keeps those records, and who can access them.",
     ),
   privacyTitle,
   helpOptIn:
     "If you see Help improve search, you can choose to share a separate test record before you start. It can help maintainers see why a search went wrong. Sharing is optional.",
   helpWithdraw:
-    "The panel shows how long the record is kept and links to the full notice. While the search is active, select Stop sharing and delete this record. If the search has expired or you reloaded the page, give the record ID to the maintainers and ask them to delete it.",
+    "Open Help improve search to see how long the record is kept and to find the Full details link. While the search is active, select Stop sharing and delete this record there. This stops recording and requests deletion. If the search has expired or you’ve reloaded the page, give the record ID to the maintainers and ask them to delete the record.",
   guestAllowance: (turns: number, seconds: number) =>
     `Guests can search up to ${turns} times every ${duration(seconds)}.`,
   queryLength: (max: number) => `Use ${max} characters or fewer.`,

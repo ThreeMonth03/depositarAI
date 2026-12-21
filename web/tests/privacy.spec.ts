@@ -325,15 +325,15 @@ for (const locale of ["en", "zh-TW"] as const) {
   const en = locale === "en";
   const disclosure = {
     normalization: en
-      ? "normalizes Unicode and whitespace"
-      : "正規化 Unicode 與空白",
-    redaction: en ? "without redaction" : "不會遮蔽內容",
+      ? "standardizes character forms"
+      : "統一全形半形等字元寫法",
+    redaction: en ? "Nothing is redacted" : "任何內容都不會遮掉",
     examples: en
       ? "addresses or credentials you type"
-      : "你輸入的任何地址或認證資料",
+      : "你輸入的地址或認證資料",
     warning: en
-      ? "Do not enter passwords or other secrets"
-      : "請勿輸入密碼或其他秘密",
+      ? "Don’t enter passwords or other secrets"
+      : "請勿輸入密碼或其他機密資料",
     overview: en ? "citations and validation metadata" : "引用資料與驗證資訊",
   };
 

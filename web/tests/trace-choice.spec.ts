@@ -269,9 +269,9 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   await page.keyboard.press("Enter");
   await expect(choice(page)).not.toBeChecked();
   const panel = page.locator(".trace-choice .header-panel");
-  await expect(panel.locator("p").first()).toContainText("以改進搜尋");
+  await expect(panel.locator("p").first()).toContainText("用來改進搜尋");
   await expect(panel).toContainText("最多保留 3 天");
-  await expect(panel).toContainText("請勿輸入密碼或其他秘密");
+  await expect(panel).toContainText("請勿輸入密碼或其他機密資料");
   expect(api.sessionBodies).toEqual([]);
   expect(
     await page.evaluate(
@@ -292,11 +292,11 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   for (const text of [
     "用來找出搜尋哪裡答錯",
     "不勾選也能照常搜尋",
-    "正規化 Unicode 與空白",
-    "你輸入的任何地址或認證資料",
+    "統一全形半形等字元寫法",
+    "你輸入的地址或認證資料",
     "內容仍可能讓人認出你",
-    "搜尋到期或重新整理後",
-    "聯絡方式要求刪除",
+    "搜尋到期或重新整理頁面後",
+    "寄到這個信箱，要求刪除紀錄",
   ]) {
     await expect(notice).toContainText(text);
   }

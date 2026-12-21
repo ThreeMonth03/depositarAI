@@ -166,7 +166,7 @@ const zhTW: PrivacyCopy = {
   intro:
     "這裡說明 depositar AI 測試站為了提供搜尋、改善結果及維護服務，目前如何使用及保存資料。網站在自有環境處理這些資料，沒有使用第三方分析服務。",
   access: "誰可以存取",
-  contact: "搜尋到期或重新整理後，請將紀錄編號寄至下列信箱要求刪除。",
+  contact: "搜尋到期或重新整理頁面後，請把紀錄編號寄到這個信箱，要求刪除紀錄：",
   traceRetention: "測試紀錄到期設定",
   tracePolicyUnavailable: "目前無法讀取測試紀錄的保存期限及刪除聯絡方式。",
   periodWithDays: (period, days) => `${period}（${days} 天）`,
@@ -240,10 +240,10 @@ const zhTW: PrivacyCopy = {
       id: "test-records",
       heading: "自願提供的搜尋測試紀錄",
       description:
-        "可提供測試紀錄時，「協助改進搜尋」的勾選只適用於接下來的新搜尋。" +
-        "其他內容包括查詢說法與譯文、搜尋時間與時區、搜尋條件與執行計畫、澄清文字、搜尋回覆訊息與狀態、候選及回傳的資料集、卡片標題、格式與涵蓋日期、排序與分數、階段與處理時間、來源版本及用於重播的資料雜湊。" +
-        "總覽紀錄保存引用資料與驗證資訊，包括哪些資料集被引用。網站不會另外把連線 IP 位址、Cookie、存取權杖或模型的隱藏推理寫入測試紀錄。",
-      storage: `伺服器在私有目錄保存紀錄，預設最多 ${privacyPolicy.traceSessionCap} 段。測試紀錄服務運作時會檢查到期情形，從第一筆寫入起算。公開入口每個來源網段每 24 小時最多開啟一段紀錄。額度使用網段代碼，與紀錄分開保存。`,
+        "網站能提供測試紀錄時，你在「協助改進搜尋」的勾選只會套用到接下來的新搜尋。" +
+        "紀錄內容包括：搜尋用的說法與譯文、搜尋時間與時區、搜尋條件與實際執行的計畫、請你補充說明的文字、網站的回覆訊息與狀態、考慮過及最後列出的資料集、結果卡片的標題、格式與涵蓋期間、排序與分數、各處理步驟與耗時、使用的程式與資料版本，以及用來重播搜尋的雜湊值。" +
+        "有 AI 摘要時，紀錄也會保存引用資料與驗證資訊，包括引用了哪些資料集。網站不會另外把你的連線 IP 位址、Cookie、存取權杖，或模型沒有顯示出來的推理內容寫進測試紀錄。",
+      storage: `紀錄存放在伺服器的私有目錄，預設最多保存 ${privacyPolicy.traceSessionCap} 段搜尋。保存期限從第一筆紀錄寫入時起算；測試紀錄服務運作時，會檢查並刪除到期的紀錄。從公開入口使用時，每個來源網段每 24 小時最多開啟一段紀錄。這個次數以網段代碼計算，和紀錄分開存放。`,
       access: "獲准查看測試紀錄的維護人員。",
       periods: [],
     },
@@ -301,7 +301,7 @@ const en: PrivacyCopy = {
     "This page explains what the depositar AI test site collects to provide search, improve results, and keep the service running. The site processes this data on its own infrastructure and uses no third-party analytics service.",
   access: "Who can access it",
   contact:
-    "After the search expires or you reload, email the record ID to request deletion.",
+    "If the search has expired or you’ve reloaded the page, email the record ID to this address to ask for deletion:",
   traceRetention: "Test record expiry setting",
   tracePolicyUnavailable:
     "The retention period and deletion contact are currently unavailable.",
@@ -382,10 +382,10 @@ const en: PrivacyCopy = {
       id: "test-records",
       heading: "Optional search test records",
       description:
-        "When test recording is available, your choice in Help improve search applies to the next new search. " +
-        "The record includes search wording and translations, time and time zone, filters and the executed plan, clarification text, search messages and outcomes, candidate and returned datasets, card titles, formats and date coverage, rankings and scores, processing stages and timings, source versions, and replay hashes. " +
-        "For overviews, it keeps citations and validation metadata, including which datasets were cited. The site does not separately add the connection IP address, cookies, access tokens or hidden model reasoning to the test record.",
-      storage: `The server keeps records in a private directory, with room for up to ${privacyPolicy.traceSessionCap} sessions by default. The test recording service checks for expiry while it is running and counts age from the first write. The public entrance allows one recorded session per source network every 24 hours. It keeps the coded network allowance separately from the record.`,
+        "When test recording is available, your choice in Help improve search applies only to the next new search. " +
+        "The record includes the search wording and translations, time and time zone, filters and the plan that ran, clarification text, the site’s replies and their status, datasets considered and returned, card titles, formats and date coverage, rankings and scores, processing steps and timings, software and data versions, and hashes used to replay the search. " +
+        "For AI summaries, it also keeps citations and validation metadata, including which datasets were cited. The site doesn’t separately add your connection’s IP address, cookies, access tokens or the model’s hidden reasoning to the test record.",
+      storage: `The server keeps records in a private folder, up to ${privacyPolicy.traceSessionCap} search sessions by default. A record’s age counts from its first write. While the test recording service is running, it checks for expired records and deletes them. Through the public entrance, each source network can start one recorded session every 24 hours. That count uses a coded network ID and is kept apart from the records.`,
       access: "Maintainers with permission to view test records.",
       periods: [],
     },
