@@ -121,6 +121,7 @@ UNITTEST_PROFILES = {
             "chart",
             "visibility",
             "runbook",
+            "refresh_budget",
             "capacity",
             "release",
             "scratch_cleanup",

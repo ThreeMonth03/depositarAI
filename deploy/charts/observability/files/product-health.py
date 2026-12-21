@@ -86,8 +86,10 @@ class Kubernetes:
             cafile=str(IDENTITY / "ca.crt")
         )
 
-    def get(self, api, resource, name):
-        path = f"{api}/namespaces/{self.namespace}/{resource}/{name}"
+    def get(self, api, resource, name=None):
+        path = f"{api}/namespaces/{self.namespace}/{resource}"
+        if name is not None:
+            path += f"/{name}"
         # Read the projected token per request so kubelet rotations apply.
         token = (IDENTITY / "token").read_text().strip()
         with closing(
@@ -159,9 +161,31 @@ def certificate_samples(source, name, read):
     )
 
 
+def routed_api(client):
+    service = client.get("/api/v1", "services", "conversation-api") or {}
+    selector = service.get("spec", {}).get("selector")
+    if not selector:
+        return None
+    deployments = client.get("/apis/apps/v1", "deployments") or {}
+    matching = [
+        item
+        for item in deployments.get("items", [])
+        if selector.items()
+        <= item["spec"]["template"]
+        .get("metadata", {})
+        .get("labels", {})
+        .items()
+    ]
+    return matching[0] if len(matching) == 1 else None
+
+
 def workload_sample(client, name, resource):
     try:
-        workload = client.get("/apis/apps/v1", resource, name)
+        workload = (
+            routed_api(client)
+            if name == "conversation-api"
+            else client.get("/apis/apps/v1", resource, name)
+        )
     except ERRORS:
         workload = None
     ready = False

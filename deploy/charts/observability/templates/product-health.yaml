@@ -34,10 +34,13 @@ rules:
     resources: [statefulsets]
     resourceNames: [opensearch-search]
     verbs: [get]
-  - apiGroups: [apps]
-    resources: [deployments]
+  - apiGroups: [""]
+    resources: [services]
     resourceNames: [conversation-api]
     verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
