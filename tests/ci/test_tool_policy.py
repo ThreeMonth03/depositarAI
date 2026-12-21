@@ -449,7 +449,7 @@ class ToolPolicyTests(unittest.TestCase):
 
     def test_only_the_registered_document_fetch_is_data(self):
         path = "search/operations/documents/source.py"
-        source = (Path(__file__).resolve().parents[3] / path).read_text()
+        source = (repository_root() / path).read_text()
         self.assertEqual(list(install_policy.scan(path, source)), [])
         self.assertTrue(list(install_policy.scan("other.py", source)))
 

@@ -4,6 +4,8 @@ search/tests/compare_catalog_recipe.py	tests/support/compare_catalog_recipe.py
 search/tests/compare_conversation.py	tests/support/compare_conversation.py
 search/tests/conversation_differences.json	tests/support/conversation_differences.json
 search/tests/conversation_model_replies.json	tests/support/conversation_model_replies.json
+search/tests/conversation_notice_cues.json	tests/support/conversation_notice_cues.json
+search/tests/conversation_notice_snapshot.json	tests/support/conversation_notice_snapshot.json
 search/tests/conversation_regressions.py	tests/support/conversation_regressions.py
 search/tests/conversation_test_support.py	tests/support/conversation_http.py
 search/tests/fixtures.py	tests/support/dataset_fixtures.py
@@ -40,14 +42,17 @@ search/tests/test_conversation_condition_edits.py	tests/api/conversation/test_co
 search/tests/test_conversation_condition_round2.py	tests/api/conversation/test_conversation_condition_round2.py
 search/tests/test_conversation_cues.py	tests/api/conversation/test_conversation_cues.py
 search/tests/test_conversation_decisions.py	tests/api/conversation/test_conversation_decisions.py
+search/tests/test_conversation_disclosure.py	tests/api/conversation/test_conversation_disclosure.py
 search/tests/test_conversation_extract.py	tests/api/conversation/test_conversation_extract.py
 search/tests/test_conversation_file_grounding.py	tests/api/conversation/test_conversation_file_grounding.py
 search/tests/test_conversation_grounded_files.py	tests/api/conversation/test_conversation_grounded_files.py
 search/tests/test_conversation_grounded_time.py	tests/api/conversation/test_conversation_grounded_time.py
 search/tests/test_conversation_http_endpoints.py	tests/api/conversation/test_conversation_http_endpoints.py
 search/tests/test_conversation_literal_conditions.py	tests/api/conversation/test_conversation_literal_conditions.py
+search/tests/test_conversation_mention_slots.py	tests/api/conversation/test_conversation_mention_slots.py
 search/tests/test_conversation_mixed_conditions.py	tests/api/conversation/test_conversation_mixed_conditions.py
 search/tests/test_conversation_model_replies.py	tests/api/conversation/test_conversation_model_replies.py
+search/tests/test_conversation_notice_snapshot.py	tests/api/conversation/test_conversation_notice_snapshot.py
 search/tests/test_conversation_overview_handoff.py	tests/api/conversation/test_conversation_overview_handoff.py
 search/tests/test_conversation_place_reconcile.py	tests/api/conversation/test_conversation_place_reconcile.py
 search/tests/test_conversation_places.py	tests/api/conversation/test_conversation_places.py
@@ -99,6 +104,7 @@ search/tests/test_time_context.py	tests/planning/test_time_context.py
 search/tests/test_web_overview.py	tests/website_backend/test_website_overview.py
 search/tests/web_fixture.py	tests/support/web_fixture.py
 search/tests/web_support.py	tests/support/web_support.py
+tests/fixtures/lint_scope_docker.py	tests/ci/fixtures/lint_scope_docker.py
 tests/integration/test_bounded_json_performance.py	tests/operations/shared/test_bounded_json_performance.py
 tests/integration/test_gpu_local_volume.py	tests/deployment/gpu/test_gpu_local_volume.py
 tests/integration/test_intranet_web_runtime.py	tests/website_backend/test_intranet_web_runtime.py
@@ -121,9 +127,12 @@ tests/unit/catalog/fixtures/interrupt_published_intent.py	tests/catalog/fixtures
 tests/unit/catalog/fixtures/opensearch-3.8-get-index.json	tests/catalog/fixtures/opensearch-3.8-get-index.json
 tests/unit/catalog/fixtures/private-io/1c17aed5fff5dee19c76aa952519f11d34a70f37.blob	tests/catalog/fixtures/private-io/1c17aed5fff5dee19c76aa952519f11d34a70f37.blob
 tests/unit/catalog/fixtures/private-io/cbc99f97187bd7aefddff59db24fa67f1525cc2d.blob	tests/catalog/fixtures/private-io/cbc99f97187bd7aefddff59db24fa67f1525cc2d.blob
+tests/unit/catalog/fixtures/produce_fess_v8.py	tests/catalog/fixtures/produce_fess_v8.py
 tests/unit/catalog/fixtures/report_process_environment.py	tests/catalog/fixtures/report_process_environment.py
 tests/unit/catalog/test_access.py	tests/catalog/test_access.py
 tests/unit/catalog/test_backend.py	tests/catalog/test_backend.py
+tests/unit/catalog/test_bootstrap_checks.py	tests/catalog/test_bootstrap_checks.py
+tests/unit/catalog/test_boundary_builder.py	tests/catalog/test_boundary_builder.py
 tests/unit/catalog/test_chunks.py	tests/catalog/test_chunks.py
 tests/unit/catalog/test_client_lease.py	tests/catalog/test_client_lease.py
 tests/unit/catalog/test_commands.py	tests/catalog/test_commands.py
@@ -135,6 +144,7 @@ tests/unit/catalog/test_geometry_budget.py	tests/catalog/test_geometry_budget.py
 tests/unit/catalog/test_legacy_query.py	tests/catalog/test_legacy_query.py
 tests/unit/catalog/test_module_boundaries.py	tests/catalog/test_module_boundaries.py
 tests/unit/catalog/test_projection.py	tests/catalog/test_projection.py
+tests/unit/catalog/test_publisher_bounds.py	tests/catalog/test_publisher_bounds.py
 tests/unit/catalog/test_query.py	tests/catalog/test_query.py
 tests/unit/catalog/test_resource_context.py	tests/catalog/test_resource_context.py
 tests/unit/catalog/test_results.py	tests/catalog/test_results.py
@@ -159,6 +169,8 @@ tests/unit/ci/fixtures/execution_probe.py	tests/ci/fixtures/execution_probe.py
 tests/unit/ci/fixtures/hypothesis_probe.py	tests/ci/fixtures/hypothesis_probe.py
 tests/unit/ci/fixtures/install-jars-stub.sh	tests/ci/fixtures/install-jars-stub.sh
 tests/unit/ci/fixtures/install-scratch-mode.sh	tests/ci/fixtures/install-scratch-mode.sh
+tests/unit/ci/fixtures/ready-lint-hosted.json	tests/ci/fixtures/ready-lint-hosted.json
+tests/unit/ci/fixtures/ready-lint-local.json	tests/ci/fixtures/ready-lint-local.json
 tests/unit/ci/fixtures/ruff-ratchet.py.txt	tests/ci/fixtures/ruff-ratchet.py.txt
 tests/unit/ci/fixtures/shellcheck-optional.sh.txt	tests/ci/fixtures/shellcheck-optional.sh.txt
 tests/unit/ci/fixtures/socket_probe.py	tests/ci/fixtures/socket_probe.py
@@ -168,6 +180,7 @@ tests/unit/ci/fixtures/weekly_lock.toml	tests/ci/fixtures/weekly_lock.toml
 tests/unit/ci/fixtures/weekly_registry.toml	tests/ci/fixtures/weekly_registry.toml
 tests/unit/ci/fixtures/xfail_probe.py	tests/ci/fixtures/xfail_probe.py
 tests/unit/ci/test_bake_policy.py	tests/ci/test_bake_policy.py
+tests/unit/ci/test_catalog_recipe.py	tests/ci/test_catalog_recipe.py
 tests/unit/ci/test_ci_cache.py	tests/ci/test_ci_cache.py
 tests/unit/ci/test_ci_image.py	tests/ci/test_ci_image.py
 tests/unit/ci/test_ci_image_dev.py	tests/ci/test_ci_image_dev.py
@@ -199,17 +212,20 @@ tests/unit/ci/test_programs_in_strings.py	tests/ci/test_programs_in_strings.py
 tests/unit/ci/test_pytest_warnings.py	tests/ci/test_pytest_warnings.py
 tests/unit/ci/test_python_gates.py	tests/ci/test_python_gates.py
 tests/unit/ci/test_shellcheck_changed.py	tests/ci/test_shellcheck_changed.py
+tests/unit/ci/test_test_package_boundary.py	tests/ci/test_test_package_boundary.py
 tests/unit/ci/test_test_tiers.py	tests/ci/test_test_tiers.py
 tests/unit/ci/test_tool_policy.py	tests/ci/test_tool_policy.py
-tests/unit/ci/test_unittest_lanes.py	tests/ci/test_unittest_lanes.py
 tests/unit/ci/test_unit_timing.py	tests/ci/test_unit_timing.py
+tests/unit/ci/test_unittest_lanes.py	tests/ci/test_unittest_lanes.py
 tests/unit/ci/test_verify_main_tree.py	tests/ci/test_verify_main_tree.py
 tests/unit/ci/test_web_contrast.py	tests/ci/test_web_contrast.py
 tests/unit/ci/test_yaml_lint.py	tests/ci/test_yaml_lint.py
 tests/unit/deployment/__init__.py	tests/deployment/__init__.py
 tests/unit/deployment/candidate/test_policy.py	tests/deployment/candidate/test_policy.py
 tests/unit/deployment/catalog_fixtures.py	tests/deployment/catalog_fixtures.py
+tests/unit/deployment/fixtures/context_inventory_docker.sh	tests/deployment/images/fixtures/context_inventory_docker.sh
 tests/unit/deployment/fixtures/conversation_version_import.py	tests/deployment/fixtures/conversation_version_import.py
+tests/unit/deployment/fixtures/edge_tls_runbook.sh	tests/deployment/edge_tls/fixtures/edge_tls_runbook.sh
 tests/unit/deployment/fixtures/gitleaks_payload.bash	tests/deployment/fixtures/gitleaks_payload.bash
 tests/unit/deployment/fixtures/images/import_authority.py	tests/deployment/fixtures/images/import_authority.py
 tests/unit/deployment/fixtures/images/import_image_fixtures.py	tests/deployment/fixtures/images/import_image_fixtures.py
@@ -249,7 +265,6 @@ tests/unit/deployment/k3s/fixtures/cpu_rollback_commands.sh	tests/deployment/k3s
 tests/unit/deployment/k3s/fixtures/redis_aof_stubs.sh	tests/deployment/k3s/fixtures/redis_aof_stubs.sh
 tests/unit/deployment/k3s/fixtures/refresh_kubectl.sh	tests/deployment/k3s/fixtures/refresh_kubectl.sh
 tests/unit/deployment/k3s/fixtures/runbook_fixed_clock.sh	tests/deployment/k3s/fixtures/runbook_fixed_clock.sh
-tests/unit/deployment/k3s/fixtures/shadow_index_responses.sh	tests/deployment/k3s/fixtures/shadow_index_responses.sh
 tests/unit/deployment/k3s/image_guard_fixture.bash	tests/deployment/k3s/image_guard_fixture.bash
 tests/unit/deployment/k3s/test_affinity.py	tests/deployment/k3s/test_affinity.py
 tests/unit/deployment/k3s/test_capacity.py	tests/deployment/k3s/test_capacity.py
@@ -277,6 +292,7 @@ tests/unit/deployment/public_entry/fixtures/quota_file_limit.py	tests/deployment
 tests/unit/deployment/public_entry/test_antibot.py	tests/deployment/public_entry/test_antibot.py
 tests/unit/deployment/public_entry/test_fixture.py	tests/deployment/public_entry/test_fixture.py
 tests/unit/deployment/public_entry/test_identity_adapter.py	tests/deployment/public_entry/test_identity_adapter.py
+tests/unit/deployment/public_entry/test_k3s_office_fixture.py	tests/deployment/public_entry/test_k3s_office_fixture.py
 tests/unit/deployment/public_entry/test_preflight.py	tests/deployment/public_entry/test_preflight.py
 tests/unit/deployment/public_entry/test_profile.py	tests/deployment/public_entry/test_profile.py
 tests/unit/deployment/public_entry/test_profile_validation.py	tests/deployment/public_entry/test_profile_validation.py
@@ -297,6 +313,8 @@ tests/unit/deployment/test_dockerfile_policy.py	tests/deployment/images/test_doc
 tests/unit/deployment/test_edge_tls.py	tests/deployment/edge_tls/test_edge_tls.py
 tests/unit/deployment/test_edge_tls_ssh.py	tests/deployment/edge_tls/test_edge_tls_ssh.py
 tests/unit/deployment/test_fix_forward_rate.py	tests/deployment/test_fix_forward_rate.py
+tests/unit/deployment/test_image_context.py	tests/deployment/images/test_image_context.py
+tests/unit/deployment/test_image_import_closure.py	tests/deployment/images/test_image_import_closure.py
 tests/unit/deployment/test_network_pool.py	tests/deployment/test_network_pool.py
 tests/unit/deployment/test_process_identity.py	tests/deployment/test_process_identity.py
 tests/unit/deployment/test_product_module_boundaries.py	tests/deployment/test_product_module_boundaries.py
@@ -390,6 +408,7 @@ tests/unit/quality/test_capture.py	tests/quality/test_capture.py
 tests/unit/quality/test_cli.py	tests/quality/test_cli.py
 tests/unit/quality/test_evaluator.py	tests/quality/test_evaluator.py
 tests/unit/quality/test_model_manifest.py	tests/quality/test_model_manifest.py
+tests/unit/reranker/test_model.py	tests/reranker/test_model.py
 tests/unit/scripts_layout.toml	tests/ci/scripts_layout.toml
 tests/unit/test_scripts_layout.py	tests/ci/test_scripts_layout.py
 tests/unit/trace/__init__.py	tests/trace/__init__.py

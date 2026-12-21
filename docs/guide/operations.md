@@ -267,7 +267,7 @@ heartbeat 在 chart 之外，由各自的管理者維護。第一次建立 catal
 
 ```sh
 helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
-  --kube-version 1.36.0 --values tests/unit/deployment/k3s/values.yaml \
+  --kube-version 1.36.0 --values tests/deployment/k3s/values.yaml \
   --set route.enabled=false
 ```
 

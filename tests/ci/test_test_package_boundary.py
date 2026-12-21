@@ -29,30 +29,30 @@ BARE_MODULE = re.compile(
 EXCEPTIONS = {
     # Explicit unittest targets for Make's checkout checks.
     "Makefile": (
-        "tests.unit.ci.test_programs_in_strings",
-        "tests.unit.ci.test_tool_policy",
-        "tests.unit.ci.test_dependency_versions",
-        "tests.unit.deployment.test_python_lint_gate",
-        "tests.unit.ci.test_python_gates",
-        "tests.unit.ci.test_shellcheck_changed",
-        "tests.unit.ci.test_dockerfile_style",
-        "tests.unit.ci.test_yaml_lint",
-        "tests.unit.ci.test_lua_lint",
-        "tests.unit.deployment.test_contribution",
-        "tests.unit.deployment.k3s.test_affinity",
-        "tests.unit.deployment.k3s.test_preflight",
-        "tests.unit.deployment.k3s.test_chart",
-        "tests.unit.deployment.k3s.test_visibility",
-        "tests.unit.deployment.k3s.test_runbook",
-        "tests.unit.deployment.k3s.test_refresh_budget",
-        "tests.unit.deployment.k3s.test_capacity",
-        "tests.unit.deployment.k3s.test_release",
-        "tests.unit.deployment.k3s.test_scratch_cleanup",
-        "tests.unit.deployment.observability.test_chart",
-        "tests.unit.deployment.test_container_scan",
-        "tests.unit.deployment.test_container_scope",
-        "tests.unit.deployment.test_chart_scan",
-        "tests.unit.deployment.test_dockerfile_policy",
+        "tests.ci.test_programs_in_strings",
+        "tests.ci.test_tool_policy",
+        "tests.ci.test_dependency_versions",
+        "tests.ci.test_python_lint_gate",
+        "tests.ci.test_python_gates",
+        "tests.ci.test_shellcheck_changed",
+        "tests.ci.test_dockerfile_style",
+        "tests.ci.test_yaml_lint",
+        "tests.ci.test_lua_lint",
+        "tests.ci.test_contribution",
+        "tests.deployment.k3s.test_affinity",
+        "tests.deployment.k3s.test_preflight",
+        "tests.deployment.k3s.test_chart",
+        "tests.deployment.k3s.test_visibility",
+        "tests.deployment.k3s.test_runbook",
+        "tests.deployment.k3s.test_refresh_budget",
+        "tests.deployment.k3s.test_capacity",
+        "tests.deployment.k3s.test_release",
+        "tests.deployment.k3s.test_scratch_cleanup",
+        "tests.deployment.observability.test_chart",
+        "tests.ci.test_container_scan",
+        "tests.ci.test_container_scope",
+        "tests.ci.test_chart_scan",
+        "tests.deployment.images.test_dockerfile_policy",
     ),
     # Documented manual checks for the observability chart.
     "deploy/charts/observability/README.md": (
@@ -70,16 +70,29 @@ EXCEPTIONS = {
     "scripts/ci/overview_replay.py": ("tests.support.overview_replay",),
     # The inventory unittest runs before selecting the image scan matrix.
     "scripts/ci/select-scan-images.sh": (
-        "tests.unit.deployment.test_container_scan",
-        "tests.unit.deployment.test_container_scope",
-        "tests.unit.deployment.test_chart_scan",
+        "tests.ci.test_container_scan",
+        "tests.ci.test_container_scope",
+        "tests.ci.test_chart_scan",
+    ),
+    # The API verification runner bind-mounts this TLS unittest into the image.
+    "scripts/ci/verify-api-images.sh": (
+        "tests.deployment.edge_tls.test_runtime_tls_defaults",
+    ),
+    # The browser lane starts both fixture applications through Uvicorn.
+    "scripts/ci/web-browser.sh": (
+        "tests.support.web_fixture",
+        "tests.support.web_fixture",
     ),
     # Pins used solely to pull fixture images for the website CI test suites.
     "scripts/ci/web_images.py": ("tests.support.public_entry_images",),
-    # The API test runner explicitly mounts and runs the catalog staging test.
-    "scripts/test-search-api.sh": (
-        "tests.unit.catalog.test_existing_service",
+    # The website runner explicitly invokes the in-image session checks.
+    "scripts/ci/web-sessions.sh": (
+        "tests.website_backend.test_shared_sessions",
+        "tests.website_backend.test_shared_sessions.SharedSessionsTests.test_write_restart_checkpoint",
+        "tests.website_backend.test_shared_sessions.SharedSessionsTests.test_read_restart_checkpoint",
     ),
+    # The API test runner explicitly mounts and runs the catalog staging test.
+    "scripts/test-search-api.sh": ("tests.catalog.test_existing_service",),
 }
 
 
