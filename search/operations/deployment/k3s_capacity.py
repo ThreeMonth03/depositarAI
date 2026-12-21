@@ -3,6 +3,7 @@
 import math
 import re
 from fractions import Fraction
+from subprocess import SubprocessError
 
 GPU = "nvidia.com/gpu"
 MIB = 1024**2
@@ -162,3 +163,67 @@ def evaluate_capacity(nodes, pods, namespace, deployments, live_replicas):
             for row in gpu_deployments
         ],
     }
+
+
+def capacity_counts(report):
+    """Select the numeric capacity fields for journal receipts."""
+    counts = {
+        key: report[key]
+        for key in (
+            "free_cpu_m",
+            "free_memory_mi",
+            "free_gpu",
+            "pending_pods",
+            "cpu_reserve_m",
+            "additional_gpu",
+        )
+    }
+    for key in ("largest_cpu_surge", "largest_memory_surge"):
+        surge = report[key]
+        if surge is not None:
+            counts[key] = {
+                "cpu_m": surge["cpu_m"],
+                "memory_mi": surge["memory_mi"],
+            }
+    return counts
+
+
+class SchedulerCapacityError(Exception):
+    """The refresh could not establish scheduler capacity."""
+
+    def __init__(self, error):
+        super().__init__("scheduler_capacity_unavailable")
+        self.report = {
+            "status": str(self),
+            "stage": "scheduler_capacity",
+            "exception": type(error).__name__,
+        }
+
+
+def refresh_capacity(cluster, namespace, active, candidate):
+    """Read scheduler capacity for the candidate's inherited Pod template."""
+    try:
+        spec = cluster.get("deployment", active)["spec"]
+        spec["replicas"] = 1
+        report = evaluate_capacity(
+            cluster.get("nodes"),
+            cluster.get("pods", "--all-namespaces"),
+            namespace,
+            {candidate: spec},
+            {
+                row["metadata"]["name"]: row["spec"].get("replicas", 1)
+                for row in cluster.get("deployments")["items"]
+            },
+        )
+    except (
+        OSError,
+        SubprocessError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        ArithmeticError,
+        RecursionError,
+    ) as error:
+        raise SchedulerCapacityError(error) from None
+    return spec, report

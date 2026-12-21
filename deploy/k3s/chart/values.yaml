@@ -58,6 +58,9 @@ eligibility:
 notice:
   # Kubernetes username from the namespace-scoped refresh kubeconfig.
   writer: ""
+refresh:
+  # Kubernetes username allowed to read cluster-wide scheduler capacity.
+  capacityReader: ""
 # Public capture is allowed only after the node-side expiry timer is verified.
 trace:
   enabled: false

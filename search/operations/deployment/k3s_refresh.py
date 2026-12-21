@@ -28,7 +28,11 @@ from search.operations.catalog import (
     vectors,
 )
 from search.operations.catalog.transport import MAX_CA_BYTES, OpenSearchClient
-from search.operations.deployment import k3s_certificates, k3s_tls
+from search.operations.deployment import (
+    k3s_capacity,
+    k3s_certificates,
+    k3s_tls,
+)
 from search.operations.deployment.k3s_refresh_record import (
     API,
     MAX_BYTES,
@@ -74,6 +78,7 @@ class Progress:
     stage: str = "config"
     candidate_scale_down_error: str | None = None
     idle_api: str = "skipped"
+    capacity: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -427,9 +432,8 @@ def admin(cluster, cfg, peer, *, ca_pem=None, **options):
     )
 
 
-def deploy(cluster, claim, active, candidate, binding, password):
+def candidate_spec(spec, claim, candidate):
     new = name(candidate["slot"])
-    spec = cluster.get("deployment", name(active["slot"]))["spec"]
     spec["replicas"] = 1
     spec["selector"]["matchLabels"][SLOT] = candidate["slot"]
     pod = spec["template"]
@@ -450,6 +454,14 @@ def deploy(cluster, claim, active, candidate, binding, password):
     volumes["catalog-bundle"]["persistentVolumeClaim"]["claimName"] = claim
     volumes["query-binding"]["configMap"]["name"] = new
     volumes["query-credentials"]["secret"]["secretName"] = new
+    return spec
+
+
+def deploy(cluster, claim, active, candidate, binding, password, *, spec=None):
+    new = name(candidate["slot"])
+    if spec is None:
+        spec = cluster.get("deployment", name(active["slot"]))["spec"]
+        spec = candidate_spec(spec, claim, candidate)
     cluster.create(
         "ConfigMap",
         new,
@@ -661,16 +673,16 @@ def retire(cluster, cfg, state, root, progress):
         shutil.rmtree(work)
 
 
-def prepare(cluster, cfg, state, save, root, schedule, progress):
+def prepare(cluster, cfg, state, save, schedule, progress):
     try:
         progress.stage = "certificates"
         _, tls_report = check_refresh_tls(cluster, cfg)
         revision = source_identity.require_clean_revision(Path.cwd())
-        state["day"] = schedule.prepare_end.date().isoformat()
-        save()
         result = prepare_catalog(
-            cluster, cfg, state, save, root, revision, progress
+            cluster, cfg, state, save, revision, schedule, progress
         )
+    except k3s_capacity.SchedulerCapacityError:
+        raise
     except Exception as error:
         if time.monotonic() >= cluster.deadline:
             raise RefreshDeferredError("prepare_deadline") from error
@@ -685,12 +697,19 @@ def prepare(cluster, cfg, state, save, root, schedule, progress):
     return result
 
 
-def prepare_catalog(cluster, cfg, state, save, root, revision, progress):
+def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     progress.stage = "verify_active"
     active = state["active"]
     check(active["revision"] == revision)
     cluster.verify_route(active, state["service_uid"])
-    cache = root / "cache"
+    progress.stage = "scheduler_capacity"
+    generation = uuid4().hex[:16]
+    spec, capacity = k3s_capacity.refresh_capacity(
+        cluster, NAMESPACE, name(active["slot"]), name(generation)
+    )
+    state["day"] = schedule.prepare_end.date().isoformat()
+    save()
+    cache = Path(cfg["root"]) / "cache"
     progress.stage = "sync_source"
     report = sync.sync(
         cache,
@@ -708,9 +727,13 @@ def prepare_catalog(cluster, cfg, state, save, root, revision, progress):
     )
     if decision != "changed":
         return {"status": decision, "reason": reason, "diff": counts}
+    progress.stage = "scheduler_capacity"
+    progress.capacity = k3s_capacity.capacity_counts(capacity)
+    if capacity["reasons"]:
+        raise RefreshDeferredError("scheduler_capacity")
     progress.stage = "prepare_candidate"
-    candidate = candidate_release(cache, report, revision)
-    build_candidate(cluster, cfg, state, save, root, candidate, progress)
+    candidate = candidate_release(cache, report, revision, generation)
+    build_candidate(cluster, cfg, state, save, candidate, progress, spec)
     return {
         "diff": counts,
         "bundle_id": candidate["bundle_id"],
@@ -718,12 +741,11 @@ def prepare_catalog(cluster, cfg, state, save, root, revision, progress):
     }
 
 
-def candidate_release(cache, report, revision):
+def candidate_release(cache, report, revision, generation):
     bundle_path = Path(report["bundle_path"])
     bundle = CatalogBundle.load(
         bundle_path, expected_manifest_sha256=report["manifest_sha256"]
     )
-    generation = uuid4().hex[:16]
     candidate = {
         "bundle_id": bundle.bundle_id,
         "generation": generation,
@@ -741,11 +763,14 @@ def candidate_release(cache, report, revision):
     return candidate
 
 
-def build_candidate(cluster, cfg, state, save, root, candidate, progress):
+def build_candidate(cluster, cfg, state, save, candidate, progress, spec):
     active = state["active"]
     check(candidate["slot"] != active["slot"])
     seed_index = release_index(cfg["seed"])
     check(release_index(candidate) not in {seed_index, release_index(active)})
+    claim = cfg["cache_claim"]
+    spec = candidate_spec(spec, claim, candidate)
+    root = Path(cfg["root"])
     progress.stage = "retire_previous"
     retire(cluster, cfg, state, root, progress)
     remaining(cluster.deadline, 1)
@@ -758,7 +783,7 @@ def build_candidate(cluster, cfg, state, save, root, candidate, progress):
         cluster, cfg, active, candidate, Path(candidate["bundle_path"]), work
     )
     progress.stage = "deploy_candidate"
-    deploy(cluster, cfg["cache_claim"], active, candidate, binding, password)
+    deploy(cluster, claim, active, candidate, binding, password, spec=spec)
     progress.stage = "candidate_readiness"
     wait_for_api(cluster, candidate)
 
@@ -797,11 +822,9 @@ def promote(cluster, cfg, state, save, service, deadline, progress):
         raise
 
 
-def refresh_once(
-    cluster, cfg, state, save, root, schedule, deadline, progress
-):
+def refresh_once(cluster, cfg, state, save, schedule, deadline, progress):
     try:
-        result = prepare(cluster, cfg, state, save, root, schedule, progress)
+        result = prepare(cluster, cfg, state, save, schedule, progress)
         if "pending" not in state:
             return result
         progress.stage = "wait_for_promotion"
@@ -918,7 +941,7 @@ def run(cfg, *, rollback=False, progress=None):
         check(window(datetime.now(timezone.utc)) == schedule)
         deadline = started + (schedule.promote_end - now).total_seconds()
         return refresh_once(
-            cluster, cfg, state, save, root, schedule, deadline, progress
+            cluster, cfg, state, save, schedule, deadline, progress
         )
 
 
@@ -937,7 +960,10 @@ def main(argv=None):
             result = run_preflight(config, progress)
         else:
             result = run(config, rollback=args.rollback, progress=progress)
-    except k3s_certificates.CertificateRefusal as error:
+    except (
+        k3s_certificates.CertificateRefusal,
+        k3s_capacity.SchedulerCapacityError,
+    ) as error:
         result = error.report
         exit_code = 1
     except BlockingIOError:
@@ -962,5 +988,7 @@ def main(argv=None):
         )
     if not args.preflight:
         result = {**result, "idle_api": progress.idle_api}
+    if progress.capacity is not None:
+        result = {**result, "capacity": progress.capacity}
     print(json.dumps(result))
     return exit_code or int(result["status"] == "paused")

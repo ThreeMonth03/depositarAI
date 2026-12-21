@@ -2212,6 +2212,19 @@ and require its mount before starting the refresh service.
   和 Service，建立／清除 standby Deployments、ConfigMaps、Secrets，及
   patch standby Deployments 的 replicas 和 conversation API Service。
   零副本的 seed 復原時也須允許 patch seed Deployment 的 replicas。
+  The host provisions this namespaced Role. At release time, set
+  `--set-string "refresh.capacityReader=$REFRESH_USER"`, where `REFRESH_USER`
+  is the Kubernetes username in the refresh kubeconfig. Before enabling the
+  timer, set `REFRESH_KUBECONFIG` to that kubeconfig and verify the permissions.
+  Both list checks must return `yes`, and the cluster-wide Secret creation check
+  must return `no`.
+
+  ```bash
+  kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth can-i list nodes
+  kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth can-i list pods --all-namespaces
+  kubectl --kubeconfig "$REFRESH_KUBECONFIG" auth can-i create secrets --all-namespaces
+  ```
+
   [憑證預檢](#k3s-internal-tls)沿用 refresh 的
   CA 檔和索引連線。先驗收節點到兩個後端與 API 的私有路徑。
   同一 root 的 flock 涵蓋準備、等候及切換。維護者須停用 timer、確認 service
@@ -2235,6 +2248,10 @@ and require its mount before starting the refresh service.
   會重試失敗的縮減並清除舊 standby。成功切換後，原現役 refresh slot
   維持暖機，直到下次清除。重複延後時，檢查
   journal 的 `stage` 及來源、建索引或冷啟耗時，再確認現役健康。
+  The journal's `capacity` field records free CPU, memory and GPU and the
+  candidate's requests. When the scheduler capacity read fails, refresh exits
+  with status `scheduler_capacity_unavailable` and the exception class, before
+  updating the journal or catalog cache. The active slot stays routed.
 - 切換前在隔離環境完成遲啟、重複、驗證失敗及向量重用的受控測試。
   核對拒絕結果，並確認原路由與現役 writer 保持原狀。
   切換後驗收兩次經正式路由的 k3s 排程 refresh，記錄

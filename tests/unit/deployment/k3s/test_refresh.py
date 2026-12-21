@@ -40,6 +40,16 @@ SEED_POD_IP = "192.0.2.12"
 REVISION = "1" * 40
 KEY = "a" * 64
 EXTENT_A, EXTENT_B = [121, 25], [139.7, 35.6]
+CAPACITY = {
+    "free_cpu_m": 7500,
+    "free_memory_mi": 7424,
+    "free_gpu": 3,
+    "pending_pods": 0,
+    "cpu_reserve_m": 100,
+    "additional_gpu": 1,
+    "largest_cpu_surge": {"cpu_m": 2000, "memory_mi": 512},
+    "largest_memory_surge": {"cpu_m": 2000, "memory_mi": 512},
+}
 
 
 @pytest.mark.parametrize(
@@ -268,6 +278,11 @@ class RefreshTests(unittest.TestCase):
         self.manifests = {"seed": bundle.manifest_sha256}
         self.indexes = {self.seed.index: self.seed}
         self.standbys = {refresh.API: self.deployment("seed")}
+        self.allocatable = {
+            "cpu": "10",
+            "memory": "8Gi",
+            "nvidia.com/gpu": "5",
+        }
         self.scale_error = None
         self.users = {}
         self.probes = []
@@ -419,6 +434,19 @@ class RefreshTests(unittest.TestCase):
                 "deployment/" + refresh.name(self.routed), args[0]
             )
             return None
+        if kind == "nodes":
+            self.assertEqual("get", verb)
+            return {
+                "items": [
+                    {
+                        "metadata": {"name": "fixture-node"},
+                        "status": {"allocatable": self.allocatable},
+                    }
+                ]
+            }
+        if kind == "deployments":
+            self.assertEqual("get", verb)
+            return {"items": list(self.standbys.values())}
         if kind in {"deployment", "pods", "configmap", "secret"}:
             return self.workload_call(verb, kind, *args)
         self.assertEqual("service", kind)
@@ -449,6 +477,8 @@ class RefreshTests(unittest.TestCase):
             return self.change_standby(verb, kind, *args)
         self.assertEqual("get", verb)
         if kind == "pods":
+            if args[0] == "--all-namespaces":
+                return {"items": self.capacity_pods()}
             slot = args[1].removeprefix(refresh.SLOT + "=")
             return {"items": self.standby_pods(refresh.name(slot))}
         if args[0] == "filtered-embedding":
@@ -473,11 +503,16 @@ class RefreshTests(unittest.TestCase):
             "spec": {
                 "containers": [
                     {
+                        "name": "api",
                         "image": embedding.IMAGE,
                         "env": [],
                         "volumeMounts": [],
                         "resources": {
-                            "requests": {"cpu": "2", "nvidia.com/gpu": "1"}
+                            "requests": {
+                                "cpu": "2",
+                                "memory": "512Mi",
+                                "nvidia.com/gpu": "1",
+                            }
                         },
                     }
                 ],
@@ -492,7 +527,7 @@ class RefreshTests(unittest.TestCase):
             },
         }
         return {
-            "metadata": {"uid": f"fixture-{slot}"},
+            "metadata": {"name": refresh.name(slot), "uid": f"fixture-{slot}"},
             "spec": {
                 "replicas": 1,
                 "selector": {"matchLabels": selector},
@@ -529,6 +564,39 @@ class RefreshTests(unittest.TestCase):
         pod = {**spec["template"], "status": {"phase": "Running"}}
         return [pod] * spec["replicas"]
 
+    def capacity_pods(self):
+        pods = [
+            {
+                "metadata": {"namespace": refresh.NAMESPACE},
+                "spec": {**pod["spec"], "nodeName": "fixture-node"},
+                "status": pod["status"],
+            }
+            for deployment in self.standbys
+            for pod in self.standby_pods(deployment)
+        ]
+        pods.append(
+            {
+                "metadata": {"namespace": "fixture-other-namespace"},
+                "spec": {
+                    "nodeName": "fixture-node",
+                    "containers": [
+                        {
+                            "name": "other",
+                            "resources": {
+                                "requests": {
+                                    "cpu": "500m",
+                                    "memory": "256Mi",
+                                    "nvidia.com/gpu": "1",
+                                }
+                            },
+                        }
+                    ],
+                },
+                "status": {"phase": "Running"},
+            }
+        )
+        return pods
+
     def change_standby(self, verb, kind, deployment, *args):
         if verb == "delete":
             self.assertNotEqual(refresh.name(self.routed), deployment)
@@ -555,13 +623,16 @@ class RefreshTests(unittest.TestCase):
             raise self.scale_error
         row["spec"]["replicas"] = replicas
 
-    def deploy(self, _cluster, _claim, active, candidate, binding, _password):
+    def deploy(
+        self, _cluster, _claim, active, candidate, binding, _password, *, spec
+    ):
         path = self.root / candidate["slot"] / access.BINDING_NAME
         self.assertEqual(binding, load_binding(path, self.bundle))
         release = active if self.wrong_candidate_manifest else candidate
         self.manifests[candidate["slot"]] = release["manifest"]
         slot = candidate["slot"]
         self.standbys[refresh.name(slot)] = self.deployment(slot)
+        self.standbys[refresh.name(slot)]["spec"] = spec
 
     def use_candidate_rollout(self, *, ready_after, budget=None):
         self.use_patch(refresh, "deploy", self.deploy_candidate)
@@ -732,6 +803,133 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(recorded, state_path.read_bytes())
         self.assertEqual(calls, (self.patches, self.probes))
 
+    def test_capacity_receipt_precedes_first_kubectl_mutation(self):
+        kube = self.use_candidate_rollout(ready_after=1)
+        capacity = self.use_patch(
+            refresh.k3s_capacity,
+            "evaluate_capacity",
+            wraps=refresh.k3s_capacity.evaluate_capacity,
+        )
+        events = Mock()
+        events.attach_mock(kube, "kubectl")
+        events.attach_mock(capacity, "capacity")
+        self.set_window()
+        code, report = self.run_cli()
+
+        writes = {"create", "delete", "patch", "scale"}
+        first_mutation = next(
+            i
+            for i, event in enumerate(events.mock_calls)
+            if event[0] == "kubectl" and event.args[0][5] in writes
+        )
+        evaluation = next(
+            i
+            for i, event in enumerate(events.mock_calls)
+            if event[0] == "capacity"
+        )
+        self.assertLess(evaluation, first_mutation)
+        self.assertEqual((0, "refreshed"), (code, report["status"]))
+        self.assertEqual(CAPACITY, report["capacity"])
+        capacity.assert_called_once()
+        _, _, namespace, planned, live = capacity.call_args.args
+        deployment = refresh.name(self.routed)
+        self.assertEqual(refresh.NAMESPACE, namespace)
+        self.assertEqual({refresh.API: 1}, live)
+        self.assertEqual(
+            {deployment: self.standbys[deployment]["spec"]}, planned
+        )
+
+    def test_capacity_refusal_leaves_route_and_workloads_untouched(self):
+        self.assertEqual("refreshed", self.run_window()["status"])
+        self.standbys[refresh.API]["spec"]["replicas"] = 0
+        self.extent(EXTENT_A)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        active = self.routed
+        previous = self.state()["previous"]
+        self.extent(EXTENT_B)
+        self.allocatable["cpu"] = "6500m"
+        kube = self.use_candidate_rollout(ready_after=1)
+        self.set_window(day=17)
+        code, report = self.run_cli()
+
+        self.assertEqual(
+            (0, "deferred", "scheduler_capacity"),
+            (code, report["status"], report["reason"]),
+        )
+        self.assertEqual(
+            {
+                **CAPACITY,
+                "free_cpu_m": 2000,
+                "free_memory_mi": 6912,
+                "free_gpu": 2,
+            },
+            report["capacity"],
+        )
+        self.assertEqual(
+            {"get"}, {event.args[0][5] for event in kube.call_args_list}
+        )
+        self.assertEqual(active, self.routed)
+        self.assertNotIn("pending", self.state())
+        self.assertEqual(previous, self.state()["previous"])
+
+        self.allocatable["cpu"] = "10"
+        self.assertEqual("refreshed", self.run_window(day=18)["status"])
+
+    def test_capacity_read_errors_leave_the_routed_refresh_untouched(self):
+        self.assertEqual("refreshed", self.run_window()["status"])
+        active = self.routed
+        state_path = self.root / refresh.STATE
+        recorded = state_path.read_bytes()
+        kube = self.use_candidate_rollout(ready_after=1)
+        run_kubectl = kube.side_effect
+        self.set_window(day=16)
+        forbidden = subprocess.CalledProcessError(
+            1, ["kubectl", "fixture-argument"], stderr=b"Forbidden"
+        )
+        errors = (
+            ("nodes", forbidden),
+            ("pods", forbidden),
+            ("pods", subprocess.TimeoutExpired("api.example.test", 35)),
+            ("deployments", OSError("api.example.test")),
+        )
+
+        for kind, error in errors:
+            with self.subTest(kind=kind, exception=type(error).__name__):
+                kube.reset_mock()
+
+                def fail_read(command, *, kind=kind, error=error, **options):
+                    if command[5:7] == ["get", kind]:
+                        raise error
+                    return run_kubectl(command, **options)
+
+                kube.side_effect = fail_read
+                stderr = StringIO()
+                with (
+                    patch.object(sync, "sync") as source,
+                    redirect_stderr(stderr),
+                ):
+                    code, report = self.run_cli()
+                source.assert_not_called()
+                self.assertEqual("", stderr.getvalue())
+                self.assertEqual(
+                    (
+                        1,
+                        {
+                            "status": "scheduler_capacity_unavailable",
+                            "stage": "scheduler_capacity",
+                            "exception": type(error).__name__,
+                            "idle_api": "skipped",
+                        },
+                    ),
+                    (code, report),
+                )
+                self.assertEqual(
+                    {"get"},
+                    {event.args[0][5] for event in kube.call_args_list},
+                )
+                self.assertEqual(recorded, state_path.read_bytes())
+                self.assertEqual(active, self.routed)
+
     def test_review_anomaly_pauses_before_creating_a_candidate(self):
         def flagged_sync(*args, **kwargs):
             report = self.sync_bundle(*args, **kwargs)
@@ -763,6 +961,7 @@ class RefreshTests(unittest.TestCase):
                 "stage": "stage_candidate",
                 "exception": "RuntimeError",
                 "idle_api": "ok",
+                "capacity": CAPACITY,
             },
             report,
         )
@@ -850,8 +1049,8 @@ class RefreshTests(unittest.TestCase):
     def test_candidate_readiness_exhausts_prepare_budget(self):
         self.candidate_status.return_value = 503
 
-        def late_deploy(*args):
-            self.deploy(*args)
+        def late_deploy(*args, **kwargs):
+            self.deploy(*args, **kwargs)
             self.advance(65 * 60 - 7)
 
         self.set_window()
@@ -865,6 +1064,7 @@ class RefreshTests(unittest.TestCase):
                 "reason": "prepare_deadline",
                 "stage": "candidate_readiness",
                 "idle_api": "ok",
+                "capacity": CAPACITY,
             },
             report,
         )
@@ -934,6 +1134,7 @@ class RefreshTests(unittest.TestCase):
                     "exception": "CalledProcessError",
                     "kubectl_subcommand": "rollout status",
                     "idle_api": "ok",
+                    "capacity": CAPACITY,
                 },
             ),
             self.run_cli(),
@@ -998,7 +1199,8 @@ class RefreshTests(unittest.TestCase):
         [pod] = self.standby_pods(standby)
         [api] = pod["spec"]["containers"]
         self.assertEqual(
-            {"cpu": "2", "nvidia.com/gpu": "1"}, api["resources"]["requests"]
+            {"cpu": "2", "memory": "512Mi", "nvidia.com/gpu": "1"},
+            api["resources"]["requests"],
         )
 
         self.use_candidate_rollout(ready_after=0)
@@ -1255,6 +1457,7 @@ class RefreshTests(unittest.TestCase):
                     "http_status": 503,
                     "idle_api": "failed",
                     "candidate_scale_down_error": "CalledProcessError",
+                    "capacity": CAPACITY,
                 },
             ),
             outcome,

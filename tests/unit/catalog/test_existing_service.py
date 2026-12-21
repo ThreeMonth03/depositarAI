@@ -417,12 +417,32 @@ class StagingTests(unittest.TestCase):
             "api_key": str(key),
             "seed": seed,
         }
-        service = {
-            "metadata": {"uid": "api-service"},
-            "spec": {
-                "selector": {refresh.SLOT: "seed"},
-                "clusterIP": "192.0.2.2",
+        deployment_name = refresh.name("seed")
+        deployment = {
+            "metadata": {"name": deployment_name},
+            "spec": {"template": {"spec": {"containers": [{"name": "api"}]}}},
+        }
+        resources = {
+            ("service", refresh.API): {
+                "metadata": {"uid": "api-service"},
+                "spec": {
+                    "selector": {refresh.SLOT: "seed"},
+                    "clusterIP": "192.0.2.2",
+                },
             },
+            ("deployment", deployment_name): deployment,
+            ("deployments",): {"items": [deployment]},
+            ("nodes",): {
+                "items": [
+                    {
+                        "metadata": {"name": "fixture-node"},
+                        "status": {
+                            "allocatable": {"cpu": "2", "memory": "2Gi"}
+                        },
+                    }
+                ],
+            },
+            ("pods", "--all-namespaces"): {"items": []},
         }
         target = ("fixture-api", "192.0.2.3")
 
@@ -461,7 +481,11 @@ class StagingTests(unittest.TestCase):
         }
         with (
             patch.object(refresh, "datetime") as clock,
-            patch.object(refresh.Cluster, "get", return_value=service),
+            patch.object(
+                refresh.Cluster,
+                "get",
+                side_effect=lambda *args, **_: resources[args],
+            ),
             patch.object(
                 refresh,
                 "check_refresh_tls",
