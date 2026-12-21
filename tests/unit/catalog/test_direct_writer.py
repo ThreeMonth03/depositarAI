@@ -35,6 +35,12 @@ from search.operations.shared import private_io
 from search.planning import index_filters as filters
 from tests.unit.catalog.test_projection import make_bundle
 
+# The production catalog-staging probe imports fixtures from this module.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.unit
+
 VECTOR = [1.0] + [0.0] * 767
 SHARDS = {"total": 1, "successful": 1, "failed": 0}
 EMBEDDING_ORIGIN = "http://depositarai.test"

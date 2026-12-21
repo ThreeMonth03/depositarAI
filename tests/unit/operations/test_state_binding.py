@@ -4,12 +4,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from search.operations import cli
 from search.operations.state import (
     _admit_operation,
     _locked_store,
     _migration_plan,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class RetiredBindingStateTests(unittest.TestCase):

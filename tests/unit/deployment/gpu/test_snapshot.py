@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import unittest
 
+import pytest
+
 from search.operations.config import GPUConfig
 from search.operations.deployment.gpu import contract as gpu_contract
 from search.operations.deployment.gpu import snapshot as gpu_snapshot
@@ -24,6 +26,8 @@ from tests.unit.deployment.gpu.fixtures import (
     scope_container,
     trace_bff,
 )
+
+pytestmark = pytest.mark.integration
 
 
 class GPUOwnershipTests(unittest.TestCase):

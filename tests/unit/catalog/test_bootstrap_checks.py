@@ -10,6 +10,8 @@ import pytest
 
 from search.operations.catalog import bootstrap_checks
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def pristine_root(tmp_path):

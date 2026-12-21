@@ -14,10 +14,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.deployment import edge_tls_cli, edge_tls_ssh
 from search.operations.deployment import edge_tls_config as edge
 from search.operations.deployment import office_edge_config as vm
 from tests.support.public_entry_images import WEB_COMMAND
+
+pytestmark = pytest.mark.integration
 
 
 class EdgeTransportTests(unittest.TestCase):

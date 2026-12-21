@@ -13,6 +13,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import pytest
+
 from search import eligibility
 from search.api import worker as api_worker
 from search.api.conversation import cues
@@ -72,6 +74,8 @@ from search.tests.fixtures import (
     ranked_with_digests,
     report,
 )
+
+pytestmark = pytest.mark.image
 
 
 def identifier_clarification():

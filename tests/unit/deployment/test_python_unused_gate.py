@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.api_checkout
+pytestmark = [pytest.mark.integration, pytest.mark.api_checkout]
 
 
 ROOT = Path(__file__).resolve().parents[3]

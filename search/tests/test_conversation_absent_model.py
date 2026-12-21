@@ -6,6 +6,8 @@ from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.api.conversation.condition_edits import ConditionEditRequest
 from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.wire_types import SearchState, TurnRequest
@@ -21,6 +23,8 @@ from search.api.shared.config import Settings
 from search.catalog.query import normalize_query
 from search.planning.predicates import validate_conditions
 from search.tests.fixtures import PLAN, ConversationFixture, formats
+
+pytestmark = pytest.mark.image
 
 TEXT_TRIGGERS = {
     "queue-full": None,

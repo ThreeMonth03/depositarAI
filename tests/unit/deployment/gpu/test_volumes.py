@@ -6,6 +6,8 @@ import copy
 import unittest
 from dataclasses import replace
 
+import pytest
+
 from search.operations.config import ModelDigests, model_volume_name
 from search.operations.deployment.gpu import contract as gpu_contract
 from search.operations.deployment.gpu import snapshot as gpu_snapshot
@@ -17,6 +19,8 @@ from tests.unit.deployment.gpu.fixtures import (
     scope_container,
     volume_container,
 )
+
+pytestmark = pytest.mark.integration
 
 
 class LocalVolumeOwnershipTests(unittest.TestCase):

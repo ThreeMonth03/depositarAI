@@ -174,7 +174,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "core-host"
 step = "Run offline geo maintenance tests"
-command = "bash scripts/ci/run-pytest.sh --ci-test-suite=geo-maintenance tests/unit/catalog -m geo_maintenance"
+command = "bash scripts/ci/run-pytest.sh --geo-maintenance"
 container = false
 profile = "typecheck"
 
@@ -259,8 +259,7 @@ container = false
 suites = ["pytest/search-image", "pytest/session-schema"]
 command = '''
 bash scripts/ci/run-pytest.sh --search-image
-bash scripts/ci/run-pytest.sh --ci-test-suite=session-schema \
-  search/tests/test_shared_sessions.py::SessionSchemaTests
+bash scripts/ci/run-pytest.sh --session-schema
 '''
 
 [jobs.api-cache-export]

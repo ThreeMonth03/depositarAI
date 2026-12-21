@@ -13,6 +13,10 @@ from importlib.util import resolve_name
 from pathlib import Path
 from urllib.parse import unquote
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 ROOT = next(
     parent
     for parent in Path(__file__).resolve().parents

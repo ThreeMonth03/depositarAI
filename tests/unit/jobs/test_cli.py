@@ -9,9 +9,13 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.jobs import archive, queue
 from search.operations.jobs import cli as search_jobs
 from search.operations.jobs.pueue import JobError
+
+pytestmark = pytest.mark.integration
 
 
 class JobsCLITests(unittest.TestCase):

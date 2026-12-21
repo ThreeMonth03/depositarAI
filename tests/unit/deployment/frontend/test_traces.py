@@ -3,8 +3,12 @@
 import copy
 import unittest
 
+import pytest
+
 from search.operations.deployment.frontend import policy, traces
 from tests.unit.deployment.frontend.test_policy import composition
+
+pytestmark = pytest.mark.integration
 
 
 def with_traces():

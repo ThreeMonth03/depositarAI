@@ -7,8 +7,12 @@ import hashlib
 import json
 import unittest
 
+import pytest
+
 from search.quality import batches, contract
 from tests.unit.quality.fixtures import capture, plan_for, turn
+
+pytestmark = pytest.mark.unit
 
 
 def encoded(value):

@@ -14,7 +14,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.shared import namespace
+
+pytestmark = pytest.mark.unit
 
 
 class NamespaceTests(unittest.TestCase):

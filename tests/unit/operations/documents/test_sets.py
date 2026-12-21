@@ -9,8 +9,12 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.documents import sets
 from search.operations.shared import private_io
+
+pytestmark = pytest.mark.unit
 
 
 class DocumentSetTests(unittest.TestCase):

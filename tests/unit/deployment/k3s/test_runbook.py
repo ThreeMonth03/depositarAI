@@ -4,10 +4,17 @@ import ast
 import re
 import shlex
 import subprocess
+import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 ROOT = Path(__file__).resolve().parents[4]
 HANDBOOK = ROOT / "docs/guide/operations.md"

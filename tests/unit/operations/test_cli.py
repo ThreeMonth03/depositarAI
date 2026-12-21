@@ -10,6 +10,10 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 ROOT = Path(__file__).resolve().parents[3]
 LAUNCHER = ROOT / "scripts/depositarai.py"
 CLI_PROBE = Path(__file__).resolve().with_name("fixtures") / "cli_startup.py"

@@ -12,9 +12,13 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.catalog.bundle import CatalogBundle
 from search.operations.catalog import connection, execution, query
 from tests.unit.catalog.test_query import QueryClient
+
+pytestmark = pytest.mark.unit
 
 FESS_V8 = "63c3e04e"
 

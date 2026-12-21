@@ -3,11 +3,18 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from scripts.ci import container_inventory, container_scan, container_scope
+
+# This module also runs under unittest in an environment without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 
 class ScopeTests(unittest.TestCase):

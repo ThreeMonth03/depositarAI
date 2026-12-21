@@ -3,6 +3,8 @@
 import copy
 import unittest
 
+import pytest
+
 from search.api.shared.stage_contract import (
     LegacyOverviewCandidate,
     OverviewCandidate,
@@ -19,6 +21,8 @@ from tests.unit.trace.fixtures import (
     event_v7,
     overview_update,
 )
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common, pytest.mark.web_trace]
 
 
 class OverviewProjectionTests(unittest.TestCase):

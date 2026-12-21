@@ -12,7 +12,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.deployment.frontend import access
+
+pytestmark = pytest.mark.integration
 
 RULES = (
     b"# Direct TCP peers only. Loopback is for container health checks.\n"

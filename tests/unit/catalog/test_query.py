@@ -16,6 +16,8 @@ from contextlib import contextmanager, nullcontext, redirect_stderr
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
+
 from search.operations import cli, lifecycle
 from search.operations.catalog import (
     access,
@@ -37,6 +39,8 @@ from tests.unit.catalog.test_projection import (
 )
 from tests.unit.catalog.test_reuse import PROFILE
 from tests.unit.catalog.test_transport import Response
+
+pytestmark = pytest.mark.unit
 
 READ_MATERIALS = connection.materials
 EXPORT_CACHE = reuse.export

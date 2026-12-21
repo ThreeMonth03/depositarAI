@@ -8,8 +8,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from search.operations.deployment import inference, runtime_docker
 from search.operations.deployment.images import build as image_build
+
+pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[3]
 

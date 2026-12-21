@@ -9,11 +9,10 @@ a stand-in plays Anubis's verdict. No Redis, Anubis, website or GPU is used.
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-import pytest
 
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
@@ -21,7 +20,11 @@ from search.operations.deployment.public_entry.profile import (
 )
 from tests.support.public_entry_compose import render_public_entry
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
 
 ROOT = Path(__file__).resolve().parents[3]

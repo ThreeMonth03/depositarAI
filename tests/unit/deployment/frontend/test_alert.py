@@ -12,11 +12,15 @@ from pathlib import Path
 from stat import S_IMODE
 from tempfile import TemporaryDirectory
 
+import pytest
+
 from search.operations.deployment.frontend.alert import (
     AlertMonitorError,
     MockSink,
     replay_cron_receipt,
 )
+
+pytestmark = pytest.mark.integration
 
 TTL = 900
 FIRST = "2026-01-01T00:00:00Z"

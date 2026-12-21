@@ -8,6 +8,8 @@ import hashlib
 import unittest
 from unittest import mock
 
+import pytest
+
 from search.operations.deployment import source_bundle
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.images import staging as image_staging
@@ -19,6 +21,8 @@ from tests.unit.deployment.images.fixtures import (
     fixture_sources as fixture_sources,
 )
 from tests.unit.deployment.images.fixtures import fixture_tree as fixture_tree
+
+pytestmark = pytest.mark.integration
 
 
 class ProductImageStagingTests(unittest.TestCase):

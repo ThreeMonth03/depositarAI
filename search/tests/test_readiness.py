@@ -23,7 +23,7 @@ from search.tests.asgi_client import ASGITestClient
 from search.tests.fixtures import KEY, formats, report
 from search.tests.language_fixture import language_bundle
 
-pytestmark = pytest.mark.host_search
+pytestmark = [pytest.mark.image, pytest.mark.host_search]
 
 
 class Backend:

@@ -4,6 +4,10 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 ROOT = Path(__file__).resolve().parents[3]
 COMMON = ROOT / "scripts/ci/install-common.sh"
 FIXTURE = Path(__file__).with_name("fixtures") / "install-scratch-mode.sh"

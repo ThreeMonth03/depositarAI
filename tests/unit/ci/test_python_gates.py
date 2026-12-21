@@ -11,6 +11,12 @@ from tempfile import TemporaryDirectory
 
 from scripts.ci.python_size import GATES, baseline_path, inventory
 
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.integration
+
 ROOT = Path(__file__).resolve().parents[3]
 COGNITIVE = "cognitive-complexity"
 LENGTH = "module-length"

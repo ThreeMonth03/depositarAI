@@ -7,7 +7,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from tests.unit.deployment.images import fixtures as image_fixtures
+
+pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[4]
 

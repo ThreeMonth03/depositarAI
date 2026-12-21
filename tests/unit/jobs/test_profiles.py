@@ -7,10 +7,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from search.operations.jobs import profiles
 from search.operations.jobs.pueue import JobError
 from search.operations.shared import private_io
 from search.quality.contract import plan_digest
+
+pytestmark = pytest.mark.integration
 
 
 class ProfileTests(unittest.TestCase):

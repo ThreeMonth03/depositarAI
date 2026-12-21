@@ -15,6 +15,8 @@ from search.tests.fixtures import (
     include,
 )
 
+pytestmark = pytest.mark.image
+
 
 @pytest.fixture
 def http(request):

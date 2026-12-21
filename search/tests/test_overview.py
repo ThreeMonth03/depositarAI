@@ -8,6 +8,8 @@ from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search import eligibility
 from search.api.conversation import overview
 from search.api.shared import catalog
@@ -19,6 +21,8 @@ from search.api.shared.stages import (
 from search.catalog.bundle import title_coverage
 from search.catalog.errors import BundleError
 from search.tests.fixtures import IDS, ConversationHTTPFixture
+
+pytestmark = pytest.mark.image
 
 AT = "2026-12-05T12:00:00Z"
 

@@ -13,7 +13,11 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.jobs import pueue
+
+pytestmark = pytest.mark.integration
 
 SEALS = (
     fcntl.F_SEAL_WRITE

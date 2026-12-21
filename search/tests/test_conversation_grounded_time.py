@@ -1,10 +1,14 @@
 """Check coverage edits and omission notices through the endpoint."""
 
+import pytest
+
 from search.api.conversation.planner_schema import model_plan_schema
 from search.tests.conversation_test_support import (
     ConversationHTTPCase,
     slot_replies,
 )
+
+pytestmark = pytest.mark.image
 
 
 def period(start, end):

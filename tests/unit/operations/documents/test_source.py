@@ -6,7 +6,11 @@ import sys
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.documents import source
+
+pytestmark = pytest.mark.unit
 
 
 def resource(**updates):

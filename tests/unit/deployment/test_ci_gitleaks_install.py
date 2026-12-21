@@ -6,7 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from scripts.ci.tool_policy import MANIFEST, read_manifest
+
+pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/ci/install-gitleaks.sh"

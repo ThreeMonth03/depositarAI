@@ -5,8 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from search.operations.jobs.pueue import JobError
 from search.operations.jobs.sources import restore_modes
+
+pytestmark = pytest.mark.integration
 
 
 def tree(*entries):

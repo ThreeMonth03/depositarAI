@@ -4,11 +4,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from search.operations.config import DEFAULT_SESSION_PROJECT
 from search.operations.deployment import redis_session_assets, session_store
 from search.operations.image_recipes import REDIS_BASE
 from search.web import session_limits
 from tests.support.session_store_compose import render_sessions
+
+pytestmark = pytest.mark.integration
 
 
 class SessionStoreTests(unittest.TestCase):

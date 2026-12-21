@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import httpx
+import pytest
 
 from search.api.conversation import overview
 from search.api.conversation.app import create_app as create_api
@@ -35,6 +36,8 @@ from search.web.app import create_app, problem
 from search.web.sessions import Session, Sessions
 from search.web.turn import admitted_overview
 from search.web.upstream import Upstream, UpstreamError
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ScoredFixture(ConversationFixture):

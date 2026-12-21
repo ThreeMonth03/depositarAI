@@ -8,6 +8,10 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 ROOT = Path(__file__).resolve().parents[1]
 HEALTHCHECK_PATH = ROOT / "deploy/docker/opensearch/opensearch_healthcheck.py"
 

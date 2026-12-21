@@ -4,10 +4,14 @@ import copy
 import hashlib
 import unittest
 
+import pytest
+
 from search.catalog.bundle import ARTIFACT_NAMES, MANIFEST_NAME
 from search.operations.deployment.payload import contract
 from search.operations.deployment.payload import plan as package_plan
 from search.reranker.model import MODEL_HASHES
+
+pytestmark = pytest.mark.integration
 
 REVISION = "a" * 40
 

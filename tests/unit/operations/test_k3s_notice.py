@@ -13,9 +13,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.cli import main
 from search.serialization import canonical_json
 from search.web import site_notice
+
+pytestmark = pytest.mark.unit
 
 KUBECTL_FIXTURE = Path(__file__).with_name("notice_kubectl_fixture.py")
 

@@ -2,10 +2,17 @@
 
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from shutil import which
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[3]
 SHELL_SOURCE = """#!/usr/bin/env bash

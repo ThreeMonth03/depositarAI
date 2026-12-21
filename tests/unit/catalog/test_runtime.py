@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
 
+import pytest
+
 from search.operations import doctor, lifecycle, model_volume
 from search.operations import state as product_state
 from search.operations.catalog import commands, execution, runtime
@@ -34,6 +36,8 @@ from tests.unit.catalog.volume_fixtures import (
     set_embedding_mount,
 )
 from tests.unit.deployment.network_fixtures import NetworkCommands
+
+pytestmark = pytest.mark.unit
 
 REVISION, ROOT = backend_fixture.REVISION, backend_fixture.ROOT
 

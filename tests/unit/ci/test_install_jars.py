@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 ROOT = Path(__file__).resolve().parents[3]
 EXTRACTOR = ROOT / "deploy/docker/extractor"
 PAYLOAD = b"fixture jar"

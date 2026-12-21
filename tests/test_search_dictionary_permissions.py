@@ -12,6 +12,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts/search_dictionary_permissions.py"
 SPEC = importlib.util.spec_from_file_location(

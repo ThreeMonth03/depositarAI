@@ -11,6 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import pytest
+
 from search.catalog.index_name import catalog_index
 from search.operations.catalog import client_lease, policy
 from search.operations.config import (
@@ -26,6 +28,8 @@ from search.operations.deployment.composition import (
 from search.operations.shared import private_io
 from tests.unit.catalog import test_backend as backend_fixture
 from tests.unit.catalog import test_runtime as runtime_fixture
+
+pytestmark = pytest.mark.unit
 
 REVISION = "a" * 40
 BUNDLE = "b" * 64

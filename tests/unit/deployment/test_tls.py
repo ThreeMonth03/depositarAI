@@ -6,7 +6,11 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import pytest
+
 from search.operations.deployment import tls
+
+pytestmark = pytest.mark.integration
 
 
 class LocalTLSTests(unittest.TestCase):

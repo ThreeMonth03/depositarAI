@@ -8,8 +8,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
+
 from search.operations.deployment import runtime_docker
 from search.operations.deployment.images import build as image_build
+
+pytestmark = pytest.mark.unit
 
 PRIVATE = "private-docker-output-credential-must-never-be-printed"
 

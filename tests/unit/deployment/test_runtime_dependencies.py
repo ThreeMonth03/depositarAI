@@ -9,6 +9,7 @@ import unittest
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+import pytest
 import tomllib
 
 from search.operations import dockerfile as dockerfile_parser
@@ -17,6 +18,8 @@ from tests.unit.deployment.test_product_module_boundaries import (
     module_context,
     source_dependencies,
 )
+
+pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[3]
 API_DOCKERFILE = "deploy/docker/api/Dockerfile"

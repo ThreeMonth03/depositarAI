@@ -18,6 +18,12 @@ from pathlib import Path
 
 import yaml
 
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
+
 ROOT = Path(__file__).resolve().parents[3]
 MODULE = "tests.unit.deployment.test_python_lint_gate"
 

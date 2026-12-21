@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.api.conversation.calendar import calendar_text
 from search.quality import contract, evaluator
 from search.reranker.contract import (
@@ -21,6 +23,8 @@ from search.reranker.contract import (
 )
 from search.tests.fixtures import IDS, condition_document, formats, result
 from tests.unit.quality.fixtures import capture, non_search, plan_for, turn
+
+pytestmark = pytest.mark.unit
 
 CSV_ONLY = formats(["CSV"])
 

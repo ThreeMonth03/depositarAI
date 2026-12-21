@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations import cli, lifecycle
 from search.operations import config as product_config
 from search.operations.catalog import vectors
@@ -18,6 +20,8 @@ from search.operations.config import GPUConfig, ProductConfig
 from search.operations.state import locked_state
 from tests.unit.operations.metadata.fixtures import keyset_page
 from tests.unit.operations.test_lifecycle import REVISION, dataset
+
+pytestmark = pytest.mark.unit
 
 
 class VectorInputLifecycleTests(unittest.TestCase):

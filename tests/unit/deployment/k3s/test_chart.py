@@ -40,6 +40,12 @@ from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web import site_notice
 from search.web.origin import validate_origin
 
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
+
 ROOT = Path(__file__).resolve().parents[4]
 DEPLOY = ROOT / "deploy"
 WEBSITE_FIXTURE = ROOT / "tests/fixtures/website/compose.yaml"

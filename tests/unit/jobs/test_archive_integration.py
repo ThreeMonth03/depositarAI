@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.jobs import (
     archive,
     identity,
@@ -22,6 +24,8 @@ from search.quality.contract import plan_digest
 from tests.unit.jobs import test_archive as fixtures
 from tests.unit.quality.fixtures import capture, turn
 from tests.unit.quality.test_batches import encoded, make_record, rewrite
+
+pytestmark = pytest.mark.integration
 
 
 class ArchiveIntegrationTests(unittest.TestCase):

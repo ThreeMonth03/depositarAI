@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from search.operations import dockerfile, image_recipes
 from search.operations.deployment import (
     inference,
@@ -21,6 +23,8 @@ from tests.unit.deployment.images.fixtures import (
     ImageStagingFixture,
     fixture_tree,
 )
+
+pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[4]
 

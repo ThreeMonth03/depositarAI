@@ -11,10 +11,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.api.retrieval import index as index_client
 from search.operations.catalog import access
 from search.operations.shared import private_io
 from tests.unit.catalog.test_projection import INDEX, make_bundle, shards
+
+pytestmark = pytest.mark.unit
 
 
 class AccessClient:

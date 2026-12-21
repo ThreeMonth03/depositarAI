@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from typing import Any, Callable
 
+import pytest
+
 from scripts import validate_catalog_compose as compose_policy
 from scripts.validate_catalog_compose import (
     OLLAMA_IMAGE,
@@ -14,6 +16,8 @@ from scripts.validate_catalog_compose import (
     assert_exact_runtime_device_requests,
     validate,
 )
+
+pytestmark = pytest.mark.integration
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 

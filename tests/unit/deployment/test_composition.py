@@ -9,6 +9,8 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from search.catalog import embedding
 from search.operations.config import (
     GPUConfig,
@@ -24,6 +26,8 @@ from search.operations.deployment.composition import (
 )
 from search.operations.deployment.gpu import snapshot as gpu_snapshot
 from search.transport.concurrency import AIConcurrency
+
+pytestmark = pytest.mark.integration
 
 REVISION = "a" * 40
 INFERENCE_SOURCE = "6" * 64

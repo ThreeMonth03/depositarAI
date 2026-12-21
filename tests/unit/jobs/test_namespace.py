@@ -4,8 +4,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from search.operations.jobs import namespace
 from search.operations.shared.namespace import NamespaceError
+
+pytestmark = pytest.mark.integration
 
 
 class TransportNamespaceTests(unittest.TestCase):

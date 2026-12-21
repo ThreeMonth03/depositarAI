@@ -5,6 +5,10 @@ import unittest
 from itertools import product
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 ROOT = Path(__file__).resolve().parents[3]
 SELECTED = '[{"name":"web"}]'
 

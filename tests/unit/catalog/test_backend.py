@@ -14,6 +14,8 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.catalog.build import builder
 from search.catalog.errors import CatalogError
 from search.operations.catalog import backend, commands
@@ -29,6 +31,8 @@ from tests.test_validate_catalog_compose import (
     valid_config,
 )
 from tests.unit.operations.test_metadata_sync import dataset
+
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[3]
 REVISION = "a" * 40

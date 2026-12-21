@@ -14,10 +14,13 @@ from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import yaml
 
 from scripts.ci import ci_image_scope, registry
 from tests.support.ci_workflow import workflow_program
+
+pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github/workflows"

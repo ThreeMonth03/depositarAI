@@ -2,6 +2,8 @@
 
 import unittest
 
+import pytest
+
 from search.api.conversation import extract
 from search.api.conversation.check import action, time
 from search.api.conversation.engine import ConditionLimits, PlanningInputs
@@ -13,6 +15,8 @@ from search.api.conversation.wire_types import (
     TurnRequest,
 )
 from search.api.shared.dates import Interval
+
+pytestmark = pytest.mark.image
 
 
 def search_plan(**patch):

@@ -9,7 +9,11 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from scripts.ci import fix_forward_rate as rate
+
+pytestmark = pytest.mark.integration
 
 FIXTURE = Path(__file__).parents[2] / "fixtures/fix-forward-search.json"
 

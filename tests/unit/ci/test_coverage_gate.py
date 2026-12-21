@@ -14,6 +14,8 @@ from scripts.ci import coverage_gate as gate
 from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
 
+pytestmark = pytest.mark.integration
+
 TODAY = date(2026, 12, 19)
 PATH = "search/live.py"
 

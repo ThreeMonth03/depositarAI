@@ -66,9 +66,7 @@ if __name__ == "__main__":
     if mode == "contract-failure" and "web_contract" in arguments:
         sys.exit(17)
     is_oss = any(item.startswith("oss_") for item in arguments)
-    is_bootstrap = any(
-        arg.endswith("::NativeBootstrapTests") for arg in arguments
-    )
+    is_bootstrap = "web_bootstrap" in arguments
     if is_oss or (suite == "browser" and is_bootstrap):
         (root / "work-started").touch()
         if suite in {"all", "browser"} and mode not in {

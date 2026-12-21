@@ -7,6 +7,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import closing
@@ -17,6 +18,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 ROOT = Path(__file__).resolve().parents[4]
 CHART = ROOT / "deploy/charts/observability"

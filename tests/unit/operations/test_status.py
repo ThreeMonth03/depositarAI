@@ -9,9 +9,13 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from search.catalog.errors import BundleError
 from search.operations import lifecycle, local_status, state
 from tests.unit.deployment.test_composition import product
+
+pytestmark = pytest.mark.unit
 
 REVISION = "a" * 40
 BUNDLE = "b" * 64

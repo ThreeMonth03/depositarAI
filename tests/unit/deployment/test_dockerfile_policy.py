@@ -1,6 +1,7 @@
 """Check repository Dockerfile ownership and Dependabot coverage."""
 
 import subprocess
+import sys
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -9,6 +10,12 @@ import yaml
 
 from scripts.ci import dockerfile_style
 from search.operations.dockerfile import Instruction, instructions
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[3]
 

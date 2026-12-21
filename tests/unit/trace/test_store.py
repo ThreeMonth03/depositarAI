@@ -8,6 +8,8 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.shared.private_io import canonical
 from search.trace.contract import CAPTURE_STATUSES, validate_event
 from search.trace.limits import TraceLimits
@@ -15,6 +17,8 @@ from search.trace.store import TraceStore
 from search.trace.worker import TraceSink
 
 from .fixtures import IDENTIFIER, OTHER, event, event_v7, overview_update
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common, pytest.mark.web_trace]
 
 
 class StoreTests(unittest.TestCase):

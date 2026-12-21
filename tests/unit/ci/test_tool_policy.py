@@ -1,6 +1,7 @@
 """Fixtures for the single-source CI tool rules."""
 
 import json
+import sys
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -8,6 +9,12 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.ci import install_policy, pin_policy, tool_policy
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.integration
 
 
 class ToolPolicyTests(unittest.TestCase):
