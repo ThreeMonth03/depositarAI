@@ -5,7 +5,10 @@ from unittest.mock import patch
 import pytest
 
 from search.api.retrieval.engine import RetrievalEngine
-from search.tests.conversation_test_support import ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    ConversationHTTPCase,
+    slot_replies,
+)
 from search.tests.fixtures import include
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
@@ -18,6 +21,32 @@ PLACE = "region:北部"
 
 
 class MixedConditionTests(ConversationHTTPCase):
+    @slot_replies(
+        "include_only",
+        "excluded",
+        variants={
+            ("CSV", "November 2021", "2013"): (
+                "include_only",
+                "excluded",
+                "excluded",
+            ),
+            ("CSV", "2013", "2021"): (
+                "include_only",
+                "excluded",
+                "excluded",
+            ),
+            ("CSV", "2021年11月", "2013年"): (
+                "include_only",
+                "excluded",
+                "excluded",
+            ),
+            ("CSV", "2013年", "2021年"): (
+                "include_only",
+                "excluded",
+                "excluded",
+            ),
+        },
+    )
     def test_negated_coverage_is_omitted(self):
         cases = (
             (
@@ -80,6 +109,7 @@ class MixedConditionTests(ConversationHTTPCase):
                 self.assertIn("排除", notice)
                 self.assertNotIn("已改為", notice)
 
+    @slot_replies("start", "include_add", "exclude")
     def test_mixed_edit_preserves_committed_search(self):
         self.enterContext(
             patch.object(RetrievalEngine, "supports_place", True)

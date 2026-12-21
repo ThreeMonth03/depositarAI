@@ -14,7 +14,11 @@ from search.api.retrieval.engine import RetrievalEngine
 from search.api.retrieval.schemas import RetrievalText
 from search.api.shared import catalog
 from search.reranker.contract import rank_scores
-from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    CLOCK,
+    ConversationHTTPCase,
+    slot_replies,
+)
 from search.tests.fixtures import KEY, include, report, result
 
 YUNLIN = "10009"
@@ -294,6 +298,7 @@ class FeatureRankTextTests(ConversationHTTPCase):
         self.assertEqual("ok", refined["status"], refined)
         return first, refined
 
+    @slot_replies("include_only")
     def test_river_basin_keeps_its_name_in_every_form(self):
         cases = (
             (

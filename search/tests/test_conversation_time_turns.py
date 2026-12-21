@@ -19,6 +19,7 @@ from search.tests.conversation_test_support import (
     TIME_WAIVERS,
     ConversationHTTPCase,
     PlanSequence,
+    slot_replies,
 )
 from search.tests.fixtures import PLAN, include
 from search.tests.fixtures import formats as format_state
@@ -305,6 +306,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     query, previous, "車站客流", time=expected
                 )
 
+    @slot_replies("single")
     def test_short_year_with_lunar_subject_reaches_retrieval(self):
         self.use_model_output(action="refine", topic="農曆習俗")
         reply = self.send(
@@ -319,6 +321,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
         self.assertEqual(day, retrieve["conditions"]["time"])
 
+    @slot_replies("excluded", variants={("2024 年",): ("not_time",)})
     def test_nonaffirmative_or_open_date_does_not_override_keep(self):
         self.use_model_output(action="refine", topic=None)
         previous = {"start": "2022", "end": "2023"}
@@ -355,6 +358,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertIn("已改為 2020～2025 年。", value["notices"])
         self.assertEqual("scope", self.backend.calls[0][0])
 
+    @slot_replies("start", "end", preserve_fields=True)
     def test_reversed_model_interval_drops_unverified_bounds(self):
         state = {
             "topic": "河川",
@@ -807,6 +811,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 )
                 self.assertEqual({"time": conditions}, payload["conditions"])
 
+    @slot_replies("start", "end", "excluded")
     def test_time_range_excluding_one_year_searches_the_range_with_a_warning(
         self,
     ):

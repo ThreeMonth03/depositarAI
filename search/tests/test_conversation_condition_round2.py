@@ -6,7 +6,11 @@ from search.api.conversation.planner_models import ModelTurnPlan
 from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
 from search.catalog import spatial
-from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    CLOCK,
+    ConversationHTTPCase,
+    slot_replies,
+)
 from search.tests.fixtures import IDS, KEY, include
 from search.tests.test_conversation_decisions import coverage, decision
 
@@ -53,6 +57,23 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
         self.assertEqual("ok", result["status"], result)
         return result
 
+    @slot_replies(
+        "exclude",
+        variants={
+            ("CSV", "PDF"): (
+                "include_add",
+                "include_add",
+            ),
+            ("CSV", "PDFs"): (
+                "include_only",
+                "exclude",
+            ),
+            ("CSV", "ZIP"): (
+                "include_only",
+                "exclude",
+            ),
+        },
+    )
     def test_negated_formats_keep_their_polarity(self):
         for action, query, topic, included, excluded in (
             ("first", "Find kelp surveys with no PDFs.", "kelp", [], "PDF"),
@@ -106,6 +127,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
         self.assertNotEqual(committed, omitted, result)
         self.assertEqual(supported, committed)
 
+    @slot_replies("include_add", "include_add")
     def test_format_in_title_or_not_only_is_not_excluded(self):
         for query, topic in (
             ('Find the dataset "No PDFs in Archives".', "No PDFs in Archives"),
@@ -169,6 +191,21 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 )
                 self.assertEqual([excluded], state["formats"]["exclude"])
 
+    @slot_replies(
+        "include_only",
+        variants={
+            ("2012", "2014", "CSV"): (
+                "start",
+                "end",
+                "include_only",
+            ),
+            ("2012年", "2014年", "CSV"): (
+                "start",
+                "end",
+                "include_only",
+            ),
+        },
+    )
     def test_initial_browse_keeps_written_area_and_year(self):
         self.enterContext(
             patch(
@@ -238,6 +275,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     "retrieve", [op for op, _, _ in self.backend.calls]
                 )
 
+    @slot_replies("single", "include_only")
     def test_browse_subject_switch_clears_prior_conditions(self):
         prior = SearchState(
             browse=True,
@@ -271,6 +309,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertTrue(result["state"]["browse"])
                 self.assertIn("DBF", " ".join(result["notices"]))
 
+    @slot_replies("include_only")
     def test_spelled_format_names_commit_canonical_extensions(self):
         for query, topic, extension in (
             ("只列出 Keyhole Markup Language 格式的資料", "", "KML"),
@@ -324,7 +363,9 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
         ):
             with self.subTest(query=query):
                 state = self.planned_turn(
-                    query, topic=topic, time={"start": "2014", "end": "2014"}
+                    query,
+                    topic=topic,
+                    mention_roles={"1": {"role": "end" if upper else "start"}},
                 )["state"]
                 interval = (
                     {"start": None, "end": "2014"}
@@ -359,6 +400,10 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertIsNone(result["state"]["time"])
                 self.assertEqual(omitted, bool(result["notices"]), result)
 
+    @slot_replies(
+        "not_time",
+        variants={("2016年",): ("excluded",), ("2018",): ("excluded",)},
+    )
     def test_open_year_role_and_postposed_negation(self):
         for query, topic in (
             ("找2014年之前發布的紙鳶放飛次數", "紙鳶放飛次數"),
@@ -376,6 +421,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertIsNone(result["state"]["time"])
                 self.assertTrue(result["notices"], result)
 
+    @slot_replies("not_time", preserve_fields=True)
     def test_open_year_respects_planner_time_role(self):
         query = "Find rainfall data for 2020 or earlier"
         for requested in (
@@ -389,6 +435,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertIsNone(result["state"]["time"])
                 self.assertTrue(result["notices"], result)
 
+    @slot_replies("exclude", "exclude", variants={("PDF",): ("exclude",)})
     def test_postposed_format_exclusions_are_additive(self):
         for query, topic in (
             ("找紙鳶放飛次數，CSV 不要、PDF 不要", "紙鳶放飛次數"),
@@ -416,6 +463,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     ["SHP", "PDF"], state["formats"]["exclude"]
                 )
 
+    @slot_replies("exclude", "exclude", "exclude", "exclude", "exclude")
     def test_oversized_exclusion_preserves_required_format(self):
         for query in (
             "排除 PDF、CSV、JSON、SHP、XLSX",
@@ -436,6 +484,17 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertEqual([], result["state"]["formats"]["exclude"])
                 self.assertTrue(result["notices"], result)
 
+    @slot_replies(
+        "include_add",
+        "include_add",
+        variants={
+            ("CSV",): ("include_add",),
+            ("CSV", "JSON"): (
+                "include_add",
+                "include_add",
+            ),
+        },
+    )
     def test_concessive_format_clauses_preserve_planner_inclusion(self):
         for query, topic, names in (
             ("找空氣品質資料，除了CSV也要JSON", "空氣品質", ("CSV", "JSON")),
@@ -474,6 +533,11 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertIsNone(state.get("place"))
                 self.assertEqual(topic, state["topic"])
 
+    @slot_replies(
+        "title",
+        "title",
+        variants={("2014",): ("title",), ("2014年",): ("title",)},
+    )
     def test_condition_words_in_dataset_titles_remain_subject_text(self):
         for title in (
             "DBF adoption by libraries",
@@ -496,6 +560,14 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 self.assertIsNone(state["time"])
                 self.assertIsNone(state["formats"])
 
+    @slot_replies(
+        "include_add",
+        "include_add",
+        variants={
+            ("ODS",): ("include_only",),
+            ("XLSX",): ("include_only",),
+        },
+    )
     def test_specific_format_overrides_neighboring_family(self):
         for query, family, expected in (
             (
@@ -577,6 +649,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     (result["state"].get("place") or "").startswith("region:")
                 )
 
+    @slot_replies("include_add", "include_add")
     def test_first_turn_named_year_with_region_and_alternative_formats(self):
         for region, phrase, year in (
             ("花東", "去年", "2025"),
@@ -612,7 +685,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                 )
                 applied = result["state"]["time"]
                 conditions = result["search"]["applied_conditions"]
-                self.assertEqual(
+                self.assertCountEqual(
                     ["CSV", "JSON"], conditions["formats"]["include"]
                 )
                 self.assertTrue(conditions["place"].startswith("region:"))
@@ -626,6 +699,17 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     applied,
                 )
 
+    @slot_replies(
+        "single",
+        "include_only",
+        variants={
+            ("2020", "2025 年", "CSV"): (
+                "start",
+                "end",
+                "include_only",
+            )
+        },
+    )
     def test_home_page_switch_recovers_the_written_subject(self):
         for (
             first_query,
@@ -732,6 +816,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
                     )
                     self.assertEqual(["CSV"], applied["formats"]["include"])
 
+    @slot_replies("single", "include_only")
     def test_foreign_place_switch_never_carries_the_prior_county(self):
         for first_query, first_topic, old_place, query, topic, place in (
             (
@@ -869,6 +954,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
     def test_unsupported_english_region_names_appear_in_omission_notices(self):
         self.assert_region_aliases(None, ("Taiwan’s northeastern region",))
 
+    @slot_replies("start", "end", "include_only")
     def test_repeated_area_and_years_do_not_join_distinct_subjects(self):
         for name, old, subject, query, key in (
             (
@@ -1021,6 +1107,7 @@ class ConditionRoundTwoTests(ConversationHTTPCase):
             )
         return self.planned_turn(query, topic=proposed, **fields)
 
+    @slot_replies("single", "include_only")
     def test_english_subject_uses_grounded_quote_form_or_request(self):
         query = (
             "Find Hsinchu City municipal noise measurements for 2020 in CSV."

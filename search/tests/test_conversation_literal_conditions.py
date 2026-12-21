@@ -3,7 +3,10 @@
 from unittest.mock import patch
 
 from search.api.retrieval.engine import RetrievalEngine, executable_conditions
-from search.tests.conversation_test_support import ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    ConversationHTTPCase,
+    slot_replies,
+)
 from search.tests.fixtures import formats, include
 from search.tests.test_conversation_decisions import coverage, decision
 from search.web.public_reply import _browser_notices
@@ -77,6 +80,7 @@ class LiteralConditionsTests(ConversationHTTPCase):
                         reply, place, {"region:北部", "region:南部"}
                     )
 
+    @slot_replies("include_only")
     def test_preference_is_public_but_not_executable(self):
         key = f"prefer:{64000}"
         reply = self.turn(
@@ -105,6 +109,7 @@ class LiteralConditionsTests(ConversationHTTPCase):
             all("place" not in conditions for conditions in checks)
         )
 
+    @slot_replies("include_only")
     def test_carried_preference_without_anchor_has_no_omission(self):
         key = f"prefer:{10002}"
         for query, subject, followup in (
@@ -186,6 +191,7 @@ class LiteralConditionsTests(ConversationHTTPCase):
                     notices[0]["params"]["labels"],
                 )
 
+    @slot_replies("not_time", "not_condition")
     def test_legacy_year_omission_carries_a_civil_value(self):
         self.use_model_output(topic="noise measurements")
         reply = self.send(
@@ -230,6 +236,7 @@ class LiteralConditionsTests(ConversationHTTPCase):
         self.assertNotIn("Taipei City", notices)
         self.assertNotIn("southern Japan", notices)
 
+    @slot_replies("start", "end")
     def test_switch_uses_restated_range(self):
         for query, topic, operand in (
             (
@@ -264,6 +271,7 @@ class LiteralConditionsTests(ConversationHTTPCase):
         self.assertNotIn("附近地區", "".join(reply["notices"]))
         self.assert_place_accounted(reply, "東部", {"region:東部"})
 
+    @slot_replies("single", "include_only")
     def test_switch_uses_restated_conditions_with_keep_or_clear(self):
         for query, topic, year, file_name in (
             ("找 2022 年的漁獲統計 JSON", "漁獲統計", "2022 年", "JSON"),
@@ -364,6 +372,17 @@ class LiteralConditionsTests(ConversationHTTPCase):
                 topic = self.refine(old, query, focus)
                 self.assertTrue(topic.startswith(old), topic)
 
+    @slot_replies(
+        "single",
+        "include_only",
+        variants={
+            ("2020", "2025 年", "CSV"): (
+                "start",
+                "end",
+                "include_only",
+            )
+        },
+    )
     def test_home_page_examples_in_chinese(self):
         first = self.turn(
             "找北部從 2020 到 2025 年的土壤樣本 CSV",
@@ -390,6 +409,7 @@ class LiteralConditionsTests(ConversationHTTPCase):
         self.assertEqual(coverage("2024"), second["state"]["time"])
         self.assertEqual("河川水質監測", second["state"]["topic"])
 
+    @slot_replies("single", "include_only")
     def test_home_page_examples_in_english(self):
         first = self.turn(
             "Find northern Taiwan soil samples for 2024, CSV only.",

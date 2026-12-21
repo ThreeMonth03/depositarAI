@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from search.api.conversation import engine, worker
+from search.tests.conversation_test_support import with_slot_reply
 from search.tests.fixtures import IDS, ConversationHTTPFixture, browse_bundle
 
 
@@ -50,8 +51,11 @@ class CapturedPlanHTTPTests(unittest.TestCase):
         backend = self.http.backend
         other_call = backend.call
 
-        def generate(*_args, **_kwargs):
+        def generate(_prompt, message, _schema, **_kwargs):
             raw = proposals.popleft() if len(proposals) > 1 else proposals[0]
+            mentions = json.loads(message).get("mentions")
+            if mentions:
+                raw = with_slot_reply(raw, mentions, case["roles"])
             return {"status": "ok", "visible_output": json.dumps(raw)}
 
         async def call(operation, payload, timeout):
@@ -63,7 +67,6 @@ class CapturedPlanHTTPTests(unittest.TestCase):
             patch.object(backend, "call", side_effect=call),
             patch.object(worker, "LocalPlanner") as planner,
             patch.object(worker, "ModelTransport"),
-            patch.object(worker, "condition_mentions", return_value=()),
         ):
             planner.return_value.generate.side_effect = generate
             response = self.http.turn(

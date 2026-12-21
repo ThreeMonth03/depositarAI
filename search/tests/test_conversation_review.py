@@ -5,7 +5,10 @@ from unittest.mock import patch
 
 from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
-from search.tests.conversation_test_support import ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    ConversationHTTPCase,
+    slot_replies,
+)
 from search.tests.fixtures import IDS
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 
@@ -102,6 +105,7 @@ class ConversationReviewTests(ConversationHTTPCase):
                     self.assertIsNone(result["state"].get("place"))
                     self.assertIn(label, " ".join(result["notices"]))
 
+    @slot_replies("single")
     def test_f3_referential_switch_keeps_topic_and_conditions(self):
         air, hourly = "air quality", "hourly air quality"
         for query, name, planned, time in (
@@ -292,6 +296,7 @@ class ConversationReviewTests(ConversationHTTPCase):
                     {"start": "2025-01-01", "end": "2026-09-18"}, state["time"]
                 )
 
+    @slot_replies("single")
     def test_r3_legacy_map_box_resumes_without_an_area_omission(self):
         box = "bbox:120.0000000,22.0000000,121.0000000,23.0000000"
         for query, time in (
@@ -308,6 +313,7 @@ class ConversationReviewTests(ConversationHTTPCase):
                     "conditions_omitted", str(reply["notice_details"])
                 )
 
+    @slot_replies("include_only")
     def test_r4_result_references_refine_the_prior_search(self):
         air, zh = "air quality", "空氣品質"
         hourly = "hourly air quality"
@@ -345,6 +351,7 @@ class ConversationReviewTests(ConversationHTTPCase):
                     )["state"]
                     self.assertEqual(refined, state)
 
+    @slot_replies("include_only")
     def test_r4_subject_references_keep_the_planner_action(self):
         air = "air quality"
         csv = {"formats": FILTERS["formats"]}
@@ -374,6 +381,7 @@ class ConversationReviewTests(ConversationHTTPCase):
         state = self.new_search("改找關於地震的", "地震", prior)
         self.assertEqual(SearchState(topic="地震").model_dump(), state)
 
+    @slot_replies("include_only")
     def test_r4_csv_reference_changes_only_the_format(self):
         previous = SearchState(
             topic=KITES, **{**FILTERS, "formats": {"include": ["PDF"]}}

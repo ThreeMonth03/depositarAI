@@ -6,7 +6,10 @@ import pytest
 
 from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.wire_types import SearchState
-from search.tests.conversation_test_support import ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    ConversationHTTPCase,
+    slot_replies,
+)
 from search.tests.fixtures import PLAN, include
 from search.tests.fixtures import formats as format_state
 
@@ -206,6 +209,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertIn("搜尋期間", "".join(value["notices"]))
         self.assertIn("retrieve", [op for op, _, _ in self.backend.calls])
 
+    @slot_replies("single", "include_only", "single", "include_only")
     def test_cross_field_alternatives_search_the_enclosing_conditions(self):
         cases = (
             "同時查 2023 年的 PDF 和 2024 年的 CSV",

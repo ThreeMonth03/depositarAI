@@ -14,7 +14,10 @@ from search.api.conversation.planner_models import (
 )
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.catalog.policy import CATALOG_FIELDS
-from search.tests.conversation_test_support import ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    ConversationHTTPCase,
+    slot_replies,
+)
 from search.tests.fixtures import (
     IDS,
     PLAN,
@@ -348,6 +351,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     self.assertEqual(value, reply["state"][field])
                     self.assertEqual(value, payload["conditions"].get(field))
 
+    @slot_replies("include_only", variants={("2021 年",): ("single",)})
     def test_restatement_keeps_the_committed_conditions(self):
         previous = {
             "topic": "水閘檢修",
@@ -381,6 +385,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     "retrieve", [op for op, _, _ in self.backend.calls]
                 )
 
+    @slot_replies("exclude", "include_add")
     def test_exclusion_restatement_cannot_be_the_only_include(self):
         for field, wanted, excluded, other, label, written in (
             ("formats", "CSV", "ZIP", "PDF", "格式", "ZIP、PDF"),
@@ -405,6 +410,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertNotIn(other, applied["exclude"])
                 self.assertIsNotNone(value["search"])
 
+    @slot_replies("not_condition")
     def test_file_group_commands_override_a_stale_plan(self):
         previous = {
             "topic": "碼頭影像",

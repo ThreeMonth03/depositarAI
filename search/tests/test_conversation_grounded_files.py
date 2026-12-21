@@ -1,7 +1,10 @@
 """Exercise grounding and disclosure through the conversation endpoint."""
 
 from search.api.conversation.notices import omitted_notice
-from search.tests.conversation_test_support import ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    ConversationHTTPCase,
+    slot_replies,
+)
 
 
 def group(*included, exclude=(), mode="any"):
@@ -48,6 +51,7 @@ class GroundedFileTurns(ConversationHTTPCase):
         for name in names:
             self.assertIn(name, " ".join(value["notices"]))
 
+    @slot_replies("include_add", "exclude")
     def test_each_format_member_is_grounded_independently(self):
         self.check(
             "Include JPEG, leave out PNG",
@@ -56,6 +60,7 @@ class GroundedFileTurns(ConversationHTTPCase):
             group("JPEG", exclude=("PNG",)),
         )
 
+    @slot_replies("include_only", "exclude")
     def test_unwritten_inclusion_is_rejected_beside_grounded_members(self):
         self.check(
             "只要 XLSX，不要 PDF",
@@ -64,6 +69,7 @@ class GroundedFileTurns(ConversationHTTPCase):
             group("XLSX", exclude=("PDF",)),
         )
 
+    @slot_replies("exclude", "exclude", "exclude")
     def test_oxford_comma_continues_the_excluded_list(self):
         self.check(
             "No DOCX, ODS, or JPEG files",
@@ -72,6 +78,15 @@ class GroundedFileTurns(ConversationHTTPCase):
             group(exclude=("DOCX", "ODS", "JPEG")),
         )
 
+    @slot_replies(
+        "include_only",
+        variants={
+            ("PDF", "CSV"): (
+                "include_only",
+                "include_add",
+            )
+        },
+    )
     def test_inverted_exception_is_disclosed(self):
         for phrase, proposed, expected, names in (
             ("不需要 PDF 以外的格式", edit("PDF"), group("PDF"), ()),
@@ -86,6 +101,7 @@ class GroundedFileTurns(ConversationHTTPCase):
             with self.subTest(phrase=phrase):
                 self.check(phrase, "formats", proposed, expected, names=names)
 
+    @slot_replies("withdraw")
     def test_named_format_withdrawal_preserves_siblings(self):
         self.check(
             "Undo my TIFF filter",
@@ -103,6 +119,13 @@ class GroundedFileTurns(ConversationHTTPCase):
             group(exclude=("dat", "xyz", "log")),
         )
 
+    @slot_replies(
+        "include_add",
+        "include_add",
+        "include_add",
+        "include_add",
+        "not_condition",
+    )
     def test_suffix_overflow_discloses_the_omitted_member(self):
         query = "file extensions .dat or .grd or .raw or .bin or .aux"
         self.use_model_output(
@@ -119,6 +142,7 @@ class GroundedFileTurns(ConversationHTTPCase):
         )
         self.assertIn(".aux", " ".join(value["notices"]))
 
+    @slot_replies("include_only")
     def test_filter_wrapper_is_an_initial_browse(self):
         for query, name in (
             ("Could you restrict the file format to GeoPackage?", "GPKG"),
@@ -131,6 +155,7 @@ class GroundedFileTurns(ConversationHTTPCase):
                 self.assertTrue(value["state"]["browse"])
                 self.assertEqual(group(name), value["state"]["formats"])
 
+    @slot_replies("include_only")
     def test_generic_negation_confirms_exclusive_format(self):
         for query, topic, name, quote in (
             (
@@ -170,6 +195,7 @@ class GroundedFileTurns(ConversationHTTPCase):
                 self.assertEqual(value["state"]["formats"], group(name))
                 self.assertEqual(value["notices"], [])
 
+    @slot_replies("include_only")
     def test_complement_negation_leaves_the_named_format_in_scope(self):
         query = "除了 ODS 以外的下載類型都不需要"
         self.use_model_output(action="refine", topic=None, formats=edit("ODS"))
@@ -177,6 +203,15 @@ class GroundedFileTurns(ConversationHTTPCase):
         self.assertEqual(group("ODS"), result["state"]["formats"])
         self.assertEqual([], result["notices"])
 
+    @slot_replies(
+        "subject",
+        variants={
+            ("TIFF", "JPEG"): (
+                "subject",
+                "subject",
+            )
+        },
+    )
     def test_format_subject_does_not_create_an_operand_or_notice(self):
         for query, topic, name in (
             ("我想要 XML 驗證程式", "XML 驗證程式", "XML"),

@@ -34,6 +34,7 @@ from search.tests.conversation_test_support import (
     ConversationHTTPCase,
     PlanSequence,
     research_output,
+    slot_replies,
 )
 from search.tests.fixtures import IDS, PLAN, ConversationFixture, include
 from search.tests.fixtures import formats as format_state
@@ -436,6 +437,7 @@ class WorkerTests(unittest.TestCase):
                 {"think": "low", "constrain_final": True},
             )
 
+    @slot_replies("exclude")
     def test_same_local_date_sends_identical_model_inputs(self):
         topic = "台灣東部海岸 珊瑚白化 海水溫度"
         with patch("search.api.conversation.worker.LocalPlanner") as model:
@@ -531,6 +533,7 @@ class WorkerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             TurnRequest(query="氣候", retry_after="planner_incomplete")
 
+    @slot_replies("excluded", preserve_fields=True)
     def test_keep_inside_an_interval_is_invalid_and_never_repaired(self):
         output = {
             "action": "new_search",
@@ -554,6 +557,7 @@ class WorkerTests(unittest.TestCase):
                 ),
             )
 
+    @slot_replies("exclude", preserve_fields=True)
     def test_only_a_malformed_extension_edit_is_a_clarification(self):
         search = {
             "action": "refine",

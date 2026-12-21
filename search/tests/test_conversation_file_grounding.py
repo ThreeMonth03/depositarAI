@@ -23,7 +23,10 @@ from search.tests.conversation_regressions import (
     grammar_regressions,
     written_format_regressions,
 )
-from search.tests.conversation_test_support import ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    ConversationHTTPCase,
+    slot_replies,
+)
 from search.tests.fixtures import PLAN, include
 from search.tests.fixtures import formats as format_state
 
@@ -284,6 +287,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             with self.subTest(query=request["query"]):
                 self.assert_grammar_turn(request, plan, expected)
 
+    @slot_replies("exclude")
     def test_file_mentions_ground_only_their_stated_group(self):
         for field, value, query in (
             ("formats", "ZIP", "找木材密度資料，格式不要 ZIP"),
@@ -302,6 +306,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertNotIn(value, applied["include"])
                 self.assertIsNotNone(result["search"])
 
+    @slot_replies("include_only")
     def test_dated_replacement_accepts_the_same_quoted_format_operand(self):
         self.use_model_output(action="clarify", topic=None)
         previous = {
@@ -399,6 +404,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertIsNone(value["state"]["extensions"])
         self.assertEqual([], value["notices"])
 
+    @slot_replies("single", "exclude", preserve_fields=True)
     def test_malformed_model_extension_asks_and_keeps_the_state(self):
         state = {
             "topic": "水質",
@@ -446,7 +452,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
     def test_model_extension_duplicates_and_limit(self):
         state = {"topic": "水質"}
         for query, extensions, expected in (
-            ("副檔名 .CSV", include("CSV", ".csv"), format_state(["csv"])),
+            ("繼續查水質", include("CSV", ".csv"), format_state(["csv"])),
             (
                 "副檔名不要 a、b、c、d、e",
                 {"include": "keep", "exclude": ["a", "b", "c", "d", "e"]},
@@ -461,11 +467,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 "extensions": extensions,
                 "reason": "none",
             }
-            if expected:
-                output.update(
-                    extensions="keep",
-                    mention_roles={"1": {"role": "include_only"}},
-                )
+            if expected is None:
+                output["mention_roles"] = {
+                    str(index): {"role": "exclude"} for index in range(1, 6)
+                }
             with (
                 self.subTest(query=query),
                 patch("search.api.conversation.worker.ModelTransport"),
@@ -478,7 +483,14 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.backend.plan = worker_plan(
                     TurnRequest(query=query, state=state).model_dump()
                 )
-                value = self.send(query=query, state=state).json()
+                if expected:
+                    self.assertEqual(
+                        include("csv"), self.backend.plan["extensions"]
+                    )
+                previous = (
+                    {**state, "extensions": expected} if expected else state
+                )
+                value = self.send(query=query, state=previous).json()
                 self.assertEqual(value["state"]["extensions"], expected)
                 if expected is None:
                     self.assertEqual(

@@ -12,6 +12,7 @@ from search.tests.conversation_test_support import (
     RESEARCH_QUERY,
     ConversationHTTPCase,
     research_output,
+    slot_replies,
 )
 from search.tests.fixtures import PLAN, include
 from search.tests.fixtures import formats as format_state
@@ -121,8 +122,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 operations = [op for op, _, _ in self.backend.calls]
                 self.assertEqual(1, operations.count("conversation_plan"))
 
+    @slot_replies("start", "end", "include_add", "include_add", "exclude")
     def test_new_topic_reuses_explicit_coverage_and_file_format(self):
-        years = {"start": "2011-01-01", "end": "2016-12-31"}
+        years = {"start": "2011", "end": "2016"}
         formats = format_state(["CSV", "JSON"], exclude=["PDF"], mode="all")
         self.use_model_output(
             topic="果園病蟲害",
@@ -154,7 +156,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.backend.calls.clear()
                 self.use_model_output(
                     topic="候鳥遷徙",
-                    time=years,
+                    time="keep",
                     formats=include(
                         "CSV", "JSON", exclude=["PDF"], mode="all"
                     ),
@@ -167,9 +169,13 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     p for op, p, _ in self.backend.calls if op == "retrieve"
                 )
                 self.assertEqual("候鳥遷徙", payload["query"])
-                for field, value in (("time", years), ("formats", formats)):
-                    self.assertEqual(value, reply["state"][field])
-                    self.assertEqual(value, payload["conditions"][field])
+                self.assertEqual(years, reply["state"]["time"])
+                self.assertEqual(formats, reply["state"]["formats"])
+                self.assertEqual(formats, payload["conditions"]["formats"])
+                self.assertEqual(
+                    {"start": "2011-01-01", "end": "2016-12-31"},
+                    payload["conditions"]["time"],
+                )
 
     def test_new_topic_accepts_identical_planned_conditions(self):
         years = {"start": "2012", "end": "2017"}
@@ -241,6 +247,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
         return value
 
+    @slot_replies("exclude")
     def test_planner_retries_omitted_subjects_in_research_narratives(self):
         generate = self.enterContext(self.mock_planner())
         for query, partial, topic in (
@@ -301,6 +308,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             with self.subTest(query=query):
                 self.assert_research_plan(query, partial, topic, generate)
 
+    @slot_replies("exclude")
     def test_persistent_research_omission_completes_the_first_plan(self):
         generate = self.enterContext(self.mock_planner())
         partial = "台灣東部海岸珊瑚白化"
@@ -331,6 +339,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 )
                 self.assertEqual(2, generate.call_count)
 
+    @slot_replies("exclude")
     def test_research_retry_reuses_the_first_plans_conditions(self):
         generate = self.enterContext(self.mock_planner())
         complete = "珊瑚白化 海水溫度 台灣東部海岸"
@@ -345,6 +354,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
         self.assertEqual(2, generate.call_count)
 
+    @slot_replies("exclude")
     def test_complete_research_topic_accepts_separate_geography(self):
         generate = self.enterContext(self.mock_planner())
         for topic in (
@@ -360,6 +370,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 )
                 self.assertEqual(2, generate.call_count)
 
+    @slot_replies("exclude")
     def test_research_conditions_do_not_hide_an_omitted_subject(self):
         generate = self.enterContext(self.mock_planner())
         partial = "台灣東部海岸珊瑚白化"
@@ -372,6 +383,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     generate,
                 )
 
+    @slot_replies("exclude")
     def test_research_turn_completes_the_simplified_relationship(self):
         generate = self.enterContext(self.mock_planner())
         partial = "台灣東部海岸珊瑚白化"
@@ -384,6 +396,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             partial + " 海水溫度",
         )
 
+    @slot_replies("exclude")
     def test_long_omitted_research_subject_is_shown_in_conditions(self):
         generate = self.enterContext(self.mock_planner())
         omitted = "農田地下水位變動"
@@ -401,6 +414,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
         self.assertEqual(2, generate.call_count)
 
+    @slot_replies("exclude")
     def test_research_search_uses_the_narrowed_scope_of_this_turn(self):
         generate = self.enterContext(self.mock_planner())
         for tail, topic in (
@@ -422,6 +436,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertEqual([], value["notices"])
                 self.assertEqual(2, generate.call_count)
 
+    @slot_replies("exclude")
     def test_research_topic_completion_requires_affirmative_subjects(self):
         generate = self.enterContext(self.mock_planner())
         topic = "珊瑚白化"
