@@ -35,10 +35,10 @@ from search.http.abuse import (
     adopt_authenticated_id,
     mark_event,
 )
-from search.tests.fixtures import IDS, KEY, ConversationFixture
-from search.tests.web_support import ORIGIN, SETTINGS
 from search.web.app import create_app as website
 from search.web.sessions import SessionError, Sessions
+from tests.support.dataset_fixtures import IDS, KEY, ConversationFixture
+from tests.support.web_support import ORIGIN, SETTINGS
 
 pytestmark = pytest.mark.image
 

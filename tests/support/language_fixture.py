@@ -7,7 +7,7 @@ from unittest.mock import patch
 from search.api.retrieval import index
 from search.api.retrieval.query import condition_filter
 from search.planning import index_filters
-from search.tests.sealed_catalog_fixture import (
+from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
     _record,
     evaluate,

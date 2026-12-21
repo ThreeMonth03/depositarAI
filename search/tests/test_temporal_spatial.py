@@ -23,7 +23,7 @@ from search.planning.predicates import (
     project,
     validate_conditions,
 )
-from search.tests.fixtures import (
+from tests.support.dataset_fixtures import (
     condition_document,
     evidence_document,
     formats,

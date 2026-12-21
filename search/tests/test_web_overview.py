@@ -22,8 +22,12 @@ from search.api.conversation.turn_replies import TurnResponse
 from search.api.shared.admission import FairQueue
 from search.api.shared.config import Settings
 from search.reranker.contract import rank_scores
-from search.tests.asgi_client import ASGITestClient
-from search.tests.fixtures import (
+from search.web.app import create_app, problem
+from search.web.sessions import Session, Sessions
+from search.web.turn import admitted_overview
+from search.web.upstream import Upstream, UpstreamError
+from tests.support.asgi_client import ASGITestClient
+from tests.support.dataset_fixtures import (
     IDS,
     KEY,
     ConversationFixture,
@@ -31,11 +35,7 @@ from search.tests.fixtures import (
     condition_document,
     include,
 )
-from search.tests.web_support import ORIGIN, SETTINGS, FakeUpstream
-from search.web.app import create_app, problem
-from search.web.sessions import Session, Sessions
-from search.web.turn import admitted_overview
-from search.web.upstream import Upstream, UpstreamError
+from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

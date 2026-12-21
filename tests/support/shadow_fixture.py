@@ -4,7 +4,7 @@ import gzip
 import json
 
 from search.catalog.bundle import DOCUMENTS_NAME
-from search.tests.language_fixture import language_bundle
+from tests.support.language_fixture import language_bundle
 
 
 def export_fixture():

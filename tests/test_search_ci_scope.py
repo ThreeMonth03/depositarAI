@@ -1787,7 +1787,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                     fixture = next(
                         args
                         for args in docker
-                        if "search.tests.web_fixture:website" in args
+                        if "tests.support.web_fixture:website" in args
                     )
                     browser = next(
                         args for args in docker if args[-2:] == ["npm", "test"]

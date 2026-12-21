@@ -2,9 +2,9 @@
 
 import pytest
 
-from search.tests import web_fixture
-from search.tests.asgi_client import ASGITestClient
-from search.tests.fixtures import KEY
+from tests.support import web_fixture
+from tests.support.asgi_client import ASGITestClient
+from tests.support.dataset_fixtures import KEY
 
 pytestmark = pytest.mark.image
 

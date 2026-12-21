@@ -7,7 +7,7 @@ from io import StringIO
 
 import pytest
 
-from search.tests.compare_conversation import (
+from tests.support.compare_conversation import (
     _check_results,
     _expectations,
     _outcome_digest,

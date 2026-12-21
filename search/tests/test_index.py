@@ -32,16 +32,16 @@ from search.catalog.policy import (
 from search.planning import index_filters
 from search.planning.conditions import classify_parts, validate_conditions
 from search.planning.predicates import project
-from search.tests.fixtures import (
+from search.transport.http import HTTPResponse
+from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
     condition_document,
     formats,
     report,
 )
-from search.tests.language_fixture import language_bundle, language_report
-from search.tests.sealed_catalog_fixture import evaluate
-from search.transport.http import HTTPResponse
+from tests.support.language_fixture import language_bundle, language_report
+from tests.support.sealed_catalog_fixture import evaluate
 
 pytestmark = [pytest.mark.image, pytest.mark.host_search]
 

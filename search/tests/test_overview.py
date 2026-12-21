@@ -20,7 +20,7 @@ from search.api.shared.stages import (
 )
 from search.catalog.bundle import title_coverage
 from search.catalog.errors import BundleError
-from search.tests.fixtures import IDS, ConversationHTTPFixture
+from tests.support.dataset_fixtures import IDS, ConversationHTTPFixture
 
 pytestmark = pytest.mark.image
 

@@ -22,7 +22,7 @@ from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.shared.config import Settings
 from search.catalog.errors import UnsafeQuery
 from search.reranker.contract import rank_scores
-from search.tests.fixtures import PLAN, ConversationFixture
+from tests.support.dataset_fixtures import PLAN, ConversationFixture
 
 pytestmark = pytest.mark.image
 

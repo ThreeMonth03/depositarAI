@@ -45,7 +45,7 @@ from search.reranker.contract import (
     rank_scores,
 )
 from search.reranker.model import INFERENCE_BATCH_SIZE
-from search.tests.fixtures import (
+from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
     RetrievalFixture,

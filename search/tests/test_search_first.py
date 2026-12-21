@@ -7,7 +7,7 @@ import pytest
 
 from search.api.conversation import engine
 from search.api.retrieval.engine import RetrievalEngine
-from search.tests.fixtures import (
+from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
     ConversationHTTPFixture,
@@ -15,7 +15,7 @@ from search.tests.fixtures import (
     include,
     ranked_with_digests,
 )
-from search.tests.fixtures import (
+from tests.support.dataset_fixtures import (
     formats as file_group,
 )
 

@@ -13,7 +13,9 @@ from search.api.shared.backend import BackendFailure, BackendTimeout
 from search.api.shared.stages import STAGE_TRACE_HEADER
 from search.catalog.bundle import CatalogBundle
 from search.reranker.contract import rank_scores
-from search.tests.fixtures import (
+from search.trace.replay import _first_failure
+from search.web.public_reply import browser_turn
+from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
     ConversationFixture,
@@ -23,8 +25,6 @@ from search.tests.fixtures import (
     include,
     report,
 )
-from search.trace.replay import _first_failure
-from search.web.public_reply import browser_turn
 
 pytestmark = pytest.mark.image
 

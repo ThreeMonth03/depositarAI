@@ -5,11 +5,11 @@ from unittest.mock import patch
 import pytest
 
 from search.api.retrieval.engine import RetrievalEngine
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     ConversationHTTPCase,
     slot_replies,
 )
-from search.tests.fixtures import include
+from tests.support.dataset_fixtures import include
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

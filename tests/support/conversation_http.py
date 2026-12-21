@@ -18,8 +18,8 @@ from search.api.conversation.worker import plan as worker_plan
 from search.api.retrieval.schemas import FormatCondition
 from search.api.shared.config import Settings
 from search.planning.conditions import validate_conditions
-from search.tests.asgi_client import ASGITestClient
-from search.tests.fixtures import (
+from tests.support.asgi_client import ASGITestClient
+from tests.support.dataset_fixtures import (
     KEY,
     ConversationFixture,
     browse_bundle,

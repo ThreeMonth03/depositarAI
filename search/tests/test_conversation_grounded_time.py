@@ -3,7 +3,7 @@
 import pytest
 
 from search.api.conversation.planner_schema import model_plan_schema
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     ConversationHTTPCase,
     slot_replies,
 )

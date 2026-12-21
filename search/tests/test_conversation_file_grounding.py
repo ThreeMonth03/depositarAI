@@ -19,16 +19,16 @@ from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.conversation.worker import plan as worker_plan
 from search.planning.conditions import FORMATS, FormatName
-from search.tests.conversation_regressions import (
-    grammar_regressions,
-    written_format_regressions,
-)
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     ConversationHTTPCase,
     slot_replies,
 )
-from search.tests.fixtures import PLAN, include
-from search.tests.fixtures import formats as format_state
+from tests.support.conversation_regressions import (
+    grammar_regressions,
+    written_format_regressions,
+)
+from tests.support.dataset_fixtures import PLAN, include
+from tests.support.dataset_fixtures import formats as format_state
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

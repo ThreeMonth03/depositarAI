@@ -17,9 +17,9 @@ from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.conversation.worker import PROMPT as PLANNER_PROMPT
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.conditions import FORMATS
-from search.tests.conversation_test_support import CSV_ONLY
-from search.tests.fixtures import PLAN, include
-from search.tests.fixtures import formats as format_state
+from tests.support.conversation_http import CSV_ONLY
+from tests.support.dataset_fixtures import PLAN, include
+from tests.support.dataset_fixtures import formats as format_state
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

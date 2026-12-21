@@ -25,8 +25,8 @@ from search.scope import (
     OllamaScopeClassifier,
     scope_schema,
 )
-from search.tests.fixtures import ClosingResponse, SequenceOpener
 from search.transport.http import HTTPResponse, UrllibTransport
+from tests.support.dataset_fixtures import ClosingResponse, SequenceOpener
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 

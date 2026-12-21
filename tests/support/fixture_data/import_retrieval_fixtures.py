@@ -4,7 +4,7 @@ import sys
 
 def main():
     sys.path.insert(0, sys.argv[1])
-    importlib.import_module("search.tests.fixtures")
+    importlib.import_module("tests.support.dataset_fixtures")
     assert not any(
         name.startswith("search.tests.test_") for name in sys.modules
     ), "test suite imported by fixtures"

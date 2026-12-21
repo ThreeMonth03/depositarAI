@@ -12,7 +12,7 @@ from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
 )
 from search.operations.shared.paths import repository_root
-from search.tests.public_entry.networks import CLIENT_NETWORKS
+from tests.support.public_entry.networks import CLIENT_NETWORKS
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 

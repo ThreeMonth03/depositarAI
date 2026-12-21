@@ -8,13 +8,13 @@ from search.api.conversation.engine import VALUE_FRAME
 from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.conversation.worker import VALUE_NOTE
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     CLOCK,
     DATA_QUESTIONS,
     ConversationHTTPCase,
 )
-from search.tests.fixtures import IDS, PLAN, include
-from search.tests.fixtures import formats as format_state
+from tests.support.dataset_fixtures import IDS, PLAN, include
+from tests.support.dataset_fixtures import formats as format_state
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

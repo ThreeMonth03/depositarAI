@@ -16,8 +16,8 @@ from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.shared.config import Settings
 from search.catalog.query import MAX_QUERY_TERMS, normalize_query
 from search.planning.contract import checked_query
-from search.tests.conversation_test_support import CSV_ONLY
-from search.tests.fixtures import (
+from tests.support.conversation_http import CSV_ONLY
+from tests.support.dataset_fixtures import (
     PLAN,
     ConversationFixture,
     browse_bundle,

@@ -46,7 +46,7 @@ RECEIPT_WRITE_REVISIONS = (
 
 
 def test_recipe_comparison_starts_in_isolated_python(tmp_path):
-    script = ROOT / "search/tests/compare_catalog_recipe.py"
+    script = ROOT / "tests/support/compare_catalog_recipe.py"
     result = subprocess.run(
         [sys.executable, "-I", "-S", str(script), "--help"],
         cwd=tmp_path,

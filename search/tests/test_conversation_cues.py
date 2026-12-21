@@ -15,7 +15,7 @@ from search.api.conversation.time import RELATIVE_POLICY
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.conversation.worker import PROMPT as PLANNER_PROMPT
 from search.api.conversation.worker import VALUE_NOTE
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     DATA_QUESTIONS,
     RESEARCH_QUERY,
     TIME_WAIVERS,

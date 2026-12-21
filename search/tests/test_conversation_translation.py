@@ -24,8 +24,8 @@ from search.api.shared.admission import (
 from search.api.shared.backend import BackendFailure, BackendTimeout
 from search.api.shared.stages import capture_stages
 from search.reranker.contract import rank_scores
-from search.tests.conversation_test_support import ConversationHTTPCase
-from search.tests.fixtures import (
+from tests.support.conversation_http import ConversationHTTPCase
+from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
     ConversationHTTPFixture,

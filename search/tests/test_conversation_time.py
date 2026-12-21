@@ -24,7 +24,7 @@ from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.conversation.worker import plan as worker_plan
 from search.api.retrieval.schemas import FormatCondition
 from search.api.shared.config import Settings
-from search.tests.fixtures import PLAN, ConversationFixture, include
+from tests.support.dataset_fixtures import PLAN, ConversationFixture, include
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

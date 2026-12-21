@@ -28,8 +28,8 @@ from search.operations.catalog import (
     writer,
 )
 from search.operations.deployment import k3s_refresh as refresh
-from search.tests.language_fixture import language_bundle
-from search.tests.sealed_catalog_fixture import SealedCatalogFixture, _record
+from tests.support.language_fixture import language_bundle
+from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 from search.transport.http import HTTPResponse, UrllibTransport
 from tests.unit.catalog.fixtures import host_context
 from tests.unit.catalog.test_direct_writer import SHARDS, VECTOR, Index

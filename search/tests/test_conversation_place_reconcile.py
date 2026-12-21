@@ -6,11 +6,11 @@ from unittest.mock import patch
 import pytest
 
 from search.api.retrieval.engine import RetrievalEngine
-from search.tests.conversation_test_support import (
+from search.tests.test_conversation_decisions import decision
+from tests.support.conversation_http import (
     ConversationHTTPCase,
     slot_replies,
 )
-from search.tests.test_conversation_decisions import decision
 
 pytestmark = pytest.mark.image
 

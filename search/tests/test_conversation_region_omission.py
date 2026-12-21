@@ -5,8 +5,8 @@ from unittest.mock import patch
 import pytest
 
 from search.api.retrieval.engine import RetrievalEngine
-from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
-from search.tests.fixtures import KEY
+from tests.support.conversation_http import CLOCK, ConversationHTTPCase
+from tests.support.dataset_fixtures import KEY
 
 pytestmark = pytest.mark.image
 

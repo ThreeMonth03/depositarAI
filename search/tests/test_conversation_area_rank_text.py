@@ -16,12 +16,12 @@ from search.api.retrieval.engine import RetrievalEngine
 from search.api.retrieval.schemas import RetrievalText
 from search.api.shared import catalog
 from search.reranker.contract import rank_scores
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     CLOCK,
     ConversationHTTPCase,
     slot_replies,
 )
-from search.tests.fixtures import KEY, include, report, result
+from tests.support.dataset_fixtures import KEY, include, report, result
 
 pytestmark = pytest.mark.image
 

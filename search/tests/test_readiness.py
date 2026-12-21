@@ -19,9 +19,9 @@ from search.api.shared.config import Settings
 from search.api.shared.readiness import CACHE_SECONDS, BackendReadiness
 from search.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from search.reranker.contract import MODEL_REVISION
-from search.tests.asgi_client import ASGITestClient
-from search.tests.fixtures import KEY, formats, report
-from search.tests.language_fixture import language_bundle
+from tests.support.asgi_client import ASGITestClient
+from tests.support.dataset_fixtures import KEY, formats, report
+from tests.support.language_fixture import language_bundle
 
 pytestmark = [pytest.mark.image, pytest.mark.host_search]
 

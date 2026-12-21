@@ -14,10 +14,10 @@ from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared import catalog
 from search.api.shared.stages import STAGE_TRACE_HEADER
 from search.catalog.policy import CATALOG_FIELDS
-from search.tests.compare_conversation import _outcome_digest
-from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
-from search.tests.fixtures import IDS, KEY, PLAN
-from search.tests.fixtures import formats as format_state
+from tests.support.compare_conversation import _outcome_digest
+from tests.support.conversation_http import CLOCK, ConversationHTTPCase
+from tests.support.dataset_fixtures import IDS, KEY, PLAN
+from tests.support.dataset_fixtures import formats as format_state
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

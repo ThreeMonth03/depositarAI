@@ -50,37 +50,6 @@ from search.api.shared.config import Settings
 from search.operations.shared.paths import repository_root
 from search.planning.contract import checked_query
 from search.reranker.contract import rank_scores
-from search.tests.asgi_client import ASGITestClient
-from search.tests.fixtures import (
-    IDS,
-    PLAN,
-    ConversationFixture,
-    ConversationHTTPFixture,
-    browse_bundle,
-    condition_document,
-    formats,
-    include,
-    report,
-    result,
-)
-from search.tests.session_cache_fixture import (
-    GenerationCacheFixture,
-    cache_api,
-    cache_turn,
-    open_session,
-)
-from search.tests.web_support import (
-    ORIGIN as ORIGIN,
-)
-from search.tests.web_support import (
-    SETTINGS as SETTINGS,
-)
-from search.tests.web_support import (
-    FakeUpstream as FakeUpstream,
-)
-from search.tests.web_support import (
-    plain_search,
-)
 from search.web import site_notice
 from search.web.app import WebBoundary, create_app
 from search.web.identity import EdgeIdentity
@@ -93,6 +62,37 @@ from search.web.upstream import (
     Upstream,
     UpstreamError,
     WebSettings,
+)
+from tests.support.asgi_client import ASGITestClient
+from tests.support.dataset_fixtures import (
+    IDS,
+    PLAN,
+    ConversationFixture,
+    ConversationHTTPFixture,
+    browse_bundle,
+    condition_document,
+    formats,
+    include,
+    report,
+    result,
+)
+from tests.support.session_cache_fixture import (
+    GenerationCacheFixture,
+    cache_api,
+    cache_turn,
+    open_session,
+)
+from tests.support.web_support import (
+    ORIGIN as ORIGIN,
+)
+from tests.support.web_support import (
+    SETTINGS as SETTINGS,
+)
+from tests.support.web_support import (
+    FakeUpstream as FakeUpstream,
+)
+from tests.support.web_support import (
+    plain_search,
 )
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
@@ -646,7 +646,7 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(previous_search, session.retrieval_text)
 
     def test_off_topic_after_search_does_not_repeat_the_cards(self):
-        from search.tests.web_fixture import Backend
+        from tests.support.web_fixture import Backend
 
         engine = ConversationEngine(
             Settings(
@@ -3779,7 +3779,7 @@ class WebsiteRouteTests(unittest.TestCase):
 
 class WebsiteFixtureTests(unittest.IsolatedAsyncioTestCase):
     async def test_fixture_plans_keep_temporal_and_pending_refinements(self):
-        from search.tests.web_fixture import Backend
+        from tests.support.web_fixture import Backend
 
         backend = Backend()
         cases = (
@@ -3965,7 +3965,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertIs(SETTINGS, web_support.SETTINGS)
         self.assertEqual(ORIGIN, web_support.ORIGIN)
         root = repository_root()
-        probe = root / "search/tests/fixtures/import_web_fixtures.py"
+        probe = root / "tests/support/fixture_data/import_web_fixtures.py"
         completed = subprocess.run(
             [sys.executable, "-I", "-B", str(probe), str(root)],
             capture_output=True,

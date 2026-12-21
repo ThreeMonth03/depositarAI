@@ -8,7 +8,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+from search.operations.shared.paths import repository_root
+
+ROOT = repository_root()
 
 
 def _write_inputs(root, bundle_path, manifest, output):

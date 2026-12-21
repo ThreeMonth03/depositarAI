@@ -9,7 +9,7 @@ def main():
     assert not any(
         name.startswith("search.tests.test_") for name in sys.modules
     ), "test suite imported by HTTP fixtures"
-    assert "search.tests.asgi_client" not in sys.modules
+    assert "tests.support.asgi_client" not in sys.modules
     print("HTTP fixtures import independently")
 
 

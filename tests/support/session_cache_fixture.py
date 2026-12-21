@@ -14,8 +14,11 @@ from search.api.conversation.turn_replies import TurnResponse
 from search.api.conversation.wire_types import TurnRequest
 from search.api.shared.config import Settings
 from search.web.upstream import Upstream
-
-from .fixtures import KEY, ConversationFixture, ranked_with_digests
+from tests.support.dataset_fixtures import (
+    KEY,
+    ConversationFixture,
+    ranked_with_digests,
+)
 
 OPS = ("conversation_translate", "rerank")
 SETTINGS = Settings(

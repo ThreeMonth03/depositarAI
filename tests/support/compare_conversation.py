@@ -1,6 +1,6 @@
 """Replay the same fake-planner turns through main and the candidate.
 
-Run with python -m search.tests.compare_conversation --help. The long-form
+Run with python -m tests.support.compare_conversation --help. The long-form
 and multi-turn corpora are local inputs so private examples stay outside Git.
 """
 
@@ -106,9 +106,7 @@ def _record_api(base, names, group):
                 and self.slot_fixture
                 and self.model.call_args
             ):
-                from search.tests.conversation_test_support import (
-                    fixture_roles,
-                )
+                from tests.support.conversation_http import fixture_roles
 
                 mentions = json.loads(self.model.call_args.args[1]).get(
                     "mentions"
@@ -317,7 +315,7 @@ def _result(response, value, backend):
 
 
 def _replay_api(rows, summarize):
-    support = "search.tests.conversation_test_support"
+    support = "tests.support.conversation_http"
     try:
         test = import_module(support).ConversationHTTPCase()
     except ModuleNotFoundError as error:

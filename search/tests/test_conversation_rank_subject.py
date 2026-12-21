@@ -17,8 +17,8 @@ from search.api.retrieval.engine import RetrievalEngine, ranking_queries
 from search.api.shared import catalog
 from search.catalog.bundle import CatalogBundle
 from search.planning.conditions import REGION_ALIASES
-from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
-from search.tests.fixtures import KEY, PLAN, report
+from tests.support.conversation_http import CLOCK, ConversationHTTPCase
+from tests.support.dataset_fixtures import KEY, PLAN, report
 
 pytestmark = pytest.mark.image
 

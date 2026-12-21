@@ -12,14 +12,14 @@ from unittest.mock import patch
 
 import pytest
 
-from search.tests.asgi_client import ASGITestClient
-from search.tests.public_entry.networks import CLIENT_NETWORKS, REFUSED
-from search.tests.web_support import ORIGIN, SETTINGS, FakeUpstream
 from search.trace.contract import NOTICE_VERSION
 from search.web.app import create_app
 from search.web.identity import EdgeIdentity, Principal, client_network
 from search.web.sessions import SessionError, Sessions
 from search.web.upstream import UpstreamError, WebSettings
+from tests.support.asgi_client import ASGITestClient
+from tests.support.public_entry.networks import CLIENT_NETWORKS, REFUSED
+from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

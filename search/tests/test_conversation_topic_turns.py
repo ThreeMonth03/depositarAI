@@ -8,14 +8,14 @@ from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.wire_types import SearchState
 from search.api.conversation.worker import RETRY_NOTES
 from search.catalog.policy import CATALOG_FIELDS
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     RESEARCH_QUERY,
     ConversationHTTPCase,
     research_output,
     slot_replies,
 )
-from search.tests.fixtures import PLAN, include
-from search.tests.fixtures import formats as format_state
+from tests.support.dataset_fixtures import PLAN, include
+from tests.support.dataset_fixtures import formats as format_state
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

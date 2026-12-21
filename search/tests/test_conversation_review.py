@@ -7,12 +7,12 @@ import pytest
 
 from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
-from search.tests.conversation_test_support import (
+from search.transport.version import CONVERSATION_CONTRACT_VERSION
+from tests.support.conversation_http import (
     ConversationHTTPCase,
     slot_replies,
 )
-from search.tests.fixtures import IDS
-from search.transport.version import CONVERSATION_CONTRACT_VERSION
+from tests.support.dataset_fixtures import IDS
 
 pytestmark = pytest.mark.image
 

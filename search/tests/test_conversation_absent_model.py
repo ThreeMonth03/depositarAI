@@ -22,7 +22,7 @@ from search.api.shared.backend import (
 from search.api.shared.config import Settings
 from search.catalog.query import normalize_query
 from search.planning.predicates import validate_conditions
-from search.tests.fixtures import PLAN, ConversationFixture, formats
+from tests.support.dataset_fixtures import PLAN, ConversationFixture, formats
 
 pytestmark = pytest.mark.image
 

@@ -10,13 +10,18 @@ from search.api.conversation.turn_replies import TurnResponse
 from search.api.retrieval.engine import RetrievalEngine
 from search.catalog.query import normalize_query
 from search.reranker.contract import rank_scores
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     CLOCK,
     ConversationHTTPCase,
     PlanSequence,
 )
-from search.tests.fixtures import IDS, PLAN, ConversationHTTPFixture, include
-from search.tests.fixtures import formats as format_state
+from tests.support.dataset_fixtures import (
+    IDS,
+    PLAN,
+    ConversationHTTPFixture,
+    include,
+)
+from tests.support.dataset_fixtures import formats as format_state
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

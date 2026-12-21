@@ -3,8 +3,8 @@
 import pytest
 
 from search.api.conversation.wire_types import TurnRequest
-from search.tests.conversation_test_support import ConversationHTTPCase
-from search.tests.fixtures import PLAN
+from tests.support.conversation_http import ConversationHTTPCase
+from tests.support.dataset_fixtures import PLAN
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

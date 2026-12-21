@@ -529,7 +529,7 @@ def audit_api():
     """Start the real API boundary with a deterministic, in-memory backend."""
     from search.api.conversation.app import create_app
     from search.api.shared.config import Settings
-    from search.tests.fixtures import ConversationFixture
+    from tests.support.dataset_fixtures import ConversationFixture
 
     settings = Settings(
         "a" * 40, "b" * 64, Path("/catalog"), Path("/fixture/api-key")

@@ -348,7 +348,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             "entrypoint": [
                 "python",
                 "-m",
-                "search.tests.public_entry.fixture",
+                "tests.support.public_entry.fixture",
                 "serve",
             ],
             "networks": {
@@ -525,7 +525,7 @@ http {
             "probe",
             "python",
             "-m",
-            "search.tests.public_entry.fixture",
+            "tests.support.public_entry.fixture",
             "probe",
             "--action",
             action,

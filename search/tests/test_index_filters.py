@@ -22,14 +22,14 @@ from search.planning.conditions import (
     supplemental_formats,
 )
 from search.planning.predicates import project
-from search.tests.fixtures import (
+from tests.support.dataset_fixtures import (
     condition_document,
     evidence_document,
     formats,
     resource,
     upload,
 )
-from search.tests.sealed_catalog_fixture import evaluate
+from tests.support.sealed_catalog_fixture import evaluate
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 

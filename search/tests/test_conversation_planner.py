@@ -27,7 +27,7 @@ from search.api.shared.backend import BackendTimeout
 from search.api.shared.config import Settings
 from search.catalog.query import normalize_query
 from search.planning.contract import checked_query
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     CLOCK,
     DATA_QUESTIONS,
     RESEARCH_QUERY,
@@ -36,8 +36,13 @@ from search.tests.conversation_test_support import (
     research_output,
     slot_replies,
 )
-from search.tests.fixtures import IDS, PLAN, ConversationFixture, include
-from search.tests.fixtures import formats as format_state
+from tests.support.dataset_fixtures import (
+    IDS,
+    PLAN,
+    ConversationFixture,
+    include,
+)
+from tests.support.dataset_fixtures import formats as format_state
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

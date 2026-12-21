@@ -21,7 +21,8 @@ from search.catalog.bundle import CatalogBundle
 from search.planning.conditions import classify_parts, map_bounds
 from search.planning.predicates import combine, project
 from search.reranker.contract import MODEL_SHA256, PROMPT_SHA256
-from search.tests.fixtures import (
+from search.web.upstream import Upstream
+from tests.support.dataset_fixtures import (
     KEY,
     PLAN,
     ConversationFixture,
@@ -32,12 +33,11 @@ from search.tests.fixtures import (
     report,
     result,
 )
-from search.tests.language_fixture import (
+from tests.support.language_fixture import (
     LANGUAGE_TOPIC,
     language_bundle,
     language_report,
 )
-from search.web.upstream import Upstream
 
 
 def key():

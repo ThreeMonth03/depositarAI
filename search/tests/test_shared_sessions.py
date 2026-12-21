@@ -36,13 +36,6 @@ from search.api.retrieval.schemas import Card, RetrievalResponse, RetrievalText
 from search.catalog.formats import MAX_EXTENSION_CHARS
 from search.planning.predicates import FORMATS
 from search.secrets import read_secret
-from search.tests.session_cache_fixture import GenerationCacheFixture
-from search.tests.web_support import (
-    ORIGIN,
-    SETTINGS,
-    FakeUpstream,
-    plain_search,
-)
 from search.trace.contract import NOTICE_VERSION
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web.app import UserTurn, _session_store, _upstream_turn, create_app
@@ -72,6 +65,13 @@ from search.web.session_limits import (
 )
 from search.web.sessions import Session, SessionError
 from search.web.upstream import UpstreamError
+from tests.support.session_cache_fixture import GenerationCacheFixture
+from tests.support.web_support import (
+    ORIGIN,
+    SETTINGS,
+    FakeUpstream,
+    plain_search,
+)
 
 # This module also runs under unittest in an environment without pytest.
 if "pytest" in sys.modules:

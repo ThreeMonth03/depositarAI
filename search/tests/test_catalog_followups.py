@@ -18,7 +18,9 @@ from search.api.conversation.planner_models import (
 from search.api.conversation.planner_schema import model_plan_schema
 from search.api.conversation.wire_types import TurnRequest
 from search.api.shared.config import Settings
-from search.tests.fixtures import (
+from search.web.sessions import Session
+from search.web.turn import _commit
+from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
     ConversationFixture,
@@ -26,8 +28,6 @@ from search.tests.fixtures import (
     include,
     result,
 )
-from search.web.sessions import Session
-from search.web.turn import _commit
 
 pytestmark = pytest.mark.image
 

@@ -1,6 +1,6 @@
 """Synthetic cases shared by the conversation test and main comparison."""
 
-from search.tests.fixtures import PLAN, formats, include
+from tests.support.dataset_fixtures import PLAN, formats, include
 
 
 def grammar_regressions():

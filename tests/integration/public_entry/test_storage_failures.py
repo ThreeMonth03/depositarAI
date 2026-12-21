@@ -18,7 +18,7 @@ FIXTURES = Path(__file__).with_name("fixtures")
 
 
 class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
-    web_app = "search.tests.public_entry.fixture:observed_web_app"
+    web_app = "tests.support.public_entry.fixture:observed_web_app"
 
     @classmethod
     def configure_storage_fixture(cls, root):
@@ -98,7 +98,7 @@ class PublicEntryStorageFailureTests(test_runtime.PublicEntryRuntimeFixture):
             "public-web",
             "python",
             "-c",
-            "from search.tests.public_entry.fixture import "
+            "from tests.support.public_entry.fixture import "
             "STORAGE_FORWARD_COUNT as counter; "
             "print(counter.stat().st_size if counter.exists() else 0)",
         ).stdout

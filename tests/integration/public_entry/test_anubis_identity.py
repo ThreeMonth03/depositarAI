@@ -127,7 +127,7 @@ def _anonymous_profile(root, networks, overrides):
 
 def _fixture_services(root):
     fixtures = Path(__file__).resolve().parent
-    solver = runtime_fixture.ROOT / "search/tests/public_entry/fixture.py"
+    solver = runtime_fixture.ROOT / "tests/support/public_entry/fixture.py"
     upstream = root / "upstream.conf"
     upstream.write_text(UPSTREAM)
     common = {
@@ -521,7 +521,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
                 "python",
                 "-B",
                 "-m",
-                "search.tests.public_entry.fixture",
+                "tests.support.public_entry.fixture",
                 "serve",
             ],
             "command": [],
@@ -1695,7 +1695,7 @@ class OfficeAuditFixture(OfficeGatewayFixture):
             "-B",
             "-m",
             "uvicorn",
-            "search.tests.public_entry.fixture:audit_api",
+            "tests.support.public_entry.fixture:audit_api",
             "--factory",
             "--host",
             "0.0.0.0",

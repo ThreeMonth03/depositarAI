@@ -62,7 +62,7 @@ from search.reranker.contract import (
     rank_scores,
 )
 from search.reranker.server import Server
-from search.tests.fixtures import (
+from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
     PLAN,

@@ -27,11 +27,11 @@ from search.http.app_events import (
     observe_turn,
     redact,
 )
-from search.tests.asgi_client import ASGITestClient
-from search.tests.fixtures import KEY, ConversationHTTPFixture
-from search.tests.web_support import ORIGIN, SETTINGS
 from search.web.app import create_app
 from search.web.upstream import Upstream
+from tests.support.asgi_client import ASGITestClient
+from tests.support.dataset_fixtures import KEY, ConversationHTTPFixture
+from tests.support.web_support import ORIGIN, SETTINGS
 
 pytestmark = pytest.mark.image
 

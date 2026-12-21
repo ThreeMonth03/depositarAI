@@ -3,7 +3,6 @@
 import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from threading import BoundedSemaphore, Event, get_ident
 from unittest.mock import patch
 
@@ -17,6 +16,7 @@ from search.api.shared.backend import (
 )
 from search.api.shared.backend_contract import CallDeadline
 from search.api.shared.stages import capture_stages
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.image
 
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.image
 class PipelineTests(unittest.TestCase):
     def test_fusion_matches_recorded_outputs(self):
         # Recorded once with the former pinned joiner, version 3.1.1.
-        path = Path(__file__).with_name("fixtures") / "rrf.json"
+        path = repository_root() / "tests/support/fixture_data/rrf.json"
         for case in json.loads(path.read_text(encoding="utf-8")):
             with self.subTest(case=case["case"]):
                 rows = pipeline._reciprocal_rank_fusion(

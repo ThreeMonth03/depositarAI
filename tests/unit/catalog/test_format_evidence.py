@@ -5,7 +5,7 @@ import unittest
 import pytest
 
 from search.catalog import formats
-from search.tests.fixtures import upload
+from tests.support.dataset_fixtures import upload
 
 pytestmark = pytest.mark.unit
 

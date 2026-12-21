@@ -11,9 +11,9 @@ from unittest import mock
 
 import pytest
 
-from search.tests.fixtures import ClosingResponse, StaticOpener
 from search.transport import http
 from search.transport.http import HTTPRequest, UrllibTransport
+from tests.support.dataset_fixtures import ClosingResponse, StaticOpener
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 

@@ -22,7 +22,7 @@ from search.api.retrieval.results import (
 from search.catalog.metadata import STRING_LIMITS
 from search.catalog.query import normalize_query
 from search.operations.shared.paths import repository_root
-from search.tests.fixtures import IDS, formats, report, result
+from tests.support.dataset_fixtures import IDS, formats, report, result
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
@@ -79,7 +79,7 @@ class RetrievalResultTests(unittest.TestCase):
         self.assertIs(report, fixtures.report)
         self.assertIs(result, fixtures.result)
         root = repository_root()
-        probe = root / "search/tests/fixtures/import_retrieval_fixtures.py"
+        probe = root / "tests/support/fixture_data/import_retrieval_fixtures.py"
         completed = subprocess.run(
             [sys.executable, "-I", "-S", "-B", str(probe), str(root)],
             capture_output=True,

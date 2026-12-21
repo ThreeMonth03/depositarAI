@@ -3,7 +3,7 @@
 import pytest
 
 from search.api.conversation.notices import omitted_notice
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     ConversationHTTPCase,
     slot_replies,
 )

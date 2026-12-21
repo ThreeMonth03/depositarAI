@@ -22,7 +22,12 @@ from search.api.shared.admission import PLAIN_SEARCH_SLOTS, Busy, FairQueue
 from search.api.shared.backend import BackendFailure
 from search.api.shared.config import Settings
 from search.catalog.query import normalize_query
-from search.tests.fixtures import KEY, ConversationFixture, formats, report
+from tests.support.dataset_fixtures import (
+    KEY,
+    ConversationFixture,
+    formats,
+    report,
+)
 
 pytestmark = pytest.mark.image
 

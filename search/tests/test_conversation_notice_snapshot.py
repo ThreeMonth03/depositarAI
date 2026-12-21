@@ -3,37 +3,37 @@
 import json
 import re
 from itertools import chain
-from pathlib import Path
 
 import pytest
 
 from search.api.conversation.places import area_label
+from search.operations.shared.paths import repository_root
 from search.planning.predicates import MAX_DAY, MIN_DAY, date_bounds
-from search.tests import (
-    compare_conversation,
-    conversation_regressions,
-    test_conversation_model_replies,
-)
-from search.tests.conversation_test_support import ConversationHTTPCase
-from search.tests.fixtures import formats
+from search.tests import test_conversation_model_replies
+from tests.support import compare_conversation, conversation_regressions
+from tests.support.conversation_http import ConversationHTTPCase
+from tests.support.dataset_fixtures import formats
 
 pytestmark = pytest.mark.image
 
+_FIXTURES = repository_root() / "tests/support"
 _FACETS = ("topic", "time", "formats", "extensions", "place", "unapplied_time")
 # The historical comparison corpus keeps private narratives outside the repo.
 # The replay table includes every checked-in synthetic comparison case and
 # the browser turns needed to reconstruct the original sessions.
 _HISTORICAL = json.loads(
-    Path(__file__).with_name("conversation_notice_snapshot.json").read_text()
+    (_FIXTURES / "conversation_notice_snapshot.json").read_text(
+        encoding="utf-8"
+    )
 )
 _CAPTURED = json.loads(
-    Path(__file__).with_name("conversation_model_replies.json").read_text()
+    (_FIXTURES / "conversation_model_replies.json").read_text(encoding="utf-8")
 )
 
 # Annotated from the wording alone. Titles, withdrawals, negative operands
 # and options awaiting clarification do not assert a positive condition.
 _NAMED_CUES = json.loads(
-    Path(__file__).with_name("conversation_notice_cues.json").read_text()
+    (_FIXTURES / "conversation_notice_cues.json").read_text(encoding="utf-8")
 )
 
 

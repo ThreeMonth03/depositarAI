@@ -605,12 +605,12 @@ class FixtureTests(unittest.TestCase):
             if (p / "AGENTS.md").is_file()
         )
         self.assertTrue(
-            (root / "search/tests/public_entry/fixture.py").is_file()
+            (root / "tests/support/public_entry/fixture.py").is_file()
         )
         self.assertFalse(
             (root / "search/tests/public_entry_fixture.py").exists()
         )
-        initializer = root / "search/tests/public_entry/__init__.py"
+        initializer = root / "tests/support/public_entry/__init__.py"
         self.assertTrue(initializer.is_file())
         body = ast.parse(initializer.read_text()).body
         self.assertEqual(len(body), 1)
@@ -622,7 +622,7 @@ class FixtureTests(unittest.TestCase):
                 sys.executable,
                 "-B",
                 "-m",
-                "search.tests.public_entry.fixture",
+                "tests.support.public_entry.fixture",
                 "--help",
             ],
             cwd=root,

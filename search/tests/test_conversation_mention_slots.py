@@ -31,7 +31,7 @@ from search.api.conversation.worker import plan
 from search.api.retrieval.schemas import ExtensionCondition, FormatCondition
 from search.api.shared.dates import Interval
 from search.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
-from search.tests.conversation_test_support import ConversationHTTPCase
+from tests.support.conversation_http import ConversationHTTPCase
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

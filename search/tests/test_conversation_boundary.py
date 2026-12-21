@@ -19,7 +19,7 @@ from search.api.shared.config import Settings
 from search.api.shared.middleware import BoundaryMiddleware
 from search.api.shared.readiness import BackendReadiness
 from search.http.body import bounded_body
-from search.tests.fixtures import (
+from tests.support.dataset_fixtures import (
     KEY,
     ConversationFixture,
     ConversationHTTPFixture,

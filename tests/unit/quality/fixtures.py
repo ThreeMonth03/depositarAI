@@ -9,7 +9,7 @@ from search.api.retrieval.metadata import card_coverage
 from search.api.retrieval.results import ValidatedSearch
 from search.planning.conditions import classify_parts, supplemental_formats
 from search.planning.predicates import combine, project
-from search.tests.fixtures import IDS, condition_document, report
+from tests.support.dataset_fixtures import IDS, condition_document, report
 
 
 def turn(time, *, version=1, formats=None, source=None, retain_topic=False):

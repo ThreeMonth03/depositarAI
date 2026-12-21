@@ -44,19 +44,7 @@ from search.reranker.contract import (
     validate_request,
 )
 from search.serialization import canonical_json
-from search.tests.asgi_client import ASGITestClient
-from search.tests.fixtures import (
-    KEY,
-    PLAN,
-    ConversationFixture,
-    formats,
-    include,
-    ranked_with_digests,
-    report,
-    result,
-)
 from search.tests.test_search_web_identity import BOB, public_headers
-from search.tests.web_support import ORIGIN, SETTINGS, FakeUpstream
 from search.trace.contract import NOTICE_VERSION, TRACE_VERSION, validate_event
 from search.trace.limits import TraceLimits
 from search.trace.store import TraceStore
@@ -70,6 +58,18 @@ from search.web.upstream import (
     UpstreamError,
     WebSettings,
 )
+from tests.support.asgi_client import ASGITestClient
+from tests.support.dataset_fixtures import (
+    KEY,
+    PLAN,
+    ConversationFixture,
+    formats,
+    include,
+    ranked_with_digests,
+    report,
+    result,
+)
+from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

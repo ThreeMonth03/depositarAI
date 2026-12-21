@@ -31,12 +31,12 @@ from search.api.conversation.wire_types import (
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared.backend import BackendFailure
 from search.api.shared.dates import Interval
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     CLOCK,
     ConversationHTTPCase,
     slot_replies,
 )
-from search.tests.fixtures import PLAN, formats, include
+from tests.support.dataset_fixtures import PLAN, formats, include
 
 pytestmark = pytest.mark.image
 

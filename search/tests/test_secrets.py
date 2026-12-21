@@ -32,7 +32,7 @@ class SecretTests(unittest.TestCase):
         fifo = self.root / "fifo"
         os.mkfifo(fifo, 0o600)
         source = repository_root()
-        probe = source / "search/tests/fixtures/reject_secret_fifo.py"
+        probe = source / "tests/support/fixture_data/reject_secret_fifo.py"
         result = subprocess.run(
             [
                 sys.executable,

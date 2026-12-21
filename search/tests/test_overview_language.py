@@ -15,14 +15,14 @@ from search.api.conversation.app import create_app as create_api
 from search.api.conversation.overview.reply import _worker_payload
 from search.api.conversation.public_replies import OverviewRequest
 from search.api.shared.config import Settings
-from search.tests.asgi_client import ASGITestClient
-from search.tests.fixtures import IDS, KEY
 from search.tests.test_overview import model_input, sentence
 from search.tests.test_web_overview import LandUseFixture
-from search.tests.web_support import ORIGIN, SETTINGS
 from search.web.app import create_app
 from search.web.sessions import Sessions
 from search.web.upstream import Upstream
+from tests.support.asgi_client import ASGITestClient
+from tests.support.dataset_fixtures import IDS, KEY
+from tests.support.web_support import ORIGIN, SETTINGS
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

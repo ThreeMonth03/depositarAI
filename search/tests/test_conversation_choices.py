@@ -6,12 +6,12 @@ import pytest
 
 from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.wire_types import SearchState
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     ConversationHTTPCase,
     slot_replies,
 )
-from search.tests.fixtures import PLAN, include
-from search.tests.fixtures import formats as format_state
+from tests.support.dataset_fixtures import PLAN, include
+from tests.support.dataset_fixtures import formats as format_state
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 

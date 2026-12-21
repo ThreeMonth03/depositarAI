@@ -315,7 +315,7 @@ class ConversationHTTPFixture:
 
         from search.api.conversation.app import create_app
         from search.api.shared.config import Settings
-        from search.tests.asgi_client import ASGITestClient
+        from tests.support.asgi_client import ASGITestClient
 
         temporary = tempfile.TemporaryDirectory()
         parent.addCleanup(temporary.cleanup)

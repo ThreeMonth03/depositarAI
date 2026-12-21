@@ -14,7 +14,7 @@ from search.api.retrieval.metadata import (
 from search.api.shared.catalog import catalog_display_metadata
 from search.api.shared.schemas import DISPLAY_STRING_LIMITS
 from search.catalog.metadata import STRING_LIMITS
-from search.tests.sealed_catalog_fixture import SealedCatalogFixture, _record
+from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 

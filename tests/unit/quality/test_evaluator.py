@@ -21,7 +21,7 @@ from search.reranker.contract import (
     replay_release_id,
     text_sha256,
 )
-from search.tests.fixtures import IDS, condition_document, formats, result
+from tests.support.dataset_fixtures import IDS, condition_document, formats, result
 from tests.unit.quality.fixtures import capture, non_search, plan_for, turn
 
 pytestmark = pytest.mark.unit

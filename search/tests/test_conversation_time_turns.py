@@ -12,17 +12,17 @@ from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.conversation.worker import plan as worker_plan
 from search.planning.conditions import validate_conditions
-from search.tests.conversation_regressions import (
-    cross_clause_period_regressions,
-)
-from search.tests.conversation_test_support import (
+from tests.support.conversation_http import (
     TIME_WAIVERS,
     ConversationHTTPCase,
     PlanSequence,
     slot_replies,
 )
-from search.tests.fixtures import PLAN, include
-from search.tests.fixtures import formats as format_state
+from tests.support.conversation_regressions import (
+    cross_clause_period_regressions,
+)
+from tests.support.dataset_fixtures import PLAN, include
+from tests.support.dataset_fixtures import formats as format_state
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
