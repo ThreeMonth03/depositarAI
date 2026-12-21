@@ -1520,6 +1520,7 @@ rm -f -- "$CPU_STATE/cordon.done"
    為空或零。政策只審核新的 admission，現存 Pod 必須另行盤點。第一個叢集變更為以下政策及
    binding，並等待政策 status 回報無 CEL type-check warnings。server dry-run
    要確認正常 Pod 可通過，且三個探測均被此政策拒絕。其他拒絕原因也應停止。
+   此政策刻意在一般 namespace 拒絕 `kubectl debug --profile=netadmin` 的除錯容器，以及重新啟用 k3s `servicelb` 時會加入 `NET_ADMIN` 的 `svclb-*` Pod。
 
    ```bash
    test "$(kubectl get nodes -o json | jq -er '.items | length')" -eq 1

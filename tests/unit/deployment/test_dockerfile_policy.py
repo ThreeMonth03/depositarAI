@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from scripts.ci import dockerfile_style
+from search.operations.dockerfile import Instruction, instructions
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -41,6 +42,30 @@ def _repository(pin):
 
 
 class DockerfilePolicyTests(unittest.TestCase):
+    def test_continuations_accept_trailing_spaces_and_tabs_on_every_row(self):
+        source = "RUN \\ \t\n    echo \\\t \n    hello\nUSER 1000\n"
+        self.assertEqual(
+            list(instructions(source)),
+            [
+                Instruction(1, "RUN", "echo     hello", ()),
+                Instruction(4, "USER", "1000", ()),
+            ],
+        )
+
+    def test_heredoc_marker_must_start_a_quote_aware_word(self):
+        command = "printf \"a <<'END' b\" label' <<INSIDE '"
+        source = (
+            f"RUN {command}\nRUN echo hello\nRUN <<-'END'\n\thello\n\tEND\n"
+        )
+        self.assertEqual(
+            list(instructions(source)),
+            [
+                Instruction(1, "RUN", command, ()),
+                Instruction(2, "RUN", "echo hello", ()),
+                Instruction(3, "RUN", "<<-'END'", (1,)),
+            ],
+        )
+
     def test_dependabot_covers_every_dockerfile_directory(self):
         settings = yaml.safe_load(
             (ROOT / ".github/dependabot.yml").read_text()

@@ -52,6 +52,11 @@ class ToolPolicyTests(unittest.TestCase):
     def test_repository_passes_tool_policy(self):
         self.assertEqual(list(tool_policy.repository_errors()), [])
 
+    def test_development_guide_uses_shared_installers(self):
+        path = "docs/guide/development.md"
+        source = (Path(__file__).resolve().parents[3] / path).read_text()
+        self.assertEqual(list(install_policy.scan(path, source)), [])
+
     def test_only_reviewed_exception_data_is_exempt(self):
         for name in ("container-allowlist.json", "exception-registry.toml"):
             self.assertFalse(

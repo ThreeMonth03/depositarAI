@@ -33,7 +33,12 @@ function entryUrl(raw) {
     throw new Error("entry_url_invalid");
   }
   const entry = new URL(raw);
-  if (entry.username || entry.password || entry.hash) {
+  if (
+    entry.protocol !== "https:" ||
+    entry.username ||
+    entry.password ||
+    entry.hash
+  ) {
     throw new Error("entry_url_invalid");
   }
   return entry;
@@ -82,7 +87,7 @@ function configuredEntry(config) {
     if (!path.isAbsolute(profilePath)) throw new Error();
     const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
     const entry = entryUrl(profile.public_origin);
-    if (entry.protocol !== "https:" || entry.pathname !== "/" || entry.search) {
+    if (entry.pathname !== "/" || entry.search) {
       throw new Error();
     }
     return entry;

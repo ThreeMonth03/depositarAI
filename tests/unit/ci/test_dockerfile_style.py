@@ -77,6 +77,29 @@ class DockerfileStyleTests(unittest.TestCase):
         self.commit()
         self.assertEqual(style.check(self.repo, "HEAD"), [])
 
+    def test_mount_source_is_checked_with_a_baselined_from_failure(self):
+        source = VALID.replace(VALID.splitlines()[2], "FROM ${BASE}")
+        self.file.write_text(source)
+        self.record(source)
+        self.commit()
+        self.assertEqual(style.check(self.repo, "HEAD"), [])
+
+        mount = "RUN --mount=from=example.test/input:v1,target=/input true\n"
+        self.file.write_text(source + mount)
+        (error,) = style.check(self.repo, "HEAD")
+        self.assertIn("run-mount-source", error)
+
+    def test_non_ascii_run_flag_text_is_rejected(self):
+        for value in ("caf\u00e9", "a\u0085b", "a\u00a0b"):
+            with self.subTest(value=value):
+                source = VALID + f"RUN --mount=target=/input,id={value} true\n"
+                ((rule, evidence, _),) = style.template_findings(source)
+                self.assertEqual(rule, "run-mount-source")
+                self.assertEqual(evidence[0], "dockerfile_run_flag_invalid")
+        self.assertEqual(
+            list(style.template_findings(VALID + "RUN echo caf\u00e9\n")), []
+        )
+
     def test_uncovered_dockerfile_fails_even_if_valid(self):
         outside = self.repo / "fixture.Dockerfile"
         outside.write_text(VALID)

@@ -72,6 +72,18 @@ def final_user(source, rows):
     return user
 
 
+def _run_mount_findings(source, rows):
+    try:
+        dockerfile.check_run_mount_sources(source)
+    except ValueError as exc:
+        runs = [row.arguments for row in rows if row.command == "RUN"]
+        yield (
+            "run-mount-source",
+            (str(exc), runs),
+            "Use valid RUN flags and declared mount stages",
+        )
+
+
 def template_findings(source):
     lines = source.splitlines()
     syntax, check = (lines + ["", ""])[:2]
@@ -97,6 +109,7 @@ def template_findings(source):
     except ValueError as exc:
         bases = [row.arguments for row in rows if row.command == "FROM"]
         yield "base-stage", (str(exc), bases), "Use valid digest-pinned stages"
+    yield from _run_mount_findings(source, rows)
     user = final_user(source, rows)
     if not FINAL_USER.fullmatch(user):
         yield "final-user", user, "Set a numeric non-root final USER"

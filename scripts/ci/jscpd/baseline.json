@@ -8,9 +8,6 @@
   "deploy/k3s/chart/templates/network.yaml": {
     "aba3e9632fec32c2638ee6043e2817648eda6317edda4432384807b1c8676e7a": 1
   },
-  "deploy/k3s/gpu/admission.yaml": {
-    "648bc19837f2dc8b3d8b0c415ffb7dfe8bb4aa8dccb493efb1af86d9b9d5d7cd": 2
-  },
   "search/api/shared/model_transport.py": {
     "c92150898a42251d6c9791ea6234ddf32e954e942e8071b4b9f2a9b4c783ef0a": 1
   },

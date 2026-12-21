@@ -324,6 +324,7 @@ def _reviewed_bases(raw, recipe):
     try:
         source = raw.decode("utf-8")
         stages = dockerfile.external_stages(source)
+        dockerfile.check_run_mount_sources(source)
         dockerfile.check_copy_sources(source, recipe["inputs"])
     except ValueError:
         raise ImageRecipeError("recipe_unreviewed") from None
