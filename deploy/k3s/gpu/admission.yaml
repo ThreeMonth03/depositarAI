@@ -14,6 +14,7 @@ spec:
         scope: Namespaced
   matchConditions:
     # The Pod schema gives regular and init container items distinct CEL types.
+    # Added capabilities use the Pod Security baseline allowlist.
     - name: gpu-or-host-access
       expression: >-
         object.spec.?runtimeClassName.orValue('').startsWith('nvidia') ||
@@ -22,11 +23,13 @@ spec:
         object.spec.?securityContext.?windowsOptions.?hostProcess.orValue(false) ||
         object.spec.?resourceClaims.orValue([]).size() > 0 ||
         object.spec.?volumes.orValue([]).exists(v, has(v.hostPath)) ||
+        object.spec.?hostNetwork.orValue(false) ||
         (dyn(object.spec.containers) + dyn(object.spec.?initContainers.orValue([]))).exists(c,
             c.?securityContext.?privileged.orValue(false) ||
             c.?securityContext.?windowsOptions.?hostProcess.orValue(false) ||
             c.?securityContext.?capabilities.?add.orValue([]).exists(cap,
-              cap in ['ALL', 'SYS_ADMIN', 'SYS_MODULE', 'SYS_RAWIO', 'SYS_PTRACE']) ||
+              !(cap.upperAscii() in ['AUDIT_WRITE', 'CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID',
+                'KILL', 'MKNOD', 'NET_BIND_SERVICE', 'SETFCAP', 'SETGID', 'SETPCAP', 'SETUID', 'SYS_CHROOT'])) ||
             c.?volumeDevices.orValue([]).size() > 0 ||
             c.?resources.?requests.orValue({}).exists(r, r.startsWith('nvidia.com/')) ||
             c.?resources.?limits.orValue({}).exists(r, r.startsWith('nvidia.com/'))) ||
@@ -34,7 +37,8 @@ spec:
           c.?securityContext.?privileged.orValue(false) ||
           c.?securityContext.?windowsOptions.?hostProcess.orValue(false) ||
           c.?securityContext.?capabilities.?add.orValue([]).exists(cap,
-            cap in ['ALL', 'SYS_ADMIN', 'SYS_MODULE', 'SYS_RAWIO', 'SYS_PTRACE']))
+            !(cap.upperAscii() in ['AUDIT_WRITE', 'CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID',
+              'KILL', 'MKNOD', 'NET_BIND_SERVICE', 'SETFCAP', 'SETGID', 'SETPCAP', 'SETUID', 'SYS_CHROOT'])))
   validations:
     - expression: >-
         (request.namespace == 'depositarai-gpu-plugin' ||

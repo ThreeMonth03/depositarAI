@@ -2564,6 +2564,24 @@ class GPUPluginTests(unittest.TestCase):
             binding["spec"]["paramRef"],
         )
 
+    def test_gpu_admission_checks_host_network_and_added_capabilities(self):
+        manifest = DEPLOY / "k3s/gpu/admission.yaml"
+        policy, _ = yaml.safe_load_all(manifest.read_text())
+        (condition,) = policy["spec"]["matchConditions"]
+        expression = " ".join(condition["expression"].split())
+        baseline = (
+            "'AUDIT_WRITE', 'CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID', "
+            "'KILL', 'MKNOD', 'NET_BIND_SERVICE', 'SETFCAP', 'SETGID', "
+            "'SETPCAP', 'SETUID', 'SYS_CHROOT'"
+        )
+        capability_check = (
+            "c.?securityContext.?capabilities.?add.orValue([]).exists(cap, "
+            f"!(cap.upperAscii() in [{baseline}]))"
+        )
+        self.assertIn("object.spec.?hostNetwork.orValue(false) ||", expression)
+        self.assertEqual(expression.count(capability_check), 2)
+        self.assertNotIn("hostPort", expression)
+
     def test_plugin_needs_the_label_and_explicit_uuid(self):
         root = DEPLOY / "k3s/gpu"
         runtime = yaml.safe_load((root / "runtime-class.yaml").read_text())
