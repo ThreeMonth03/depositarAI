@@ -952,6 +952,7 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--rollback", action="store_true")
     mode.add_argument("--preflight", action="store_true")
+    mode.add_argument("--scheduled", action="store_true")
     args = parser.parse_args(argv)
     progress = Progress()
     exit_code = 0
@@ -968,8 +969,8 @@ def main(argv=None):
         result = error.report
         exit_code = 1
     except BlockingIOError:
-        result = refresh_policy.skipped()
-        exit_code = int(args.preflight)
+        result = refresh_policy.skipped(failed=args.scheduled)
+        exit_code = int(any((args.preflight, args.scheduled)))
     except Exception as error:  # noqa: BLE001
         # The CLI reports unexpected failures with a fixed result schema.
         result = {
@@ -991,5 +992,6 @@ def main(argv=None):
         result = {**result, "idle_api": progress.idle_api}
     if progress.capacity is not None:
         result = {**result, "capacity": progress.capacity}
-    print(json.dumps(result))
-    return exit_code or int(result["status"] == "paused")
+    late = args.scheduled and result.get("reason") == "outside_start_window"
+    print(json.dumps({**result, "status": "failed"} if late else result))
+    return exit_code or int(late or result["status"] == "paused")

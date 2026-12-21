@@ -118,6 +118,7 @@ def test_host_units_match_operator_windows():
     _, start, zone = timer["Timer"]["OnCalendar"].split()
     assert zone == "UTC"
     assert not timer["Timer"].getboolean("Persistent")
+    assert service["Service"]["ExecStart"].split()[-1] == "--scheduled"
     now = datetime.fromisoformat(f"2026-12-18T{start}+00:00")
     schedule = refresh.window(now)
     assert schedule.prepare_end - now == refresh.PREPARE_BUDGET
@@ -815,10 +816,31 @@ class RefreshTests(RefreshFixture):
         self.assertEqual([], self.probes)
         self.assertEqual([], self.seed.calls)
 
+    def test_late_scheduled_start_fails_but_manual_start_skips(self):
+        self.set_window(minute=32)
+        for args, code, status in (
+            (("--scheduled",), 1, "failed"),
+            ((), 0, "skipped"),
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(
+                    (
+                        code,
+                        {
+                            "status": status,
+                            "reason": "outside_start_window",
+                            "idle_api": "skipped",
+                        },
+                    ),
+                    self.run_cli(*args),
+                )
+        self.assertFalse((self.root / refresh.STATE).exists())
+
     def test_busy_lock_uses_shared_cli_skip_receipt(self):
         self.set_window()
         with refresh.exclusive(self.root):
             code, result = self.run_cli()
+            scheduled = self.run_cli("--scheduled")
         self.assertEqual(0, code)
         self.assertEqual(
             {
@@ -829,6 +851,7 @@ class RefreshTests(RefreshFixture):
             },
             result,
         )
+        self.assertEqual((1, {**result, "status": "failed"}), scheduled)
         self.assertEqual([], self.probes)
         self.assertFalse((self.root / refresh.STATE).exists())
 

@@ -545,9 +545,8 @@ release、catalog manifest 和具認證的 readiness 後再繼續。
    通行與 session。
 4. 用這次收據填寫[初始 refresh 設定](#k3s-refresh-retention)並使用新的
    refresh root。設定的 `bundle_path` 給操作帳號讀取，seed PVC 提供 API
-   唯讀查詢。同一 Git revision 的 operator 先核對已路由 seed，再啟用
-   `systemctl --user enable --now depositarai-k3s-refresh.timer`。以排程結果、
-   authenticated readiness 及目前路由核對首次 refresh。
+   唯讀查詢。核對已路由的 seed 後，執行[發行收尾指令](#k3s-release-transaction)
+   安裝排程。以排程結果、authenticated readiness 及目前路由核對首次 refresh。
 
 <a id="k3s-bootstrap-rehearsal"></a>
 
@@ -969,8 +968,9 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 
 1. 已啟用 refresh 的站台須避開每日 19:25–20:48 UTC 排除時段。停用 timer，
    確認 refresh service 已結束，再持有站台 lease 與同一 refresh root 的
-   目錄鎖直到升級驗證完成。以持有 refresh root 的操作帳號執行，將現役
-   refresh 設定的 `root` 傳給下列函式。
+   目錄鎖直到發行完成。以 refresh 帳號從目標 checkout 執行，設定
+   `REFRESH_PYTHON` 和 `REFRESH_CONFIG` 的絕對路徑，將設定的 `root` 傳給下列函式。
+   預檢會比對已安裝的 unit、列出不同的指令和檔案。
 2. Release 的 `cutover.refreshSlot` 須與 refresh 紀錄的 `.active.slot` 及
    現役 `conversation-api` Service 的 `depositarai-catalog-slot` selector
    一致。函式從紀錄取值，使用同一組 Helm 選項渲染及升級。紀錄缺失、
@@ -1020,7 +1020,9 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    現役 revision 的 200 回應（`routed_version_stale_answers`）。任何非 200
    回應、其他不符或格式錯誤立即失敗。核對映像 revision、現役目錄 manifest
    與 conversation contract，並記錄 `routed_version_attempts` 和
-   `routed_version_first_error`。Helm 升級與 rollback 固定
+   `routed_version_first_error`。升級及路由檢查成功後，發行指令確認紀錄仍無
+   `pending` 且 `.active.revision` 等於現役來源，再原子更新至目標 revision。
+   若紀錄已指向目標，保留原檔。Helm 升級與 rollback 固定
    `--history-max 10`，並忽略 `HELM_MAX_HISTORY`。整個指令限時 35 分鐘：
    開始時輸出 `release_worst_case_seconds`，每次 slot-sync 或升級前確認
    剩餘時間仍容納後續步驟與 rollback，否則拒絕。
@@ -1035,7 +1037,8 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 傳入 release 名稱、namespace、refresh root 和部署所需的 values 或
 `--set` 選項。尚未啟用 refresh 的初次安裝或隔離演練，第三個參數傳入
 空字串。有現役 slot 的 release 須在可直連 ClusterIP 的操作節點執行，
-並匯出核可映像的完整來源 SHA（`K3S_RELEASE_REVISION`）和既有 API key 檔案
+並匯出核可映像的完整來源 SHA（`K3S_RELEASE_REVISION`）、現役來源的完整
+SHA（`K3S_INCUMBENT_REVISION`）和既有 API key 檔案
 路徑（`API_KEY_FILE`）。操作環境須備妥 `KUBECONFIG`、PyYAML 與 jq，並具備讀取節點及列出
 所有 namespace Pods 的權限。憑證預檢依同一 chart
 render 讀取有掛載憑證 key 的 Secret，以及未指定 `items` 的整卷 Secret。
@@ -1052,6 +1055,8 @@ k3s_release() (
   local -a slot_check=()
   shift 3 || exit 1
   if [[ -n $refresh_root ]]; then
+    python3 -B -m search.operations.deployment.k3s_release --check-refresh-units \
+      "$REFRESH_PYTHON" "$REFRESH_CONFIG" || exit 1
     slot=$(python3 -B -m search.operations.deployment.k3s_preflight \
       --active-refresh-slot "$refresh_root") || { printf '%s\n' "$slot" >&2; exit 1; }
     slot=$(jq -er '.slot' <<<"$slot") || exit 1
@@ -1067,6 +1072,24 @@ k3s_release() (
     "$release" "$namespace" "$refresh_root" "$render" "$@"
 )
 ```
+
+Helm 升級成功並將 refresh binding 移到目標版本後，保持 timer 暫停，執行
+下列發行收尾指令。指令會核對 binding 的版本、更新有差異的 unit、恢復排程，
+並在收據記錄 `refresh_units=installed|unchanged` 與下次觸發時間。
+收尾失敗時先修正原因，再重跑收尾。若 Helm 已回復，先驗證原 binding 與路由，
+再恢復原排程。
+
+```sh
+python3 -B -m search.operations.deployment.k3s_release --refresh-units \
+  "$REFRESH_PYTHON" "$REFRESH_CONFIG"
+```
+
+如果 Helm 升級已成功但紀錄更新失敗，保持排程停用及 lease 和鎖，核對現役
+路由與紀錄，再重跑同一發行交易。若在成功收尾後回退，在相同鎖下核對路由，
+依發行前的紀錄還原 `.active.revision`，再執行現役 checkout 的收尾指令。
+若該 checkout 尚無收尾指令，依其 unit 核對並安裝 service 和 timer。重新載入
+user manager，確認 `FragmentPath`、`DropInPaths`、`ExecStart`、`WorkingDirectory`、
+`TimeoutStartUSec` 及 calendar 與現役 checkout 相符，再啟用 timer 並核對下次觸發時間。
 
 Refresh 預檢檢查設定中 `ca` 檔的每張憑證，沿用 refresh 的索引連線驗證
 索引主機名與 CA 信任，再檢查索引送出的葉憑證與其餘 chain。使用相同的
@@ -1715,8 +1738,9 @@ and require its mount before starting the refresh service.
   CA 檔和索引連線。先驗收節點到兩個後端與 API 的私有路徑。
   同一 root 的 flock 涵蓋準備、等候及切換。維護者須停用 timer、確認 service
   結束並取得同一目錄鎖後才執行 Helm 或 staging。
-- 配置 `depositarai-k3s-refresh.service.example`，安裝配對 user timer。
-  用 `systemctl --user list-timers` 核對 UTC 19:30，且 19:32 起拒絕啟動。
+- 依[發行收尾流程](#k3s-release-transaction)安裝 user units，核對下次觸發為
+  UTC 19:30。排程在 19:32 起拒絕啟動，service 以非零狀態結束並輸出
+  `outside_start_window`。
   `TimeoutStartSec=76min` 從 service 啟動起算，涵蓋兩階段、等候與收尾。
   準備階段最長 65 分鐘，20:35 前完成雙掃描一致性檢查、bundle 與索引驗證，
   並確認 standby 完全就緒。20:40 UTC 開始五分鐘切換窗口。重新確認 standby，
