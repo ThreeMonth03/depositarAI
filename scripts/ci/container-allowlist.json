@@ -538,7 +538,7 @@
     "reason": "Anubis 1.29.0 and the published main image still contain the affected x/net version. A rebuild needs challenge and pass compatibility in #913.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047"
+        "CVE-2026-97044"
       ]}
     ]
   },
@@ -551,10 +551,10 @@
     "reason": "Ollama 0.40.23-rc2 still carries these Go findings. A patched runtime needs Pascal inference and stored-vector parity in #913.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047"
+        "CVE-2026-97044"
       ]},
       {"type": "gobinary", "name": "stdlib", "version": "v1.26.11", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047", "CVE-2026-97048", "CVE-2026-97049", "CVE-2026-97053"
+        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049", "CVE-2026-97053"
       ]}
     ]
   },
@@ -596,14 +596,14 @@
         "CVE-2026-107494", "CVE-2026-124709"
       ]},
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047"
+        "CVE-2026-97044"
       ]},
       {"type": "gobinary", "name": "stdlib", "version": "v1.27.3", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047", "CVE-2026-97048", "CVE-2026-97049",
+        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049",
         "CVE-2026-97050", "CVE-2026-97053"
       ]},
       {"type": "gobinary", "name": "stdlib", "version": "v1.27.4", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047", "CVE-2026-97048", "CVE-2026-97049",
+        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049",
         "CVE-2026-97050", "CVE-2026-97053"
       ]}
     ]
@@ -631,7 +631,7 @@
     "reason": "The latest stable Alloy v1.23.0 image clears the Go standard library and OpenTelemetry Collector findings. Its x/net v0.63.0 still needs the fixes in v0.64.0.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047"
+        "CVE-2026-97044"
       ]}
     ]
   },
@@ -677,17 +677,17 @@
         "CVE-2026-21728", "CVE-2026-28377"
       ]},
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047"
+        "CVE-2026-97044"
       ]},
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047"
+        "CVE-2026-97044"
       ]},
       {"type": "gobinary", "name": "stdlib", "version": "v1.27.3", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047", "CVE-2026-97048", "CVE-2026-97049",
+        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049",
         "CVE-2026-97050", "CVE-2026-97053"
       ]},
       {"type": "gobinary", "name": "stdlib", "version": "v1.27.4", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047", "CVE-2026-97048", "CVE-2026-97049",
+        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049",
         "CVE-2026-97050", "CVE-2026-97053"
       ]}
     ]
@@ -701,10 +701,10 @@
     "reason": "The latest stable Loki 3.7.11 image still links Go 1.26.10 and x/net v0.62.0. The upstream Go and x/net fixes require a new Loki build.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.62.0", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047"
+        "CVE-2026-97044"
       ]},
       {"type": "gobinary", "name": "stdlib", "version": "v1.26.10", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047", "CVE-2026-97048", "CVE-2026-97049",
+        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049",
         "CVE-2026-97053"
       ]}
     ]
@@ -718,10 +718,10 @@
     "reason": "The latest stable Prometheus v3.17.0 image still links Go 1.27.4 and x/net v0.63.0. The upstream Go and x/net fixes require a new Prometheus build.",
     "packages": [
       {"type": "gobinary", "name": "golang.org/x/net", "version": "v0.63.0", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047"
+        "CVE-2026-97044"
       ]},
       {"type": "gobinary", "name": "stdlib", "version": "v1.27.4", "advisories": [
-        "CVE-2026-97044", "CVE-2026-97047", "CVE-2026-97048", "CVE-2026-97049",
+        "CVE-2026-97044", "CVE-2026-97048", "CVE-2026-97049",
         "CVE-2026-97050", "CVE-2026-97053"
       ]}
     ]
