@@ -52,7 +52,7 @@ APISIX 使用固定的 Docker bridge 入口，每個 API 請求都由現役 BFF 
 已驗證的訪客身分。公開靜態檔也須通過現役 BFF 的金鑰檢查。
 
 正式辦公室入口採用[VM HTTPS 邊緣代理](../guide/operations.md#office-edge-tls)，
-由 [k3s native gateway](../guide/operations.md#k3s-product-cutover)
+由 k3s native gateway
 將流量送往現役 BFF。
 
 ## 控制範圍與配額語意
