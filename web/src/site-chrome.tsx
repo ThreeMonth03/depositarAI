@@ -4,6 +4,7 @@ import { useState } from "react";
 import searchSymbol from "./assets/search-symbol.svg?no-inline";
 import searchSymbolDark from "./assets/search-symbol-dark.svg?no-inline";
 import {
+  getLocale,
   getRequestedLocale,
   setLocale,
   useLocale,
@@ -11,10 +12,9 @@ import {
 } from "./locale";
 
 export function siteHref(path: string) {
-  const language = getRequestedLocale();
-  if (!language) return path;
+  if (!getRequestedLocale()) return path;
   const url = new URL(path, location.origin);
-  url.searchParams.set("lang", language);
+  url.searchParams.set("lang", getLocale());
   return url.pathname + url.search + url.hash;
 }
 
