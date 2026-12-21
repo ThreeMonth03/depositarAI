@@ -234,6 +234,8 @@ class Release(SlotSync, RoutedVerification):
             replica_set_deployments=self.scale_down_owners(live, scale_downs),
             scale_down_only=scale_down_only,
         )
+        self.office_gap = _office_origin_change(rendered, old, live)
+        report["office_origin_template_changed"] = self.office_gap
         print(json.dumps(report), flush=True)
         _require(not report["reasons"], "scheduler capacity")
         return previous, live, api_patch
@@ -515,6 +517,7 @@ class Release(SlotSync, RoutedVerification):
             if row["kind"] == "Service" and row["metadata"]["name"] == API:
                 self.check_slot(row["spec"]["selector"])
         rendered = _deployments(workloads)
+        options = (*options, *self.pin_input_checksums(rendered))
         previous, live, api_patch = self.plan(rendered)
         candidate = rendered[API] if self.routed else None
         if candidate:
@@ -559,6 +562,27 @@ class Release(SlotSync, RoutedVerification):
                 self.rollback(previous, live, candidate)
             raise
         print(f"release_revision={revision}")
+        print(
+            json.dumps(
+                {
+                    "release_receipt": {
+                        "revision": revision,
+                        "office_origin_template_changed": self.office_gap,
+                    }
+                }
+            )
+        )
+
+
+def _office_origin_change(rendered, old, live):
+    name = "office-origin"
+    if name not in rendered:
+        return name in old or name in live
+    return (
+        name not in old
+        or name not in live
+        or _template(rendered[name]) != _template(old[name])
+    )
 
 
 def _changed_deployments(rendered, old, live):
@@ -571,11 +595,14 @@ def _changed_deployments(rendered, old, live):
             continue
         replicas = spec.get("replicas", 1)
         incumbents = live[name]["spec"].get("replicas", 1)
-        if _template(row) != _template(old[name]) or replicas > incumbents:
+        if _template(row) != _template(old[name]):
             strategy = spec.get("strategy")
             if strategy == old[name]["spec"].get("strategy"):
                 strategy = live[name]["spec"].get("strategy")
             changed[name] = {**spec, "strategy": strategy}
+        elif replicas > incumbents:
+            # A replica-only increase creates no replacement Pods.
+            changed[name] = {**spec, "strategy": {"type": "Recreate"}}
         elif replicas < incumbents:
             changed[name] = spec
             scale_down_only.add(name)

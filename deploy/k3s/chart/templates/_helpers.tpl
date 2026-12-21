@@ -285,7 +285,7 @@ timeoutSeconds: 5
   persistentVolumeClaim:
     claimName: {{ $name | quote }}
     readOnly: true
-  {{- else if or (hasSuffix "Credentials" .key) (hasSuffix "TLS" .key) }}
+  {{- else if or (hasSuffix "Credentials" .key) (hasSuffix "TLS" .key) (eq .key "antibotStore") }}
   secret:
     secretName: {{ $name | quote }}
     defaultMode: 288

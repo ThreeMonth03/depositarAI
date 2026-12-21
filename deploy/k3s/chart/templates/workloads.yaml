@@ -9,14 +9,15 @@
   "public-edge" (list "public-edge" "public-entry" "antibot")
   "opensearch-search" (list "opensearch-search" "ollama-embedding") }}
 {{- $cutover := .Values.cutover }}
+{{- $office := or $cutover.office.precheck $cutover.office.enabled }}
 {{- $ai := .Values.aiConcurrency }}
 {{- if or (gt (int $ai.scope_slots) (int $ai.scope_ollama_parallel)) (gt (int $ai.answer_slots) (int $ai.answer_ollama_parallel)) }}
 {{- fail "each AI model slot count must be at most its Ollama parallelism" }}
 {{- end }}
 {{- if $cutover.enabled }}
 {{- $_ := set $groups "opensearch-search" (list "opensearch-search") }}
-{{- if or $cutover.office.precheck $cutover.office.enabled }}
-{{- $_ := set $groups "public-edge" (append (get $groups "public-edge") "office-origin") }}
+{{- if $office }}
+{{- $_ := set $groups "office-origin" (list "office-origin") }}
 {{- end }}
 {{- end }}
 {{- $storage := dict "opensearch-search" "index"
@@ -54,8 +55,9 @@
 {{- $privateFiles := and (not $.Values.cpuOnly) $primary.privateInputs }}
 {{- $trace := and $.Values.trace.enabled (eq $group "web") }}
 {{- $refreshAPI := and $cutover.refreshSlot (eq $group "conversation-api") }}
-{{- $recreate := or $primary.gpu $.Values.cpuOnly (eq $group "public-edge") }}
-{{- $drain := and (not $recreate) (has $group (list "conversation-api" "web" "web-nginx")) }}
+{{- $recreate := or $primary.gpu $.Values.cpuOnly (eq $group "office-origin") (and (eq $group "public-edge") (not $cutover.office.enabled)) }}
+{{- $drain := and (not $recreate) (has $group (list "conversation-api" "web" "web-nginx" "public-edge")) }}
+{{- $checksum := get $.Values.inputChecksums $group }}
 {{- $preStopSeconds := ternary 8 0 $drain }}
 {{- $inputs := dict }}
 ---
@@ -91,9 +93,14 @@ spec:
             storage: {{ get $.Values.storage $claim }}
   {{- else if $recreate }}
   strategy: {type: Recreate}
-  {{- else if eq $group "web" }}
+  {{- else if $drain }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  {{- if has $group (list "web" "public-edge") }}
   # Give Service routing time to see the Ready replacement before scale-down.
   minReadySeconds: {{ $preStopSeconds }}
+  {{- end }}
   {{- end }}
   selector:
     matchLabels:
@@ -105,8 +112,11 @@ spec:
     metadata:
       {{- $conversation := and (not $.Values.cpuOnly) (has $group (list "conversation-api" "web")) }}
       {{- $nonce := get $.Values.restartNonce $group }}
-      {{- if or $conversation $nonce }}
+      {{- if or $conversation $nonce $checksum }}
       annotations:
+        {{- if $checksum }}
+        checksum/config: {{ $checksum | quote }}
+        {{- end }}
         {{- if $conversation }}
         io.depositar.ai.conversation.version: "20"
         {{- end }}
@@ -165,6 +175,19 @@ spec:
       containers:
         {{- range $name := $containers }}
         {{- $contract := deepCopy (get $contracts $name) }}
+        {{- if and $office (eq $name "public-edge") }}
+        {{- $_ := merge $contract.mounts.entryTLS (dict
+          "office-hop-ca.pem" "/run/secrets/local-tls/office-hop-ca.pem"
+          "public-edge-hop.pem" "/run/secrets/local-tls/public-edge-hop.pem"
+          "public-edge-hop.key" "/run/secrets/local-tls/public-edge-hop.key") }}
+        {{- end }}
+        {{- if and $cutover.office.enabled (eq $name "antibot") }}
+        {{- $_ := unset $contract.mounts "entrySettings" }}
+        {{- $_ := set $contract.mounts "antibotStore" (dict "antibot-policy.yaml" "/etc/anubis/policy.yaml") }}
+        {{- end }}
+        {{- if and $cutover.office.enabled (eq $name "quota-redis") }}
+        {{- $_ := set $contract.mounts "antibotStore" (dict "antibot-redis-password" "/run/secrets/antibot-redis-password") }}
+        {{- end }}
         {{- if and (not $.Values.cpuOnly) (has $name (list "web" "conversation-api")) }}
         {{- $_ := set $contract.env "DEPOSITAR_APP_EVENTS_RAW_TEXT" (ternary "1" "0" $.Values.rawQuestionEvents) }}
         {{- end }}
@@ -201,8 +224,11 @@ spec:
         {{- $_ := set $contract.env "SHADOW_AUTHORITY" (get (urlParse $cutover.publicOrigin) "host") }}
         {{- else if eq $name "antibot" }}
         {{- $_ := set $contract.env "REDIRECT_DOMAINS" (get (urlParse $cutover.publicOrigin) "host") }}
-        {{- else if and (eq $name "office-origin") $cutover.office.enabled }}
+        {{- else if eq $name "office-origin" }}
+        {{- $_ := set $contract "image" (required "office origin needs its own image pin" (get $.Values.images $name)) }}
+        {{- if $cutover.office.enabled }}
         {{- $_ := set $contract "hostPort" (int $cutover.office.bindPort) }}
+        {{- end }}
         {{- end }}
         {{- end }}
         {{- if $.Values.cpuOnly }}
@@ -282,20 +308,23 @@ spec:
         {{- include "shadow.input" (dict "root" $ "key" $key) | nindent 8 }}
         {{- end }}
         {{- end }}
-{{- if not (and $cutover.enabled (eq $group "public-edge")) }}
+{{- if and (ne $group "office-origin") (or (ne $group "public-edge") (not $cutover.enabled) $office) }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ $group }}
 spec:
+  {{- if eq $group "public-edge" }}
+  type: ClusterIP
+  {{- end }}
   selector:
     {{- include "shadow.selector" $group | nindent 4 }}
     {{- if $refreshAPI }}
     depositarai-catalog-slot: {{ $cutover.refreshSlot | quote }}
     {{- end }}
   ports:
-    - {name: service, port: {{ $primary.port }}}
+    - {name: service, port: {{ ternary 9444 $primary.port (and $office (eq $group "public-edge")) }}}
 {{- end }}
 {{- if and $.Values.cpuOnly (not $.Values.indexOnly) (eq $group "opensearch-search") }}
 ---

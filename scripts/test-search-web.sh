@@ -252,7 +252,8 @@ if [[ "$suite" != browser && "$suite" != oss-policy-common ]]; then
   fi
   begin_phase public-entry-runtime
   DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" \
-  DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 \
+  DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 \
+  DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 DEPOSITAR_TEST_NGINX_CONTAINER=1 \
     python3 -m pytest -v --durations=25 --ci-test-suite=web-public-entry tests/integration -m "$public_entry"
 fi
 if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||

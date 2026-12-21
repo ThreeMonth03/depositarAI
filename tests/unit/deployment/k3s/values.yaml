@@ -14,9 +14,11 @@ images:
   reranker: depositar-search-reranker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   session-redis: depositar-session-redis@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   public-edge: depositar-public-edge@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  office-origin: depositar-public-edge@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
   web-nginx: depositar-search-web-nginx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   opensearch-search: depositar-opensearch-catalog@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 inputs:
+  antibotStore: fixture-antibot-store
   modelCache: test-model-cache
   catalogBundle: test-catalog-bundle
   catalogSettings: test-catalog-settings

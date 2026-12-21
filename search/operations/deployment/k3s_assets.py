@@ -23,6 +23,8 @@ from search.operations.deployment.public_entry.policy import (
 ORIGIN = "https://depositarai.test"
 CPU_ORIGIN = f"{ORIGIN}:30443"
 LOOPBACK = "127.0.0.1"
+OFFICE_EDGE_PORT = 9444
+OFFICE_EDGE_SERVICE = "public-edge.depositarai-shadow.svc.cluster.local"
 
 
 @dataclass(frozen=True)
@@ -110,16 +112,43 @@ def _entry_settings(policy, internal_cidrs, dns, *, office):
     assets.update(
         render_challenge_assets(
             policy.public_origin,
-            policy.trusted_proxy_cidrs,
+            () if office else policy.trusted_proxy_cidrs,
             abuse_allowlist=policy.abuse_allowlist,
             observability_access=policy.observability_access,
             mode_enabled=bool(policy.quotas.tightened_quotas),
             mtls_gateway=LOOPBACK,
             dns_resolver=dns,
-            listen_address=LOOPBACK if office else None,
         )
     )
+    if office:
+        audit_peers = "".join(
+            f"        {cidr} 1;\n" for cidr in internal_cidrs
+        )
+        assets["antibot-nginx.conf"] = _replace(
+            _office_listener(assets["antibot-nginx.conf"], internal_cidrs),
+            "geo $realip_remote_addr $entry_audit_peer {\n"
+            "        default 0;\n",
+            "geo $realip_remote_addr $entry_audit_peer {\n"
+            "        default 0;\n" + audit_peers,
+        )
     return assets
+
+
+def _office_listener(nginx, networks):
+    first = "    server {\n        listen 8080;\n"
+    _, server, body = nginx.rpartition(first)
+    if not server or not body.endswith("    }\n}\n"):
+        raise ValueError("k3s_asset_contract_changed")
+    mount = tls.MOUNT_ROOT
+    trust = "".join(f"        set_real_ip_from {cidr};\n" for cidr in networks)
+    listener = f"""    server {{
+        listen {OFFICE_EDGE_PORT} ssl;
+        ssl_certificate {mount}/public-edge-hop.pem;
+        ssl_certificate_key {mount}/public-edge-hop.key;
+        ssl_client_certificate {mount}/office-hop-ca.pem;
+        ssl_verify_client on;
+{trust}"""
+    return nginx.removesuffix("}\n") + listener + body
 
 
 def _fixture_session_start():
@@ -146,7 +175,7 @@ def render(
     client_fingerprints=None,
     country_collector=None,
 ):
-    """Render ConfigMap data from a k3s ingress policy and cluster inputs."""
+    """Render ConfigMap data using the Pod CIDRs for the office proxy hop."""
     policy = (
         config
         if isinstance(config, K3sEntryPolicy)
@@ -172,8 +201,9 @@ def render(
             policy.public_origin,
             office_peer,
             client_fingerprints,
-            LOOPBACK,
-            8080,
+            OFFICE_EDGE_SERVICE,
+            OFFICE_EDGE_PORT,
+            entry_dns_resolver=dns,
         )
         office["officeOriginSettings"] = {
             "nginx.conf": origin.decode("utf-8"),
@@ -188,14 +218,6 @@ def render(
         )
     policy = replace(policy, trusted_proxy_cidrs=proxies)
     entry = _entry_settings(policy, networks, dns, office=bool(office))
-    if office:
-        entry["antibot-nginx.conf"] = _replace(
-            entry["antibot-nginx.conf"],
-            "geo $realip_remote_addr $entry_audit_peer {\n"
-            "        default 0;\n",
-            "geo $realip_remote_addr $entry_audit_peer {\n"
-            f"        default 0;\n        {LOOPBACK}/32 1;\n",
-        )
     if country_collector is not None:
         entry["antibot-nginx.conf"] = enable_country_observations(
             entry["antibot-nginx.conf"], country_collector

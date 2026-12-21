@@ -48,7 +48,7 @@ def scheduled_pod(requests, owner):
 
 class CapacityTests(unittest.TestCase):
     def setUp(self):
-        allocatable = {"cpu": "4", "memory": "8Gi"}
+        allocatable = {"cpu": "5", "memory": "8704Mi"}
         node = {
             "metadata": {"name": "fixture"},
             "status": {"allocatable": allocatable},
@@ -84,8 +84,10 @@ class CapacityTests(unittest.TestCase):
     def test_capacity_at_threshold(self):
         result = self.evaluate()
         self.assertEqual("ok", result["capacity_preflight"])
-        self.assertEqual(2100, result["free_cpu_m"])
-        self.assertEqual(2048, result["free_memory_mi"])
+        self.assertEqual(3100, result["free_cpu_m"])
+        self.assertEqual(2560, result["free_memory_mi"])
+        self.assertEqual(3100, result["required_cpu_m"])
+        self.assertEqual(2560, result["required_memory_mi"])
         self.assertEqual(
             {
                 "deployment": "conversation-api",
@@ -96,11 +98,11 @@ class CapacityTests(unittest.TestCase):
         )
 
     def test_low_cpu(self):
-        self.nodes["items"][0]["status"]["allocatable"]["cpu"] = "3999m"
+        self.nodes["items"][0]["status"]["allocatable"]["cpu"] = "4999m"
         self.assertEqual(["cpu"], self.evaluate()["reasons"])
 
     def test_low_memory(self):
-        self.nodes["items"][0]["status"]["allocatable"]["memory"] = "8191Mi"
+        self.nodes["items"][0]["status"]["allocatable"]["memory"] = "8703Mi"
         self.assertEqual(["memory"], self.evaluate()["reasons"])
 
     def test_growing_non_surging_rollouts_require_the_request_delta(self):
@@ -148,6 +150,9 @@ class CapacityTests(unittest.TestCase):
                 self.assertIsNone(result["largest_memory_surge"])
 
     def test_growth_counts_each_added_replica_with_or_without_incumbents(self):
+        self.nodes["items"][0]["status"]["allocatable"].update(
+            cpu="4", memory="8Gi"
+        )
         for incumbents, old_request, total in (
             (0, 1200, 2400),
             (1, 1200, 2400),
@@ -181,6 +186,9 @@ class CapacityTests(unittest.TestCase):
                 )
 
     def test_partial_scale_down_credits_minimum_actual_pod_requests(self):
+        self.nodes["items"][0]["status"]["allocatable"].update(
+            cpu="4", memory="8Gi"
+        )
         self.deployments["conversation-api"]["replicas"] = 1
         self.live["conversation-api"]["spec"]["replicas"] = 3
         pods = [
@@ -228,7 +236,9 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual(80, result["scale_down_credit_memory_mi"])
 
     def test_memory_dominant_deployment(self):
-        self.nodes["items"][0]["status"]["allocatable"]["memory"] = "12Gi"
+        self.nodes["items"][0]["status"]["allocatable"].update(
+            cpu="6", memory="12Gi"
+        )
         self.deployments["embedding"] = deployment_spec(
             {"cpu": "1", "memory": "8Gi"}
         )
@@ -326,6 +336,22 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual([], result["gpu_surge_deployments"])
         allocatable["nvidia.com/gpu"] = "2"
         self.assertEqual([], self.evaluate(incumbent)["reasons"])
+
+    def test_explicit_and_percent_surges_sum_at_target_replica_count(self):
+        self.deployments = {
+            name: deployment_spec(
+                {"cpu": "500m", "memory": "128Mi"},
+                replicas=5,
+                strategy={"rollingUpdate": {"maxSurge": surge}},
+            )
+            for name, surge in (("edge", 3), ("web", "25%"))
+        }
+        self.live = {
+            name: {"spec": spec} for name, spec in self.deployments.items()
+        }
+        result = self.evaluate()
+        self.assertEqual(2600, result["required_cpu_m"])
+        self.assertEqual(640, result["required_memory_mi"])
 
     def test_recreate_gpu_scale_from_zero_needs_a_free_gpu(self):
         self.live["reranker"] = {"spec": deployment_spec({}, replicas=0)}

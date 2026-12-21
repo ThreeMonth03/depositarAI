@@ -300,7 +300,7 @@ class FakeCommands:
         if match == ("get", "deployments"):
             return {"items": list(self.live.values())}
         if match == ("get", "nodes"):
-            cpu = "2099m" if self.mode == "low-cpu" else "4"
+            cpu = "2099m" if self.mode == "low-cpu" else "5"
             status = {"allocatable": {"cpu": cpu, "memory": "8Gi"}}
             return {
                 "items": [{"metadata": {"name": "fixture"}, "status": status}]
@@ -913,6 +913,28 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("helm detail", err)
         self.assertIn("release_helm=failed", err)
         self.assertNotIn("x" * commands.STDERR_LIMIT, err)
+
+    def test_input_lookup_failure_keeps_subprocess_diagnostics_private(self):
+        transaction = release.Release("fixture", "fixture", "")
+        row = deployment("public-edge", NEW)
+        row["spec"]["template"]["spec"]["volumes"] = [
+            {"secret": {"secretName": "fixture-tls"}}
+        ]
+        err = StringIO()
+        failed = subprocess.CalledProcessError(
+            1,
+            ["kubectl", "get", "secret", "fixture-tls"],
+            stderr=b"fixture detail",
+        )
+        with (
+            patch.object(subprocess, "run", side_effect=failed),
+            redirect_stderr(err),
+            self.assertRaisesRegex(
+                commands.ReleaseError, "kubectl get failed"
+            ),
+        ):
+            transaction.pin_input_checksums({"public-edge": row})
+        self.assertEqual("", err.getvalue())
 
     def test_routed_rollout_uses_remaining_helm_wait(self):
         transaction = release.Release("fixture", "fixture", SLOT)

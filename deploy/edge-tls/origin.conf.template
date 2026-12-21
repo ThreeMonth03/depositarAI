@@ -51,7 +51,7 @@ http {
         location / {
             if ($approved_vm_source = 0) { return 403; }
             @PROXY@
-            proxy_pass http://@ENTRY@;
+            @ENTRY_PROXY@
         }
     }
 }

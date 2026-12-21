@@ -281,7 +281,7 @@ helm template shadow deploy/k3s/chart --namespace depositarai-shadow \
 | `filtered-embedding`（查詢與 catalog writer） | `deploy/docker/ollama/Dockerfile` | `filtered-embedding` |
 | `reranker` | `deploy/docker/reranker/Dockerfile` | 最終 stage |
 | `session-redis`（session 與 quota） | `deploy/docker/redis/Dockerfile` | `session-redis` |
-| `public-edge`（含 office origin） | `deploy/docker/web-nginx/Dockerfile` | `runtime-base` |
+| `public-edge`, `office-origin` (independent digest pins) | `deploy/docker/web-nginx/Dockerfile` | `runtime-base` |
 | `web-nginx` | `deploy/docker/web-nginx/Dockerfile` | 最終 stage |
 
 建置前可依映像名稱查詢核可的 Dockerfile、context、target 與平台：
@@ -1021,8 +1021,9 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    `maxSurge: 0` 時，CPU、記憶體及 GPU 各自只計入新 Pod 模板相對於
    線上 Deployment 模板的 request 增量。計畫縮減的站台 Deployment 依其現有 Pod 的
    requests 釋出容量，另列 `scale_down_credit_cpu_m` 和
-   `scale_down_credit_memory_mi`。CPU 餘量加上釋出量須容納最大需求再加
-   100 mCPU，記憶體則須容納其最大需求。站台 namespace 有 Pending Pod、
+   `scale_down_credit_memory_mi`。餘量加上釋出量須容納同次升級的 CPU
+   與記憶體需求總和。CPU 另外保留 100 mCPU。預檢列出
+   `required_cpu_m` 與 `required_memory_mi`。站台 namespace 有 Pending Pod、
    既有 GPU Deployment 需要 surge，或替換及新增副本所需的額外 GPU
    超過餘量時，拒絕發行。其他 namespace 的 Pending Pod 依已排程的
    requests 計入餘量。這些預檢的拒絕會保留現有 Helm revision、Deployment
@@ -1973,7 +1974,7 @@ search，由同名 role 和 mapping 綁定。若 provision 中斷，保留目錄
 `route.enabled`，設定 `cutover.enabled`、`cutover.publicOrigin` 和核准的節點。
 以收據釘選映像與唯讀模型，設定相符的 bundle、manifest、embedding digest。
 用下節同一次 office render 的 entry/gateway settings 建立對應 ConfigMap，
-讓 public edge 只接受 Pod 內 loopback。預綁兩個獨立 Retain Redis PV，
+由 NetworkPolicy 限制 public edge 的入口來源。預綁兩個獨立 Retain Redis PV，
 核對 ownership、容量、路徑與時鐘。維持 GPU、
 Redis 和 office production switches 關閉。此 prewarm 階段 chart 的 CPU
 requests/limits 各 2 核，啟用私有 office precheck 各 2.25 核。加總其他 Pod、
@@ -1991,7 +1992,8 @@ server 憑證、key 及測試 CA 建立預檢專用 Secret，keys 為 `server.cr
 入口設定與正式切換都用相同產生器，正式切換使用獨立的 ConfigMap、Secret
 和已登錄的 VM 憑證。預檢採用 loopback port-forward，Compose 繼續持有正式
 listener。`CUTOVER_VALUES` 是完整私有 serving values，`OFFICE_PRECHECK_VALUES`
-填預檢的 `cutover.office.settings` 與 `cutover.office.tls`。
+填預檢的 `cutover.office.settings`、`cutover.office.tls` 與獨立釘選的
+`images.office-origin`。
 
 Load `guard_image_space` from the [image filesystem preflight](#k3s-image-filesystem)
 and `k3s_release` from [the certificate preflight](#k3s-internal-tls)
@@ -2002,7 +2004,7 @@ k3s_release shadow depositarai-shadow "" \
   -f "$CUTOVER_VALUES" -f "$OFFICE_PRECHECK_VALUES" \
   --set cutover.office.precheck=true,cutover.office.enabled=false || exit 1
 kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
-  deployment/public-edge 18443:8443
+  deployment/office-origin 18443:8443
 ~~~
 
 在另一終端設定 `PUBLIC_ORIGIN`（原 HTTPS origin）、server CA 與測試
@@ -2057,6 +2059,72 @@ PYTHON
 最終切換時，在兩個 k3s Redis 和 GPU 就緒、正式 listener 仍閉鎖的情況下，
 經隔離埠確認入口，再停止 port-forward。正式 listener 轉移後，驗證 VM
 來源保存，並核對未登錄憑證及非 VM 來源的拒絕結果。
+
+#### Move the office listener to its own Deployment
+
+Schedule a brief office interruption for the first release with the split
+listener. The incumbent edge Pod holds the hostPort until the replacement
+edge Pod becomes ready and the incumbent stops. The new `office-origin`
+Deployment can bind and forward to the edge Service once the hostPort is
+free. A rollback across the split moves the same binding back. Allow up to
+150 seconds for the split edge to drain and terminate, plus startup time for
+the restored listener.
+
+Before the precheck and upgrade, issue certificates for the office hop using
+a dedicated CA from the existing local PKI. Retain the CA and private key in
+the issuer directory.
+
+~~~bash
+python3 -m search.operations.deployment.tls create-ca "$OFFICE_HOP_CA"
+python3 -m search.operations.deployment.tls issue-office-hop \
+  "$OFFICE_HOP_CA" "$OFFICE_HOP_GENERATION"
+~~~
+
+Add the generation's `ca.pem` as `office-hop-ca.pem` to both TLS Secrets.
+Add `office-origin-hop.pem` and `office-origin-hop.key` to the Secret named
+by `cutover.office.tls`. Add `public-edge-hop.pem` and `public-edge-hop.key`
+to the Secret named by `inputs.entryTLS`. Keep the existing keys in both
+Secrets. The office origin verifies the edge's server certificate and the
+edge requires the origin's client certificate on the dedicated TLS listener.
+Only that listener accepts the forwarded visitor address. NetworkPolicy
+scopes Pod ingress to the origin, while mTLS authenticates the hop including
+traffic originating on the node.
+
+Render both ConfigMaps from the release source using the cluster's Pod CIDRs
+as `internal_cidrs`. Use new names for the rendered ConfigMaps and TLS
+Secrets so rollback can recover the incumbent configuration. If country
+collection is enabled, point `countryCollector.entrySettings` at the new
+edge settings. Use the `k3s_release` wrapper to checksum the UIDs and resource
+versions of mounted ConfigMaps and Secrets into each Pod template before
+planning and Helm execution. A metadata-only update can also restart the
+Deployment that mounts the changed input.
+Set `images.office-origin` to the imported, approved listener digest. The
+incumbent edge image can supply that digest for the split.
+
+For the office-enabled release, create a versioned Secret named by
+`inputs.antibotStore` from the dictionary returned by
+`search.operations.deployment.public_entry.antibot.challenge_store_secret`.
+Pass a newly generated 64-character lowercase hex password from private
+storage. The Secret supplies the policy to Anubis and the password to quota
+Redis. Keep the Secret immutable and use a new name for a coordinated
+rotation. After the initial transfer, both edge Pods share challenge state
+during a rollout. The precheck can use its isolated in-memory policy with
+Redis disabled. The edge uses Recreate in the precheck and other profiles
+without the office-enabled shared store.
+
+The first split release requires 2,350 mCPU of headroom, including the
+2,000 mCPU edge surge, 250 mCPU for the new origin and 100 mCPU reserve.
+Additional template changes add to this requirement. Keep the origin image
+and mounted inputs pinned across ordinary releases. The preflight and release
+receipt report `office_origin_template_changed`. When true, plan a separate
+maintenance window for the exclusive listener replacement.
+
+Measure issue #1096 AC-3 on the next release. Run both the API Service and
+office entry probes at five requests per second while the release replaces
+the API and web Pods. Exercise the rolling edge group in the same release.
+Record connection failures, 5xx responses, and quota responses separately
+for each path in the release receipt. Both paths must have zero connection
+failures and zero 5xx responses.
 
 #### GPU 交接、暖機與演練
 

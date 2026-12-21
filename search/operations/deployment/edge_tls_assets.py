@@ -195,7 +195,13 @@ def origin_script():
 
 
 def render_origin(
-    public_origin, vm_address, fingerprints, entry_address, entry_port
+    public_origin,
+    vm_address,
+    fingerprints,
+    entry_address,
+    entry_port,
+    *,
+    entry_dns_resolver=None,
 ):
     if (
         type(fingerprints) is not list
@@ -214,6 +220,9 @@ def render_origin(
         "entry_address": entry_address,
         "entry_port": entry_port,
     }
+    entry_proxy = _origin_upstream(
+        entry_address, port_number(entry_port), entry_dns_resolver
+    )
     return (
         ORIGIN_SETTINGS
         + canonical_json(settings)
@@ -227,6 +236,21 @@ def render_origin(
             APPROVED_FINGERPRINTS="\n        ".join(
                 f'"{value}" 1;' for value in fingerprints
             ),
-            ENTRY=f"{ipv4(entry_address)}:{port_number(entry_port)}",
+            ENTRY_PROXY=entry_proxy,
         )
     )
+
+
+def _origin_upstream(address, port, resolver):
+    if resolver is None:
+        return f"proxy_pass http://{ipv4(address)}:{port};"
+    return f"""resolver {ipv4(resolver)} valid=10s ipv6=off;
+            resolver_timeout 3s;
+            set $office_edge {dns_name(address)}:{port};
+            proxy_ssl_certificate /run/edge-tls/office-origin-hop.pem;
+            proxy_ssl_certificate_key /run/edge-tls/office-origin-hop.key;
+            proxy_ssl_trusted_certificate /run/edge-tls/office-hop-ca.pem;
+            proxy_ssl_name public-edge-hop;
+            proxy_ssl_server_name on;
+            proxy_ssl_verify on;
+            proxy_pass https://$office_edge;"""
