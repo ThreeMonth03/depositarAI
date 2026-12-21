@@ -785,7 +785,7 @@ def _stage_snapshot(
             run_fd, "reconciliation.json", {"ids": reconciled}
         )
     ordered = sorted(
-        ((metadata.normalize_package(item, {})[0], item) for item in records),
+        ((metadata.package_identity(item, {})[0], item) for item in records),
         key=lambda pair: pair[0],
     )
     if len({identifier for identifier, _ in ordered}) != len(ordered):
@@ -1199,6 +1199,7 @@ def _ready_report(
         "decision_at": decision_at,
         "cache_used_at": cache_used_at,
         **download.receipt_fields(),
+        "geometry_budget": built["geometry_budget"],
         "diff": compare(before, catalog),
         "elapsed_seconds": time.monotonic() - started,
         "receipt_path": str(root / "runs" / run_id / "result.json"),
@@ -1267,9 +1268,8 @@ def sync(
         raise storage.SyncError(
             "offline snapshot and network fetch are mutually exclusive"
         )
-    before = _baseline(
-        baseline
-    )  # Refuse bad active identity before any network request.
+    # Refuse bad active identity before any network request.
+    before = _baseline(baseline)
     routed_bundle = (
         (Path(baseline[0]), before)
         if carry_profiles and baseline is not None and before is not None

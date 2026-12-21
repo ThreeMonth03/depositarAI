@@ -9,15 +9,18 @@ import sys
 import unittest
 import urllib.parse
 from pathlib import Path
+from time import perf_counter
 
 import pytest
 
 from search.api.retrieval.results import (
     MAX_RETRIEVED,
+    MAX_SNIPPET_CHARS,
     TOP_K,
     ResultError,
     ValidatedSearch,
 )
+from search.catalog.metadata import STRING_LIMITS
 from search.catalog.query import normalize_query
 from search.tests.fixtures import IDS, formats, report, result
 
@@ -25,6 +28,48 @@ pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class RetrievalResultTests(unittest.TestCase):
+    def test_card_snippets_match_fixture_goldens(self):
+        query = "氣候"
+        source = report(query)
+        expected = [
+            "這是第 1 個候選資料的連續證據,包含 ERA5 與 WRF。",
+            "這是第 2 個候選資料的連續證據,包含 ERA5 與 WRF。",
+            "這是第 3 個候選資料的連續證據,包含 ERA5 與 WRF。",
+            "這是第 4 個候選資料的連續證據,包含 ERA5 與 WRF。",
+            "這是第 5 個候選資料的連續證據,包含 ERA5 與 WRF。",
+        ]
+        notes = source["results"][0]["notes"]
+        source["results"][0]["notes"] = (
+            f"## 資料 **{notes}** [手冊](https://example.test/guide)"
+        )
+        expected[0] = f"資料 {expected[0]} 手冊"
+        found = ValidatedSearch.from_report(
+            query, source, conditions={}, manifest_sha256="b" * 64
+        )
+        self.assertEqual(
+            [snippet.encode() for snippet in expected],
+            [card["snippet"].encode() for card in found.cards()],
+        )
+
+    def test_card_snippet_bounds_formatting_work(self):
+        query = "氣候"
+        source = report(query, count=1)
+        limit = STRING_LIMITS["notes"]
+        for kind, fragment in (("link", "["), ("emphasis", "*note ")):
+            with self.subTest(kind=kind):
+                repeats = limit // len(fragment) + 1
+                source["results"][0]["notes"] = (fragment * repeats)[:limit]
+                found = ValidatedSearch.from_report(
+                    query, source, conditions={}, manifest_sha256="b" * 64
+                )
+                started = perf_counter()
+                snippet = found.cards()[0]["snippet"]
+                elapsed = perf_counter() - started
+                print(f"Card {kind} formatting: {elapsed * 1000:.2f} ms")
+                self.assertLess(elapsed, 0.5)
+                self.assertLessEqual(len(snippet), MAX_SNIPPET_CHARS)
+                self.assertTrue(snippet.endswith("…"))
+
     def test_shared_fixture_import_needs_no_test_suites_or_http_dependencies(
         self,
     ):

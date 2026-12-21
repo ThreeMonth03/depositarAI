@@ -59,6 +59,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "created",
             "dataset_count",
             "resource_count",
+            "geometry_budget",
         )
     }
     print(codec.canonical_json(summary).decode("utf-8"))

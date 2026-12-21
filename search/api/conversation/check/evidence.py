@@ -90,8 +90,9 @@ def _grounded_omissions(labels, request, sources):
 def _ground_place(place, request, query):
     if place is None:
         return None
-    if place.reference == "record" and not record_place_evidence(
-        place, request
+    if place.reference == "record" and (
+        place.operation not in {"set", "relax"}
+        or not record_place_evidence(place, request)
     ):
         return None
     if place.operation == "clear" and places.relative_location(query):

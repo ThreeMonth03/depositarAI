@@ -78,9 +78,10 @@ def _normalize_records(
     ] = []
     seen_ids = set()
     seen_urls = set()
+    geometry_fallback_ids = []
     for raw_record in raw_records:
         dataset_id, dataset_url, corpus = metadata.normalize_package(
-            raw_record, counters
+            raw_record, counters, geometry_fallback_ids=geometry_fallback_ids
         )
         if dataset_id in seen_ids:
             raise policy.BundleError("duplicate dataset UUID: %s" % dataset_id)
@@ -117,7 +118,7 @@ def _normalize_records(
             "resource context references an unknown dataset"
         )
     normalized.sort(key=lambda item: item[0])
-    return normalized, counters
+    return normalized, counters, geometry_fallback_ids
 
 
 def build_bundle(
@@ -155,7 +156,7 @@ def build_bundle(
 
         lock_descriptor = storage._open_lock(root_descriptor)
         raw_records = snapshot.load_source(source)
-        normalized, counters = _normalize_records(
+        normalized, counters, geometry_fallback_ids = _normalize_records(
             raw_records, resource_context, resource_context_is_sealed
         )
 
@@ -242,6 +243,10 @@ def build_bundle(
             "created": created,
             "dataset_count": len(dataset_ids),
             "resource_count": resource_count,
+            "geometry_budget": {
+                "fallbacks": len(geometry_fallback_ids),
+                "fallback_dataset_ids": sorted(geometry_fallback_ids)[:20],
+            },
             "manifest": manifest,
         }
     finally:

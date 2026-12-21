@@ -11,9 +11,11 @@ import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from time import perf_counter
 from unittest.mock import patch
 from urllib.error import URLError
 
+from search.catalog import spatial
 from search.catalog.build import snapshot as snapshots
 from search.catalog.build.policy import BundleError
 from search.catalog.bundle import CatalogBundle
@@ -110,6 +112,53 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertFalse(second["bundle_created"])
         self.assertEqual(2, len(list((self.cache / "runs").iterdir())))
         self.assertEqual(1, len(list((self.cache / "snapshots").iterdir())))
+
+    def test_snapshot_retains_other_records_after_a_record_exceeds_its_limit(
+        self,
+    ):
+        first, last = dataset(), dataset(3)
+        self.rows = [
+            first,
+            dataset(2, notes="水" * (source.policy.MAX_LINE_BYTES // 3)),
+            last,
+        ]
+        started = perf_counter()
+        try:
+            report = self.sync(retry_source=False)
+        finally:
+            elapsed = perf_counter() - started
+            print(f"Snapshot refresh: {elapsed * 1000:.2f} ms")
+        self.assertEqual(2, report["document_count"])
+        self.assertEqual(
+            [first, last], snapshots.load_source(report["snapshot_path"])
+        )
+        receipt = json.loads(Path(report["receipt_path"]).read_bytes())
+        self.assertEqual(2, len(receipt["source_count_checks"]))
+        for check in receipt["source_count_checks"]:
+            self.assertEqual(3, check["scanned_count"])
+            self.assertEqual(1, check["oversized_records"])
+            self.assertEqual(
+                [self.rows[1]["id"]], check["oversized_record_ids"]
+            )
+            self.assertEqual((0, 0), (check["min_delta"], check["max_delta"]))
+
+    def test_receipt_counts_geometry_fallbacks_and_caps_dataset_sample(self):
+        shape = {"type": "Point", "coordinates": [121.28, 24.55]}
+        self.rows = [dataset(number, spatial=shape) for number in range(1, 23)]
+        self.rows.append(dataset(23, spatial="invalid"))
+        with patch.object(
+            spatial, "GEOMETRY_WORK_BUDGET", spatial.VALIDITY_WORK_WEIGHT
+        ):
+            report = self.sync(retry_source=False)
+        receipt = json.loads(Path(report["receipt_path"]).read_bytes())
+        self.assertEqual(23, receipt["document_count"])
+        self.assertEqual(
+            {
+                "fallbacks": 22,
+                "fallback_dataset_ids": [row["id"] for row in self.rows[:20]],
+            },
+            receipt["geometry_budget"],
+        )
 
     def test_download_deadline_leaves_time_for_the_local_build(self):
         now = 1000.0

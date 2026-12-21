@@ -1017,16 +1017,16 @@ def _validate_region_projection(corpus, document):
 
 def _validate_extent(source, corpus, verify_membership):
     if "extent" not in corpus and "spatial_issues" not in corpus:
-        return
+        return None
     extent = corpus.get("extent")
     regions = corpus.get("inferred_regions", ())
-    # The API can use memberships authenticated by the release manifest.
+    # Only retained publisher geometry can reuse authenticated memberships.
     try:
         codes = (
             spatial.checked_codes(extent.get("codes"))
             if not verify_membership
             and isinstance(extent, dict)
-            and extent.get("provenance") in ("geometry", "bbox_derived")
+            and extent.get("provenance") == "geometry"
             else None
         )
         if "spatial_issues" in corpus:
@@ -1040,20 +1040,20 @@ def _validate_extent(source, corpus, verify_membership):
                 source.get("spatial"), regions, publisher_codes=codes
             )
         if _exact_json_equal(extent, expected):
-            return
+            return (expected, issues) if "spatial_issues" in corpus else None
     except ValueError:
         pass
     raise BundleError("catalog extent disagrees with the sealed source")
 
 
-def _validate_inferred_conditions(source, corpus, *, required):
+def _validate_inferred_conditions(source, corpus, verified, *, required):
     fields = ("inferred_county", "inferred_language")
     if not required and not any(field in corpus for field in fields):
         return
-    # Membership is checked separately. Provenance controls county fallback
-    # even for legacy rows without spatial issues.
     try:
-        _, _, expected = normalize_package(source, {}, shape_codes=())
+        _, _, expected = normalize_package(
+            source, {}, shape_codes=(), verified_spatial=verified
+        )
     except MetadataError as exc:
         raise BundleError("sealed source metadata is invalid") from exc
     for field in fields:
@@ -1095,9 +1095,9 @@ def _bound_row(
     source_id, source_resources = _validate_source_and_corpus(source, corpus)
     _validate_dataset_identity(source_id, corpus, document)
     _validate_region_projection(corpus, document)
-    _validate_extent(source, corpus, verify_membership)
+    verified_spatial = _validate_extent(source, corpus, verify_membership)
     _validate_inferred_conditions(
-        source, corpus, required=require_inferred_conditions
+        source, corpus, verified_spatial, required=require_inferred_conditions
     )
     _validate_derived_coverage(corpus)
     enrichment, contexts = _validated_enrichment(context_row, document)

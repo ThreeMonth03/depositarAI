@@ -20,8 +20,9 @@ search/secrets
 !dependencies/pyproject.toml
 !dependencies/uv.lock
 
-# Build inputs and product code owned by other images.
+# Build tools, release diagnostics and code owned by other images.
 search/catalog/build
+search/catalog/geometry_budget.py
 search/quality
 search/trace
 search/web
