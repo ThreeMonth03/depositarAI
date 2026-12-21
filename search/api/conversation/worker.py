@@ -20,7 +20,7 @@ from .calendar import calendar_text
 from .calendar_masking import without_titles
 from .decisions import STATE_FIELD_IDS
 from .mention_read import condition_mentions
-from .mention_slots import checked_roles, numbered_mentions
+from .mention_slots import checked_roles, mention_signature, numbered_mentions
 from .planner_models import (
     InvalidModelExtensions,
     PlannerTurnPlan,
@@ -659,8 +659,9 @@ For files: include_add adds, include_only replaces inclusions, exclude
 forbids, withdraw removes a filter, subject names the topic, optional is
 unrestricted, not_condition is incidental. Use the given formats or
 extensions facet. For dates: start/end edit just that endpoint, single
-sets both, excluded forbids a period, title is part of the topic, not_time
-is incidental. Use two endpoint roles for a range. Put a title or subject
+sets both, excluded forbids a period, withdraw removes a coverage filter,
+title is part of the topic, not_time is incidental. Use two endpoint roles
+for a range. Put a title or subject
 in topic. Do not restate slotted operands in the condition fields.
 """
 
@@ -698,6 +699,11 @@ def _compile_search_proposal(raw, request, mentions):
             "refine",
         }:
             plan.mention_roles = roles
+    if isinstance(plan, PlannerTurnPlan) and plan.action in {
+        "new_search",
+        "refine",
+    }:
+        plan.mention_signature = mention_signature(mentions)
     return plan
 
 

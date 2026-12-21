@@ -137,7 +137,7 @@ from .file_grounding import (
 )
 from .mention_edits import (
     SlotEdits,
-    apply_slots,
+    check_slot_conditions,
     finish_slot_plan,
     missing_roles,
 )
@@ -1446,7 +1446,7 @@ def _check_plan(
     if isinstance(plan, TurnResponse):
         return plan
     slots = inputs.slots
-    if slots is None and limits.formats:
+    if limits.formats:
         return limits.apply(plan, request.state), []
     if slots is None and cross_field_alternatives(request.query):
         plan = plan.model_copy(
@@ -1465,7 +1465,7 @@ def _check_plan(
             notices.append(condition_notices.omitted_notice(missed))
     if "extensions" not in slotted:
         extensions = files_check.coverage_extensions(
-            plan, request, inputs.calendar
+            plan, _legacy_file_request(request, slots), inputs.calendar
         )
         plan = extensions.plan
         notices.extend(files_check.extension_notices(extensions))
@@ -1481,23 +1481,11 @@ def _check_plan(
             _date_omission,
         )
         notices.extend(time_notices)
-    if slots:
-        plan, missed = apply_slots(
-            plan,
-            request,
-            slots,
-            block_time=bool(
-                limits.choices
-                or cross_field_alternatives(slots.query)
-                or inputs.calendar.reason
-                and not inputs.calendar.excluded_range
-                or inputs.calendar.lunar_date
-            ),
-            block_files=bool(limits.formats),
-        )
-        if missed:
-            notices.append(condition_notices.omitted_notice(missed))
-    return plan, notices
+    if not slots:
+        return plan, notices
+    return check_slot_conditions(
+        plan, request, inputs, notices, response, limits
+    )
 
 
 def _legacy_file_request(request, slots):
@@ -1878,7 +1866,7 @@ async def _prepare_decided_plan(
     if isinstance(plan, TurnResponse):
         return plan
     text = inputs.evidence
-    if not plan.mention_roles and not _read_value(text.clauses).titled_lookup:
+    if not _read_value(text.clauses).titled_lookup:
         plan = files_check.condition_only_plan(plan, request)
     if plan.browse and not request.state.topic:
         return _apply_grounded_subject_and_place(plan, inputs.request)
@@ -2199,7 +2187,7 @@ async def _plan(
             repaired=preplanned is not None and preplanned[4],
             scope_search=scope_search,
         )
-        slots = SlotEdits.from_proposal(text, output)
+        slots = _proposal_slots(text, output, limits)
         if slots is None:
             output = action_check.recover_retained_switch(
                 output, request, scope_search, clauses
@@ -2290,13 +2278,26 @@ async def _plan(
     )
 
 
+def _proposal_slots(text, output, limits):
+    try:
+        slots = SlotEdits.from_proposal(text, output)
+    except ValueError as error:
+        raise UnreadablePlan("planner_invalid_output") from error
+    return (
+        replace(slots, coverage_envelope=True)
+        if slots and limits.time
+        else slots
+    )
+
+
 def _checked_proposal(
     output, request, inputs, response_args, limits, scope_search
 ):
     # TODO(#1109): remove superseded literal rewrites after rollout.
     request_id, waived, response = response_args
     if inputs.slots:
-        return _slotted_proposal(output, request, inputs.slots, response), []
+        plan = _slotted_proposal(output, request, inputs.slots, response)
+        return _limit_plan(plan, request, limits), []
     plan = _model_plan(
         output,
         request,
@@ -3261,9 +3262,6 @@ class ConversationEngine:
             return planned
         action_check.record_check(planned.plan)
 
-        if planned.slots:
-            # An omitted paired filter must not advertise the legacy envelope.
-            turn.limits = ConditionLimits()
         commit = self._commit_turn(turn, planned)
         if isinstance(commit, TurnResponse):
             return commit

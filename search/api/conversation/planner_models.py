@@ -141,6 +141,9 @@ class TurnPlan(StrictModel):
     mention_roles: SkipJsonSchema[MentionRoles] = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
+    mention_signature: SkipJsonSchema[str | None] = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     resource_target: ResourceTarget | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

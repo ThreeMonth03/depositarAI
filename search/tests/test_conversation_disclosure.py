@@ -9,7 +9,7 @@ import pytest
 from search.api.conversation import engine
 from search.api.conversation.calendar import corrected_range_notice
 from search.api.conversation.civil_dates import CalendarText
-from search.api.conversation.commit import PreparedTurn
+from search.api.conversation.commit import PreparedTurn, pack_search_notices
 from search.api.conversation.disclosure import (
     disclose_missing_conditions,
     missing_stated_places,
@@ -704,6 +704,22 @@ def test_invented_area_claim_is_removed(api):
         response = api.send(query=topic)
     assert response.status_code == 200, response.text
     assert response.json()["notices"] == []
+
+
+def test_omitted_notice_discards_blank_and_punctuation_only_labels():
+    assert not omitted_notice(["", ".", "！？", " [ ] "])
+    notice = omitted_notice([".", "CSV", "CSV。", " [ ] "])
+    assert notice == "未套用的條件：CSV。"
+    assert notice.items[0]["params"]["labels"] == [
+        {"kind": "literal", "value": "CSV"}
+    ]
+
+
+def test_pack_search_notices_drops_empty_omissions_before_packing():
+    labels = ("CSV", "JSON", ".txt", "2012")
+    notices = [omitted_notice([label]) for label in labels]
+    empty = omitted_notice(["", "！？"])
+    assert pack_search_notices([empty, *notices, empty]) == notices
 
 
 def test_notice_merge_preserves_quantity_notice_at_capacity():

@@ -14,6 +14,7 @@ from search.api.conversation.mention_edits import (
     SlotEdits,
     apply_file_roles,
     apply_time_roles,
+    missing_roles,
 )
 from search.api.conversation.mention_read import condition_mentions
 from search.api.conversation.mention_slots import (
@@ -23,7 +24,7 @@ from search.api.conversation.mention_slots import (
     checked_roles,
 )
 from search.api.conversation.planner_schema import slotted_plan_schema
-from search.api.conversation.wire_types import TurnRequest
+from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.conversation.worker import plan
 from search.api.retrieval.schemas import ExtensionCondition, FormatCondition
 from search.api.shared.dates import Interval
@@ -43,7 +44,6 @@ def role_map(*roles):
         (
             'Garden: ＣＳＶ, CSV, .tar.gz and 2008-02-29, "2014 atlas"',
             [
-                ("formats", "CSV", ("CSV",)),
                 ("formats", "CSV", ("CSV",)),
                 ("extensions", ".tar.gz", ("tar.gz",)),
                 ("time", "2008-02-29", ("2008-02-29", "2008-02-29")),
@@ -81,7 +81,7 @@ def test_read_mention_spans(query, expected):
     assert [(m.field, m.text, m.values) for m in mentions] == expected
 
 
-def test_schema_has_one_required_enum_per_occurrence():
+def test_schema_has_one_required_enum_per_normalized_operand():
     mentions = condition_mentions("Wheat CSV .csv, 2008, CSV and 2008")
     schema = slotted_plan_schema(mentions, ranks=[1])
     for branch in schema["anyOf"]:
@@ -90,7 +90,7 @@ def test_schema_has_one_required_enum_per_occurrence():
             "$ref": "#/$defs/MentionRoles"
         }
     rules = schema["$defs"]["MentionRoles"]
-    assert rules["required"] == ["1", "2", "3", "4", "5"]
+    assert rules["required"] == ["1", "2", "3"]
     assert rules["additionalProperties"] is False
     assert list(rules["properties"]) == rules["required"]
     for rule, mention in zip(
@@ -286,6 +286,9 @@ def test_time_edits_across_committed_states(
     mention = Mention("time", (0, 4), year, (year, year))
     roles = checked_roles((mention,), role_map(role))
     actual = apply_time_roles(previous, [(mention.values, roles["1"].role)])
+    if role == "withdraw":
+        assert actual is None
+        return
     assert actual == Interval(
         start=year if role in {"start", "single"} else previous_start,
         end=year if role in {"end", "single"} else previous_end,
@@ -359,19 +362,21 @@ def test_mixed_typed_edit_reaches_committed_state(api):
     assert "mention_roles" not in value["plan"]
 
 
-def test_inert_mentions_do_not_pick_up_literal_edits(api):
+@pytest.mark.parametrize("file_role", ["optional", "not_condition"])
+def test_inert_mentions_are_disclosed_without_literal_edits(api, file_role):
     value = typed_turn(
         api,
         "Orchard scans PDF 2014",
         {"topic": "Orchard scans", "formats": {"include": ["CSV"]}},
-        ["optional", "not_time"],
+        [file_role, "not_time"],
         action="refine",
         topic=None,
     )
     assert value["status"] == "ok", value
     assert value["state"]["formats"]["include"] == ["CSV"]
     assert value["state"]["time"] is None
-    assert not disclosed(value)
+    assert "PDF" in disclosed(value)
+    assert any("2014" in label for label in disclosed(value))
 
 
 @pytest.mark.parametrize(
@@ -424,14 +429,158 @@ def test_previous_exclusion_survives_include_only(api):
 
 
 def test_slot_disclosure_mask_keeps_unslotted_wording():
-    query = "orchards .xyz and 2012, at least 24 records"
+    query = "orchards .xyz and 2012, .XYZ, at least 24 records"
     slots = SlotEdits.read(
-        query, condition_mentions(query), role_map("optional", "not_time")
+        query, condition_mentions(query), role_map("include_add", "not_time")
     )
+    state = SearchState(extensions=ExtensionCondition(include=["xyz"]))
     assert (
-        slots.unassigned_text()
-        == "orchards      and     , at least 24 records"
+        slots.unassigned_text(state)
+        == "orchards      and 2012,     , at least 24 records"
     )
+
+
+def test_worker_caps_normalized_mentions_and_discloses_the_rest(api):
+    query = "Tree surveys " + ", ".join(
+        [".PBF", ".pbf", *(f".x{i}" for i in range(12))]
+    )
+    mentions = condition_mentions(query)
+    assert len(mentions) == 12
+    assert len(mentions[0].spans) == 2
+    value = typed_turn(
+        api,
+        query,
+        {},
+        ["include_only", *(["not_condition"] * 11)],
+        topic="Tree surveys",
+    )
+    assert value["state"]["extensions"]["include"] == ["pbf"]
+    assert ".x11" in disclosed(value)
+
+
+def test_overflow_discloses_missing_years_but_not_the_rescued_format(api):
+    years = range(2001, 2015)
+    query = "Tree surveys, " + ", ".join(map(str, years)) + ", PDF"
+    value = typed_turn(api, query, {}, ["not_time"] * 12, topic="Tree surveys")
+    assert value["status"] == "ok", value
+    assert value["state"]["formats"]["include"] == ["PDF"]
+    assert disclosed(value) == [f"period {year}" for year in years]
+
+
+def test_overflow_date_disclosure_uses_committed_coverage():
+    query = "Tree surveys " + ", ".join(
+        [*(f".x{i}" for i in range(12)), "2006", "2008-02-29", "2005-02-29"]
+    )
+    slots = SlotEdits.read(
+        query, condition_mentions(query), role_map(*(["not_condition"] * 12))
+    )
+    state = SearchState(time=Interval(start="2006", end="2006"))
+    assert list(missing_roles(slots, state)) == [
+        "2008 年 2 月 29 日",
+        "2005-02-29",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("suffix_clause", "extensions"),
+    [
+        (" in csv, tsv or .zip", ["csv", "tsv", "zip"]),
+        (", extensions csv or .zip", ["csv", "zip"]),
+    ],
+)
+def test_mixed_extensions_share_the_same_facet(api, suffix_clause, extensions):
+    value = typed_turn(
+        api,
+        f"Tree surveys{suffix_clause}",
+        {},
+        ["include_only", *(["include_add"] * (len(extensions) - 1))],
+        topic="Tree surveys",
+    )
+    assert value["state"]["extensions"]["include"] == extensions
+    assert value["state"]["formats"] is None
+    assert value["notices"] == []
+
+
+def test_coupled_dates_and_formats_keep_the_warning(api):
+    value = typed_turn(
+        api,
+        "2004 CSV tree surveys and 2007 PDF tree surveys",
+        {},
+        ["single", "include_only", "single", "include_only"],
+        topic="tree surveys",
+    )
+    assert value["state"]["time"] == {"start": "2004", "end": "2007"}
+    assert value["state"]["formats"]["include"] == ["CSV", "PDF"]
+    assert len(value["condition_choices"]) == 2
+    assert not disclosed(value)
+
+
+@pytest.mark.parametrize("field", ["include", "exclude"])
+def test_withdrawal_wins_when_the_filter_exists(api, field):
+    value = typed_turn(
+        api,
+        "No PDF filter anymore",
+        {"topic": "Tree surveys", "formats": {field: ["PDF"]}},
+        ["withdraw"],
+        action="refine",
+        topic=None,
+    )
+    assert value["state"]["formats"] is None
+    assert not disclosed(value)
+
+
+@pytest.mark.parametrize(
+    ("query", "cleared"),
+    [("Remove the 2014 year limit", True), ("Exclude 2014", False)],
+)
+def test_coverage_withdrawal_requires_cancellation(api, query, cleared):
+    time = {"start": "2014", "end": "2014"}
+    value = typed_turn(
+        api,
+        query,
+        {"topic": "Tree surveys", "time": time},
+        ["withdraw"],
+        action="refine",
+        topic=None,
+    )
+    assert value["state"]["time"] == (None if cleared else time)
+    assert not any("exclude" in label for label in disclosed(value))
+    assert bool(disclosed(value)) != cleared
+
+
+@pytest.mark.parametrize("role", ["not_time", "single", "title"])
+def test_lunar_reply_is_kept_as_unapplied_time(api, role):
+    lunar = {"calendar": "lunar", "text": "農曆2024年正月初一"}
+    value = typed_turn(
+        api,
+        "找樹木普查，農曆2024年正月初一",
+        {},
+        [role],
+        topic="樹木普查",
+        time=lunar,
+    )
+    assert value["state"]["time"] is None
+    assert value["state"]["unapplied_time"] == lunar
+    assert [item["code"] for item in value["notice_details"]["notices"]] == [
+        "lunar_time_unapplied"
+    ]
+
+
+def test_different_worker_mentions_degrade_instead_of_applying_roles(api):
+    with patch(
+        "search.api.conversation.worker.condition_mentions",
+        return_value=condition_mentions("Tree surveys in ZIP"),
+    ):
+        value = typed_turn(
+            api,
+            "Tree surveys in PDF",
+            {},
+            ["include_only"],
+            topic="Tree surveys",
+        )
+    assert value["status"] == "degraded"
+    assert value["reason"] == "plan_unavailable"
+    assert value["state"]["formats"] is None
 
 
 def test_endpoint_roles_apply_a_range_and_an_open_bound(api):

@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from calendar import monthrange
+from dataclasses import replace
 from datetime import date
 
 from search.planning.predicates import date_bounds
@@ -15,12 +16,21 @@ from .file_edits import format_word_values
 from .file_grounding import (
     EXTENSION_LIST,
     FORMAT_WORD,
+    LIST_SEPARATOR,
     STANDALONE_SUFFIX,
+    SUFFIX_MEMBER,
     split_clauses,
     stated_formats,
 )
-from .mention_slots import Mention
+from .mention_slots import MAX_MENTION_SLOTS, Mention
 from .time import durations
+
+_EXTENSION_MEMBER = re.compile(SUFFIX_MEMBER, re.I)
+_EXTENSION_SEPARATOR = re.compile(LIST_SEPARATOR, re.I)
+_UNLABELLED_EXTENSION_LIST = re.compile(
+    rf"(?<![a-z0-9.]){SUFFIX_MEMBER}(?:{LIST_SEPARATOR}{SUFFIX_MEMBER})+",
+    re.I,
+)
 
 _NARRATIVE_RECENT = re.compile(
     r"(?:^|(?<=[,.;!?。、\s])|(?<=我|們|们|師|师|授))最近"
@@ -93,7 +103,7 @@ def _date_mentions(query):
         yield Mention("time", span, query[slice(*span)], values)
 
 
-def _format_mentions(query):
+def _format_mentions(query, suffix_spans):
     """Reuse stated_formats for aliases and explicit quoted edits."""
     stated = stated_formats(query)
     if not stated:
@@ -104,16 +114,18 @@ def _format_mentions(query):
         query,
         flags=re.I,
     )
+    for start, end in reversed(suffix_spans):
+        masked = masked[:start] + " " * (end - start) + masked[end:]
     offset = 0
     for clause in split_clauses(masked):
         quoted = tuple(QUOTED_TITLE.finditer(clause))
         active = stated_formats(clause) if quoted else stated
         for match in FORMAT_WORD.finditer(clause):
-            values = sorted(active.intersection(format_word_values(match[0])))
-            if values and _valid_file_span(match, quoted):
+            values = format_word_values(match[0])
+            if set(values) <= active and _valid_file_span(match, quoted):
                 yield (
                     (offset + match.start(), offset + match.end()),
-                    tuple(values),
+                    tuple(sorted(values)),
                 )
         offset += len(clause)
 
@@ -128,21 +140,84 @@ def _valid_file_span(match, quoted):
     return True
 
 
-def condition_mentions(query):
-    """Detect written operands for the planner to classify."""
+def _extension_mentions(query, dates):
+    suffixes = {
+        match.span(): match[0]
+        for match in re.finditer(STANDALONE_SUFFIX.pattern, query, re.I)
+    }
+    for listed in re.finditer(EXTENSION_LIST.pattern, query, re.I):
+        values = listed["values"]
+        offset = listed.start("values")
+        for start, end in _extension_members(values):
+            suffixes[offset + start, offset + end] = values[start:end]
+    # A dotted member makes a list of otherwise bare file-type words an
+    # extension list. Ordinary words need an explicit extension label.
+    for listed in _UNLABELLED_EXTENSION_LIST.finditer(query):
+        _mixed_extension_members(listed, suffixes)
+    return [
+        Mention(
+            "extensions",
+            span,
+            query[slice(*span)],
+            (value.lower().lstrip("."),),
+        )
+        for span, value in sorted(suffixes.items())
+        if not any(item.span[0] <= span[0] < item.span[1] for item in dates)
+    ]
+
+
+def _extension_members(values):
+    start = 0
+    while member := _EXTENSION_MEMBER.match(values, start):
+        yield member.span()
+        separator = _EXTENSION_SEPARATOR.match(values, member.end())
+        if separator is None:
+            break
+        start = separator.end()
+
+
+def _mixed_extension_members(listed, suffixes):
+    offset = listed.start()
+    values = {
+        (offset + start, offset + end): listed[0][start:end]
+        for start, end in _extension_members(listed[0])
+    }
+    dotted = [span for span in values if span in suffixes]
+    bare = {
+        span: value
+        for span, value in values.items()
+        if FORMAT_WORD.fullmatch(value)
+    }
+    if dotted and (
+        re.search(r"\bor\b|或", listed[0], re.I)
+        or len(bare) > 1
+        and all(FORMAT_WORD.fullmatch(values[span][1:]) for span in dotted)
+    ):
+        suffixes.update(bare)
+
+
+def all_condition_mentions(query):
+    """Read canonical operands in written order and retain every occurrence."""
     query = unicodedata.normalize("NFKC", query)
     dates = tuple(_date_mentions(query))
+    suffixes = _extension_mentions(query, dates)
     formats = (
         Mention("formats", span, query[slice(*span)], values)
-        for span, values in _format_mentions(query)
+        for span, values in _format_mentions(query, [m.span for m in suffixes])
     )
-    suffixes = (
-        Mention("extensions", match.span(), match[0], (match[0][1:].lower(),))
-        for match in re.finditer(STANDALONE_SUFFIX.pattern, query, re.I)
-        if not any(
-            item.span[0] <= match.start() < item.span[1] for item in dates
-        )
-    )
-    return tuple(
-        sorted((*dates, *formats, *suffixes), key=lambda item: item.span)
-    )
+    unique = {}
+    for item in sorted(
+        (*dates, *formats, *suffixes), key=lambda item: item.span
+    ):
+        key = (item.field, item.values or item.text.casefold())
+        if first := unique.get(key):
+            item = replace(
+                first, repeated_spans=(*first.repeated_spans, item.span)
+            )
+        unique[key] = item
+    return tuple(unique.values())
+
+
+def condition_mentions(query):
+    """Detect written operands for the planner to classify."""
+    return all_condition_mentions(query)[:MAX_MENTION_SLOTS]

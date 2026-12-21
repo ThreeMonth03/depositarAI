@@ -52,10 +52,14 @@ def disclose_missing_conditions(state, request, prepared, notices):
         )
     slots = prepared.slots
     labels = condition_notices.stated_condition_labels(
-        slots.unassigned_text() if slots else request.query,
+        slots.unassigned_text(state) if slots else request.query,
         state,
         previous,
         satisfied,
+        original=slots.query if slots else None,
+        format_original=slots.file_residual(slots.query, fields={"extensions"})
+        if slots
+        else None,
     )
     if slots:
         labels.extend(missing_roles(slots, state))
@@ -88,6 +92,8 @@ def _discloses_operand(label, notice):
         return label in notice or category in _reported_categories(
             (), (notice,)
         )
+    if _file_omission_reported(label, notice):
+        return True
     if label.startswith("."):
         return label[1:] in suffix_names(notice)
     if label in stated_formats(label):
@@ -98,6 +104,31 @@ def _discloses_operand(label, notice):
         or _disclosed_place_alias(label, notice)
         or _disclosed_ambiguous_place(label, notice)
     )
+
+
+def _file_omission_reported(label, notice):
+    key = _file_omission_key(label)
+    return key is not None and any(
+        _file_omission_key(operand["value"]) == key
+        for item in getattr(notice, "items", ())
+        if item["code"] == "conditions_omitted"
+        for operand in item["params"]["labels"]
+    )
+
+
+def _file_omission_key(label):
+    operation, _, operand = (_omission_category(label) or label).partition(" ")
+    if operation.endswith(
+        ("_extension", "_include_suffix", "_exclude_suffix")
+    ):
+        return ("extensions", operand.lstrip(".").casefold())
+    if operation.endswith("_format"):
+        return ("formats", operand.casefold())
+    if label.startswith("."):
+        return ("extensions", label[1:].casefold())
+    if (values := stated_formats(label)) and len(values) == 1:
+        return ("formats", next(iter(values)).casefold())
+    return None
 
 
 def _disclosed_ambiguous_place(label, notice):
@@ -209,7 +240,7 @@ def truthful_search_notices(notices, state, query):
             )
         else:
             checked.append(notice)
-    return pack_search_notices(list(dict.fromkeys(filter(None, checked))))
+    return pack_search_notices(list(dict.fromkeys(checked)))
 
 
 def _truthful_notice_item(item, state, query):

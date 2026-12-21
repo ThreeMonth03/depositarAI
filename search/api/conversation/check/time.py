@@ -368,27 +368,9 @@ def _calendar_plan(
                 "lunar_time": lunar,
             }
         )
-    if plan.lunar_time:
-        # The model may select words, not invent a lunar date.
-        sources = (
-            request.query,
-            planning_request.pending or "",
-        )
-        if not any(plan.lunar_time.text in text for text in sources):
-            raise ValueError("lunar text was not supplied by user")
-        # Store selected time words only in their own field, so
-        # a later civil correction cannot leave them in topic.
-        if plan.topic and plan.lunar_time.text in plan.topic:
-            topic = plan.topic.replace(plan.lunar_time.text, "").strip()
-            if not topic:
-                return response(
-                    "clarification_required",
-                    MESSAGES["missing_topic"],
-                    reason="missing_topic",
-                )
-            plan = TurnPlan.model_validate(
-                {**plan.model_dump(), "topic": topic}
-            )
+    plan = ground_lunar_time(plan, request, planning_request, response)
+    if isinstance(plan, TurnResponse):
+        return plan
     try:
         interval = _civil_interval(
             request, plan, calendar, text, relative_cues
@@ -409,6 +391,25 @@ def _calendar_plan(
             }
         )
     return plan, interval is not None, []
+
+
+def ground_lunar_time(plan, request, planning_request, response):
+    if not plan.lunar_time:
+        return plan
+    # The model may select words, not invent a lunar date.
+    sources = (request.query, planning_request.pending or "")
+    if not any(plan.lunar_time.text in text for text in sources):
+        raise ValueError("lunar text was not supplied by user")
+    if plan.topic and plan.lunar_time.text in plan.topic:
+        topic = plan.topic.replace(plan.lunar_time.text, "").strip()
+        if not topic:
+            return response(
+                "clarification_required",
+                MESSAGES["missing_topic"],
+                reason="missing_topic",
+            )
+        return TurnPlan.model_validate({**plan.model_dump(), "topic": topic})
+    return plan
 
 
 def _retained_time(request, plan, calendar, dates):

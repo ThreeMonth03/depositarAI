@@ -48,7 +48,7 @@ _MAX_FORMAT_CANDIDATES = 32
 # 「副檔名不要 zip、rar」, "extension: csv". Linking words may come only
 # between the word and the first value; values are separated by commas
 # or conjunctions. Text is NFKC-normalized, so "，" and "：" are ASCII.
-_LISTED = r"\.?[a-z0-9]+(?:\.[a-z0-9]+)*"
+SUFFIX_MEMBER = r"\.?[a-z0-9]+(?:\.[a-z0-9]+)*"
 _LIST_SEPARATOR = (
     r"\s*(?:,\s*(?:and|or)\b|[,、/]|和|與|与|及|或|\band\b|\bor\b)\s*"
 )
@@ -57,7 +57,7 @@ _EXTENSION_WORD = (
     r"\bextensions?\b|\bsuffix(?:es)?\b)"
 )
 _EXTENSION_LINK = r"(?:\s|[:=]|是|為|为|不是|不要|只要|要|\bis\b)*"
-_EXTENSION_VALUES = rf"{_LISTED}(?:{_LIST_SEPARATOR}{_LISTED})*"
+_EXTENSION_VALUES = rf"{SUFFIX_MEMBER}(?:{_LIST_SEPARATOR}{SUFFIX_MEMBER})*"
 _EXTENSION_LIST = re.compile(
     rf"{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
     rf"(?P<values>{_EXTENSION_VALUES})"

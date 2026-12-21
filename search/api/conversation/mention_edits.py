@@ -1,5 +1,6 @@
 """Reduce typed mention roles to executable edits on committed conditions."""
 
+import re
 import unicodedata
 from dataclasses import dataclass
 
@@ -10,6 +11,7 @@ from search.planning.predicates import date_bounds
 from ..retrieval.schemas import ExtensionCondition, FormatCondition
 from ..shared.dates import Interval
 from . import cues
+from . import notices as condition_notices
 from .calendar_masking import DATE_CLAUSE, QUOTED_TITLE, catalog_date_clause
 from .calendar_ranges import (
     coverage_bound,
@@ -20,39 +22,57 @@ from .check.file_polarity import (
     format_subjects,
     optional_members,
     slot_conflict_polarity,
+    suffix_operation,
 )
-from .check.time_cues import BOUND_EDIT
+from .check.time import ground_lunar_time
+from .check.time_cues import BOUND_EDIT, negated_range
+from .civil_dates import references_period
 from .condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .file_grounding import (
     cross_field_alternatives,
     required_format_edit,
+    required_together,
     split_clauses,
 )
-from .mention_read import condition_mentions
+from .mention_read import all_condition_mentions
 from .mention_slots import (
+    MAX_MENTION_SLOTS,
     Mention,
     MentionRole,
     checked_roles,
+    mention_signature,
     numbered_mentions,
 )
 from .time import relative_literals, resolve_relative
+from .turn_replies import TurnResponse
 
 _INCLUDE = {"include_add", "include_only"}
 _FILE_EDITS = _INCLUDE | {"exclude", "withdraw"}
-_TIME_EDITS = {"start", "end", "single"}
+_TIME_EDITS = {"start", "end", "single", "withdraw"}
 
 
 @dataclass(frozen=True)
 class SlotEdits:
     query: str
     entries: tuple[tuple[Mention, MentionRole], ...]
+    overflow: tuple[Mention, ...] = ()
+    coverage_envelope: bool = False
 
     @classmethod
     def from_proposal(cls, text, output):
-        if isinstance(output, dict) and output.get("mention_roles"):
-            return cls.read(
-                text.original_query, text.mentions, output["mention_roles"]
-            )
+        if isinstance(output, dict) and (
+            output.get("mention_signature") or output.get("mention_roles")
+        ):
+            if output.get("mention_signature") != mention_signature(
+                text.mentions
+            ):
+                raise ValueError("worker and engine mentions differ")
+            if text.mentions or output.get("mention_roles"):
+                return cls.read(
+                    text.original_query,
+                    text.mentions,
+                    output.get("mention_roles"),
+                )
         return None
 
     @classmethod
@@ -64,27 +84,48 @@ class SlotEdits:
                 (mention, roles[key])
                 for key, mention in numbered_mentions(mentions).items()
             ),
+            all_condition_mentions(query)[MAX_MENTION_SLOTS:],
         )
 
     @property
     def fields(self):
         return frozenset(mention.field for mention, _ in self.entries)
 
-    def unassigned_text(self):
-        """Give legacy disclosure only the operands it still owns."""
-        return _mask(self.query, [mention for mention, _ in self.entries])
+    def unassigned_text(self, state):
+        """Keep unresolved slots visible to literal disclosure."""
+        accounted = [
+            mention
+            for mention, slot in self.entries
+            if self.satisfied(mention, slot.role, state)
+        ]
+        # Check overflow separately against the committed legacy edits.
+        return _mask(self.query, [*accounted, *self.overflow])
 
-    def file_residual(self, text):
+    def satisfied(self, mention, role, state):
+        if role in {"subject", "title"}:
+            return _topic_accounts_for(mention, state.topic)
+        if role in _FILE_EDITS and mention.field != "time":
+            return _file_satisfied(
+                mention, role, getattr(state, mention.field)
+            )
+        if role in _TIME_EDITS:
+            return _time_satisfied(
+                mention, role, state, self.coverage_envelope
+            )
+        return False
+
+    def file_residual(self, text, *, fields=None):
         """Keep typed file mentions out of both legacy file facets."""
-        fields = self.fields - {"time"}
+        fields = self.fields - {"time"} if fields is None else fields
         if not fields:
             return text
         query = unicodedata.normalize("NFKC", text)
         if query == self.query:
             mentions = [m for m, _ in self.entries if m.field in fields]
+            mentions.extend(m for m in self.overflow if m.field in fields)
         else:
             mentions = [
-                m for m in condition_mentions(query) if m.field in fields
+                m for m in all_condition_mentions(query) if m.field in fields
             ]
         return _mask(query, mentions)
 
@@ -93,9 +134,9 @@ class SlotEdits:
         text = self.query
         for mention, slot in self.entries:
             if mention.field != "time" and slot.role in _FILE_EDITS:
-                start, end = mention.span
-                mask = " " * (end - start - 1) + ","
-                text = text[:start] + mask + text[end:]
+                for start, end in mention.spans:
+                    mask = " " * (end - start - 1) + ","
+                    text = text[:start] + mask + text[end:]
         return text
 
     def for_field(self, field):
@@ -107,10 +148,19 @@ class SlotEdits:
 
 
 def _mask(query, mentions):
-    for mention in reversed(mentions):
-        start, end = mention.span
-        query = query[:start] + " " * (end - start) + query[end:]
-    return query
+    chars = list(query)
+    for mention in mentions:
+        for start, end in mention.spans:
+            chars[start:end] = " " * (end - start)
+    return "".join(chars)
+
+
+def _topic_accounts_for(mention, topic):
+    text = mention.text.casefold()
+    prefix = r"(?<![a-z0-9])" if re.match(r"[a-z0-9]", text) else ""
+    suffix = r"(?![a-z0-9])" if re.search(r"[a-z0-9]$", text) else ""
+    topic = unicodedata.normalize("NFKC", topic).casefold()
+    return bool(re.search(prefix + re.escape(text) + suffix, topic))
 
 
 def apply_file_roles(previous, entries, condition):
@@ -150,6 +200,10 @@ def apply_time_roles(previous, entries):
         values[0] for values, role in entries if role in {"start", "single"}
     }
     ends = {values[1] for values, role in entries if role in {"end", "single"}}
+    if any(role == "withdraw" for _, role in entries):
+        if starts or ends:
+            raise ValueError("cannot withdraw and set coverage together")
+        return None
     if len(starts) > 1 or len(ends) > 1:
         raise ValueError("multiple edits of the same coverage endpoint")
     if not (starts or ends):
@@ -160,7 +214,32 @@ def apply_time_roles(previous, entries):
     )
 
 
-def apply_slots(plan, request, slots, *, block_time, block_files):
+def check_slot_conditions(plan, request, inputs, notices, response, limits):
+    slots = inputs.slots
+    if plan.lunar_time and "time" in slots.fields:
+        plan = ground_lunar_time(plan, request, inputs.request, response)
+        if isinstance(plan, TurnResponse):
+            return plan
+    calendar = inputs.calendar
+    plan, missed = _apply_slots(
+        plan,
+        request,
+        slots,
+        block_time=bool(
+            cross_field_alternatives(slots.query)
+            or calendar.reason
+            and not calendar.excluded_range
+            or calendar.lunar_date
+        ),
+    )
+    if limits.time:
+        plan = limits.apply(plan, request.state)
+    if missed:
+        notices.append(condition_notices.omitted_notice(missed))
+    return plan, notices
+
+
+def _apply_slots(plan, request, slots, *, block_time):
     """Use legacy validators only on the facets outside the typed edits."""
     state = request.state
     patch, missed = {}, []
@@ -174,9 +253,7 @@ def apply_slots(plan, request, slots, *, block_time, block_files):
             )
             patch.update(time_patch)
         else:
-            group, labels = _checked_files(
-                state, slots.query, field, entries, block_files
-            )
+            group, labels = _checked_files(state, slots.query, field, entries)
             patch[field] = _file_patch(group)
         missed.extend(labels)
     return plan.__class__.model_validate(
@@ -196,17 +273,19 @@ def _file_patch(group):
 
 
 def _slot_time_patch(plan, request, slots, entries, blocked):
+    if plan.lunar_time:
+        return {}, []
     previous = request.state.time
-    interval, labels = _checked_time(
+    interval, labels, withdrawn = _checked_time(
         previous, slots.time_guard_text(), entries, blocked
     )
-    operation = "set" if interval else "keep"
+    operation = "clear" if withdrawn else "set" if interval else "keep"
     if (
         plan.time_op == "clear"
         and cues.before_final_time_clear(slots.query) is not None
     ):
         interval, operation = None, "clear"
-    elif plan.relative_time:
+    elif plan.relative_time and not withdrawn:
         interval, relative_misses = _slot_relative_time(
             plan.relative_time, request, slots, entries, interval
         )
@@ -230,21 +309,26 @@ def _slot_relative_time(relative, request, slots, entries, interval):
         context = request.context.model_dump() if request.context else None
         try:
             relative_bounds = resolve_relative(
-                relative, context, slots.unassigned_text()
+                relative,
+                context,
+                _mask(slots.query, [m for m, _ in slots.entries]),
             )
             return Interval.model_validate(relative_bounds), []
         except (ValueError, OverflowError):
             pass
-    return interval, relative_literals(slots.unassigned_text())
+    return interval, relative_literals(slots.query)
 
 
-def _checked_files(state, query, field, entries, blocked):
+def _checked_files(state, query, field, entries):
     kind = FormatCondition if field == "formats" else ExtensionCondition
     previous = getattr(state, field)
-    blocked = blocked or cross_field_alternatives(query)
-    edits, missed = _file_member_roles(query, field, entries, blocked)
+    blocked = cross_field_alternatives(query)
+    edits, missed = _file_member_roles(
+        query, field, entries, blocked, previous
+    )
     try:
-        return apply_file_roles(previous, edits, kind), missed
+        group = apply_file_roles(previous, edits, kind)
+        return _checked_file_mode(group, field, query), missed
     except ValidationError:
         missed.extend(
             label
@@ -255,7 +339,25 @@ def _checked_files(state, query, field, entries, blocked):
         return previous, missed
 
 
-def _file_member_roles(query, field, entries, blocked):
+def _checked_file_mode(group, field, query):
+    if not group or len(group.include) < 2:
+        return group
+    if field == "formats":
+        together = required_together(query) == set(group.include)
+    else:
+        together = any(
+            mode == "all"
+            and operand
+            and not operand[1]
+            and {value.lstrip(".") for value in operand[0]}
+            == set(group.include)
+            for clause in split_clauses(query)
+            for _, mode, operand in [suffix_operation(clause)]
+        )
+    return group.model_copy(update={"mode": "all"}) if together else group
+
+
+def _file_member_roles(query, field, entries, blocked, previous):
     optional = optional_members(query, field)
     subjects = format_subjects(query) if field == "formats" else ()
     required = (
@@ -268,7 +370,9 @@ def _file_member_roles(query, field, entries, blocked):
         start, end = mention.span
         polarity = slot_conflict_polarity(query[:start], query[end:])
         values = set(mention.values)
-        veto = _file_veto(role, values, polarity, optional, subjects)
+        veto = _file_veto(
+            mention, role, polarity, optional, subjects, previous
+        )
         if veto or blocked and role in _FILE_EDITS:
             missed.extend(_file_labels(mention, veto or role))
         elif role not in _FILE_EDITS and values.intersection(required):
@@ -278,7 +382,12 @@ def _file_member_roles(query, field, entries, blocked):
     return edits, missed
 
 
-def _file_veto(role, values, polarity, optional, subjects):
+def _file_veto(mention, role, polarity, optional, subjects, previous):
+    values = set(mention.values)
+    if role == "withdraw" and (
+        polarity == "withdraw" or not _file_satisfied(mention, role, previous)
+    ):
+        return None
     if role in _FILE_EDITS and (
         values.intersection(optional) or values.intersection(subjects)
     ):
@@ -303,24 +412,91 @@ def _file_labels(mention, role):
 def _checked_time(previous, query, entries, blocked):
     edits, missed = [], []
     endpoint_roles = _written_endpoints(query, entries)
+    excluded = negated_range(query)
     for mention, role in entries:
         expected = _time_guard(query, mention, endpoint_roles)
-        if expected == "excluded" or role == "excluded":
-            missed.append("排除 " + mention.text)
-        elif expected in {"start", "end"} and role != expected:
-            missed.append(_time_label(mention, expected))
+        label = _time_role_omission(
+            previous, query, mention, role, expected, excluded, blocked
+        )
+        if label:
+            missed.append(label)
         elif role in _TIME_EDITS:
-            if blocked or expected == "title" or not _supported_date(mention):
-                missed.append(_time_label(mention, role))
-            else:
-                edits.append((mention, role))
+            edits.append((mention, role))
+    return _apply_checked_time(previous, query, edits, missed)
+
+
+def _time_role_omission(
+    previous, query, mention, role, expected, excluded, blocked
+):
+    if role == "withdraw":
+        if blocked or not _grounded_time_withdrawal(previous, query, mention):
+            return mention.text
+        return None
+    if expected == "excluded" or role == "excluded":
+        return excluded or "排除 " + mention.text
+    if (
+        expected in {"start", "end"}
+        and role != expected
+        and (role != "not_time" or not _open_bound(query, mention))
+    ):
+        return _time_label(mention, expected)
+    if role in _TIME_EDITS and (
+        blocked or expected == "title" or not _supported_date(mention)
+    ):
+        return _time_label(mention, role)
+    return None
+
+
+def _apply_checked_time(previous, query, edits, missed):
     try:
         candidate = apply_time_roles(
             previous, [(mention.values, role) for mention, role in edits]
         )
     except ValueError:
-        return previous, missed + [_time_label(m, r) for m, r in edits]
-    return candidate, missed
+        if not _replaces_with_open_bound(query, edits):
+            return (
+                previous,
+                missed + [_time_label(m, r) for m, r in edits],
+                False,
+            )
+        ((mention, role),) = edits
+        candidate = apply_time_roles(None, [(mention.values, role)])
+    return (
+        candidate,
+        list(dict.fromkeys(missed)),
+        any(role == "withdraw" for _, role in edits),
+    )
+
+
+def _replaces_with_open_bound(query, edits):
+    if len(edits) != 1:
+        return False
+    ((mention, role),) = edits
+    return (
+        role in {"start", "end"}
+        and _open_bound(query, mention)
+        and references_period(query)
+    )
+
+
+def _open_bound(query, mention):
+    start, end = mention.span
+    return bool(coverage_bound(query[:start], query[end:]))
+
+
+def _grounded_time_withdrawal(previous, query, mention):
+    if not previous or not mention.values:
+        return False
+    start, end = mention.span
+    clause = (
+        DATE_CLAUSE.split(query[:start])[-1]
+        + DATE_CLAUSE.split(query[end:], maxsplit=1)[0]
+    )
+    return cues.clears_time(" ".join(clause.split())) and any(
+        value
+        and date_bounds(value)[side] == date_bounds(mention.values[side])[side]
+        for side, value in enumerate((previous.start, previous.end))
+    )
 
 
 def _written_endpoints(query, entries):
@@ -416,27 +592,100 @@ def finish_slot_plan(plan, slots):
             updates["format"] = None
         decisions = decisions.model_copy(update=updates)
     return plan.model_copy(
-        update={"mention_roles": {}, "decisions": decisions}
+        update={
+            "mention_roles": {},
+            "mention_signature": None,
+            "decisions": decisions,
+        }
     )
 
 
 def missing_roles(slots, state):
     """Check the typed operands against the published state."""
+    time_query = slots.time_guard_text()
+    endpoints = _written_endpoints(time_query, slots.for_field("time"))
     for mention, slot in slots.entries:
         role = slot.role
-        if role in {"subject", "title"} and (
-            mention.text.casefold() not in state.topic.casefold()
+        if slots.satisfied(mention, role, state) or (
+            role != "withdraw" and _reported_as_lunar(mention, state)
         ):
+            continue
+        if role in {"subject", "title"}:
             yield mention.text
-        elif role in _FILE_EDITS:
-            if not _file_satisfied(
-                mention, role, getattr(state, mention.field)
+        elif role in _FILE_EDITS and mention.field != "time":
+            yield from _file_labels(mention, role)
+        elif mention.field == "time":
+            expected = _time_guard(time_query, mention, endpoints)
+            if label := _missing_time_role(
+                time_query, mention, role, expected
             ):
-                yield from _file_labels(mention, role)
-        elif role in _TIME_EDITS and not _time_satisfied(
-            mention, role, state.time
+                yield label
+        elif mention.field == "extensions":
+            yield from _missing_bare_extensions(
+                slots.query, mention, state.extensions
+            )
+    for mention in slots.overflow:
+        yield from _missing_overflow(mention, state)
+
+
+def _reported_as_lunar(mention, state):
+    return (
+        mention.field == "time"
+        and state.unapplied_time is not None
+        and mention.text
+        in unicodedata.normalize("NFKC", state.unapplied_time.text)
+    )
+
+
+def _missing_overflow(mention, state):
+    if mention.field == "time":
+        if not (
+            _reported_as_lunar(mention, state)
+            or _covered_period(mention.values, state.time)
         ):
-            yield _time_label(mention, role)
+            yield (
+                condition_notices.period_label(*mention.values)
+                if mention.values
+                else mention.text
+            )
+        return
+    condition = getattr(state, mention.field)
+    applied = set(getattr(condition, "include", ())) | set(
+        getattr(condition, "exclude", ())
+    )
+    prefix = "." if mention.field == "extensions" else ""
+    for value in mention.values:
+        if value not in applied:
+            yield prefix + value
+
+
+def _covered_period(values, interval):
+    if not (interval and values):
+        return False
+    low, high = interval.compile()
+    return (
+        low <= date_bounds(values[0])[0] and date_bounds(values[1])[1] <= high
+    )
+
+
+def _missing_time_role(query, mention, role, expected):
+    if expected in {"start", "end"} and role in {"start", "end", "single"}:
+        return _time_label(mention, expected)
+    if role in _TIME_EDITS and (expected != "excluded" or role == "withdraw"):
+        return _time_label(mention, role)
+    if role == "not_time" and expected == "title":
+        start, end = mention.span
+        if catalog_date_clause(query[:start], query[end:]):
+            return mention.text
+    return None
+
+
+def _missing_bare_extensions(query, mention, current):
+    if mention.text.startswith("."):
+        return
+    required = set(mention.values) - optional_members(query, "extensions")
+    for value in sorted(required - set(getattr(current, "include", ()))):
+        yield "." + value
 
 
 def _file_satisfied(mention, role, condition):
@@ -450,9 +699,18 @@ def _file_satisfied(mention, role, condition):
     return not values.intersection(include | exclude)
 
 
-def _time_satisfied(mention, role, interval):
+def _time_satisfied(mention, role, state, coverage_envelope):
+    interval = state.time
+    if role == "withdraw":
+        return interval is None and state.unapplied_time is None
     if not (interval and mention.values):
         return False
+    if coverage_envelope and interval.start and interval.end:
+        return (
+            date_bounds(interval.start)[0] <= date_bounds(mention.values[0])[0]
+            and date_bounds(interval.end)[1]
+            >= date_bounds(mention.values[1])[1]
+        )
     return all(
         actual and date_bounds(actual)[index] == date_bounds(expected)[index]
         for index, (actual, expected) in enumerate(
