@@ -18,8 +18,9 @@ from typing import (
     Tuple,
 )
 
-from . import codec
-from . import policy
+from search.catalog.codec import EmbeddingIdentity, gzip_embedding_field
+
+from . import codec, policy
 
 
 def _absolute_without_resolving(path: os.PathLike) -> str:
@@ -249,7 +250,11 @@ def _make_staging_directory(root_fd: int) -> Tuple[str, int]:
 
 
 def write_gzip_jsonl(
-    directory_fd: int, name: str, rows: Sequence[Mapping[str, Any]]
+    directory_fd: int,
+    name: str,
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    embedding_identity: Optional[EmbeddingIdentity] = None,
 ) -> int:
     if not 1 <= len(rows) <= policy.MAX_ROWS:
         raise policy.BundleError("artifact record count is outside its limit")
@@ -266,6 +271,13 @@ def write_gzip_jsonl(
         with gzip.GzipFile(
             filename="", mode="wb", compresslevel=9, fileobj=raw, mtime=0
         ) as compressed:
+            if embedding_identity is not None:
+                # With no filename, GzipFile has written the fixed header.
+                # Set FEXTRA and append the extra field before the first row.
+                raw.seek(3)
+                raw.write(b"\x04")
+                raw.seek(10)
+                raw.write(gzip_embedding_field(embedding_identity))
             for row in rows:
                 encoded = codec.canonical_json(row) + b"\n"
                 if len(encoded) > policy.MAX_ARTIFACT_LINE_BYTES:

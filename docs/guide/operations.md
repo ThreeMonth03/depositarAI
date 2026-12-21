@@ -743,6 +743,8 @@ release、catalog manifest 和具認證的 readiness 後再繼續。
 私人收據目錄。可使用已封存的現況來源 snapshot，或以下方實際 metadata
 sync 重建；如站台有核可的 profile，封存時按[同步程序](#first-catalog-sync)
 選取同一套 profile。程式從核可的 clean Git checkout 執行。
+將 `BOOTSTRAP_EMBEDDING_MANIFEST` 設成此次 staging 使用的
+`identity.embeddingManifest`，讓 bundle 記錄重建使用的模型。
 
 ~~~bash
 set +x
@@ -753,18 +755,24 @@ test -z "$(git status --porcelain)"
 git archive --output="$STAGING_SOURCE_DIR/.source.tar" "$rev"
 tar -xf "$STAGING_SOURCE_DIR/.source.tar" -C "$STAGING_SOURCE_DIR"
 archive=$(sha256sum "$STAGING_SOURCE_DIR/.source.tar" | cut -d' ' -f1)
-python3.13 -B - "$BOOTSTRAP_CACHE" "$rev" "$archive" \
+python3.13 -B - "$BOOTSTRAP_CACHE" "$rev" "$archive" "$BOOTSTRAP_EMBEDDING_MANIFEST" \
   > "$BOOTSTRAP_RECORD/source.json" <<'PY'
 import json
 from pathlib import Path
 import sys
 
+from search.catalog.build.identity import RECIPE_VERSION
 from search.catalog.bundle import CatalogBundle
-from search.operations.catalog.chunks import split
+from search.catalog.embedding import CATALOG_MANIFEST
+from search.operations.catalog.chunks import embedding_identity, split
+from search.operations.metadata.storage import CatalogTarget
 from search.operations.metadata.sync import sync
 
-cache, revision, archive = sys.argv[1:]
-report = sync(Path(cache), force=True, retry_source=True)
+cache, revision, archive, model_digest = sys.argv[1:]
+target = CatalogTarget(
+    Path(cache), RECIPE_VERSION, embedding_identity({CATALOG_MANIFEST: model_digest})
+)
+report = sync(target, force=True, retry_source=True)
 bundle = CatalogBundle.load(
     Path(report["bundle_path"]), expected_manifest_sha256=report["manifest_sha256"]
 )

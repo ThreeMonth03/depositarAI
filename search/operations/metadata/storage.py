@@ -6,10 +6,17 @@ diagnostics. It does not download metadata, lock caches or authorize catalog
 promotion.
 """
 
+import gzip
+import hashlib
+import os
+import zlib
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 
 from search.catalog.build import builder
+from search.catalog.bundle import MAX_MANIFEST_BYTES
+from search.catalog.codec import EmbeddingIdentity
 from search.operations.metadata import source
 from search.operations.shared import private_io
 
@@ -28,10 +35,13 @@ class CatalogTarget:
 
     cache_root: Path
     recipe_version: int | None = None
+    embedding_identity: EmbeddingIdentity | None = None
 
     def build(self, snapshot, **context):
         if self.recipe_version is not None:
             context["recipe_version"] = self.recipe_version
+        if self.embedding_identity is not None:
+            context["embedding_identity"] = self.embedding_identity
         return builder.build_bundle(
             snapshot, self.cache_root / "bundles", **context
         )
@@ -60,6 +70,43 @@ def file_bytes(parent_fd, name, *, mode, limit):
         raise SyncError(
             "cache file ownership, mode, links or size are unsafe"
         ) from error
+
+
+def cached_source_matches(bundle_path, catalog, raw, latest):
+    """Bind the retained snapshot to the verified bundle's source records."""
+    bundle_fd = private_io.open_directory(bundle_path, mode=0o500)
+    try:
+        manifest_raw = file_bytes(
+            bundle_fd,
+            "bundle-manifest.json",
+            mode=0o400,
+            limit=MAX_MANIFEST_BYTES,
+        )
+    finally:
+        os.close(bundle_fd)
+    if hashlib.sha256(manifest_raw).hexdigest() != latest["manifest_sha256"]:
+        raise SyncError("cached bundle manifest changed after verification")
+    artifact = source.strict_json(manifest_raw)["artifacts"]["source.jsonl.gz"]
+    if artifact["sha256"] == latest["snapshot_sha256"]:
+        return True
+    return (
+        _snapshot_records_sha256(raw, artifact["expanded_bytes"])
+        == catalog.source_records_sha256
+    )
+
+
+def _snapshot_records_sha256(raw, expanded_bytes):
+    digest = hashlib.sha256()
+    try:
+        with gzip.GzipFile(fileobj=BytesIO(raw), mode="rb") as stream:
+            while chunk := stream.read(min(expanded_bytes + 1, 1024**2)):
+                expanded_bytes -= len(chunk)
+                if expanded_bytes < 0:
+                    return None
+                digest.update(chunk)
+    except (OSError, EOFError, zlib.error):
+        return None
+    return digest.hexdigest() if expanded_bytes == 0 else None
 
 
 def read_record(parent_fd, name):

@@ -1,11 +1,14 @@
+import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from io import BytesIO
 from pathlib import Path
 from tarfile import open as open_tar
+from unittest.mock import Mock
 
 import pytest
 
@@ -16,6 +19,7 @@ from scripts.ci.catalog_summary import (
     OPENSEARCH_SETTINGS,
     check_recipe,
 )
+from search.catalog.build import storage
 from search.catalog.build.identity import (
     RECIPE_VERSION,
     SAMPLE_SHA256,
@@ -23,10 +27,18 @@ from search.catalog.build.identity import (
 )
 from search.catalog.build.policy import BundleError as BuildError
 from search.catalog.bundle import BundleError, CatalogBundle
+from search.catalog.codec import (
+    UnsupportedEmbeddingIdentity,
+    gzip_embedding_field,
+    manifest_line,
+    verify_bundle_identity,
+)
 from search.catalog.policy import recipe_source_identity, valid_bundle_builder
+from search.operations.catalog import chunks, reuse
 
 ROOT = Path(__file__).resolve().parents[3]
 ROLLBACK_BASE = "f22aff56385a1ba89f0d37b6a3e9bfcb275c97ce"
+VERSIONED_ROLLBACK_BASE = "49660f2caf52c7c382cc5c58823e3e535f146011"
 STOPWORDS = "deploy/config/opensearch/dictionary/en/stopwords.txt"
 
 
@@ -214,7 +226,10 @@ def test_gate_accepts_upgrade_from_legacy(recipe_repo, monkeypatch):
     )
 
 
-def test_previous_release_reader_loads_written_bundle(tmp_path):
+@pytest.mark.parametrize(
+    "rollback_base", [ROLLBACK_BASE, VERSIONED_ROLLBACK_BASE]
+)
+def test_previous_release_reader_loads_written_bundle(tmp_path, rollback_base):
     built = build_sample(tmp_path)
     manifest = built["manifest"]
     legacy_tree = tmp_path / "legacy"
@@ -224,7 +239,7 @@ def test_previous_release_reader_loads_written_bundle(tmp_path):
             "git",
             "--no-replace-objects",
             "archive",
-            ROLLBACK_BASE,
+            rollback_base,
             "search/catalog",
             "search/serialization.py",
             "search/__init__.py",
@@ -257,6 +272,11 @@ def test_previous_release_reader_loads_written_bundle(tmp_path):
     assert result.stdout.strip() == (
         f"{built['bundle_id']} {manifest['dataset_count']}"
     )
+    bundle = CatalogBundle.load(
+        Path(built["bundle_path"]),
+        expected_manifest_sha256=built["manifest_sha256"],
+    )
+    assert bundle.embedding_identity == chunks.embedding_identity({})
     with pytest.raises(BundleError, match="recipe version mismatch"):
         CatalogBundle.load(
             Path(built["bundle_path"]),
@@ -269,6 +289,99 @@ def test_previous_release_reader_loads_written_bundle(tmp_path):
     assert not valid_bundle_builder(
         dict(builder, source_sha256=recipe_source_identity(0))
     )
+
+
+@pytest.mark.parametrize(
+    ("payload", "length_delta"),
+    [
+        (b"{", 0),
+        (b"[]", 0),
+        (b"{}", 0),
+        (b"{}", 1),
+        (b'{"version":true}', 0),
+        (b'{"version":1,"model":"fixture","model_digest":4}', 0),
+    ],
+)
+def test_reader_rejects_malformed_embedding_identity(
+    tmp_path, monkeypatch, payload, length_delta
+):
+    _use_embedding_payload(monkeypatch, payload, length_delta=length_delta)
+    built = build_sample(tmp_path)
+    with pytest.raises(BundleError, match="catalog embedding identity"):
+        CatalogBundle.load(
+            Path(built["bundle_path"]),
+            expected_manifest_sha256=built["manifest_sha256"],
+        )
+
+
+def _use_embedding_payload(monkeypatch, payload, *, length_delta=0):
+    extra = (
+        struct.pack(
+            "<H2sH", len(payload) + 4, b"DI", len(payload) + length_delta
+        )
+        + payload
+    )
+    monkeypatch.setattr(storage, "gzip_embedding_field", lambda _: extra)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_newer_embedding_payload_loads_but_cannot_reuse_vectors(
+    tmp_path, monkeypatch, version
+):
+    current = chunks.embedding_identity({})
+    known = current._asdict() if version == 1 else {}
+    payload = json.dumps({**known, "version": version, "extra": "x" * 512})
+    _use_embedding_payload(monkeypatch, payload.encode())
+    built = build_sample(tmp_path)
+    path = Path(built["bundle_path"])
+    digest = built["manifest_sha256"]
+    bundle = CatalogBundle.load(path, expected_manifest_sha256=digest)
+    assert bundle.embedding_identity is UnsupportedEmbeddingIdentity.PAYLOAD
+    client = Mock()
+    donor = reuse.routed_lookup(
+        client, bundle, {"bundle_path": path, "manifest": digest}, current
+    )
+    assert all(
+        donor(row["dataset_id"], chunks.split(row["content"])) is None
+        for row in bundle.documents
+    )
+    assert client.mock_calls == []
+
+
+def test_unversioned_embedding_payload_keeps_its_identity(
+    tmp_path, monkeypatch
+):
+    current = chunks.embedding_identity({})
+    _use_embedding_payload(monkeypatch, json.dumps(current._asdict()).encode())
+    built = build_sample(tmp_path)
+    bundle = CatalogBundle.load(
+        Path(built["bundle_path"]),
+        expected_manifest_sha256=built["manifest_sha256"],
+    )
+    assert bundle.embedding_identity == current
+
+
+def test_writer_rejects_oversized_embedding_identity():
+    oversized = chunks.embedding_identity({})._replace(model="界" * 180)
+    with pytest.raises(BundleError, match="catalog embedding identity"):
+        gzip_embedding_field(oversized)
+
+
+def test_sealed_manifest_requires_a_line_terminator():
+    with pytest.raises(BundleError, match="newline-terminated JSON record"):
+        manifest_line(b"{}")
+
+
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        (None, "content identity is invalid"),
+        (object(), "cannot be reproduced"),
+    ],
+)
+def test_sealed_manifest_refuses_an_unverifiable_bundle_identity(value, error):
+    with pytest.raises(BundleError, match=error):
+        verify_bundle_identity({"bundle_id": "0" * 64, "field": value})
 
 
 @pytest.mark.parametrize("version", [0, True, RECIPE_VERSION + 1, 2**64])

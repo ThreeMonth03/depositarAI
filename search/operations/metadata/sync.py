@@ -282,10 +282,8 @@ def compare(before, after):
         {row["dataset_id"]: row for row in before.documents} if before else {}
     )
     new = {row["dataset_id"]: row for row in after.documents}
-    added, missing = (
-        sorted(new.keys() - old.keys()),
-        sorted(old.keys() - new.keys()),
-    )
+    added = sorted(new.keys() - old.keys())
+    missing = sorted(old.keys() - new.keys())
     changed = []
     for identifier in sorted(old.keys() & new.keys()):
         a, b = old[identifier], new[identifier]
@@ -311,11 +309,13 @@ def compare(before, after):
         reasons.append("at_least_ten_percent_of_baseline_missing")
     if old and len(new) > len(old) * 2:
         reasons.append("dataset_count_more_than_doubled")
-    documents_changed = any((added, missing, changed))
     status = "no_search_change"
     if before is None:
         status = "initial_snapshot"
-    elif documents_changed or before.recipe_version != after.recipe_version:
+    elif any((added, missing, changed)) or (
+        before.recipe_version,
+        before.embedding_identity,
+    ) != (after.recipe_version, after.embedding_identity):
         status = "review_required"
     return {
         "status": status,
@@ -566,24 +566,8 @@ def _verified_latest(root, root_fd, folders, checked_at):
     catalog = CatalogBundle.load(
         bundle_path, expected_manifest_sha256=value["manifest_sha256"]
     )
-    bundle_fd = private_io.open_directory(bundle_path, mode=0o500)
-    try:
-        manifest_raw = storage.file_bytes(
-            bundle_fd,
-            "bundle-manifest.json",
-            mode=0o400,
-            limit=MAX_MANIFEST_BYTES,
-        )
-    finally:
-        os.close(bundle_fd)
-    if hashlib.sha256(manifest_raw).hexdigest() != value["manifest_sha256"]:
-        raise storage.SyncError(
-            "cached bundle manifest changed after verification"
-        )
-    manifest = source.strict_json(manifest_raw)
     if (
-        manifest["artifacts"]["source.jsonl.gz"]["sha256"]
-        != value["snapshot_sha256"]
+        not storage.cached_source_matches(bundle_path, catalog, raw, value)
         or len(catalog.documents) != value["document_count"]
     ):
         raise storage.SyncError(
@@ -836,11 +820,16 @@ def _stage_snapshot(
     return built, bundle_path, catalog, snapshot_path, latest
 
 
-def _profile_baseline_content(manifest):
+def _profile_baseline_content(manifest, source_records_sha256):
     value = dict(manifest)
     value.pop("bundle_id")
     value["builder"] = dict(value["builder"])
     value["builder"].pop("source_sha256")
+    value["artifacts"] = dict(value["artifacts"])
+    source_artifact = dict(value["artifacts"]["source.jsonl.gz"])
+    source_artifact.pop("bytes")
+    source_artifact["sha256"] = source_records_sha256
+    value["artifacts"]["source.jsonl.gz"] = source_artifact
     return source.canonical(value)
 
 
@@ -860,7 +849,7 @@ def _profile_baseline_manifest(descriptor, path, expected):
 
 
 @contextmanager
-def _profile_baseline(built, captured_bundle, profile_set):
+def _profile_baseline(built, catalog, captured_bundle, profile_set):
     if captured_bundle is None:
         yield Path(built["bundle_path"]), built["manifest_sha256"], {}
         return
@@ -871,7 +860,7 @@ def _profile_baseline(built, captured_bundle, profile_set):
     captured_bundle = storage.real_path(captured_bundle)
     descriptor = private_io.open_directory(captured_bundle, mode=0o500)
     try:
-        CatalogBundle.load(
+        captured_catalog = CatalogBundle.load(
             captured_bundle, expected_manifest_sha256=manifest_sha256
         )
         captured = _profile_baseline_manifest(
@@ -889,8 +878,10 @@ def _profile_baseline(built, captured_bundle, profile_set):
             )
         finally:
             os.close(metadata_descriptor)
-        if _profile_baseline_content(captured) != _profile_baseline_content(
-            metadata
+        if _profile_baseline_content(
+            captured, captured_catalog.source_records_sha256
+        ) != _profile_baseline_content(
+            metadata, catalog.source_records_sha256
         ):
             raise enrichment.EnrichmentError(
                 "document_enrichment_source_mismatch"
@@ -974,7 +965,7 @@ def _profile_keys(bundle):
     }
 
 
-def _unchanged_profile_evidence(routed_bundle, built, catalog):
+def _unchanged_profile_evidence(routed_bundle, catalog):
     from search.operations.documents.enrichment import EnrichmentError
 
     path, origin = routed_bundle
@@ -987,7 +978,7 @@ def _unchanged_profile_evidence(routed_bundle, built, catalog):
         os.close(descriptor)
     artifacts = manifest["artifacts"]
     source_descriptor = artifacts["source.jsonl.gz"]
-    if source_descriptor != built["manifest"]["artifacts"]["source.jsonl.gz"]:
+    if origin.source_records_sha256 != catalog.source_records_sha256:
         raise EnrichmentError("document_enrichment_source_mismatch")
     keys = _profile_keys(origin)
     if keys != _profile_keys(catalog):
@@ -1048,7 +1039,7 @@ def _build_with_profiles(
     else:
         # Explicit admission is per request, including metadata TTL hits.
         with _profile_baseline(
-            built, profile_baseline_bundle, profile_set
+            built, catalog, profile_baseline_bundle, profile_set
         ) as (profile_bundle, profile_manifest, baseline_report):
             context, report = enrichment.load_profiles(
                 profile_files,
@@ -1071,9 +1062,7 @@ def _build_with_profiles(
             expected_manifest_sha256=enriched["manifest_sha256"],
         )
     if require_unchanged_profiles:
-        report.update(
-            _unchanged_profile_evidence(routed_bundle, enriched, catalog)
-        )
+        report.update(_unchanged_profile_evidence(routed_bundle, catalog))
     return enriched, catalog, report
 
 

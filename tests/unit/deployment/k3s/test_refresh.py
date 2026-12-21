@@ -23,7 +23,13 @@ from search.api.retrieval.index import load_binding
 from search.catalog import embedding
 from search.catalog.build import identity
 from search.catalog.bundle import CatalogBundle
-from search.operations.catalog import access, transport, writer
+from search.operations.catalog import (
+    access,
+    chunks,
+    transport,
+    vectors,
+    writer,
+)
 from search.operations.catalog import policy as catalog_policy
 from search.operations.deployment import k3s_preflight
 from search.operations.deployment import k3s_refresh as refresh
@@ -227,6 +233,7 @@ class ClusterCallTests(unittest.TestCase):
 class RefreshFixture(unittest.TestCase):
     document_count = 8
     seed_recipe_version: int | None = identity.RECIPE_VERSION
+    record_seed_embedding = True
 
     def setUp(self):
         directory = TemporaryDirectory()
@@ -238,7 +245,13 @@ class RefreshFixture(unittest.TestCase):
         self.extent(EXTENT_A)
         self.sync = sync.sync
         seed = self.sync_bundle(
-            storage.CatalogTarget(cache, self.seed_recipe_version)
+            storage.CatalogTarget(
+                cache,
+                self.seed_recipe_version,
+                chunks.embedding_identity({})
+                if self.record_seed_embedding
+                else None,
+            )
         )
         bundle = self.bundle
         self.seed = ShadowIndex(bundle)
@@ -668,7 +681,12 @@ class RefreshFixture(unittest.TestCase):
         peer, path = url.hostname, url.path
         if path == "/api/tags":
             models = [
-                {"name": embedding.MODEL, "digest": embedding.MODEL_DIGEST}
+                {
+                    "name": embedding.MODEL,
+                    "digest": embedding.catalog_manifest(
+                        self.cfg["embedding"]
+                    ),
+                }
             ]
             return HTTPResponse(
                 200, (), json.dumps({"models": models}).encode(), request.url
@@ -1623,6 +1641,7 @@ class RefreshTests(RefreshFixture):
 class LegacyRecipeRefreshTests(RefreshFixture):
     document_count = 20
     seed_recipe_version = None
+    record_seed_embedding = False
 
     def test_legacy_recipe_stages_new_slot_with_full_vector_reuse(self):
         self.assertIsNone(self.bundle.recipe_version)
@@ -1634,6 +1653,10 @@ class LegacyRecipeRefreshTests(RefreshFixture):
             {"added": 0, "missing": 0, "changed": 0}, result["diff"]
         )
         self.assertEqual(identity.RECIPE_VERSION, self.bundle.recipe_version)
+        self.assertEqual(
+            chunks.embedding_identity(self.cfg["embedding"]),
+            self.bundle.embedding_identity,
+        )
         self.assertNotEqual("seed", self.state()["active"]["slot"])
         self.assertEqual(self.document_count, result["reused_documents"])
         self.assertEqual([], self.embedding_inputs)
@@ -1665,3 +1688,109 @@ class LegacyRecipeRefreshTests(RefreshFixture):
         self.assertEqual([], self.patches)
         self.assertEqual([], self.embedding_inputs)
         self.assertEqual({self.seed.index}, self.indexes.keys())
+
+
+class LegacyEmbeddingRefreshTests(RefreshFixture):
+    document_count = 20
+    record_seed_embedding = False
+
+    def test_unchanged_legacy_bundle_records_identity_on_first_nightly_refresh(
+        self,
+    ):
+        self.assertIsNone(self.bundle.embedding_identity)
+        self.extent(EXTENT_A)
+        result = self.run_window()
+
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual(
+            {"added": 0, "missing": 0, "changed": 0}, result["diff"]
+        )
+        self.assertEqual(self.document_count, result["reused_documents"])
+        self.assertEqual([], self.embedding_inputs)
+        active = self.state()["active"]
+        bundle = CatalogBundle.load(
+            Path(active["bundle_path"]),
+            expected_manifest_sha256=active["manifest"],
+        )
+        self.assertEqual(
+            chunks.embedding_identity(self.cfg["embedding"]),
+            bundle.embedding_identity,
+        )
+        self.assertEqual("unchanged", self.run_window(day=16)["status"])
+
+
+class EmbeddingIdentityRefreshTests(RefreshFixture):
+    def assert_identity_change_recomputes_all_documents(self):
+        self.extent(EXTENT_A)
+        self.set_window()
+        code, report = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertEqual("paused", report["status"])
+        self.assertEqual(
+            "catalog_embedding_identity_changed", report["reason"]
+        )
+        self.assertEqual([], self.embedding_inputs)
+        self.assertEqual({self.seed.index}, self.indexes.keys())
+
+        # Exercise the writer after proving the production guard rejects it.
+        with (
+            patch.object(
+                refresh, "CatalogBundle", wraps=CatalogBundle
+            ) as reader,
+            patch.object(vectors, "_admit", return_value=self.document_count),
+        ):
+            reader.load.side_effect = [
+                SimpleNamespace(embedding_identity=None),
+                DEFAULT,
+            ]
+            result = self.run_window(day=16)
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual(0, result["reused_documents"])
+        self.assertCountEqual(
+            [
+                embedding.document_text(row["title"], part)
+                for row in self.bundle.documents
+                for part in chunks.split(row["content"])
+            ],
+            self.embedding_inputs,
+        )
+
+    def test_model_change_keeps_the_previous_slot(self):
+        self.assertEqual("refreshed", self.run_window()["status"])
+        self.extent(EXTENT_A)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        state = self.state()
+        previous = state["previous"]
+        self.assertNotEqual("seed", previous["slot"])
+        self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (
+            embedding.C1_MODEL_DIGEST
+        )
+        with patch.object(refresh, "retire", wraps=refresh.retire) as retire:
+            report = self.run_window(day=17)
+        self.assertEqual(
+            "catalog_embedding_identity_changed", report["reason"]
+        )
+        retire.assert_not_called()
+        self.assertEqual(state, self.state())
+        self.assertIn(refresh.name(previous["slot"]), self.standbys)
+        self.assertIn(refresh.release_index(previous), self.indexes)
+
+    def test_model_digest_change_misses_every_document(self):
+        self.cfg["embedding"][embedding.CATALOG_MANIFEST] = (
+            embedding.C1_MODEL_DIGEST
+        )
+        self.assert_identity_change_recomputes_all_documents()
+
+    def test_model_reference_change_misses_every_document(self):
+        with patch.object(embedding, "MODEL", "fixture-embedding:alternate"):
+            self.assert_identity_change_recomputes_all_documents()
+
+    def test_document_template_change_misses_every_document(self):
+        with patch.object(
+            embedding, "DOCUMENT_TEMPLATE", "{title}\n{content}"
+        ):
+            self.assert_identity_change_recomputes_all_documents()
+
+    def test_chunk_settings_change_misses_every_document(self):
+        with patch.dict(chunks.PROFILE, {"length.boundary.enabled": "false"}):
+            self.assert_identity_change_recomputes_all_documents()

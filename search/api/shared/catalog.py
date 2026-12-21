@@ -99,7 +99,7 @@ def _verified_rows(path, manifest_sha256, path_name):
     uid = os.geteuid()
     manifest = _read_manifest(path, uid, manifest_sha256)
     artifact = manifest["artifacts"][path_name]
-    lines = _secure_gzip_lines(
+    lines, _ = _secure_gzip_lines(
         path / path_name,
         expected_uid=uid,
         expected_sha256=artifact["sha256"],
