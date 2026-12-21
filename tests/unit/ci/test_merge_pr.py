@@ -58,26 +58,24 @@ class Commands:
         self.stale_views = 0
         self.after_push = {}
         self.main_runs = []
+        self.main_attempts = {}
         self.pr_run_overrides = {}
 
     def main_workflow_runs(self, path):
         route = urlsplit(path)
         workflow = route.path.split("/")[-2]
         filters = parse_qs(route.query)
-        assert filters == {
-            "per_page": ["1"],
-            "branch": ["main"],
-            "status": ["completed"],
-            "event": filters["event"],
-        }
+        (status,) = filters.get("status", [None])
+        (per_page,) = filters["per_page"]
+        assert filters["branch"] == ["main"]
         return {
             "workflow_runs": [
                 run
                 for filename, run in reversed(self.main_runs)
                 if filename == workflow
                 and run["event"] in filters["event"]
-                and run["status"] == "completed"
-            ][:1]
+                and status in (None, run["status"], run["conclusion"])
+            ][: int(per_page)]
         }
 
     def main_run(self, workflow, event, conclusion, *, status="completed"):
@@ -217,7 +215,10 @@ class Commands:
             assert isinstance(output, str if text else bytes)
             return output
         if args[1] == "api":
-            return json.dumps(self.api(args[2]))
+            path = args[2]
+            if path in self.main_attempts:
+                return json.dumps(self.main_attempts[path])
+            return json.dumps(self.api(path))
         return json.dumps(self.pr(args[2], int(args[3]), *args[6:]))
 
 
@@ -314,6 +315,39 @@ def test_latest_completed_main_run_across_events(fake, capsys):
     fake.main_run(image, "pull_request", "success")
     assert result(capsys, 5)["runs"] == [failure]
     fake.main_run(image, "push", "success")
+    assert result(capsys, 0)["merge_commit"] == MERGE
+
+
+@pytest.mark.parametrize("conclusion", ["cancelled", "skipped"])
+def test_main_requires_a_decisive_workflow_result(fake, capsys, conclusion):
+    workflow = "ci.yml"
+    failure = fake.main_run(workflow, "push", "failure")
+    fake.main_run(workflow, "push", conclusion)
+    assert result(capsys, 5)["runs"] == [failure]
+    fake.main_run(workflow, "push", "success")
+    assert result(capsys, 0)["merge_commit"] == MERGE
+
+
+@pytest.mark.parametrize(
+    ("status", "conclusion"),
+    [("in_progress", None), ("completed", "cancelled")],
+)
+def test_main_uses_latest_decisive_attempt_during_rerun(
+    fake, capsys, status, conclusion
+):
+    workflow = "ci.yml"
+    fake.main_run(workflow, "push", "success")
+    failure = fake.main_run(workflow, "push", "failure")
+    _, run = fake.main_runs[-1]
+    attempts = f"repos/{merge_pr.REPO}/actions/runs/{run['id']}/attempts"
+    fake.main_attempts[f"{attempts}/1"] = run.copy()
+    fake.main_attempts[f"{attempts}/2"] = run | {
+        "run_attempt": 2,
+        "conclusion": "skipped",
+    }
+    run.update(run_attempt=3, status=status, conclusion=conclusion)
+    assert result(capsys, 5)["runs"] == [failure]
+    run.update(status="completed", conclusion="success")
     assert result(capsys, 0)["merge_commit"] == MERGE
 
 

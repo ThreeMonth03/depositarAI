@@ -8,7 +8,6 @@ from pathlib import Path
 from scripts.ci import main_workflows
 
 LABELS = ["bug", "area:ci", "priority:P1"]
-OUTCOMES = main_workflows.FAILED | {"success"}
 
 
 def api(repo, path, *flags, payload=None):
@@ -120,7 +119,7 @@ def handle(event, request):
         event["action"] == "completed"
         and run["head_branch"] == "main"
         and run["event"] in main_workflows.EVENTS
-        and run["conclusion"] in OUTCOMES
+        and run["conclusion"] in main_workflows.DECISIVE
         and name in main_workflows.workflows().values()
     ):
         return
@@ -130,8 +129,7 @@ def handle(event, request):
         run
     ):
         run = latest
-    if run["conclusion"] in OUTCOMES:
-        report(request, name, run)
+    report(request, name, run)
 
 
 def main():

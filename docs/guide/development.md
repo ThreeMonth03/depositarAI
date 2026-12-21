@@ -396,11 +396,15 @@ contribution body and GitHub's closing references against standalone
 `Closes #123` lines in the Issue section. It refuses third-party PRs,
 Dependabot included; the maintainer handles those.
 
-Before rebasing and again before squashing, the helper checks the latest
-completed push or scheduled run on `main` for each required workflow listed
-in `scripts/ci/main-workflows.json`. A failure or timeout holds the PR with
-`main_red` and the failing run URLs in the JSON `runs` list. The PR that
-restores `main` may carry `status:fixes-main` to bypass this gate.
+Before rebasing and again before squashing, the helper looks for the latest
+success, failure, or timeout from a push or scheduled run on `main` for each
+workflow in `scripts/ci/main-workflows.json`. For the newest 100 runs per event
+type, it checks runs from newest to oldest and walks back through earlier
+attempts when the latest attempt is inconclusive. If that page yields no
+decisive result, it looks for older runs whose latest attempt is decisive.
+A failure or timeout holds the PR with `main_red` and the failing run URLs
+in the JSON `runs` list. The PR that restores `main` may carry
+`status:fixes-main` to bypass this gate.
 Keep that list and the alert workflow's trigger in sync with required jobs
 when branch protection changes.
 
