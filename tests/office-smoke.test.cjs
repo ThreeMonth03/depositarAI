@@ -59,6 +59,7 @@ test("rejects missing, conflicting and malformed arguments", () => {
     [...base, "--temp-base=", "query"],
     [...base, "--bogus", "query"],
     ["--entry", "file:profile.json", "--output", "evidence", "query"],
+    ["--entry", "http://example.test/", "--output", "evidence", "query"],
     [
       "--entry",
       `https://token@${entry.host}/`,
