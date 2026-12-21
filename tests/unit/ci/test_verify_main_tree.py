@@ -2,6 +2,8 @@
 
 import io
 import json
+import os
+import subprocess
 from urllib.parse import urlencode
 
 import pytest
@@ -271,12 +273,43 @@ def test_job_log_keeps_token_off_redirects(monkeypatch):
     assert not request.headers
 
 
-def stub_main(monkeypatch, revisions, verify_tree=None):
-    monkeypatch.setenv("GITHUB_SHA", MERGE)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
-    monkeypatch.setattr(
-        verify_main_tree, "git_revision", revisions.__getitem__
+@pytest.fixture
+def push_checkout(monkeypatch, tmp_path):
+    def git(*args):
+        return subprocess.check_output(
+            ["git", *args], cwd=tmp_path, text=True, timeout=10
+        ).strip()
+
+    for name in tuple(os.environ):
+        if name.startswith("GIT_"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    git("init", "--quiet", "--template=")
+    git(
+        "-c",
+        "user.name=CI fixture",
+        "-c",
+        "user.email=ci@example.test",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        "Fixture push",
     )
+    commit, tree = git("rev-parse", "HEAD", "HEAD^{tree}").splitlines()
+    output = tmp_path / "github-output"
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_SHA", commit)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    for name in ("CI_BASE_SHA", "CI_DIVERGENCE_SET", "CI_VERIFY_MAIN_TREE"):
+        monkeypatch.delenv(name, raising=False)
+    return commit, tree, output
+
+
+def stub_verify_tree(monkeypatch, verify_tree=None):
     calls = []
     monkeypatch.setattr(
         verify_main_tree,
@@ -286,16 +319,18 @@ def stub_main(monkeypatch, revisions, verify_tree=None):
     return calls
 
 
-def test_main_verifies_checked_out_push_commit(monkeypatch):
-    calls = stub_main(monkeypatch, {"HEAD": MERGE, "HEAD^{tree}": TREE})
+def test_main_verifies_checked_out_push_commit(monkeypatch, push_checkout):
+    expected_commit, expected_tree, output = push_checkout
+    calls = stub_verify_tree(monkeypatch)
     assert verify_main_tree.main() == 0
     ((request, read_log, commit, tree),) = calls
     assert (request.args, read_log.args, commit, tree) == (
         ("o/r",),
         ("o/r",),
-        MERGE,
-        TREE,
+        expected_commit,
+        expected_tree,
     )
+    assert output.read_text(encoding="utf-8") == "mode=full\n"
 
 
 def fail_tree(*_args):
@@ -303,17 +338,20 @@ def fail_tree(*_args):
 
 
 @pytest.mark.parametrize(
-    ("revisions", "verify_tree", "message"),
+    ("matches_checkout", "verify_tree", "message"),
     [
-        ({"HEAD": OTHER}, None, "checkout differs from the push commit"),
-        ({"HEAD": MERGE, "HEAD^{tree}": TREE}, fail_tree, "tree differs"),
+        (False, None, "checkout differs from the push commit"),
+        (True, fail_tree, "tree differs"),
     ],
     ids=["checkout", "verification"],
 )
+@pytest.mark.usefixtures("push_checkout")
 def test_main_reports_failures(
-    monkeypatch, capsys, revisions, verify_tree, message
+    monkeypatch, capsys, matches_checkout, verify_tree, message
 ):
-    stub_main(monkeypatch, revisions, verify_tree)
+    if not matches_checkout:
+        monkeypatch.setenv("GITHUB_SHA", OTHER)
+    stub_verify_tree(monkeypatch, verify_tree)
     assert verify_main_tree.main() == 1
     assert (
         capsys.readouterr().err
@@ -321,10 +359,14 @@ def test_main_reports_failures(
     )
 
 
+@pytest.mark.usefixtures("push_checkout")
 def test_main_requires_push_environment(monkeypatch, capsys):
     monkeypatch.delenv("GITHUB_SHA", raising=False)
     assert verify_main_tree.main() == 1
-    assert "Main tree verification failed" in capsys.readouterr().err
+    assert (
+        capsys.readouterr().err
+        == "Main tree verification failed: 'GITHUB_SHA'\n"
+    )
 
 
 def test_git_revision_resolves_one_revision(monkeypatch):
@@ -426,11 +468,12 @@ def test_main_mode_requires_positive_evidence(github, case, expected):
     )
 
 
-def test_main_mode_only_emits_even_without_tree_proof(monkeypatch, tmp_path):
-    calls = stub_main(monkeypatch, {"HEAD": MERGE})
-    output = tmp_path / "outputs"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+def test_main_mode_only_emits_even_without_tree_proof(
+    monkeypatch, push_checkout
+):
+    _, _, output = push_checkout
+    calls = stub_verify_tree(monkeypatch)
     monkeypatch.setenv("CI_VERIFY_MAIN_TREE", "false")
     assert verify_main_tree.main() == 0
-    assert output.read_text() == "mode=full\n"
+    assert output.read_text(encoding="utf-8") == "mode=full\n"
     assert calls == []
