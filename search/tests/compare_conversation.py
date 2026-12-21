@@ -100,7 +100,23 @@ def _record_api(base, names, group):
                     self.model.return_value["visible_output"]
                 )
             rows.append(row)
-            return super().send(clarification=clarification, **body)
+            response = super().send(clarification=clarification, **body)
+            if (
+                self.model is not None
+                and self.slot_fixture
+                and self.model.call_args
+            ):
+                from search.tests.conversation_test_support import (
+                    fixture_roles,
+                )
+
+                mentions = json.loads(self.model.call_args.args[1]).get(
+                    "mentions"
+                )
+                if mentions:
+                    row["roles"] = fixture_roles(mentions, self.slot_fixture)
+                    row["preserve_fields"] = self.slot_fixture[2]
+            return response
 
     selected = names or _added_api_methods(base, modules)
     _run_recording(RecordingTest, selected)
@@ -211,6 +227,7 @@ def _narratives(path):
         yield {
             "id": f"narratives/{index}",
             "request": {"query": query},
+            "roles": ["exclude"] if files != "keep" else [],
             "model": {
                 "action": "new_search",
                 "topic": topic,
@@ -233,6 +250,7 @@ def _multi_turn(path):
                 "session": f"historical/{session}",
                 "request": {"query": row["query"]},
                 "model": row["model"],
+                "roles": row.get("roles", []),
             }
 
 
@@ -261,15 +279,27 @@ def _fake_model(backend, row):
             return plan(payload)
         return await backend_call(operation, payload, timeout)
 
+    def generate(_prompt, message, _schema, **_kwargs):
+        mentions = json.loads(message).get("mentions")
+        reply = model
+        if mentions and row.get("roles"):
+            from search.tests.conversation_test_support import with_slot_reply
+
+            reply = with_slot_reply(
+                model,
+                mentions,
+                row["roles"],
+                preserve_fields=row.get("preserve_fields", False),
+            )
+        assert not mentions or "mention_roles" in reply, (row["id"], mentions)
+        return {"status": "ok", "visible_output": json.dumps(reply)}
+
     with (
         patch.object(backend, "call", call),
         patch("search.api.conversation.worker.ModelTransport"),
         patch("search.api.conversation.worker.LocalPlanner") as worker,
     ):
-        worker.return_value.generate.return_value = {
-            "status": "ok",
-            "visible_output": json.dumps(model),
-        }
+        worker.return_value.generate.side_effect = generate
         yield
 
 

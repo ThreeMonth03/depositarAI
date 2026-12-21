@@ -211,6 +211,11 @@ class PlanRequest(TurnRequest):
     shown_periods: list[ShownPeriod] = Field(
         default_factory=list, max_length=20, exclude_if=lambda value: not value
     )
+    # Read mentions from the user's wording when calendar preparation
+    # rewrites the query shown to the planner.
+    mention_query: str | None = Field(
+        default=None, max_length=512, exclude_if=lambda value: value is None
+    )
     value_question: bool = False
     retry_after: (
         Literal[

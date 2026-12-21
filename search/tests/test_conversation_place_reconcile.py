@@ -4,7 +4,10 @@ from itertools import product
 from unittest.mock import patch
 
 from search.api.retrieval.engine import RetrievalEngine
-from search.tests.conversation_test_support import ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    ConversationHTTPCase,
+    slot_replies,
+)
 from search.tests.test_conversation_decisions import decision
 
 NAMES = (
@@ -173,6 +176,7 @@ class PlaceReconcileTests(ConversationHTTPCase):
                 )
                 self.assert_outcome(reply, county, role="county")
 
+    @slot_replies("include_only")
     def test_identifier_fallback(self):
         for query, area, labels, fmt in IDENTIFIERS:
             with self.subTest(query=query):

@@ -95,14 +95,23 @@ def stated_condition_notice(query, state, previous=None, *, satisfied=()):
     return omitted_notice(values) if values else None
 
 
-def stated_condition_labels(query, state, previous, satisfied):
-    values = list(_missing_years(query, state, previous, satisfied))
-    values.extend(_missing_files(without_titles(query), state, "formats"))
-    values.extend(_missing_files(without_titles(query), state, "extensions"))
-    return values
+def stated_condition_labels(
+    query, state, previous, satisfied, *, original=None, format_original=None
+):
+    text = without_titles(query)
+    original = without_titles(original) if original is not None else None
+    if format_original is not None:
+        format_original = without_titles(format_original)
+    return [
+        *_missing_years(query, state, previous, satisfied),
+        *_missing_files(
+            text, state, "formats", original=format_original or original
+        ),
+        *_missing_files(text, state, "extensions", original=original),
+    ]
 
 
-def _missing_files(text, state, field):
+def _missing_files(text, state, field, *, original=None):
     formats = field == "formats"
     names = stated_formats if formats else suffix_names
     prefix = "" if formats else "."
@@ -111,6 +120,10 @@ def _missing_files(text, state, field):
     exclude = set(getattr(condition, "exclude", ()))
     negative, withdrawn = file_polarities(text, field)
     named = names(text) - names(state.topic) - optional_members(text, field)
+    if original is not None:
+        # Masking can expose a broader format or leave a list separator
+        # that looks like an extension.
+        named &= names(original)
     if formats:
         named -= format_subjects(text)
         primary, alternatives = format_evidence(text)
@@ -410,7 +423,13 @@ _OMISSION_PREFIX = "未套用的條件："
 
 
 def omitted_notice(values, explanation=None):
-    values = [_omission_label(value) for value in values]
+    values = [
+        label
+        for label in dict.fromkeys(map(_omission_label, values))
+        if any(char.isalnum() for char in label.removeprefix("排除"))
+    ]
+    if not values:
+        return NoticeText("")
     return coded(
         "conditions_omitted",
         f"{_OMISSION_PREFIX}{'、'.join(values)}。"

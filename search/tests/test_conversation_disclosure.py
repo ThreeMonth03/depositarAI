@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Iterator
+from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -9,7 +10,7 @@ import pytest
 from search.api.conversation import engine
 from search.api.conversation.calendar import corrected_range_notice
 from search.api.conversation.civil_dates import CalendarText
-from search.api.conversation.commit import PreparedTurn
+from search.api.conversation.commit import PreparedTurn, pack_search_notices
 from search.api.conversation.disclosure import (
     disclose_missing_conditions,
     missing_stated_places,
@@ -30,7 +31,11 @@ from search.api.conversation.wire_types import (
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared.backend import BackendFailure
 from search.api.shared.dates import Interval
-from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
+from search.tests.conversation_test_support import (
+    CLOCK,
+    ConversationHTTPCase,
+    slot_replies,
+)
 from search.tests.fixtures import PLAN, formats, include
 
 
@@ -38,6 +43,7 @@ from search.tests.fixtures import PLAN, formats, include
 def api(request):
     case = ConversationHTTPCase()
     case.setUp()
+    case.slot_fixture = getattr(request.function, "slot_fixture", None)
     request.addfinalizer(case.doCleanups)
     case.enterContext(patch.object(RetrievalEngine, "supports_place", True))
     return case
@@ -71,6 +77,18 @@ def assert_omitted(reply, *operands):
         ), reply
 
 
+def fixture_notices(api, notices):
+    prepare = engine.ConversationEngine._prepare_turn
+
+    async def append(turn, *args, **kwargs):
+        prepared = await prepare(turn, *args, **kwargs)
+        return replace(prepared, notices=[*prepared.notices, *notices])
+
+    api.enterContext(
+        patch.object(engine.ConversationEngine, "_prepare_turn", append)
+    )
+
+
 @pytest.mark.parametrize(
     ("query", "field", "used", "additional"),
     [
@@ -85,6 +103,7 @@ def assert_omitted(reply, *operands):
         ("潮線掃描清冊請用 .laz 和 .xyz", "extensions", "laz", "xyz"),
     ],
 )
+@slot_replies("include_add", "include_add")
 def test_grounded_file_lists_rescue_additional_members(
     api, query, field, used, additional
 ):
@@ -210,6 +229,7 @@ def test_descriptive_switch_keep_drops_old_conditions(
     assert reply["notices"] == []
 
 
+@slot_replies("not_condition")
 def test_switch_discloses_named_format_that_was_not_carried(api):
     topic = "dune migration"
     quote = "keep the same CSV format"
@@ -281,6 +301,19 @@ def test_invented_planner_conditions_are_silent(api):
         ("拿掉 .laz", "extensions", ["laz", "xyz"], include("laz"), ["xyz"]),
     ],
 )
+@slot_replies(
+    "withdraw",
+    variants={
+        ("XLSX", "TSV"): (
+            "withdraw",
+            "include_only",
+        ),
+        ("CSV", "JSON"): (
+            "withdraw",
+            "include_only",
+        ),
+    },
+)
 def test_a_named_file_withdrawal_is_applied(
     api, query, field, old, edit, expected
 ):
@@ -308,6 +341,7 @@ def test_a_named_file_withdrawal_is_applied(
         ("改查攔砂壩巡檢，期間改成 2017 年", "攔砂壩巡檢", "期間"),
     ],
 )
+@slot_replies("single")
 def test_switch_period_operand_overrides_facet_only_keep(
     api, query, topic, quote
 ):
@@ -385,6 +419,7 @@ def _assert_written_values(reply, previous, written, permitted_notices):
         ("截至 2013 年", "截至 2013 年", "end", "2013", ("1999", "2013")),
     ],
 )
+@slot_replies("single")
 def test_open_bound_keeps_main_state_and_discloses_written_cue(
     api, query, quote, role, year, planned
 ):
@@ -442,6 +477,9 @@ def test_coverage_state_and_labels_only_use_written_operands(
         topic=None,
         time={**_PRIOR_SPAN, **proposals[planner_operand]},
         decisions={"time": decision("set", year)},
+        mention_roles={
+            "1": {"role": other if planner_operand == "inverted" else role}
+        },
     )
     _assert_written_values(
         reply,
@@ -487,7 +525,8 @@ def test_qualifier_switch_keeps_the_previous_subject(
         ),
     ],
 )
-def test_switch_applies_written_year_with_competing_keep(
+@slot_replies("not_time")
+def test_switch_keeps_coverage_when_the_written_year_is_incidental(
     api, query, topic, quote
 ):
     previous = {
@@ -504,8 +543,8 @@ def test_switch_applies_written_year_with_competing_keep(
             "time": decision("keep", quote),
         },
     )
-    assert reply["state"]["time"] == {"start": "1978", "end": "1978"}
-    assert reply["notices"] == []
+    assert reply["state"]["time"] == previous["time"]
+    assert_omitted(reply, "1978")
 
 
 @pytest.mark.parametrize(
@@ -544,6 +583,9 @@ def test_place_miss_discloses_the_unapplied_area(
         ("觀測期間請到 2014 年為止", "2014"),
     ],
 )
+@slot_replies(
+    "not_time", variants={("2014",): ("single",), ("2014 年",): ("single",)}
+)
 def test_missed_written_time_names_the_operand(api, query, expected):
     reply = run_search(
         api,
@@ -569,27 +611,15 @@ def test_restored_coverage_has_no_applied_range_claim(api):
         "topic": "marsh elevation",
         "time": {"start": "2000", "end": "2009"},
     }
-    query = "Do not use the stretch between 2018 and 2012."
-    plan = TurnPlan.model_validate(
-        {
-            **PLAN,
-            "action": "refine",
-            "topic": None,
-            "time_op": "set",
-            "time": {"start": "2012", "end": "2018"},
-        }
+    fixture_notices(api, [corrected_range_notice("2012", "2018")])
+    reply = run_search(
+        api,
+        "Do not use the stretch between 2018 and 2012.",
+        previous=previous,
+        action="refine",
+        topic=None,
+        mention_roles={"1": {"role": "excluded"}, "2": {"role": "excluded"}},
     )
-    prepared = PreparedTurn(
-        plan,
-        calendar=CalendarText(query, excluded_range=("2012", "2018")),
-        notices=[corrected_range_notice("2012", "2018")],
-    )
-    with patch.object(
-        engine.ConversationEngine, "_prepare_turn", return_value=prepared
-    ):
-        response = api.send(query=query, state=previous)
-    assert response.status_code == 200, response.text
-    reply = response.json()
     assert reply["state"]["time"] == previous["time"]
     assert all(
         item.get("code") != "range_corrected"
@@ -600,23 +630,23 @@ def test_restored_coverage_has_no_applied_range_claim(api):
 
 def test_backstop_merges_with_omissions_at_the_notice_cap(api):
     query = "Look up orchard drainage with JSON and GeoPackage exports."
-    raw_plan = TurnPlan.model_validate(
-        {**PLAN, "topic": "orchard drainage", "formats": include("CSV")}
-    )
-    prepared = PreparedTurn(
-        raw_plan.model_copy(update={"formats": "keep"}),
-        notices=[
+    fixture_notices(
+        api,
+        [
             omitted_notice([label])
             for label in ("GEOJSON", "XLSX", ".txt", "PDF")
         ],
-        raw_plan=raw_plan,
     )
-    with patch.object(
-        engine.ConversationEngine, "_prepare_turn", return_value=prepared
-    ):
-        response = api.send(query=query)
-    assert response.status_code == 200, response.text
-    reply = response.json()
+    reply = run_search(
+        api,
+        query,
+        topic="orchard drainage",
+        formats=include("CSV"),
+        mention_roles={
+            "1": {"role": "not_condition"},
+            "2": {"role": "not_condition"},
+        },
+    )
     assert len(reply["notices"]) == 4
     assert_omitted(reply, "GPKG", "GEOJSON", "XLSX", ".txt", "PDF")
     assert all("CSV" not in notice for notice in reply["notices"])
@@ -631,6 +661,7 @@ def test_backstop_merges_with_omissions_at_the_notice_cap(api):
     ("wording", "mode"),
     [("both .kml and .kmz", "all"), ("either .kml or .kmz", "any")],
 )
+@slot_replies("include_add", "include_add")
 def test_written_suffix_group_mode_applies_without_notice(api, wording, mode):
     reply = run_search(
         api,
@@ -651,26 +682,17 @@ def test_commit_keeps_the_quoted_endpoint(api, grounded, end):
         "topic": "sand transport",
         "time": {"start": "1999", "end": "2022"},
     }
-    plan = TurnPlan.model_validate(
-        {
-            **PLAN,
-            "action": "refine",
-            "topic": None,
-            "time_op": "set",
-            "time": {"start": "1999", "end": "2016"},
-            "decisions": {"time": decision("set", "through 2016")}
-            if grounded
-            else None,
-        }
+    reply = run_search(
+        api,
+        query,
+        previous=previous,
+        action="refine",
+        topic=None,
+        mention_roles={
+            "1": {"role": "not_time" if grounded else "end"},
+            "2": {"role": "end" if grounded else "not_time"},
+        },
     )
-    with patch.object(
-        engine.ConversationEngine,
-        "_prepare_turn",
-        return_value=PreparedTurn(plan),
-    ):
-        response = api.send(query=query, state=previous)
-    assert response.status_code == 200, response.text
-    reply = response.json()
     assert reply["state"]["time"] == {"start": "1999", "end": end}
     assert_omitted(reply, "2012" if grounded else "2016")
 
@@ -704,6 +726,22 @@ def test_invented_area_claim_is_removed(api):
         response = api.send(query=topic)
     assert response.status_code == 200, response.text
     assert response.json()["notices"] == []
+
+
+def test_omitted_notice_discards_blank_and_punctuation_only_labels():
+    assert not omitted_notice(["", ".", "！？", " [ ] "])
+    notice = omitted_notice([".", "CSV", "CSV。", " [ ] "])
+    assert notice == "未套用的條件：CSV。"
+    assert notice.items[0]["params"]["labels"] == [
+        {"kind": "literal", "value": "CSV"}
+    ]
+
+
+def test_pack_search_notices_drops_empty_omissions_before_packing():
+    labels = ("CSV", "JSON", ".txt", "2012")
+    notices = [omitted_notice([label]) for label in labels]
+    empty = omitted_notice(["", "！？"])
+    assert pack_search_notices([empty, *notices, empty]) == notices
 
 
 def test_notice_merge_preserves_quantity_notice_at_capacity():
@@ -761,9 +799,10 @@ def test_retry_retains_original_decoded_operands(topic_repair):
     [
         ("Find the 1998 Coastal Flood Census.", "Coastal Flood Census 1998"),
         ("找1998海岸淹水普查报告。", "1998海岸淹水普查報告"),
-        ('Find "Wetland Baseline 1986"', "Wetland Baseline"),
+        ('Find "Wetland Baseline 1986"', "Wetland Baseline 1986"),
     ],
 )
+@slot_replies("title")
 def test_title_year_is_accounted_for_as_a_subject(api, query, topic):
     reply = run_search(api, query, topic=topic)
     assert reply["state"]["topic"] == topic
@@ -771,6 +810,7 @@ def test_title_year_is_accounted_for_as_a_subject(api, query, topic):
     assert reply["notices"] == []
 
 
+@slot_replies("withdraw")
 def test_inverted_format_withdrawal_does_not_reinstate_the_member(api):
     reply = run_search(
         api,
@@ -780,31 +820,34 @@ def test_inverted_format_withdrawal_does_not_reinstate_the_member(api):
         previous={"topic": "石灰岩地形", "formats": formats(["CSV", "ODS"])},
         formats=include("ODS"),
     )
-    assert reply["state"]["formats"] is None
+    assert reply["state"]["formats"] == formats(["CSV"])
     assert reply["notices"] == []
 
 
 def test_replacement_preserves_an_independent_exclusion(api):
-    api.backend.plan = {
-        **PLAN,
-        "action": "refine",
-        "topic": None,
-        "formats": include("PDF", exclude=["ZIP"]),
-    }
-    reply = api.send(
-        query="Replace CSV with PDF, and exclude ZIP",
-        state={"topic": "Runoff", "formats": formats(["CSV"])},
-    ).json()
+    reply = run_search(
+        api,
+        "Replace CSV with PDF, and exclude ZIP",
+        previous={"topic": "Runoff", "formats": formats(["CSV"])},
+        action="refine",
+        topic=None,
+        mention_roles={
+            "1": {"role": "withdraw"},
+            "2": {"role": "include_only"},
+            "3": {"role": "exclude"},
+        },
+    )
     assert reply["state"]["formats"] == formats(["PDF"], exclude=["ZIP"])
     assert reply["notices"] == []
 
 
+@slot_replies("not_time")
 def test_quoted_date_operand_can_be_disclosed(api):
     reply = run_search(
         api, "Search runoff totals for '2020'", topic="runoff totals"
     )
     assert reply["state"]["time"] is None
-    assert_omitted(reply, "period 2020")
+    assert_omitted(reply, "2020")
 
 
 def test_grounded_closed_endpoint_is_compared_to_the_committed_endpoint():

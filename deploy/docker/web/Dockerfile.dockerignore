@@ -38,6 +38,7 @@
 !search/api/conversation/file_edits.py
 !search/api/conversation/file_grounding.py
 !search/api/conversation/planner_models.py
+!search/api/conversation/mention_slots.py
 !search/api/conversation/public_replies.py
 !search/api/conversation/turn_replies.py
 !search/api/conversation/wire_types.py

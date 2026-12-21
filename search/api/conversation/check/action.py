@@ -628,7 +628,9 @@ def subject_action(plan, request):
 def validate_proposal(output):
     """Validate lengths and action shape before accepting a proposal."""
     PlannerTurnPlan.model_validate(output)
-    return TurnPlan.model_validate(output)
+    plan = TurnPlan.model_validate(output)
+    plan.mention_signature = None
+    return plan
 
 
 def missing_refine_topic(plan, state):

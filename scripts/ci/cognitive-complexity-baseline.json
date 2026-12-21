@@ -66,7 +66,6 @@
       "preserve_search_subject": 18
     },
     "search/api/conversation/check/time.py": {
-      "_calendar_plan": 16,
       "_check_time": 16
     },
     "search/api/conversation/civil_dates.py": {

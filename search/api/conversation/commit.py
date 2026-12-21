@@ -63,6 +63,7 @@ from .wire_types import SearchState, TurnRequest
 
 if TYPE_CHECKING:
     from .extract import TextEvidence, TurnEvidence
+    from .mention_edits import SlotEdits
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,7 @@ class PreparedTurn:
     conditions_checked: bool = False
     evidence: "TurnEvidence[TextEvidence | None] | None" = None
     raw_plan: TurnPlan | None = None
+    slots: "SlotEdits | None" = None
 
 
 @dataclass(frozen=True)
@@ -172,7 +174,8 @@ def closed_replacement_period(query, calendar, *, ignore_rolling=False):
     return None
 
 
-def _applied_state(plan, request, calendar, time_omission, switch_topic):
+def _applied_state(plan, request, prepared, time_omission):
+    calendar = prepared.calendar
     if isinstance(request, ChoiceTurn):
         plan = _verified_choice_plan(plan, request)
     plan, omissions = _drop_conflicting_files(plan, request.state)
@@ -185,7 +188,7 @@ def _applied_state(plan, request, calendar, time_omission, switch_topic):
     if plan.topic and plan.action == Action.NEW_SEARCH:
         if cues.keeps_switch_filters(request.query):
             application = plan.model_copy(update={"action": "refine"})
-        elif switch_topic and (
+        elif prepared.switch_topic and (
             previous.time or previous.place or previous.place_anchor
         ):
             application = plan.model_copy(update={"action": "refine"})
@@ -195,6 +198,7 @@ def _applied_state(plan, request, calendar, time_omission, switch_topic):
     state = application.apply(previous)
     if (
         calendar is not None
+        and not (prepared.slots and "time" in prepared.slots.fields)
         and not (plan.decisions and plan.decisions.time)
         and not calendar.reason
         and not date_is_title(request.query)
@@ -438,13 +442,7 @@ def commit_search(
     unavailable,
     time_omission,
 ) -> CommittedSearch | TurnResponse:
-    committed = _applied_state(
-        prepared.plan,
-        request,
-        prepared.calendar,
-        time_omission,
-        prepared.switch_topic,
-    )
+    committed = _applied_state(prepared.plan, request, prepared, time_omission)
     plan, state = committed.plan, committed.state
     area_state = check_area(
         plan,
@@ -536,9 +534,9 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
 
 def merge_disclosure_notices(notices, missing):
     """Give missing operands priority within the four-notice limit."""
-    if not missing:
-        return pack_search_notices(notices)
     extra = condition_notices.omitted_notice(missing)
+    if not extra:
+        return pack_search_notices(notices)
     for index, notice in enumerate(notices):
         if merged := condition_notices.merge_omitted_notice(notice, extra):
             return pack_search_notices(
@@ -549,6 +547,7 @@ def merge_disclosure_notices(notices, missing):
 
 def pack_search_notices(notices):
     """Keep disclosures first and pack overflow into the last notice."""
+    notices = list(filter(None, notices))
     return (
         [*notices[:3], join_notices(notices[3:])]
         if len(notices) > 4
@@ -645,10 +644,12 @@ def _finish_legacy_notices(
     notices = list(dict.fromkeys(notices))
     if not (decisions and decisions.format):
         notices = condition_notices.named_format_notices(notices, query)
-    if len(notices) > 4:
-        notices[3:] = [join_notices(notices[3:])]
     return condition_notices.add_stated_notices(
-        notices, state, calendar, query, decisions=decisions
+        pack_search_notices(notices),
+        state,
+        calendar,
+        query,
+        decisions=decisions,
     )
 
 

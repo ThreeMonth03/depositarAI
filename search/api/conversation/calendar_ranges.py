@@ -235,6 +235,39 @@ def _english_month_value(month, year):
     return f"{year}-{_ENGLISH_MONTHS[month.lower()]:02d}"
 
 
+def english_date_mentions(query):
+    """Read English month/day dates without replacing their written spans."""
+    used = []
+    for match in _ENGLISH_DAY_DATE.finditer(query):
+        value = _english_month_value(match["month"], match["year"])
+        yield match.span(), f"{value}-{int(match['day']):02d}"
+        used.append(match.span())
+    for match in _ENGLISH_MONTH_RANGE.finditer(query):
+        yield from _english_range_mentions(match, used)
+        used.append(match.span())
+    for match in _ENGLISH_MONTH_DATE.finditer(query):
+        if not _within_any(match.start(), used):
+            yield match.span(), _english_month_value(*match.groups())
+
+
+def _english_range_mentions(match, used):
+    first = match["first_year"] or match["last_year"]
+    if first is None:
+        return
+    last = match["last_year"] or first
+    for side, year in (("first", first), ("last", last)):
+        start = match.start(side)
+        if _within_any(start, used):
+            continue
+        end = match.end(side + "_year")
+        span = start, match.end(side) if end == -1 else end
+        yield span, _english_month_value(match[side], year)
+
+
+def _within_any(position, spans):
+    return any(start <= position < end for start, end in spans)
+
+
 def _english_mixed_endpoint(text):
     parts = text.split()
     return _english_month_value(*parts) if len(parts) == 2 else f"{text}年"

@@ -357,6 +357,10 @@
         "extensions": "keep",
         "reason": "none"
       }
+    ],
+    "roles": [
+      "withdraw",
+      "include_only"
     ]
   },
   "applied-replacement-en": {
@@ -434,6 +438,10 @@
         "extensions": "keep",
         "reason": "none"
       }
+    ],
+    "roles": [
+      "withdraw",
+      "include_only"
     ]
   },
   "suffix-withdrawal-en": {
@@ -508,6 +516,9 @@
         "extensions": "clear",
         "reason": "none"
       }
+    ],
+    "roles": [
+      "withdraw"
     ]
   },
   "mixed-suffix-and-date-zh": {
@@ -590,6 +601,11 @@
         "extensions": "keep",
         "reason": "none"
       }
+    ],
+    "roles": [
+      "start",
+      "end",
+      "include_add"
     ]
   },
   "suffix-removal-zh": {
@@ -669,6 +685,9 @@
         "extensions": "keep",
         "reason": "none"
       }
+    ],
+    "roles": [
+      "withdraw"
     ]
   },
   "coverage-format-browse-en": {
@@ -738,6 +757,11 @@
         "extensions": "keep",
         "reason": "none"
       }
+    ],
+    "roles": [
+      "start",
+      "end",
+      "include_only"
     ]
   },
   "coverage-format-browse-zh": {
@@ -807,6 +831,11 @@
         "extensions": "keep",
         "reason": "none"
       }
+    ],
+    "roles": [
+      "start",
+      "end",
+      "include_only"
     ]
   },
   "descending-browse-en": {
@@ -917,6 +946,11 @@
         "extensions": "keep",
         "reason": "none"
       }
+    ],
+    "roles": [
+      "include_only",
+      "end",
+      "start"
     ]
   },
   "descending-browse-zh": {
@@ -987,6 +1021,11 @@
         "extensions": "keep",
         "reason": "none"
       }
+    ],
+    "roles": [
+      "include_only",
+      "end",
+      "start"
     ]
   },
   "explicit-focus-en": {

@@ -7,6 +7,7 @@ import unittest
 from contextlib import contextmanager
 from pathlib import Path
 from time import monotonic
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from search.api.conversation.app import create_app
@@ -112,6 +113,39 @@ class PlanSequence(ConversationFixture):
 CSV_ONLY = FormatCondition(include=["CSV"])
 
 
+def slot_replies(*roles, variants=None, preserve_fields=False):
+    """Declare the fixture's roles in the schema's written mention order."""
+
+    def decorate(test):
+        test.slot_fixture = (roles, variants or {}, preserve_fields)
+        return test
+
+    return decorate
+
+
+def with_slot_reply(model, mentions, roles, *, preserve_fields=False):
+    assert len(mentions) == len(roles), (mentions, roles)
+    model = {
+        **model,
+        "mention_roles": {
+            key: {"role": role}
+            for key, role in zip(mentions, roles, strict=True)
+        },
+    }
+    if not preserve_fields:
+        fields = {field for field, _ in mentions.values()}
+        model.update(dict.fromkeys(fields & {"formats", "extensions"}, "keep"))
+        time = model.get("time")
+        if "time" in fields and isinstance(time, dict) and "start" in time:
+            model["time"] = "keep"
+    return model
+
+
+def fixture_roles(mentions, fixture):
+    default, variants, _ = fixture
+    return variants.get(tuple(text for _, text in mentions.values()), default)
+
+
 class ConversationHTTPCase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -123,6 +157,9 @@ class ConversationHTTPCase(unittest.TestCase):
             "a" * 40, "b" * 64, Path("/catalog"), key, True, 20
         )
         self.backend = ConversationFixture()
+        self.slot_fixture = getattr(
+            getattr(self, self._testMethodName, None), "slot_fixture", None
+        )
         self.client = ASGITestClient(
             create_app(self.settings, self.backend), raise_app_exceptions=False
         )
@@ -164,6 +201,7 @@ class ConversationHTTPCase(unittest.TestCase):
 
     @contextmanager
     def mock_planner(self):
+        """Send fixture replies through the worker's production schema."""
         call = self.backend.call
 
         async def worker_backend(operation, payload, timeout):
@@ -177,7 +215,38 @@ class ConversationHTTPCase(unittest.TestCase):
             patch("search.api.conversation.worker.ModelTransport"),
             patch("search.api.conversation.worker.LocalPlanner") as planner,
         ):
-            yield planner.return_value.generate
+            generate = planner.return_value.generate
+
+            def reply(prompt, message, schema, **kwargs):
+                result = generate(prompt, message, schema, **kwargs)
+                mentions = json.loads(message).get("mentions")
+                if result["status"] != "ok" or not mentions:
+                    return result
+                try:
+                    model = json.loads(result["visible_output"])
+                except json.JSONDecodeError:
+                    return result
+                if not isinstance(model, dict) or "mention_roles" in model:
+                    return result
+                assert self.slot_fixture is not None, (
+                    "missing fixture roles",
+                    mentions,
+                )
+                return {
+                    **result,
+                    "visible_output": json.dumps(
+                        with_slot_reply(
+                            model,
+                            mentions,
+                            fixture_roles(mentions, self.slot_fixture),
+                            preserve_fields=self.slot_fixture[2],
+                        ),
+                        ensure_ascii=False,
+                    ),
+                }
+
+            planner.side_effect = lambda *_: SimpleNamespace(generate=reply)
+            yield generate
 
     def use_model_output(self, **fields):
         generate = self.enterContext(self.mock_planner())

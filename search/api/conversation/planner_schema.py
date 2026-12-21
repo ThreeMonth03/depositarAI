@@ -4,6 +4,7 @@ import copy
 
 from .calendar_eras import fiscal_year_offset
 from .decisions import STATE_FIELD_IDS, decision_schema_definitions
+from .mention_slots import numbered_mentions
 from .planner_models import CatalogTurnPlan, ModelTurnPlan
 
 
@@ -100,6 +101,57 @@ def model_plan_schema(
     if ranks:
         branches.extend(_catalog_plan_branches(ranks))
     return _plan_schema(definitions, branches, search_repair)
+
+
+def slotted_plan_schema(mentions, **options):
+    schema = model_plan_schema(**options)
+    if not mentions:
+        return schema
+    schema["$defs"]["MentionRoles"] = _mention_schema(mentions)
+    for branch in schema["anyOf"]:
+        _slot_condition_fields(branch, mentions, options.get("relative_only"))
+        branch["properties"]["mention_roles"] = {
+            "$ref": "#/$defs/MentionRoles"
+        }
+        branch["required"].append("mention_roles")
+    return schema
+
+
+def _slot_condition_fields(branch, mentions, relative_only):
+    fields = branch["properties"]
+    if fields["action"]["enum"][0] not in {"new_search", "refine"}:
+        return
+    slotted = {mention.field for mention in mentions}
+    for field in slotted & {"formats", "extensions"}:
+        fields[field] = {"type": "string", "enum": ["keep"]}
+    if "time" in slotted and not relative_only:
+        fields["time"] = {
+            "anyOf": [
+                {"type": "string", "enum": ["keep", "clear"]},
+                {"$ref": "#/$defs/RelativeTime"},
+                {"$ref": "#/$defs/LunarTime"},
+            ]
+        }
+
+
+def _mention_schema(mentions):
+    slots = numbered_mentions(mentions)
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(slots),
+        "properties": {
+            key: {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["role"],
+                "properties": {
+                    "role": {"type": "string", "enum": list(mention.roles)}
+                },
+            }
+            for key, mention in slots.items()
+        },
+    }
 
 
 def _plan_schema(definitions, branches, search_repair):

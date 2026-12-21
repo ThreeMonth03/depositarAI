@@ -34,6 +34,7 @@ from search.tests.conversation_test_support import (
     ConversationHTTPCase,
     PlanSequence,
     research_output,
+    slot_replies,
 )
 from search.tests.fixtures import IDS, PLAN, ConversationFixture, include
 from search.tests.fixtures import formats as format_state
@@ -436,11 +437,21 @@ class WorkerTests(unittest.TestCase):
                 {"think": "low", "constrain_final": True},
             )
 
+    @slot_replies("exclude")
     def test_same_local_date_sends_identical_model_inputs(self):
         topic = "台灣東部海岸 珊瑚白化 海水溫度"
         with patch("search.api.conversation.worker.LocalPlanner") as model:
             generate = model.return_value.generate
-            generate.return_value = research_output(topic)
+            output = research_output(topic)
+            reply = json.loads(output["visible_output"])
+            reply.update(
+                formats="keep",
+                mention_roles={"1": {"role": "exclude"}},
+            )
+            generate.return_value = {
+                **output,
+                "visible_output": json.dumps(reply),
+            }
             for stamp in (
                 "2026-09-17T16:00:00Z",
                 "2026-09-18T15:59:59Z",
@@ -522,6 +533,7 @@ class WorkerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             TurnRequest(query="氣候", retry_after="planner_incomplete")
 
+    @slot_replies("excluded", preserve_fields=True)
     def test_keep_inside_an_interval_is_invalid_and_never_repaired(self):
         output = {
             "action": "new_search",
@@ -545,6 +557,7 @@ class WorkerTests(unittest.TestCase):
                 ),
             )
 
+    @slot_replies("exclude", preserve_fields=True)
     def test_only_a_malformed_extension_edit_is_a_clarification(self):
         search = {
             "action": "refine",
@@ -694,7 +707,14 @@ class WorkerTests(unittest.TestCase):
                         TurnRequest(**turn).model_dump(exclude={"context"}),
                         ensure_ascii=False,
                     ),
-                    message,
+                    json.dumps(
+                        {
+                            key: value
+                            for key, value in json.loads(message).items()
+                            if key != "mentions"
+                        },
+                        ensure_ascii=False,
+                    ),
                 )
 
     def test_worker_selects_schema_using_verified_state_not_pending(self):
