@@ -440,7 +440,16 @@ class WorkerTests(unittest.TestCase):
         topic = "台灣東部海岸 珊瑚白化 海水溫度"
         with patch("search.api.conversation.worker.LocalPlanner") as model:
             generate = model.return_value.generate
-            generate.return_value = research_output(topic)
+            output = research_output(topic)
+            reply = json.loads(output["visible_output"])
+            reply.update(
+                formats="keep",
+                mention_roles={"1": {"role": "exclude"}},
+            )
+            generate.return_value = {
+                **output,
+                "visible_output": json.dumps(reply),
+            }
             for stamp in (
                 "2026-09-17T16:00:00Z",
                 "2026-09-18T15:59:59Z",
@@ -694,7 +703,14 @@ class WorkerTests(unittest.TestCase):
                         TurnRequest(**turn).model_dump(exclude={"context"}),
                         ensure_ascii=False,
                     ),
-                    message,
+                    json.dumps(
+                        {
+                            key: value
+                            for key, value in json.loads(message).items()
+                            if key != "mentions"
+                        },
+                        ensure_ascii=False,
+                    ),
                 )
 
     def test_worker_selects_schema_using_verified_state_not_pending(self):

@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 import unittest
 from collections import Counter
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from copy import deepcopy
 from hashlib import sha256
 from importlib import import_module
@@ -261,7 +261,16 @@ def _fake_model(backend, row):
             return plan(payload)
         return await backend_call(operation, payload, timeout)
 
+    legacy_mentions = (
+        nullcontext()
+        if "mention_roles" in model
+        else patch(
+            "search.api.conversation.worker.condition_mentions",
+            return_value=(),
+        )
+    )
     with (
+        legacy_mentions,
         patch.object(backend, "call", call),
         patch("search.api.conversation.worker.ModelTransport"),
         patch("search.api.conversation.worker.LocalPlanner") as worker,

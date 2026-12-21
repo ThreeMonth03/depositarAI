@@ -63,6 +63,7 @@ class CapturedPlanHTTPTests(unittest.TestCase):
             patch.object(backend, "call", side_effect=call),
             patch.object(worker, "LocalPlanner") as planner,
             patch.object(worker, "ModelTransport"),
+            patch.object(worker, "condition_mentions", return_value=()),
         ):
             planner.return_value.generate.side_effect = generate
             response = self.http.turn(

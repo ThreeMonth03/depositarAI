@@ -4,7 +4,7 @@ import asyncio
 import json
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from time import monotonic
 from unittest.mock import patch
@@ -163,7 +163,8 @@ class ConversationHTTPCase(unittest.TestCase):
         )
 
     @contextmanager
-    def mock_planner(self):
+    def mock_planner(self, *, typed_mentions=False):
+        """Replay legacy operand fixtures or hand-set typed replies."""
         call = self.backend.call
 
         async def worker_backend(operation, payload, timeout):
@@ -172,7 +173,16 @@ class ConversationHTTPCase(unittest.TestCase):
                 return worker_plan(payload)
             return await call(operation, payload, timeout)
 
+        legacy_mentions = (
+            nullcontext()
+            if typed_mentions
+            else patch(
+                "search.api.conversation.worker.condition_mentions",
+                return_value=(),
+            )
+        )
         with (
+            legacy_mentions,
             patch.object(self.backend, "call", worker_backend),
             patch("search.api.conversation.worker.ModelTransport"),
             patch("search.api.conversation.worker.LocalPlanner") as planner,
@@ -180,7 +190,9 @@ class ConversationHTTPCase(unittest.TestCase):
             yield planner.return_value.generate
 
     def use_model_output(self, **fields):
-        generate = self.enterContext(self.mock_planner())
+        generate = self.enterContext(
+            self.mock_planner(typed_mentions="mention_roles" in fields)
+        )
         generate.return_value = {
             "status": "ok",
             "visible_output": json.dumps(

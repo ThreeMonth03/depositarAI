@@ -461,6 +461,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 "extensions": extensions,
                 "reason": "none",
             }
+            if expected:
+                output.update(
+                    extensions="keep",
+                    mention_roles={"1": {"role": "include_only"}},
+                )
             with (
                 self.subTest(query=query),
                 patch("search.api.conversation.worker.ModelTransport"),
