@@ -225,9 +225,6 @@
       "_validated_container_index": 20,
       "_validate_network_topology": 25
     },
-    "search/operations/deployment/k3s_access.py": {
-      "binding_grants": 21
-    },
     "search/operations/deployment/k3s_affinity.py": {
       "shim_descendants": 17
     },

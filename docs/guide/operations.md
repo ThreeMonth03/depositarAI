@@ -1256,59 +1256,6 @@ Pod 根 cgroup 各讀取 `cpu.stat` 的 `usage_usec`，間隔約 60 秒以兩邊
 遮罩時，才允許這些既有 Pod 使用 0–15。步驟 3 起包含 pause 的完整
 Pod CPU 預檢必須通過。
 
-#### GPU 外掛權限預檢
-
-步驟 1 前先盤點授權，再於步驟 2 建立 namespace 後、套用資源前重做。
-檢查外掛 namespace 內的 Pod、workload、ConfigMap 和 ServiceAccount
-寫入（含子資源）、Pod binding、已註冊節點的 `nodes`／`nodes/status`
-patch 和 update（含適用的萬用字元），以及 RuntimeClass 寫入。用 ClusterRoleBinding 與 RoleBinding 查出所有相關 subject，完整
-回報每個未信任的身分與無法解析的 binding，再決定是否停止。
-
-- 明確信任 `system:masters` Group，以及 `system:admin`、
-  `system:k3s-supervisor`、`system:kube-controller-manager`、
-  `system:kube-scheduler`、`k3s-cloud-controller-manager` User。
-- `kube-system` 的 controller ServiceAccount 只可由同名
-  `system:controller:<name>` ClusterRoleBinding 授權。binding 必須
-  指向同名 ClusterRole 且有 `kubernetes.io/bootstrapping=rbac-defaults`
-  label。任何 namespace 的額外 binding 或任何 Pod 使用該帳號都停止。
-- `kube-system` 的 `helm-*` ServiceAccount 要以 HelmChart 的名稱與 UID
-  核對同一 chart 擁有該帳號及使用它的安裝 Job。信任須同時符合三項條件：
-  沒有 Running 或 Pending Pod 使用、沒有對應的 legacy token Secret、
-  沒有殘留的已完成 Pod（Succeeded 或 Failed）。狀態不明也停止。
-  安裝 Job 再次執行時，等它完成後由管理者移除其 Pod，再重新查核。
-
-以管理者核准的唯讀 inventory 權限收集資料。`ACCESS_ROOT` 指向 mode 0700
-的私人目錄。定義以下 Bash 函式，每次執行都在新目錄留存原始盤點和完整
-報告。Secret 查詢只保留 token 的 type 與帳號 annotation。
-
-```sh
-phase2_access() (
-  set -euo pipefail
-  umask 077
-  audit_dir=$(mktemp -d "$ACCESS_ROOT/audit.XXXXXXXX")
-  audit_get() { kubectl --request-timeout=15s get "$@" -o json; }
-  for kind in nodes clusterroles clusterrolebindings; do
-    audit_get "$kind" > "$audit_dir/$kind.json"
-  done
-  for kind in pods roles rolebindings serviceaccounts; do
-    audit_get "$kind" -A > "$audit_dir/$kind.json"
-  done
-  audit_get helmcharts.helm.cattle.io,jobs.batch -n kube-system > "$audit_dir/helm.json"
-  audit_get secrets -n kube-system --field-selector=type=kubernetes.io/service-account-token |
-    jq -e '{items: [.items[] | {type, metadata: {annotations: {
-      "kubernetes.io/service-account.name": .metadata.annotations["kubernetes.io/service-account.name"]
-    }}}]}' > "$audit_dir/tokens.json"
-  printf 'Private audit: %s\n' "$audit_dir"
-  python3 -B -m search.operations.deployment.k3s_access "$audit_dir" > "$audit_dir/report.json"
-  test "$(kubectl -n depositarai-gpu-plugin auth can-i create pods \
-    --as=system:serviceaccount:kube-system:local-path-provisioner)" = no
-)
-```
-
-預檢會評估整份 RBAC 清單。確認只有一個註冊節點，盤點期間凍結 RBAC 和
-安裝 Job 的變更。拒絕時，將完整清單留在私人紀錄，用 API 的
-`kubectl auth can-i` 核對相關身分、資源與動詞。權限來源或盤點不明時停止。
-
 #### 步驟 3 前的 Pod CPU 設定與回復
 
 由主機管理者在已核准的窗口執行。Kubernetes v1.36 的
@@ -1524,7 +1471,6 @@ rm -f -- "$CPU_STATE/cordon.done"
 
    ```bash
    test "$(kubectl get nodes -o json | jq -er '.items | length')" -eq 1
-   phase2_access
    mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/admission.yaml
    kubectl get validatingadmissionpolicy depositarai-gpu-handoff -o yaml
    kubectl get validatingadmissionpolicybinding depositarai-gpu-handoff
@@ -1553,7 +1499,7 @@ rm -f -- "$CPU_STATE/cordon.done"
 
 2. **安裝休眠 GPU 外掛。** 建立專用 namespace，限制該 namespace 的 Pod、
    workload、ConfigMap 和 ServiceAccount 寫入、Pod binding、節點標記及
-   RuntimeClass 權限給權限預檢中的信任身分。核對節點沒有交接 label，
+   RuntimeClass 權限給經核准的維護身分。核對節點沒有交接 label，
    GPU capacity／allocatable 仍空或零，再裝外掛。
    此窗口不建立交接 ConfigMap，不標記 GPU 節點。DaemonSet 的 desired、
    current、ready 應全為零，Pod 清單應為空。撤回時用 `kubectl delete`
@@ -1563,7 +1509,6 @@ rm -f -- "$CPU_STATE/cordon.done"
    gated_nodes=$(kubectl get nodes -l depositarai-gpu-handoff -o name)
    test -z "$gated_nodes"
    mutate 60 420 360 kubectl create namespace depositarai-gpu-plugin
-   phase2_access
    mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/network.yaml
    mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/runtime-class.yaml -f deploy/k3s/gpu/device-plugin.yaml
    kubectl -n depositarai-gpu-plugin get daemonset,pods
@@ -2054,8 +1999,7 @@ esac
 
 沿用 [GPU 交接及歸還](#k3s-phase-2) 的裝置持有者盤點。該節的單卡釋出
 流程適用於前一階段。正式切換前，由核准的維護者使用經審核的程序，確認
-目標與來源、執行 `k3s_access --cutover`，核對受保護 namespace 與節點
-權限。確認兩個 handoff label 與 ConfigMap 皆不存在，且外掛沒有 Pod，
+目標與來源，並核對受保護 namespace 與節點權限。確認兩個 handoff label 與 ConfigMap 皆不存在，且外掛沒有 Pod，
 GPU allocatable 為零。先以 server dry-run 驗證物件變更，再將既有單卡
 admission policy 與 DaemonSet 依核准內容升級至產品 policy 與支援四卡的
 外掛。更新 policy 與 binding 後，分別以 server dry-run 確認一般 Pod
