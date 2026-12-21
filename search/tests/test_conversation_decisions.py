@@ -1188,7 +1188,7 @@ class DecisionTests(unittest.TestCase):
         )
         self.assertEqual([], result["notices"])
 
-    def test_only_unapplied_hard_constraints_emit_a_notice(self):
+    def test_named_format_and_unapplied_hard_constraints_emit_notices(self):
         for query, hard in (
             (f"找{SOURCE}，只要 WLD 格式。", "WLD 格式"),
             (f"Find {SOURCE} for a paper. Any format.", None),
@@ -1206,6 +1206,10 @@ class DecisionTests(unittest.TestCase):
                 if hard:
                     self.assertEqual(1, len(result["notices"]))
                     self.assertIn("WLD", result["notices"][0])
+                elif "CSV" in query:
+                    self.assertEqual(
+                        ["未套用的條件：CSV。"], result["notices"]
+                    )
                 else:
                     self.assertEqual([], result["notices"])
 
@@ -1551,9 +1555,11 @@ class DecisionRetryBudgetTests(unittest.IsolatedAsyncioTestCase):
         legacy = {**PLAN, "topic": BUS}
         call = AsyncMock(return_value={**legacy, "decisions": {}})
         deadline = asyncio.get_running_loop().time() + engine.PLAIN_RESERVE_S
-        result, notices = await engine._planner_output(
+        result, notices, raw_plan = await engine._planner_output(
             request, None, "budget-test", call, deadline, (), (query,)
         )
         self.assertEqual(legacy, result)
         self.assertEqual([], notices)
+        self.assertEqual(BUS, raw_plan.topic)
+        self.assertIsNone(raw_plan.decisions)
         call.assert_awaited_once()

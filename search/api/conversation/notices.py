@@ -2,31 +2,52 @@
 
 import re
 from dataclasses import dataclass
+from datetime import date as civil_day
 
 from search.catalog import spatial
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.conditions import is_area_preference
 from search.planning.contract import checked_query
+from search.planning.predicates import date_bounds
 
 from . import cues, english_regions
 from .calendar_masking import (
+    BOOK_TITLE,
+    QUOTED_TITLE,
+    catalog_date_clause,
     stated_record_counts,
     without_quantities,
     without_titles,
 )
-from .check.file_polarity import file_polarities, format_subjects
+from .calendar_ranges import (
+    coverage_bound,
+    excluded_open_bound,
+    excluded_range_label,
+)
+from .check.file_polarity import (
+    file_polarities,
+    format_subjects,
+    optional_members,
+    suffix_names,
+)
 from .civil_dates import (
     compares_quantities,
+    date_edit_text,
     exclusion_lower_bound,
+    stated_coverage_dates,
     stated_date_literals,
     stated_years,
 )
+from .file_edits import ConditionIncludeEdit
 from .file_grounding import (
+    format_evidence,
+    format_replacement,
     omitted_file_formats,
     split_clauses,
     stated_format_conditions,
+    stated_formats,
 )
-from .notice_codes import coded
+from .notice_codes import NoticeText, coded, join_notices
 
 DIRECTION_CONDITION = "地區篩選"
 DISTANCE_CONDITION = "附近或距離篩選"
@@ -68,56 +89,193 @@ def _year_span(interval):
     )
 
 
-def stated_condition_notice(
-    query,
-    state,
-    satisfied_lower_bound=None,
-    named_clauses=(),
-    *,
-    span_years=(),
-    decisions=None,
-):
-    """List stated conditions omitted from retrieval."""
-    unquoted = without_titles(query)
-    requested_years = _years_outside_title(unquoted, state.topic).difference(
-        span_years
-    )
-    if satisfied_lower_bound:
-        requested_years.discard(int(satisfied_lower_bound))
-    if state.time is not None:
-        first, last = _year_span(state.time)
-        requested_years = {
-            year for year in requested_years if not first <= year <= last
-        }
-    formats = stated_format_conditions(query)
-    _, withdrawn = file_polarities(query, "formats")
-    formats.difference_update(withdrawn | format_subjects(query))
-    if state.formats:
-        formats.difference_update(state.formats.include, state.formats.exclude)
-    values = []
-    if not (decisions and decisions.time):
-        values.extend(f"{year} 年" for year in sorted(requested_years))
-    if not (decisions and decisions.format):
-        values.extend(sorted(formats))
-    values.extend(
-        count
-        for count in stated_record_counts(unquoted)
-        if not any(count in clause for clause in named_clauses)
-    )
+def stated_condition_notice(query, state, previous=None, *, satisfied=()):
+    """Name literal file, year and place mentions absent from search."""
+    values = stated_condition_labels(query, state, previous, satisfied)
     return omitted_notice(values) if values else None
 
 
-def _years_outside_title(text, topic):
-    years = stated_years(text)
-    if not re.fullmatch(r"[0-9]{4}(?=\s*[\u3400-\u9fff]{2}).+", topic):
-        return {year for _, year in years}
-    explicit = {match.span() for match, _ in stated_date_literals(text)}
-    return {
-        year
-        for match, year in years
-        if match.span() in explicit
-        or not text.startswith(topic, match.start())
-    }
+def stated_condition_labels(query, state, previous, satisfied):
+    values = list(_missing_years(query, state, previous, satisfied))
+    values.extend(_missing_files(without_titles(query), state, "formats"))
+    values.extend(_missing_files(without_titles(query), state, "extensions"))
+    return values
+
+
+def _missing_files(text, state, field):
+    formats = field == "formats"
+    names = stated_formats if formats else suffix_names
+    prefix = "" if formats else "."
+    condition = getattr(state, field)
+    include = set(getattr(condition, "include", ()))
+    exclude = set(getattr(condition, "exclude", ()))
+    negative, withdrawn = file_polarities(text, field)
+    named = names(text) - names(state.topic) - optional_members(text, field)
+    if formats:
+        named -= format_subjects(text)
+        primary, alternatives = format_evidence(text)
+        if primary and primary <= include:
+            named -= alternatives
+        withdrawn.update(_replaced_formats(text))
+    yield from (
+        prefix + value
+        for value in sorted(named - negative - withdrawn - include)
+    )
+    yield from (
+        "排除 " + prefix + value
+        for value in sorted(named & negative - withdrawn - exclude)
+    )
+    for group, values in (("納入", include), ("排除", exclude)):
+        noun = "格式" if formats else "副檔名"
+        for value in sorted(named & withdrawn & values):
+            yield f"撤回{group}{noun} {prefix}{value}"
+
+
+def _replaced_formats(text):
+    for clause in list(split_clauses(text))[::2]:
+        replacement = format_replacement(clause, allow_other_clauses=True)
+        if replacement and isinstance(
+            replacement.include, ConditionIncludeEdit
+        ):
+            yield from stated_formats(clause) - set(replacement.include.values)
+
+
+_PERIOD_REPLACEMENT = re.compile(
+    r"(?:日期|時[間间]|期[間间]|年份)\s*(?:改|[換换]|[設设]定)"
+    r"|\b(?:set|change|switch)\s+(?:the\s+)?(?:period|dates?|years?|"
+    r"coverage|time)\s+to\b",
+    re.I,
+)
+
+
+def without_coverage_titles(query):
+    """Mask titles while retaining a quoted civil date operand."""
+
+    def mask(match):
+        text = match[0][1:-1]
+        operand = text.strip()
+        if not BOOK_TITLE.fullmatch(match[0]) and any(
+            date[0] == operand for date, _ in stated_date_literals(operand)
+        ):
+            return f" {text} "
+        return " " * len(match[0])
+
+    return QUOTED_TITLE.sub(mask, query)
+
+
+def coverage_text(query, topic):
+    text = without_quantities(without_coverage_titles(query))
+    if topic:
+        text = re.sub(
+            re.escape(topic),
+            lambda match: " " * len(match[0]),
+            text,
+            count=1,
+            flags=re.I,
+        )
+    return text
+
+
+def _missing_years(query, state, previous, satisfied):
+    if cues.before_final_time_clear(query) is not None:
+        return
+    text = coverage_text(query, state.topic)
+    bounds = tuple(_open_bounds(text))
+    open_years = {int(value[:4]) for _, _, value in bounds}
+    for clause in list(split_clauses(text))[::2]:
+        yield from _missing_clause_years(
+            clause, state.time, set(satisfied) | open_years, clause == text
+        )
+    for upper, day, value in bounds:
+        if not has_open_bound(
+            state.time, getattr(previous, "time", None), upper, day
+        ):
+            yield _open_bound_label(upper, value)
+
+
+def _missing_clause_years(clause, current, satisfied, whole_turn):
+    years = stated_years(clause)
+    for match, year in years:
+        if year in satisfied or catalog_date_clause(
+            clause[: match.start()], clause[match.end() :]
+        ):
+            continue
+        explicit = len(years) == 1 and (
+            _PERIOD_REPLACEMENT.search(clause)
+            or whole_turn
+            and date_edit_text(clause.strip()) == match[0]
+        )
+        if not _covers_year(current, year, exact=bool(explicit)):
+            yield f"{year} 年"
+
+
+def _covers_year(interval, year, *, exact=False):
+    if interval is None:
+        return False
+    first, last = _year_span(interval)
+    return first == last == year if exact else first <= year <= last
+
+
+def _open_bounds(query):
+    for clause in list(split_clauses(query))[::2]:
+        if bound := _read_open_bound(clause):
+            yield bound
+
+
+def open_bound_labels(query):
+    return [
+        _open_bound_label(upper, value)
+        for upper, _, value in _open_bounds(coverage_text(query, None))
+    ]
+
+
+def _open_bound_label(upper, value):
+    return period_label(None, value) if upper else period_label(value, None)
+
+
+def names_open_bound(query, value):
+    return any(
+        day == date_bounds(value)[upper]
+        for upper, day, _ in _open_bounds(query)
+    )
+
+
+def _read_open_bound(clause):
+    dates = tuple(stated_coverage_dates(clause))
+    if len(dates) != 1 or excluded_open_bound(clause):
+        return None
+    ((match, (low, high)),) = dates
+    before, after = clause[: match.start()], clause[match.end() :]
+    bound = coverage_bound(before, after)
+    if bound is None:
+        return None
+    upper, _ = bound
+    day = high if upper else low
+    value = civil_day.fromordinal(day).isoformat()
+    if low != high and not match["month"] and len(match["iso"] or "") <= 4:
+        value = value[:4]
+    return upper, day, value
+
+
+def has_open_bound(current, previous, upper, day):
+    endpoint, other = ("end", "start") if upper else ("start", "end")
+    other_value = getattr(current, other, None)
+    prior = getattr(previous, other, None)
+    return bool(
+        current
+        and (value := getattr(current, endpoint))
+        and date_bounds(value)[upper] == day
+        and (
+            not other_value
+            or prior
+            and date_bounds(other_value)[not upper]
+            == date_bounds(prior)[not upper]
+        )
+    )
+
+
+def period_label(start, end):
+    return excluded_range_label((start, end)).removeprefix("排除 ")
 
 
 _OMISSION_CATEGORIES = {
@@ -248,14 +406,37 @@ def _omission_label(value: str) -> str:
     return _format_label(value)
 
 
+_OMISSION_PREFIX = "未套用的條件："
+
+
 def omitted_notice(values, explanation=None):
     values = [_omission_label(value) for value in values]
     return coded(
         "conditions_omitted",
-        f"未套用的條件：{'、'.join(values)}。"
+        f"{_OMISSION_PREFIX}{'、'.join(values)}。"
         + _OMISSION_EXPLANATIONS.get(explanation or "", ""),
         labels=list(omission_labels(values)),
         **({"explanation": explanation} if explanation else {}),
+    )
+
+
+def merge_omitted_notice(notice, extra):
+    """Extend an existing omission with the same explanation."""
+    if not isinstance(notice, NoticeText) or len(notice.items) != 1:
+        return None
+    item = notice.items[0]
+    params = item.get("params", {})
+    if item.get("code") != "conditions_omitted" or params.get("explanation"):
+        return None
+    previous = params.get("labels")
+    missing = extra.items[0].get("params", {}).get("labels")
+    if not isinstance(previous, list) or not isinstance(missing, list):
+        return None
+    text = str(extra).removeprefix(_OMISSION_PREFIX)
+    return coded(
+        "conditions_omitted",
+        f"{str(notice).removesuffix('。')}、{text}",
+        labels=[*previous, *missing],
     )
 
 
@@ -343,40 +524,38 @@ def add_stated_notices(notices, state, calendar, query, *, decisions=None):
         for clause in list(split_clauses(query))[::2]
         if compares_quantities(clause)
     ]
-    lower = satisfied_lower_bound(state, calendar, query)
     other = other_clause_notice(clauses) if clauses else ""
     periods = (
         cross_period_words(query)
         if state.time is None and not (decisions and decisions.time)
         else []
     )
-    span_years = set()
-    years = filter(None, calendar.excluded_range or ())
-    excluded = {int(value[:4]) for value in years}
     if periods:
         generic = omitted_notice([UNRESOLVED_PERIOD])
         notices = [notice for notice in notices if notice != generic]
-        for period, years in periods:
-            if years != excluded:
-                other += omitted_notice([period], "period")
-            span_years.update(years)
-    omitted = (
-        stated_condition_notice(
-            query,
-            state,
-            lower,
-            clauses,
-            span_years=span_years | excluded,
-            decisions=decisions,
-        )
-        or ""
-    )
-    if other or omitted:
+        other += _omitted_period_notices(periods, calendar.excluded_range)
+    counts = [
+        count
+        for count in stated_record_counts(without_titles(query))
+        if not any(count in clause for clause in clauses)
+    ]
+    if counts:
+        other += omitted_notice(counts)
+    if other:
         if len(notices) == 4:
-            notices[-1] += other + omitted
+            notices[-1] += other
         else:
-            notices.insert(0, other + omitted)
+            notices.insert(0, other)
     return notices
+
+
+def _omitted_period_notices(periods, excluded_range):
+    excluded = {int(value[:4]) for value in filter(None, excluded_range or ())}
+    return join_notices(
+        omitted_notice([period], "period")
+        for period, years in periods
+        if years != excluded
+    )
 
 
 def other_clause_notice(clauses):

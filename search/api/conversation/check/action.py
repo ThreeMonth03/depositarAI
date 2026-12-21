@@ -13,7 +13,7 @@ from ...shared.stages import (
     record_planning,
     stage_status,
 )
-from .. import cues, extract
+from .. import cues, extract, places
 from ..choice_grounding import (
     is_result_reference,
     names_result_subject,
@@ -28,11 +28,13 @@ from ..commit import (
     carried_time,
     replace_plan_topic,
 )
-from ..file_grounding import stated_formats
+from ..file_grounding import group_commands, split_clauses, stated_formats
 from ..planner_models import PlannerTurnPlan, TurnPlan
 from ..public_replies import MESSAGES
 from ..translation import needs_translation
 from ..turn_replies import TurnResponse
+from ..wire_types import SearchState
+from . import evidence as decision_evidence
 from . import language as language_check
 from . import place as place_check
 from . import topic as topic_check
@@ -224,12 +226,13 @@ def admitted_rejection(reply, request, text):
 
 
 async def ground_search_action(
-    plan, request, text, translate, clauses, cue, *, settings
+    plan, request, text, translate, cue, *, settings
 ):
     if refined := await _replace_qualifier(plan, request, settings):
         return refined
     if _narrows_results(plan, request):
         return _refine_result_subset(plan, request)
+    clauses = extract.read_planning_value(text.clauses)
     # The full switch cue deliberately stops at explicit continuity wording.
     if not cue and clauses.retained_switch and plan.action == "refine":
         if clauses.carries_time and plan.decisions and plan.decisions.subject:
@@ -669,6 +672,75 @@ def record_check(plan, *, status=None):
     if action is not None:
         stage_status("Check", "executed")
         record_planning("Check", {"action": action, "fields": fields})
+
+
+def switch_base(request, plan):
+    """Expose only conditions explicitly carried into the new search."""
+    if cues.keeps_switch_filters(request.query):
+        state = request.state.model_copy(update={"topic": "", "browse": False})
+        return request.model_copy(update={"state": state})
+    decisions = plan.decisions
+    remainder = request.query.replace(plan.topic or "", "", 1)
+    kept = set()
+    for decision_field, group in (
+        ("time", "time"),
+        ("format", "formats"),
+        ("extensions", "extensions"),
+    ):
+        if "keep" in _switch_group_commands(
+            request.query, remainder, decisions, decision_field, group
+        ):
+            kept.add(decision_field)
+    if (
+        decisions
+        and decisions.place
+        and decisions.place.reference == "previous"
+    ):
+        kept.add("place")
+    if cues.retains_conditions(remainder):
+        kept.update(_lexical_carries(remainder))
+    if carries_named_format(request, decisions):
+        kept.add("format")
+    if places.relative_location(request.query) or cues.keeps_switch_area(
+        remainder
+    ):
+        kept.add("place")
+    state = SearchState()
+    for group in kept:
+        for name in {
+            **decision_evidence.STATE_FIELD_IDS,
+            "format": ("formats",),
+            "extensions": ("extensions",),
+            "place": ("place", "place_anchor", "place_source"),
+        }[group]:
+            setattr(state, name, getattr(request.state, name))
+    return request.model_copy(update={"state": state})
+
+
+def _switch_group_commands(query, remainder, decisions, field, group):
+    commands = group_commands((query, remainder), group)
+    decision = getattr(decisions, field, None)
+    if (
+        not commands
+        and decision
+        and decision.operation in {"keep", "set"}
+        and decision.source == "turn"
+        and any(
+            clause.lstrip().startswith(decision.text)
+            for clause in split_clauses(extract.without_titles(query))
+        )
+    ):
+        return group_commands((decision.text,), group).values()
+    return commands.values()
+
+
+def _lexical_carries(query):
+    for group, names in (
+        ("time", r"日期|年[份代]|[時时]間|期[間间]"),
+        ("format", r"格式"),
+    ):
+        if re.search(names, query):
+            yield group
 
 
 def carries_named_format(request, decisions):

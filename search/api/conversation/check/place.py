@@ -33,14 +33,14 @@ def record_anchor_patch(plan, planning_request):
 
 
 def keep_nearby_refinement(
-    plan, request, raw, clauses: extract.ClauseEvidence
+    plan, request, text: extract.TextEvidence, clauses: extract.ClauseEvidence
 ):
     """A bare place change has no new time or file conditions."""
     if (
         isinstance(plan, TurnPlan)
         and request.state.topic
         and not request.pending
-        and request.query != raw.query
+        and request.query != text.original_query
         and clauses.place_replacement
     ):
         plan = plan.model_copy(

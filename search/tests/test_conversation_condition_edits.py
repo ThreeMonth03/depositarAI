@@ -783,7 +783,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     format_state(["CSV"], exclude=expected),
                     payload["conditions"]["formats"],
                 )
-                self.assertEqual([], value["notices"])
+                notices = ["未套用的條件：排除 PDF。"] if not expected else []
+                self.assertEqual(notices, value["notices"])
 
     def test_explicit_exclusions_override_inclusion_within_limits(self):
         self.backend.plan = {**PLAN, "action": "refine", "topic": None}

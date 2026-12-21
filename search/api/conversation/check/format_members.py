@@ -143,17 +143,6 @@ def without_members(edit, state, names):
     return canonical_format_edit(type(edit).model_validate(groups))
 
 
-def relevant_misses(labels, query, quote, grounded):
-    stated, alternatives = format_evidence(query)
-    partial = bool(planned_members(grounded) & stated)
-    return [
-        label
-        for label in labels
-        if (names := named_misses([label])) - alternatives
-        and (quote or partial or names & stated)
-    ]
-
-
 def clear_is_topic_or_nonrequirement(plan, query):
     decision = getattr(plan.decisions, "format", None)
     subject = getattr(plan.decisions, "subject", None)
@@ -206,7 +195,7 @@ def member_reading(query, topic, field):
     return positive - negative - withdrawn, negative, withdrawn
 
 
-def rescued(edit, state, query, topic, skip=(), *, suffix=False):
+def rescued(edit, state, query, topic, skip=(), *, suffix=False, protected=()):
     """Account for omitted members using the same rules for both fields."""
     if edit == "clear":
         return edit, []
@@ -238,12 +227,24 @@ def rescued(edit, state, query, topic, skip=(), *, suffix=False):
     dropped = withdrawn & {*include, *exclude}
     operand = getattr(edit, "include", None)
     mode = getattr(operand, "mode", getattr(current, "mode", "any"))
-    includes, overflow_in = _complete_group(
-        include, joined - unlisted, dropped
+    includes, include_misses = _rescue_group(
+        include,
+        joined - unlisted,
+        dropped,
+        "include",
+        prefix,
+        _rescueable_list(query, include, state, field, "include", protected),
     )
-    excludes, overflow_out = _complete_group(exclude, added, dropped)
-    misses = sorted(held | unlisted | overflow_in | overflow_out)
-    names = [f"{prefix}{value}" for value in misses]
+    excludes, exclude_misses = _rescue_group(
+        exclude,
+        added,
+        dropped,
+        "exclude",
+        prefix,
+        _rescueable_list(query, exclude, state, field, "exclude", protected),
+    )
+    names = [f"{prefix}{value}" for value in sorted(held | unlisted)]
+    names.extend(include_misses + exclude_misses)
     if (includes, excludes) == (include, exclude):
         return edit, names
     return canonical_format_edit(
@@ -256,6 +257,36 @@ def rescued(edit, state, query, topic, skip=(), *, suffix=False):
             }
         )
     ), names
+
+
+def written_groups(edit):
+    return tuple(
+        group
+        for group in ("include", "exclude")
+        if getattr(edit, group, edit) != "keep"
+    )
+
+
+def _rescueable_list(query, before, state, field, group, protected):
+    if group not in protected:
+        return None
+    previous = set(getattr(state, "include", ())) | set(
+        getattr(state, "exclude", ())
+    )
+    return listed_with(query, before, field) - previous
+
+
+def _rescue_group(before, added, dropped, group, prefix, listed):
+    if listed is None:
+        after, overflow = _complete_group(before, added, dropped)
+        return after, [prefix + value for value in sorted(overflow)]
+    # A written withdrawal of this member takes precedence over an inclusion
+    # in the proposed group, including a member copied from the prior group.
+    after, overflow = _complete_group(before, added & listed, dropped)
+    label_prefix = ("排除 " if group == "exclude" else "") + prefix
+    return after, [
+        label_prefix + value for value in sorted(added - listed | overflow)
+    ]
 
 
 def require_suffix_mode(edit, literal):
@@ -325,8 +356,7 @@ def check_formats(plan, request, sources):
         checked = checked.model_copy(update={"formats": edit})
     checked = stated_format_mode(checked, sources)
     recovered, missed = _recover_formats(checked, request, sources, blocked)
-    blocked = relevant_misses(blocked, query, _file_quote(plan), edit)
-    return recovered, [*blocked, *missed]
+    return recovered, missed
 
 
 def _recover_formats(plan, request, sources, skip=()):
@@ -335,6 +365,7 @@ def _recover_formats(plan, request, sources, skip=()):
         edit.include,
         edit.exclude,
     )
+    protected = written_groups(edit)
     _, alternatives = format_evidence(query)
     if partial and (
         not skip or edit != "keep" or not _file_quote(plan) or alternatives
@@ -350,7 +381,9 @@ def _recover_formats(plan, request, sources, skip=()):
         filled = without_members(filled, state, named_misses(skip))
         edit = fill_file_groups(edit, filled, FormatEdit)
         edit = _without_excluded_inclusion(edit, state)
-    edit, named = rescued(edit, state, query, plan.topic, skip)
+    edit, named = rescued(
+        edit, state, query, plan.topic, skip, protected=protected
+    )
     return plan.model_copy(update={"formats": edit}), named
 
 

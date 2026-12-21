@@ -286,7 +286,7 @@ def _result(response, value, backend):
     }
 
 
-def _replay_api(rows):
+def _replay_api(rows, summarize):
     support = "search.tests.conversation_test_support"
     try:
         test = import_module(support).ConversationHTTPCase()
@@ -308,7 +308,7 @@ def _replay_api(rows):
                 request["clarification"] = row.get("capability", False)
             with _fake_model(test.backend, row):
                 response = test.send(**request)
-            yield row["id"], _result(response, response.json(), test.backend)
+            yield row["id"], summarize(response, response.json(), test.backend)
     finally:
         test.doCleanups()
 
@@ -331,7 +331,7 @@ def _browser_choice(data):
     return ClarificationOptions.model_validate(data)
 
 
-def _replay_browser(sessions):
+def _replay_browser(sessions, summarize):
     from search.tests.test_search_web import WebHTTPTests
     from search.web import origin
 
@@ -352,7 +352,7 @@ def _replay_browser(sessions):
                     )
                 body = response.json()
                 version = body.get("version", version)
-                result = _result(response, body.get("result", {}), backend)
+                result = summarize(response, body.get("result", {}), backend)
                 result["committed"] = test.store.get(
                     test.token
                 ).state.model_dump()
@@ -361,7 +361,7 @@ def _replay_browser(sessions):
             test.doCleanups()
 
 
-def _replay(rows):
+def _replay(rows, summarize=_result):
     sessions = {}
     direct = []
     for row in rows:
@@ -369,7 +369,12 @@ def _replay(rows):
             sessions.setdefault(session, []).append(row)
         else:
             direct.append(row)
-    return dict([*_replay_api(direct), *_replay_browser(sessions)])
+    return dict(
+        [
+            *_replay_api(direct, summarize),
+            *_replay_browser(sessions, summarize),
+        ]
+    )
 
 
 def _run_revision(root, rows):

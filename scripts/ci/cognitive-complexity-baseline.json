@@ -98,7 +98,7 @@
       "checked_format_edit": 25
     },
     "search/api/conversation/notices.py": {
-      "add_stated_notices": 23
+      "add_stated_notices": 17
     },
     "search/api/conversation/overview/reply.py": {
       "_fill_from_metadata": 19

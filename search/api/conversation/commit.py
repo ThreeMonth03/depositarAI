@@ -79,6 +79,7 @@ class PreparedTurn:
     switch_topic: bool = False
     conditions_checked: bool = False
     evidence: "TurnEvidence[TextEvidence | None] | None" = None
+    raw_plan: TurnPlan | None = None
 
 
 @dataclass(frozen=True)
@@ -171,7 +172,7 @@ def closed_replacement_period(query, calendar, *, ignore_rolling=False):
     return None
 
 
-def _applied_state(plan, request, calendar, time_omission):
+def _applied_state(plan, request, calendar, time_omission, switch_topic):
     if isinstance(request, ChoiceTurn):
         plan = _verified_choice_plan(plan, request)
     plan, omissions = _drop_conflicting_files(plan, request.state)
@@ -180,13 +181,18 @@ def _applied_state(plan, request, calendar, time_omission):
         [condition_notices.omitted_notice(labels)] if labels else []
     )
     application = plan
-    if (
-        plan.topic
-        and plan.action == Action.NEW_SEARCH
-        and cues.keeps_switch_filters(request.query)
-    ):
-        application = plan.model_copy(update={"action": "refine"})
-    state = application.apply(request.state)
+    previous = request.state
+    if plan.topic and plan.action == Action.NEW_SEARCH:
+        if cues.keeps_switch_filters(request.query):
+            application = plan.model_copy(update={"action": "refine"})
+        elif switch_topic and (
+            previous.time or previous.place or previous.place_anchor
+        ):
+            application = plan.model_copy(update={"action": "refine"})
+            previous = previous.model_copy(
+                update={"formats": None, "extensions": None}
+            )
+    state = application.apply(previous)
     if (
         calendar is not None
         and not (plan.decisions and plan.decisions.time)
@@ -269,10 +275,12 @@ def _apply_first_turn_time(plan, request, calendar, time_omission):
         if not date_commit_question(request, state, calendar):
             return CommittedSearch(candidate, state, [])
     plan = carried_time(plan, request.state)
-    text = uncertain_date_text(request.query)
+    labels = condition_notices.open_bound_labels(request.query)
+    if not labels and (text := uncertain_date_text(request.query)):
+        labels = [text]
     notice = (
-        condition_notices.omitted_notice([text])
-        if text
+        condition_notices.omitted_notice(labels)
+        if labels
         else time_omission(request)
     )
     # The notice renderer describes disjoint periods together.
@@ -357,7 +365,9 @@ def date_commit_question(request, state, calendar):
         state.unapplied_time or calendar.lunar_fallback_query
     ):
         return None
-    text = without_titles(english_month_text(query)[0])
+    text = condition_notices.without_coverage_titles(
+        english_month_text(query)[0]
+    )
     if calendar.edit_range:
         text = " 到 ".join(filter(None, calendar.edit_range))
     dates = tuple(stated_date_literals(text))
@@ -418,10 +428,9 @@ def keeps_condition(plan, decision):
 
 
 def commit_search(
-    plan,
+    prepared,
     request,
     response,
-    calendar,
     supports_place,
     *,
     check_area,
@@ -429,7 +438,13 @@ def commit_search(
     unavailable,
     time_omission,
 ) -> CommittedSearch | TurnResponse:
-    committed = _applied_state(plan, request, calendar, time_omission)
+    committed = _applied_state(
+        prepared.plan,
+        request,
+        prepared.calendar,
+        time_omission,
+        prepared.switch_topic,
+    )
     plan, state = committed.plan, committed.state
     area_state = check_area(
         plan,
@@ -517,6 +532,28 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
         outcomes,
     )
     return notices, outcomes
+
+
+def merge_disclosure_notices(notices, missing):
+    """Give missing operands priority within the four-notice limit."""
+    if not missing:
+        return pack_search_notices(notices)
+    extra = condition_notices.omitted_notice(missing)
+    for index, notice in enumerate(notices):
+        if merged := condition_notices.merge_omitted_notice(notice, extra):
+            return pack_search_notices(
+                [merged, *notices[:index], *notices[index + 1 :]]
+            )
+    return pack_search_notices([extra, *notices])
+
+
+def pack_search_notices(notices):
+    """Keep disclosures first and pack overflow into the last notice."""
+    return (
+        [*notices[:3], join_notices(notices[3:])]
+        if len(notices) > 4
+        else notices
+    )
 
 
 def _with_distance_omission(committed, query, distance_omitted):

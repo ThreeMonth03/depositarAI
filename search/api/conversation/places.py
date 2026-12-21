@@ -279,14 +279,14 @@ def _place_words(text):
     return place_names.mask_proper_names(text, names)
 
 
-def stated_places(query):
+def stated_places(query, *, include_excluded=False):
     """Read place names throughout the turn, with their possible area keys."""
     names = _turn_place_names()
     found = place_names.historical_mentions(
         cues._without_quoted_text(query), names
     )
-    text = _unexcluded_place_text(query)
-    for part in re.finditer(rf"[^{_CLAUSE_SEPARATOR}]+", text):
+    read = _place_words if include_excluded else _unexcluded_place_text
+    for part in re.finditer(rf"[^{_CLAUSE_SEPARATOR}]+", text := read(query)):
         for operand in _area_list_parts(part[0]):
             if not place_names.foreign_areas(operand):
                 found.update(_place_mentions(operand, text[part.end() :]))
