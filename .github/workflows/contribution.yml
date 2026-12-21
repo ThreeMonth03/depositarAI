@@ -58,9 +58,9 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          gh api --paginate --slurp \
+          gh api --paginate --jq '.' \
             "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA?per_page=100" \
-            | jq -c -f scripts/ci/dependabot-commits.jq \
+            | jq -sc -f scripts/ci/dependabot-commits.jq \
             > "$RUNNER_TEMP/dependabot-commits.json"
       - name: Test bounded validation and scan PR metadata
         id: contribution

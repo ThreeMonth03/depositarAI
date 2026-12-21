@@ -15,6 +15,14 @@ TITLE = "Weekly exception review"
 MARKER = "<!-- depositarai-exception-review -->"
 COUNTS = re.compile(r"(?m)^<!-- exception-counts (\{[^\n]+\}) -->$")
 BOT = "github-actions[bot]"
+TOKEN = re.compile(r"gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+")
+TOKEN_ENV = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+)
+STDERR_LIMIT = 300
 
 
 def previous_counts(body):
@@ -78,19 +86,42 @@ def trend(current, previous):
     return f"{current - previous:+d} since last report"
 
 
-def github(*args, payload=None):
+def stderr_excerpt(stderr):
+    tokens = filter(None, (os.environ.get(name) for name in TOKEN_ENV))
+    for token in sorted(tokens, key=len, reverse=True):
+        stderr = stderr.replace(token, "[redacted]")
+    excerpt = " ".join(TOKEN.sub("[redacted]", stderr).split())
+    if len(excerpt) > STDERR_LIMIT:
+        return excerpt[: STDERR_LIMIT - 3] + "..."
+    return excerpt or "no stderr"
+
+
+def gh_stdout(*args, payload=None):
     command = ["gh", "api", *args]
     if payload is not None:
         command.extend(("--input", "-"))
     response = subprocess.run(
         command,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
         timeout=60,
         input=json.dumps(payload) if payload is not None else None,
     )
-    return json.loads(response.stdout)
+    if response.returncode:
+        detail = stderr_excerpt(response.stderr)
+        raise RuntimeError(f"gh api exited {response.returncode}: {detail}")
+    return response.stdout
+
+
+def github(*args, payload=None):
+    return json.loads(gh_stdout(*args, payload=payload))
+
+
+def github_pages(endpoint):
+    # jq prints each page on its own line on gh 2.45.
+    output = gh_stdout(endpoint, "--paginate", "--jq", ".")
+    return [json.loads(line) for line in output.split("\n") if line.strip()]
 
 
 def rolling_issue(pages):
@@ -137,10 +168,8 @@ def publish(values, today, repo):
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo, flags=re.ASCII):
         raise ValueError("Expected a GitHub repository in owner/name form")
     endpoint = f"repos/{repo}/issues"
-    pages = github(
-        "--paginate",
-        "--slurp",
-        f"{endpoint}?state=all&creator=github-actions%5Bbot%5D&per_page=100",
+    pages = github_pages(
+        f"{endpoint}?state=all&creator=github-actions%5Bbot%5D&per_page=100"
     )
     current = rolling_issue(pages)
     previous = previous_counts(current["body"]) if current else {}
