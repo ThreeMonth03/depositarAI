@@ -141,9 +141,9 @@ PROBE_OPTIONS = {
 WGET_BODY_DISCARD = {"-O", "--output-document", "--spider"}
 WGET_LOG_DISCARD = {"-o", "--output-file", "-a", "--append-output", "--quiet"}
 FENCE = re.compile(
-    r"(?ms)^([ \t]*)(\x60{3,}|~{3,})"
-    r"(?:sh|bash|shell|zsh|console|make|dockerfile)"
-    r"[^\n]*\n(.*?)^\1\2[ \t]*$"
+    r"(?ms)^([ \t]*)(?P<fence>(?P<marker>\x60|~)(?P=marker){2,})"
+    r"(?:sh|bash|shell|zsh|console|make|dockerfile)[^\n]*\n"
+    r"(?P<body>.*?)^\1(?P=fence)(?P=marker)*[ \t]*$"
 )
 RUN = re.compile(r"(?i)^\s*RUN\s+(.*)$")
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
@@ -419,7 +419,7 @@ def command_blocks(path: str, source: str, *, argv_tools=ARGV_TOOLS):
                 yield node.value, node.start_mark.line + 1
     elif file.suffix == ".md":
         for match in FENCE.finditer(source):
-            yield match[3], source.count("\n", 0, match.start(3)) + 1
+            yield match["body"], source.count("\n", 0, match.start("body")) + 1
     elif is_dockerfile(file):
         yield from docker_commands(source)
     else:

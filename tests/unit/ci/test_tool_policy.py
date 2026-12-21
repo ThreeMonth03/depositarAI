@@ -328,8 +328,8 @@ class ToolPolicyTests(unittest.TestCase):
             ("probe.py", f'run(["{tool}", "-fsS", "{url}"], check=True)'),
         ]
         cases.extend(
-            ("guide.md", f"{fence}sh\n{command}\n{fence}\n")
-            for fence in (chr(96) * 3, "~" * 3)
+            ("guide.md", f"{fence}sh\n{command}\n{fence}{suffix}\n")
+            for fence, suffix in (("\x60" * 3, "\x60"), ("~~~", ""))
         )
         for path, source in cases:
             with self.subTest(path=path, source=source):
