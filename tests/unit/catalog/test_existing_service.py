@@ -605,6 +605,30 @@ class StagingTests(unittest.TestCase):
         )
         self.assertEqual([], self.index.calls + self.responses)
 
+    def test_archive_requires_regular_file_data(self):
+        self.prepare(language_bundle())
+        inputs = json.loads(self.input_path.read_bytes())
+        with tempfile.TemporaryDirectory() as path:
+            self.source = Path(path)
+            (self.source / "source.txt").touch()
+            archive = self.source / ".source.tar"
+            member = tarfile.TarInfo("source.txt")
+            member.type = tarfile.FIFOTYPE
+            with tarfile.open(
+                archive, "w", pax_headers={"comment": inputs["revision"]}
+            ) as stream:
+                stream.addfile(member)
+            inputs["source_archive_sha256"] = hashlib.sha256(
+                archive.read_bytes()
+            ).hexdigest()
+            self.input_path.write_text(json.dumps(inputs))
+            result, report = self.invoke()
+        self.assertEqual(1, result, report)
+        self.assertEqual(
+            "catalog_shadow_source_mismatch", report["error_code"]
+        )
+        self.assertEqual([], self.index.calls + self.responses)
+
     def test_completion_requires_matching_counts_hit_and_read_back_block(self):
         for issue, error in (
             ("chunks", "catalog_shadow_baseline_mismatch"),
