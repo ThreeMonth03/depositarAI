@@ -48,6 +48,37 @@
     "model_card": "https://github.com/ThreeMonth03/depositarAI-research/blob/1eda590684f26281a1356b28631ae6d960a39cbb/embedding/MODEL_CARD.md"
   },
   {
+    "name": "embeddinggemma-2:270m-q8-local",
+    "role": "embedding",
+    "candidate": true,
+    "developer": "depositarAI Research",
+    "developer_country": "TW",
+    "base_developer": "Google",
+    "base_developer_country": "US",
+    "upstream_source": "https://github.com/ThreeMonth03/depositarAI-research",
+    "upstream_release": "8c24cad65d6c858216eb13aaa176a1eb992898fb",
+    "license": "unverified",
+    "digest": "96526196e3a24fe24b11f1478c1adece82553f6d69463f4ccc3d8044a3bb6d27",
+    "model_card": "../../docs/models/c2-chunk-model-card.md",
+    "model_files": [
+      {
+        "name": "embeddinggemma-2-c2-chunk-Q8_0.gguf",
+        "sha256": "ef367a92a95529789b823cf4a4b60ea15ff59dcf702039f9ebd463effbd7e0cb",
+        "bytes": 309855200
+      }
+    ],
+    "converter": {
+      "release": "b13033",
+      "commit": "d270642232e6a6c92a5d4522a163b95efd842b1a",
+      "quantizer_release": "b12532",
+      "quantizer_commit": "08c252e221759e0f69e80f0450b295c92d2344e1"
+    },
+    "prompts": {
+      "query_prefix": "task: search result | query: ",
+      "document_template": "title: {title} | text: {content}"
+    }
+  },
+  {
     "name": "granite-embedding:278m",
     "role": "embedding",
     "developer": "IBM",

@@ -29,7 +29,10 @@ ANSWER = (
 )
 RERANKER = ("reranker", contract.MODEL_ID, contract.MODEL_SHA256)
 ROLLBACK = ("embedding", LEGACY_MODEL, LEGACY_MANIFEST)
-EMBEDDING_DIGESTS = (embedding.MODEL_DIGEST, embedding.C1_MODEL_DIGEST)
+EMBEDDING_DIGESTS = (
+    embedding.MODEL_DIGEST,
+    *embedding.CANDIDATE_MODEL_DIGESTS,
+)
 
 
 def _read_yaml(path):
@@ -267,6 +270,11 @@ def test_manifest_inventory(records):
             embedding.C1_WEIGHTS_DIGEST,
             "270m-q8-c1.json",
         ),
+        (
+            _embedding_pin(embedding.C2_CHUNK_MODEL_DIGEST),
+            embedding.C2_CHUNK_WEIGHTS_DIGEST,
+            "270m-q8-c2-chunk.json",
+        ),
         (ROLLBACK, None, None),
     ],
 )
@@ -282,6 +290,38 @@ def test_ollama_manifest_files_match_runtime_pins(
     manifest = strict_json(preparation.verified_bytes(path, digest))
     if weights is not None:
         assert manifest["layers"][0]["digest"] == f"sha256:{weights}"
+
+
+def test_c2_chunk_candidate_matches_manifest_blob_and_recipe(records):
+    record = next(
+        item
+        for item in records
+        if item["digest"] == embedding.C2_CHUNK_MODEL_DIGEST
+    )
+    path = (
+        preparation.PINNED_MANIFESTS
+        / "embeddinggemma-2"
+        / "270m-q8-c2-chunk.json"
+    )
+    manifest = strict_json(path.read_bytes())
+    weights = manifest["layers"][0]
+    assert record["candidate"] is True
+    assert record["model_files"] == [
+        {
+            "name": "embeddinggemma-2-c2-chunk-Q8_0.gguf",
+            "sha256": weights["digest"].removeprefix("sha256:"),
+            "bytes": weights["size"],
+        }
+    ]
+    assert record["prompts"] == {
+        "query_prefix": embedding.QUERY_PREFIX,
+        "document_template": embedding.DOCUMENT_TEMPLATE,
+    }
+    path, _ = preparation.embedding_manifest_paths(embedding.MODEL)
+    digest = embedding.C2_CHUNK_MODEL_DIGEST
+    assert package_plan.embedding_pins({path: {"sha256": digest}}) == {
+        embedding.MODEL: digest
+    }
 
 
 @pytest.mark.parametrize(

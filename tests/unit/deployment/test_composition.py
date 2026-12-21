@@ -150,10 +150,16 @@ class CompositionTests(unittest.TestCase):
             original["inference"]["name"], tuned["inference"]["name"]
         )
 
-    def test_c1_volume_pins_query_embedding_to_c1(self):
-        digests = ModelDigests(
-            api="a" * 64, embedding=embedding.C1_TREE_DIGEST, reranker="b" * 64
-        )
+    def test_candidate_volumes_pin_query_embedding(self):
+        for tree, manifest in (
+            (embedding.C1_TREE_DIGEST, embedding.C1_MODEL_DIGEST),
+            (embedding.C2_CHUNK_TREE_DIGEST, embedding.C2_CHUNK_MODEL_DIGEST),
+        ):
+            with self.subTest(manifest=manifest):
+                self.assert_candidate_volume_pins_embedding(tree, manifest)
+
+    def assert_candidate_volume_pins_embedding(self, tree, manifest):
+        digests = ModelDigests(api="a" * 64, embedding=tree, reranker="b" * 64)
         config = replace(
             self.config,
             api_model_root=None,
@@ -164,11 +170,9 @@ class CompositionTests(unittest.TestCase):
         )
         release = self.render(config=config)["release"]
         pin = release["x-depositar-plan"]["embedding"]
-        self.assertEqual(embedding.C1_MODEL_DIGEST, pin["manifest_sha256"])
+        self.assertEqual(manifest, pin["manifest_sha256"])
         api = release["services"]["conversation-api"]["environment"]
-        self.assertEqual(
-            embedding.C1_MODEL_DIGEST, api[embedding.API_MANIFEST]
-        )
+        self.assertEqual(manifest, api[embedding.API_MANIFEST])
 
     def test_notice_directory_is_bound_read_only_to_the_managed_website(self):
         release = self.render()["release"]

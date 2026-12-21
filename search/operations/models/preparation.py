@@ -408,8 +408,10 @@ def _stage_local_blob(root, name, item, source):
     )
 
 
-def import_embedding(source, destination, *, c1=False):
+def import_embedding(source, destination, *, c1=False, c2_chunk=False):
     """Stage the local Q8_0 GGUF under the pinned Ollama model identity."""
+    if c1 and c2_chunk:
+        raise ValueError("select only one embedding candidate")
     model, expected = embedding.MODEL, embedding.MODEL_DIGEST
     pins = PINNED_MANIFESTS / _model_path(model)
     pin_file = pins.with_suffix(".json")
@@ -418,6 +420,10 @@ def import_embedding(source, destination, *, c1=False):
         pin_file = pins.with_name("270m-q8-c1.json")
         expected = embedding.C1_MODEL_DIGEST
         weights_digest = embedding.C1_WEIGHTS_DIGEST
+    elif c2_chunk:
+        pin_file = pins.with_name("270m-q8-c2-chunk.json")
+        expected = embedding.C2_CHUNK_MODEL_DIGEST
+        weights_digest = embedding.C2_CHUNK_WEIGHTS_DIGEST
     raw = verified_bytes(pin_file, expected)
     manifest = {"sha256": expected, "bytes": len(raw)}
     blobs = dict(_blob_records(raw))

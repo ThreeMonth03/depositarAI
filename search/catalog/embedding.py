@@ -23,6 +23,16 @@ C1_WEIGHTS_DIGEST = (
 C1_TREE_DIGEST = (
     "328d242e51c94d1e607086fb80b73c4bc8b3fdb72ca1be442102735962e741ea"
 )
+C2_CHUNK_MODEL_DIGEST = (
+    "96526196e3a24fe24b11f1478c1adece82553f6d69463f4ccc3d8044a3bb6d27"
+)
+C2_CHUNK_WEIGHTS_DIGEST = (
+    "ef367a92a95529789b823cf4a4b60ea15ff59dcf702039f9ebd463effbd7e0cb"
+)
+C2_CHUNK_TREE_DIGEST = (
+    "53bd24ab05d36faa02a974d26fada10949458a3847ab91c25bada7126a7187a4"
+)
+CANDIDATE_MODEL_DIGESTS = (C1_MODEL_DIGEST, C2_CHUNK_MODEL_DIGEST)
 CATALOG_MANIFEST = "x-depositar-embedding-manifest-sha256"
 API_MANIFEST = "SEARCH_API_EMBEDDING_MANIFEST_SHA256"
 IMAGE = (
@@ -37,7 +47,11 @@ DOCUMENT_TEMPLATE = "title: {title} | text: {content}"
 
 
 def manifest_digest(tree_digest):
-    return C1_MODEL_DIGEST if tree_digest == C1_TREE_DIGEST else MODEL_DIGEST
+    candidates = {
+        C1_TREE_DIGEST: C1_MODEL_DIGEST,
+        C2_CHUNK_TREE_DIGEST: C2_CHUNK_MODEL_DIGEST,
+    }
+    return candidates.get(tree_digest, MODEL_DIGEST)
 
 
 def configured_manifest(config):
@@ -51,7 +65,7 @@ def catalog_manifest(compose):
 
 
 def api_environment(digest):
-    return {API_MANIFEST: digest} if digest == C1_MODEL_DIGEST else {}
+    return {API_MANIFEST: digest} if digest in CANDIDATE_MODEL_DIGESTS else {}
 
 
 def document_text(title, content):
@@ -95,7 +109,7 @@ def verify_model(tags, expected=None):
         expected = MODEL_DIGEST
     models = tags.get("models") if type(tags) is dict else None
     if (
-        expected not in (MODEL_DIGEST, C1_MODEL_DIGEST)
+        expected not in (MODEL_DIGEST, *CANDIDATE_MODEL_DIGESTS)
         or type(models) is not list
         or [
             item.get("digest")

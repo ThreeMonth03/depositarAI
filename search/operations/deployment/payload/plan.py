@@ -154,7 +154,7 @@ def _metadata_catalog(metadata, catalog):
 
 
 def embedding_pins(files):
-    """Identify the legacy recipe by its pinned Granite model manifest."""
+    """Select the embedding recipe from the pinned model manifest."""
     granite_manifest, _ = prepare_search_models.embedding_manifest_paths(
         GRANITE_MODEL
     )
@@ -163,11 +163,9 @@ def embedding_pins(files):
     gemma_manifest, _ = prepare_search_models.embedding_manifest_paths(
         embedding.MODEL
     )
-    if (
-        files.get(gemma_manifest, {}).get("sha256")
-        == embedding.C1_MODEL_DIGEST
-    ):
-        return {embedding.MODEL: embedding.C1_MODEL_DIGEST}
+    digest = files.get(gemma_manifest, {}).get("sha256")
+    if digest in embedding.CANDIDATE_MODEL_DIGESTS:
+        return {embedding.MODEL: digest}
     return {embedding.MODEL: embedding.MODEL_DIGEST}
 
 
