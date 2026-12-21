@@ -7,6 +7,33 @@ WORKFLOWS = Path(__file__).with_name("main-workflows.json")
 EVENTS = ("push", "schedule")
 FAILED = {"failure", "timed_out"}
 DECISIVE = FAILED | {"success"}
+FULL_PUSH_GATES = {
+    "ci.yml": {"validate", "private-website"},
+    "dependency-security.yml": {"Python lock audit"},
+    "observability-offline.yml": {"observability-offline"},
+}
+
+
+def attempt_jobs(run):
+    path = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}"
+    return f"{path}/jobs?per_page=100"
+
+
+def decisive(api, workflow, run):
+    if run["conclusion"] not in DECISIVE:
+        return False
+    if run["conclusion"] != "success" or run["event"] != "push":
+        return True
+    names = FULL_PUSH_GATES.get(workflow)
+    if names is None:
+        filenames = {name: path for path, name in workflows().items()}
+        names = FULL_PUSH_GATES.get(filenames.get(run.get("name"), ""))
+    if names is None:
+        return True
+    jobs = api(attempt_jobs(run))["jobs"]
+    return any(
+        job["name"] in names and job["conclusion"] == "success" for job in jobs
+    )
 
 
 def workflows():
@@ -22,13 +49,13 @@ def _latest_event_result(api, workflow, event):
     path = f"actions/workflows/{workflow}/runs?branch=main&event={event}"
     recent = api(f"{path}&per_page=100")["workflow_runs"]
     for run in sorted(recent, key=run_order, reverse=True):
-        if run["conclusion"] in DECISIVE:
+        if decisive(api, workflow, run):
             return run
         # The run list only exposes each run's latest attempt.
         attempts = f"actions/runs/{run['id']}/attempts"
         for number in range(run["run_attempt"] - 1, 0, -1):
             attempt = api(f"{attempts}/{number}")
-            if attempt["conclusion"] in DECISIVE:
+            if decisive(api, workflow, attempt):
                 return attempt
     if not recent:
         return None
@@ -38,8 +65,8 @@ def _latest_event_result(api, workflow, event):
     for conclusion in sorted(DECISIVE):
         page = api(f"{path}&per_page=1&status={conclusion}")
         runs.extend(page["workflow_runs"])
-    decisive = (run for run in runs if run["conclusion"] in DECISIVE)
-    return max(decisive, key=run_order, default=None)
+    results = (run for run in runs if decisive(api, workflow, run))
+    return max(results, key=run_order, default=None)
 
 
 def latest_completed(api, workflow):

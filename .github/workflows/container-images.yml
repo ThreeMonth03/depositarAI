@@ -3,7 +3,7 @@ name: Container image security
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # A push scans and publishes only the images whose inputs changed.
+  # With parity, a push scans and publishes only the changed images.
   push:
     branches: [main]
   schedule:
@@ -23,6 +23,8 @@ concurrency:
 
 jobs:
   inventory:
+    name: ${{ (github.event_name == 'push' && needs.main-mode.outputs.mode == 'light') && 'Changed image inventory' || 'inventory' }}
+    needs: main-mode
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -38,6 +40,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.sha }}
+          CI_FULL_MAIN: ${{ github.event_name == 'push' && needs.main-mode.outputs.mode != 'light' }}
         run: bash scripts/ci/ci.sh inventory
       # Empty results on main would close the alerts of unscanned images.
       - name: Prepare SARIF for skipped PR categories
@@ -235,3 +238,9 @@ jobs:
         env:
           SECURITY_RESULT: ${{ needs.container-image-security.result }}
         run: test "$SECURITY_RESULT" = success
+
+  main-mode:
+    permissions: {actions: read, contents: read, pull-requests: read, statuses: read}
+    uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
+    with:
+      divergence-set: ${{ contains(toJSON(vars), '"CI_RECEIPT_DIVERGENCE":') }}

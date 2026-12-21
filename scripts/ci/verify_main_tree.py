@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from functools import partial
+from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -16,6 +17,57 @@ GATES = {"validate", "private-website"}
 TESTED = re.compile(r"^\S+ +EXPECTED_SHA: ([a-f0-9]{40})\r?$", re.M)
 LOOKUPS = 3
 RETRY_SECONDS = 10
+PARITY_CONTEXT = "ci/receipt-parity"
+PARITY_TRAILER = "CI-Receipt-Parity"
+LOOKUP_ERRORS = (
+    KeyError,
+    OSError,
+    TypeError,
+    ValueError,
+    subprocess.SubprocessError,
+)
+
+
+def parity_description(number, base, proof):
+    return f"PR #{number} on {base}: {proof}"
+
+
+def main_mode(
+    request, commit, base, message, divergence_set, sleep=time.sleep
+):
+    # An empty variable still counts as set. Only an explicit absence permits
+    # a light run. The squash trailer binds the status to this helper merge.
+    if divergence_set != "false" or not OID.fullmatch(base):
+        return "full"
+    proof = (
+        re.fullmatch(
+            rf"{PARITY_TRAILER}: ([a-f0-9]{{32}})", message.splitlines()[-1]
+        )
+        if message
+        else None
+    )
+    if not proof:
+        return "full"
+    try:
+        pr = merged_pr(request, commit, sleep)
+        head = pr["head"]["sha"]
+        if not OID.fullmatch(head):
+            raise ValueError("invalid merged PR head commit")
+        statuses = request(f"commits/{head}/statuses?per_page=100", key="")
+        # GitHub returns newest first, including superseded statuses.
+        latest = next(
+            (row for row in statuses if row["context"] == PARITY_CONTEXT), {}
+        )
+        if (
+            latest.get("state") == "success"
+            and latest["created_at"] <= pr["merged_at"]
+            and latest["description"]
+            == parity_description(pr["number"], base, proof[1])
+        ):
+            return "light"
+    except LOOKUP_ERRORS as error:
+        print(f"Parity lookup failed: {error}", file=sys.stderr)
+    return "full"
 
 
 def api(repo, path, *, key=None):
@@ -159,19 +211,29 @@ def main():
         if git_revision("HEAD") != commit:
             raise ValueError("checkout differs from the push commit")
         repo = os.environ["GITHUB_REPOSITORY"]
+        request = partial(api, repo)
+        mode = main_mode(
+            request,
+            commit,
+            os.environ.get("CI_BASE_SHA", ""),
+            subprocess.check_output(
+                ["git", "log", "-1", "--format=%B"], text=True, timeout=10
+            ).strip(),
+            os.environ.get("CI_DIVERGENCE_SET"),
+        )
+        print(f"Main push CI mode: {mode}")
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with Path(output).open("a", encoding="utf-8") as stream:
+                print(f"mode={mode}", file=stream)
+        if os.environ.get("CI_VERIFY_MAIN_TREE") == "false":
+            return 0
         verify_tree(
-            partial(api, repo),
+            request,
             partial(job_log, repo),
             commit,
             git_revision("HEAD^{tree}"),
         )
-    except (
-        KeyError,
-        OSError,
-        TypeError,
-        ValueError,
-        subprocess.SubprocessError,
-    ) as error:
+    except LOOKUP_ERRORS as error:
         print(f"Main tree verification failed: {error}", file=sys.stderr)
         return 1
     return 0

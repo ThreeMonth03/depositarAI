@@ -129,6 +129,10 @@ def handle(event, request):
         run
     ):
         run = latest
+    elif not main_workflows.decisive(
+        request, run["workflow_id"], run | {"name": name}
+    ):
+        return
     report(request, name, run)
 
 

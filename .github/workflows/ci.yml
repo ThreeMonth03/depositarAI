@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   schedule:
@@ -13,13 +15,17 @@ permissions:
 concurrency:
   group: >-
     ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}${{
+    github.event_name == 'push' && format('-{0}', github.sha) || '' }}${{
     github.event_name == 'pull_request' &&
     (github.event.pull_request.draft && '-draft' || '-ready') || '' }}
   cancel-in-progress: true
 
 jobs:
   prepare-ci-image:
-    if: github.event.pull_request.draft != true
+    needs: main-mode
+    if: >-
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')
     permissions:
       contents: read
       packages: write
@@ -27,7 +33,7 @@ jobs:
     with:
       wait-for-image: false
       allow-publish: >-
-        ${{ (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
+        ${{ ((github.event_name == 'schedule' || github.event_name == 'push') && github.ref == 'refs/heads/main') ||
             (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
 
   lint:
@@ -75,11 +81,13 @@ jobs:
         name: Provision or link the lock environment
         env:
           ENV_CACHE_HIT: ${{ steps.ci-env-cache.outputs.cache-hit }}
+          CI_ENVIRONMENT_KEY: ${{ needs.prepare-ci-image.outputs.environment_key }}
         run: bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
       - &save-ci-env
         name: Save the lock environment on main
         if: >-
-          github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'schedule' || github.event_name == 'push') &&
+          github.ref == 'refs/heads/main' &&
           steps.ci-env-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 2
@@ -118,7 +126,7 @@ jobs:
         if: "!cancelled() && steps.receipt.outcome == 'success'"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ci-receipt-${{ github.job }}
+          name: ci-receipt-${{ github.job }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ci-receipt/receipt.json
           if-no-files-found: error
 
@@ -477,7 +485,9 @@ jobs:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'validate (draft)' || 'validate' }}
     needs: [lint, core-source, core-host, core-host-contracts, core-host-docker, core-api, web-static, image-policy, k3s-offline, python-coverage, prepare-ci-image]
-    if: always() && github.event.pull_request.draft != true
+    if: >-
+      always() && github.event.pull_request.draft != true &&
+      (github.event_name != 'push' || needs.prepare-ci-image.result != 'skipped')
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
     container: &ci-image-metadata
@@ -541,7 +551,10 @@ jobs:
         run: exit 1
 
   private-website-fixture:
-    if: github.event.pull_request.draft != true
+    needs: main-mode
+    if: >-
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -858,7 +871,9 @@ jobs:
       - private-website-oss-gateway-b
       - private-website-browser
       - prepare-ci-image
-    if: always() && github.event.pull_request.draft != true
+    if: >-
+      always() && github.event.pull_request.draft != true &&
+      (github.event_name != 'push' || needs.prepare-ci-image.result != 'skipped')
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
     container: *ci-image-metadata
@@ -924,3 +939,9 @@ jobs:
       - name: Reject cancelled workflow
         if: cancelled()
         run: exit 1
+
+  main-mode:
+    permissions: {actions: read, contents: read, pull-requests: read, statuses: read}
+    uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
+    with:
+      divergence-set: ${{ contains(toJSON(vars), '"CI_RECEIPT_DIVERGENCE":') }}

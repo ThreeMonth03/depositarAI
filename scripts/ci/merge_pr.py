@@ -11,11 +11,17 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.parse import quote
+from uuid import uuid4
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.ci import ci_parity, contribution, main_workflows
+from scripts.ci import (
+    ci_parity,
+    contribution,
+    main_workflows,
+    verify_main_tree,
+)
 from scripts.ci.ci_image_dev import TEMP_ROOT
 from scripts.ci.ci_image_receipt import GIT_OID, load_receipt, validate_receipt
 
@@ -35,6 +41,11 @@ TYPES = {
 }
 PRIORITIES = {"priority:P1", "priority:P2", "priority:P3"}
 PASSING = {"success", "skipped", "neutral"}
+DIVERGENCE_VARIABLE = "CI_RECEIPT_DIVERGENCE"
+DIVERGENCE_ISSUE = 975
+RECOVERY_GATES = main_workflows.FULL_PUSH_GATES | {
+    "container-images.yml": {"inventory", "Container image security"},
+}
 PUSH_VISIBILITY_POLLS = 24
 ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError)
 PR_FIELDS = (
@@ -224,6 +235,15 @@ def update_head(number, info, base, result):
                 raise ValueError("rebase left no commits above main")
             lease = f"--force-with-lease={ref}:{head}"
             git("push", lease, REMOTE, f"{rebased}:{ref}")
+            if not info["isDraft"]:
+                print(
+                    f"PR #{number} rebased to {rebased}. "
+                    "Run this command in a worktree at that SHA.\n"
+                    "  make ci-dev CI_DEV_EVENT=pull_request "
+                    f"CI_DEV_BASE={base}",
+                    file=sys.stderr,
+                    flush=True,
+                )
             return rebased
         finally:
             git("worktree", "remove", "--force", str(checkout))
@@ -246,8 +266,17 @@ def rebase(checkout, base):
     return git("rev-parse", "HEAD", cwd=checkout)
 
 
-def require_receipt(head, base):
-    tree, jobs = ci_parity.source(head, read_git=git)
+def receipt_paths():
+    for path in TEMP_ROOT.glob("depositarai-ci-*/receipt.json"):
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            yield path.stat().st_mtime_ns, path
+        except OSError:
+            continue
+
+
+def find_receipt(tree, jobs, base):
     # The runner records scoped and skipped local checks as well.
     local = {
         name
@@ -260,9 +289,7 @@ def require_receipt(head, base):
         if jobs[name].get("workflow") == "ci"
         and jobs[name].get("scope", "workflow") in {"workflow", "pull_request"}
     }
-    for path in TEMP_ROOT.glob("depositarai-ci-*/receipt.json"):
-        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
-            continue
+    for _, path in sorted(receipt_paths(), reverse=True):
         try:
             report = load_receipt(path)
             if not (
@@ -282,8 +309,8 @@ def require_receipt(head, base):
             )
         except ValueError:
             continue
-        return tree
-    raise ValueError(f"no passing make ci-dev receipt for {head} on {base}")
+        return report
+    return None
 
 
 def workflow_runs(number, info):
@@ -360,9 +387,43 @@ def wait_checks(number, info, previous, required):
                 for row in (*checks.values(), *runs.values())
             )
         ):
-            return
+            return runs
         time.sleep(15)
     raise ValueError(f"timed out waiting for required checks on {head}")
+
+
+def receipt_divergence(local, tree, jobs, runs):
+    expected = ci_parity.merge_workflows(jobs)
+    if not expected:
+        raise ValueError("manifest has no pull request receipt workflows")
+    if local is None:
+        return [
+            "missing local receipt",
+            *sorted(set().union(*expected.values())),
+        ]
+    by_path = {
+        row["path"]: row
+        for row in runs.values()
+        if row["conclusion"] != "skipped"
+    }
+    mismatches = {
+        name
+        for name, lane in local["lanes"].items()
+        if name not in jobs
+        and name != "network-probe"
+        and lane["result"] in {"pass", "fail"}
+    }
+    for path, names in expected.items():
+        try:
+            rows = ci_parity.run_rows(local, tree, jobs, by_path[path])
+        except (OSError, ValueError, KeyError, TypeError):
+            mismatches.update(names)
+            mismatches.add(
+                f"{Path(path).stem}: missing or invalid hosted receipt"
+            )
+            continue
+        mismatches.update(ci_parity.mismatch_names(rows))
+    return sorted(mismatches)
 
 
 def verify_commit_messages(base, head, allowed):
@@ -407,13 +468,14 @@ def merge(number, approved_head, required, result):
     rebased = head != info["headRefOid"]
     if rebased:
         info = reread_after_push(number, info, head)
-    if info["isDraft"]:
-        tree = require_receipt(head, base)
-        result["receipt_basis"] = "head"
-    else:
-        # Readiness already approved the PR change.
-        tree = git("rev-parse", f"{head}^{{tree}}")
-        result["receipt_basis"] = "base_only_rebase" if rebased else "head"
+    tree, jobs = ci_parity.source(head, read_git=git)
+    if info["isDraft"] and find_receipt(tree, jobs, base) is None:
+        raise ValueError(
+            f"no passing make ci-dev receipt for {head} on {base}"
+        )
+    result["receipt_basis"] = (
+        "base_only_rebase" if rebased and not info["isDraft"] else "head"
+    )
     verify_commit_messages(
         base, head, contribution.planned_closures(info["body"])
     )
@@ -423,16 +485,153 @@ def merge(number, approved_head, required, result):
         if candidate(number) != info:
             raise ValueError("PR changed before readiness")
         pr("ready", number)
-    wait_checks(number, info, previous, required)
+    runs = wait_checks(number, info, previous, required)
+    mismatches = receipt_divergence(
+        find_receipt(tree, jobs, base), tree, jobs, runs
+    )
     if candidate(number) != (info | {"isDraft": False}):
         raise ValueError("PR metadata changed while waiting for checks")
     if fetch_main() != base or required_checks() != required:
         raise ValueError("main or its required checks changed; retry")
     require_green_main(info)
-    return squash(number, info, head, tree)
+    result["receipt_divergence"] = mismatches
+    if mismatches:
+        record_divergence(number, head, mismatches)
+    proof = uuid4().hex
+    description = verify_main_tree.parity_description(number, base, proof)
+    api(
+        f"statuses/{head}",
+        "--method",
+        "POST",
+        "-f",
+        f"context={verify_main_tree.PARITY_CONTEXT}",
+        "-f",
+        f"state={'failure' if mismatches else 'success'}",
+        "-f",
+        f"description={description}",
+    )
+    return squash(
+        number, info, head, tree, proof=None if mismatches else proof
+    )
 
 
-def squash(number, info, head, tree):
+def audit_divergence(event, **record):
+    # An indented JSON block keeps check IDs and old variable values verbatim
+    # without turning their text into Markdown or mentions.
+    return json.loads(
+        api(
+            f"issues/{DIVERGENCE_ISSUE}/comments",
+            "--method",
+            "POST",
+            "-f",
+            f"body={event}\n\n    {json.dumps(record, sort_keys=True)}",
+        )
+    )
+
+
+def divergence_variable():
+    return json.loads(api(f"actions/variables/{DIVERGENCE_VARIABLE}"))
+
+
+def record_divergence(number, head, mismatches):
+    entry = audit_divergence(
+        "CI receipt divergence", pr=number, head=head, checks=mismatches
+    )
+    value = str(entry["id"])
+    command(
+        "gh",
+        "variable",
+        "set",
+        DIVERGENCE_VARIABLE,
+        "--repo",
+        REPO,
+        "--body",
+        value,
+    )
+    if divergence_variable()["value"] != value:
+        raise ValueError("divergence variable write could not be confirmed")
+
+
+def latest_recovery_run(workflow, head, event=None):
+    query = f"branch=main&head_sha={head}&per_page=1"
+    events = (event,) if event else main_workflows.EVENTS
+    runs = [
+        run
+        for trigger in events
+        for run in json.loads(
+            api(f"actions/workflows/{workflow}/runs?{query}&event={trigger}")
+        )["workflow_runs"]
+        if run["head_sha"] == head and run["event"] == trigger
+    ]
+    return max(runs, key=main_workflows.run_order, default=None)
+
+
+def require_recovery_run(workflow, run, gates):
+    if (
+        not run
+        or run["status"] != "completed"
+        or run["conclusion"] != "success"
+    ):
+        raise ValueError(f"latest {workflow} recovery run has not succeeded")
+    jobs = pages(main_workflows.attempt_jobs(run), "jobs") if gates else []
+    successful = {
+        job["name"]
+        for job in jobs
+        if job["status"] == "completed" and job["conclusion"] == "success"
+    }
+    if not gates <= successful:
+        raise ValueError(
+            f"latest {workflow} recovery run skipped required jobs"
+        )
+    return run["html_url"]
+
+
+def clear_divergence(head):
+    if fetch_main() != head:
+        raise ValueError("clear requires the current main head")
+    variable = divergence_variable()
+    ci = latest_recovery_run("ci.yml", head)
+    if ci is None:
+        raise ValueError("no CI recovery run on the current main head")
+    evidence = {
+        "ci.yml": require_recovery_run("ci.yml", ci, RECOVERY_GATES["ci.yml"])
+    }
+    event = ci["event"]
+    for workflow, gates in RECOVERY_GATES.items():
+        if workflow != "ci.yml":
+            run = latest_recovery_run(workflow, head, event)
+            evidence[workflow] = require_recovery_run(workflow, run, gates)
+    if event == "push":
+        run = latest_recovery_run("main-push.yml", head, event)
+        evidence["main-push.yml"] = require_recovery_run(
+            "main-push.yml", run, set()
+        )
+    approval = audit_divergence(
+        "CI receipt divergence clear approved",
+        head=head,
+        value=variable["value"],
+        runs=evidence,
+    )
+    if fetch_main() != head or divergence_variable() != variable:
+        raise ValueError(
+            "main or the divergence variable changed during verification"
+        )
+    command("gh", "variable", "delete", DIVERGENCE_VARIABLE, "--repo", REPO)
+    audit_divergence(
+        "CI receipt divergence cleared", head=head, approval=approval["id"]
+    )
+    print(
+        json.dumps(
+            {"cleared": variable["value"], "head": head, "runs": evidence}
+        )
+    )
+    return 0
+
+
+def squash(number, info, head, tree, *, proof):
+    body = info["body"]
+    if proof is not None:
+        body = f"{body.rstrip()}\n\n{verify_main_tree.PARITY_TRAILER}: {proof}"
     pr(
         "merge",
         number,
@@ -442,7 +641,7 @@ def squash(number, info, head, tree):
         "--subject",
         f"{info['title']} (#{number})",
         "--body",
-        info["body"],
+        body,
     )
     result = json.loads(pr("view", number, "--json", "state,mergeCommit"))
     if result["state"] != "MERGED" or not result["mergeCommit"]:
@@ -492,13 +691,21 @@ def parse_approval(value):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "prs", metavar="NUMBER@HEADSHA", type=parse_approval, nargs="+"
+        "prs", metavar="NUMBER@HEADSHA", type=parse_approval, nargs="*"
     )
+    parser.add_argument("--clear-divergence", metavar="MAIN_SHA")
     args = parser.parse_args(argv)
+    if args.clear_divergence is not None:
+        if args.prs or not GIT_OID.fullmatch(args.clear_divergence):
+            parser.error("--clear-divergence requires only a full main SHA")
+    elif not args.prs:
+        parser.error("supply PR approvals or --clear-divergence")
     try:
         common = Path(git("rev-parse", "--git-common-dir"))
         with (common / "merge-pr.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if args.clear_divergence:
+                return clear_divergence(args.clear_divergence)
             return batch(args.prs)
     except BlockingIOError:
         print("Another merge helper holds the lock", file=sys.stderr)

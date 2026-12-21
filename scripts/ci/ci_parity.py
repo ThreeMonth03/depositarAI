@@ -19,19 +19,25 @@ from scripts.ci.ci_image_receipt import (
     outcome,
     validate_receipt,
 )
-from scripts.ci.ci_job import MANIFEST
+from scripts.ci.ci_invocation import DISPATCH_INPUTS
+from scripts.ci.ci_job import MANIFEST, invocation, shell_argv
 
 IDENTITIES = {
     "commit": "Commit",
     "image_tag": "Image key",
+    "image_digest": "Image digest",
     "environment_key": "Environment key",
     "lock_digests": "Lock digests",
+    "base": "Comparison base",
 }
+MATCHED_PASS = "local pass, hosted pass"
 
 Row = tuple[str, str, str]
 
 
-def download_receipts(run_id: str, directory: Path) -> None:
+def download_receipts(
+    run_id: str, directory: Path, attempt: int | None = None
+) -> None:
     """Download only receipt artifacts from the specified workflow run."""
     try:
         subprocess.run(
@@ -41,7 +47,9 @@ def download_receipts(run_id: str, directory: Path) -> None:
                 "download",
                 run_id,
                 "--pattern",
-                "ci-receipt-*",
+                "ci-receipt-*"
+                if attempt is None
+                else f"ci-receipt-*-attempt-{attempt}",
                 "--dir",
                 str(directory),
             ],
@@ -95,7 +103,9 @@ def source(commit: str, *, read_git=None) -> tuple[str, dict]:
     return tree, jobs
 
 
-def identity_rows(local: dict, hosted: list[dict], tree: str) -> list[Row]:
+def identity_rows(
+    local: dict, hosted: list[dict], tree: str, *, at_merge: bool = False
+) -> list[Row]:
     rows = []
     for number, report in enumerate([local, *hosted]):
         try:
@@ -105,10 +115,46 @@ def identity_rows(local: dict, hosted: list[dict], tree: str) -> list[Row]:
             rows.append((f"{side} tree", "mismatch", str(error)))
     if not rows:
         rows.append(("Tree", "match", "Clean source tree"))
-    for field, label in IDENTITIES.items():
-        matches = all(report[field] == local[field] for report in hosted)
-        rows.append((label, "match" if matches else "mismatch", ""))
+    # GitHub checks out a synthetic merge commit on pull_request. At merge
+    # the gate already pins the run to the reviewed head and checks the tree.
+    values = {field: local[field] for field in IDENTITIES}
+    if at_merge:
+        values["commit"] = hosted[0]["commit"]
+        rows.append(_registry_image_row(local, hosted))
+        del values["image_digest"]
+    else:
+        del values["base"]
+    rows.extend(
+        _identity_row(field, value, hosted) for field, value in values.items()
+    )
     return rows
+
+
+def _registry_image_row(local: dict, hosted: list[dict]) -> Row:
+    expected = local["image_digest"]
+    if local.get("image_digest_source") != "registry":
+        expected = None
+    affected = [
+        report
+        for report in hosted
+        if expected is None
+        or report.get("image_digest_source") != "registry"
+        or report["image_digest"] != expected
+    ]
+    return _identity_result("image_digest", affected)
+
+
+def _identity_row(field: str, expected: object, hosted: list[dict]) -> Row:
+    affected = [report for report in hosted if report[field] != expected]
+    return _identity_result(field, affected)
+
+
+def _identity_result(field: str, affected: list[dict]) -> Row:
+    label = IDENTITIES[field]
+    if not affected:
+        return label, "match", ""
+    ids = sorted({name for report in affected for name in report["lanes"]})
+    return label, "mismatch", ", ".join(ids)
 
 
 def combine_checks(hosted: list[dict]) -> dict:
@@ -156,7 +202,64 @@ def _expected_skip_row(
     return name, status, f"local {left}, hosted {right} (expected on {event})"
 
 
-def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
+def _invocations_agree(
+    local: dict, hosted: dict, job: dict, strict: bool, key: str | None
+) -> bool:
+    left, right = local.get("invocation"), hosted.get("invocation")
+    if not strict and all(
+        item is None or "argv" not in item for item in (left, right)
+    ):
+        # Retain diagnostic comparisons for pre-dispatch receipts.
+        return (left is None and right is None) or (
+            left == invocation(job, local=True)
+            and right == invocation(job, local=False)
+        )
+    if not key or not isinstance(left, dict) or not isinstance(right, dict):
+        return False
+    for recorded, offline in ((left, True), (right, False)):
+        declared = invocation(job, local=offline)
+        inputs = recorded.get("inputs")
+        if (
+            recorded.get("argv")
+            != shell_argv(declared["command"], local=offline)
+            or recorded.get("suites") != declared["suites"]
+            or recorded.get("environment_key") != key
+            or not isinstance(inputs, dict)
+            or inputs.keys() != set(DISPATCH_INPUTS)
+        ):
+            return False
+    return left["inputs"] == right["inputs"]
+
+
+def _check_row(name, local, hosted, job, *, required, strict) -> Row | None:
+    left, right = outcome(local, name), outcome(hosted, name)
+    event = hosted.get("event")
+    if event and hosted_skip(job, event):
+        return _expected_skip_row(name, left, right, event, job)
+    if left == right == "pass":
+        if _invocations_agree(
+            local["lanes"][name],
+            hosted["lanes"][name],
+            job,
+            strict,
+            local.get("environment_key"),
+        ):
+            return name, "match", MATCHED_PASS
+        return (
+            name,
+            "mismatch",
+            "command arguments, test suites or environment differ",
+        )
+    if left == right == "skipped" and name in hosted["scope_skips"]:
+        return name, "match", "local and hosted skipped by scope"
+    if required or right == "skipped" or {left, right} <= RAN:
+        return name, "mismatch", f"local {left}, hosted {right}"
+    return None
+
+
+def check_rows(
+    local: dict, hosted: dict, jobs: dict, *, strict: bool = False
+) -> list[Row]:
     workflow = hosted["workflow"]
     scoped = {
         name: job
@@ -169,28 +272,73 @@ def check_rows(local: dict, hosted: dict, jobs: dict) -> list[Row]:
         for name, job in scoped.items()
         if job["container"] or "hosted" in job
     }
-    rows = []
-    passed = set()
-    event = hosted.get("event")
+    rows = [
+        (name, "mismatch", "unexpected hosted check ID")
+        for name in sorted(hosted["lanes"].keys() - scoped.keys())
+    ]
     for name in sorted(scoped.keys() - hosted_only):
-        left, right = outcome(local, name), outcome(hosted, name)
-        job = jobs[name]
-        if event and hosted_skip(job, event):
-            rows.append(_expected_skip_row(name, left, right, event, job))
-        elif left == right == "pass":
-            passed.add(name)
-        elif left == right == "skipped" and name in hosted["scope_skips"]:
-            rows.append((name, "match", "local and hosted skipped by scope"))
-        elif name in required or right == "skipped" or {left, right} <= RAN:
-            rows.append((name, "mismatch", f"local {left}, hosted {right}"))
-    if COVERAGE_LANE in passed:
-        rows.append((COVERAGE_LANE, "match", "local pass, hosted pass"))
+        row = _check_row(
+            name,
+            local,
+            hosted,
+            jobs[name],
+            required=name in required,
+            strict=strict,
+        )
+        if row is not None:
+            rows.append(row)
+    passed = sum(row[2] == MATCHED_PASS for row in rows)
     rows.extend(hosted_only_failures(hosted, scoped, required & hosted_only))
     return [
-        ("Checks passed", "match", str(len(passed))),
-        *rows,
+        ("Checks passed", "match", str(passed)),
+        *(
+            row
+            for row in rows
+            if row[2] != MATCHED_PASS or row[0] == COVERAGE_LANE
+        ),
         ("Hosted-only IDs", "listed", ", ".join(sorted(hosted_only))),
     ]
+
+
+def merge_workflows(jobs: dict) -> dict[str, set[str]]:
+    """Group receipt-producing checks expected at ready by workflow path."""
+    workflows: dict[str, set[str]] = {}
+    for name, job in jobs.items():
+        if (
+            job.get("environment") == "ci-image"
+            and not job["container"]
+            and not hosted_skip(job, "pull_request")
+        ):
+            path = f".github/workflows/{job['workflow']}.yml"
+            workflows.setdefault(path, set()).add(name)
+    return workflows
+
+
+def run_rows(local: dict, tree: str, jobs: dict, run: dict) -> list[Row]:
+    """Compare receipts from the exact completed ready run attempt."""
+    with TemporaryDirectory(prefix="ci-parity-", dir=TEMP_ROOT) as tmp:
+        directory = Path(tmp)
+        download_receipts(str(run["id"]), directory, run["run_attempt"])
+        reports = hosted_receipts(directory)
+    hosted = combine_checks(reports)
+    if hosted["event"] != "pull_request" or (
+        hosted["workflow"] != Path(run["path"]).stem
+    ):
+        raise ValueError("receipt does not identify the ready workflow")
+    return [
+        *identity_rows(local, reports, tree, at_merge=True),
+        *check_rows(local, hosted, jobs, strict=True),
+    ]
+
+
+def mismatch_names(rows: list[Row]) -> set[str]:
+    names = set()
+    for name, status, detail in rows:
+        if status == "mismatch":
+            names.add(name)
+            if name in IDENTITIES.values() and detail:
+                names.update(detail.split(", "))
+    return names
 
 
 def hosted_only_failures(
@@ -235,16 +383,21 @@ def main(argv: list[str] | None = None) -> int:
     hosted = parser.add_mutually_exclusive_group(required=True)
     hosted.add_argument("--hosted-dir", type=Path, help="extracted artifacts")
     hosted.add_argument("--run-id", help="GitHub Actions workflow run ID")
+    parser.add_argument("--attempt", type=int, help="compare one run attempt")
     args = parser.parse_args(argv)
     run_id: str | None = args.run_id
     if run_id is not None and (not run_id.isascii() or not run_id.isdecimal()):
         parser.error("--run-id must be a numeric GitHub Actions run ID")
+    if args.attempt is not None and (run_id is None or args.attempt < 1):
+        parser.error(
+            "--attempt requires --run-id and a positive attempt number"
+        )
     try:
         local = load_receipt(args.local)
         tree, jobs = source(local["commit"])
         if run_id is not None:
             with TemporaryDirectory(prefix="ci-parity-", dir=TEMP_ROOT) as tmp:
-                download_receipts(run_id, Path(tmp))
+                download_receipts(run_id, Path(tmp), args.attempt)
                 reports = hosted_receipts(Path(tmp))
         else:
             reports = hosted_receipts(args.hosted_dir)

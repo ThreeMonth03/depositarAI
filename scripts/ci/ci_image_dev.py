@@ -16,6 +16,7 @@ from time import monotonic
 
 from scripts.ci import ci_cache
 from scripts.ci.ci_image import (
+    IMAGE_ID,
     LOCKS,
     ROOT,
     cache_dir,
@@ -28,6 +29,7 @@ from scripts.ci.ci_image import (
     tag,
 )
 from scripts.ci.ci_image_graph import Lane, run_graph
+from scripts.ci.ci_invocation import read_invocation
 from scripts.ci.ci_test_counts import COUNTS_PREFIX
 
 RUNNER = Path("/opt/ci-runner")
@@ -35,6 +37,7 @@ TEMP_ROOT = Path("/var/tmp")
 COVERAGE_LANE = "python-coverage"
 LANE_DURATIONS = Path("scripts/ci/lane-durations.json")
 CI_HOME = "/tmp/home"
+CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
 
 
 def git(checkout: Path, *args: str) -> str:
@@ -110,6 +113,7 @@ def select(checkout, environment, scratch, identity, revision):
     command = [
         "env",
         f"PYTHONPATH={checkout}",
+        f"CI_FULL_MAIN={os.environ.get('CI_FULL_MAIN', 'true')}",
         "/usr/bin/python3",
         "-B",
         str(RUNNER / "ci_image_scope.py"),
@@ -172,13 +176,13 @@ def lane_command(checkout: Path, lane: str, check: dict) -> list[str]:
     return ["bash", "scripts/ci/ci.sh", "--local", check.get("id", lane)]
 
 
-def check_environment(report: dict, selection: dict) -> dict[str, str]:
+def check_environment(report: dict) -> dict[str, str]:
     return {
         "BASE_SHA": report["base"],
         "CI_BASE_SHA": report["base"],
         "CI_HEAD_SHA": report["commit"],
-        "CI_SKIPPED_IMAGES": json.dumps(selection["skipped_images"]),
         "CI_DEV_EVENT": report["event"],
+        "CI_FULL_MAIN": os.environ.get("CI_FULL_MAIN", "true"),
         "HOME": CI_HOME,
         "UV_OFFLINE": "1",
         "TMPDIR": "/tmp",
@@ -228,7 +232,11 @@ def coverage_environment(name, producers, revision):
 def run_lanes(checkout, environment, scratch, identity, report, directory):
     selection = select(checkout, environment, scratch, identity, report)
     local, results = plan(selection)
-    env = check_environment(report, selection)
+    env = check_environment(report)
+    if "inventory-sarif" in local:
+        local["inventory-sarif"]["inputs"] = {
+            "CI_SKIPPED_IMAGES": json.dumps(selection["skipped_images"])
+        }
     accounts = check_account_mounts(scratch, selection["accounts"])
     report["lanes"] = results
     graph = lane_graph(checkout, local)
@@ -263,6 +271,9 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                         profile=check.get("profile"),
                         extra_env={
                             **env,
+                            "CI_INVOCATION_DIR": str(temporary),
+                            "CI_ENVIRONMENT_KEY": environment.name,
+                            **check.get("inputs", {}),
                             **coverage_environment(name, producers, report),
                         },
                         account_mounts=accounts,
@@ -275,6 +286,7 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                 status = 1
         return {
             "result": "pass" if status == 0 else "fail",
+            **read_invocation(temporary, check.get("id", name)),
             "exit_code": status,
             "log": log.name,
             **lane_counts(log),
@@ -298,14 +310,16 @@ def write_receipt(directory: Path, report: dict) -> None:
     pending.replace(directory / "receipt.json")
 
 
-def receipt(checkout: Path, revision: dict, event: str, digest: str) -> dict:
+def receipt(
+    checkout: Path, revision: dict, event: str, digest: str | None
+) -> dict:
     """Record the source and environment shared by local and hosted checks."""
     return {
         **revision,
         "dirty": False,
         "event": event,
-        "image_id": digest,
         "image_digest": digest,
+        "image_digest_source": "registry" if digest else "unpublished",
         "image_tag": tag(ROOT),
         "environment_key": environment_key(checkout),
         "lock_digests": {
@@ -336,14 +350,41 @@ def scratch_directory(report: dict) -> Iterator[Path]:
             )
 
 
+def registry_digest(identity: str) -> str | None:
+    payload = subprocess.check_output(
+        [
+            "docker",
+            "image",
+            "inspect",
+            "--format",
+            "{{json .RepoDigests}}",
+            identity,
+        ],
+        text=True,
+    )
+    prefix = CI_REGISTRY + "@"
+    digests = {
+        row.removeprefix(prefix)
+        for row in json.loads(payload) or []
+        if row.startswith(prefix)
+    }
+    if len(digests) != 1:
+        return None
+    (digest,) = digests
+    if not IMAGE_ID.fullmatch(digest):
+        raise ValueError("Docker returned an invalid registry digest")
+    return digest
+
+
 def run_dev(source: Path, base: str, event: str) -> int:
     started = monotonic()
     revision = clean_revision(source, base)
     image_tag = tag(ROOT)
     identity = require_image(image_tag)
+    digest = registry_digest(identity)
     directory = Path(mkdtemp(prefix="depositarai-ci-", dir=TEMP_ROOT))
     print(f"CI receipt: {directory / 'receipt.json'}", flush=True)
-    report = receipt(source, revision, event, identity)
+    report = receipt(source, revision, event, digest)
     try:
         with scratch_directory(report) as scratch:
             checkout = scratch / "source"

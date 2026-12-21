@@ -16,6 +16,7 @@ import tomllib
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from scripts.ci.ci_invocation import record_invocation
 from scripts.ci.ci_test_counts import COUNTS_PREFIX
 
 MANIFEST = Path("scripts/ci/jobs.toml")
@@ -122,23 +123,38 @@ def run_job(argv: list[str], suites: list[str]) -> int:
     return status or int(bool(errors))
 
 
+def invocation(job: dict, *, local: bool) -> dict:
+    """Describe the command and test suites selected by the dispatcher."""
+    entry = job.get("local", job) if local else job
+    return {
+        "command": entry.get("command"),
+        "suites": entry.get("suites", job.get("suites", [])),
+    }
+
+
+def shell_argv(command: str, *, local: bool) -> list[str]:
+    shell = ["bash", "-eo", "pipefail"] if local else ["bash", "-e"]
+    return [*shell, "-c", command]
+
+
 def run(args: argparse.Namespace) -> int:
     jobs = manifest(Path(__file__).resolve().parents[2])
     if args.id not in jobs:
         raise ValueError(f"unknown CI job ID {args.id!r}")
     job = jobs[args.id]
-    entry = job.get("local", job) if args.local else job
-    command = entry.get("command")
+    selected = invocation(job, local=args.local)
+    command = selected["command"]
     if not isinstance(command, str) or not command.strip():
         raise ValueError(f"CI job {args.id!r} has no command")
     prepare_environment(job, local=args.local)
     print(f"{args.id}: {command}", flush=True)
-    shell = ["bash", "-eo", "pipefail"] if args.local else ["bash", "-e"]
-    suites = entry.get("suites", job.get("suites", []))
-    argv = [*shell, "-c", command]
+    suites = selected["suites"]
+    argv = shell_argv(command, local=args.local)
+    if args.local or job.get("environment") == "ci-image":
+        record_invocation(args.id, argv, suites)
     if suites:
         return run_job(argv, suites)
-    return os.execvp(shell[0], argv)
+    return os.execvp(argv[0], argv)
 
 
 def main() -> int:

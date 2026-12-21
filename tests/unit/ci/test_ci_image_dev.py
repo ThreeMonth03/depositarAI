@@ -111,6 +111,7 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
     )
     scope = ci_image_scope.scope(root, base, head, "pull_request")
     local, outcomes = ci_image_dev.plan(scope)
+    assert local["core-unit"]["command"] == "make test"
     browser = outcomes["private-website-browser"]
     assert (browser["result"] == "hosted") is website
     assert {
@@ -193,7 +194,8 @@ def test_workflow_scope_step(checkout, workflow, event, path, expected):
     assert output.read_text() == f"run={expected}\n"
 
 
-def test_main_push_skips_full_graph_in_manifest(checkout):
+def test_main_push_skips_full_graph_in_manifest(checkout, monkeypatch):
+    monkeypatch.setenv("CI_FULL_MAIN", "false")
     root, base = checkout
     scope = ci_image_scope.scope(root, base, base, "push")
     local, outcomes = ci_image_dev.plan(scope)
@@ -229,12 +231,29 @@ def test_nightly_selects_full_inventory_without_source_changes(checkout):
     assert {"lint", "core-unit", "observability-offline"} <= local.keys()
 
 
+def test_divergent_main_push_selects_full_graph(checkout, monkeypatch):
+    root, base = checkout
+    monkeypatch.setenv("CI_FULL_MAIN", "true")
+    local, outcomes = ci_image_dev.plan(
+        ci_image_scope.scope(root, base, base, "push")
+    )
+    assert {"lint", "core-unit", "observability-offline"} <= local.keys()
+    assert outcomes["verify-main-tree"]["result"] == "hosted"
+    assert outcomes["python-audit"]["result"] == "hosted"
+    assert outcomes["private-website-browser"]["result"] == "hosted"
+    for image in ci_image_scope.container_inventory.inventory():
+        assert outcomes[f"scan-{image['name']}"]["result"] == "hosted"
+
+
 @pytest.mark.parametrize("event", ["pull_request", "push"])
 @pytest.mark.parametrize(
     "path",
     ["deploy/docker/web-nginx/Dockerfile", "web/package-lock.json"],
 )
-def test_ready_and_push_keep_affected_container_lanes(checkout, path, event):
+def test_ready_and_push_keep_affected_container_lanes(
+    checkout, path, event, monkeypatch
+):
+    monkeypatch.setenv("CI_FULL_MAIN", "false")
     root, base = checkout
     changed = root / path
     changed.parent.mkdir(parents=True, exist_ok=True)
@@ -294,6 +313,7 @@ def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
         ci_image_dev, "TemporaryDirectory", lambda **_options: temporary
     )
     monkeypatch.setattr(ci_image_dev, "require_image", lambda *_: "image")
+    monkeypatch.setattr(ci_image_dev, "registry_digest", lambda *_: None)
     monkeypatch.setattr(ci_image_dev, "cache_dir", lambda: output)
     monkeypatch.setattr(
         ci_image_dev,
@@ -350,7 +370,7 @@ def test_core_unit_lane_uses_make_with_local_scratch(checkout):
     assert f"type=bind,src={scratch / 'core-unit-tmp'},dst=/tmp" in args
 
 
-def test_hosted_receipt_includes_failed_and_unreached_checks():
+def test_hosted_receipt_includes_failed_and_unreached_checks(tmp_path):
     jobs = ci_job.manifest(ROOT)
     results = ci_image_receipt.job_results(
         jobs,
@@ -360,12 +380,14 @@ def test_hosted_receipt_includes_failed_and_unreached_checks():
             "lint": {"outcome": "success"},
             "embedded-programs": {"outcome": "failure"},
         },
+        tmp_path,
     )
-    assert results == {
-        "lint": {"result": "pass"},
-        "embedded-programs": {"result": "fail"},
-        "python-types": {"result": "skipped"},
+    assert {name: lane["result"] for name, lane in results.items()} == {
+        "lint": "pass",
+        "embedded-programs": "fail",
+        "python-types": "skipped",
     }
+    assert all("invocation" not in lane for lane in results.values())
 
 
 @pytest.mark.parametrize(
@@ -379,7 +401,7 @@ def test_hosted_receipt_includes_failed_and_unreached_checks():
     ],
 )
 def test_source_receipt_accounts_for_pr_only_checks(
-    event, pr_outcome, source_outcome, passed
+    tmp_path, event, pr_outcome, source_outcome, passed
 ):
     jobs = ci_job.manifest(ROOT)
     steps = {
@@ -388,7 +410,9 @@ def test_source_receipt_accounts_for_pr_only_checks(
         "public-diff": {"outcome": pr_outcome},
         "core-source": {"outcome": source_outcome},
     }
-    lanes = ci_image_receipt.job_results(jobs, "ci", "core-source", steps)
+    lanes = ci_image_receipt.job_results(
+        jobs, "ci", "core-source", steps, tmp_path
+    )
     assert lanes.keys() == steps.keys()
     assert ci_image_receipt.job_passed(jobs, lanes, event) is passed
 
@@ -527,3 +551,94 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     assert lane["result"] == ("fail" if status else "pass")
     assert lane["exit_code"] == status
     assert lane["log"] == f"{coverage}.log"
+
+
+@pytest.mark.parametrize(
+    ("digests", "expected"),
+    [
+        (None, None),
+        (["example.test/other@sha256:" + "d" * 64], None),
+        (
+            [ci_image_dev.CI_REGISTRY + "@sha256:" + "b" * 64],
+            "sha256:" + "b" * 64,
+        ),
+        (
+            [
+                ci_image_dev.CI_REGISTRY + "@sha256:" + char * 64
+                for char in "bc"
+            ],
+            None,
+        ),
+    ],
+)
+def test_local_registry_digest_is_resolved_from_the_exact_image(
+    monkeypatch, digests, expected
+):
+    inspect = Mock(return_value=json.dumps(digests))
+    monkeypatch.setattr(ci_image_dev.subprocess, "check_output", inspect)
+    identity = "sha256:" + "a" * 64
+    assert ci_image_dev.registry_digest(identity) == expected
+    assert inspect.call_args.args[0][-2:] == [
+        "{{json .RepoDigests}}",
+        identity,
+    ]
+
+
+def test_registry_digest_rejects_invalid_manifest_digest(monkeypatch):
+    monkeypatch.setattr(
+        ci_image_dev.subprocess,
+        "check_output",
+        lambda *_a, **_k: json.dumps([ci_image_dev.CI_REGISTRY + "@bad"]),
+    )
+    with pytest.raises(ValueError, match="invalid registry digest"):
+        ci_image_dev.registry_digest("image")
+
+
+def test_local_receipt_uses_recorded_dispatch_evidence(tmp_path, monkeypatch):
+    name = "inventory-sarif"
+    job = ci_job.manifest(ROOT)[name]
+    monkeypatch.setattr(
+        ci_image_dev,
+        "select",
+        lambda *_: {
+            "checks": {name: {**job, "selected": True}},
+            "skipped_images": ["web"],
+            "accounts": {},
+        },
+    )
+    monkeypatch.setattr(ci_image_dev, "check_account_mounts", lambda *_: [])
+    directory = tmp_path / "output"
+    directory.mkdir()
+    report = {"base": "base", "commit": "head", "event": "pull_request"}
+    invocation = {
+        "argv": ["bash", "-c", "fixture"],
+        "environment_key": "environment",
+    }
+
+    def command(_checkout, _env, _scratch, _image, check_id, argv, **options):
+        if check_id == name:
+            env = options["extra_env"]
+            assert json.loads(env["CI_SKIPPED_IMAGES"]) == ["web"]
+            assert env["CI_ENVIRONMENT_KEY"] == invocation["environment_key"]
+            evidence = Path(env["CI_INVOCATION_DIR"]) / f"{name}.json"
+            evidence.write_text(json.dumps(invocation))
+        return argv
+
+    monkeypatch.setattr(ci_image_dev, "container_command", command)
+    monkeypatch.setattr(
+        ci_image_dev.subprocess,
+        "run",
+        lambda argv, **_: subprocess.CompletedProcess(argv, 0),
+    )
+    assert (
+        ci_image_dev.run_lanes(
+            ROOT,
+            tmp_path / "environment",
+            tmp_path / "scratch",
+            "image",
+            report,
+            directory,
+        )
+        == 0
+    )
+    assert report["lanes"][name]["invocation"] == invocation

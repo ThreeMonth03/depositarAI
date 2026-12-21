@@ -55,6 +55,7 @@ WORKFLOW_CONTROL = {
     "Record actual checkout",
     "Require checked source before product checks",
     "Reject cancelled workflow",
+    "Select full mode outside main pushes",
     "Select affected specialist gate",
     "Report unaffected gate",
     "Require successful container security checks",
@@ -173,6 +174,8 @@ def guarded_events(definition):
     if condition in (
         "",
         "github.event.pull_request.draft != true",
+        "(github.event_name != 'push' || "
+        "needs.prepare-ci-image.result != 'skipped')",
         "always() && !cancelled()",
         "!cancelled()",
         "steps.scope.outputs.run != 'false'",

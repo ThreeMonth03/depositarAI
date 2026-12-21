@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import runpy
 import sys
 from fnmatch import fnmatchcase
@@ -10,11 +11,14 @@ from pathlib import Path
 
 import yaml
 
-from scripts.ci import container_inventory, container_scope
+from scripts.ci import container_inventory, container_scope, main_workflows
 from scripts.ci.ci_job import manifest
 
 WORKFLOWS = Path(".github/workflows")
 CONTEXT_IMAGES = {"web", "web-nginx", "reranker"}
+FULL_PUSH_WORKFLOWS = {
+    Path(path).stem for path in main_workflows.FULL_PUSH_GATES
+}
 
 
 def paths_trigger(workflow: Path, event: str, paths: set[str]) -> bool:
@@ -74,10 +78,14 @@ def selected_checks(jobs, workflows, selectors, matrix):
 
 
 def scope(checkout: Path, base: str, head: str, event: str) -> dict:
+    full_main = (
+        "false" if os.environ.get("CI_FULL_MAIN") == "false" else "true"
+    )
     comparison = {
         "GITHUB_EVENT_NAME": event,
         "CI_BASE_SHA": base,
         "CI_HEAD_SHA": head,
+        "CI_FULL_MAIN": full_main,
     }
     jobs = manifest(checkout)
     paths = container_scope.changed_paths(
@@ -89,6 +97,10 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
             job["workflow"] for job in jobs.values() if "workflow" in job
         }
     }
+    if event == "push":
+        workflows["verify-main-tree"] = True
+    if event == "push" and full_main == "false":
+        workflows.update(dict.fromkeys(FULL_PUSH_WORKFLOWS, False))
     changed_jobs = runpy.run_path(
         str(checkout / "scripts/ci/changed-scope.py")
     )["changed_jobs"]

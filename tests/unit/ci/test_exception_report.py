@@ -1,8 +1,9 @@
-"""Exercise the weekly review's offline command with recorded Issue states."""
+"""Exercise the weekly review with recorded Issues and fake GitHub calls."""
 
 import json
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -83,3 +84,56 @@ def test_weekly_dry_run_requires_recorded_tracking_issues(
     assert result.returncode == 1
     assert not result.stdout
     assert result.stderr == "Add recorded tracking Issues to --fixture: #10\n"
+
+
+def test_publish_finds_rolling_issue_on_second_page(monkeypatch, capsys):
+    fixture = json.loads(ISSUES.read_text())
+    ((rolling, unrelated),) = fixture["issue_pages"]
+    pages = [[unrelated], [rolling]]
+    endpoint = "repos/o/r/issues"
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            output = "\n".join(json.dumps(page) for page in pages) + "\n"
+            return subprocess.CompletedProcess(args, 0, stdout=output)
+        assert json.loads(kwargs["input"])["state"] == "open"
+        return subprocess.CompletedProcess(args, 0, stdout='{"number": 77}')
+
+    monkeypatch.setattr(exception_report.subprocess, "run", run)
+    exception_report.publish({}, date(2026, 12, 17), "o/r")
+    assert calls == [
+        [
+            "gh",
+            "api",
+            f"{endpoint}?state=all&creator=github-actions%5Bbot%5D&per_page=100",
+            "--paginate",
+            "--jq",
+            ".",
+        ],
+        ["gh", "api", "--method", "PATCH", f"{endpoint}/77", "--input", "-"],
+    ]
+    assert capsys.readouterr().out == "Refreshed exception review Issue #77\n"
+
+
+@pytest.mark.parametrize(
+    "suffix", ["", " " + "x" * 500], ids=["short", "long"]
+)
+def test_github_failure_reports_bounded_redacted_stderr(monkeypatch, suffix):
+    token = "fake-workflow-token"
+    stored_token = "ghp_" + "a" * 36
+    monkeypatch.setenv("GH_TOKEN", token)
+
+    def run(args, **_kwargs):
+        stderr = f"gh: HTTP 403\n{token} {stored_token}{suffix}"
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr=stderr)
+
+    monkeypatch.setattr(exception_report.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="gh api exited 1") as error:
+        exception_report.github("repos/o/r/issues")
+    message = str(error.value)
+    assert "gh: HTTP 403 [redacted] [redacted]" in message
+    assert token not in message and stored_token not in message
+    assert len(message) < 350
+    assert message.endswith("...") == bool(suffix)
