@@ -608,6 +608,8 @@ def normalize_package(
     counters: MutableMapping[str, Any],
     *,
     shape_codes=None,
+    verified_spatial=None,
+    geometry_fallback_ids=None,
 ) -> Tuple[str, str, Dict[str, Any]]:
     dataset_id, slug, dataset_url = _package_identity(package, counters)
 
@@ -730,7 +732,14 @@ def normalize_package(
         corpus["title"], corpus["notes"]
     ):
         corpus["inferred_regions"] = inferred_regions
-    _add_extent(package, corpus, counters, shape_codes=shape_codes)
+    _add_extent(
+        package,
+        corpus,
+        counters,
+        shape_codes,
+        verified_spatial,
+        geometry_fallback_ids,
+    )
     _add_inferred_conditions(package, corpus, counters)
     _add_derived_coverage(corpus)
     return dataset_id, dataset_url, corpus
@@ -741,9 +750,25 @@ def _add_derived_coverage(corpus):
         corpus["derived_coverage"] = period
 
 
-def _add_extent(package, corpus, counters, *, shape_codes):
-    extent, issues = catalog_extent(
-        package, corpus.get("inferred_regions", ()), shape_codes=shape_codes
+def _add_extent(
+    package,
+    corpus,
+    counters,
+    shape_codes,
+    verified_spatial,
+    geometry_fallback_ids,
+):
+    if not package.get("spatial"):
+        verified_spatial = None
+    extent, issues = verified_spatial or catalog_extent(
+        package,
+        corpus.get("inferred_regions", ()),
+        shape_codes=shape_codes,
+        on_budget_fallback=(
+            None
+            if geometry_fallback_ids is None
+            else lambda: geometry_fallback_ids.append(corpus["dataset_id"])
+        ),
     )
     corpus["extent"] = extent
     corpus["spatial_issues"] = issues

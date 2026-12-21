@@ -138,8 +138,8 @@ RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
         # The API ignore has broad patterns; its exact semantics are reviewed.
-        "dockerignore_sha256": "54684840fcee894c150ab9a6200354b53"
-        "ad25f2bc4dcf666ff031f042c133056",
+        "dockerignore_sha256": "6eeb49a4bca41cfc4ea7d460dfd970892"
+        "843da624cb0ea19721582f99ac95e9e",
         "base_stages": (
             ("uv-base", "ghcr.io/astral-sh/uv"),
             ("python-base", "python"),

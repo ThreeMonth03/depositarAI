@@ -297,6 +297,51 @@ class CatalogBundleTests(unittest.TestCase):
         self.assertEqual(spatial.UNKNOWN, extent)
         self.assertEqual(["invalid_bbox"], issues)
 
+    def test_membership_work_limit_agrees_at_build_and_load(self):
+        shape = {
+            "type": "LineString",
+            "coordinates": [[121.28, 24.55], [121.31, 24.59]],
+        }
+        boxed = dict(_dataset(), spatial=shape)
+        unboxed = dict(
+            _dataset(UUID_2, "unboxed"),
+            title="雲林縣河川監測",
+            tags=[{"name": "雲林縣"}],
+            spatial=shape,
+            x_min=None,
+        )
+        self.assertEqual(shape, spatial.publisher_shape(shape))
+        budget = len(shape["coordinates"]) * spatial.VALIDITY_WORK_WEIGHT
+        with mock.patch.object(spatial, "GEOMETRY_WORK_BUDGET", budget):
+            self.assertEqual(shape, spatial.publisher_shape(shape))
+            info = builder.build_bundle(
+                self.write_jsonl([boxed, unboxed]), self.output
+            )
+            self.assertEqual(
+                {"fallbacks": 2, "fallback_dataset_ids": [UUID_1, UUID_2]},
+                info["geometry_budget"],
+            )
+            for verified in (True, False):
+                with self.subTest(verify_membership=verified):
+                    bundle = CatalogBundle.load(
+                        info["bundle_path"],
+                        expected_manifest_sha256=info["manifest_sha256"],
+                        verify_membership=verified,
+                    )
+                    first = bundle.condition_metadata[UUID_1]
+                    second = bundle.condition_metadata[UUID_2]
+                    self.assertEqual(
+                        ("invalid_geometry",), first["spatial_issues"]
+                    )
+                    self.assertEqual(
+                        "bbox_derived", first["extent"]["provenance"]
+                    )
+                    self.assertEqual(
+                        ("invalid_geometry",), second["spatial_issues"]
+                    )
+                    self.assertEqual(spatial.UNKNOWN, second["extent"])
+                    self.assertEqual("10009", second["inferred_county"])
+
     def test_county_evidence_is_sealed_separately_from_geometry(self):
         package = dict(
             _dataset(),
@@ -327,8 +372,8 @@ class CatalogBundleTests(unittest.TestCase):
     def assert_bundle_rejects_condition_change(self, package, change, error):
         normalize_package = catalog_metadata.normalize_package
 
-        def normalize_record(record, counters):
-            result = normalize_package(record, counters)
+        def normalize_record(record, counters, **options):
+            result = normalize_package(record, counters, **options)
             change(result[2], counters)
             return result
 
@@ -748,10 +793,12 @@ class CatalogBundleTests(unittest.TestCase):
                 # reader so it can reject even a correctly hashed artifact.
                 original = catalog_metadata.normalize_package
 
-                def package(raw, counters):
-                    result = original(raw, counters)
-                    if value is not None:
-                        result[2]["inferred_regions"] = value
+                def package(
+                    raw, counters, _original=original, _value=value, **options
+                ):
+                    result = _original(raw, counters, **options)
+                    if _value is not None:
+                        result[2]["inferred_regions"] = _value
                     return result
 
                 with (
@@ -2459,9 +2506,9 @@ class CatalogBundleTests(unittest.TestCase):
                 yield row
             events.append("records-exhausted")
 
-        def normalize_record(row, counters):
+        def normalize_record(row, counters, **options):
             events.append("normalize")
-            return normalize_package(row, counters)
+            return normalize_package(row, counters, **options)
 
         def root_descriptor(path):
             descriptor = open_root(path)
@@ -2524,9 +2571,9 @@ class CatalogBundleTests(unittest.TestCase):
         normalize_package = catalog_metadata.normalize_package
         open_root, open_lock = storage._open_output_root, storage._open_lock
 
-        def normalize_record(row, counters):
+        def normalize_record(row, counters, **options):
             events.append("normalize")
-            return normalize_package(row, counters)
+            return normalize_package(row, counters, **options)
 
         def enrich(corpus, context, counters, *, sealed):
             events.append("enrich")
@@ -2959,6 +3006,58 @@ class AreaMembershipTests(unittest.TestCase):
         extent, invalid = spatial.dataset_extent(point, ())
         self.assertFalse(invalid)
         self.assertIn("10002110", extent["codes"])
+
+    def test_membership_comparison_counts_budget_fallbacks_separately(self):
+        from scripts import check_area_membership
+
+        point = {"type": "Point", "coordinates": [121.30, 24.57]}
+        line = {
+            "type": "LineString",
+            "coordinates": [[121.28, 24.55], [121.31, 24.59]],
+        }
+        packages = [
+            {"spatial": point},
+            {
+                "spatial": line,
+                "x_min": 121.28,
+                "y_min": 24.55,
+                "x_max": 121.31,
+                "y_max": 24.59,
+            },
+            {"spatial": line},
+        ]
+        budget, _ = spatial.publisher_work(point)
+        full_memberships = mock.Mock(return_value={"10004120"})
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            mock.patch.object(spatial, "GEOMETRY_WORK_BUDGET", budget),
+            mock.patch.object(
+                check_area_membership,
+                "_full_boundary_memberships",
+                return_value=full_memberships,
+            ),
+        ):
+            snapshot = Path(temp) / "snapshot.jsonl"
+            snapshot.write_text(
+                "".join(json.dumps(package) + "\n" for package in packages),
+                encoding="utf-8",
+            )
+            self.assertEqual(line, spatial.publisher_shape(line))
+            counts = check_area_membership.compare_memberships(
+                snapshot, Path("town.zip")
+            )
+
+        full_memberships.assert_called_once_with(point)
+        self.assertEqual(
+            {
+                "geometries": 1,
+                "full_memberships": 1,
+                "lost": 0,
+                "extra": 0,
+                "budget_fallbacks": 2,
+            },
+            counts,
+        )
 
     @unittest.skipUnless(
         os.environ.get("AREA_MEMBERSHIP_SNAPSHOT")

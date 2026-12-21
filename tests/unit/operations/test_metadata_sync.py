@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import URLError
 
+from search.catalog import spatial
 from search.catalog.build import snapshot as snapshots
 from search.catalog.build.policy import BundleError
 from search.catalog.bundle import CatalogBundle
@@ -110,6 +111,24 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertFalse(second["bundle_created"])
         self.assertEqual(2, len(list((self.cache / "runs").iterdir())))
         self.assertEqual(1, len(list((self.cache / "snapshots").iterdir())))
+
+    def test_receipt_counts_geometry_fallbacks_and_caps_dataset_sample(self):
+        shape = {"type": "Point", "coordinates": [121.28, 24.55]}
+        self.rows = [dataset(number, spatial=shape) for number in range(1, 23)]
+        self.rows.append(dataset(23, spatial="invalid"))
+        with patch.object(
+            spatial, "GEOMETRY_WORK_BUDGET", spatial.VALIDITY_WORK_WEIGHT
+        ):
+            report = self.sync(retry_source=False)
+        receipt = json.loads(Path(report["receipt_path"]).read_bytes())
+        self.assertEqual(23, receipt["document_count"])
+        self.assertEqual(
+            {
+                "fallbacks": 22,
+                "fallback_dataset_ids": [row["id"] for row in self.rows[:20]],
+            },
+            receipt["geometry_budget"],
+        )
 
     def test_download_deadline_leaves_time_for_the_local_build(self):
         now = 1000.0

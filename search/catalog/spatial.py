@@ -1,11 +1,12 @@
 """Dataset extents in WGS84 longitude/latitude order."""
 
-from base64 import b85decode
-from functools import lru_cache
-from itertools import combinations
 import gzip
 import json
 import math
+from base64 import b85decode
+from functools import cached_property, lru_cache
+from itertools import chain, pairwise
+from operator import itemgetter
 from pathlib import Path
 from types import MappingProxyType
 
@@ -16,6 +17,15 @@ PROVENANCE = "depositar_extent_provenance"
 # Boundary builder tolerance plus rounding on the seven-decimal grid.
 MEMBERSHIP_TOLERANCE = 0.0002 + 1e-7
 MAX_RADIUS_KM = 50
+MAX_GEOMETRY_PARTS = 2_048
+MAX_POLYGON_HOLES = 256
+MAX_GEOMETRY_POSITIONS = 65_536
+# Round up peak nanoseconds per unit from repeated single-core runs of
+# polygon validity, exact segment tests and segment-index traversal.
+VALIDITY_WORK_WEIGHT = 2_700
+MEMBERSHIP_TEST_WEIGHT = 5_600
+MEMBERSHIP_PROBE_WEIGHT = 700
+GEOMETRY_WORK_BUDGET = 1_000_000_000
 DATA = Path(__file__).with_name("geo_data")
 BOUNDARY_FILE = "boundaries-0.json.gz.b85"
 TABLE_FILES = tuple(
@@ -23,6 +33,24 @@ TABLE_FILES = tuple(
     for name in (BOUNDARY_FILE, "areas.json", "regions.json")
 )
 UNKNOWN = {"provenance": "unknown"}
+
+
+class _WorkLimitError(ValueError):
+    """The publisher geometry used its deterministic work budget."""
+
+
+class _Work:
+    def __init__(self, *, uncapped=False):
+        self.limit = None if uncapped else GEOMETRY_WORK_BUDGET
+        self.units = 0
+        self.exhausted = False
+
+    def charge(self, units):
+        # Reserve batches before scanning candidates, including rejected pairs.
+        self.units += units
+        if self.limit is not None and self.units > self.limit:
+            self.exhausted = True
+            raise _WorkLimitError("publisher geometry exceeds its work limit")
 
 
 @lru_cache(maxsize=1)
@@ -70,23 +98,32 @@ def freeze_extent(value):
 
 
 def _position(value):
+    if not isinstance(value, (list, tuple)) or len(value) < 2:
+        raise ValueError("invalid longitude or latitude")
+    x, y = value[0], value[1]
     if (
-        not isinstance(value, (list, tuple))
-        or len(value) < 2
-        or any(
-            type(n) not in (int, float) or not math.isfinite(n) for n in value
+        type(x) not in (int, float)
+        or type(y) not in (int, float)
+        or not -180 <= x <= 180
+        or not -90 <= y <= 90
+        or len(value) > 2
+        and any(
+            type(n) not in (int, float) or not math.isfinite(n)
+            for n in value[2:]
         )
-        or not -180 <= value[0] <= 180
-        or not -90 <= value[1] <= 90
     ):
         raise ValueError("invalid longitude or latitude")
-    return list(value[:2])
+    return [x, y]
+
+
+def _sequence(value, minimum=1):
+    if not isinstance(value, (list, tuple)) or len(value) < minimum:
+        raise ValueError("empty or incomplete geometry")
+    return value
 
 
 def _items(value, parse, minimum=1):
-    if not isinstance(value, (list, tuple)) or len(value) < minimum:
-        raise ValueError("empty or incomplete geometry")
-    return [parse(item) for item in value]
+    return [parse(item) for item in _sequence(value, minimum)]
 
 
 def _line(value):
@@ -101,35 +138,60 @@ def _cross(a, b, c):
 
 
 def _overlap_1d(a, b, c, d):
-    return max(min(a, b), min(c, d)) <= min(max(a, b), max(c, d))
+    if a > b:
+        a, b = b, a
+    if c > d:
+        c, d = d, c
+    return a <= d and c <= b
 
 
 def _edges_intersect(a, b, c, d):
     return (
         _overlap_1d(a[0], b[0], c[0], d[0])
         and _overlap_1d(a[1], b[1], c[1], d[1])
-        and _cross(a, b, c) * _cross(a, b, d) <= 0
+        and _edges_straddle(a, b, c, d)
+    )
+
+
+def _edges_straddle(a, b, c, d):
+    return (
+        _cross(a, b, c) * _cross(a, b, d) <= 0
         and _cross(c, d, a) * _cross(c, d, b) <= 0
     )
 
 
-def _edges(ring):
-    return list(zip(ring, ring[1:]))
+def _sweep_positions(ring):
+    # Prefer the projection with the shortest edges relative to its span.
+    # Diagonal projections help with rings made up of long, slanted edges.
+    xs, ys = zip(*ring, strict=True)
+    if _relative_edge_span(xs) <= 3:
+        return xs
+    axes = (xs, ys, *zip(*_diagonal(ring), strict=True))
+    return min(axes, key=_relative_edge_span)
 
 
-def _self_intersects(ring):
-    # Sort by western endpoint so disjoint x ranges are never compared.
-    edges = _edges(ring)
+def _relative_edge_span(values):
+    span = max(values) - min(values)
+    if not span:
+        return math.inf
+    return sum(abs(a - b) for a, b in pairwise(values)) / span
+
+
+def _self_intersects(ring, work):
+    values = _sweep_positions(ring)
     ordered = sorted(
-        (min(a[0], b[0]), max(a[0], b[0]), index, a, b)
-        for index, (a, b) in enumerate(edges)
+        (x, y, index, a, b) if x <= y else (y, x, index, a, b)
+        for index, (x, y, a, b) in enumerate(
+            zip(values, values[1:], ring, ring[1:])
+        )
     )
     active = []
     for entry in ordered:
         west, _, index, a, b = entry
+        work.charge(len(active) * VALIDITY_WORK_WEIGHT)
         active = [other for other in active if other[1] >= west]
         for _, _, other, c, d in active:
-            if abs(index - other) in (1, len(edges) - 1):
+            if abs(index - other) in (1, len(ordered) - 1):
                 continue
             if _edges_intersect(a, b, c, d):
                 return True
@@ -138,12 +200,23 @@ def _self_intersects(ring):
 
 
 def ring_contains(ring, point, *, boundary=True):
+    return _edges_contain(
+        pairwise(ring),
+        point,
+        boundary,
+        _Work(uncapped=True),
+        VALIDITY_WORK_WEIGHT,
+    )
+
+
+def _edges_contain(edges, point, boundary, work, weight):
     x, y = point
     inside = False
-    for a, b in zip(ring, ring[1:]):
+    for a, b in edges:
+        work.charge(weight)
         if (
-            min(a[0], b[0]) <= x <= max(a[0], b[0])
-            and min(a[1], b[1]) <= y <= max(a[1], b[1])
+            (a[1] <= y <= b[1] or b[1] <= y <= a[1])
+            and (a[0] <= x <= b[0] or b[0] <= x <= a[0])
             and _cross(a, b, point) == 0
         ):
             return boundary
@@ -153,7 +226,7 @@ def ring_contains(ring, point, *, boundary=True):
     return inside
 
 
-def _ring(value):
+def _ring(value, work):
     positions = _items(value, _position, 4)
     if positions[0] != positions[-1]:
         raise ValueError("unclosed ring")
@@ -161,8 +234,8 @@ def _ring(value):
     points = [
         p for i, p in enumerate(positions) if not i or p != positions[i - 1]
     ]
-    area = sum(_cross(points[0], a, b) for a, b in _edges(points))
-    if len(points) < 4 or area == 0 or _self_intersects(points):
+    area = sum(_cross(points[0], a, b) for a, b in pairwise(points))
+    if len(points) < 4 or area == 0 or _self_intersects(points, work):
         raise ValueError("invalid polygon ring")
     if max(p[0] for p in points) - min(p[0] for p in points) > 180:
         raise ValueError("ambiguous antimeridian ring")
@@ -174,7 +247,11 @@ def _bounds(points):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _boxes_overlap(a, b, tolerance=0):
+def _diagonal(points):
+    return [(x + y, x - y) for x, y in points]
+
+
+def _boxes_overlap(a, b, tolerance: float = 0):
     return (
         a[0] <= b[2] + tolerance
         and b[0] <= a[2] + tolerance
@@ -183,49 +260,20 @@ def _boxes_overlap(a, b, tolerance=0):
     )
 
 
-def _crossing_edges(first, second, tolerance=0):
-    ordered = sorted(
-        (min(a[0], b[0]), max(a[0], b[0]), group, a, b)
-        for group, ring in enumerate((first, second))
-        for a, b in _edges(ring)
-    )
-    active = [[], []]
-    for west, east, group, a, b in ordered:
-        other = active[1 - group]
-        other[:] = [
-            segment for segment in other if segment[0] + tolerance >= west
-        ]
-        for _, c, d in other:
-            if _edges_intersect(a, b, c, d) or (
-                tolerance and _segments_near(a, b, c, d, tolerance)
-            ):
-                yield a, b, c, d
-        active[group].append((east, a, b))
-
-
-def _rings_intersect(first, second, tolerance=0):
-    return next(_crossing_edges(first, second, tolerance), None) is not None
-
-
 def _point_segment_distance(point, a, b):
     dx, dy = b[0] - a[0], b[1] - a[1]
     x, y = point[0] - a[0], point[1] - a[1]
     t = (x * dx + y * dy) / (dx * dx + dy * dy) if a != b else 0
-    t = max(0, min(1, t))
+    t = 0 if t < 0 else (1 if t > 1 else t)
     return math.hypot(x - t * dx, y - t * dy)
 
 
 def _segments_near(a, b, c, d, tolerance):
-    return _boxes_overlap(_bounds((a, b)), _bounds((c, d)), tolerance) and any(
-        _point_segment_distance(point, start, end) <= tolerance
-        for point, start, end in ((a, c, d), (b, c, d), (c, a, b), (d, a, b))
-    )
-
-
-def _inside(polygon, point, *, boundary=True):
-    outer, *holes = polygon
-    return ring_contains(outer, point, boundary=boundary) and not any(
-        ring_contains(hole, point, boundary=not boundary) for hole in holes
+    return (
+        _point_segment_distance(a, c, d) <= tolerance
+        or _point_segment_distance(b, c, d) <= tolerance
+        or _point_segment_distance(c, a, b) <= tolerance
+        or _point_segment_distance(d, a, b) <= tolerance
     )
 
 
@@ -240,76 +288,202 @@ def _overlapping_edges(a, b, c, d):
     return ab[0] * ab[1] < 0 and cd[0] * cd[1] < 0
 
 
-def _interior_edge(first, second):
-    # Split edges at touching vertices and check each resulting segment.
-    for ring in first:
-        for a, b in _edges(ring):
-            west, south, east, north = _bounds((a, b))
-            contacts = sorted(
-                {tuple(a), tuple(b)}
-                | {
-                    tuple(p)
-                    for edge in second
-                    for p in edge
-                    if west <= p[0] <= east
-                    and south <= p[1] <= north
-                    and _cross(a, b, p) == 0
-                }
-            )
-            if any(
-                _inside(
-                    second,
-                    ((c[0] + d[0]) / 2, (c[1] + d[1]) / 2),
-                    boundary=False,
-                )
-                for c, d in zip(contacts, contacts[1:])
-            ):
-                return True
-    return False
+def _remember_contacts(contacts, a, b, c, d):
+    west, south, east, north = _segment_bounds(a, b)
+    contacts.setdefault(id(a), set()).update(
+        tuple(p)
+        for p in (c, d)
+        if west <= p[0] <= east
+        and south <= p[1] <= north
+        and _cross(a, b, p) == 0
+    )
 
 
-def _polygons_overlap(first, second):
-    if not _boxes_overlap(_bounds(first[0]), _bounds(second[0])):
+def _midpoint(a, b):
+    return (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+
+
+def _ring_samples(ring, contacts, work):
+    for a, b in pairwise(ring):
+        work.charge(VALIDITY_WORK_WEIGHT)
+        if vertices := contacts.get(id(a)):
+            points = sorted({tuple(a), tuple(b)} | vertices)
+            for c, d in zip(points, points[1:]):
+                yield _midpoint(c, d)
+        else:
+            yield _midpoint(a, b)
+
+
+def _interior_edge(first, second, contacts, work):
+    return any(
+        _validated_inside(second, point, work, boundary=False)
+        for ring in first
+        for point in _ring_samples(ring.points, contacts, work)
+    )
+
+
+_EDGE_BLOCK_SIZE = 24
+
+
+class _ValidationRing:
+    def __init__(self, points):
+        self.points = points
+        self.bounds = _bounds(points)
+
+    @cached_property
+    def blocks(self):
+        # Bound consecutive groups as well as individual segments so whole
+        # runs can be skipped when checking a ring against multiple neighbors.
+        return [
+            _edge_block(self.points[start : start + _EDGE_BLOCK_SIZE + 1])
+            for start in range(0, len(self.points) - 1, _EDGE_BLOCK_SIZE)
+        ]
+
+    def contains(self, point, work, *, boundary=True):
+        work.charge(VALIDITY_WORK_WEIGHT)
+        west, south, east, north = self.bounds
+        x, y = point
+        if not (west <= x <= east and south <= y <= north):
+            return False
+        work.charge(len(self.blocks) * VALIDITY_WORK_WEIGHT)
+        edges = (
+            (a, b)
+            for (_, bottom, right, top), block in self.blocks
+            if bottom <= y <= top and x <= right
+            for _, a, b in block
+        )
+        return _edges_contain(
+            edges, point, boundary, work, VALIDITY_WORK_WEIGHT
+        )
+
+
+def _segment_bounds(a, b):
+    west, south = a
+    east, north = b
+    if west > east:
+        west, east = east, west
+    if south > north:
+        south, north = north, south
+    return west, south, east, north
+
+
+def _edge_block(points):
+    return _bounds(points), [
+        (_segment_bounds(a, b), a, b) for a, b in pairwise(points)
+    ]
+
+
+def _block_candidates(edges, bounds, work):
+    work.charge(len(edges) * VALIDITY_WORK_WEIGHT)
+    return [edge for edge in edges if _boxes_overlap(edge[0], bounds)]
+
+
+def _block_crossings(first, second, work):
+    work.charge(VALIDITY_WORK_WEIGHT)
+    first_bounds, edges = first
+    second_bounds, others = second
+    if not _boxes_overlap(first_bounds, second_bounds):
+        return
+    candidates = _block_candidates(edges, second_bounds, work)
+    if not candidates:
+        return
+    for other_box, c, d in _block_candidates(others, first_bounds, work):
+        for box, a, b in candidates:
+            work.charge(VALIDITY_WORK_WEIGHT)
+            if _boxes_overlap(box, other_box) and _edges_straddle(a, b, c, d):
+                yield a, b, c, d
+
+
+def _validation_crossings(first, second, work):
+    work.charge(VALIDITY_WORK_WEIGHT)
+    if not _boxes_overlap(first.bounds, second.bounds):
+        return
+    for block in first.blocks:
+        work.charge(VALIDITY_WORK_WEIGHT)
+        if _boxes_overlap(block[0], second.bounds):
+            for other in second.blocks:
+                yield from _block_crossings(block, other, work)
+
+
+def _hole_crossings(first, second, work):
+    for hole in second[1:]:
+        yield from _validation_crossings(first[0], hole, work)
+    for hole in first[1:]:
+        for ring in second:
+            yield from _validation_crossings(hole, ring, work)
+
+
+def _polygons_overlap(first, second, work):
+    outer, other = first[0], second[0]
+    if not _boxes_overlap(outer.bounds, other.bounds):
         return False
-    crossing = False
-    for ring in first:
-        for other in second:
-            for edges in _crossing_edges(ring, other):
-                if _overlapping_edges(*edges):
-                    return True
-                crossing = True
-    if crossing:
-        return _interior_edge(first, second) or _interior_edge(second, first)
-    return _inside(first, second[0][0]) or _inside(second, first[0][0])
+    crossings = chain(
+        _validation_crossings(outer, other, work),
+        _hole_crossings(first, second, work),
+    )
+    first_contacts, second_contacts = {}, {}
+    for a, b, c, d in crossings:
+        if _overlapping_edges(a, b, c, d):
+            return True
+        _remember_contacts(first_contacts, a, b, c, d)
+        _remember_contacts(second_contacts, c, d, a, b)
+    if first_contacts:
+        return _interior_edge(
+            first, second, first_contacts, work
+        ) or _interior_edge(second, first, second_contacts, work)
+    return _validated_inside(
+        first, second[0].points[0], work
+    ) or _validated_inside(second, first[0].points[0], work)
 
 
-def _polygon(value):
-    if not isinstance(value, (list, tuple)) or not value:
-        raise ValueError("empty polygon")
-    outer = _ring(value[0])
+def _validated_inside(polygon, point, work, *, boundary=True):
+    outer, *holes = polygon
+    return outer.contains(point, work, boundary=boundary) and not any(
+        hole.contains(point, work, boundary=not boundary) for hole in holes
+    )
+
+
+def _holes_conflict(hole, other, work):
+    work.charge(VALIDITY_WORK_WEIGHT)
+    return _boxes_overlap(hole.bounds, other.bounds) and (
+        other.contains(hole.points[0], work)
+        or hole.contains(other.points[0], work)
+        or next(_validation_crossings(other, hole, work), None) is not None
+    )
+
+
+def _polygon_with_bounds(value, work):
+    outer, *items = _sequence(value)
+    outer = _ValidationRing(_ring(outer, work))
     holes = []
-    for item in value[1:]:
-        hole = _ring(item)
+    for item in items:
+        hole = _ValidationRing(_ring(item, work))
         if (
-            not ring_contains(outer, hole[0], boundary=False)
-            or _rings_intersect(outer, hole)
-            or any(
-                ring_contains(other, hole[0])
-                or ring_contains(hole, other[0])
-                or _rings_intersect(other, hole)
-                for other in holes
-            )
+            not outer.contains(hole.points[0], work, boundary=False)
+            or next(_validation_crossings(outer, hole, work), None) is not None
+            or any(_holes_conflict(hole, other, work) for other in holes)
         ):
             raise ValueError("invalid polygon hole")
         holes.append(hole)
     return [outer, *holes]
 
 
-def _multipolygon(value):
-    parts = _items(value, _polygon)
-    if any(_polygons_overlap(a, b) for a, b in combinations(parts, 2)):
-        raise ValueError("overlapping multipolygon parts")
-    return parts
+def _polygon(value, work):
+    return [ring.points for ring in _polygon_with_bounds(value, work)]
+
+
+def _multipolygon(value, work):
+    parts = _items(value, lambda part: _polygon_with_bounds(part, work))
+    ordered = sorted(parts, key=lambda part: part[0].bounds[0])
+    active = []
+    for part in ordered:
+        west = part[0].bounds[0]
+        work.charge(len(active) * VALIDITY_WORK_WEIGHT)
+        active = [other for other in active if other[0].bounds[2] >= west]
+        if any(_polygons_overlap(part, other, work) for other in active):
+            raise ValueError("overlapping multipolygon parts")
+        active.append(part)
+    return [[ring.points for ring in part] for part in parts]
 
 
 _COORDINATES = {
@@ -317,34 +491,124 @@ _COORDINATES = {
     "MultiPoint": lambda value: _items(value, _position),
     "LineString": _line,
     "MultiLineString": lambda value: _items(value, _line),
-    "Polygon": _polygon,
-    "MultiPolygon": _multipolygon,
 }
 
 
-def _geometry(value, depth=0):
+def _geometry_type(value, depth) -> str:
     if not isinstance(value, dict) or "crs" in value or depth > 4:
         raise ValueError("expected a WGS84 geometry")
-    name = value.get("type")
+    if isinstance(name := value.get("type"), str):
+        return name
+    raise TypeError("expected a string geometry type")
+
+
+def _publisher_parts(value, depth=0):
+    name = _geometry_type(value, depth)
+    if name == "GeometryCollection":
+        for item in _sequence(value.get("geometries")):
+            yield from _publisher_parts(item, depth + 1)
+        return
+    if name not in _COORDINATES and name not in ("Polygon", "MultiPolygon"):
+        raise ValueError("unsupported geometry type")
+    coordinates = value.get("coordinates")
+    if name.startswith("Multi"):
+        for part in _sequence(coordinates):
+            yield name[5:], part
+    else:
+        yield name, coordinates
+
+
+def _part_complexity(name, coordinates, enforce_budget):
+    if name == "Point":
+        _sequence(coordinates, 2)
+        return 0, 1
+    if name == "LineString":
+        return 0, len(_sequence(coordinates, 2))
+    rings = _sequence(coordinates)
+    holes = len(rings) - 1
+    if enforce_budget and holes > MAX_POLYGON_HOLES:
+        raise _WorkLimitError("publisher polygon exceeds its hole limit")
+    return holes, sum(len(_sequence(ring, 4)) for ring in rings)
+
+
+def _geometry_complexity(value, *, enforce_budget=False):
+    parts = holes = positions = 0
+    for parts, (name, coordinates) in enumerate(_publisher_parts(value), 1):
+        if enforce_budget and parts > MAX_GEOMETRY_PARTS:
+            raise _WorkLimitError("publisher geometry exceeds its part limit")
+        part_holes, part_positions = _part_complexity(
+            name, coordinates, enforce_budget
+        )
+        holes = max(holes, part_holes)
+        positions += part_positions
+        if enforce_budget and positions > MAX_GEOMETRY_POSITIONS:
+            raise _WorkLimitError(
+                "publisher geometry exceeds its position limit"
+            )
+    return parts, holes, positions
+
+
+def _geometry(value, work, depth=0):
+    name = _geometry_type(value, depth)
     if name == "GeometryCollection":
         return {
             "type": name,
             "geometries": _items(
                 value.get("geometries"),
-                lambda item: _geometry(item, depth + 1),
+                lambda item: _geometry(item, work, depth + 1),
             ),
         }
-    return {
-        "type": name,
-        "coordinates": _COORDINATES[name](value.get("coordinates")),
-    }
+    coordinates = value.get("coordinates")
+    if name == "Polygon":
+        points = _polygon(coordinates, work)
+    elif name == "MultiPolygon":
+        points = _multipolygon(coordinates, work)
+    else:
+        points = _COORDINATES[name](coordinates)
+    return {"type": name, "coordinates": points}
+
+
+_GEOMETRY_ERRORS = (
+    ValueError,
+    KeyError,
+    TypeError,
+    OverflowError,
+    RecursionError,
+)
+
+
+def publisher_complexity(raw):
+    """Count parts, peak holes per polygon and total positions."""
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+        return _geometry_complexity(value)
+    except _GEOMETRY_ERRORS:
+        return None
 
 
 def publisher_shape(raw):
+    return _publisher_shape(raw, _Work())
+
+
+def _publisher_shape(raw, work):
     try:
-        return _geometry(json.loads(raw) if isinstance(raw, str) else raw)
-    except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
+        value = json.loads(raw) if isinstance(raw, str) else raw
+        _, _, positions = _geometry_complexity(value, enforce_budget=True)
+        # Reserve coordinate validation before materializing the shape.
+        work.charge(positions * VALIDITY_WORK_WEIGHT)
+        return _geometry(value, work)
+    except _WorkLimitError:
+        work.exhausted = True
         return None
+    except _GEOMETRY_ERRORS:
+        return None
+
+
+def publisher_work(raw, *, uncapped=False):
+    """Return weighted units charged and whether a limit stopped work."""
+    work = _Work(uncapped=uncapped)
+    _publisher_extent(raw, None, work)
+    return work.units, work.exhausted
 
 
 def townships(codes):
@@ -380,13 +644,24 @@ def _shaped_extent(provenance, shape, codes):
     }
 
 
+def _publisher_extent(raw, codes, work):
+    shape = _publisher_shape(raw, work)
+    if shape is None:
+        return None
+    try:
+        if codes is None:
+            codes = _intersecting_townships(shape, MEMBERSHIP_TOLERANCE, work)
+        return _shaped_extent("geometry", shape, codes)
+    except _WorkLimitError:
+        return None
+
+
 def dataset_extent(raw_spatial, regions, *, publisher_codes=None):
     """Return the legacy extent and flag invalid publisher geometry."""
     if raw_spatial is not None and raw_spatial != "":
-        shape = publisher_shape(raw_spatial)
-        if shape is None:
-            return UNKNOWN, True
-        return _shaped_extent("geometry", shape, publisher_codes), False
+        if extent := _publisher_extent(raw_spatial, publisher_codes, _Work()):
+            return extent, False
+        return UNKNOWN, True
     if codes := region_codes(regions):
         return {"provenance": "inferred_region", "codes": codes}, False
     return UNKNOWN, False
@@ -441,12 +716,21 @@ def _shape_bounds(shape):
     )
 
 
-def catalog_extent(source, regions, *, shape_codes=None):
+def catalog_extent(
+    source, regions, *, shape_codes=None, on_budget_fallback=None
+):
     """Use valid publisher geometry first, with a derived bbox fallback."""
     raw = source.get("spatial")
-    shape = publisher_shape(raw) if raw is not None and raw != "" else None
+    work = _Work()
+    extent = (
+        _publisher_extent(raw, shape_codes, work)
+        if raw is not None and raw != ""
+        else None
+    )
+    if work.exhausted and on_budget_fallback is not None:
+        on_budget_fallback()
     issues = []
-    if shape is None and raw is not None and raw != "":
+    if extent is None and raw is not None and raw != "":
         issues.append("invalid_geometry")
     try:
         box = _bbox_coordinates(source)
@@ -454,12 +738,12 @@ def catalog_extent(source, regions, *, shape_codes=None):
         issues.append("invalid_bbox")
         box = None
 
-    if shape is not None:
+    if extent is not None:
         if box is not None and not _boxes_overlap(
-            box, _shape_bounds(shape), tolerance=0.001
+            box, _shape_bounds(extent["shape"]), tolerance=0.001
         ):
             issues.append("disjoint_bbox")
-        return _shaped_extent("geometry", shape, shape_codes), issues
+        return extent, issues
     if box is not None:
         extent = _shaped_extent("bbox_derived", _bbox_shape(box), shape_codes)
         return extent, issues
@@ -475,10 +759,57 @@ def regions():
 
 @lru_cache(maxsize=1)
 def _town_polygons():
-    return {
-        code: [(_bounds(part[0]), part) for _, part in _parts(shape)]
-        for code, shape in boundaries().items()
-    }
+    return _box_index(
+        [
+            (rings[0].bounds, (code, rings))
+            for code, shape in boundaries().items()
+            for _, part in _parts(shape)
+            for rings in (_membership_rings(part),)
+        ]
+    )
+
+
+def _cover_boxes(boxes):
+    west, south, east, north = zip(*boxes, strict=True)
+    return min(west), min(south), max(east), max(north)
+
+
+def _box_index(entries):
+    # Sort once by west edge, then group adjacent boxes into enclosing nodes.
+    entries.sort(key=itemgetter(0))
+    return _BoxIndex(entries)
+
+
+class _BoxIndex:
+    def __init__(self, entries):
+        self.children = ()
+        self.entries = entries
+        if len(entries) > 12:
+            middle = len(entries) // 2
+            self.children = (
+                _BoxIndex(entries[:middle]),
+                _BoxIndex(entries[middle:]),
+            )
+            self.entries = ()
+            self.bounds = _cover_boxes(child.bounds for child in self.children)
+        else:
+            self.bounds = _cover_boxes(box for box, _ in entries)
+
+    def nearby(self, box, tolerance, work):
+        pending: list[_BoxIndex] = [self]
+        while pending:
+            node = pending.pop()
+            work.charge(MEMBERSHIP_PROBE_WEIGHT)
+            if not _boxes_overlap(box, node.bounds, tolerance):
+                continue
+            if node.children:
+                left, right = node.children
+                pending.extend((right, left))
+                continue
+            work.charge(len(node.entries) * MEMBERSHIP_PROBE_WEIGHT)
+            for entry in node.entries:
+                if _boxes_overlap(box, entry[0], tolerance):
+                    yield entry
 
 
 def _parts(shape):
@@ -498,40 +829,102 @@ def _parts(shape):
         yield points, ()
 
 
-def _intersects(town, line, polygon, tolerance):
-    if polygon and _inside(polygon, town[0][0]):
+class _MembershipRing:
+    def __init__(self, points):
+        self.points = points
+        self.bounds = _bounds(points)
+
+    @cached_property
+    def segments(self):
+        return _box_index(
+            [(_segment_bounds(a, b), (a, b)) for a, b in pairwise(self.points)]
+        )
+
+    def contains(self, point, boundary, work):
+        work.charge(MEMBERSHIP_PROBE_WEIGHT)
+        west, south, east, north = self.bounds
+        x, y = point
+        if not (west <= x <= east and south <= y <= north):
+            return False
+        ray = (x, y, east, y)
+        edges = (edge for _, edge in self.segments.nearby(ray, 0, work))
+        return _edges_contain(
+            edges, point, boundary, work, MEMBERSHIP_TEST_WEIGHT
+        )
+
+
+def _membership_rings(polygon):
+    return tuple(_MembershipRing(ring) for ring in polygon)
+
+
+def _membership_contains(rings, point, work):
+    outer, *holes = rings
+    return outer.contains(point, True, work) and not any(
+        hole.contains(point, False, work) for hole in holes
+    )
+
+
+def _point_near_town(point, town, tolerance, work):
+    box = (*point, *point)
+    # Allow rounding in the distance predicate at the edge of the box.
+    search_tolerance = tolerance + math.ulp(360)
+    for ring in town:
+        work.charge(MEMBERSHIP_PROBE_WEIGHT)
+        if not _boxes_overlap(box, ring.bounds, search_tolerance):
+            continue
+        for _, (a, b) in ring.segments.nearby(box, search_tolerance, work):
+            work.charge(MEMBERSHIP_TEST_WEIGHT)
+            if _point_segment_distance(point, a, b) <= tolerance:
+                return True
+    return False
+
+
+def _rings_intersect(first, second, tolerance, work):
+    work.charge(MEMBERSHIP_PROBE_WEIGHT)
+    if not _boxes_overlap(first.bounds, second.bounds, tolerance):
+        return False
+    for box, (a, b) in first.segments.nearby(second.bounds, tolerance, work):
+        for other, (c, d) in second.segments.nearby(box, tolerance, work):
+            work.charge(MEMBERSHIP_TEST_WEIGHT)
+            if (
+                _boxes_overlap(box, other) and _edges_straddle(a, b, c, d)
+            ) or (tolerance and _segments_near(a, b, c, d, tolerance)):
+                return True
+    return False
+
+
+def _intersects(line, rings, town, tolerance, work):
+    if not line and _membership_contains(rings, town[0].points[0], work):
         return True
-    rings = polygon or (line,)
-    if _inside(town, rings[0][0]):
+    point = rings[0].points[0]
+    if _membership_contains(town, point, work):
         return True
     if len(line) == 1:
-        return bool(tolerance) and any(
-            _point_segment_distance(line[0], a, b) <= tolerance
-            for ring in town
-            for a, b in _edges(ring)
+        return bool(tolerance) and _point_near_town(
+            point, town, tolerance, work
         )
     return any(
-        _rings_intersect(ring, edge, tolerance)
+        _rings_intersect(ring, edge, tolerance, work)
         for ring in rings
         for edge in town
     )
 
 
 def intersecting_townships(shape, *, tolerance=MEMBERSHIP_TOLERANCE):
+    return _intersecting_townships(shape, tolerance, _Work(uncapped=True))
+
+
+def _intersecting_townships(shape, tolerance, work):
     matches = set()
     towns = _town_polygons()
     for line, polygon in _parts(shape):
-        box = _bounds(line or polygon[0])
-        matches.update(
-            code
-            for code, parts in towns.items()
-            if code not in matches
-            and any(
-                _boxes_overlap(box, bounds, tolerance)
-                and _intersects(town, line, polygon, tolerance)
-                for bounds, town in parts
-            )
-        )
+        rings = _membership_rings(polygon or (line,))
+        box = rings[0].bounds
+        for _, (code, town) in towns.nearby(box, tolerance, work):
+            if code not in matches and _intersects(
+                line, rings, town, tolerance, work
+            ):
+                matches.add(code)
     return sorted(matches)
 
 

@@ -7,8 +7,7 @@ from pathlib import Path
 from search.catalog import spatial
 
 
-def compare_memberships(snapshot, town_archive):
-    """Count valid geometries and changed dataset-township pairs offline."""
+def _full_boundary_memberships(town_archive):
     from shapely import STRtree
     from shapely.geometry import shape
 
@@ -17,19 +16,39 @@ def compare_memberships(snapshot, town_archive):
     rows = boundary_rows(town_archive, "TOWN_MOI_1120317")
     codes = [code for code, _ in rows]
     full = STRtree([geometry for _, (_, geometry) in rows])
-    counts = {"geometries": 0, "full_memberships": 0, "lost": 0, "extra": 0}
+
+    def intersecting_codes(geometry):
+        return {
+            codes[index]
+            for index in full.query(shape(geometry), predicate="intersects")
+        }
+
+    return intersecting_codes
+
+
+def compare_memberships(snapshot, town_archive):
+    """Compare catalog geometry memberships and count budget fallbacks."""
+    full_memberships = _full_boundary_memberships(town_archive)
+    counts = {
+        "geometries": 0,
+        "full_memberships": 0,
+        "lost": 0,
+        "extra": 0,
+        "budget_fallbacks": 0,
+    }
+
+    def count_fallback():
+        counts["budget_fallbacks"] += 1
+
     with snapshot.open(encoding="utf-8") as packages:
         for line in packages:
-            geometry = spatial.publisher_shape(json.loads(line).get("spatial"))
-            if geometry is None:
+            extent, _ = spatial.catalog_extent(
+                json.loads(line), (), on_budget_fallback=count_fallback
+            )
+            if extent["provenance"] != "geometry":
                 continue
-            expected = {
-                codes[index]
-                for index in full.query(
-                    shape(geometry), predicate="intersects"
-                )
-            }
-            actual = set(spatial.intersecting_townships(geometry))
+            expected = full_memberships(extent["shape"])
+            actual = set(extent["codes"])
             counts["geometries"] += 1
             counts["full_memberships"] += len(expected)
             counts["lost"] += len(expected - actual)

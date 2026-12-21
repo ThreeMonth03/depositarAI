@@ -41,6 +41,13 @@ memberships lost or added by simplification.
 python -m scripts.check_area_membership snapshot.jsonl town.zip
 ```
 
+For release acceptance, measure geometry work on the release snapshot
+offline and require `over_budget=0`.
+
+```sh
+python3 -m search.catalog.geometry_budget --uncapped SNAPSHOT
+```
+
 ## Search behavior
 
 Region, county, city, and nearby searches use sets of township-level

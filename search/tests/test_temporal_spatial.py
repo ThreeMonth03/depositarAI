@@ -2,12 +2,16 @@
 exclusion.
 """
 
+import hashlib
+import random
 import unittest
 from copy import deepcopy
 from datetime import date
+from unittest.mock import patch
 
 import pytest
 
+from search.catalog import spatial
 from search.planning.conditions import (
     classify,
     classify_parts,
@@ -28,6 +32,200 @@ from search.tests.fixtures import (
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
+
+
+def _merged_townships(towns):
+    keys = sorted(towns)
+    adjacent = sorted(
+        {
+            tuple(sorted((code, neighbor)))
+            for code in keys
+            for neighbor in spatial.areas()[code][1]
+            if neighbor in towns and code != neighbor
+        }
+    )
+    rng = random.Random(1139)
+    pairs = set(rng.sample(adjacent, 248))
+    while len(pairs) < 496:
+        pairs.add(tuple(sorted(rng.sample(keys, 2))))
+    for pair in sorted(pairs):
+        coordinates = []
+        for code in pair:
+            shape = towns[code]
+            if shape["type"] == "Polygon":
+                coordinates.append(shape["coordinates"])
+            else:
+                coordinates.extend(shape["coordinates"])
+        yield {"type": "MultiPolygon", "coordinates": coordinates}
+
+
+class SpatialBudgetTests(unittest.TestCase):
+    def test_publisher_geometry_can_reach_each_structural_limit(self):
+        shell = [[0, 0], [17, 0], [17, 17], [0, 17], [0, 0]]
+        holes = [
+            [[x, y], [x + 0.5, y], [x, y + 0.5], [x, y]]
+            for x in range(1, 17)
+            for y in range(1, 17)
+        ]
+        for shape, count in (
+            (
+                {"type": "MultiPoint", "coordinates": [[0, 0]] * 2048},
+                (2048, 0, 2048),
+            ),
+            (
+                {"type": "Polygon", "coordinates": [shell, *holes]},
+                (1, 256, 1029),
+            ),
+            (
+                {
+                    "type": "LineString",
+                    "coordinates": [[0, 0], [1, 1]] * 32768,
+                },
+                (1, 0, 65536),
+            ),
+        ):
+            with self.subTest(kind=shape["type"]):
+                self.assertEqual(count, spatial.publisher_complexity(shape))
+                self.assertEqual(shape, spatial.publisher_shape(shape))
+
+    def test_validity_work_limit_uses_publisher_box(self):
+        package = {
+            "x_min": 121.28,
+            "x_max": 121.31,
+            "y_min": 24.55,
+            "y_max": 24.59,
+        }
+        expected, _ = spatial.catalog_extent(package, ())
+        ring = [[0, 0], [2, 0], [2, 1], [0, 1], [0, 0]]
+        shape = {"type": "Polygon", "coordinates": [ring]}
+        work = spatial._Work()
+        self.assertEqual(shape, spatial._publisher_shape(shape, work))
+        validity, exhausted = work.units, work.exhausted
+        self.assertFalse(exhausted)
+        with patch.object(spatial, "GEOMETRY_WORK_BUDGET", validity):
+            self.assertEqual(shape, spatial.publisher_shape(shape))
+        with patch.object(spatial, "GEOMETRY_WORK_BUDGET", validity - 1):
+            extent, issues = spatial.catalog_extent(
+                {**package, "spatial": shape}, ()
+            )
+        self.assertEqual(["invalid_geometry"], issues)
+        self.assertEqual(expected, extent)
+        self.assertIn("10004120", extent["codes"])
+
+    def test_validity_and_membership_share_the_budget(self):
+        shape = spatial.boundaries()["10004120"]
+        validity = spatial._Work()
+        parsed = spatial._publisher_shape(shape, validity)
+        membership = spatial._Work()
+        spatial._intersecting_townships(
+            parsed, spatial.MEMBERSHIP_TOLERANCE, membership
+        )
+        self.assertGreater(validity.units, 0)
+        self.assertGreater(membership.units, 0)
+        total = validity.units + membership.units
+        package = {"spatial": shape}
+        with patch.object(spatial, "GEOMETRY_WORK_BUDGET", total):
+            extent, issues = spatial.catalog_extent(package, ())
+            self.assertEqual([], issues)
+            self.assertEqual("geometry", extent["provenance"])
+        with patch.object(spatial, "GEOMETRY_WORK_BUDGET", total - 1):
+            self.assertIsNotNone(spatial.publisher_shape(shape))
+            extent, issues = spatial.catalog_extent(package, ())
+            self.assertEqual(["invalid_geometry"], issues)
+            self.assertEqual(spatial.UNKNOWN, extent)
+
+    def test_township_and_merged_boundary_validity(self):
+        towns = spatial.boundaries()
+        self.assertEqual(368, len(towns))
+        for code, shape in towns.items():
+            with self.subTest(code=code):
+                self.assertIsNotNone(spatial.publisher_shape(shape))
+        verdicts = bytes(
+            spatial.publisher_shape(shape) is not None
+            for shape in _merged_townships(towns)
+        )
+        # Verdicts from origin/main for these 496 ordered pairs.
+        self.assertEqual(
+            "3044343e71efaad73ecbacd730ede454805fd11da98c7aeb2e16e205ef8f9dee",
+            hashlib.sha256(verdicts).hexdigest(),
+        )
+
+    def test_membership_matches_main_on_spatial_fixtures(self):
+        point = {"type": "Point", "coordinates": [121.426167, 24.3816479]}
+        start, end = [121.28, 24.55], [121.31, 24.59]
+        line = {"type": "LineString", "coordinates": [start, end]}
+        crossing = {
+            "type": "LineString",
+            "coordinates": [[121.4, 24.5], [121.7, 24.5]],
+        }
+        polygon = {
+            "type": "Polygon",
+            "coordinates": [[start, [121.31, 24.55], end, start]],
+        }
+        collection = {
+            "type": "GeometryCollection",
+            "geometries": [point, polygon],
+        }
+        # Code lists captured from origin/main, with and without tolerance.
+        for shape, exact, nearby in (
+            (point, ["66000290"], ["10002110", "66000290"]),
+            (line, ["10004120"], ["10004120"]),
+            (crossing, ["10002110", "10002120"], ["10002110", "10002120"]),
+            (polygon, ["10004120"], ["10004120"]),
+            (
+                collection,
+                ["10004120", "66000290"],
+                ["10002110", "10004120", "66000290"],
+            ),
+        ):
+            with self.subTest(kind=shape["type"]):
+                self.assertEqual(
+                    exact, spatial.intersecting_townships(shape, tolerance=0)
+                )
+                extent, issues = spatial.catalog_extent({"spatial": shape}, ())
+                self.assertEqual([], issues)
+                self.assertEqual(nearby, extent["codes"])
+
+    def test_multipolygon_validates_touching_boundaries(self):
+        shell = [[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]]
+        hole = [[1, 1], [3, 1], [3, 3], [1, 3], [1, 1]]
+        for outer, part, accepted in (
+            ([shell], [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]], True),
+            ([shell], [[4, 0], [6, 0], [6, 4], [4, 4], [4, 0]], False),
+            ([shell], [[0, 2], [2, 1], [2, 3], [0, 2]], False),
+            ([shell, hole], [[1, 2], [2, 1.5], [2, 2.5], [1, 2]], True),
+        ):
+            with self.subTest(part=part):
+                shape = {
+                    "type": "MultiPolygon",
+                    "coordinates": [outer, [part]],
+                }
+                self.assertEqual(
+                    shape if accepted else None, spatial.publisher_shape(shape)
+                )
+
+    def test_collection_checks_holes_and_total_positions_before_rings(self):
+        ring = [[120, 24], [121, 24], [120, 25], [120, 24]]
+        polygon = {"type": "Polygon", "coordinates": [ring]}
+        oversized_polygon = {
+            "type": "Polygon",
+            "coordinates": [ring] * (spatial.MAX_POLYGON_HOLES + 2),
+        }
+        line = {
+            "type": "LineString",
+            "coordinates": [[120, 24], [121, 25]]
+            * (spatial.MAX_GEOMETRY_POSITIONS // 2),
+        }
+        for extra in (oversized_polygon, line):
+            with self.subTest(kind=extra["type"]):
+                shape = {
+                    "type": "GeometryCollection",
+                    "geometries": [polygon, extra],
+                }
+                with patch.object(
+                    spatial, "_ring", side_effect=AssertionError
+                ):
+                    self.assertIsNone(spatial.publisher_shape(shape))
 
 
 class DateTests(unittest.TestCase):
