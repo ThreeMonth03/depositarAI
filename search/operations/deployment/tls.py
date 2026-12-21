@@ -23,6 +23,7 @@ NATIVE_PEERS = {
     "public-entry": "peer",
     "native-gateway": "server",
 }
+OFFICE_HOP_PEERS = {"office-origin-hop": "client", "public-edge-hop": "server"}
 MOUNT_ROOT = "/run/secrets/local-tls"
 
 
@@ -144,19 +145,23 @@ def certificate_serial(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("create-ca", "issue-native"))
+    generations = {
+        "issue-native": NATIVE_PEERS,
+        "issue-office-hop": OFFICE_HOP_PEERS,
+    }
+    parser.add_argument("action", choices=("create-ca", *generations))
     parser.add_argument("ca", type=Path)
     parser.add_argument("generation", type=Path, nargs="?")
     options = parser.parse_args()
     try:
         if options.action == "create-ca" and options.generation is None:
             create_ca(options.ca)
-        elif (
-            options.action == "issue-native" and options.generation is not None
-        ):
-            issue_generation(options.ca, options.generation, NATIVE_PEERS)
+        elif options.action in generations and options.generation is not None:
+            issue_generation(
+                options.ca, options.generation, generations[options.action]
+            )
         else:
-            parser.error("provide a generation directory for issue-native")
+            parser.error("provide a generation directory when issuing leaves")
     except (OSError, ValueError, RuntimeError):
         parser.exit(
             1, "Local TLS issuance failed. Check permissions and paths.\n"

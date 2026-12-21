@@ -6,6 +6,8 @@ sourceLogExpiryReady: false
 rawQuestionEvents: false
 # Set a new string per Deployment name to roll its Pod template through Helm.
 restartNonce: {}
+# Populated by k3s_release from the UIDs and resource versions of mounted inputs.
+inputChecksums: {}
 # Optional egress for entry settings rendered with country observations.
 countryCollector:
   namespace: ""
@@ -29,6 +31,7 @@ identity:
   manifest: ""
   embeddingManifest: ""
 # Product images must be imported by digest into the approved nodes.
+# Pin images.office-origin separately so edge releases leave its listener up.
 images: {}
 # All references are scoped to the shadow namespace. No inline credentials.
 inputs:
@@ -50,6 +53,7 @@ inputs:
   entrySettings: ""
   entryCredentials: ""
   entryTLS: ""
+  antibotStore: ""
   entryMode: ""
 eligibility:
   writer: ""

@@ -299,6 +299,7 @@ antibot:
       antibot-signing-key: /run/secrets/antibot-signing-key
 
 office-origin:
+  # The workload uses a separate pin of the public-edge image recipe.
   imageKey: public-edge
   cpu: 250m
   memory: 64Mi
@@ -317,3 +318,6 @@ office-origin:
       server.crt: /run/edge-tls/server.crt
       server.key: /run/edge-tls/server.key
       vm-ca.crt: /run/edge-tls/vm-ca.crt
+      office-hop-ca.pem: /run/edge-tls/office-hop-ca.pem
+      office-origin-hop.pem: /run/edge-tls/office-origin-hop.pem
+      office-origin-hop.key: /run/edge-tls/office-origin-hop.key

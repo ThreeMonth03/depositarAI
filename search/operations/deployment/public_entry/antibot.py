@@ -9,18 +9,38 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from search.operations.deployment import edge_tls_assets, tls
+from search.serialization import canonical_json, strict_json
 
 from .policy import MAINTENANCE_CODE, MAINTENANCE_MARKER, MODE_OPEN_FILE
+from .quota import REDIS
 
 ASSET_ROOT = (
     Path(__file__).resolve().parents[4] / "deploy/config/public-entry/antibot"
 )
 NETWORK = "antibot-gateway"
 INGRESS = "public-ingress"
+POLICY = ASSET_ROOT / "policy.json"
+
+
+def challenge_store_secret(password):
+    """Build the private Secret data for the office edge's shared store."""
+    if not re.fullmatch(r"[0-9a-f]{64}", password):
+        raise ValueError("anubis_redis_password_invalid")
+    policy = strict_json(POLICY.read_bytes())
+    authority = f"{REDIS['redis_host']}:{REDIS['redis_port']}"
+    policy["store"] = {
+        "backend": "valkey",
+        "parameters": {"url": f"redis://anubis:{password}@{authority}/0"},
+    }
+    return {
+        "antibot-redis-password": password,
+        "antibot-policy.yaml": canonical_json(policy).decode("utf-8"),
+    }
 
 
 def pinned_edge(subnet):
@@ -103,7 +123,6 @@ def render_challenge_assets(
     mode_enabled=False,
     mtls_gateway=None,
     dns_resolver=None,
-    listen_address=None,
 ):
     """Render Anubis and edge policy for the supplied ingress transport."""
     origin = urlsplit(public_origin)
@@ -137,7 +156,7 @@ def render_challenge_assets(
         "MAINTENANCE_MARKER": MAINTENANCE_MARKER.decode("ascii"),
     }.items():
         template = template.replace("@@" + key + "@@", value)
-    policy = (ASSET_ROOT / "policy.json").read_text(encoding="utf-8")
+    policy = POLICY.read_text(encoding="utf-8")
     # Older operators compare the rendered nginx config during prepare-gateway.
     # Bind the policy to that asset so they also detect policy-only changes.
     policy_hash = hashlib.sha256(policy.encode("utf-8")).hexdigest()
@@ -149,10 +168,6 @@ def render_challenge_assets(
     if dns_resolver is not None:
         template = _replace_directive(
             template, "resolver 127.0.0.11 ", f"resolver {dns_resolver} "
-        )
-    if listen_address is not None:
-        template = _replace_directive(
-            template, "listen 8080;", f"listen {listen_address}:8080;"
         )
     return {
         "antibot-nginx.conf": template,

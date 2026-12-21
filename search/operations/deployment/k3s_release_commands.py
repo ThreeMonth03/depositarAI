@@ -5,9 +5,10 @@ import os
 import subprocess
 import sys
 import time
+from hashlib import sha256
 
 from search.operations.deployment.k3s_refresh_record import API, SLOT
-from search.serialization import strict_json
+from search.serialization import canonical_json, strict_json
 
 HELM_WAIT_SECONDS = 300
 HELM_COMMAND_SECONDS = HELM_WAIT_SECONDS + 60
@@ -37,12 +38,12 @@ def kubectl_wait(seconds, margin):
     return f"--timeout={wait}s", timeout
 
 
-def _run(tool, scope, args, timeout):
+def _run(tool, scope, action, args, *, timeout, log_stderr=True):
     # The pinned history limit must not come from the caller's environment.
     env = {k: v for k, v in os.environ.items() if k != "HELM_MAX_HISTORY"}
     try:
         return subprocess.run(
-            [tool, *scope, *args],
+            [tool, *scope, action, *args],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             check=True,
@@ -50,10 +51,10 @@ def _run(tool, scope, args, timeout):
             env=env,
         ).stdout
     except (OSError, subprocess.SubprocessError) as error:
-        if stderr := getattr(error, "stderr", None):
+        if log_stderr and (stderr := getattr(error, "stderr", None)):
             detail = stderr[-STDERR_LIMIT:].decode(errors="replace").rstrip()
-            print(f"{tool} {args[0]} stderr: {detail}", file=sys.stderr)
-        raise ReleaseError(f"{tool} {args[0]} failed") from None
+            print(f"{tool} {action} stderr: {detail}", file=sys.stderr)
+        raise ReleaseError(f"{tool} {action} failed") from None
 
 
 def _deployments(rows):
@@ -66,6 +67,14 @@ def _deployments(rows):
 
 def _template(row):
     return row["spec"]["template"]
+
+
+def _config_references(template):
+    for volume in template["spec"].get("volumes", ()):
+        if "configMap" in volume:
+            yield "configmap", volume["configMap"]["name"]
+        elif "secret" in volume:
+            yield "secret", volume["secret"]["secretName"]
 
 
 def _api_container(row):
@@ -100,8 +109,8 @@ class ReleaseCommands:
             f"release run deadline before {step}",
         )
 
-    def helm(self, *args, timeout=20):
-        return _run("helm", self.scope, args, timeout)
+    def helm(self, action, *args, timeout=20):
+        return _run("helm", self.scope, action, args, timeout=timeout)
 
     def helm_rollback(self, version, seconds):
         self.helm(
@@ -115,8 +124,15 @@ class ReleaseCommands:
             timeout=seconds + COMMAND_TIMEOUT_GRACE,
         )
 
-    def kube(self, *args, timeout=20):
-        return _run("kubectl", self.scope, args, timeout)
+    def kube(self, action, *args, timeout=20, log_stderr=True):
+        return _run(
+            "kubectl",
+            self.scope,
+            action,
+            args,
+            timeout=timeout,
+            log_stderr=log_stderr,
+        )
 
     def status(self, *args, timeout=20):
         return strict_json(
@@ -128,6 +144,36 @@ class ReleaseCommands:
     def inventory(self, *, timeout=20):
         output = self.kube("get", "deployments", "-o", "json", timeout=timeout)
         return _deployments(strict_json(output)["items"])
+
+    def pin_input_checksums(self, deployments):
+        """Bind the release render to the mounted inputs' UIDs and versions."""
+        options = []
+        for name in ("office-origin", "public-edge"):
+            if name not in deployments:
+                continue
+            template = _template(deployments[name])
+            references = sorted(set(_config_references(template)))
+            inputs = []
+            for kind, reference in references:
+                output = self.kube(
+                    "get",
+                    kind,
+                    reference,
+                    "-o",
+                    'jsonpath={.metadata.uid}{" "}{.metadata.resourceVersion}',
+                    log_stderr=False,
+                )
+                identity = output.decode().split()
+                _require(len(identity) == 2, "missing mounted input identity")
+                inputs.append((kind, reference, identity))
+            checksum = sha256(canonical_json(inputs)).hexdigest()
+            template["metadata"].setdefault("annotations", {})[
+                "checksum/config"
+            ] = checksum
+            options.extend(
+                ("--set-string", f"inputChecksums.{name}={checksum}")
+            )
+        return options
 
     def check_route(self, *, timeout=20):
         output = self.kube(

@@ -6,6 +6,10 @@
   "web-nginx" (list "web") "web" (list "conversation-api" "session-redis")
   "conversation-api" (list "scope-model" "answer-model" "reranker"
                            "filtered-embedding" "opensearch-search") }}
+{{- if or .Values.cutover.office.enabled .Values.cutover.office.precheck }}
+{{- $_ := set $peers "office-origin" (list "public-edge") }}
+{{- $_ := set $ports "public-edge" 9444 }}
+{{- end }}
 {{- if .Values.cpuOnly }}
 {{- $_ := unset $peers "conversation-api" }}
 {{- $_ := set $peers "web" (list "session-redis" "fixture-search") }}
@@ -104,7 +108,12 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      {{- include "shadow.selector" "public-edge" | nindent 6 }}
+      app.kubernetes.io/name: depositarai-shadow
+    matchExpressions:
+      # Keep the incumbent listener reachable during the hostPort handoff.
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [office-origin, public-edge]
   policyTypes: [Ingress]
   ingress:
     - from:

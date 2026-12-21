@@ -50,6 +50,8 @@ CAPACITY = {
     "cpu_reserve_m": 100,
     "additional_gpu": 1,
     "largest_cpu_surge": {"cpu_m": 2000, "memory_mi": 512},
+    "required_cpu_m": 2100,
+    "required_memory_mi": 512,
     "largest_memory_surge": {"cpu_m": 2000, "memory_mi": 512},
 }
 

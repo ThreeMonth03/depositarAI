@@ -9,11 +9,15 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stdout
+from copy import deepcopy
 from dataclasses import replace
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -22,8 +26,12 @@ from search.catalog.index_name import catalog_index
 from search.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from search.operations.deployment import (
     k3s_assets,
+    k3s_release,
     redis_session_assets,
     tls,
+)
+from search.operations.deployment.public_entry.antibot import (
+    challenge_store_secret,
 )
 from search.planning import index_filters
 from search.secrets import read_secret
@@ -43,12 +51,12 @@ STAGING_VALUES = Path(__file__).with_name("values-staging.yaml")
 NAMESPACE = "depositarai-shadow"
 KUBERNETES_VERSION = "1.36.0"
 DRAIN_ALLOWANCE_SECONDS = 130
-# Deployments on the request path: public edge, web-nginx, web and the API.
-# A RollingUpdate one behind a Service drains while the Service moves traffic
-# to the surge Pod. A Recreate Deployment has no other endpoint, so a preStop
-# delay and a longer grace period would only extend its outage.
-SERVING = {"public-edge", "web-nginx", "web", "conversation-api"}
-ROLLING_SERVING = SERVING - {"public-edge"}
+SERVING = {
+    "conversation-api",
+    "web",
+    "web-nginx",
+}
+GPU_MODELS = {"answer-model", "reranker", "scope-model"}
 
 
 def prestop_sleep(container):
@@ -65,33 +73,62 @@ def assert_pod_drains(test, pod):
             test.assertGreater(grace, delay + DRAIN_ALLOWANCE_SECONDS)
 
 
-def drained_deployments(test, objects):
-    """Check the drain rule and return the rolling and Recreate names."""
-    objects = list(objects)
-    # The chart names each Service after the Deployment it serves.
-    services = {
-        o["metadata"]["name"] for o in objects if o["kind"] == "Service"
-    }
+def assert_rolling_deployment(test, spec):
+    test.assertEqual(
+        {
+            "type": "RollingUpdate",
+            "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0},
+        },
+        spec["strategy"],
+    )
+    pod = spec["template"]["spec"]
+    assert_pod_drains(test, pod)
+    for container in pod["containers"]:
+        test.assertIn("readinessProbe", container)
+    if pod["containers"][0]["name"] in {"web", "public-edge"}:
+        delay = prestop_sleep(pod["containers"][0])
+        test.assertGreaterEqual(spec.get("minReadySeconds", 0), delay)
+
+
+def assert_no_host_port(test, pod):
+    test.assertFalse(
+        any(
+            "hostPort" in port
+            for container in pod["containers"] + pod.get("initContainers", [])
+            for port in container.get("ports", [])
+        )
+    )
+
+
+def drained_deployments(test, objects, *, cpu=False, office=False):
+    """Check strategy, drain, readiness and exclusive port ownership."""
     rolling, recreated = set(), set()
+    recreate_names = GPU_MODELS | {"office-origin"}
+    if not office:
+        recreate_names.add("public-edge")
+    if cpu:
+        recreate_names.update(SERVING)
     for row in objects:
         if row["kind"] != "Deployment":
             continue
         name, pod = row["metadata"]["name"], row["spec"]["template"]["spec"]
-        strategy = row["spec"].get("strategy", {}).get("type", "RollingUpdate")
-        with test.subTest(deployment=name, strategy=strategy):
-            if strategy == "Recreate":
+        strategy = row["spec"].get("strategy")
+        with test.subTest(deployment=name):
+            if name != "office-origin":
+                assert_no_host_port(test, pod)
+            if name in recreate_names:
+                test.assertEqual({"type": "Recreate"}, strategy)
                 test.assertNotIn("minReadySeconds", row["spec"])
                 test.assertNotIn("terminationGracePeriodSeconds", pod)
                 test.assertFalse(any(map(prestop_sleep, pod["containers"])))
                 recreated.add(name)
-            elif name in SERVING & services:
-                assert_pod_drains(test, pod)
-                if name == "web":
-                    delay = prestop_sleep(pod["containers"][0])
-                    test.assertGreaterEqual(
-                        row["spec"].get("minReadySeconds", 0), delay
-                    )
+            elif name in SERVING | {"public-edge"}:
+                assert_rolling_deployment(test, row["spec"])
                 rolling.add(name)
+            else:
+                test.assertIsNone(strategy)
+                test.assertNotIn("terminationGracePeriodSeconds", pod)
+                test.assertFalse(any(map(prestop_sleep, pod["containers"])))
     return rolling, recreated
 
 
@@ -343,7 +380,7 @@ class AssetsTests(unittest.TestCase):
                 marker, destination + "; off"
             )
 
-    def test_office_origin_terminates_mtls_and_trusts_only_the_sidecar(self):
+    def test_office_origin_terminates_mtls_and_uses_edge_service(self):
         config = replace(
             cluster_policy(), public_origin="https://office.example.test"
         )
@@ -359,19 +396,31 @@ class AssetsTests(unittest.TestCase):
                     assets = k3s_assets.render(
                         config,
                         dns_service_ip="203.0.113.53",
-                        internal_cidrs=["203.0.113.0/25"],
+                        internal_cidrs=["203.0.113.0/25", "198.51.100.64/26"],
                         office_peer=peer,
                         client_fingerprints=["a" * 64],
                     )
                 origin = assets["officeOriginSettings"]["nginx.conf"]
                 edge = assets["entrySettings"]["antibot-nginx.conf"]
-                self.assertIn("proxy_pass http://127.0.0.1:8080;", origin)
+                self.assertIn(
+                    "set $office_edge "
+                    f"{k3s_assets.OFFICE_EDGE_SERVICE}:{k3s_assets.OFFICE_EDGE_PORT};",
+                    origin,
+                )
+                self.assertIn("proxy_pass https://$office_edge;", origin)
+                self.assertIn("proxy_ssl_verify on;", origin)
                 self.assertIn("ssl_verify_client on;", origin)
                 self.assertIn(f"{peer}/32 1;", origin)
                 self.assertNotIn(f"{other}/32 1;", origin)
-                self.assertIn("listen 127.0.0.1:8080;", edge)
-                self.assertIn("127.0.0.1/32 1;", edge)
-                self.assertIn("set_real_ip_from 127.0.0.1/32;", edge)
+                self.assertIn("listen 8080;", edge)
+                plain, hop = edge.split("listen 9444 ssl;")
+                self.assertNotIn("set_real_ip_from", plain)
+                self.assertIn("ssl_verify_client on;", hop)
+                self.assertIn("real_ip_header X-Real-IP;", edge)
+                self.assertIn("203.0.113.0/25 1;", edge)
+                self.assertIn("set_real_ip_from 203.0.113.0/25;", edge)
+                self.assertIn("198.51.100.64/26 1;", edge)
+                self.assertIn("set_real_ip_from 198.51.100.64/26;", edge)
                 (old_peer,) = config.trusted_proxy_cidrs
                 self.assertNotIn(f"set_real_ip_from {old_peer};", edge)
 
@@ -595,8 +644,8 @@ class HelmTests(unittest.TestCase):
 
     def test_only_rolling_serving_deployments_drain(self):
         rolling, recreated = drained_deployments(self, self.objects)
-        self.assertEqual(ROLLING_SERVING, rolling)
-        self.assertIn("public-edge", recreated)
+        self.assertEqual(SERVING, rolling)
+        self.assertEqual(GPU_MODELS | {"public-edge"}, recreated)
 
     def test_conversation_images_and_pods_declare_the_same_contract(self):
         key = "io.depositar.ai.conversation.version"
@@ -1544,14 +1593,14 @@ class CatalogStagingChartTests(unittest.TestCase):
 
 
 class CPUShadowTests(unittest.TestCase):
-    def test_recreated_deployments_do_not_drain(self):
+    def test_cpu_rehearsal_recreates_without_drain(self):
         result = helm("-f", str(CPU_VALUES))
         self.assertEqual(0, result.returncode, result.stderr)
         rolling, recreated = drained_deployments(
-            self, yaml.safe_load_all(result.stdout)
+            self, yaml.safe_load_all(result.stdout), cpu=True
         )
         self.assertEqual(set(), rolling)
-        self.assertLessEqual({"web", "web-nginx", "public-edge"}, recreated)
+        self.assertEqual({"web", "web-nginx", "public-edge"}, recreated)
 
     def test_cpu_rehearsal_uses_the_prepared_public_refs(self):
         images = {
@@ -1813,6 +1862,19 @@ class CutoverChartTests(unittest.TestCase):
             *settings,
         )
 
+    def render_office(self, *settings):
+        result = self.render(
+            "--set",
+            "cutover.gpuEnabled=true,cutover.redisEnabled=true,cutover.office.enabled=true",
+            "--set",
+            "cutover.office.settings=office,cutover.office.tls=office-tls",
+            "--set-string",
+            "cutover.office.bindAddress=192.0.2.7,cutover.office.bindPort=9443,cutover.office.vmCIDR=192.0.2.8/32",
+            *settings,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        return result.stdout
+
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
         from search.operations.deployment import k3s_refresh
 
@@ -1822,8 +1884,8 @@ class CutoverChartTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         objects = list(yaml.safe_load_all(result.stdout))
         rolling, recreated = drained_deployments(self, objects)
-        self.assertEqual(ROLLING_SERVING, rolling)
-        self.assertIn("public-edge", recreated)
+        self.assertEqual(SERVING, rolling)
+        self.assertEqual(GPU_MODELS | {"public-edge"}, recreated)
         seed = next(
             obj
             for obj in objects
@@ -2424,11 +2486,10 @@ class CutoverChartTests(unittest.TestCase):
         schema = validate(result.stdout)
         self.assertEqual(0, schema.returncode, schema.stdout + schema.stderr)
         objects = list(yaml.safe_load_all(result.stdout))
-        edge = next(
-            x for x in objects if x["metadata"]["name"] == "public-edge"
+        row = next(
+            x for x in objects if x["metadata"]["name"] == "office-origin"
         )
-        containers = edge["spec"]["template"]["spec"]["containers"]
-        origin = next(c for c in containers if c["name"] == "office-origin")
+        (origin,) = row["spec"]["template"]["spec"]["containers"]
         self.assertEqual(
             [{"name": "service", "containerPort": 8443}], origin["ports"]
         )
@@ -2436,26 +2497,14 @@ class CutoverChartTests(unittest.TestCase):
         self.assertNotIn("office-to-origin", result.stdout)
 
     def test_office_listener_is_single_and_gpu_uses_approved_runtime(self):
-        result = self.render(
-            "--set",
-            "cutover.gpuEnabled=true,cutover.redisEnabled=true,cutover.office.enabled=true",
-            "--set",
-            "cutover.office.settings=office,cutover.office.tls=office-tls",
-            "--set-string",
-            "cutover.office.bindAddress=192.0.2.7,cutover.office.bindPort=9443,cutover.office.vmCIDR=192.0.2.8/32",
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-        schema = validate(result.stdout)
+        rendered = self.render_office()
+        schema = validate(rendered)
         self.assertEqual(0, schema.returncode, schema.stdout + schema.stderr)
-        objects = list(yaml.safe_load_all(result.stdout))
+        objects = list(yaml.safe_load_all(rendered))
         self.assertFalse(any(x["kind"] == "Ingress" for x in objects))
-        self.assertFalse(
-            any(
-                x["kind"] == "Service"
-                and x["metadata"]["name"] == "public-edge"
-                for x in objects
-            )
-        )
+        rolling, recreated = drained_deployments(self, objects, office=True)
+        self.assertEqual(SERVING | {"public-edge"}, rolling)
+        self.assertEqual(GPU_MODELS | {"office-origin"}, recreated)
         deploy = {
             x["metadata"]["name"]: x["spec"]
             for x in objects
@@ -2479,14 +2528,11 @@ class CutoverChartTests(unittest.TestCase):
                 count,
                 spec["containers"][0]["resources"]["limits"]["nvidia.com/gpu"],
             )
-        containers = deploy["public-edge"]["template"]["spec"]["containers"]
-        bindings = [
-            (c["name"], p["hostIP"], p["hostPort"])
-            for c in containers
-            for p in c.get("ports", [])
-            if "hostPort" in p
-        ]
-        self.assertEqual([("office-origin", "192.0.2.7", 9443)], bindings)
+        (origin,) = deploy["office-origin"]["template"]["spec"]["containers"]
+        self.assertEqual("office-origin", origin["name"])
+        (listener,) = origin["ports"]
+        self.assertEqual("192.0.2.7", listener["hostIP"])
+        self.assertEqual(9443, listener["hostPort"])
         (policy,) = (
             x["spec"]
             for x in objects
@@ -2496,6 +2542,278 @@ class CutoverChartTests(unittest.TestCase):
             {"cidr": "192.0.2.8/32"},
             policy["ingress"][0]["from"][0]["ipBlock"],
         )
+
+    def test_office_service_only_admits_the_origin(self):
+        objects = {
+            (row["kind"], row["metadata"]["name"]): row["spec"]
+            for row in yaml.safe_load_all(self.render_office())
+            if "spec" in row
+        }
+        edge = objects["Deployment", "public-edge"]
+        service = objects["Service", "public-edge"]
+        self.assertEqual("ClusterIP", service["type"])
+        self.assertEqual([{"name": "service", "port": 9444}], service["ports"])
+        self.assertEqual(edge["selector"]["matchLabels"], service["selector"])
+        self.assertNotIn(("Service", "office-origin"), objects)
+        origin = objects["Deployment", "office-origin"]
+        ingress = objects["NetworkPolicy", "office-origin-to-public-edge"]
+        self.assertEqual(
+            service["selector"], ingress["podSelector"]["matchLabels"]
+        )
+        self.assertEqual(
+            [
+                {
+                    "from": [{"podSelector": origin["selector"]}],
+                    "ports": [{"port": service["ports"][0]["port"]}],
+                }
+            ],
+            ingress["ingress"],
+        )
+        egress = objects["NetworkPolicy", "office-origin-egress"]
+        self.assertEqual(origin["selector"], egress["podSelector"])
+        self.assertEqual(
+            [
+                {
+                    "to": [{"podSelector": ingress["podSelector"]}],
+                    "ports": ingress["ingress"][0]["ports"],
+                }
+            ],
+            egress["egress"],
+        )
+        vm_access = objects["NetworkPolicy", "office-to-origin"]
+        self.assertEqual(
+            ["office-origin", "public-edge"],
+            vm_access["podSelector"]["matchExpressions"][0]["values"],
+        )
+        self.assertEqual(
+            [{"port": 8443, "protocol": "TCP"}],
+            vm_access["ingress"][0]["ports"],
+        )
+        self.assertNotIn(("NetworkPolicy", "shadow-traefik"), objects)
+
+    def test_office_shared_store_uses_its_own_secret(self):
+        password = "e" * 64
+        policy = challenge_store_secret(password)
+        self.assertEqual(password, policy["antibot-redis-password"])
+        store = json.loads(policy["antibot-policy.yaml"])["store"]
+        target = urlsplit(store["parameters"]["url"])
+        self.assertEqual("valkey", store["backend"])
+        self.assertEqual(
+            ("anubis", password), (target.username, target.password)
+        )
+        self.assertEqual(
+            ("quota-redis", 6379, "/0"),
+            (target.hostname, target.port, target.path),
+        )
+        with self.assertRaisesRegex(
+            ValueError, "anubis_redis_password_invalid"
+        ):
+            challenge_store_secret("wrong")
+        pods = {
+            row["metadata"]["name"]: row["spec"]["template"]["spec"]
+            for row in k3s_release.release_workloads(
+                self.render_office(), NAMESPACE
+            )
+            if row["kind"] in {"Deployment", "StatefulSet"}
+        }
+        for pod, path in (
+            ("public-edge", "/etc/anubis/policy.yaml"),
+            ("quota-redis", "/run/secrets/antibot-redis-password"),
+        ):
+            spec = pods[pod]
+            self.assertIn(
+                "fixture-antibot-store",
+                {
+                    v["secret"]["secretName"]
+                    for v in spec["volumes"]
+                    if "secret" in v
+                },
+            )
+            self.assertIn(
+                path,
+                {
+                    m["mountPath"]
+                    for c in spec["containers"]
+                    for m in c["volumeMounts"]
+                    if m["name"] == "antibot-store"
+                },
+            )
+
+    def test_office_and_edge_input_checksums_roll_only_the_consumer(self):
+        def deployments(manifest):
+            return k3s_release._deployments(
+                k3s_release.release_workloads(manifest, NAMESPACE)
+            )
+
+        settings = (
+            "--set",
+            "countryCollector.namespace=fixture,countryCollector.release=fixture,"
+            "countryCollector.entrySettings=fixture-country-entry",
+        )
+        base = deployments(self.render_office(*settings))
+        release = k3s_release.Release("fixture", NAMESPACE, "")
+        versions = {}
+        original = deepcopy(base)
+        metadata_output = (
+            'jsonpath={.metadata.uid}{" "}{.metadata.resourceVersion}'
+        )
+        with patch.object(
+            release,
+            "kube",
+            side_effect=lambda _action, kind, name, *_args, **_kwargs: (
+                f"{kind}-{name} {versions.get((kind, name), 1)}".encode()
+            ),
+        ) as kube:
+            options = release.pin_input_checksums(original)
+            references = {
+                (args[1], args[2]) for args, _ in kube.call_args_list
+            }
+            self.assertIn(("configmap", "fixture-country-entry"), references)
+            self.assertEqual(
+                original, deployments(self.render_office(*settings, *options))
+            )
+            unchanged = deepcopy(base)
+            self.assertEqual(options, release.pin_input_checksums(unchanged))
+            self.assertEqual(original, unchanged)
+            for reference in references:
+                with self.subTest(reference=reference):
+                    changed = deepcopy(base)
+                    versions[reference] = 2
+                    release.pin_input_checksums(changed)
+                    versions.clear()
+                    changed_names = {
+                        name
+                        for name in changed
+                        if changed[name] != original[name]
+                    }
+                    self.assertEqual(
+                        {"office-origin"}
+                        if reference[1] in {"office", "office-tls"}
+                        else {"public-edge"},
+                        changed_names,
+                    )
+            secret_outputs = {
+                args[3:]
+                for args, _ in kube.call_args_list
+                if args[:2] == ("get", "secret")
+            }
+            self.assertEqual({("-o", metadata_output)}, secret_outputs)
+
+    def test_edge_image_rollout_keeps_origin_and_requires_full_surge(self):
+        incumbent = self.render_office()
+        refreshed = self.render_office(
+            "--set-string",
+            f"images.public-edge=example.test/edge@sha256:{'e' * 64}",
+        )
+        old = k3s_release._deployments(
+            k3s_release.release_workloads(incumbent, NAMESPACE)
+        )
+        new = k3s_release._deployments(
+            k3s_release.release_workloads(refreshed, NAMESPACE)
+        )
+        self.assertEqual(old["office-origin"], new["office-origin"])
+        self.assertNotEqual(old["public-edge"], new["public-edge"])
+        edge = new["public-edge"]["spec"]["template"]["spec"]
+        self.assertEqual(
+            {"public-edge", "public-entry", "antibot"},
+            {c["name"] for c in edge["containers"]},
+        )
+        self.assertFalse(edge.get("hostNetwork"))
+        self.assertTrue(
+            all(
+                {"emptyDir", "secret", "configMap"} & volume.keys()
+                for volume in edge["volumes"]
+            )
+        )
+        self.assertEqual(
+            {"public-edge": "500m", "public-entry": "1", "antibot": "500m"},
+            {
+                c["name"]: c["resources"]["requests"]["cpu"]
+                for c in edge["containers"]
+            },
+        )
+        self.assert_edge_surge_capacity(incumbent, old, new)
+
+    def test_first_office_split_accounts_for_the_new_origin_and_edge_surge(
+        self,
+    ):
+        rendered = self.render_office()
+        new = k3s_release._deployments(
+            k3s_release.release_workloads(rendered, NAMESPACE)
+        )
+        old = deepcopy(new)
+        origin = old.pop("office-origin")
+        edge = old["public-edge"]["spec"]
+        edge["strategy"] = {"type": "Recreate"}
+        edge["template"]["spec"]["containers"].extend(
+            origin["spec"]["template"]["spec"]["containers"]
+        )
+        incumbent = "\n---\n".join(map(json.dumps, old.values()))
+        self.assert_edge_surge_capacity(incumbent, old, new, first=True)
+
+    def assert_edge_surge_capacity(self, incumbent, old, new, *, first=False):
+        runner = Mock(slot="", namespace=NAMESPACE, routed="")
+        runner.name = "fixture"
+        runner.helm.return_value = b'[{"name": "fixture"}]'
+        runner.status.return_value = runner.incumbent.return_value = {
+            "manifest": incumbent
+        }
+        runner.inventory.return_value = old
+        pod = {
+            "metadata": {"namespace": NAMESPACE},
+            "status": {"phase": "Running"},
+            "spec": {
+                **old["public-edge"]["spec"]["template"]["spec"],
+                "nodeName": "fixture",
+            },
+        }
+        required = 2350 if first else 2100
+        threshold = 4600 if first else 4100
+        for allocatable_cpu, expected in (
+            (threshold, "ok"),
+            (threshold - 1, "refused"),
+        ):
+            with self.subTest(allocatable_cpu=allocatable_cpu):
+                node = {
+                    "metadata": {"name": "fixture"},
+                    "status": {
+                        "allocatable": {
+                            "cpu": f"{allocatable_cpu}m",
+                            "memory": "4Gi",
+                        }
+                    },
+                }
+                runner.kube.side_effect = iter(
+                    (
+                        json.dumps({"items": [node]}).encode(),
+                        json.dumps({"items": [pod]}).encode(),
+                    )
+                )
+                with redirect_stdout(StringIO()) as output:
+                    if expected == "ok":
+                        k3s_release.Release.plan(runner, new)
+                    else:
+                        with self.assertRaisesRegex(
+                            ValueError, "scheduler capacity"
+                        ):
+                            k3s_release.Release.plan(runner, new)
+                report = json.loads(output.getvalue())
+                self.assertEqual(expected, report["capacity_preflight"])
+                self.assertEqual(required, report["required_cpu_m"])
+                self.assertEqual(
+                    768 if first else 704, report["required_memory_mi"]
+                )
+                self.assertEqual(
+                    first, report["office_origin_template_changed"]
+                )
+                self.assertEqual(
+                    {
+                        "deployment": "public-edge",
+                        "cpu_m": 2000,
+                        "memory_mi": 704,
+                    },
+                    report["largest_cpu_surge"],
+                )
 
     def test_cutover_refuses_shadow_route_dynamic_storage_and_early_office(
         self,
