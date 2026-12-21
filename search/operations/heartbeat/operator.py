@@ -7,12 +7,14 @@ import subprocess
 import sys
 from base64 import b64encode
 from dataclasses import asdict
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from shlex import join
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from search.operations.heartbeat import runner, settings, units
+from search.operations.shared import refresh_status
 from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json, strict_json
 
@@ -49,6 +51,7 @@ _VM_SOURCE_FILES = (
     "search/operations/heartbeat/units.py",
     "search/operations/shared/__init__.py",
     "search/operations/shared/private_io.py",
+    "search/operations/shared/refresh_status.py",
 )
 
 
@@ -189,6 +192,8 @@ def heartbeat_report(config, target=None):
     try:
         settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
         _office_origin(config)
+        if heartbeat.refresh_check and heartbeat.refresh_status_file is None:
+            code = "refresh_config"
     except settings.HeartbeatSettingsError as error:
         code = str(error)
     return {
@@ -238,14 +243,22 @@ def _run_host(config, heartbeat):
     from search.operations.deployment.frontend.health import LOOPBACK_PORT
 
     urls = settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
+    probe = runner.Probe(
+        f"http://127.0.0.1:{LOOPBACK_PORT}", heartbeat.host_check == "frontend"
+    )
+    refresh_check = (
+        partial(refresh_status.check, heartbeat.refresh_status_file)
+        if heartbeat.refresh_check
+        else None
+    )
     try:
         result = runner.run_once(
             config.state_root / "heartbeat",
             runner.host_worker(),
             urls["host"],
-            f"http://127.0.0.1:{LOOPBACK_PORT}",
-            heartbeat.host_check == "frontend",
+            probe,
             heartbeat.host.timeout_seconds,
+            refresh_check=refresh_check,
         )
     except runner.HeartbeatBusy:
         raise HeartbeatOperationError("heartbeat_busy") from None

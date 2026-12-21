@@ -3067,8 +3067,13 @@ VM 憑證私鑰才能通過主機驗證。
 
 主機和辦公室 VM 各有一個 systemd user timer。主機從私有 loopback gateway
 探測產品，VM 經由[辦公室 HTTPS 邊緣入口](#office-edge-tls)探測 `/healthz`、首頁及引用的資產。
-探測只讀取網站，每次都送出本次結果，失敗使用 `/fail`。Healthchecks 依各自的
+兩邊都送出各自的探測結果，失敗使用 `/fail`。Healthchecks 依各自的
 check 狀態通知故障、失聯與恢復。本機保留首次故障及恢復的狀態，各自跨排程執行保存。
+
+<!-- claude: rewrite -->
+主機啟用 `refresh_check` 後，也會讀取 k3s 排程 refresh 的狀態紀錄。
+兩項檢查各自回報結果，任一項有問題即送出 `/fail`。主機送出的
+`checks.frontend` 及 `checks.refresh` 欄位分別保存兩項結果。
 
 ### 建立檢查並設定秘密檔
 
@@ -3092,7 +3097,7 @@ check 狀態通知故障、失聯與恢復。本機保留首次故障及恢復�
    `native_public_entry`，再加入 `heartbeat`。將 `heartbeat_config` 指向此檔，
    專供 `heartbeat` 和 `doctor --heartbeat-only` 使用。這兩個入口不開啟產品 state
    marker。原設定繼續供部署與恢復使用，以免變更已初始化的設定身分。
-   下例啟用心跳並列出其他預設值。`urls_file` 可使用絕對路徑或 `~/`。將 `host_check` 設為
+   下例啟用心跳和排程 refresh 檢查。`urls_file` 可使用絕對路徑或 `~/`。將 `host_check` 設為
    `frontend` 時，檢查 `/healthz`、首頁的網站標記及引用的 JS、CSS 資產是否可讀。
    若只需要健康端點，設為 `healthz`。各檢查的 `timeout_seconds` 至少為 5，
    須小於各自的週期。`name` 對應 Healthchecks 的顯示名稱及本機 systemd 描述，
@@ -3105,12 +3110,29 @@ check 狀態通知故障、失聯與恢復。本機保留首次故障及恢復�
        "urls_file": "~/.config/depositarai/heartbeat-urls",
        "host": {"name": "depositar-host", "interval_seconds": 300, "timeout_seconds": 20},
        "office_vm": {"name": "depositar-office-vm", "interval_seconds": 300, "timeout_seconds": 20},
-       "host_check": "frontend"
+       "host_check": "frontend",
+       "refresh_check": true,
+       "refresh_status_file": "/var/lib/depositarai-refresh-status/last-run.json"
      }
    }
    ```
 
 ### 安裝和確認
+
+<!-- claude: rewrite -->
+先以管理者身分建立狀態目錄，使用既有的跨帳號 refresh 群組，或用
+`groupadd -f depositarai-refresh-status && usermod -aG depositarai-refresh-status "$heartbeat_user"`
+建立專用群組並加入主機心跳帳號。設 `refresh_group` 為該群組，並執行
+`install -d -m 2750 -o "$refresh_user" -g "$refresh_group" /var/lib/depositarai-refresh-status`。
+確認心跳的 systemd user manager 已取得新群組。refresh 狀態目錄另行設置，
+原本的 0700 refresh root 繼續保存私有 journal。
+
+<!-- claude: rewrite -->
+用[發行收尾指令](#k3s-release-transaction)安裝新版 refresh unit，並依下例安裝主機心跳。
+首次排程結束後，以心跳帳號確認狀態檔可讀、模式為 0640，且時間與 revision
+符合該次執行。用 `doctor --heartbeat-only` 和 Healthchecks 核對投遞結果。
+在隔離環境可設定一個不存在的紀錄路徑，以 `heartbeat run-host` 核對
+`/fail` 的 `refresh_unavailable` 和獨立的首頁結果。
 
 從維護者保留的來源 checkout，以一般操作帳號執行。主機與 VM 需有 Python 3
 及可執行 user unit 的 systemd 使用者管理器。將 `office_ssh` 設為現有管理
@@ -3165,6 +3187,15 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
    兩項都確認後，撤銷舊檢查。
 
 ### 故障判讀
+
+<!-- claude: rewrite -->
+`refresh_config` 表示缺少 `refresh_status_file`，`refresh_unavailable`
+表示紀錄不存在、無法讀取或格式錯誤。`refresh_failed`、`refresh_late` 和
+`refresh_lock_busy` 分別表示失敗、遲啟和鎖忙，`refresh_stale` 表示距離
+上次排程開始已逾 26 小時。`refresh_timer` 表示排程無有效的下次 19:30 UTC，
+或該時段直到 20:48 UTC 仍未發佈新紀錄。Timer 在 refresh 執行期間可能
+仍回報本次觸發時間。停止或停用的 timer 若發生在紀錄寫成後，會在下次
+應執行的時段逾期時被偵測到。
 
 | 結果 | 檢查項目 |
 | --- | --- |

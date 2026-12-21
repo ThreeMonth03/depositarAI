@@ -765,6 +765,7 @@ class RefreshFixture(unittest.TestCase):
         output = StringIO()
         with (
             patch.object(sys, "argv", ["k3s-refresh", str(path), *args]),
+            patch.object(refresh.k3s_refresh_status, "write"),
             redirect_stdout(output),
         ):
             code = refresh.main()

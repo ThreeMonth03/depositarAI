@@ -26,6 +26,7 @@ from zipfile import ZipFile
 import pytest
 
 from search.operations import cli, config
+from search.operations.deployment.frontend import health as frontend_health
 from search.operations.heartbeat import operator, runner, settings, units
 from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json, strict_json
@@ -147,8 +148,7 @@ class HeartbeatDeadlineTests(HeartbeatFixtures):
                 self.root / "heartbeat",
                 ["fixture-worker"],
                 URLS["host"],
-                "https://website.example.test",
-                True,
+                runner.Probe("https://website.example.test", True),
                 2,
             )
 
@@ -236,6 +236,7 @@ class HeartbeatSettingsTests(HeartbeatFixtures):
             ),
             ({"urls_file": URLS["host"]}, "heartbeat_urls_path_invalid"),
             ({"host_check": ["frontend"]}, "heartbeat_checker_invalid"),
+            ({"refresh_check": "true"}, "refresh_config"),
             ({"allowed_hosts": [URLS["host"]]}, "heartbeat_hosts_invalid"),
             ({"unknown": URLS["host"]}, "heartbeat_settings_invalid"),
             (None, "heartbeat_settings_invalid"),
@@ -400,8 +401,7 @@ class HeartbeatBudgetTests(HeartbeatFixtures):
                 self.root / "heartbeat",
                 ["fixture-worker"],
                 URLS["host"],
-                "https://website.example.test",
-                True,
+                runner.Probe("https://website.example.test", True),
                 budget,
             )
 
@@ -540,8 +540,7 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
                 self.receipts,
                 worker or runner.host_worker(),
                 url or self.url,
-                self.origin,
-                homepage,
+                runner.Probe(self.origin, homepage),
                 timeout,
             )
         self.assert_sanitized(capture.getvalue())
@@ -549,6 +548,81 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
         for path in self.receipts.rglob("*.json"):
             self.assert_sanitized(path.read_bytes())
         return result
+
+    def test_refresh_failure_keeps_homepage_probe_and_reports_both(self):
+        heartbeat = settings.parse(
+            {
+                "enabled": True,
+                "refresh_check": True,
+                "refresh_status_file": str(self.root / "missing.json"),
+            },
+            self.root,
+        )
+        self.assertEqual(
+            settings.parse(heartbeat.to_dict(), self.root), heartbeat
+        )
+        config = SimpleNamespace(state_root=self.root, heartbeat=heartbeat)
+        options = SimpleNamespace(heartbeat_action="run-host")
+
+        with (
+            patch.object(
+                settings, "read_urls", return_value={"host": self.url}
+            ),
+            patch.object(
+                frontend_health, "LOOPBACK_PORT", self.website.server_port
+            ),
+        ):
+            healthy = operator.command(config, options)
+            self.assertEqual(
+                self.website.get_paths,
+                ["/healthz", "/", "/assets/app.css", "/assets/app.js"],
+            )
+            self.assertEqual(
+                healthy["last_sent"]["code"], "refresh_unavailable"
+            )
+            self.website.home = b"invalid homepage"
+            with self.assertLogs(
+                "search.operations.deployment.frontend.alert", logging.INFO
+            ):
+                failed = operator.command(config, options)
+        self.assertEqual(failed["transitions"], ["fault"])
+        for (path, body), homepage in zip(
+            self.sink.pings, ("ok", "homepage_failed"), strict=True
+        ):
+            self.assertEqual(path, f"/{HOST_ID}/fail")
+            self.assertEqual(
+                body["checks"],
+                {"frontend": homepage, "refresh": "refresh_unavailable"},
+            )
+        self.assertEqual(
+            runner.delivery_status(self.receipts)["last_sent"]["code"],
+            "homepage_failed",
+        )
+
+    def test_ping_serializes_both_check_results(self):
+        checks = {"frontend": "ok", "refresh": "refresh_config"}
+        result = runner._post(
+            {
+                "url": self.url,
+                "code": "refresh_config",
+                "checks": checks,
+                "timeout": 5,
+            }
+        )
+        self.assertEqual(result, "delivered")
+        self.assertEqual(
+            self.sink.pings,
+            [
+                (
+                    f"/{HOST_ID}/fail",
+                    {
+                        "status": "fail",
+                        "code": "refresh_config",
+                        "checks": checks,
+                    },
+                )
+            ],
+        )
 
     def test_fresh_success_failure_dedup_recovery_and_sanitized_delivery(self):
         with self.assertLogs(

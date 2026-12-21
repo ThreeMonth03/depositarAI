@@ -11,6 +11,7 @@ import ssl
 import subprocess
 import sys
 from contextlib import closing, suppress
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
@@ -18,7 +19,7 @@ from urllib.parse import urlsplit
 
 from search.operations.deployment.frontend import health
 from search.operations.heartbeat import incident, settings, units
-from search.operations.shared import private_io
+from search.operations.shared import private_io, refresh_status
 from search.serialization import canonical_json, strict_json
 
 _RECEIPT_SIZE = 4096
@@ -49,6 +50,13 @@ _PROBE_CODES = frozenset(
     }
 )
 _TIMESTAMP = re.compile(r"[0-9]{4}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}Z")
+
+
+@dataclass(frozen=True)
+class Probe:
+    origin: str
+    homepage: bool
+    ca: str | None = None
 
 
 class HeartbeatBusy(Exception):
@@ -111,11 +119,14 @@ def _post(task):
     code = task["code"]
     status = "success" if code == "ok" else "fail"
     path = url.path if status == "success" else url.path + "/fail"
+    payload = {"status": status, "code": code}
+    if "checks" in task:
+        payload["checks"] = task["checks"]
     with closing(_connection(url, task["timeout"])) as conn:
         conn.request(
             "POST",
             path,
-            body=canonical_json({"status": status, "code": code}),
+            body=canonical_json(payload),
             headers={"Content-Type": "application/json"},
         )
         with conn.getresponse() as response:
@@ -192,8 +203,10 @@ def _probe_code(worker, origin, homepage, ca, budget):
     return code if code in _PROBE_CODES else "checker_" + code
 
 
-def _deliver(worker, url, code, deadline):
+def _deliver(worker, url, code, deadline, *, checks=None):
     task = {"action": "ping", "url": url, "code": code}
+    if checks is not None:
+        task["checks"] = checks
     result = _call(worker, task, (deadline - monotonic()) / 2, _DELIVERY_CODES)
     if result in _RETRYABLE:
         result = _call(worker, task, deadline - monotonic(), _DELIVERY_CODES)
@@ -220,7 +233,7 @@ def _valid_pair(record, fields):
         and record.keys() == fields
         and _valid_timestamp(record["time"])
         and type(record["code"]) is str
-        and record["code"] in _PROBE_CODES
+        and record["code"] in (_PROBE_CODES | refresh_status.ALERT_CODES)
         and record["status"]
         == ("success" if record["code"] == "ok" else "fail")
     )
@@ -344,7 +357,7 @@ def _lock_state(fd):
         raise HeartbeatBusy("heartbeat_busy") from None
 
 
-def run_once(root, worker, url, origin, homepage, timeout, *, ca=None):
+def run_once(root, worker, url, probe, timeout, *, refresh_check=None):
     """Probe and send an observation without contacting runtime controls."""
     started = monotonic()
     deadline = started + timeout * 0.9
@@ -359,15 +372,24 @@ def run_once(root, worker, url, origin, homepage, timeout, *, ca=None):
     try:
         _lock_state(fd)
         budget = started + timeout * 0.5 - monotonic()
-        code = _probe_code(worker, origin, homepage, ca, budget)
+        code = _probe_code(
+            worker, probe.origin, probe.homepage, probe.ca, budget
+        )
         transitions = []
         # A damaged local observer cannot silence the independent ping.
         with suppress(OSError, ValueError):
-            transitions = _observe(fd, root, code, homepage)
-        delivery = _deliver(worker, url, code, deadline)
+            transitions = _observe(fd, root, code, probe.homepage)
+        checks = None
+        if refresh_check is not None:
+            refresh_code = refresh_check()
+            checks = {"frontend": code, "refresh": refresh_code}
+            if code == "ok":
+                code = refresh_code
+        delivery = _deliver(worker, url, code, deadline, checks=checks)
         return {
             **_save_delivery(fd, code, delivery),
             "transitions": transitions,
+            **({"checks": checks} if checks is not None else {}),
         }
     finally:
         os.close(fd)
@@ -421,8 +443,6 @@ def _vm_run(root):
         root / "state",
         worker,
         urls["office_vm"],
-        settings.office_origin(config["origin"]),
-        True,
+        Probe(settings.office_origin(config["origin"]), True, config["ca"]),
         schedule.timeout_seconds,
-        ca=config["ca"],
     )

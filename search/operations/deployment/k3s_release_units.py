@@ -129,7 +129,8 @@ def _systemctl(action, *args):
     return _systemd("systemctl", ("--user", "--timestamp=utc"), action, args)
 
 
-def _show(name, *fields):
+def show(name, *fields):
+    """Read the requested unit properties from the current user manager."""
     raw = _systemctl("show", "--property=" + ",".join(fields), name)
     lines = raw.decode().splitlines()
     properties = dict(line.split("=", 1) for line in lines if "=" in line)
@@ -141,7 +142,7 @@ def _show(name, *fields):
 
 
 def _loaded(name, unit_dir, *fields):
-    live = _show(name, "FragmentPath", "DropInPaths", *fields)
+    live = show(name, "FragmentPath", "DropInPaths", *fields)
     _require(
         live["FragmentPath"] == str(unit_dir / name),
         f"{name} FragmentPath mismatch",
@@ -206,7 +207,7 @@ def _next_elapse():
     expected = now.replace(hour=19, minute=30, second=0, microsecond=0)
     if expected <= now:
         expected += timedelta(days=1)
-    next_elapse = _show(TIMER, "NextElapseUSecRealtime")[
+    next_elapse = show(TIMER, "NextElapseUSecRealtime")[
         "NextElapseUSecRealtime"
     ]
     _require(

@@ -10,14 +10,14 @@ Docker.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
 import stat
 import uuid
+from contextlib import suppress
+from pathlib import Path
 
 from search.serialization import canonical_json as canonical
 from search.serialization import strict_json
-
 
 RECORD_TEMP = re.compile(r"\.record-[0-9a-f]{32}")
 
@@ -48,17 +48,19 @@ def _name(name):
         raise ValueError("private_io_name_invalid")
 
 
-def read_file(parent_fd, name, *, mode, max_bytes, allow_empty=False):
+def read_file(
+    parent_fd, name, *, mode, max_bytes, allow_empty=False, owner=None
+):
     """Read one operator-owned, single-link regular file and detect
     replacement.
     """
     return _read_file(
-        parent_fd, name, mode, max_bytes, allow_empty=allow_empty
+        parent_fd, name, mode, max_bytes, allow_empty=allow_empty, owner=owner
     )
 
 
 def _read_file(
-    parent_fd, name, mode, max_bytes, *, allow_empty=False, links=1
+    parent_fd, name, mode, max_bytes, *, allow_empty=False, links=1, owner=None
 ):
     _name(name)
     if type(max_bytes) is not int or max_bytes < 1:
@@ -70,7 +72,7 @@ def _read_file(
         before = os.fstat(fd)
         if (
             not stat.S_ISREG(before.st_mode)
-            or before.st_uid != os.geteuid()
+            or before.st_uid != (os.geteuid() if owner is None else owner)
             or before.st_nlink != links
             or stat.S_IMODE(before.st_mode) != mode
         ):
@@ -142,17 +144,26 @@ def _recover_json(parent_fd, name, max_bytes, verify):
     return value
 
 
-def write_json(parent_fd, name, value, *, replace=False, max_bytes):
+def write_json(
+    parent_fd, name, value, *, replace=False, max_bytes, mode=0o600
+):
     """Publish a private JSON record durably; refuse overwrite unless
     explicit.
     """
     _name(name)
     write_file(
-        parent_fd, name, canonical(value), replace=replace, max_bytes=max_bytes
+        parent_fd,
+        name,
+        canonical(value),
+        replace=replace,
+        max_bytes=max_bytes,
+        mode=mode,
     )
 
 
-def write_file(parent_fd, name, encoded, *, replace=False, max_bytes):
+def write_file(
+    parent_fd, name, encoded, *, replace=False, max_bytes, mode=0o600
+):
     """Publish bounded raw bytes with the same private, durable no-clobber
     policy.
     """
@@ -164,10 +175,8 @@ def write_file(parent_fd, name, encoded, *, replace=False, max_bytes):
     ):
         raise ValueError("private_io_record_size_invalid")
     if replace:
-        try:
-            read_file(parent_fd, name, mode=0o600, max_bytes=max_bytes)
-        except FileNotFoundError:
-            pass
+        with suppress(FileNotFoundError):
+            read_file(parent_fd, name, mode=mode, max_bytes=max_bytes)
     temporary = ".record-" + uuid.uuid4().hex
     fd = os.open(
         temporary,
@@ -179,6 +188,8 @@ def write_file(parent_fd, name, encoded, *, replace=False, max_bytes):
         with os.fdopen(fd, "wb") as stream:
             stream.write(encoded)
             stream.flush()
+            if mode != 0o600:
+                os.fchmod(stream.fileno(), mode)
             os.fsync(stream.fileno())
         if replace:
             os.replace(

@@ -33,6 +33,7 @@ ERROR_CODES = frozenset(
         "heartbeat_url_invalid",
         "heartbeat_url_host_denied",
         "heartbeat_office_origin_invalid",
+        "refresh_config",
     }
 )
 
@@ -56,16 +57,22 @@ class Heartbeat:
     host: Schedule
     office_vm: Schedule
     host_check: str
+    refresh_check: bool = False
+    refresh_status_file: Path | None = None
 
     def to_dict(self):
-        return {
+        result = {
             "enabled": self.enabled,
             "urls_file": str(self.urls_file),
             "allowed_hosts": list(self.allowed_hosts),
             "host": asdict(self.host),
             "office_vm": asdict(self.office_vm),
             "host_check": self.host_check,
+            "refresh_check": self.refresh_check,
         }
+        if self.refresh_status_file is not None:
+            result["refresh_status_file"] = str(self.refresh_status_file)
+        return result
 
 
 def _object(value, fields, code):
@@ -108,8 +115,7 @@ def allowed_hosts(raw):
     return tuple(raw)
 
 
-def _urls_path(raw, home):
-    code = "heartbeat_urls_path_invalid"
+def _path(raw, home, code):
     if type(raw) is not str or any(ord(char) < 32 for char in raw):
         raise HeartbeatSettingsError(code)
     path = home / raw[2:] if raw.startswith("~/") else Path(raw)
@@ -128,6 +134,8 @@ def parse(raw, home):
             "host",
             "office_vm",
             "host_check",
+            "refresh_check",
+            "refresh_status_file",
         },
         "heartbeat_settings_invalid",
     )
@@ -137,15 +145,25 @@ def parse(raw, home):
     checker = raw.get("host_check", "frontend")
     if checker not in ("frontend", "healthz"):
         raise HeartbeatSettingsError("heartbeat_checker_invalid")
+    refresh_check = raw.get("refresh_check", False)
+    if type(refresh_check) is not bool:
+        raise HeartbeatSettingsError("refresh_config")
+    status_path = raw.get("refresh_status_file")
     return Heartbeat(
         enabled,
-        _urls_path(
-            raw.get("urls_file", "~/.config/depositarai/heartbeat-urls"), home
+        _path(
+            raw.get("urls_file", "~/.config/depositarai/heartbeat-urls"),
+            home,
+            "heartbeat_urls_path_invalid",
         ),
         allowed_hosts(raw.get("allowed_hosts", list(_DEFAULT_HOSTS))),
         schedule(raw.get("host", {}), HOST_CHECK_NAME),
         schedule(raw.get("office_vm", {}), OFFICE_CHECK_NAME),
         checker,
+        refresh_check,
+        None
+        if status_path is None
+        else _path(status_path, home, "refresh_config"),
     )
 
 

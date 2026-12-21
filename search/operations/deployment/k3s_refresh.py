@@ -1,6 +1,5 @@
 """Run the existing catalog writer against the serving k3s release."""
 
-import argparse
 import base64
 import json
 import shutil
@@ -29,6 +28,7 @@ from search.operations.catalog.transport import MAX_CA_BYTES, OpenSearchClient
 from search.operations.deployment import (
     k3s_capacity,
     k3s_certificates,
+    k3s_refresh_status,
     k3s_tls,
 )
 from search.operations.deployment.k3s_refresh_record import (
@@ -946,14 +946,7 @@ def run(cfg, *, rollback=False, progress=None):
         )
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", type=Path)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--rollback", action="store_true")
-    mode.add_argument("--preflight", action="store_true")
-    mode.add_argument("--scheduled", action="store_true")
-    args = parser.parse_args(argv)
+def _execute(args):
     progress = Progress()
     exit_code = 0
     try:
@@ -992,6 +985,8 @@ def main(argv=None):
         result = {**result, "idle_api": progress.idle_api}
     if progress.capacity is not None:
         result = {**result, "capacity": progress.capacity}
-    late = args.scheduled and result.get("reason") == "outside_start_window"
-    print(json.dumps({**result, "status": "failed"} if late else result))
-    return exit_code or int(late or result["status"] == "paused")
+    return result, exit_code
+
+
+def main(argv=None):
+    return k3s_refresh_status.run_cli(argv, _execute, description=__doc__)
