@@ -23,7 +23,10 @@ from .calendar import (
     search_calendar,
 )
 from .calendar_masking import explicit_quantity_years, without_titles
-from .calendar_ranges import english_month_text, stated_range_parts
+from .calendar_ranges import (
+    english_month_text,
+    stated_range_parts,
+)
 from .check import evidence as decision_evidence
 from .check import language_cues
 from .choice_grounding import unresolved_reference
@@ -69,6 +72,9 @@ from .file_grounding import (
     stated_format_edit,
     without_file_description,
 )
+from .mention_read import condition_mentions
+from .mention_read import has_bare_recent as has_bare_recent
+from .mention_slots import Mention
 from .time import (
     RelativeTime,
     durations,
@@ -80,43 +86,6 @@ from .time import (
     time_only,
 )
 from .wire_types import MapArea, TurnRequest
-
-_NARRATIVE_RECENT = re.compile(
-    r"(?:^|(?<=[,.;!?。、\s])|(?<=我|們|们|師|师|授))最近"
-    r"(?:都|也|一直)?(?:正在|在|忙著|忙着|忙|開始|开始|打算|準備|准备)"
-    r"(?=寫|写|做|讀|读|研究|整理|撰寫|撰写|規劃|规划|進行|进行|修|學|学"
-    r"|上課|上课|趕|赶|處理|处理|分析|找|查|蒐集|收集|搜集|看)"
-)
-
-
-_ENGLISH_NARRATIVE_RECENT = re.compile(
-    r"^(I|we)\s+recently\s+"
-    r"(?=(?:[a-z]+ed|began|left|went|took|wrote)\b"
-    r"[^,.;!?。]*[,.;!?。]\s*(?:please\s+)?"
-    r"(?:(?:find|search for|look for|show me)\b|請?找))",
-    re.IGNORECASE,
-)
-
-
-def has_bare_recent(query):
-    """Conservative lexical guard, not a general natural-language date parser.
-
-    A quantified duration still goes to the planner. Unqualified recency must
-    be clarified even if the model would silently drop it or invent a range.
-    A rolling duration in the same text (近十年) is the time the user
-    means: it ends today, so it keeps the recent data bare recency asks
-    for. A named period or a date could leave that out and is still asked
-    about. 最近 telling the user's own activity is no time condition.
-    Inspect only this turn, so an explicit answer can resolve pending recency.
-
-
-    T09.
-    """
-    if durations(query):
-        return False
-    text = _ENGLISH_NARRATIVE_RECENT.sub(r"\1 ", query)
-    return cues.bare_recency(_NARRATIVE_RECENT.sub("", text))
-
 
 _ADD_BEFORE = (
     r"(?:再|也|還|还|另外)\s*(?:加上|加入|納入|纳入|加|要|包含|包括)"
@@ -776,6 +745,10 @@ class TextEvidence:
     _request: TurnRequest = field(repr=False)
     _waived: bool = False
 
+    @cached_property
+    def mentions(self) -> tuple[Mention, ...]:
+        return condition_mentions(self.original_query)
+
     @property
     def query(self) -> str:
         return self._request.query
@@ -1027,7 +1000,7 @@ def record_read(evidence, calendar=None):
         record_planning("Read", ["condition_row"])
         return
     text = evidence.text
-    found = ["text"]
+    found = ["text", "mentions"] if text.mentions else ["text"]
     if text.pending:
         found.append("pending")
     if text.language:
