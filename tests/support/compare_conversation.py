@@ -291,9 +291,10 @@ def _fake_model(backend, row):
         mentions = json.loads(message).get("mentions")
         reply = model
         if mentions and row.get("roles"):
-            from search.tests.conversation_test_support import with_slot_reply
-
-            reply = with_slot_reply(
+            support = "tests.support.conversation_http"
+            if not Path("tests/support/conversation_http.py").is_file():
+                support = "search.tests.conversation_test_support"
+            reply = import_module(support).with_slot_reply(
                 model,
                 mentions,
                 row["roles"],

@@ -142,7 +142,7 @@ if (( run_common )); then
   begin_phase python-unit
   pytest_selection --web-common
   docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
-    --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
+    --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
     --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
     --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
     --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
@@ -161,16 +161,18 @@ if (( run_common )); then
     if [[ "$action" == format ]]; then options+=(--check); fi
     docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
       --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \
+      --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
       --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
       depositar-search-api:ci ruff "$action" "${options[@]}" search/web search/trace search/api/conversation/app.py \
         search/api/conversation/{catalog_edits,choice_grounding,condition_edits,file_edits,file_grounding,planner_models,planner_schema,public_replies,turn_replies,wire_types}.py search/api/conversation/engine.py search/api/conversation/worker.py \
         search/api/conversation/commit.py search/api/conversation/check \
         search/api/conversation/notices.py \
         search/api/conversation/{calendar,calendar_cache,calendar_eras,calendar_masking,calendar_ranges,civil_dates}.py \
-        search/api/conversation/time.py search/tests/test_conversation_time.py \
+        search/api/conversation/time.py tests/api/conversation/test_conversation_time.py \
         search/operations/deployment/frontend/access.py \
-        search/tests/test_conversation_{calendar_commit,calendar_text,calendar_turns,catalog,choices,condition_edits,cues,file_grounding}.py \
-        search/tests/{conversation_test_support,test_search_web,test_search_web_identity,web_fixture,test_conversation_{http_endpoints,overview_handoff,places,planner,planner_schema,replay,time_turns,topic_turns,translation,turn_replies}}.py
+        tests/api/conversation/test_conversation_{calendar_commit,calendar_text,calendar_turns,catalog,choices,condition_edits,cues,file_grounding}.py \
+        tests/support/{conversation_http,web_fixture}.py tests/website_backend/{test_website,test_website_identity}.py \
+        tests/api/conversation/test_conversation_{http_endpoints,overview_handoff,places,planner,planner_schema,replay,time_turns,topic_turns,translation,turn_replies}.py
   done
   for action in check format; do
     options=(--config ruff.toml --no-cache)
@@ -180,7 +182,7 @@ if (( run_common )); then
       --mount "type=bind,src=$project_dir/scripts,dst=/app/scripts,readonly" \
       --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
       depositar-search-api:ci ruff "$action" "${options[@]}" scripts/validate_search_web.py scripts/ci/web_fixture_config.py \
-        tests/test_search_web_deploy.py tests/integration/test_intranet_web_runtime.py
+        tests/website_backend/test_website_deploy.py tests/website_backend/test_intranet_web_runtime.py
   done
   begin_phase npm
 fi

@@ -53,10 +53,10 @@ class ComposeInstallerTests(unittest.TestCase):
         )
         curl = self.bin / "curl"
         curl.write_bytes(
-            Path(__file__)
-            .with_name("fixtures")
-            .joinpath("installer_curl.bash")
-            .read_bytes()
+            (
+                repository_root()
+                / "tests/deployment/fixtures/installer_curl.bash"
+            ).read_bytes()
         )
         curl.chmod(0o700)
         self.stub(

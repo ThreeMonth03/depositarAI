@@ -569,8 +569,6 @@ class ProductModuleBoundaryTests(unittest.TestCase):
         paths = sorted((ROOT / "search").rglob("*.py"))
         paths += sorted((ROOT / "scripts").rglob("*.py"))
         for path in paths:
-            if path.is_relative_to(ROOT / "search/tests"):
-                continue
             with self.subTest(source=str(path.relative_to(ROOT))):
                 self.assertEqual(
                     [],

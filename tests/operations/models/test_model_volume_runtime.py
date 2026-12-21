@@ -36,6 +36,7 @@ from search.operations.deployment.gpu import collect, snapshot
 from search.operations.doctor import PROBE_IMAGE
 from search.operations.models.preparation import embedding_manifest_paths
 from search.operations.shared import private_io
+from search.operations.shared.paths import repository_root
 from tests.catalog import test_runtime as catalog_fixture
 from tests.catalog.test_access import AccessClient
 from tests.catalog.test_direct_writer import VECTOR, Index

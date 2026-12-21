@@ -19,8 +19,8 @@ ROOT = repository_root()
 
 class ImageFixtureBoundaryTests(unittest.TestCase):
     def test_legacy_helpers_keep_the_same_canonical_objects(self):
-        from tests.deployment import test_source_bundle
         from tests.deployment.images import test_build as test_image_build
+        from tests.deployment.payload import test_source_bundle
 
         for module, names in (
             (test_source_bundle, ("blob", "fixture_sources", "fixture_tree")),

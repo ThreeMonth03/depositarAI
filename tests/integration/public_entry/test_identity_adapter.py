@@ -86,7 +86,7 @@ class IdentityAdapterRuntimeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr[-3000:])
         self.assertIn("Lua contracts passed", result.stdout)
         # The adapter produced exactly the shared samples, each of which
-        # tests.website_backend.test_website_identity feeds to the website's parser.
+        # the website identity suite feeds to the parser.
         produced = json.loads(
             next(
                 line.removeprefix("client networks: ")

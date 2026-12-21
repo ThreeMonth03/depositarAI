@@ -11,7 +11,7 @@ framework_arguments=(
   "search/operations/metadata/source.py:req,fp,code,msg,newurl"
   "search/reranker/server.py:message,explain"
   "search/transport/http.py:message,new_url"
-  "tests/test_search_runtime_helpers.py:exc_type,exc,traceback"
+  "tests/operations/shared/test_runtime_helpers.py:exc_type,exc,traceback"
 )
 excluded_files=()
 for entry in "${framework_arguments[@]}"; do

@@ -27,6 +27,7 @@ import pytest
 
 from search.operations import cli, config
 from search.operations.heartbeat import operator, runner, settings, units
+from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json, strict_json
 from tests.operations.test_config import UUIDS
 

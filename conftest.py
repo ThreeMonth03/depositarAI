@@ -29,7 +29,7 @@ settings.register_profile("repository", database=None, deadline=None)
 settings.load_profile("repository")
 
 TIERS = frozenset({"unit", "integration", "image", "web"})
-SHARED_SESSIONS = "search/tests/test_shared_sessions.py"
+SHARED_SESSIONS = "tests/website_backend/test_shared_sessions.py"
 # Mirror Make and CI marker selection. web/all also covers the OSS aggregate.
 PYTEST_PROFILES = (
     ("unit", "unit"),
@@ -89,28 +89,30 @@ PATH_SELECTED_LANES = (
 LANE_SELECTIONS = pytest.StashKey()
 # Direct unittest runs in Make, standalone CI jobs and RESOURCE_PROFILES.md.
 UNITTEST_PROFILES = {
-    "image/runtime-tls": ("search/tests/test_runtime_tls_defaults.py",),
-    "image/catalog-staging": ("tests/unit/catalog/test_existing_service.py",),
+    "image/runtime-tls": (
+        "tests/deployment/edge_tls/test_runtime_tls_defaults.py",
+    ),
+    "image/catalog-staging": ("tests/catalog/test_existing_service.py",),
     "web/shared-sessions": (SHARED_SESSIONS,),
     "lint": (
-        "tests/unit/ci/test_programs_in_strings.py",
-        "tests/unit/ci/test_tool_policy.py",
-        "tests/unit/ci/test_dependency_versions.py",
-        "tests/unit/ci/test_python_gates.py",
-        "tests/unit/ci/test_shellcheck_changed.py",
-        "tests/unit/ci/test_dockerfile_style.py",
-        "tests/unit/ci/test_yaml_lint.py",
-        "tests/unit/ci/test_lua_lint.py",
-        "tests/unit/deployment/test_python_lint_gate.py",
+        "tests/ci/test_programs_in_strings.py",
+        "tests/ci/test_tool_policy.py",
+        "tests/ci/test_dependency_versions.py",
+        "tests/ci/test_python_gates.py",
+        "tests/ci/test_shellcheck_changed.py",
+        "tests/ci/test_dockerfile_style.py",
+        "tests/ci/test_yaml_lint.py",
+        "tests/ci/test_lua_lint.py",
+        "tests/ci/test_python_lint_gate.py",
     ),
     "container-images": (
-        "tests/unit/deployment/test_container_scan.py",
-        "tests/unit/deployment/test_container_scope.py",
-        "tests/unit/deployment/test_chart_scan.py",
-        "tests/unit/deployment/test_dockerfile_policy.py",
+        "tests/ci/test_container_scan.py",
+        "tests/ci/test_container_scope.py",
+        "tests/ci/test_chart_scan.py",
+        "tests/deployment/images/test_dockerfile_policy.py",
     ),
     "k3s-offline": tuple(
-        f"tests/unit/deployment/k3s/test_{module}.py"
+        f"tests/deployment/k3s/test_{module}.py"
         for module in (
             "affinity",
             "preflight",
@@ -123,9 +125,7 @@ UNITTEST_PROFILES = {
             "scratch_cleanup",
         )
     ),
-    "observability/chart": (
-        "tests/unit/deployment/observability/test_chart.py",
-    ),
+    "observability/chart": ("tests/deployment/observability/test_chart.py",),
     "observability/pipeline": (
         "tests/integration/public_entry/test_abuse_alerts.py",
         "tests/integration/public_entry/test_image_filesystem_alerts.py",
@@ -133,7 +133,7 @@ UNITTEST_PROFILES = {
         "tests/integration/public_entry/test_observability_pipeline.py",
     ),
     "document-extractor": ("tests/integration/documents/test_extractor.py",),
-    "contribution": ("tests/unit/deployment/test_contribution.py",),
+    "contribution": ("tests/ci/test_contribution.py",),
 }
 
 

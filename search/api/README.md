@@ -47,9 +47,9 @@ canonical owners. Retired module paths have no forwarding packages. Catalog
 source identity is handled by the [catalog recipe](../../docs/development/CATALOG_CACHE.md),
 not by maintaining another API version.
 
-API behavior and HTTP boundary tests live in [search/tests/](../tests/).
+API behavior and HTTP boundary tests live in [tests/api/](../../tests/api/).
 Import and image-closure checks live in
-[tests/unit/deployment/](../../tests/unit/deployment/); browser tests exercise
+[tests/deployment/](../../tests/deployment/); browser tests exercise
 Nginx, BFF and API together. Runtime dependencies are pinned in this directory;
 BFF and reranker have separate locks for their separate images.
 

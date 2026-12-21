@@ -48,7 +48,7 @@ explicit request for `去年` (last year) resolves it again. A relative phrase
 in an old pending question cannot override a new topic.
 [Lunar dates use text search](SEARCH_LUNAR_TEXT_SEARCH.md).
 
-When changing these rules, use `search/tests/test_conversation_time.py` and
+When changing these rules, use `tests/api/conversation/test_conversation_time.py` and
 related conversation tests to cover year boundaries, leap years, month ends,
 time zones, missing clocks, format follow-ups, and removing date restrictions.
 Run `make test-web` for the website flow. Assess date correctness and

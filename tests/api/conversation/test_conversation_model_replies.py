@@ -3,12 +3,12 @@
 import json
 import unittest
 from collections import deque
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from search.api.conversation import engine, worker
+from search.operations.shared.paths import repository_root
 from tests.support.conversation_http import with_slot_reply
 from tests.support.dataset_fixtures import (
     IDS,
@@ -46,9 +46,10 @@ class CapturedPlanHTTPTests(unittest.TestCase):
 
     def test_live_planner_regressions(self):
         cases = json.loads(
-            Path(__file__)
-            .with_name("conversation_model_replies.json")
-            .read_text()
+            (
+                repository_root()
+                / "tests/support/conversation_model_replies.json"
+            ).read_text(encoding="utf-8")
         )
         for name, case in cases.items():
             with self.subTest(name=name):

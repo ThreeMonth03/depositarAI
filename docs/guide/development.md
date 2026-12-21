@@ -34,17 +34,17 @@ then trace how the serving catalog is built and refreshed.
 |---|---|---|
 | Search page, presentation, and copy | `web/src/main.tsx` and result and progress components | Playwright specs in `web/tests/` |
 | Browser access, search sessions, and error recovery | `web/src/search/session.ts` | Playwright specs in `web/tests/` |
-| BFF sessions, identity, and the private API client | `search/web/` | BFF tests in `search/tests/` |
-| Django and DRF settings, async HTTP, and service lifecycle | `search/http/` | `search/tests/test_http_application.py` |
-| Multi-turn search, time, and calendars | `search/api/conversation/`, `search/planning/` | Conversation tests in `search/tests/` |
-| OpenSearch filtering, reciprocal rank fusion, and reranking | `search/api/retrieval/` | Retrieval tests in `search/tests/` |
-| Offline quality plan contracts and reply validation | `search/quality/` | `tests/unit/quality/` |
-| Shared API settings, admission, and worker boundaries | `search/api/shared/` | API and worker tests in `search/tests/` |
-| Offline metadata normalization and bundle building | `search/catalog/build/` | Bundle tests in `search/tests/` |
-| Archived data and shared embedding contracts | `search/catalog/` | Catalog tests in `search/tests/` |
-| Product CLI, arguments, and exit codes | `search/operations/cli.py` | CLI tests in `tests/unit/operations/` |
-| Metadata, catalog, and deployment operations | `search/operations/` | `tests/unit/{operations,catalog,deployment}/` |
-| Compose, images, and versioned configuration examples | `deploy/` | `tests/unit/deployment/`, `tests/integration/` |
+| BFF sessions, identity, and the private API client | `search/web/` | BFF tests in `tests/website_backend/` |
+| Django and DRF settings, async HTTP, and service lifecycle | `search/http/` | `tests/http/test_http_application.py` |
+| Multi-turn search, time, and calendars | `search/api/conversation/`, `search/planning/` | Conversation tests in `tests/api/conversation/` |
+| OpenSearch filtering, reciprocal rank fusion, and reranking | `search/api/retrieval/` | Retrieval tests in `tests/api/retrieval/` |
+| Offline quality plan contracts and reply validation | `search/quality/` | `tests/quality/` |
+| Shared API settings, admission, and worker boundaries | `search/api/shared/` | API and worker tests in `tests/api/shared/` |
+| Offline metadata normalization and bundle building | `search/catalog/build/` | Bundle tests in `tests/catalog/` |
+| Archived data and shared embedding contracts | `search/catalog/` | Catalog tests in `tests/catalog/` |
+| Product CLI, arguments, and exit codes | `search/operations/cli.py` | CLI tests in `tests/operations/` |
+| Metadata, catalog, and deployment operations | `search/operations/` | `tests/{operations,catalog,deployment}/` |
+| Compose, images, and versioned configuration examples | `deploy/` | `tests/deployment/`, `tests/integration/` |
 | Handbook | `docs/guide/` | [MkDocs strict build](#preview-handbook) |
 
 `scripts/depositarai.py` is the product CLI entry point.
@@ -82,7 +82,7 @@ tables, ORM, or migrations.
 From a clean checkout, use `make ci-dev` to run the offline checks selected
 by `scripts/ci/jobs.toml`. These include the unit suite, the host contracts
 and test-tier guard, the host runtime tests that can run without a Docker
-daemon, and the `search/tests` selection used by `make test-api`.
+daemon, and the API image selection used by `make test-api`.
 
 ```sh
 make ci-dev
@@ -260,7 +260,7 @@ Run the tests that directly cover your change. For example, test import
 boundaries without starting services.
 
 ```sh
-python3 -B -m unittest tests.unit.deployment.test_product_module_boundaries -v
+python3 -B -m unittest tests.deployment.test_product_module_boundaries -v
 ```
 
 Use four spaces, double quotes, and Ruff's 79-character line limit for Python.
@@ -358,16 +358,44 @@ defaults to half the available CPUs, rounded up, within the same cap.
 Set `PYTEST_WORKERS` when invoking a suite directly to choose a worker
 count within that cap or use `0` for a serial run.
 
-Add tests to the existing test trees. In each pytest module, import `pytest`
-and set `pytestmark = pytest.mark.unit` at module scope for fast checkout
-tests. Choose `integration`, `image`, or `web` for the other tiers. Use a
-`pytestmark` list when the module also needs fixture or shard markers. Declare
-exactly one tier in the module and keep tier markers off individual tests.
-Collection enforces the explicit tier rule once this change lands on `main`.
-If your PR already adds test modules, update them when you rebase onto the
-new `main`. CI also checks that every module collects and has a test profile.
+Put Python tests in the subject folders under `tests/` and shared helpers
+in `tests/support/`. Catalog, metadata sync, and deployment use top-level
+subject folders. Browser tests live with their npm package under `web/`.
+
+In each pytest module, import `pytest` and set `pytestmark = pytest.mark.unit`
+at module scope for fast checkout tests. Choose `integration`, `image`, or
+`web` for the other tiers. Use a `pytestmark` list when the module also needs
+fixture or shard markers. Declare exactly one tier in the module and keep
+tier markers off individual tests. Update newly added test modules when you
+rebase a PR onto a `main` that enforces explicit tiers. CI also checks that
+every module collects and each test belongs to a profile.
+
 The unit lane also checks that the API image's pytest selections collect
 with web-only Python packages blocked.
+
+To verify the test-tree migration, use the same pinned Python environment
+in both worktrees. From the new checkout root, set `base_checkout` to the
+absolute path of the base worktree and run:
+
+```sh
+collector="$PWD/scripts/ci/collect_test_tree.py"
+proof_dir=$(mktemp -d)
+run_id=${proof_dir##*/}
+(cd "$base_checkout" &&
+  python "$collector" "$proof_dir/before.tsv" --run-id "$run_id") &&
+  python "$collector" "$proof_dir/after.tsv" --run-id "$run_id" &&
+  python -m scripts.ci.compare_test_tree \
+    "$proof_dir/before.tsv" "$proof_dir/after.tsv" --run-id "$run_id"
+```
+
+The collector records Python selections and skips declared at collection.
+Use a fresh run ID for each comparison. The comparator requires both manifests
+to start with a `run_id` row carrying that ID, followed by the columns
+`tier`, `job`, `profile`, `status`, and `test_id`. It counts repeated
+executions per profile and normalizes relocated Python paths through the
+[test path map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/test-tree-paths.tsv).
+The inventory covers selection parity. Execution parity requires outcomes
+from both matching CI runs, including runtime skips.
 
 For candidate search evaluation, use the release on the k3s test site.
 Replay saved captures with the
@@ -437,8 +465,8 @@ On ready PRs, `scripts/ci/changed-scope.py`
 can skip specialized website steps when the entire diff is limited to
 documentation under `docs/`, `README.md`, or content edits to these tests.
 
-- `tests/unit/deployment/test_python_lint_gate.py`
-- `tests/unit/deployment/test_product_module_boundaries.py`
+- `tests/ci/test_python_lint_gate.py`
+- `tests/deployment/test_product_module_boundaries.py`
 
 The lint and core host gates cover these tests.
 Before adding a path, check that the website runner, Dockerfiles, and

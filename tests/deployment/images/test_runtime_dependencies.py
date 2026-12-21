@@ -270,10 +270,10 @@ class RuntimeDependencyTests(unittest.TestCase):
         for path in copy_sources(runtime):
             with self.subTest(path=path):
                 self.assertNotEqual("search/api", path.rstrip("/"))
-                self.assertFalse(path.startswith("search/tests"))
+                self.assertFalse(path.startswith("tests/"))
         recipe = image_recipes.RECIPES["conversation-api"]
         self.assertFalse(
-            any(path.startswith("search/tests/") for path in recipe["inputs"])
+            any(path.startswith("tests/") for path in recipe["inputs"])
         )
 
 

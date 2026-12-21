@@ -8,10 +8,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-from search.operations.shared.paths import repository_root
-
-ROOT = repository_root()
-
 
 def _write_inputs(root, bundle_path, manifest, output):
     sys.path.insert(0, str(root))
@@ -79,12 +75,15 @@ def _capture(root, bundle, manifest, output):
 
 
 def _compare(base, bundle, manifest):
+    from search.operations.shared.paths import repository_root
+
+    root = repository_root()
     with tempfile.TemporaryDirectory() as directory:
         left, right = (Path(directory) / name for name in ("base", "head"))
         base_report = _capture(base, bundle, manifest, left)
-        current = _capture(ROOT, bundle, manifest, right)
+        current = _capture(root, bundle, manifest, right)
         if base_report != current or any(
-            (base / relative).read_bytes() != (ROOT / relative).read_bytes()
+            (base / relative).read_bytes() != (root / relative).read_bytes()
             for relative in current["recipe"]
         ):
             raise SystemExit("catalog recipe differs")

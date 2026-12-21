@@ -16,6 +16,7 @@ from unittest.mock import call, patch
 import pytest
 
 from scripts.ci import registry
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.integration
 
@@ -269,7 +270,8 @@ class RegistryBuildCancellationTests(unittest.TestCase):
                 f"#!{sys.executable}\n"
                 + (
                     repository_root()
-                    / "tests/deployment/fixtures/registry_build_process_group.py"
+                    / "tests/deployment/fixtures"
+                    / "registry_build_process_group.py"
                 ).read_text(encoding="utf-8"),
             )
             docker.chmod(0o700)

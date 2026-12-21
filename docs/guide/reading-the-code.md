@@ -58,7 +58,7 @@ empty, and it sets no `DATABASES`.
 | `request.state` | `request.scope["state"]`, filled by ASGI middleware before Django runs. | `BoundaryMiddleware`, `WebBoundary` |
 | `app.add_middleware(...)` | An ASGI class that wraps the app returned by `create_app`. | `BoundaryMiddleware`, `WebBoundary` |
 | `lifespan=` | The `lifespan=` argument to `application(...)`. | `create_app` |
-| `TestClient(app)` | `ASGITestClient(app)` | [`search/tests/asgi_client.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/tests/asgi_client.py) |
+| `TestClient(app)` | `ASGITestClient(app)` | [`tests/support/asgi_client.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/asgi_client.py) |
 | `uvicorn main:app` | `uvicorn search.web.app:create_app --factory`. With `--factory`, uvicorn calls `create_app()` to get the app. | [BFF Dockerfile](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/docker/web/Dockerfile), [API Dockerfile](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/docker/api/Dockerfile) |
 | Automatic `/docs` and `/openapi.json` | None. Both return `404`. The [Conversation API reference](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/API.md) is written by hand. | `test_retired_contracts_and_raw_model_endpoints_are_absent` |
 
@@ -185,7 +185,7 @@ needs the service API key.
 
 To watch both endpoints, run
 `test_public_liveness_and_authenticated_current_endpoints` in
-[`search/tests/test_conversation_boundary.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/tests/test_conversation_boundary.py).
+[`tests/api/conversation/test_conversation_boundary.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/api/conversation/test_conversation_boundary.py).
 See [trace a request with a test](#trace-a-request-with-a-test) for how.
 
 ## Dependencies without `Depends`
@@ -303,7 +303,7 @@ the `Authorization: Bearer` header with `_token(request)`.
 `RedisSessions` extends `Sessions` and keeps the same async methods: `open`,
 `read`, `reconcile`, `turn`, `overview` and `clear`. Read the in-memory class
 first; it is the simpler of the two. `SessionTests` in
-[`search/tests/test_search_web.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/tests/test_search_web.py)
+[`tests/website_backend/test_website.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/website_backend/test_website.py)
 shows its rules. For example, `test_turn_limit_stale_version_and_busy` shows how
 a stale turn number, a busy session and the turn limit are rejected.
 
@@ -378,7 +378,7 @@ in [`search/api/conversation/overview/`](https://github.com/ThreeMonth03/deposit
 ## Trace a request with a test
 
 The tests build the real ASGI apps in-process and replace only the slow or
-external parts. `PublicReplyTests.setUp` in `search/tests/test_search_web.py`
+external parts. `PublicReplyTests.setUp` in `tests/website_backend/test_website.py`
 builds the BFF like this:
 
 ```python
@@ -400,7 +400,7 @@ From the repository root, with your environment active, run one test. `-k`
 selects tests by name:
 
 ```sh
-python -m pytest search/tests/test_search_web.py -k test_new_session_uses_public_fields
+python -m pytest tests/website_backend/test_website.py -k test_new_session_uses_public_fields
 ```
 
 `test_new_session_uses_public_fields` checks that the `POST /api/session` reply
@@ -424,7 +424,7 @@ CaptureChoice(capture=False, notice_version=None)
 continues. Remove the `breakpoint()` call before you commit.
 
 The same method works on the Conversation API. `ConversationHTTPFixture` in
-[`search/tests/fixtures.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/tests/fixtures.py)
+[`tests/support/dataset_fixtures.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/support/dataset_fixtures.py)
 builds it with a fake model backend. The
 [code map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md#conversation-tests)
 lists test modules for each part of a turn.

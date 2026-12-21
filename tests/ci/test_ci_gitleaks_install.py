@@ -30,10 +30,10 @@ class GitleaksInstallerTests(unittest.TestCase):
         self.calls = self.root / "calls"
         self.payload = self.root / "payload"
         self.payload.write_bytes(
-            Path(__file__)
-            .with_name("fixtures")
-            .joinpath("gitleaks_payload.bash")
-            .read_bytes()
+            (
+                repository_root()
+                / "tests/deployment/fixtures/gitleaks_payload.bash"
+            ).read_bytes()
         )
         self.environment = {
             **os.environ,
@@ -52,10 +52,10 @@ class GitleaksInstallerTests(unittest.TestCase):
         )
         curl = self.bin / "curl"
         curl.write_bytes(
-            Path(__file__)
-            .with_name("fixtures")
-            .joinpath("installer_curl.bash")
-            .read_bytes()
+            (
+                repository_root()
+                / "tests/deployment/fixtures/installer_curl.bash"
+            ).read_bytes()
         )
         curl.chmod(0o700)
         self.stub(

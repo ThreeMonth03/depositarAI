@@ -608,7 +608,7 @@ class FixtureTests(unittest.TestCase):
             (root / "tests/support/public_entry/fixture.py").is_file()
         )
         self.assertFalse(
-            (root / "tests/support/public_entry_fixture.py").exists()
+            (root / "search/tests/public_entry_fixture.py").exists()
         )
         initializer = root / "tests/support/public_entry/__init__.py"
         self.assertTrue(initializer.is_file())

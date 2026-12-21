@@ -9,7 +9,7 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,12 +26,14 @@ SOURCE_CODE_ROOTS = ("search", "scripts")
 YAML_SOURCE_ROOTS = (".github", "deploy")
 WEB_SOURCE_ROOT = "web/src"
 SOURCE_ROOTS = (*SOURCE_CODE_ROOTS, *YAML_SOURCE_ROOTS, WEB_SOURCE_ROOT)
+# Remove the legacy scan once comparisons no longer span the #838 move.
+LEGACY_TEST_ROOT = "search/tests"
 TEST_ROOTS = ("tests", "web/acceptance", "web/tests")
 SHELL_SUFFIXES = {".sh", ".bash"}
 WEB_TEST_SUFFIXES = {".ts", ".tsx"}
 SOURCE_SUFFIXES = SHELL_SUFFIXES | WEB_TEST_SUFFIXES | {".py", ".js", ".jsx"}
 YAML_SUFFIXES = {".yaml", ".yml"}
-EXCLUDED_DIRS = {"fixtures", "generated", "vendor", "schemas"}
+EXCLUDED_DIRS = {"fixture_data", "fixtures", "generated", "vendor", "schemas"}
 TEST_DIRS = {"test", "tests", "__tests__"}
 TEST_STEMS = ("_test", ".test", ".spec")
 DOCKERFILE_VARIANT = re.compile(r"Dockerfile\.[A-Za-z0-9_.-]+")
@@ -60,6 +62,29 @@ def git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
         capture_output=True,
         check=True,
     ).stdout
+
+
+def renamed_paths(repo: Path, base: str, head: str = "HEAD") -> dict[str, str]:
+    """Return old-to-new paths for renames between two source snapshots."""
+    diff = subprocess.check_output(
+        [
+            "git",
+            "diff",
+            "--no-ext-diff",
+            "--find-renames",
+            "--diff-filter=R",
+            "--name-status",
+            "-z",
+            base,
+            head,
+            "--",
+        ],
+        cwd=repo,
+    )
+    fields = iter(os.fsdecode(diff).split("\0")[:-1])
+    return {
+        old: new for _, old, new in zip(fields, fields, fields, strict=True)
+    }
 
 
 def is_dockerfile_variant(path: Path) -> bool:
@@ -97,12 +122,14 @@ def is_source(path: Path) -> bool:
     )
 
 
-def is_test_source(path: Path) -> bool:
+def is_test_source(path: Path, *, legacy=False) -> bool:
     if EXCLUDED_DIRS.intersection(path.parts[:-1]) or path.stem.endswith(
         ".generated"
     ):
         return False
-    if path.is_relative_to("tests"):
+    if path.is_relative_to("tests") or (
+        legacy and path.is_relative_to(LEGACY_TEST_ROOT)
+    ):
         return path.suffix == ".py"
     return path.suffix in WEB_TEST_SUFFIXES and (
         path.is_relative_to("web/tests")
@@ -256,7 +283,7 @@ def validate_roots(paths: set[str], roots: tuple[str, ...]) -> None:
 
 
 def scan(
-    repo: Path, revision: str, *, require_roots: bool = False
+    repo: Path, revision: str, *, require_roots: bool = False, legacy=False
 ) -> tuple[list[dict], set[Occurrence]]:
     with TemporaryDirectory(prefix="duplication-") as temporary:
         root = Path(temporary)
@@ -269,8 +296,8 @@ def scan(
             repo,
             revision,
             tests,
-            (*TEST_ROOTS, WEB_SOURCE_ROOT),
-            is_test_source,
+            (*TEST_ROOTS, WEB_SOURCE_ROOT, LEGACY_TEST_ROOT),
+            lambda path: is_test_source(path, legacy=legacy),
         )
         if require_roots:
             validate_roots(source_paths, SOURCE_ROOTS)
@@ -284,18 +311,20 @@ def scan(
     return reports + test_reports, occurrences | test_occurrences
 
 
-def edits_for(repo: Path, revisions: str, path: str) -> list[tuple[int, ...]]:
+def edits_for(
+    repo: Path, revisions: str, path: str, old_path: str | None = None
+) -> list[tuple[int, ...]]:
     diff = git(
         repo,
         "diff",
         "--unified=0",
-        "--no-renames",
+        "--find-renames",
         "--no-ext-diff",
         "--no-textconv",
         "--text",
         revisions,
         "--",
-        path,
+        *sorted({old_path or path, path}),
     )
     edits = []
     for old, removed, new, added in HUNK.findall(diff):
@@ -320,14 +349,14 @@ def original_line(line: int, edits: list[tuple[int, ...]]) -> int | None:
 
 
 def touched_occurrences(
-    repo: Path, revisions: str, occurrences: set[Occurrence]
+    repo: Path, revisions: str, occurrences: set[Occurrence], old_names=None
 ) -> list[tuple[Occurrence, set[int]]]:
     paths = git(
         repo, "diff", "--name-only", "-z", "--no-renames", revisions, "--"
     )
     changed = {os.fsdecode(path) for path in paths.split(b"\0")[:-1]}
     edits = {
-        path: edits_for(repo, revisions, path)
+        path: edits_for(repo, revisions, path, (old_names or {}).get(path))
         for path in changed & {clone.path for clone in occurrences}
     }
     touched = []
@@ -342,8 +371,8 @@ def touched_occurrences(
     return touched
 
 
-def read_baseline(data: bytes) -> Counter:
-    baseline = Counter()
+def read_baseline(data: bytes) -> Counter[tuple[str, str]]:
+    baseline: Counter[tuple[str, str]] = Counter()
     paths = json.loads(data)
     if not isinstance(paths, dict):
         raise ValueError("Invalid baseline")
@@ -394,31 +423,64 @@ def is_expansion_base(repo: Path, base: str) -> bool:
 
 
 def base_occurrences(
-    repo: Path, base: str, listed: Counter, touched: bool
+    repo: Path,
+    base: str,
+    listed: Counter,
+    touched: bool,
+    moved: dict[str, str],
 ) -> tuple[Counter, set[Occurrence]]:
-    if not git(repo, "ls-tree", base, "--", BASELINE.as_posix()):
-        # The first baseline can only adopt clones from the merge base.
-        _, old = scan(repo, base)
-        return Counter(clone.key for clone in old), old
-
-    inherited = read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
+    legacy = any(path.startswith(f"{LEGACY_TEST_ROOT}/") for path in moved)
+    baseline_exists = git(repo, "ls-tree", base, "--", BASELINE.as_posix())
+    inherited: Counter[tuple[str, str]] = Counter()
+    if baseline_exists:
+        previous = read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
+        inherited = moved_counts(previous, moved)
     expanding = not listed <= inherited and is_expansion_base(repo, base)
-    old = scan(repo, base)[1] if touched or expanding else set()
-    if expanding:
-        inherited |= Counter(
-            clone.key for clone in old if is_expanded_scope(Path(clone.path))
-        )
-    return inherited, old
+    if not (touched or expanding or legacy) and baseline_exists:
+        return inherited, set()
+    old = scan(repo, base, legacy=legacy)[1]
+    if not baseline_exists:
+        inherited = moved_counts(Counter(clone.key for clone in old), moved)
+    elif expanding or legacy:
+        inherited |= moved_counts(newly_scanned(old, expanding, legacy), moved)
+    return inherited, {
+        replace(clone, path=moved.get(clone.path, clone.path)) for clone in old
+    }
+
+
+def moved_counts(counts: Counter[tuple[str, str]], moved: dict[str, str]):
+    return Counter(
+        {
+            (moved.get(path, path), digest): count
+            for (path, digest), count in counts.items()
+        }
+    )
+
+
+def newly_scanned(old: set[Occurrence], expanding: bool, legacy: bool):
+    legacy_digests = {
+        clone.digest
+        for clone in old
+        if legacy and clone.path.startswith(f"{LEGACY_TEST_ROOT}/")
+    }
+    return Counter(
+        clone.key
+        for clone in old
+        if clone.digest in legacy_digests
+        or (expanding and is_expanded_scope(Path(clone.path)))
+    )
 
 
 def check(repo: Path, base: str, *, prune: bool) -> int:
     base = git(repo, "merge-base", "--", base, "HEAD").decode().strip()
     _, head = scan(repo, "HEAD", require_roots=True)
     head_counts = Counter(clone.key for clone in head)
-    touched = touched_occurrences(repo, f"{base}...HEAD", head)
+    moved = renamed_paths(repo, base)
+    old_names = {new: old for old, new in moved.items()}
+    touched = touched_occurrences(repo, f"{base}...HEAD", head, old_names)
     file = repo / BASELINE
     listed = read_baseline(file.read_bytes())
-    inherited, old = base_occurrences(repo, base, listed, bool(touched))
+    inherited, old = base_occurrences(repo, base, listed, bool(touched), moved)
     grew = not listed <= inherited
     allowed = listed & inherited
     remaining = allowed & head_counts

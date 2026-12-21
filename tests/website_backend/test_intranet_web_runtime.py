@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from search.operations.shared.paths import repository_root
 from tests.integration.network_fixture import compose_networks
 
 pytestmark = [pytest.mark.web, pytest.mark.web_intranet]

@@ -35,7 +35,6 @@ CONFIG_SECTIONS = {
     "ruff.toml": {"ruff", "ruff-recipe-imports", "ruff-temporary"},
     "pyproject.toml": {
         "import-linter",
-        "basedpyright-scope",
         "pytest-warnings",
     },
     ".github/dependabot.yml": {"dependabot-holds", "dependabot-policy"},

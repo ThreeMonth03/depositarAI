@@ -4,10 +4,10 @@ import contextlib
 import importlib.abc
 import io
 import json
-import os
 import runpy
 import sys
 from importlib import import_module
+from pathlib import Path
 
 
 class BlockImports(importlib.abc.MetaPathFinder):
@@ -226,6 +226,7 @@ SCENARIOS = {
 
 if __name__ == "__main__":
     root, scenario, *arguments = sys.argv[1:]
-    sys.path.insert(0, root)
-    LAUNCHER = os.path.join(root, "scripts/depositarai.py")
+    ROOT = Path(root)
+    sys.path.insert(0, str(ROOT))
+    LAUNCHER = str(ROOT / "scripts/depositarai.py")
     SCENARIOS[scenario](*arguments)

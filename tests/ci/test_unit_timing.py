@@ -1,24 +1,20 @@
 """Keep elapsed-time assertions out of checkout unit tests."""
 
 import ast
-from pathlib import Path
 
 import pytest
 
+from conftest import static_marker_sets
+from search.operations.shared.paths import repository_root
+
 pytestmark = pytest.mark.unit
 
-UNIT_ROOT = Path(__file__).resolve().parents[1]
+TEST_ROOT = repository_root() / "tests"
 CLOCKS = {"monotonic", "perf_counter", "process_time", "thread_time", "time"}
 CLOCKS |= {f"{name}_ns" for name in CLOCKS}
 EXCEPTIONS = {
     # This socket test exercises a real watchdog.
     "catalog/test_transport.py": {"assert_slow_framing_obeys_deadline"},
-    # These web-tier tests exercise real lock and shutdown latency.
-    "trace/test_worker.py": {
-        "test_revoke_cancels_queue_and_fences_item_before_publication",
-        "test_already_entered_publication_keeps_pending_until_removed",
-        "test_shutdown_and_queue_budget_include_stalled_inflight_item",
-    },
 }
 
 
@@ -93,8 +89,10 @@ def elapsed_assertions(function, clocks):
 
 def test_unit_tests_do_not_assert_real_elapsed_time():
     violations = []
-    for path in sorted(UNIT_ROOT.rglob("*.py")):
-        relative = path.relative_to(UNIT_ROOT).as_posix()
+    for path in sorted(TEST_ROOT.rglob("test_*.py")):
+        if "unit" not in next(static_marker_sets(path)):
+            continue
+        relative = path.relative_to(TEST_ROOT).as_posix()
         tree = ast.parse(path.read_bytes(), filename=relative)
         clocks = clock_names(tree)
         for function in ast.walk(tree):

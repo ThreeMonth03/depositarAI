@@ -46,7 +46,7 @@ date yields no coverage guarantee for individual cards. The service has
 no general parser for academic years, fiscal years, historical eras, or
 arbitrary calendars.
 
-When changing these rules, check `search/tests/test_conversation*.py` and run
+When changing these rules, check `tests/api/conversation/test_conversation*.py` and run
 `make test-web` to cover era clarification, leap days, format retention,
 and date replacement across turns. Evaluate real model quality separately
 with a fixed set of queries.

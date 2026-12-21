@@ -35,7 +35,7 @@ docker run --rm --pull never --network none --read-only --cap-drop ALL \
   --mount "type=bind,src=$staging_source,dst=/source,readonly" \
   -e CI_CATALOG_STAGING_REVISION \
   "$runtime_image" python -B -m scripts.ci.unittest_proof catalog-staging -v \
-    tests.unit.catalog.test_existing_service
+    tests.catalog.test_existing_service
 printf 'CI_API_CHECK check=catalog-staging image=%s\n' "$runtime_image"
 docker run --rm --pull never --network none --user "$(id -u):$(id -g)" --workdir /source \
   --mount "type=bind,src=$project_dir,dst=/source,readonly" \
@@ -45,7 +45,7 @@ docker run --rm --pull never --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
   --cpus 2 --memory 2g --pids-limit 96 \
   --tmpfs /tmp:rw,nosuid,nodev,size=32m,mode=1777 \
-  --mount "type=bind,src=$project_dir/search/tests,dst=/app/search/tests,readonly" \
+  --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
   --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
   --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
   --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \

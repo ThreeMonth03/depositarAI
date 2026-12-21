@@ -55,13 +55,13 @@
   "search/trace/store.py": {
     "b0f4cbb7d70dfe6b624b85a99fe5cfed8331bba47ed32a039172a699983ebc9e": 2
   },
-  "tests/unit/catalog/test_projection.py": {
+  "tests/catalog/test_projection.py": {
     "68c1b612f69dd12e66d0c97c323dcfde5b87f1618a158c11f8b8ed1b4efe55c1": 2
   },
-  "tests/unit/catalog/test_runtime.py": {
+  "tests/catalog/test_runtime.py": {
     "15ed979bf46d0ce905a7c1567fd4bfd3f1a6a720fb7c88ebdb06f9ff25204469": 2
   },
-  "tests/unit/trace/test_worker.py": {
+  "tests/trace/test_worker.py": {
     "8d9b054a3f117d9dbc64353eb00433ff38cb6264c738934f9c5f23d5d49e30d2": 2
   },
   "web/tests/trace-choice.spec.ts": {

@@ -44,6 +44,22 @@ def environment_inputs(root: Path) -> None:
         put(root, path, "recipe")
 
 
+def test_cache_miss_probe_uses_moved_installer_fixture(tmp_path, monkeypatch):
+    installer = Path(__file__).with_name("fixtures") / "ci-lock-installer.sh"
+    expected = installer.read_bytes()
+
+    def provision(source, destination, identity, *, cache_hit):
+        assert destination is None
+        assert identity == "example:ci-image"
+        assert not cache_hit
+        assert (
+            source / "scripts/ci/install-checkout-tests.sh"
+        ).read_bytes() == expected
+
+    monkeypatch.setattr(ci_image, "provision", provision)
+    ci_image.probe_cache_miss(ci_image.ROOT, tmp_path, "example:ci-image")
+
+
 def test_tag_includes_paths_and_tool_inputs(tmp_path):
     first = tmp_path / "first"
     second = tmp_path / "second"

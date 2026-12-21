@@ -74,8 +74,7 @@ class RuntimeDockerTests(unittest.TestCase):
                     "-S",
                     "-B",
                     str(
-                        Path(__file__).with_name("fixtures")
-                        / "read_query_stdin.py"
+                        ROOT / "tests/deployment/fixtures/read_query_stdin.py"
                     ),
                 ],
                 timeout=timeout,

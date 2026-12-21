@@ -302,35 +302,35 @@
     "search/reranker/server.py": {
       "InferenceSlot::_wait": 17
     },
-    "search/tests/fixtures.py": {
+    "tests/support/dataset_fixtures.py": {
       "ConversationFixture::call": 17
     },
-    "search/tests/sealed_catalog_fixture.py": {
+    "tests/support/sealed_catalog_fixture.py": {
       "evaluate": 20
     },
-    "search/tests/test_catalog_bundle.py": {
+    "tests/api/shared/test_catalog_bundle.py": {
       "_make_writable": 22
     },
-    "search/tests/test_conversation_absent_model.py": {
+    "tests/api/conversation/test_conversation_absent_model.py": {
       "AbsentModelTests::test_absent_payload_only_uses_typed_condition_row": 29
     },
-    "search/tests/test_conversation_condition_edits.py": {
+    "tests/api/conversation/test_conversation_condition_edits.py": {
       "ConversationHTTPTests::test_clear_replacement_requires_independent_group_evidence": 16
     },
-    "search/tests/test_conversation_decisions.py": {
+    "tests/api/conversation/test_conversation_decisions.py": {
       "DecisionTests::run_turn": 18
     },
-    "search/tests/test_conversation_retrieval.py": {
+    "tests/api/conversation/test_conversation_retrieval.py": {
       "ConversationRetrievalTests::test_confirmed_matches_rank_before_unconfirmed_results": 16,
       "ConversationRetrievalTests::test_relevant_results_precede_weaker_ones_then_confirmed_matches": 29
     },
-    "search/tests/test_conversation_turn_replies.py": {
+    "tests/api/conversation/test_conversation_turn_replies.py": {
       "ConversationHTTPTests::test_review_condition_turns": 21
     },
-    "search/tests/test_search_web.py": {
+    "tests/website_backend/test_website.py": {
       "WebHTTPTests::test_followups_after_a_dropped_disjoint_period": 16
     },
-    "search/tests/web_fixture.py": {
+    "tests/support/web_fixture.py": {
       "_conversation_plan": 20
     },
     "search/trace/quality.py": {
@@ -358,78 +358,78 @@
     "tests/integration/network_fixture.py": {
       "compose_networks": 22
     },
-    "tests/test_search_ci_scope.py": {
+    "tests/ci/test_ci_scope.py": {
       "SpecialistChangedScopeTests::test_cache_is_downloads_only_bounded_and_not_a_test_skip": 26,
       "WebsiteBrowserPullInvocationTests::test_split_suites_keep_the_common_checks_and_select_the_runtime_phases": 77
     },
-    "tests/unit/catalog/test_client_lease.py": {
+    "tests/catalog/test_client_lease.py": {
       "LeasedRuntimeTests::test_core_image_identity_command_and_entrypoint_cannot_drift": 17,
       "LeasedRuntimeTests::test_optional_null_startup_fields_can_be_omitted_without_mutation": 22,
       "LeasedRuntimeTests::test_startup_fields_cannot_be_missing_or_changed_on_either_side": 26
     },
-    "tests/unit/catalog/test_execution.py": {
+    "tests/catalog/test_execution.py": {
       "CatalogExecutionTests::test_shared_execution_has_no_circular_or_cross_private_imports": 17
     },
-    "tests/unit/catalog/test_module_boundaries.py": {
+    "tests/catalog/test_module_boundaries.py": {
       "dependencies": 30
     },
-    "tests/unit/catalog/test_runtime.py": {
+    "tests/catalog/test_runtime.py": {
       "CatalogRuntimeTests::create_services": 26,
       "CatalogRuntimeTests::test_completed_runtime_rejects_replaced_container_or_network_identity": 21,
       "CatalogRuntimeTests::test_memory_malformed_or_changed_values_are_rejected_for_every_service": 20
     },
-    "tests/unit/catalog/volume_fixtures.py": {
+    "tests/catalog/volume_fixtures.py": {
       "VolumeDocker::runner": 18
     },
-    "tests/unit/ci/test_github_pins.py": {
+    "tests/ci/test_github_pins.py": {
       "action_pin_errors": 19
     },
-    "tests/unit/deployment/k3s/test_chart.py": {
+    "tests/deployment/k3s/test_chart.py": {
       "CatalogStagingChartTests::test_ollama_model_roots_use_writable_scratch": 30,
       "CutoverChartTests::test_ai_concurrency_only_changes_expected_workload_environment": 33
     },
-    "tests/unit/deployment/network_fixtures.py": {
+    "tests/deployment/network_fixtures.py": {
       "NetworkCommands::call": 20
     },
-    "tests/unit/deployment/test_ci_workflows.py": {
+    "tests/ci/test_ci_workflows.py": {
       "WebsiteAggregateTests::test_source_outputs_follow_actual_git_head_and_tree": 19
     },
-    "tests/unit/deployment/test_product_module_boundaries.py": {
+    "tests/deployment/test_product_module_boundaries.py": {
       "imported_attributes": 24
     },
-    "tests/unit/deployment/test_repository_layout.py": {
+    "tests/deployment/test_repository_layout.py": {
       "compose_builds": 17,
       "RepositoryLayoutTests::test_every_docker_context_has_an_explicit_deny_all_allowlist": 20
     },
-    "tests/unit/deployment/test_runtime_dependencies.py": {
+    "tests/deployment/images/test_runtime_dependencies.py": {
       "RuntimeDependencyTests::test_sealed_recipes_include_every_local_copy_input": 25
     },
-    "tests/unit/deployment/test_runtime_import_gate.py": {
+    "tests/deployment/images/test_runtime_import_gate.py": {
       "RuntimeImportGateTests::test_embedded_python_fixes_roles_roots_and_forbids_startup": 20
     },
-    "tests/unit/deployment/test_source_bundle.py": {
+    "tests/deployment/payload/test_source_bundle.py": {
       "SourceBundlePlanTests::test_reviewed_real_source_is_complete_without_working_tree_extras": 21
     },
-    "tests/unit/jobs/test_pueue.py": {
+    "tests/operations/jobs/test_pueue.py": {
       "PueueDescriptorTests::test_seal_and_resnapshot_failures_close_without_dispatch": 17
     },
-    "tests/unit/operations/documents/test_batches.py": {
+    "tests/operations/documents/test_batches.py": {
       "BatchTests::test_root_identities_refuse_before_state_even_without_pending_work": 17
     },
-    "tests/unit/operations/documents/test_controller.py": {
+    "tests/operations/documents/test_controller.py": {
       "DocumentProfileTests::test_root_identities_refuse_even_when_extraction_is_cached": 18
     },
-    "tests/unit/operations/documents/test_derivation.py": {
+    "tests/operations/documents/test_derivation.py": {
       "DerivationTests::test_terminal_profile_cache_faults_have_no_fallback": 16
     },
-    "tests/unit/operations/documents/test_extractor.py": {
+    "tests/operations/documents/test_extractor.py": {
       "FakeDocker::__call__": 21
     },
-    "tests/unit/operations/test_cli.py": {
+    "tests/operations/test_cli.py": {
       "catalog_raised_codes": 26,
       "_error_calls": 20
     },
-    "tests/unit/operations/test_model_source.py": {
+    "tests/operations/models/test_model_source.py": {
       "SearchModelSourceTests::shared_metadata": 16,
       "SearchModelSourceTests::test_copy_close_errors_follow_standard_exception_context": 17
     }

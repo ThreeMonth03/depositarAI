@@ -67,7 +67,9 @@ class PythonUnusedGateTests(unittest.TestCase):
             ),
             "search/reranker/server.py": "message, explain",
             "search/transport/http.py": "message, new_url",
-            "tests/operations/shared/test_runtime_helpers.py": "exc_type, exc, traceback",
+            "tests/operations/shared/test_runtime_helpers.py": (
+                "exc_type, exc, traceback"
+            ),
         }
         for relative, arguments in signatures.items():
             self.write(
