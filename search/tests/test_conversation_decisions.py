@@ -1150,6 +1150,29 @@ class DecisionTests(unittest.TestCase):
         self.assertIn("安平區", result["applied_place_label"])
         self.assertEqual([], result["notices"])
 
+    def test_record_location_preserves_an_unedited_area(self):
+        bundle = scene_fixture()
+        bundle.condition_metadata[EARLIER]["extent"] = {
+            "provenance": "geometry",
+            "codes": ("67000360",),
+        }
+        area = "county:67000"
+        with patch.object(engine, "sealed_bundle", return_value=bundle):
+            result = self.run_turn(
+                "Limit these results to JPEG files.",
+                state={"topic": BUS, "place": area},
+                file=decision("set", "JPEG"),
+                place=decision(
+                    "clear", "JPEG", reference="record", position=2
+                ),
+                plan={"formats": include("JPEG")},
+                previous_search={"query": BUS},
+                previous_dataset_ids=[LATER, EARLIER],
+            )
+        self.assertEqual("ok", result["status"])
+        self.assertEqual(area, result["state"].get("place"))
+        self.assertEqual(formats(["JPEG"]), result["state"]["formats"])
+
     def test_relaxation_can_add_an_alternative_without_switching_subject(self):
         phrase = "Allow either CSV or PDF"
         result = self.run_turn(
