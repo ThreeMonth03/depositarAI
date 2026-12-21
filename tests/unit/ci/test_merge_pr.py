@@ -465,6 +465,18 @@ def test_stray_commit_directive(fake, capsys):
     assert "undeclared issue" in result(capsys, 2)["error"]
 
 
+def test_commit_issue_url_requires_a_matching_declaration(fake, capsys):
+    fake.messages = f"Closes https://github.com/{merge_pr.REPO}/issues/43"
+    assert "undeclared issue" in result(capsys, 2)["error"]
+    fake.messages = f"Closes https://github.com/{merge_pr.REPO}/issues/42"
+    assert result(capsys, 0)["merge_commit"] == MERGE
+
+
+def test_title_issue_url_requires_the_issue_section(fake, capsys):
+    fake.info["title"] = "Closes https://github.com/example/project/issues/42"
+    assert "directives from the title" in result(capsys, 2)["error"]
+
+
 def test_draft_rebase_requires_receipt_for_new_tree(fake, capsys):
     fake.behind = True
     outcome = result(capsys, 2)

@@ -328,6 +328,20 @@ class ContributionTests(unittest.TestCase):
         result = self.scan_commit_event(event)
         self.assertEqual(0, result.returncode, result.stdout)
 
+    def test_commit_issue_urls_require_matching_declarations(self):
+        event = self.commit_event(
+            "Closes #7",
+            "Closes <https://github.com/EXAMPLE/PROJECT/issues/7>",
+            "Closes https://github.com/example/project/issues/8",
+            "Closes https://github.com/example/other/issues/7",
+        )
+        result = self.scan_commit_event(event)
+        self.assertEqual(1, result.returncode, result.stderr)
+        issues = json.loads(result.stdout)["issues"]
+        self.assertEqual(2, len(issues), issues)
+        for target in ("example/project/issues/8", "example/other/issues/7"):
+            self.assertTrue(any(target in issue for issue in issues), issues)
+
     def test_cross_repository_commit_closure_requires_its_own_target(self):
         event = self.commit_event("Closes #976", "ReSoLvEd: other/repo#976")
         result = self.scan_commit_event(event)

@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 if __name__ == "__main__":
     # The workflow launches the script with isolated mode and site disabled.
@@ -70,9 +71,10 @@ EXPLICIT_CLOSING = re.compile(
     re.IGNORECASE,
 )
 # https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue#linking-a-pull-request-to-an-issue-using-a-keyword
-COMMIT_CLOSING = re.compile(
+_COMMIT_CLOSING = re.compile(
     rf"\b(?P<keyword>{CLOSING_KEYWORD})\b(?::\s*|\s+)"
-    rf"(?P<target>(?:{REPOSITORY_NAME})?#{ISSUE_NUMBER})",
+    rf"(?P<target>(?:{REPOSITORY_NAME})?#{ISSUE_NUMBER}"
+    rf"|{GITHUB_ISSUE}|<{GITHUB_ISSUE}>)",
     re.IGNORECASE,
 )
 COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
@@ -480,6 +482,18 @@ def _commit_messages(base, head):
     return commits
 
 
+def commit_closing_targets(text):
+    """Yield the keyword, literal target, repository and issue number."""
+    for match in _COMMIT_CLOSING.finditer(text):
+        target = match["target"]
+        repository, separator, number = target.partition("#")
+        if not separator:
+            path = urlsplit(target.strip("<>")).path
+            owner, name, _, number = path[1:].split("/")
+            repository = f"{owner}/{name}"
+        yield match["keyword"], target, repository, number
+
+
 def _commit_closing_issues(payload, repository, deny_literals):
     if (
         "base" not in payload
@@ -511,9 +525,9 @@ def _commit_closing_issues(payload, repository, deny_literals):
     }
     issues = []
     for sha, message in commits:
-        for match in COMMIT_CLOSING.finditer(message):
-            target = match["target"]
-            owner_repo, _, number = target.partition("#")
+        for keyword, target, owner_repo, number in commit_closing_targets(
+            message
+        ):
             if number in allowed and (
                 not owner_repo
                 or owner_repo.casefold() == repository.casefold()
@@ -523,7 +537,7 @@ def _commit_closing_issues(payload, repository, deny_literals):
                 target = f"<redacted repository>#{number}"
             issues.append(
                 f"pr_commit_closing_directive_invalid at {sha}: "
-                f"{match['keyword']} {target}. Reword the commit message."
+                f"{keyword} {target}. Reword the commit message."
             )
     return issues
 

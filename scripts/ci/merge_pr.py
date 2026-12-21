@@ -143,7 +143,7 @@ def candidate(number, *, approved_head=None):
     issues = contribution.validate_pr(info["body"], REPO)
     if issues:
         raise ValueError("PR description: " + ", ".join(issues))
-    if contribution.COMMIT_CLOSING.search(info["title"]):
+    if next(contribution.commit_closing_targets(info["title"]), None):
         raise ValueError("move closing directives from the title to Issue")
     check_closing_references(info)
     return info
@@ -367,8 +367,9 @@ def wait_checks(number, info, previous, required):
 
 def verify_commit_messages(base, head, allowed):
     messages = git("log", "--format=%B", f"{base}..{head}", "--")
-    for match in contribution.COMMIT_CLOSING.finditer(messages):
-        repository, _, number = match["target"].partition("#")
+    for _, _, repository, number in contribution.commit_closing_targets(
+        messages
+    ):
         if int(number) not in allowed or (
             repository and repository.casefold() != REPO.casefold()
         ):
