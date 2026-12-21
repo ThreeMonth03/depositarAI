@@ -3,6 +3,13 @@
   "type": "object",
   "required": ["aiConcurrency"],
   "properties": {
+    "refresh": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "capacityReader": {"type": "string"}
+      }
+    },
     "aiConcurrency": {
       "type": "object",
       "additionalProperties": false,

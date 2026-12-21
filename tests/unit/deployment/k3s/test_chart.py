@@ -690,6 +690,65 @@ class HelmTests(unittest.TestCase):
             peer["podSelector"]["matchLabels"]["app.kubernetes.io/component"],
         )
 
+    def test_empty_capacity_reader_keeps_the_default_render(self):
+        explicit = helm("--set-string", "refresh.capacityReader=")
+        self.assertEqual(0, explicit.returncode, explicit.stderr)
+        self.assertEqual(self.render, explicit.stdout)
+        self.assertNotIn("-refresh-capacity-reader", explicit.stdout)
+
+    def test_capacity_reader_grants_only_the_scheduler_reads(self):
+        result = helm("--set-string", "refresh.capacityReader=fixture-reader")
+        self.assertEqual(0, result.returncode, result.stderr)
+        objects = list(yaml.safe_load_all(result.stdout))
+        name = "shadow-refresh-capacity-reader"
+        added = [item for item in objects if item["metadata"]["name"] == name]
+        self.assertEqual(
+            self.objects,
+            [item for item in objects if item["metadata"]["name"] != name],
+        )
+        role, binding = added
+        api_group = "rbac.authorization.k8s.io"
+        self.assertEqual(
+            {
+                "apiVersion": f"{api_group}/v1",
+                "kind": "ClusterRole",
+                "metadata": {"name": name},
+                "rules": [
+                    {
+                        "apiGroups": [""],
+                        "resources": ["nodes"],
+                        "verbs": ["get", "list"],
+                    },
+                    {
+                        "apiGroups": [""],
+                        "resources": ["pods"],
+                        "verbs": ["list"],
+                    },
+                ],
+            },
+            role,
+        )
+        self.assertEqual(
+            {
+                "apiVersion": f"{api_group}/v1",
+                "kind": "ClusterRoleBinding",
+                "metadata": {"name": name},
+                "roleRef": {
+                    "apiGroup": api_group,
+                    "kind": "ClusterRole",
+                    "name": name,
+                },
+                "subjects": [
+                    {
+                        "apiGroup": api_group,
+                        "kind": "User",
+                        "name": "fixture-reader",
+                    },
+                ],
+            },
+            binding,
+        )
+
     def test_offline_validation_uses_pinned_schemas(self):
         schema_dir = DEPLOY / "k3s/schemas"
         with patch.object(subprocess, "run", wraps=subprocess.run) as run:

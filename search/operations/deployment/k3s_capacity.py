@@ -3,6 +3,7 @@
 import math
 import re
 from fractions import Fraction
+from subprocess import SubprocessError
 
 GPU = "nvidia.com/gpu"
 MIB = 1024**2
@@ -185,3 +186,44 @@ def capacity_counts(report):
                 "memory_mi": surge["memory_mi"],
             }
     return counts
+
+
+class SchedulerCapacityError(Exception):
+    """The refresh could not establish scheduler capacity."""
+
+    def __init__(self, error):
+        super().__init__("scheduler_capacity_unavailable")
+        self.report = {
+            "status": str(self),
+            "stage": "scheduler_capacity",
+            "exception": type(error).__name__,
+        }
+
+
+def refresh_capacity(cluster, namespace, active, candidate):
+    """Read scheduler capacity for the candidate's inherited Pod template."""
+    try:
+        spec = cluster.get("deployment", active)["spec"]
+        spec["replicas"] = 1
+        report = evaluate_capacity(
+            cluster.get("nodes"),
+            cluster.get("pods", "--all-namespaces"),
+            namespace,
+            {candidate: spec},
+            {
+                row["metadata"]["name"]: row["spec"].get("replicas", 1)
+                for row in cluster.get("deployments")["items"]
+            },
+        )
+    except (
+        OSError,
+        SubprocessError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        ArithmeticError,
+        RecursionError,
+    ) as error:
+        raise SchedulerCapacityError(error) from None
+    return spec, report

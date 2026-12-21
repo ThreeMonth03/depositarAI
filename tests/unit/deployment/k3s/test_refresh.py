@@ -875,6 +875,61 @@ class RefreshTests(unittest.TestCase):
         self.allocatable["cpu"] = "10"
         self.assertEqual("refreshed", self.run_window(day=18)["status"])
 
+    def test_capacity_read_errors_leave_the_routed_refresh_untouched(self):
+        self.assertEqual("refreshed", self.run_window()["status"])
+        active = self.routed
+        state_path = self.root / refresh.STATE
+        recorded = state_path.read_bytes()
+        kube = self.use_candidate_rollout(ready_after=1)
+        run_kubectl = kube.side_effect
+        self.set_window(day=16)
+        forbidden = subprocess.CalledProcessError(
+            1, ["kubectl", "fixture-argument"], stderr=b"Forbidden"
+        )
+        errors = (
+            ("nodes", forbidden),
+            ("pods", forbidden),
+            ("pods", subprocess.TimeoutExpired("api.example.test", 35)),
+            ("deployments", OSError("api.example.test")),
+        )
+
+        for kind, error in errors:
+            with self.subTest(kind=kind, exception=type(error).__name__):
+                kube.reset_mock()
+
+                def fail_read(command, *, kind=kind, error=error, **options):
+                    if command[5:7] == ["get", kind]:
+                        raise error
+                    return run_kubectl(command, **options)
+
+                kube.side_effect = fail_read
+                stderr = StringIO()
+                with (
+                    patch.object(sync, "sync") as source,
+                    redirect_stderr(stderr),
+                ):
+                    code, report = self.run_cli()
+                source.assert_not_called()
+                self.assertEqual("", stderr.getvalue())
+                self.assertEqual(
+                    (
+                        1,
+                        {
+                            "status": "scheduler_capacity_unavailable",
+                            "stage": "scheduler_capacity",
+                            "exception": type(error).__name__,
+                            "idle_api": "skipped",
+                        },
+                    ),
+                    (code, report),
+                )
+                self.assertEqual(
+                    {"get"},
+                    {event.args[0][5] for event in kube.call_args_list},
+                )
+                self.assertEqual(recorded, state_path.read_bytes())
+                self.assertEqual(active, self.routed)
+
     def test_review_anomaly_pauses_before_creating_a_candidate(self):
         def flagged_sync(*args, **kwargs):
             report = self.sync_bundle(*args, **kwargs)
