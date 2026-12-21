@@ -37,11 +37,12 @@ MAX_RETRIEVED = 2 * MAX_TOP_K
 
 
 MAX_SNIPPET_CHARS = 2_000
+_MAX_SNIPPET_SOURCE_CHARS = 4 * MAX_SNIPPET_CHARS
 
 _MARKDOWN_HEADING = re.compile(r"(?m)^\s{0,3}#{1,6}[ \t]*(?=\w)")
-_MARKDOWN_LINK = re.compile(r"!?(?<!\\)\[([^\]\n]+)\]\([^()\n]+\)")
+_MARKDOWN_LINK = re.compile(r"!?(?<!\\)\[([^\[\]\n]+)\]\([^()\n]+\)")
 _MARKDOWN_EMPHASIS = re.compile(
-    r"(?<!\w)(\*{1,3}|_{1,3}|~~|`)(?=\S)(.+?)(?<=\S)\1(?!\w)"
+    r"(?<!\w)(\*{1,3}|_{1,3}|~~|`)(?=\S)(.{1,256}?)(?<=\S)\1(?!\w)"
 )
 
 
@@ -296,10 +297,13 @@ def _validated_rows(
 
 
 def _card_snippet(notes: str) -> str:
-    text = _MARKDOWN_HEADING.sub("", notes)
+    text = _MARKDOWN_HEADING.sub("", notes[:_MAX_SNIPPET_SOURCE_CHARS])
     text = _MARKDOWN_LINK.sub(r"\1", text)
     text = _MARKDOWN_EMPHASIS.sub(r"\2", text).strip()
-    if len(text) <= MAX_SNIPPET_CHARS:
+    if (
+        len(text) <= MAX_SNIPPET_CHARS
+        and len(notes) <= _MAX_SNIPPET_SOURCE_CHARS
+    ):
         return text
     cut = text[: MAX_SNIPPET_CHARS - 1]
     if re.fullmatch(r"[a-zA-Z0-9]{2}", text[len(cut) - 1 : len(cut) + 1]):
