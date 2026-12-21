@@ -246,3 +246,34 @@ test("an unsupported intercardinal region follows the page language", async ({
     await expect(page.locator(".condition-caption").last()).toHaveText(text);
   }
 });
+
+test("applied-area notices use the English state label", async ({ page }) => {
+  const yilan = "10002";
+  const cases = [
+    [`county:${yilan}`, "宜蘭縣", "Yilan County"],
+    [`near:${yilan}`, "宜蘭縣周邊", "Yilan County and nearby areas"],
+    [`prefer:${yilan}`, "宜蘭縣優先", "Yilan County (ranked first)"],
+    ["region:東部", "東部", "Eastern Taiwan"],
+  ] as const;
+  for (const [place, raw, label] of cases) {
+    await page.route(
+      "**/api/turn",
+      async (route) => {
+        const response = await route.fetch();
+        const reply: unknown = await response.json();
+        if (!isPublicTurnReply(reply)) throw new Error("Invalid public reply");
+        reply.result.state.place = place;
+        delete reply.result.applied_place_label;
+        reply.result.notices = [
+          { code: "applied_area", params: { value: raw }, text: raw },
+        ];
+        await route.fulfill({ response, json: reply });
+      },
+      { times: 1 },
+    );
+    await page.goto("/?lang=en");
+    expect((await submit(page, "Notice fixture applied_area")).ok()).toBe(true);
+    const notice = page.locator(".result-context").last();
+    await expect(notice).toHaveText(`Applied area: ${label}.`);
+  }
+});

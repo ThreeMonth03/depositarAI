@@ -23,12 +23,14 @@ from . import cues, places
 from . import notices as condition_notices
 from .calendar import half_year_reply, uncertain_date_text
 from .calendar_masking import (
+    date_is_title,
     quantity_only_evidence,
     without_quantities,
     without_titles,
 )
 from .calendar_ranges import english_month_text, range_text
 from .check import ConditionResult
+from .check.file_polarity import unnamed_file_negation
 from .choice_grounding import ChoiceReply
 from .civil_dates import (
     CalendarText,
@@ -75,6 +77,7 @@ class PreparedTurn:
     followup_notice: str | None = None
     file_browse_unverified: bool = False
     switch_topic: bool = False
+    conditions_checked: bool = False
     evidence: "TurnEvidence[TextEvidence | None] | None" = None
 
 
@@ -188,6 +191,7 @@ def _applied_state(plan, request, calendar, time_omission):
         calendar is not None
         and not (plan.decisions and plan.decisions.time)
         and not calendar.reason
+        and not date_is_title(request.query)
         and date_commit_question(request, state, calendar)
     ):
         fixed = _apply_first_turn_time(plan, request, calendar, time_omission)
@@ -468,6 +472,9 @@ def commit_search(
 
 def finish_search(committed, request, calendar, cue_notices, distance_omitted):
     """Report the omissions from the decisions that ran."""
+    committed = _with_distance_omission(
+        committed, request.query, distance_omitted
+    )
     plan, state = committed.plan, committed.state
     area_omission = committed.area_omission
     committed_notices = committed.notices
@@ -481,7 +488,8 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
             plan, state, request, area_omission, lunar_fallback=lunar_fallback
         )
         outcomes.extend(omitted)
-        if labels := _omission_labels(omitted):
+        cue_notices = _specific_time_notices(cue_notices, omitted)
+        if labels := _undisclosed_labels(omitted, cue_notices):
             notices.append(condition_notices.omitted_notice(labels))
         committed_notices = _literal_omission_notices(
             committed.omissions, omitted, committed_notices, cue_notices
@@ -496,8 +504,9 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
             ), outcomes
         cue_notices = (*cue_notices, *notices)
     else:
+        legacy = (_omitted("place", [area_omission]),) if area_omission else ()
         committed_notices = _literal_omission_notices(
-            committed.omissions, (), committed_notices, cue_notices
+            committed.omissions, legacy, committed_notices, cue_notices
         )
     notices = _finish_legacy_notices(
         [*cue_notices, *committed_notices],
@@ -506,16 +515,69 @@ def finish_search(committed, request, calendar, cue_notices, distance_omitted):
         calendar,
         range_notices,
         outcomes,
-        distance_omitted,
     )
     return notices, outcomes
+
+
+def _with_distance_omission(committed, query, distance_omitted):
+    distance = condition_notices.DISTANCE_CONDITION
+    omission = committed.area_omission
+    place = committed.state.place
+    # A named area's coverage or ranking does not apply a written radius.
+    numeric = places._radius(cues._without_quoted_text(query)) is not None
+    if place and (place.startswith("radius:") or not numeric):
+        return (
+            replace(committed, area_omission=None)
+            if omission == distance
+            else committed
+        )
+    if omission == distance or not distance_omitted():
+        return committed
+    if not omission:
+        return replace(committed, area_omission=distance)
+    return replace(
+        committed,
+        omissions=(*committed.omissions, _omitted("place", [distance])),
+    )
+
+
+def _specific_time_notices(cues, omitted):
+    if any(result.field == "time" for result in omitted):
+        vague = condition_notices.omitted_notice(
+            [condition_notices.UNRESOLVED_PERIOD]
+        )
+        return tuple(notice for notice in cues if notice != vague)
+    return cues
+
+
+def _undisclosed_labels(omitted, cues):
+    return [
+        label
+        for label in _omission_labels(omitted)
+        if not any(_disclosed(label, notice) for notice in cues)
+    ]
+
+
+def _disclosed(label, notice):
+    if "未套用" not in notice:
+        return False
+    if label in notice:
+        return True
+    years = re.findall(r"(?<![0-9])[12]\d{3}(?![0-9])", label)
+    return len(years) >= 1 and all(year in notice for year in years)
 
 
 def _decided_notices(calendar, cues, committed, decisions, ranges):
     carried = (
         notice
         for notice in cues
-        if calendar and calendar.reason or "目前無法依此篩選，未套用" in notice
+        if calendar
+        and calendar.reason
+        or "目前無法依此篩選，未套用" in notice
+        or any(
+            item["code"] == "conditions_omitted"
+            for item in getattr(notice, "items", ())
+        )
     )
     return list(dict.fromkeys((*carried, *committed, *decisions, *ranges)))
 
@@ -527,13 +589,12 @@ def _finish_legacy_notices(
     calendar,
     range_notices,
     outcomes,
-    distance_omitted,
 ):
     state, decisions = committed.state, committed.plan.decisions
     query = places.without_distance(request.query)
     if not (decisions and decisions.place):
         omitted = _legacy_place_notice(
-            notices, state, outcomes, committed.area_omission, distance_omitted
+            notices, state, outcomes, committed.area_omission
         )
         if omitted:
             outcomes.append(omitted)
@@ -598,9 +659,7 @@ def _omission_category(value):
     return label["value"] if label["kind"] == "category" else None
 
 
-def _legacy_place_notice(notices, state, outcomes, omission, distance_omitted):
-    if not omission and not state.place and distance_omitted():
-        omission = condition_notices.DISTANCE_CONDITION
+def _legacy_place_notice(notices, state, outcomes, omission):
     if not state.browse and any(
         result.field == "place"
         and result.outcome is not ConditionOutcome.DROPPED_WITH_NOTICE
@@ -697,6 +756,7 @@ def _decision_time_results(plan, state, request, *, lunar_fallback):
         return missing, [], [MESSAGES["lunar_time_unapplied"]]
     if (
         not plan.period_selection
+        and not plan.negated_time
         and decision.operation in {"set", "relax"}
         and not quantity_only_evidence(
             request.query, decision.text, incidental_only=True
@@ -717,7 +777,9 @@ def _unapplied_file_decision(plan, state, request):
     text = decision.text or ""
     if omitted := omitted_file_formats(text):
         return omitted
-    if _applied_format_specialization(request.query, text, state.formats):
+    if unnamed_file_negation(text) or _file_decision_accounted_for(
+        plan, request, state, text
+    ):
         return []
     previous = request.state
     if (
@@ -733,7 +795,15 @@ def _unapplied_file_decision(plan, state, request):
         present.update(state.formats.include + state.formats.exclude)
     if named := stated_formats(text):
         return [text] if named - present else []
-    return [text] if plan.formats == plan.extensions == "keep" else []
+    return [text]
+
+
+def _file_decision_accounted_for(plan, request, state, text):
+    return (
+        plan.formats != "keep"
+        or plan.extensions != "keep"
+        or _applied_format_specialization(request.query, text, state.formats)
+    )
 
 
 def _applied_format_specialization(query, quote, formats):

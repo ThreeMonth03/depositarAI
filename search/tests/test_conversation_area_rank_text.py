@@ -318,8 +318,14 @@ class FeatureRankTextTests(ConversationHTTPCase):
             for operation, role, key in decisions:
                 with self.subTest(query=query, operation=operation, key=key):
                     decision = place_decision(operation, place, role)
+                    limit = (
+                        ", only in Yunlin" if place.isascii() else "，只限雲林"
+                    )
+                    text = (
+                        query + limit if key.startswith("county:") else query
+                    )
                     for turn in self.first_and_refined(
-                        query, topic, decision, forms
+                        text, topic, decision, forms
                     ):
                         self.assertEqual(key, turn["state"]["place"])
                         self.assertEqual(topic, turn["state"]["topic"])

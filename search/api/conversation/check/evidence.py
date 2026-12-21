@@ -2,7 +2,11 @@
 
 from .. import cues, places
 from ..calendar import date_operand
-from ..calendar_masking import quantity_only_evidence, without_titles
+from ..calendar_masking import (
+    catalog_date_clause,
+    quantity_only_evidence,
+    without_titles,
+)
 from ..civil_dates import compares_quantities, date_edit_text, stated_years
 from ..decisions import (
     STATE_FIELD_IDS,
@@ -134,6 +138,10 @@ def explicit_coverage_year(request):
     ):
         return None
     ((match, _),) = years
+    if catalog_date_clause(
+        outside_titles[: match.start()], outside_titles[match.end() :]
+    ):
+        return None
     if not match["year"] and date_edit_text(outside_titles) != match[0]:
         return None
     year = date_operand(query, query)
@@ -170,6 +178,7 @@ DECISION_OPERANDS = {
     "subject": ("topic", "topic_zh"),
     "time": (
         "time_op",
+        "negated_time",
         "time",
         "lunar_time",
         "relative_time",

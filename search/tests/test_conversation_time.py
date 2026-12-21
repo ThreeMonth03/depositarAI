@@ -359,7 +359,8 @@ class RelativeConversationTests(unittest.TestCase):
         self.assertEqual(
             [
                 "未套用的條件：偏好政府或研究機構公開的。"
-                + MESSAGES["preference_unapplied"]
+                + MESSAGES["preference_unapplied"],
+                "未套用的條件：台灣東部。",
             ],
             result.notices,
         )

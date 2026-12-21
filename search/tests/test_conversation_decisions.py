@@ -303,8 +303,9 @@ class DecisionTests(unittest.TestCase):
                 self.assertEqual("ok", result["status"], result)
                 self.assertEqual(topic, result["state"]["topic"])
                 self.assertNotIn("place", result["state"])
-                self.assertEqual(
-                    ["未套用的條件：地區篩選。"], result["notices"]
+                self.assertCountEqual(
+                    ["未套用的條件：地區篩選。", "未套用的條件：加拿大。"],
+                    result["notices"],
                 )
 
     def test_format_noun_before_date_remains_a_format_condition(self):
@@ -756,7 +757,7 @@ class DecisionTests(unittest.TestCase):
         topic = "加拿大東部移民"
         key = "county:10002"
         result = self.run_turn(
-            f"找宜蘭縣的資料，主題是{topic}",
+            f"只限宜蘭縣的資料，主題是{topic}",
             subject=topic,
             place=decision("set", "宜蘭縣", reference="named", role="area"),
         )
@@ -924,7 +925,7 @@ class DecisionTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.fixture.backend.calls.clear()
                 result = self.run_turn(
-                    f"請查{name}的雨量觀測資料。",
+                    f"請查雨量觀測資料，只限{name}。",
                     subject="雨量觀測",
                     place=decision("set", name, role="area"),
                 )
@@ -1031,7 +1032,8 @@ class DecisionTests(unittest.TestCase):
             with self.subTest(quantity=quantity):
                 self.fixture.backend.calls.clear()
                 result = self.run_turn(
-                    f"查{township}{lunar}的{topic}，僅限 CSV，{quantity}",
+                    f"查{township}{lunar}的{topic}，只限{township}，"
+                    f"僅限 CSV，{quantity}",
                     subject=topic,
                     plan={
                         "time_op": "set",

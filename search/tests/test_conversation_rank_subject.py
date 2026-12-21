@@ -344,7 +344,7 @@ class RankReplayTests(ConversationHTTPCase):
             patch.object(RetrievalEngine, "supports_place", True)
         )
 
-    def test_place_free_search_can_repeat_after_unanswered_followup(self):
+    def test_place_free_search_is_kept_after_rejected_followup(self):
         backend_call = self.backend.call
 
         async def no_cards(operation, payload, timeout):
@@ -357,12 +357,12 @@ class RankReplayTests(ConversationHTTPCase):
         self.enterContext(patch.object(self.backend, "call", no_cards))
         for query, topic, followup in (
             (
-                "找臺北市的紙鳶放飛次數",
+                "找臺北市的紙鳶放飛次數，只限臺北市",
                 "臺北市的紙鳶放飛次數",
                 "Which park hosts the most launches?",
             ),
             (
-                "找台北市的河川水质监测",
+                "找台北市的河川水质监测，只限台北市",
                 "台北市的河川水质监测",
                 "總共有幾筆觀測紀錄？",
             ),
@@ -382,11 +382,8 @@ class RankReplayTests(ConversationHTTPCase):
                     state={**prior["state"], "topic": topic},
                     previous_search=prior["retrieval_text"],
                 ).json()
-                self.assertEqual("ok", reply["status"], reply)
-                self.assertTrue(reply["followup_notice"])
-                self.assertEqual(
-                    prior["retrieval_text"], reply["retrieval_text"]
-                )
+                self.assertEqual("rejected", reply["status"], reply)
+                self.assertEqual(topic, reply["state"]["topic"])
 
     def test_plain_text_place_change_cleans_both_rank_languages(self):
         # The former area leaves both languages; the new preference stays.
@@ -549,7 +546,7 @@ class RankReplayTests(ConversationHTTPCase):
                     self.use_model_output(
                         topic=topic, decisions=filter_on(topic)
                     )
-                    reply = self.send(query=f"找{topic}").json()
+                    reply = self.send(query=f"找{topic}，只限臺北市").json()
                     self.assertEqual(
                         expected, reply["retrieval_text"]["query"]
                     )

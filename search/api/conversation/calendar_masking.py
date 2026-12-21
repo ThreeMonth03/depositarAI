@@ -20,11 +20,37 @@ _CATALOG_DATE_ROLE = re.compile(
 DATE_CLAUSE = re.compile(r"[,;、。!?！？；，]|\.(?=\s|$)")
 
 
+_DATED_TITLE = re.compile(
+    r"^\s*(?:年\s*)?(?:[\u3400-\u9fff]{0,8}(?:普[查査]|"
+    r"[統统][計计][報报]告|年度[報报]告)|"
+    r"(?:[a-z]+\s+){0,3}(?:census|annual report|survey report)\b)",
+    re.I,
+)
+_COVERAGE_DATE = re.compile(
+    r"涵[蓋盖]|覆[蓋盖]|[時时]間[範范][圍围]|\b(?:coverage|covering)\b", re.I
+)
+
+
 def catalog_date_clause(before, after):
     """Recognize a catalog date role anywhere in the date's own clause."""
     prefix = DATE_CLAUSE.split(before)[-1]
     suffix = DATE_CLAUSE.split(after, maxsplit=1)[0]
-    return bool(_CATALOG_DATE_ROLE.search(prefix + " " + suffix))
+    clause = f"{prefix} {suffix}"
+    return bool(
+        _CATALOG_DATE_ROLE.search(clause)
+        or _DATED_TITLE.match(suffix)
+        and not _COVERAGE_DATE.search(clause)
+    )
+
+
+def date_is_title(query):
+    """Check for an unquoted census or report title beginning with a year."""
+    dates = tuple(re.finditer(r"(?<![0-9])[12]\d{3}(?![0-9])", query))
+    return bool(dates) and all(
+        _DATED_TITLE.match(query[match.end() :])
+        and not _COVERAGE_DATE.search(query)
+        for match in dates
+    )
 
 
 # Short classifiers can also begin a subject after a bare calendar year.

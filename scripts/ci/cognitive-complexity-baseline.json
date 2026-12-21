@@ -66,21 +66,12 @@
     "search/api/conversation/check/evidence.py": {
       "_grounded_omissions": 16
     },
-    "search/api/conversation/check/files.py": {
-      "recover_named_condition": 16,
-      "_ground_named_formats": 20,
-      "_suffix_patch": 21,
-      "_file_proposal_matches": 19,
-      "literal_extension_edits": 17
-    },
     "search/api/conversation/check/place.py": {
       "preserve_search_subject": 18
     },
     "search/api/conversation/check/time.py": {
-      "coverage_edit_guard": 28,
       "_calendar_plan": 16,
-      "_check_time": 16,
-      "_checked_decision_time": 18
+      "_check_time": 16
     },
     "search/api/conversation/civil_dates.py": {
       "_resolve_short_years": 18,
@@ -94,13 +85,12 @@
       "decision_schema_definitions": 25
     },
     "search/api/conversation/engine.py": {
+      "_clue_fallback": 16,
       "_browse_plan": 23,
       "_scope_response": 24,
       "_initial_condition_notices": 18,
-      "_model_plan": 19,
-      "_clue_fallback": 16,
-      "_before_planning": 17,
-      "_plan": 25,
+      "_model_plan": 16,
+      "_plan": 23,
       "_search_instead": 21
     },
     "search/api/conversation/file_grounding.py": {
@@ -126,7 +116,6 @@
       "_neighbor": 20
     },
     "search/api/conversation/places.py": {
-      "_area_list_head": 25,
       "resolve_area": 19
     },
     "search/api/conversation/planner_schema.py": {

@@ -153,6 +153,27 @@ def open_bound_parts(before, after):
     return _BOUND_BEFORE_DATE.search(before), _BOUND_AFTER_DATE.match(after)
 
 
+_COVERAGE_UPPER = re.compile(
+    r"\b(?:on or before|no later than|through)\s*$"
+    r"|(?:截止|截至|不晚[於于])\s*$",
+    re.I,
+)
+_COVERAGE_PREFIX = re.compile(r"(?:^|\b)(?:since|after)\s*$", re.I)
+
+
+def coverage_bound(before, after):
+    """Read an explicit open coverage bound and year-end precision."""
+    prefix, suffix = open_bound_parts(before, after)
+    if suffix and suffix[0].strip() not in {"至今", "迄今"}:
+        return upper_bound(suffix), False
+    year_end = bool(re.match(r"\s*年?[底末]", after))
+    if prefix and upper_bound(prefix) or _COVERAGE_UPPER.search(before):
+        return True, year_end
+    if _COVERAGE_PREFIX.search(before):
+        return False, False
+    return None
+
+
 def excluded_open_bound(query):
     """Read an explicitly excluded one-ended civil period outside titles."""
     text = without_quoted_titles(without_titles(query))

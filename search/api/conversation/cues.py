@@ -38,6 +38,7 @@ from .choice_grounding import keeps_switch_filters as keeps_switch_filters
 from .choice_grounding import replacement_subject
 from .choice_grounding import retains_conditions as retains_conditions
 from .choice_grounding import switch_operand as switch_operand
+from .place_names import foreign_areas
 
 # Question or operation wording only: a dataset request may name a statistic
 # ("平均雨量資料") without asking for its value.
@@ -231,16 +232,6 @@ _ENGLISH_PLACE = re.compile(
     r"|taitung|penghu|kinmen|matsu|lienchiang|green\s+island|orchid\s+island"
     r"|taiwan)(?:\s+(?:city|county))?\b",
     re.IGNORECASE,
-)
-_FOREIGN_QUALIFIER = re.compile(
-    r"日本|東京|北海道|琉球|沖繩|冲绳|韓國|韩国|南韓|朝鮮|朝鲜|中國|中国|"
-    r"香港|澳門|澳门|美國|美国|加拿大|英國|英国|法國|法国|德國|德国|"
-    r"澳洲|澳大利亞|澳大利亚|"
-    r"紐西蘭|新西兰|越南|印尼|馬來西亞|马来西亚|新加坡|菲律賓|菲律宾|"
-    r"泰國|泰国|印度|歐洲|欧洲|非洲|南極|南极|"
-    r"\b(?:japan|china|korea|tokyo|okinawa|hong kong|usa|united states"
-    r"|germany)\b",
-    re.I,
 )
 # 除了X以外 and 除X外: the excluded text lies between the markers.
 _BETWEEN = re.compile(
@@ -667,16 +658,20 @@ def refers_to_known_item(query):
 
 def place_replacement_target(text):
     """Read the place in a bare request to change a committed area."""
-    foreign = _FOREIGN_QUALIFIER.pattern
     text = text.rstrip(" .!?。！？")
-    match = re.fullmatch(
-        rf"改(?:成|[為为])\s*({_PLACE}|{foreign})", text, re.I
-    ) or re.fullmatch(
-        rf"(?i)(?:change|switch)\s+(?:it\s+)?to\s+"
-        rf"({_ENGLISH_PLACE.pattern}|{foreign})(?:\s+instead)?",
-        text,
+    if match := re.fullmatch(r"改(?:成|[為为])\s*(.+)", text):
+        domestic = re.fullmatch(_PLACE, match[1])
+    elif match := re.fullmatch(
+        r"(?:change|switch)\s+(?:it\s+)?to\s+(.+?)(?:\s+instead)?", text, re.I
+    ):
+        domestic = _ENGLISH_PLACE.fullmatch(match[1])
+    else:
+        return None
+    return (
+        match[1]
+        if domestic or stated_foreign_places(match[1]) == (match[1],)
+        else None
     )
-    return match[1] if match else None
 
 
 def school_grade(query):
@@ -938,6 +933,11 @@ def _without_quoted_text(text):
     return _TITLE_OR_QUOTE.sub(lambda quote: " " * len(quote[0]), text)
 
 
+def stated_foreign_places(text: str) -> tuple[str, ...]:
+    """Read unsupported geographic names outside titles and era phrases."""
+    return foreign_areas(_without_quoted_text(text))
+
+
 def excluded_places(text):
     """Places the text asks to exclude, in order of first appearance."""
     text = _normalized(text)
@@ -1136,7 +1136,7 @@ def condition_switch_target(query):
 
 
 def topic_switch_target(query, topic):
-    target = replacement_subject(query)
+    target = replacement_subject(query, topic)
     if target:
         rest = (target.replace(topic, "", 1) if topic else target).strip()
         if _condition_target(rest) is None and searchable_clue(rest):

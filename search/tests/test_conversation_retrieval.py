@@ -296,7 +296,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 time = reply["search"]["applied_conditions"]["time"]
                 self.assertEqual("2018-01-01", time["start"])
                 self.assertEqual("2021-12-31", time["end"])
-                self.assertFalse(any("GeoTIFF" in n for n in reply["notices"]))
+                self.assertEqual(["未套用的條件：GeoTIFF。"], reply["notices"])
 
     def test_unsupported_file_word_gets_one_notice(self):
         for query, label, extension in (
@@ -305,7 +305,7 @@ class ColleagueSearchTests(unittest.TestCase):
                 "MATLAB",
                 "mat",
             ),
-            ("找鹽沼樣方，最好有 R analysis script", "R SCRIPT", "r"),
+            ("找鹽沼樣方，最好有 R analysis script", "R script", "r"),
         ):
             with self.subTest(query=query):
                 self.backend.plan = {
@@ -1108,7 +1108,7 @@ class ColleagueSearchTests(unittest.TestCase):
             patch.object(fixture.backend, "call", side_effect=call),
             patch.object(RetrievalEngine, "supports_place", True),
         ):
-            response = fixture.turn(query="找北部的雨量", top_k=2)
+            response = fixture.turn(query="找雨量，只限北部", top_k=2)
         self.assertEqual(200, response.status_code, response.text)
         search = response.json()["search"]
         self.assertIn(IDS[0], [card["dataset_id"] for card in search["cards"]])
