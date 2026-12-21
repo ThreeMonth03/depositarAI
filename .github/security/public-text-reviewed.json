@@ -950,11 +950,6 @@
         "c089dd952b7d0391cdc839da3c14fc3913ab95ce8c27f585c31a25026a149440"
       ]
     },
-    "tests/unit/deployment/test_inference_runtime.py": {
-      "host_port": [
-        "3d772a29e1ead324867d10f3dd7a340f1fb4729fb784c128d3475cf1ce62c477"
-      ]
-    },
     "tests/unit/operations/documents/test_batches.py": {
       "host_port": [
         "eb989f441ae828f1fffad7f6eee33686f5323c8d623b35f91c27c0ab24ffa10e"

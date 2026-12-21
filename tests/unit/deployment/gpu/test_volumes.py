@@ -3,21 +3,16 @@
 from __future__ import annotations
 
 import copy
-import json
 import unittest
 from dataclasses import replace
-from unittest import mock
 
 from search.operations.config import ModelDigests, model_volume_name
-from search.operations.deployment.gpu import collect as gpu_collect
 from search.operations.deployment.gpu import contract as gpu_contract
 from search.operations.deployment.gpu import snapshot as gpu_snapshot
 from tests.unit.deployment.gpu.fixtures import (
-    CONFIG,
     GPUS,
     INVENTORY,
     SCOPE,
-    LocalVolumeRunner,
     local_volume_proof,
     scope_container,
     volume_container,
@@ -29,14 +24,14 @@ class LocalVolumeOwnershipTests(unittest.TestCase):
     ownership.
     """
 
-    def validate(self, rows, proofs=()):
+    def validate(self, rows, proofs=(), **options):
         return gpu_snapshot.validate_gpu_ownership(
             GPUS,
             inventory=INVENTORY,
             containers=rows,
             compute_apps="",
-            container_pids={},
             verified_local_volumes=proofs,
+            **({"container_pids": {}} | options),
         )
 
     def test_volume_requires_separate_daemon_evidence(self):
@@ -53,7 +48,6 @@ class LocalVolumeOwnershipTests(unittest.TestCase):
     def test_gpu_snapshot_binds_the_model_subpath_to_the_sealed_role(self):
         digests = ModelDigests(*(["0" * 64] * 3))
         name = model_volume_name(digests)
-        config = replace(CONFIG, model_volume=name, model_digests=digests)
         row = scope_container()
         row["Mounts"] = volume_container(local_volume_proof(name))["Mounts"]
         row["Mounts"][0].update(Destination="/models", RW=False)
@@ -67,18 +61,21 @@ class LocalVolumeOwnershipTests(unittest.TestCase):
         }
         row["HostConfig"].update(MountSpecsCount=1, VolumeMounts=[declaration])
 
-        def verify():
-            runner = LocalVolumeRunner([row])
-            runner.pids[SCOPE.container_id] = "PID\n101\n"
-            return gpu_collect.run_gpu_ownership(
-                config, allowed=(SCOPE,), runner=runner
-            )
-
-        self.assertEqual(verify()["code"], "gpu_ownership_verified")
-        declaration["Subpath"] = "cache/models/embedding"
+        proofs = (local_volume_proof(name),)
+        options = {
+            "model_volume": name,
+            "allowed": (SCOPE,),
+            "container_pids": {SCOPE.container_id: "PID\n101\n"},
+        }
         self.assertEqual(
-            verify()["code"], "gpu_ownership_mount_inventory_mismatch"
+            self.validate([row], proofs, **options)["status"], "ok"
         )
+        declaration["Subpath"] = "cache/models/embedding"
+        with self.assertRaisesRegex(
+            gpu_contract.GPUOwnershipError,
+            "gpu_ownership_mount_inventory_mismatch",
+        ):
+            self.validate([row], proofs, **options)
 
     def test_shared_local_volume_is_deduplicated_and_host_binds_match_name(
         self,
@@ -121,16 +118,16 @@ class LocalVolumeOwnershipTests(unittest.TestCase):
                 }
             ],
         )
-        for source, expected in (
-            (row["Id"], "gpu_ownership_verified"),
-            ("9" * 64, "gpu_ownership_mount_inventory_mismatch"),
+        proofs = (local_volume_proof(name),)
+        result = self.validate(
+            [row], proofs, target_catalog_model=(row["Id"], name)
+        )
+        self.assertEqual(result["status"], "ok")
+        with self.assertRaisesRegex(
+            gpu_contract.GPUOwnershipError,
+            "gpu_ownership_mount_inventory_mismatch",
         ):
-            with self.subTest(source=source):
-                runner = LocalVolumeRunner([row])
-                report = gpu_collect.run_gpu_ownership(
-                    CONFIG, runner=runner, target_catalog_model=(source, name)
-                )
-                self.assertEqual(expected, report["code"])
+            self.validate([row], proofs, target_catalog_model=("9" * 64, name))
 
     def test_invalid_volume_metadata_and_aliases_are_rejected(self):
         class Nonliteral(str):
@@ -195,85 +192,6 @@ class LocalVolumeOwnershipTests(unittest.TestCase):
                 row["Mounts"][0][field] = value
                 with self.assertRaises(gpu_contract.GPUOwnershipError):
                     self.validate([row], (proof,))
-
-    def test_collector_rechecks_root_and_volumes_with_bounded_projection(
-        self,
-    ):
-        runner = LocalVolumeRunner([volume_container()])
-        result = gpu_collect.run_gpu_ownership(CONFIG, runner=runner)
-        self.assertEqual(result["status"], "ok")
-        self.assertEqual(runner.volume_calls, 2)
-        self.assertEqual(runner.info_calls, 2)
-        probes = [a for a, _t, _m in runner.calls if a[0] == "python3"]
-        self.assertEqual([a[-1] for a in probes], [runner.root, runner.root])
-        self.assertNotIn("json .Options", gpu_collect.VOLUME_INSPECT_FORMAT)
-        self.assertNotIn("Labels", gpu_collect.VOLUME_INSPECT_FORMAT)
-        self.assertIn("if .Options", gpu_collect.VOLUME_INSPECT_FORMAT)
-        self.assertTrue(
-            all(
-                0 < t <= 15 and 0 < m <= gpu_contract.MAX_OUTPUT_BYTES
-                for _a, t, m in runner.calls
-            )
-        )
-
-    def test_metadata_and_root_drift_are_blocked(self):
-        for key, value in (
-            ("created_at", "2026-10-22T00:00:00Z"),
-            ("driver", "plugin"),
-            ("scope", "global"),
-            ("options_empty", False),
-            ("name", "other"),
-            ("mountpoint", "/dev/private"),
-        ):
-            with self.subTest(field=key):
-                runner = LocalVolumeRunner([volume_container()])
-                runner.changed_metadata = lambda row, count: (
-                    row.update({key: value}) if count > 1 else None
-                )
-                report = gpu_collect.run_gpu_ownership(CONFIG, runner=runner)
-                self.assertEqual(report["status"], "blocked")
-                self.assertIn(report["code"], gpu_contract.ERROR_CODES)
-                self.assertNotIn("/dev/private", json.dumps(report))
-        runner = LocalVolumeRunner([volume_container()])
-        runner.changed_root = "/other/docker"
-        self.assertEqual(
-            gpu_collect.run_gpu_ownership(CONFIG, runner=runner)["code"],
-            "gpu_ownership_snapshot_changed",
-        )
-        runner = LocalVolumeRunner([volume_container()])
-        runner.changed_inspect = lambda row: row["Mounts"][0].update(RW=False)
-        self.assertEqual(
-            gpu_collect.run_gpu_ownership(CONFIG, runner=runner)["code"],
-            "gpu_ownership_snapshot_changed",
-        )
-
-    def test_driver_options_missing_metadata_and_volume_bounds_fail_closed(
-        self,
-    ):
-        for options in (False, None, 1):
-            runner = LocalVolumeRunner([volume_container()])
-            runner.changed_metadata = lambda row, _count: row.update(
-                options_empty=options
-            )
-            report = gpu_collect.run_gpu_ownership(CONFIG, runner=runner)
-            self.assertEqual(
-                report["code"], "gpu_ownership_volume_metadata_invalid"
-            )
-        runner = LocalVolumeRunner([volume_container()])
-        runner.changed_metadata = lambda row, _count: row.pop("scope")
-        self.assertEqual(
-            gpu_collect.run_gpu_ownership(CONFIG, runner=runner)["code"],
-            "gpu_ownership_volume_metadata_invalid",
-        )
-        other = volume_container(local_volume_proof("other"))
-        other["Id"] = "5" * 64
-        with mock.patch.object(gpu_contract, "MAX_LOCAL_VOLUMES", 1):
-            runner = LocalVolumeRunner([volume_container(), other])
-            self.assertEqual(
-                gpu_collect.run_gpu_ownership(CONFIG, runner=runner)["code"],
-                "gpu_ownership_volume_limit",
-            )
-            self.assertEqual(runner.volume_calls, 0)
 
 
 if __name__ == "__main__":

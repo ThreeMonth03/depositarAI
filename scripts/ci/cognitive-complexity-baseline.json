@@ -205,8 +205,7 @@
       "render_policy_routes": 21
     },
     "search/operations/deployment/gpu/collect.py": {
-      "bounded_runner": 17,
-      "run_gpu_ownership": 18
+      "bounded_runner": 17
     },
     "search/operations/deployment/gpu/snapshot.py": {
       "_local_volume_names": 16,
@@ -216,14 +215,6 @@
       "_device_requests": 16,
       "_observed_mounts": 21,
       "_declared_binds": 17
-    },
-    "search/operations/deployment/inference.py": {
-      "_authority": 17
-    },
-    "search/operations/deployment/inference_runtime.py": {
-      "_mounts": 19,
-      "_validated_container_index": 20,
-      "_validate_network_topology": 25
     },
     "search/operations/deployment/k3s_affinity.py": {
       "shim_descendants": 17

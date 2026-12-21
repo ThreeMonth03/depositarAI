@@ -1764,9 +1764,8 @@ writer 交接分別依 #710 後續階段執行。
 [模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)
 說明 Docker lease、封存裝置與掛載的限制。k3s 偵測 NVIDIA handler 只配置其
 containerd，RuntimeClass 本身不分配裝置。外掛使用 NVML，裝置可能已開啟但沒有
-CUDA compute PID。Docker `status` 用宿主 compute UUID/PID 比對封存容器，故
-k3s CUDA 工作會觸發 `gpu_ownership_unknown_compute_pid`；它無法證明 NVML
-持有者已離開。使用既有 k3s handler，保留共享 NVIDIA Toolkit、Docker 與
+CUDA compute PID。交接盤點須確認 NVML 裝置持有者已離開。
+使用既有 k3s handler，保留共享 NVIDIA Toolkit、Docker 與
 containerd 配置。
 
 另獲協調者批准和證明跨 runtime ownership 後，Docker 操作者透過已核准

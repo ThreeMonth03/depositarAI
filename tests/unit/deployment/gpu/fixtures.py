@@ -1,14 +1,10 @@
-"""GPU ownership fixtures fixtures and regressions."""
+"""Fixtures for the pure GPU snapshot validator."""
 
 from __future__ import annotations
 
-import copy
-import json
-from dataclasses import asdict
 from pathlib import Path
 
 from search.operations.config import GPUConfig, ProductConfig
-from search.operations.deployment.gpu import collect as gpu_collect
 from search.operations.deployment.gpu import contract as gpu_contract
 
 UUIDS = tuple(
@@ -128,88 +124,6 @@ def trace_bff(source, identifier=CPU_ID):
     return row
 
 
-class FakeRunner:
-    def __init__(self, containers=(), *, compute="", pids=None):
-        self.containers = {row["Id"]: copy.deepcopy(row) for row in containers}
-        self.compute = compute
-        self.pids = {} if pids is None else pids
-        self.calls = []
-        self.ps_count = 0
-        self.inspect_count = {}
-        self.new_ids = None
-        self.changed_inspect = None
-        self.result_override = None
-        self.default_runtime = "runc"
-
-    def __call__(self, argv, *, timeout, max_bytes):
-        self.calls.append((argv, timeout, max_bytes))
-        if self.result_override is not None:
-            return self.result_override
-        if argv[0] == "nvidia-smi":
-            result = self._nvidia_output(argv)
-        elif argv[0] == "python3":
-            result = self._python_probe_output(argv)
-        else:
-            result = self._docker_output(argv)
-        return gpu_contract.CommandResult(0, result)
-
-    def _nvidia_output(self, argv):
-        if argv[1] == "--query-gpu=uuid,index":
-            return INVENTORY
-        return self.compute
-
-    def _python_probe_output(self, argv):
-        if argv[1:4] != ["-I", "-S", "-B"]:
-            raise AssertionError("metadata probe must use isolated Python")
-        return "ok\n"
-
-    def _docker_output(self, argv):
-        if (
-            tuple(argv[: len(gpu_collect.DOCKER_PREFIX)])
-            != gpu_collect.DOCKER_PREFIX
-        ):
-            raise AssertionError("wrong local Docker command prefix")
-        command = argv[len(gpu_collect.DOCKER_PREFIX)]
-        if command == "info":
-            return json.dumps(
-                {"OSType": "linux", "DefaultRuntime": self.default_runtime}
-            )
-        if command == "ps":
-            return self._docker_ps_output()
-        if command == "inspect":
-            return self._docker_inspect_output(argv[-1])
-        if command == "top":
-            if argv[-2:] != ["-eo", "pid"]:
-                raise AssertionError("top must omit secret command lines")
-            return self.pids[argv[-3]]
-        raise AssertionError("mutating or unsupported Docker command")
-
-    def _docker_ps_output(self):
-        self.ps_count += 1
-        ids = (
-            self.containers
-            if self.ps_count == 1 or self.new_ids is None
-            else self.new_ids
-        )
-        return "\n".join(sorted(ids))
-
-    def _docker_inspect_output(self, identifier):
-        self.inspect_count[identifier] = (
-            self.inspect_count.get(identifier, 0) + 1
-        )
-        row = copy.deepcopy(self.containers[identifier])
-        if (
-            self.inspect_count[identifier] > 1
-            and self.changed_inspect is not None
-        ):
-            self.changed_inspect(row)
-        row["HostConfig"]["DeviceRequests"].append(None)
-        if "VolumeMounts" in row["HostConfig"]:
-            row["HostConfig"]["VolumeMounts"].append(None)
-        row["NVIDIAEnv"].append(None)
-        return json.dumps(row)
-
-
 def local_volume_proof(name="catalog-index", root="/var/lib/docker"):
     return gpu_contract.LocalVolumeProof(
         name=name,
@@ -238,40 +152,3 @@ def volume_container(proof=None):
         }
     ]
     return row
-
-
-class LocalVolumeRunner(FakeRunner):
-    def __init__(self, containers=()):
-        super().__init__(containers)
-        self.root = "/var/lib/docker"
-        self.volume_calls = 0
-        self.info_calls = 0
-        self.changed_metadata = None
-        self.changed_root = None
-
-    def __call__(self, argv, **limits):
-        if (
-            argv[0] == "docker"
-            and argv[len(gpu_collect.DOCKER_PREFIX)] == "volume"
-        ):
-            self.calls.append((argv, limits["timeout"], limits["max_bytes"]))
-            self.volume_calls += 1
-            metadata = asdict(local_volume_proof(argv[-1], self.root))
-            del metadata["docker_root_dir"]
-            if self.changed_metadata is not None:
-                self.changed_metadata(metadata, self.volume_calls)
-            return gpu_contract.CommandResult(0, json.dumps(metadata))
-        result = super().__call__(argv, **limits)
-        if (
-            argv[0] == "docker"
-            and argv[len(gpu_collect.DOCKER_PREFIX)] == "info"
-        ):
-            self.info_calls += 1
-            info = json.loads(result.stdout)
-            info["DockerRootDir"] = (
-                self.changed_root
-                if self.info_calls > 1 and self.changed_root is not None
-                else self.root
-            )
-            return gpu_contract.CommandResult(0, json.dumps(info))
-        return result

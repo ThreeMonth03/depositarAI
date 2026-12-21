@@ -916,24 +916,6 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
             imported_attributes(tree, package),
         )
 
-    def test_external_image_consumers_use_canonical_reader(self):
-        owner = "search.operations.deployment"
-        for name in ("inference",):
-            relative = Path(f"search/operations/deployment/{name}.py")
-            _, package = module_context(relative)
-            tree = ast.parse((ROOT / relative).read_text(encoding="utf-8"))
-            references = dependencies(tree, package) | imported_attributes(
-                tree, package
-            )
-            with self.subTest(consumer=name):
-                self.assertNotIn(
-                    owner + ".inference._image_authority", references
-                )
-                self.assertIn(
-                    owner + ".images.authority.read_completed_images",
-                    references,
-                )
-
 
 class PayloadBoundaryTests(unittest.TestCase):
     def test_payload_owners_keep_admission_and_readers_outside_publication(
