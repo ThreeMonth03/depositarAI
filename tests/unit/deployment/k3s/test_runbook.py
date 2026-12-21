@@ -181,34 +181,8 @@ class RunbookTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.phase2 = HANDBOOK.read_text().split('id="k3s-phase-2"', 1)[1]
-        cls.guard = cls.phase2.split("```bash\n", 1)[1].split("```", 1)[0]
-        route = cls.phase2.split("\n5. ", 1)[1].split("\n6. ", 1)[0]
-        cls.route_rollout, cls.route_rollback = (
-            block.split("```", 1)[0] for block in route.split("```bash\n")[1:]
-        )
-        metrics = cls.phase2.split("\n6. ", 1)[1].split("\n#### ", 1)[0]
-        cls.metrics_retire = metrics.split("```bash\n")[-1].split("```", 1)[0]
-
-    def test_metrics_retirement_deletes_the_two_recorded_claims(self):
-        stubs = r"""
-prometheus_claim=fixture-prometheus
-grafana_claim=fixture-grafana
-kubectl() { printf '%s\n' "$@"; }
-"""
-        result = run_at("2026-12-15 19:55:00", stubs + self.metrics_retire)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            result.stdout.splitlines(),
-            [
-                "-n",
-                "depositarai-metrics",
-                "delete",
-                "pvc",
-                "fixture-prometheus",
-                "fixture-grafana",
-            ],
-        )
+        body = HANDBOOK.read_text().split('id="k3s-maintenance-window"', 1)[1]
+        cls.guard = body.split("```bash\n", 1)[1].split("```", 1)[0]
 
     def test_forward_mutation_obeys_the_window_and_total_budget(self):
         cases = (
@@ -308,90 +282,13 @@ kubectl() { echo "kubectl $*"; }
             ],
         )
 
-    def test_documented_route_rollout_and_rollback(self):
-        stubs = r"""
-SHADOW_VALUES=rehearsal.yaml
-helm() { printf '%s\n' "$@"; }
-kubectl() { :; }
-"""
-        cases = (
-            ("18:56:59", 79, 0, True, True),
-            ("18:56:59", 80, 0, True, False),
-            ("18:56:59", 79, 1, False, False),
-            ("18:57:00", 79, 0, False, False),
-        )
-        for now, usage, expired, measured, allowed in cases:
-            with self.subTest(rollout=now, usage=usage):
-                result = run_at(
-                    f"2026-12-15 {now}",
-                    self.guard
-                    + stubs
-                    + IMAGE_GUARD_STUB
-                    + image_guard()
-                    + release_guard()
-                    + f"image_usage={usage} tls_refusal={expired}\n"
-                    + self.route_rollout,
-                )
-                self.assertEqual(allowed, result.returncode == 0, result)
-                self.assertEqual(
-                    measured, f"Measured {usage}%" in result.stdout
-                )
-                self.assertEqual(
-                    allowed, "route.enabled=true" in result.stdout.splitlines()
-                )
-        for now in ("19:55:00", "19:25:00", "20:45:59"):
-            with self.subTest(rollback=now):
-                result = run_at(
-                    f"2026-12-15 {now}",
-                    self.guard + stubs + self.route_rollback,
-                )
-                self.assertEqual(0, result.returncode, result.stderr)
-                self.assertIn(
-                    "route.enabled=false", result.stdout.splitlines()
-                )
-
-
-class ShadowIndexRunbookTests(unittest.TestCase):
-    def test_client_start_requires_fixture_hit_and_confirmed_write_block(self):
-        phase2 = HANDBOOK.read_text().split('id="k3s-phase-2"', 1)[1]
-        steps = phase2.split("\n   index=depositar-shadow-fixture", 1)[
-            1
-        ].split("\n   kubectl", 1)[0]
-        stubs = read_fixture("shadow_index_responses.sh")
-        for mode in ("ok", "wrong-hit", "no-block"):
-            with self.subTest(mode=mode):
-                result = subprocess.run(
-                    [
-                        "bash",
-                        "-euo",
-                        "pipefail",
-                        "-c",
-                        stubs
-                        + IMAGE_GUARD_STUB
-                        + image_guard()
-                        + release_guard()
-                        + "index=depositar-shadow-fixture"
-                        + steps,
-                        "test",
-                        mode,
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    check=False,
-                )
-                self.assertEqual(mode == "ok", result.returncode == 0, result)
-                self.assertEqual(mode == "ok", "upgraded" in result.stdout)
-
 
 class CpuRunbookTests(unittest.TestCase):
     def setUp(self):
-        phase2 = HANDBOOK.read_text().split(
-            "#### 步驟 3 前的 Pod CPU 設定與回復", 1
-        )[1]
-        phase2 = phase2.split("#### 並行驗收步驟", 1)[0]
+        cpu = HANDBOOK.read_text().split('id="k3s-pod-cpu"', 1)[1]
+        cpu = cpu.split('id="k3s-office-mtls-preflight"', 1)[0]
         self.cpu_apply, _, self.cpu_restore, self.cpu_retire = (
-            block.split("```", 1)[0] for block in phase2.split("```sh\n")[1:]
+            block.split("```", 1)[0] for block in cpu.split("```sh\n")[1:]
         )
         self.state = Path(self.enterContext(TemporaryDirectory()))
         self.checkpoint = self.state / "cpu_manager_state"

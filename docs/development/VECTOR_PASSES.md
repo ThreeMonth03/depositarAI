@@ -100,8 +100,12 @@ wall time、操作者 RSS 峰值以及每個服務的 peak／idle bytes。
 用 build JSON 的 bundle、配方、模型及 cache-hit／computed 數綁定各次量測。
 
 驗收通過後，由協調者依 [k3s 離線準備](../guide/operations.md#k3s-offline-prep)
-核對映像及目標 catalog，並按 [k3s 正式流量切換](../guide/operations.md#k3s-product-cutover)
-完成測試站切換。保留 query readiness、catalog binding 與 Service selector 的驗證證據。
+核對映像及目標 catalog。
+
+新的 catalog 由每日 refresh 上線：19:30 UTC 起建立候選 slot，驗證後在 20:40 UTC 的
+切換窗口改由它服務，步驟見 [k3s refresh 排程](../guide/operations.md#k3s-refresh-retention)。
+
+保留 query readiness、catalog binding 與 Service selector 的驗證證據。
 在辦公室入口用瀏覽器搜尋，記錄該次請求與新版 slot 的繫結，再執行：
 
 ```sh

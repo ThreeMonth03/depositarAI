@@ -1,4 +1,4 @@
-# Render once per claim using the CPU shadow storage inputs in the operations guide.
+# docs/guide/operations.md#k3s-retain-volumes
 apiVersion: v1
 kind: PersistentVolume
 metadata:
