@@ -12,7 +12,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from search.operations import dockerfile
+from search.operations import dockerfile, image_recipes
 from search.operations.shared import private_io
 from search.operations.shared.bounded_process import captured_pipes
 from search.serialization import strict_json
@@ -73,13 +73,12 @@ _PREVIOUS_TEMURIN_SOURCES = frozenset(
 )
 SUPPORTED_ENCODINGS = frozenset({"utf-8", "utf-8-sig", "utf-16", "cp950"})
 HEADER_POLICIES = frozenset({"first_record", "absent"})
+_SOURCE_RECIPE = image_recipes.BUILD_RECIPES["resource-extractor"]
 _SOURCE_FILES = (
-    "Dockerfile",
-    "Dockerfile.dockerignore",
-    "Main.java",
-    "log4j2.xml",
+    _SOURCE_RECIPE.dockerfile,
+    _SOURCE_RECIPE.dockerfile + ".dockerignore",
+    *_SOURCE_RECIPE.inputs,
 )
-_SOURCE_DIRECTORY = Path("deploy/docker/extractor")
 _SOURCE_LABEL = "org.depositarai.extractor.source-sha256"
 _BASE_LABEL = "org.depositarai.extractor.base"
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -354,26 +353,23 @@ def _image_identity(value, source_sha256):
     }
 
 
-def _source_files(source_root):
-    directory = Path(source_root).absolute() / _SOURCE_DIRECTORY
-    if directory.resolve() != directory:
-        raise ExtractorError("document_extractor_source_invalid")
-    descriptor = None
+def _source_file(root, relative):
+    path = root / relative
+    descriptor = private_io.open_directory_path(path.parent)
     try:
-        descriptor = os.open(
-            directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        return private_io.read_file(
+            descriptor, path.name, mode=0o644, max_bytes=128 * 1024
         )
-        return {
-            name: private_io.read_file(
-                descriptor, name, mode=0o644, max_bytes=128 * 1024
-            )
-            for name in _SOURCE_FILES
-        }
+    finally:
+        os.close(descriptor)
+
+
+def _source_files(source_root):
+    root = Path(source_root).absolute()
+    try:
+        return {name: _source_file(root, name) for name in _SOURCE_FILES}
     except (OSError, ValueError):
         raise ExtractorError("document_extractor_source_invalid") from None
-    finally:
-        if descriptor is not None:
-            os.close(descriptor)
 
 
 def source_identity(source_root):
@@ -411,10 +407,10 @@ def build_image(source_root, *, runner=None):
             prefix="depositarai-extractor-build-"
         ) as name:
             context = Path(name)
-            directory = context / _SOURCE_DIRECTORY
-            directory.mkdir(parents=True)
             for filename, raw in files.items():
-                (directory / filename).write_bytes(raw)
+                path = context / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
             result = _call(
                 prefix
                 + [
@@ -428,7 +424,7 @@ def build_image(source_root, *, runner=None):
                     "--tag",
                     tag,
                     "--file",
-                    str(directory / "Dockerfile"),
+                    str(context / _SOURCE_RECIPE.dockerfile),
                     str(context),
                 ],
                 timeout=900,

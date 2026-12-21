@@ -670,31 +670,30 @@ class RuntimeTests(unittest.TestCase):
 
 
 class BuildIdentityTests(unittest.TestCase):
+    recipe_files = (
+        "deploy/docker/extractor/Dockerfile",
+        "deploy/docker/extractor/Dockerfile.dockerignore",
+        "deploy/docker/extractor/Main.java",
+        "deploy/docker/extractor/log4j2.xml",
+        "deploy/docker/extractor/install-jars.sh",
+        "deploy/docker/extractor/jars.lock",
+    )
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.directory = self.root / "deploy/docker/extractor"
-        self.directory.mkdir(parents=True)
-        for filename in (
-            "Dockerfile",
-            "Dockerfile.dockerignore",
-            "Main.java",
-            "log4j2.xml",
-        ):
-            path = self.directory / filename
+        for filename in self.recipe_files:
+            path = self.root / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(filename)
             path.chmod(0o644)
 
     def test_each_recipe_file_byte_is_part_of_the_helper_identity(self):
         baseline = extractor.source_identity(self.root)
-        for name in (
-            "Dockerfile",
-            "Dockerfile.dockerignore",
-            "Main.java",
-            "log4j2.xml",
-        ):
-            path = self.directory / name
+        for name in self.recipe_files:
+            path = self.root / name
             raw = path.read_bytes()
             with self.subTest(name=name):
                 path.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
@@ -705,6 +704,16 @@ class BuildIdentityTests(unittest.TestCase):
                 self.assertEqual(
                     baseline, extractor.source_identity(self.root)
                 )
+
+    def test_shared_tool_installer_does_not_affect_extractor_identity(self):
+        self.assertEqual(extractor._SOURCE_FILES, self.recipe_files)
+        shared = self.root / "scripts/ci/install-common.sh"
+        shared.parent.mkdir(parents=True, exist_ok=True)
+        shared.write_text("# shared installer\n")
+        shared.chmod(0o644)
+        baseline = extractor.source_identity(self.root)
+        shared.write_text("# updated shared installer\n")
+        self.assertEqual(baseline, extractor.source_identity(self.root))
 
     def test_build_uses_only_snapshotted_recipe_and_reuses_matching_image(
         self,
@@ -719,18 +728,7 @@ class BuildIdentityTests(unittest.TestCase):
         self.assertEqual(
             builds, sum(call[0][5] == "build" for call in docker.calls)
         )
-        self.assertEqual(
-            {
-                "deploy/docker/extractor/" + name
-                for name in (
-                    "Dockerfile",
-                    "Dockerfile.dockerignore",
-                    "Main.java",
-                    "log4j2.xml",
-                )
-            },
-            docker.build_context_files,
-        )
+        self.assertEqual(set(self.recipe_files), docker.build_context_files)
         build = next(call[0] for call in docker.calls if call[0][5] == "build")
         self.assertNotIn("--network", build)
         (self.directory / "Main.java").write_text("changed source")

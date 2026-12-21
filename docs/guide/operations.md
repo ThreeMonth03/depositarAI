@@ -2005,28 +2005,53 @@ kubectl -n depositarai-shadow port-forward --address 127.0.0.1 \
   deployment/public-edge 18443:8443
 ~~~
 
-在另一終端設定 `PUBLIC_ORIGIN`（原 HTTPS origin）、`OFFICE_HOST`（SNI
-hostname）、`OFFICE_HTTPS_PORT`（原 URL 的 port，預設 443）、server CA 與測試
+在另一終端設定 `PUBLIC_ORIGIN`（原 HTTPS origin）、server CA 與測試
 client 憑證的私有路徑。在 origin 驗證已登錄的 client、request ID、
 錯誤 authority、同 CA 未登錄的葉憑證和無 client 憑證。
 
 ~~~bash
-set -euo pipefail
-request_id=89abcdef0123456789abcdef01234567
-office_probe() {
-  curl --disable --silent --show-error --max-time 10 --noproxy '*' \
-    --cacert "$TEST_SERVER_CA" \
-    --connect-to "$OFFICE_HOST:$OFFICE_HTTPS_PORT:127.0.0.1:18443" \
-    -H "X-Request-ID: $request_id" "$@" "$PUBLIC_ORIGIN/_edge_healthz"
-}
-approved=(--cert "$TEST_CLIENT_CRT" --key "$TEST_CLIENT_KEY")
-headers=$(office_probe "${approved[@]}" -f -D - -o /dev/null)
-printf '%s\n' "$headers" | tr -d '\r' | grep -ix "X-Request-ID: $request_id"
-test "$(office_probe "${approved[@]}" -H 'Host: invalid.example.test' -o /dev/null -w '%{http_code}')" = 421
-test "$(office_probe --cert "$UNENROLLED_CRT" --key "$UNENROLLED_KEY" -o /dev/null -w '%{http_code}')" = 403
-case "$(office_probe -o /dev/null -w '%{http_code}')" in
-  2??|3??) exit 1 ;;
-esac
+python3 - "$PUBLIC_ORIGIN" "$TEST_SERVER_CA" \
+  "$TEST_CLIENT_CRT" "$TEST_CLIENT_KEY" "$UNENROLLED_CRT" "$UNENROLLED_KEY" <<'PYTHON'
+import socket
+import ssl
+import sys
+from contextlib import closing
+from http.client import HTTPSConnection
+from urllib.parse import urlsplit
+
+origin, ca, client_cert, client_key, unregistered_cert, unregistered_key = sys.argv[1:]
+authority = urlsplit(origin)
+request_id = "89abcdef0123456789abcdef01234567"
+
+def office_probe(host, cert=None, key=None, *, check_request_id=False):
+    context = ssl.create_default_context(cafile=ca)
+    if cert:
+        context.load_cert_chain(cert, key)
+    with socket.create_connection(("127.0.0.1", 18443), timeout=10) as peer:
+        with closing(HTTPSConnection(authority.hostname, context=context)) as conn:
+            conn.sock = context.wrap_socket(peer, server_hostname=authority.hostname)
+            conn.request("GET", "/_edge_healthz", headers={
+                "Host": host, "X-Request-ID": request_id,
+            })
+            with conn.getresponse() as response:
+                if check_request_id and response.getheader("X-Request-ID") != request_id:
+                    raise SystemExit("request ID mismatch")
+                return response.status
+
+if office_probe(authority.netloc, client_cert, client_key, check_request_id=True) != 200:
+    raise SystemExit("registered certificate rejected")
+if office_probe("invalid.example.test", client_cert, client_key) != 421:
+    raise SystemExit("unexpected authority result")
+if office_probe(authority.netloc, unregistered_cert, unregistered_key) != 403:
+    raise SystemExit("unexpected unregistered certificate result")
+try:
+    no_client = office_probe(authority.netloc)
+except ssl.SSLError:
+    pass
+else:
+    if 200 <= no_client < 400:
+        raise SystemExit("request without a certificate accepted")
+PYTHON
 ~~~
 
 最終切換時，在兩個 k3s Redis 和 GPU 就緒、正式 listener 仍閉鎖的情況下，
@@ -3010,7 +3035,17 @@ python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 `loopback_ipv4` 使用 IPv4 loopback 的數字位址。
 
 ```sh
-curl --fail --silent --show-error "http://$loopback_ipv4:18083/healthz"
+python3 - "$loopback_ipv4" <<'PYTHON'
+import sys
+from contextlib import closing
+from http.client import HTTPConnection
+
+with closing(HTTPConnection(sys.argv[1], 18083, timeout=5)) as conn:
+    conn.request("GET", "/healthz")
+    with conn.getresponse() as response:
+        if response.status != 200:
+            raise SystemExit("loopback health check failed")
+PYTHON
 curl --fail --silent --show-error "http://$loopback_ipv4:18083/" | grep -F '<div id="root"></div>'
 ```
 
@@ -3158,7 +3193,7 @@ office_vm_direct_compose pull &&
 office_vm_start_with_retention office_vm_direct_compose
 ```
 
-先用 `curl --cacert "$office_ca" "$public_origin/healthz"` 驗證整條 HTTPS 路徑，
+先用 `curl --cacert "$office_ca" --fail --silent --show-error -o /dev/null "$public_origin/healthz"` 驗證整條 HTTPS 路徑，
 再使用同一 origin 完成 Anubis 挑戰、訪客搜尋、追問與 reset。核對 Anubis 和訪客
 cookie 的 Secure 屬性。從兩個核准來源送出請求，核對 Redis 各自的來源配額；
 加入偽造轉送標頭時，計數應仍落在實際來源。保留經清理的狀態碼、版本與計數，
@@ -3196,10 +3231,26 @@ docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
   nginx -t -c "$edge_nginx_config" &&
 docker compose -f deploy/edge-tls/vm.compose.json exec -T edge \
   nginx -s reload -c "$edge_nginx_config" &&
-curl --cacert "$office_ca" -fsS -D - "$public_origin/healthz"
+python3 - "$public_origin" "$office_ca" <<'PYTHON'
+import ssl
+import sys
+from contextlib import closing
+from http.client import HTTPSConnection
+from urllib.parse import urlsplit
+
+origin = urlsplit(sys.argv[1])
+context = ssl.create_default_context(cafile=sys.argv[2])
+with closing(HTTPSConnection(origin.hostname, origin.port, context=context, timeout=10)) as conn:
+    conn.request("GET", "/healthz", headers={"Host": origin.netloc})
+    with conn.getresponse() as response:
+        if response.status != 200:
+            raise SystemExit("HTTPS health check failed")
+        if response.headers.get_all("Strict-Transport-Security") != ["max-age=86400"]:
+            raise SystemExit("HSTS header mismatch")
+PYTHON
 ```
 
-從外部 HTTPS 回應確認只有一行 `Strict-Transport-Security: max-age=86400`。
+檢查會在外部 HTTPS 回應缺少或重複傳送 `Strict-Transport-Security: max-age=86400` 時失敗。
 若配置驗證失敗，恢復原本的設定檔。僅對實驗室測試主機名
 使用 `--no-hsts`，重新渲染後驗證、重載並檢查 HTTPS 回應的標頭。曾收到標頭的
 瀏覽器會在原期限內繼續要求 HTTPS，因此回退期間也要維持憑證有效。

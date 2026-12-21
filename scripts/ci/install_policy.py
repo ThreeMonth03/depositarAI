@@ -12,6 +12,7 @@ import shlex
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -20,12 +21,27 @@ import yaml
 from scripts.ci import programs_in_strings
 
 BASELINE = Path("scripts/ci/remaining-install-sites.json")
+BASELINE_VERSION = 2
 INSTALLERS = {
     "scripts/ci/install-common.sh": {"download"},
+    "deploy/docker/extractor/install-jars.sh": {"download"},
     "scripts/ci/install-checkout-tests.sh": {"pip"},
     "scripts/ci/install-npm.sh": {"npm"},
     "scripts/ci/install-os-packages.sh": {"apt", "apk"},
     "scripts/ci/install_python_profile.py": {"pip"},
+}
+# Bind probes with generated arguments to their reviewed source. The gateway
+# config contains one URL and two headers. The antibot probe passes the
+# authority as one Host header argument.
+REVIEWED_PYTHON_PROBES = {
+    "tests/integration/public_entry/preflight.py": (
+        "curl",
+        "c7c25a55ea8d33a64548d264ec0237338b3d5fb4f930e69662ce0f5ab4798a02",
+    ),
+    "tests/support/public_entry_antibot.py": (
+        "wget",
+        "c5bd0266cad9a47dd0c8bb5aa9d8fbc444e02e946bd453faa3b65383938327da",
+    ),
 }
 TEXT_SUFFIXES = {
     ".sh",
@@ -53,34 +69,40 @@ COMMANDS = re.compile(
     r"""(?=['"]?(?:[-$/]|https?://|[\w.-]+\.[a-z]))"""
     r")"
 )
-DISCARD_OUTPUT = {
-    "curl": r"""(?:-o['"]?\s*|--output(?:['"]?\s+|=))""",
-    "wget": r"""(?:-O['"]?\s*|--output-document(?:['"]?\s+|=))""",
-}
-PROBE = {
-    command: re.compile(
-        rf"""(?<!\S)['"]?{option}['"]?/dev/null['"]?(?=\s|$)"""
-    )
-    for command, option in DISCARD_OUTPUT.items()
-}
-INFO = re.compile(r"(?<!\S)--(?:version|help)(?=\s|$)")
-CURL_HEAD = re.compile(r"(?<!\S)(?:-I|--head)(?=\s|$)")
-# A printing probe is one whole command, or one plain capture, with no
-# shell operator.
-PROBE_LINE = re.compile(
-    r"(?:(?P<name>[A-Za-z_]\w*)=\$\()?(?P<tool>curl|wget)\s+"
-    r"(?P<args>[^|<>;&`()]*)(?(name)\))"
+# Keep quoting until shell expansion has been ruled out.
+WORD = r"""(?:'[^']*'|"[^"\\$`]*"|[^\s'"\\$`|<>&;(){}\[\]*?])+"""
+SHELL_WORD = re.compile(rf"\s+({WORD})(?=\s|[|<>&;()]|$)")
+SHELL_END = re.compile(rf"\s*(?:\d*>>?\s*{WORD}\s*)*(?=[|&;)]|#|$)")
+SHELL_ARRAY_TOKENS = re.compile(
+    r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.|(?<!\S)#[^\n]*|"""
+    r"""(?P<array>\b[A-Za-z_]\w*\+?=\()|[()]"""
 )
-# Words are quoted or bare text; a bare `$` or backslash fails closed.
-WORD = r"""(?:'[^']*'|"(?:[^"\\$]|\$\{?\w+\}?)*"|[^\s'"\\$])+"""
-PROBE_WORDS = re.compile(rf"\s*(?:{WORD}(?:\s+{WORD})*)?\s*")
+APPENDS_ARGUMENTS = re.compile(
+    r"""(?:^|[/\s'"])(?:xargs|-exec(?:dir)?)['"]?\s"""
+)
+INTERPRETER = r"(?:\S*/)?(?:bash|sh|eval|source)\b"
+INTERPRETER_PIPE = re.compile(rf"\|&?\s*{INTERPRETER}")
+INTERPRETER_SUBSTITUTION = re.compile(
+    rf"(?:^|[;&|]\s*){INTERPRETER}[^;&|]*[<$]\(\s*$"
+)
+URL = re.compile(r"https?://\S+")
 NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 TEXT = re.compile(r"[^@].*")
-WRITE_OUT = re.compile(r"(?!@)(?!.*%output).*")
-# Options that never write a file or read a configuration file.
+DEV_NULL = re.compile("/dev/null")
+HEADER_OUTPUT = re.compile("/dev/null|-")
+WRITE_OUT = re.compile(
+    r"(?!@)(?:[^%]|%%|%\{(?:http_code|(?:time|size)_[a-z_]+)\})*"
+)
+HELM_ACTION = re.compile(
+    r"""{{(?:[^}"`]|"(?:\\.|[^"\\])*"|`[^`]*`|}(?!}))*}}"""
+)
+HELM_DOWNLOAD = re.compile(r"""(?<![\w.-])(curl|wget)(?=[\s"'`]|$)""")
+INFO = {"--version", "--help"}
 PROBE_FLAGS = {
-    "curl": re.compile(r"-[fsSkLI]+|--(?:fail|silent|show-error|head)"),
-    "wget": re.compile(r"-q+|--spider"),
+    "curl": re.compile(
+        r"-[fsSkLIq]+|--(?:fail|silent|show-error|head|disable|globoff|location)"
+    ),
+    "wget": re.compile(r"-q+|--(?:spider|quiet)"),
 }
 PROBE_OPTIONS = {
     "curl": {
@@ -88,26 +110,40 @@ PROBE_OPTIONS = {
         "--connect-timeout": NUMBER,
         "--retry": NUMBER,
         "-H": TEXT,
+        "--header": TEXT,
         "-w": WRITE_OUT,
         "--write-out": WRITE_OUT,
         "--cacert": TEXT,
         "--resolve": TEXT,
+        "--connect-to": TEXT,
+        "--cert": TEXT,
+        "--key": TEXT,
+        "--noproxy": TEXT,
+        "-D": HEADER_OUTPUT,
+        "--dump-header": HEADER_OUTPUT,
         "-X": re.compile(r"GET|HEAD"),
+        "--request": re.compile(r"GET|HEAD"),
+        "-o": DEV_NULL,
+        "--output": DEV_NULL,
     },
-    "wget": {"-T": NUMBER, "--timeout=": NUMBER},
+    "wget": {
+        "-T": NUMBER,
+        "--timeout": NUMBER,
+        "--header": TEXT,
+        "-O": DEV_NULL,
+        "--output-document": DEV_NULL,
+        "-o": DEV_NULL,
+        "--output-file": DEV_NULL,
+        "-a": DEV_NULL,
+        "--append-output": DEV_NULL,
+    },
 }
-# Keywords and helpers that keep the output of an argument list.
-CAPTURE = {
-    "stdout",
-    "stderr",
-    "capture_output",
-    "check_output",
-    "getoutput",
-    "getstatusoutput",
-}
+WGET_BODY_DISCARD = {"-O", "--output-document", "--spider"}
+WGET_LOG_DISCARD = {"-o", "--output-file", "-a", "--append-output", "--quiet"}
 FENCE = re.compile(
-    r"(?ms)^([ \t]*)\x60{3,}(?:sh|bash|shell|zsh|console|make|dockerfile)"
-    r"[^\n]*\n(.*?)^\1\x60{3,}[ \t]*$"
+    r"(?ms)^([ \t]*)(?P<fence>(?P<marker>\x60|~)(?P=marker){2,})"
+    r"(?:sh|bash|shell|zsh|console|make|dockerfile)[^\n]*\n"
+    r"(?P<body>.*?)^\1(?P=fence)(?P=marker)*[ \t]*$"
 )
 RUN = re.compile(r"(?i)^\s*RUN\s+(.*)$")
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
@@ -122,13 +158,15 @@ class Site(NamedTuple):
 
 
 class Argv(str):
-    """A joined argument list; ``plain`` when no caller keeps its output."""
+    """Keep literal argument boundaries in a searchable command line."""
 
-    plain: bool
+    words: list[str]
+    literal: bool
 
-    def __new__(cls, text: str, plain: bool):
-        argv = super().__new__(cls, text)
-        argv.plain = plain
+    def __new__(cls, words: list[str], *, literal: bool = True):
+        argv = super().__new__(cls, " ".join(words))
+        argv.words = words
+        argv.literal = literal
         return argv
 
 
@@ -149,132 +187,225 @@ def logical_lines(source: str, start: int = 1):
         yield " ".join(parts), first
 
 
-def probe_options(tool: str, argv: list[str]) -> bool:
+def shell_args(tail: str) -> list[str]:
+    args = []
+    offset = 0
+    while not (end := SHELL_END.match(tail, offset)):
+        word = SHELL_WORD.match(tail, offset)
+        if word is None:
+            return []
+        args.append(shlex.split(word[1])[0])
+        offset = word.end()
+    return [] if INTERPRETER_PIPE.match(tail, end.end()) else args
+
+
+def probe_arguments(tool: str, argv: list[str]):
     words = iter(argv)
     for word in words:
-        if not word.startswith("-") or PROBE_FLAGS[tool].fullmatch(word):
+        if not word.startswith("-") or word in INFO:
+            yield word, ""
             continue
-        name, equals, value = word.partition("=")
-        pattern = PROBE_OPTIONS[tool].get(name + equals)
-        if pattern is None:
-            return False
-        if not equals:
-            value = next(words, None)
-        if value is None or not pattern.fullmatch(value):
-            return False
-    # Wget saves the response unless it only checks that the URL exists.
-    return tool == "curl" or "--spider" in argv
+        if PROBE_FLAGS[tool].fullmatch(word):
+            yield word, ""
+            continue
+        if word.startswith("--"):
+            name, equals, value = word.partition("=")
+        else:
+            name, value = word[:2], word[2:]
+            equals = ""
+        if not equals and not value:
+            value = next(words, "")
+        pattern = PROBE_OPTIONS[tool].get(name)
+        if pattern is None or not pattern.fullmatch(value):
+            raise ValueError("unrecognized probe argument")
+        yield name, value
 
 
-def prints_response(line: str) -> bool:
-    shape = PROBE_LINE.fullmatch(line)
-    if shape is None or not PROBE_WORDS.fullmatch(shape["args"]):
+def is_probe(tool: str, argv: list[str]) -> bool:
+    try:
+        arguments = list(probe_arguments(tool, argv))
+    except ValueError:
         return False
-    return probe_options(shape["tool"], shlex.split(shape["args"]))
+    flags = {name for name, _ in arguments if name.startswith("-")}
+    if flags & INFO:
+        return True
+    targets = [name for name, _ in arguments if not name.startswith("-")]
+    if not targets or not all(URL.fullmatch(target) for target in targets):
+        return False
+    if tool == "wget":
+        quiet = not flags.isdisjoint(WGET_LOG_DISCARD) or any(
+            flag.startswith("-q") for flag in flags
+        )
+        return quiet and not flags.isdisjoint(WGET_BODY_DISCARD)
+    # Both a regular transfer and HEAD can write a response to stdout.
+    # Curl binds each output option to one URL argument.
+    return len(targets) == 1 and bool(flags & {"-o", "--output"})
 
 
-def is_probe(tool: str, line: str, end: int, *, plain: bool) -> bool:
-    # Discarded responses and HEAD requests are runtime probes.
-    args = re.split(r"\s+(?:&&|\|\||[|;])", line[end:])[0]
-    return bool(
-        INFO.search(args)
-        or (tool == "curl" and CURL_HEAD.search(args))
-        or PROBE[tool].search(args)
-        or (plain and prints_response(line))
-    )
+def site(path: str, command: str, line: str) -> Site:
+    fingerprint = hashlib.sha256(" ".join(line.split()).encode()).hexdigest()
+    return Site(path, command, fingerprint)
 
 
 def command_sites(path: str, text: str, start: int):
-    plain = getattr(text, "plain", True)
     for line, lineno in logical_lines(text, start):
         line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        for match in COMMANDS.finditer(line):
-            kind = match.lastgroup
-            assert kind is not None
-            command = match[kind]
-            if kind in INSTALLERS.get(path, ()):
-                continue
-            if kind == "download" and is_probe(
-                command, line, match.end(), plain=plain
-            ):
-                continue
-            fingerprint = hashlib.sha256(
-                " ".join(line.split()).encode()
-            ).hexdigest()
-            yield Site(path, command, fingerprint), lineno
+        if line and not line.startswith("#"):
+            for command in site_commands(path, text, line):
+                yield site(path, command, line), lineno
 
 
-def plain_argv(tree: ast.AST) -> set[int]:
-    """Literal argument lists given alone to a call that keeps no output."""
-    plain = set()
-    for call in ast.walk(tree):
-        if not isinstance(call, ast.Call) or len(call.args) > 1:
+def shell_array_spans(text: str):
+    opening = None
+    depth = 0
+    for token in SHELL_ARRAY_TOKENS.finditer(text):
+        if token.lastgroup == "array":
+            if opening is None:
+                opening = token
+            depth += 1
+        elif opening is not None and token[0] in {"(", ")"}:
+            depth += 1 if token[0] == "(" else -1
+            if depth == 0:
+                yield opening, token.start(), token.end()
+                opening = None
+    if opening is not None:
+        yield opening, len(text), len(text)
+
+
+def shell_array_sites(path: str, text: str, start: int):
+    parts = []
+    offset = 0
+    for opening, close, end in shell_array_spans(text):
+        lineno = start + text.count("\n", 0, opening.start())
+        body = " ".join(
+            line
+            for line, _ in logical_lines(text[opening.end() : close])
+            if not line.lstrip().startswith("#")
+        )
+        # Array elements may become only part of a later command.
+        yield from command_sites(path, Argv([body], literal=False), lineno)
+        parts.append(text[offset : opening.start()])
+        parts.append(re.sub(r"[^\n]", " ", text[opening.start() : end]))
+        offset = end
+    return "".join([*parts, text[offset:]])
+
+
+def site_commands(path: str, text: str, line: str):
+    allowed = INSTALLERS.get(path, ())
+    bare = line.strip("'\"")
+    if not path.endswith(".py") and bare in {"curl", "wget"}:
+        if "download" not in allowed:
+            yield bare
+        return
+    for match in COMMANDS.finditer(line):
+        kind = match.lastgroup
+        assert kind is not None
+        if kind in allowed:
             continue
-        keywords = {keyword.arg for keyword in call.keywords}
-        function = getattr(call.func, "attr", getattr(call.func, "id", None))
-        if None in keywords or CAPTURE & (keywords | {function}):
+        command = match[kind]
+        if kind == "download" and is_probe(
+            command, download_args(text, command, line, match)
+        ):
             continue
-        for value in [*call.args, *(item.value for item in call.keywords)]:
-            if isinstance(value, (ast.List, ast.Tuple)) and all(
-                isinstance(item, ast.Constant) and isinstance(item.value, str)
-                for item in value.elts
-            ):
-                plain.add(id(value))
-    return plain
+        yield command
+
+
+def download_args(
+    text: str, tool: str, line: str, match: re.Match[str]
+) -> list[str]:
+    prefix = line[: match.start()]
+    if APPENDS_ARGUMENTS.search(prefix) or INTERPRETER_SUBSTITUTION.search(
+        prefix
+    ):
+        return []
+    if isinstance(text, Argv):
+        if text.literal:
+            for index, word in enumerate(text.words):
+                if word.rsplit("/", 1)[-1] == tool:
+                    return text.words[index + 1 :]
+        return []
+    return shell_args(line[match.end("download") :].lstrip("'\""))
+
+
+def python_argv(
+    node: ast.List | ast.Tuple, parent: ast.AST, argv_tools: re.Pattern[str]
+) -> Argv | None:
+    args = [programs_in_strings.literal(el)[0] or "$value" for el in node.elts]
+    if not any(argv_tools.fullmatch(arg.rsplit("/", 1)[-1]) for arg in args):
+        return None
+    literal = (
+        isinstance(node, ast.List)
+        and isinstance(parent, ast.Call)
+        and all(
+            isinstance(el, ast.Constant) and isinstance(el.value, str)
+            for el in node.elts
+        )
+    )
+    return Argv(args, literal=literal)
+
+
+def python_text(node: ast.AST, parent: ast.AST | None) -> str:
+    text, parameters = programs_in_strings.literal(node)
+    if text in {"curl", "wget"}:
+        return ""
+    if parameters or isinstance(
+        parent,
+        (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.BinOp, ast.NamedExpr),
+    ):
+        return Argv([text], literal=False)
+    return text
 
 
 def python_commands(path: str, source: str, *, argv_tools):
     tree = ast.parse(source, filename=path)
-    plain = plain_argv(tree)
-    skip = {
-        id(part)
+    parents = {
+        child: node
         for node in ast.walk(tree)
-        if isinstance(node, ast.JoinedStr)
-        for part in node.values
+        for child in ast.iter_child_nodes(node)
     }
-    skip.update(
-        id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)
-    )
-    for node in ast.walk(tree):
-        if id(node) in skip:
+    for node, parent in parents.items():
+        if isinstance(parent, (ast.JoinedStr, ast.Expr)):
             continue
         if isinstance(node, (ast.List, ast.Tuple)):
-            args = [programs_in_strings.literal(el)[0] for el in node.elts]
-            if any(
-                argv_tools.fullmatch(arg.rsplit("/", 1)[-1]) for arg in args
-            ):
-                yield (
-                    Argv(
-                        " ".join(arg or "$value" for arg in args),
-                        id(node) in plain,
-                    ),
-                    node.lineno,
-                )
+            owner = (
+                parents[parent] if isinstance(parent, ast.keyword) else parent
+            )
+            text = python_argv(node, owner, argv_tools)
         elif isinstance(node, (ast.Constant, ast.JoinedStr)):
-            text, _ = programs_in_strings.literal(node)
-            if text:
-                yield text, node.lineno
+            text = python_text(node, parent)
+        else:
+            continue
+        if text:
+            yield text, node.lineno
+
+
+def heredoc_body(
+    lines: Iterator[tuple[str, int]], terminator: str, start: int
+) -> str:
+    parts = []
+    previous = start
+    for line, lineno in lines:
+        if line.strip() == terminator:
+            break
+        parts.extend(("\n" * (lineno - previous), line))
+        previous = lineno
+    return "".join(parts)
 
 
 def docker_commands(source: str):
-    terminator = None
-    for line, lineno in logical_lines(source):
-        if terminator:
-            if line.strip() == terminator:
-                terminator = None
-            else:
-                yield line, lineno
-        elif match := RUN.match(line):
-            command = DOCKER_FLAGS.sub("", match[1])
-            if script := HEREDOC.search(command):
-                yield command[: script.start()], lineno
-                terminator = script[1]
-            elif command.startswith("["):
-                yield " ".join(json.loads(command)), lineno
-            else:
-                yield command, lineno
+    lines = logical_lines(source)
+    for line, lineno in lines:
+        match = RUN.match(line)
+        if match is None:
+            continue
+        command = DOCKER_FLAGS.sub("", match[1])
+        if script := HEREDOC.search(command):
+            yield command[: script.start()], lineno
+            yield heredoc_body(lines, script[1], lineno), lineno
+        elif command.startswith("["):
+            yield Argv(json.loads(command)), lineno
+        else:
+            yield command, lineno
 
 
 def command_blocks(path: str, source: str, *, argv_tools=ARGV_TOOLS):
@@ -288,7 +419,7 @@ def command_blocks(path: str, source: str, *, argv_tools=ARGV_TOOLS):
                 yield node.value, node.start_mark.line + 1
     elif file.suffix == ".md":
         for match in FENCE.finditer(source):
-            yield match[2], source.count("\n", 0, match.start(2)) + 1
+            yield match["body"], source.count("\n", 0, match.start("body")) + 1
     elif is_dockerfile(file):
         yield from docker_commands(source)
     else:
@@ -303,10 +434,21 @@ def is_dockerfile(path: Path) -> bool:
     )
 
 
+def reviewed_probe_lines(path: str, source: str, digest: str) -> range:
+    for node in ast.walk(ast.parse(source, filename=path)):
+        if isinstance(node, (ast.FunctionDef, ast.List)):
+            region = ast.get_source_segment(source, node)
+            if region and (
+                hashlib.sha256(region.encode()).hexdigest() == digest
+            ):
+                return range(node.lineno, (node.end_lineno or node.lineno) + 1)
+    return range(0)
+
+
 def scan(path: str, source: str):
     file = Path(path)
     if not (
-        file.suffix in TEXT_SUFFIXES | {".py", ".md"}
+        file.suffix in TEXT_SUFFIXES | {".py", ".md", ".tpl"}
         or file.name.lower() in {"makefile", "gnumakefile"}
         or is_dockerfile(file)
         or source.startswith(
@@ -318,8 +460,31 @@ def scan(path: str, source: str):
         r"\b(?:pip[0-9.]*|npm|curl|wget|apt-get|apk|gh)\b", source
     ):
         return
+    if "templates" in file.parts and "{{" in source:
+        source = yield from template_downloads(path, source)
+    tool, digest = REVIEWED_PYTHON_PROBES.get(path, ("", ""))
+    reviewed = (
+        reviewed_probe_lines(path, source, digest) if digest else range(0)
+    )
     for block, lineno in command_blocks(path, source):
-        yield from command_sites(path, block, lineno)
+        if not isinstance(block, Argv):
+            block = yield from shell_array_sites(path, block, lineno)
+        for finding, line in command_sites(path, block, lineno):
+            if finding.command != tool or line not in reviewed:
+                yield finding, line
+
+
+def template_downloads(path: str, source: str):
+    # The renderer can assemble arguments across actions and variables.
+    # A downloader in an action has no proven literal argument list.
+    def mask(action: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", action[0])
+
+    for action in HELM_ACTION.finditer(source):
+        lineno = source.count("\n", 0, action.start()) + 1
+        for match in HELM_DOWNLOAD.finditer(action[0]):
+            yield site(path, match[1], action[0]), lineno
+    return HELM_ACTION.sub(mask, source)
 
 
 def git(repo: Path, *args: str) -> str:
@@ -333,9 +498,21 @@ def inventory(repo: Path):
             yield from scan(path, file.read_text(errors="replace"))
 
 
-def read_baseline(source: str) -> Counter[Site]:
+def baseline_document(source: str, *, legacy: bool = False):
+    document = json.loads(source)
+    if legacy and isinstance(document, list):
+        return 1, document
+    if (
+        not isinstance(document, dict)
+        or document.get("version") != BASELINE_VERSION
+    ):
+        raise ValueError(f"{BASELINE}: unsupported policy version")
+    return document["version"], document["sites"]
+
+
+def baseline_counts(rows) -> Counter[Site]:
     result: Counter[Site] = Counter()
-    for path, command, fingerprint, count, phase in json.loads(source):
+    for path, command, fingerprint, count, phase in rows:
         site = Site(path, command, fingerprint)
         if (
             site in result
@@ -352,8 +529,13 @@ def read_baseline(source: str) -> Counter[Site]:
 def inherited(repo: Path, ref: str, listed: Counter[Site]) -> Counter[Site]:
     base = git(repo, "merge-base", "--", ref, "HEAD").strip()
     if git(repo, "ls-tree", base, "--", str(BASELINE)):
-        return read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
-    # Adoption can only register occurrences already present on the base.
+        version, rows = baseline_document(
+            git(repo, "show", f"{base}:{BASELINE}"), legacy=True
+        )
+        if version == BASELINE_VERSION:
+            return baseline_counts(rows)
+    # When adopting the policy, count only exact sites present on the base.
+    # Once both trees use the same version, the baseline can only shrink.
     counts: Counter[Site] = Counter()
     for path in sorted({site.path for site in listed}):
         if git(repo, "ls-tree", base, "--", path):
@@ -380,7 +562,8 @@ def ratchet(sites, listed: Counter[Site], previous: Counter[Site]):
 
 
 def repository_errors(repo: Path, base: str | None = None):
-    listed = read_baseline((repo / BASELINE).read_text())
+    _, rows = baseline_document((repo / BASELINE).read_text())
+    listed = baseline_counts(rows)
     previous = inherited(
         repo, base or os.getenv("BASE_SHA") or "origin/main", listed
     )
@@ -390,7 +573,8 @@ def repository_errors(repo: Path, base: str | None = None):
 def prune(repo: Path) -> list[str]:
     path = repo / BASELINE
     source = path.read_text()
-    listed = read_baseline(source)
+    version, previous_rows = baseline_document(source)
+    listed = baseline_counts(previous_rows)
     sites = list(inventory(repo))
     observed = Counter(site for site, _ in sites)
     errors = list(ratchet(sites, listed & observed, listed))
@@ -398,11 +582,13 @@ def prune(repo: Path) -> list[str]:
         return errors
     rows = [
         [name, command, fingerprint, count, phase]
-        for name, command, fingerprint, _, phase in json.loads(source)
+        for name, command, fingerprint, _, phase in previous_rows
         if (count := observed[Site(name, command, fingerprint)])
     ]
-    entries = ",\n".join("  " + json.dumps(row) for row in rows)
-    path.write_text("[\n" + entries + "\n]\n" if entries else "[]\n")
+    entries = ",\n".join("    " + json.dumps(row) for row in rows)
+    path.write_text(
+        f'{{\n  "version": {version},\n  "sites": [\n{entries}\n  ]\n}}\n'
+    )
     return []
 
 

@@ -63,6 +63,21 @@ class AntibotTests(unittest.TestCase):
         self.assertEqual(plan["apisix_overrides"], {})
         self.assertEqual(plan["entry_service"], "public-entry")
 
+    def test_healthcheck_passes_the_authority_as_one_wget_argument(self):
+        edge = self.plan()["services"]["public-edge"]
+        self.assertEqual(
+            edge["healthcheck"]["test"],
+            [
+                "CMD",
+                "wget",
+                "-q",
+                "-O",
+                "/dev/null",
+                "--header=Host: public.example.org:9443",
+                "http://127.0.0.1:8080/_edge_healthz",
+            ],
+        )
+
     def test_only_outer_entry_publishes_loopback_and_services_are_bounded(
         self,
     ):

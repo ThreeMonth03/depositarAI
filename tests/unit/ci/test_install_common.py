@@ -1,5 +1,6 @@
 """Shared CI tool installer behaviour."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -17,3 +18,19 @@ def test_installed_tool_root_stays_readable_for_other_users(tmp_path):
         check=True,
     )
     assert result.stdout.strip() == "755"
+
+
+def test_downloader_refuses_extra_arguments(tmp_path, monkeypatch):
+    stub = tmp_path / "curl"
+    stub.write_text("#!/bin/sh\ntouch curl-called\n")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    url = "https://example.test/archive"
+    result = subprocess.run(
+        ["bash", str(COMMON), url, "0" * 64, "archive", "--verbose"],
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert not (tmp_path / "curl-called").exists()

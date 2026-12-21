@@ -58,3 +58,4 @@
 !deploy/config/web-nginx/intranet-allow.conf
 !scripts/ci/install-os-packages.sh
 !scripts/ci/os-packages/alpine.packages
+!scripts/ci/install-npm.sh

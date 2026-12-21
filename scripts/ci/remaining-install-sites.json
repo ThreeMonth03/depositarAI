@@ -1,14 +1,11 @@
-[
-  ["deploy/docker/api/Dockerfile", "pip", "33964d728e6d7181f95c1d74d08b5ce3b99edd3ae2e7f3f95df411ce7a36a765", 1, 4],
-  ["deploy/docker/api/Dockerfile", "pip", "85eefb4eaec48f48c656a7b87a7833f7f671e3bad05a7b669e8d8f4ab71a97c5", 1, 4],
-  ["deploy/docker/extractor/Dockerfile", "curl", "e30a95faa07785f1f36038c1efe52bfcf4eeb9cd3e52fc965cdc5cb80a1043fb", 1, 4],
-  ["deploy/docker/web-nginx/Dockerfile", "npm", "9514b3517c824a0127f135c25784c58557b6a032b154a5a28b501578c90fc70e", 1, 4],
-  ["deploy/docker/web/Dockerfile", "pip", "b1099cf315a4412fbb4c315f52dbf7b553ee73c2f8b5beaf53e1511502b1042c", 1, 4],
-  ["docs/guide/operations.md", "curl", "0cef0182346cb175d914acdf1dc8351b283dbf1e1c7bf6c9cc0c43abc7892612", 1, 5],
-  ["docs/guide/operations.md", "curl", "15f64dc44f648ac54d0d7f124113c0df8437332c55078bdc8b1462d53eaa872c", 1, 5],
-  ["docs/guide/operations.md", "curl", "27f686db377c7f3fafaee0cb521194e4b809e02301585c4e48174f2ff4610691", 1, 5],
-  ["docs/guide/operations.md", "curl", "63fd0fceab09e9498348098eaa3a746c8c1fad36900896e956d7741500844834", 1, 5],
-  ["search/operations/documents/source.py", "curl", "4c1fd0beaf863dd5887940b2ff897971e5859a87709e9b57e72d09575b44902b", 1, 5],
-  ["tests/test_validate_catalog_compose.py", "curl", "787072751e643ba6d35d1408875efc1e6b0ab2e4fb6d66de2643b1fa2e3cdfaa", 1, 4],
-  ["tests/unit/operations/documents/test_source.py", "curl", "725e46e8507c309ca43575680874482f34bc0655d52b51c7ec3b7c1dcbb7c0a3", 1, 5]
-]
+{
+  "version": 2,
+  "sites": [
+    ["docs/guide/operations.md", "curl", "0cef0182346cb175d914acdf1dc8351b283dbf1e1c7bf6c9cc0c43abc7892612", 1, 5],
+    ["docs/guide/operations.md", "curl", "27f686db377c7f3fafaee0cb521194e4b809e02301585c4e48174f2ff4610691", 1, 5],
+    ["docs/guide/operations.md", "curl", "63fd0fceab09e9498348098eaa3a746c8c1fad36900896e956d7741500844834", 1, 5],
+    ["docs/guide/operations.md", "curl", "aac2642cbca843c5961a856a37e44aa898758c6cef5b2ac1757c3593816166b5", 1, 5],
+    ["search/operations/documents/source.py", "curl", "4c1fd0beaf863dd5887940b2ff897971e5859a87709e9b57e72d09575b44902b", 1, 5],
+    ["tests/unit/operations/documents/test_source.py", "curl", "725e46e8507c309ca43575680874482f34bc0655d52b51c7ec3b7c1dcbb7c0a3", 1, 5]
+  ]
+}

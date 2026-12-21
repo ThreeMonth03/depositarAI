@@ -94,18 +94,21 @@ Review frozen OpenSearch inputs under the catalog recipe rules tracked in
 `npm ci`, `npm install`, `apt-get install`, and `apk add`, and direct
 downloads via `curl`, `wget`, or `gh release download`. It scans tracked
 shell, Makefiles, workflow commands, Python strings and argument lists,
-Dockerfile `RUN` instructions, and shell examples in Markdown. The policy
-allows specific installer files, information and HEAD requests, and responses
-discarded to `/dev/null`. A command that prints the response is a probe only
-when it is the whole line, or a plain `NAME=$(...)` capture, without pipes,
-redirects, substitutions or command lists. It may use only options that never
-write a file or read a configuration, and `wget` also needs `--spider`. A
-Python argument list qualifies only when it is literal and is the sole input
-of a call that keeps no output.
+Dockerfile `RUN` instructions, Helm template actions, and shell examples in
+Markdown. The policy allows reviewed installers and probes with literal
+arguments and allowlisted options. A curl probe directs its transfer output
+to `/dev/null`. It may print headers with `--dump-header -` or use write-out
+for HTTP status, timing, and size fields. Wget requires a literal target,
+response discard or spider mode, and quiet mode or a log destination of
+`/dev/null`.
+Python argument lists must be passed directly to a call. The reviewed gateway
+and antibot probes bind their generated arguments to exact source regions.
+Standalone help and version commands are allowed.
+The extractor verifies each JAR against its own lock. Shared tool-installer
+edits leave the extractor recipe identity unchanged.
 
 `scripts/ci/remaining-install-sites.json` records inherited sites by path,
-command, fingerprint, count, and planned removal phase. For example, the
-web-nginx Dockerfile still has an inline npm install. The document source
+command, fingerprint, count, and planned removal phase. The document source
 fetcher retains its bounded runtime download of public data. The hosted
 handbook uses `scripts/ci/docs-env.sh` to install the locked `docs` profile.
 When you remove a retained command, run

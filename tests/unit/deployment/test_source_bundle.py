@@ -686,6 +686,12 @@ class SourceBundlePlanTests(unittest.TestCase):
                     IMAGE,
                     {"Id": IMAGE, "Config": {"Labels": actual}},
                 )
+        with self.assertRaisesRegex(
+            bundle.SourceBundleError, "image_labels_changed"
+        ):
+            bundle.validate_built_image(
+                plan, "conversation-api", IMAGE, {"Id": IMAGE, "Config": []}
+            )
         for reference in ("image:latest", "sha256:" + "B" * 64, True):
             with self.assertRaisesRegex(
                 bundle.SourceBundleError, "image_id_invalid"
@@ -879,6 +885,24 @@ class SourceBundleStageTests(unittest.TestCase):
                         self.repo, revision, operator_revision=operator
                     ),
                 )
+
+    def test_historical_recipe_rejects_dictionary_unpacking(self):
+        path = self.repo / image_recipes.RECIPE_PATH
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("PRESET = {}\nRECIPES = {**PRESET}\n")
+        self.git("add", ".")
+        self.commit()
+        revision = self.git("rev-parse", "HEAD").strip()
+        (self.repo / "README").write_text("Operator fixture\n")
+        self.git("add", ".")
+        self.commit()
+        operator = self.git("rev-parse", "HEAD").strip()
+        with self.assertRaisesRegex(
+            bundle.SourceBundleError, "historical_recipes_invalid"
+        ):
+            bundle.committed_source_plan(
+                self.repo, revision, operator_revision=operator
+            )
 
     def test_committed_plan_rejects_dirty_or_different_revision(
         self,

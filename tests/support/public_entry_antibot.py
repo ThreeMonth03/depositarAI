@@ -152,10 +152,13 @@ def _compose_antibot(config, origin, signing_key, *, uid, gid):
                 ],
                 "healthcheck": {
                     "test": [
-                        "CMD-SHELL",
-                        "wget -q -O /dev/null --header='Host: "
-                        + origin.netloc
-                        + "' http://127.0.0.1:8080/_edge_healthz",
+                        "CMD",
+                        "wget",
+                        "-q",
+                        "-O",
+                        "/dev/null",
+                        f"--header=Host: {origin.netloc}",
+                        "http://127.0.0.1:8080/_edge_healthz",
                     ],
                     "interval": "5s",
                     "timeout": "3s",

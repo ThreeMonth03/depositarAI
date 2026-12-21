@@ -19,9 +19,6 @@
     "scripts/ci/fix_forward_rate.py": {
       "measure": 21
     },
-    "scripts/ci/install_policy.py": {
-      "python_commands": 23
-    },
     "scripts/ci/programs_in_strings.py": {
       "python_strings": 17,
       "shell_heredocs": 24

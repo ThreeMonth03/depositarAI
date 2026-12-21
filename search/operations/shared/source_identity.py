@@ -84,6 +84,16 @@ def require_clean_revision(repo_root: Path, runner=None) -> str:
     return revision
 
 
+def _matches_archive_file(
+    source: tarfile.TarFile, member: tarfile.TarInfo, path: Path
+):
+    contents = source.extractfile(member) if member.isfile() else None
+    if contents is None:
+        return False
+    with contents:
+        return path.read_bytes() == contents.read()
+
+
 def verify_archive_revision(root, revision, expected_sha256):
     """Match a source mount to an independently pinned Git archive."""
     archive = root / ".source.tar"
@@ -106,9 +116,6 @@ def verify_archive_revision(root, revision, expected_sha256):
                 if member.isdir():
                     if not path.is_dir():
                         return False
-                elif (
-                    not member.isfile()
-                    or path.read_bytes() != source.extractfile(member).read()
-                ):
+                elif not _matches_archive_file(source, member, path):
                     return False
             return not paths

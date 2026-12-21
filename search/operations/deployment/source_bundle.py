@@ -37,7 +37,7 @@ IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 LABEL_PREFIX = "io.depositar.ai.source."
 MAX_TRACKED_FILES = 4096
-MAX_SOURCE_FILES = 227
+MAX_SOURCE_FILES = 228
 # One ls-tree plus four HEAD/status clean pairs at the staging boundaries.
 MAX_GIT_COMMANDS = MAX_SOURCE_FILES + 10
 MAX_FILE_BYTES = 2 * 1024**2
@@ -81,10 +81,14 @@ def _recipe_value(node, definitions):
         case ast.Set(elts=items):
             return {_recipe_value(item, definitions) for item in items}
         case ast.Dict(keys=keys, values=values):
-            return {
-                ast.literal_eval(key): _recipe_value(value, definitions)
-                for key, value in zip(keys, values, strict=True)
-            }
+            result = {}
+            for key, value in zip(keys, values, strict=True):
+                if key is None:
+                    raise ValueError("historical recipe unpacks a dictionary")
+                result[ast.literal_eval(key)] = _recipe_value(
+                    value, definitions
+                )
+            return result
         case _:
             return ast.literal_eval(node)
 
@@ -450,7 +454,9 @@ def _validate_built_image(expected, service, revision, image_id, inspection):
     if type(inspection) is not dict or inspection.get("Id") != image_id:
         raise SourceBundleError("source_bundle_image_identity_changed")
     config = inspection.get("Config")
-    labels = config.get("Labels") if type(config) is dict else None
+    if type(config) is not dict:
+        raise SourceBundleError("source_bundle_image_labels_changed")
+    labels = config.get("Labels")
     required_labels = {
         **expected["services"][service]["required_labels"],
         "org.opencontainers.image.revision": revision,

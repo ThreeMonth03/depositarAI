@@ -138,8 +138,8 @@ RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
         # The API ignore has broad patterns; its exact semantics are reviewed.
-        "dockerignore_sha256": "6eeb49a4bca41cfc4ea7d460dfd970892"
-        "843da624cb0ea19721582f99ac95e9e",
+        "dockerignore_sha256": "f5d824f0a34e7ff194d37d9c44ac41cc"
+        "93d9f9de8540524f816ad019b45c10d0",
         "base_stages": (
             ("uv-base", "ghcr.io/astral-sh/uv"),
             ("python-base", "python"),
@@ -156,6 +156,7 @@ RECIPES = {
         | {
             "dependencies/pyproject.toml",
             "dependencies/uv.lock",
+            "scripts/ci/install_python_profile.py",
             "search/operations/__init__.py",
             "search/operations/shared/__init__.py",
             "search/operations/shared/runtime_probe.py",
@@ -245,6 +246,8 @@ BUILD_RECIPES.update(
             inputs=(
                 "deploy/docker/extractor/Main.java",
                 "deploy/docker/extractor/log4j2.xml",
+                "deploy/docker/extractor/install-jars.sh",
+                "deploy/docker/extractor/jars.lock",
             ),
         ),
         "reranker-base": BuildRecipe(
