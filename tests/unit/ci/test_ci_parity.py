@@ -623,6 +623,11 @@ def test_attempt_requires_a_workflow_run(capsys):
     assert "--attempt requires --run-id" in capsys.readouterr().err
 
 
+def test_load_receipt_handles_missing_path(tmp_path):
+    with pytest.raises(ValueError, match="could not read receipt JSON"):
+        ci_image_receipt.load_receipt(tmp_path / "receipt.json")
+
+
 @pytest.mark.parametrize(
     ("changes", "message"),
     [

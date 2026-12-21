@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,7 @@ from scripts.ci import (
     verify_main_tree,
 )
 from scripts.ci.ci_image_dev import TEMP_ROOT
-from scripts.ci.ci_image_receipt import GIT_OID, load_receipt, validate_receipt
+from scripts.ci.ci_image_receipt import GIT_OID, read_receipt, validate_receipt
 
 REPO = "ThreeMonth03/depositarAI"
 OWNER = REPO.split("/")[0]
@@ -267,13 +268,45 @@ def rebase(checkout, base):
 
 
 def receipt_paths():
-    for path in TEMP_ROOT.glob("depositarai-ci-*/receipt.json"):
-        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
-            continue
+    for directory in TEMP_ROOT.glob("depositarai-ci-*"):
+        path = directory / "receipt.json"
         try:
-            yield path.stat().st_mtime_ns, path
+            if stat.S_ISDIR(directory.lstat().st_mode):
+                yield path.lstat().st_mtime_ns, path
         except OSError:
             continue
+
+
+def read_local_receipt(path):
+    uid = os.getuid()
+    directory = os.open(
+        path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    )
+    try:
+        info = os.fstat(directory)
+        if info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError("receipt run directory must be owned and private")
+        # A non-regular entry such as a FIFO must not block the lookup.
+        fd = os.open(
+            path.name,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            dir_fd=directory,
+        )
+    finally:
+        os.close(directory)
+    try:
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != uid
+            or info.st_nlink != 1
+            or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        ):
+            raise ValueError("unsafe local receipt file")
+        with open(fd, encoding="utf-8", closefd=False) as stream:
+            return read_receipt(stream)
+    finally:
+        os.close(fd)
 
 
 def find_receipt(tree, jobs, base):
@@ -291,7 +324,7 @@ def find_receipt(tree, jobs, base):
     }
     for _, path in sorted(receipt_paths(), reverse=True):
         try:
-            report = load_receipt(path)
+            report = read_local_receipt(path)
             if not (
                 report.get("event") == "pull_request"
                 and report["base"] == base
@@ -307,7 +340,7 @@ def find_receipt(tree, jobs, base):
                     "network-probe",
                 },
             )
-        except ValueError:
+        except (OSError, ValueError):
             continue
         return report
     return None

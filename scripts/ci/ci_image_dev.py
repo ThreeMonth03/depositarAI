@@ -307,7 +307,9 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
 
 def write_receipt(directory: Path, report: dict) -> None:
     pending = directory / "receipt.pending"
-    pending.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    with pending.open("w", encoding="utf-8") as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        stream.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
     pending.replace(directory / "receipt.json")
 
 
