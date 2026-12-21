@@ -28,7 +28,11 @@ from search.operations.catalog import (
     vectors,
 )
 from search.operations.catalog.transport import MAX_CA_BYTES, OpenSearchClient
-from search.operations.deployment import k3s_certificates, k3s_tls
+from search.operations.deployment import (
+    k3s_capacity,
+    k3s_certificates,
+    k3s_tls,
+)
 from search.operations.deployment.k3s_refresh_record import (
     API,
     MAX_BYTES,
@@ -74,6 +78,7 @@ class Progress:
     stage: str = "config"
     candidate_scale_down_error: str | None = None
     idle_api: str = "skipped"
+    capacity: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -427,7 +432,7 @@ def admin(cluster, cfg, peer, *, ca_pem=None, **options):
     )
 
 
-def deploy(cluster, claim, active, candidate, binding, password):
+def candidate_spec(cluster, claim, active, candidate):
     new = name(candidate["slot"])
     spec = cluster.get("deployment", name(active["slot"]))["spec"]
     spec["replicas"] = 1
@@ -450,6 +455,13 @@ def deploy(cluster, claim, active, candidate, binding, password):
     volumes["catalog-bundle"]["persistentVolumeClaim"]["claimName"] = claim
     volumes["query-binding"]["configMap"]["name"] = new
     volumes["query-credentials"]["secret"]["secretName"] = new
+    return spec
+
+
+def deploy(cluster, claim, active, candidate, binding, password, *, spec=None):
+    new = name(candidate["slot"])
+    if spec is None:
+        spec = candidate_spec(cluster, claim, active, candidate)
     cluster.create(
         "ConfigMap",
         new,
@@ -746,6 +758,22 @@ def build_candidate(cluster, cfg, state, save, root, candidate, progress):
     check(candidate["slot"] != active["slot"])
     seed_index = release_index(cfg["seed"])
     check(release_index(candidate) not in {seed_index, release_index(active)})
+    progress.stage = "scheduler_capacity"
+    claim = cfg["cache_claim"]
+    spec = candidate_spec(cluster, claim, active, candidate)
+    report = k3s_capacity.evaluate_capacity(
+        cluster.get("nodes"),
+        cluster.get("pods", "--all-namespaces"),
+        NAMESPACE,
+        {name(candidate["slot"]): spec},
+        {
+            row["metadata"]["name"]: row["spec"].get("replicas", 1)
+            for row in cluster.get("deployments")["items"]
+        },
+    )
+    progress.capacity = k3s_capacity.capacity_counts(report)
+    if report["reasons"]:
+        raise RefreshDeferredError("scheduler_capacity")
     progress.stage = "retire_previous"
     retire(cluster, cfg, state, root, progress)
     remaining(cluster.deadline, 1)
@@ -758,7 +786,7 @@ def build_candidate(cluster, cfg, state, save, root, candidate, progress):
         cluster, cfg, active, candidate, Path(candidate["bundle_path"]), work
     )
     progress.stage = "deploy_candidate"
-    deploy(cluster, cfg["cache_claim"], active, candidate, binding, password)
+    deploy(cluster, claim, active, candidate, binding, password, spec=spec)
     progress.stage = "candidate_readiness"
     wait_for_api(cluster, candidate)
 
@@ -962,5 +990,7 @@ def main(argv=None):
         )
     if not args.preflight:
         result = {**result, "idle_api": progress.idle_api}
+    if progress.capacity is not None:
+        result = {**result, "capacity": progress.capacity}
     print(json.dumps(result))
     return exit_code or int(result["status"] == "paused")

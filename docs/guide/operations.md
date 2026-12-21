@@ -2235,6 +2235,9 @@ and require its mount before starting the refresh service.
   會重試失敗的縮減並清除舊 standby。成功切換後，原現役 refresh slot
   維持暖機，直到下次清除。重複延後時，檢查
   journal 的 `stage` 及來源、建索引或冷啟耗時，再確認現役健康。
+  The journal's `capacity` field records free CPU, memory and GPU and the
+  candidate's requests from a preflight that requires cluster-wide list
+  access to Nodes and Pods.
 - 切換前在隔離環境完成遲啟、重複、驗證失敗及向量重用的受控測試。
   核對拒絕結果，並確認原路由與現役 writer 保持原狀。
   切換後驗收兩次經正式路由的 k3s 排程 refresh，記錄

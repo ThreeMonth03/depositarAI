@@ -162,3 +162,26 @@ def evaluate_capacity(nodes, pods, namespace, deployments, live_replicas):
             for row in gpu_deployments
         ],
     }
+
+
+def capacity_counts(report):
+    """Select the numeric capacity fields for journal receipts."""
+    counts = {
+        key: report[key]
+        for key in (
+            "free_cpu_m",
+            "free_memory_mi",
+            "free_gpu",
+            "pending_pods",
+            "cpu_reserve_m",
+            "additional_gpu",
+        )
+    }
+    for key in ("largest_cpu_surge", "largest_memory_surge"):
+        surge = report[key]
+        if surge is not None:
+            counts[key] = {
+                "cpu_m": surge["cpu_m"],
+                "memory_mi": surge["memory_mi"],
+            }
+    return counts
