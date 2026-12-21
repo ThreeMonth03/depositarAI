@@ -1,4 +1,4 @@
-"""Exercise parity and admission against synthetic CI receipts."""
+"""Exercise parity and admission against CI receipt fixtures."""
 
 import json
 import os
@@ -12,7 +12,7 @@ import pytest
 
 from scripts.ci import ci_image, ci_image_dev, ci_image_receipt, ci_parity
 from scripts.ci.ci_invocation import read_invocation
-from scripts.ci.ci_job import MANIFEST
+from scripts.ci.ci_job import MANIFEST, manifest
 
 pytestmark = pytest.mark.unit
 JOBS_FIXTURE = Path(__file__).with_name("fixtures") / "ci-parity-jobs.toml"
@@ -84,6 +84,45 @@ def test_matching_receipts(receipts, tmp_path, capsys):
     assert "docker, sarif" in table
     assert "network-probe" not in table
     assert "mismatch" not in table
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ("unpublished", {"Image digest"}),
+        ("same-image", set()),
+        ("different-image", {"Image digest"}),
+        ("lane-outcome", {"lint"}),
+    ],
+)
+def test_ready_lint_receipt_distinguishes_image_and_lane_divergence(
+    change, expected
+):
+    # The local receipt and ready lint artifact are trimmed to their shared
+    # lanes, with source IDs, digests and environment keys replaced.
+    directory = JOBS_FIXTURE.parent
+    local = ci_image_receipt.load_receipt(directory / "ready-lint-local.json")
+    hosted = ci_image_receipt.load_receipt(
+        directory / "ready-lint-hosted.json"
+    )
+    declared = manifest(ci_image.ROOT)
+    jobs = {name: declared[name] for name in hosted["lanes"]}
+    if change != "unpublished":
+        local.update(
+            image_digest_source="registry", image_digest=hosted["image_digest"]
+        )
+    if change == "different-image":
+        local["image_digest"] = "sha256:" + "9" * 64
+    if change == "lane-outcome":
+        hosted["lanes"]["lint"]["result"] = "fail"
+
+    rows = ci_parity.identity_rows(
+        local, [hosted], local["tree"], at_merge=True
+    )
+    rows += ci_parity.check_rows(
+        local, ci_parity.combine_checks([hosted]), jobs, strict=True
+    )
+    assert ci_parity.mismatch_names(rows) == expected
 
 
 @pytest.mark.parametrize(

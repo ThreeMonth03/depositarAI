@@ -332,13 +332,7 @@ def run_rows(local: dict, tree: str, jobs: dict, run: dict) -> list[Row]:
 
 
 def mismatch_names(rows: list[Row]) -> set[str]:
-    names = set()
-    for name, status, detail in rows:
-        if status == "mismatch":
-            names.add(name)
-            if name in IDENTITIES.values() and detail:
-                names.update(detail.split(", "))
-    return names
+    return {name for name, status, _ in rows if status == "mismatch"}
 
 
 def hosted_only_failures(

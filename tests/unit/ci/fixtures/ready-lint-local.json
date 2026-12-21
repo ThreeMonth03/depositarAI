@@ -1,0 +1,88 @@
+{
+  "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "commit": "1111111111111111111111111111111111111111",
+  "dirty": false,
+  "environment_key": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd-cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "event": "pull_request",
+  "image_digest": null,
+  "image_digest_source": "unpublished",
+  "image_tag": "depositarai-ci:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "lanes": {
+    "embedded-programs": {
+      "invocation": {
+        "argv": [
+          "bash",
+          "-eo",
+          "pipefail",
+          "-c",
+          "make check-embedded-programs"
+        ],
+        "environment_key": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd-cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "inputs": {
+          "CI_SKIPPED_IMAGES": null,
+          "MAKEFLAGS": null,
+          "MAKEOVERRIDES": null,
+          "SUITE": null
+        },
+        "suites": [
+          "unittest/embedded-programs"
+        ]
+      },
+      "result": "pass"
+    },
+    "lint": {
+      "invocation": {
+        "argv": [
+          "bash",
+          "-eo",
+          "pipefail",
+          "-c",
+          "make static-lint"
+        ],
+        "environment_key": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd-cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "inputs": {
+          "CI_SKIPPED_IMAGES": null,
+          "MAKEFLAGS": null,
+          "MAKEOVERRIDES": null,
+          "SUITE": null
+        },
+        "suites": [
+          "unittest/tool-policy",
+          "unittest/dependency-versions",
+          "unittest/python-gates",
+          "unittest/shellcheck-changed",
+          "unittest/dockerfile-style",
+          "unittest/yaml-lint",
+          "unittest/lua-lint",
+          "node/office-smoke"
+        ]
+      },
+      "result": "pass"
+    },
+    "python-types": {
+      "invocation": {
+        "argv": [
+          "bash",
+          "-eo",
+          "pipefail",
+          "-c",
+          "make static-types"
+        ],
+        "environment_key": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd-cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "inputs": {
+          "CI_SKIPPED_IMAGES": null,
+          "MAKEFLAGS": null,
+          "MAKEOVERRIDES": null,
+          "SUITE": null
+        },
+        "suites": []
+      },
+      "result": "pass"
+    }
+  },
+  "lock_digests": {
+    "dependencies/uv.lock": "3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "result": "pass",
+  "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}
