@@ -375,7 +375,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             with self.subTest(query=query):
                 value = self.send(query=query, state=state).json()
                 self.assertEqual("ok", value["status"])
-                self.assertTrue(value["notices"])
+                self.assertEqual(query == "不要壓縮檔", bool(value["notices"]))
                 applied = value["state"]["extensions"] or format_state()
                 self.assertNotIn("abc1234", applied["include"])
                 self.assertNotIn("csv", applied["include"])

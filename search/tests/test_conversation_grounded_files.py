@@ -54,16 +54,14 @@ class GroundedFileTurns(ConversationHTTPCase):
             "formats",
             edit("JPEG", exclude=("PNG", "ODS")),
             group("JPEG", exclude=("PNG",)),
-            names=("ODS",),
         )
 
-    def test_unwritten_inclusion_is_named_beside_grounded_members(self):
+    def test_unwritten_inclusion_is_rejected_beside_grounded_members(self):
         self.check(
             "只要 XLSX，不要 PDF",
             "formats",
             edit("XLSX", "GIF", exclude=("PDF",)),
             group("XLSX", exclude=("PDF",)),
-            names=("GIF",),
         )
 
     def test_oxford_comma_continues_the_excluded_list(self):

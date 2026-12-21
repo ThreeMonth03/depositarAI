@@ -551,18 +551,18 @@ def _check_planned_extensions(plan, request, sources):
         plan.extensions, request, sources, None, "extensions", plan.topic
     )
     query = sources[0]
+    clauses = tuple(extract.file_edit_clauses(query))
     literal = literal_extension_edits(
-        plan.model_copy(update={"extensions": grounded}),
-        state,
-        extract.file_edit_clauses(query),
+        plan.model_copy(update={"extensions": grounded}), state, clauses
     )
-    merged = grounded
     if literal and any(
         suffix_operation(clause)[0] in {"remove", "withdraw"}
-        for clause in extract.file_edit_clauses(query)
+        for clause in clauses
     ):
-        merged = literal.plan.extensions
-    elif literal and grounded != "keep":
+        return literal
+    protected = format_members.written_groups(grounded)
+    merged = grounded
+    if literal:
         merged = format_members.fill_file_groups(
             grounded, literal.plan.extensions, ExtensionEdit
         )
@@ -570,12 +570,18 @@ def _check_planned_extensions(plan, request, sources):
     withheld = {value.rsplit(".", 1)[-1] for value in blocked}
     merged = format_members.without_members(merged, state.extensions, withheld)
     merged, missed = format_members.rescued(
-        merged, state.extensions, query, plan.topic, blocked, suffix=True
+        merged,
+        state.extensions,
+        query,
+        plan.topic,
+        blocked,
+        suffix=True,
+        protected=protected,
     )
     return ExtensionCheck(
         plan.model_copy(update={"extensions": merged}),
         omitted_clauses=tuple(literal.omitted_clauses if literal else ()),
-        invalid_values=(*blocked, *missed),
+        invalid_values=tuple(missed),
     )
 
 
@@ -589,7 +595,7 @@ def extension_notices(checked):
             f"副檔名 {value}"
             if value.startswith(".")
             else value
-            if value.startswith("排除 ")
+            if value.startswith(("排除 ", "撤回"))
             else f"副檔名 .{value}"
             for value in checked.invalid_values
         ]

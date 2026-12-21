@@ -43,7 +43,7 @@ class CapturedPlanHTTPTests(unittest.TestCase):
         )
         for name, case in cases.items():
             with self.subTest(name=name):
-                self._replay(case)
+                self._assert_search(self._replay(case), case["expected"])
 
     def _replay(self, case):
         proposals = deque(case["proposals"])
@@ -75,7 +75,7 @@ class CapturedPlanHTTPTests(unittest.TestCase):
         self.assertEqual("ok", result["status"])
         if case.get("repair"):
             self.assertIn("conversation_search_repair", result["timing_ms"])
-        self._assert_search(result, case["expected"])
+        return result
 
     def _assert_search(self, result, expected):
         state, search = result["state"], result["search"]

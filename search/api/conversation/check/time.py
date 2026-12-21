@@ -138,8 +138,7 @@ def _added_period(clause):
 def _commit_period(request, plan, before, proposed, calendar):
     query = request.query
     if edit := checked_coverage_edit(query, before):
-        interval, clause = edit
-        return interval or before, None if interval else clause
+        return _commit_coverage_edit(edit, plan, before, proposed)
     if cues.before_final_time_clear(query) is not None or any(
         cues.grounds_time_clear(query, clause)
         for clause in extract.query_clauses(query)
@@ -153,6 +152,22 @@ def _commit_period(request, plan, before, proposed, calendar):
     if proposed == before:
         return before, None
     return _checked_endpoints(request, plan, before, proposed, calendar), None
+
+
+def _commit_coverage_edit(edit, plan, before, proposed):
+    interval, clause = edit
+    decision = getattr(plan.decisions, "time", None)
+    if (
+        interval
+        and proposed
+        and decision
+        and decision.operation in {"set", "relax"}
+        and plan.time is not None
+        and grounded_interval(plan.time, before, decision.text)
+    ):
+        changed = interval.compile() != proposed.compile()
+        return proposed, clause if changed else None
+    return interval or before, None if interval else clause
 
 
 def _checked_endpoints(request, plan, before, proposed, calendar):

@@ -8,7 +8,12 @@ from pydantic import ValidationError
 from search.catalog.formats import canonical_format
 from search.planning.conditions import FORMATS
 
-from ..file_edits import FormatConflict, apply_format_edit, format_word_values
+from ..file_edits import (
+    REPLACEMENT,
+    FormatConflict,
+    apply_format_edit,
+    format_word_values,
+)
 from ..file_grounding import (
     EXTENSION_LIST,
     FORMAT_WORD,
@@ -38,7 +43,7 @@ _WITHDRAW_VERBS = r"withdraw|remove|undo|lift"
 _WITHDRAW_CHINESE = r"撤[回銷销掉]|移除|拿掉|取消|解除"
 
 _WITHDRAW = (
-    rf"\b(?:(?:do not|don[’']t)\s+exclude|drop|{_WITHDRAW_VERBS}|"
+    rf"\b(?:(?:do not|don[’']t)\s+exclude|drop|discard|{_WITHDRAW_VERBS}|"
     r"forget(?:\s+about)?|no longer need|no need to exclude|instead\s+of|"
     rf"in\s+place\s+of|trade)\b|(?:{_WITHDRAW_CHINESE})(?:\s*排除)?|"
     r"不(?:要|用|必)\s*排除|免排除|別再限制[為为]|[刪删](?:除|掉)"
@@ -105,6 +110,9 @@ def _suffix_tokens(text):
             yield token.span(), (token[0][1:],)
 
 
+_REPLACED_MEMBER = re.compile(rf"\s*(?:{REPLACEMENT})\s*")
+
+
 _KEEP_TAIL = re.compile(r"^\s*(?:留[著着]|保留|\bkept\b)", re.I)
 
 
@@ -127,6 +135,12 @@ def file_polarities(query, field):
     for index, cue in _token_cues(text, tokens):
         group = negative if cue.lastgroup == "negative" else withdrawn
         group.update(tokens[index][1])
+    withdrawn.update(
+        value
+        for index, _, after in _token_contexts(text, tokens)
+        if index + 1 < len(tokens) and _REPLACED_MEMBER.fullmatch(after)
+        for value in tokens[index][1]
+    )
     if field == "extensions":
         negative.update(_suffix_exclusions(text, tokens))
     return negative, withdrawn
@@ -190,11 +204,11 @@ def _listed_before(text, tokens, index, cue):
         yield index, cue
 
 
-def listed_with(query, members):
-    """Return formats written in one list with any of the given members."""
-    text = file_evidence_text(query, "formats")
+def listed_with(query, members, field="formats"):
+    """Return members written in one list with any of the given members."""
+    text = file_evidence_text(query, field)
     runs, previous = [], None
-    for (start, end), values in sorted(_tokens(text, "formats")):
+    for (start, end), values in sorted(_tokens(text, field)):
         if previous is None or not _LIST.fullmatch(text[previous:start]):
             runs.append(set())
         runs[-1].update(values)
@@ -415,6 +429,16 @@ _SUFFIX_NOUN = re.compile(
 )
 
 
+_SUFFIX_REMOVE = re.compile(
+    rf"(?:\b(?:remove|drop)\b|{_WITHDRAW_CHINESE})\s*", re.I
+)
+
+
+def _standalone_suffix_removal(clause):
+    match = _SUFFIX_REMOVE.match(clause)
+    return extension_filter_operand(clause[match.end() :]) if match else None
+
+
 def suffix_operation(clause, *, checked=True):
     clause = unicodedata.normalize("NFKC", clause).strip().rstrip(" .!?。")
     clause = re.sub(
@@ -422,6 +446,8 @@ def suffix_operation(clause, *, checked=True):
     )
     if checked and (member := _SUFFIX_MEMBER.fullmatch(clause)):
         return "remove", "any", ([member["zh"] or member["en"]], False)
+    if checked and (removed := _standalone_suffix_removal(clause)):
+        return "remove", "any", removed
     if checked and (addition := _SUFFIX_ADD_OPTION.fullmatch(clause)):
         return "add", "any", ([addition[1]], False)
     if match := _SUFFIX_EDIT.match(clause):
