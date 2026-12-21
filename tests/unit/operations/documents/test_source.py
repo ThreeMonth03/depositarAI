@@ -119,7 +119,9 @@ class DocumentSourceTests(unittest.TestCase):
         ) as run:
             body, headers = source.fetch(resource())
         command = run.call_args.args[0]
-        self.assertEqual(["curl", "-q"], command[:2])
+        self.assertEqual("curl", command[0])
+        self.assertEqual("-q", command[1])
+        self.assertIn("--fail", command)
         for flag, value in (
             ("--proxy", ""),
             ("--noproxy", "*"),

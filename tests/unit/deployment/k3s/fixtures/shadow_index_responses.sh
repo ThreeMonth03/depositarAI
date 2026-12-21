@@ -1,6 +1,7 @@
 # shellcheck shell=bash
-export SHADOW_QUERY_CURL_CONFIG=query.conf
-export SHADOW_ADMIN_CURL_CONFIG=admin.conf
+export SHADOW_CA_FILE=ca.pem
+export SHADOW_QUERY_NETRC=query.netrc
+export SHADOW_ADMIN_NETRC=admin.netrc
 export SHADOW_VALUES=fixture-values
 mode=$1
 mutate() { shift 3; "$@"; }
