@@ -20,6 +20,7 @@ from .commit import (
     pack_search_notices,
 )
 from .file_grounding import stated_formats
+from .mention_edits import missing_roles
 from .notice_codes import NoticeText, join_notices
 from .planner_models import TurnPlan
 from .time import resolve_relative
@@ -49,11 +50,19 @@ def disclose_missing_conditions(state, request, prepared, notices):
         satisfied.update(
             year for _, year in stated_years(state.unapplied_time.text)
         )
+    slots = prepared.slots
     labels = condition_notices.stated_condition_labels(
-        request.query, state, previous, satisfied
+        slots.unassigned_text() if slots else request.query,
+        state,
+        previous,
+        satisfied,
     )
+    if slots:
+        labels.extend(missing_roles(slots, state))
     labels.extend(missing_stated_places(request.query, state))
-    if prepared.raw_plan is not None:
+    if prepared.raw_plan is not None and not (
+        slots and "time" in slots.fields
+    ):
         labels.extend(
             _missing_planned_time(prepared.raw_plan, request, state, notices)
         )

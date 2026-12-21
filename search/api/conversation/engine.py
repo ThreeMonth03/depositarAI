@@ -10,7 +10,7 @@ import unicodedata
 from collections import OrderedDict
 from collections.abc import Sequence
 from contextlib import AsyncExitStack
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from functools import cached_property
 
 from pydantic import ValidationError
@@ -81,7 +81,6 @@ from .civil_dates import (
     CalendarText,
     compares_quantities,
     date_edit_text,
-    stated_civil_periods,
     time_wording,
 )
 from .commit import (
@@ -101,12 +100,15 @@ from .commit import (
     without_time,
 )
 from .condition_edits import (
-    ConditionChoice,
     ConditionEditRequest,
     InvalidCatalogCondition,
     SetCatalogCondition,
     choose_formats,
 )
+from .condition_limits import UPDATE_DATE as _UPDATE_DATE
+from .condition_limits import ConditionLimits
+from .condition_limits import condition_limits as _condition_limits
+from .condition_limits import condition_warning as _condition_warning
 from .disclosure import (
     disclose_missing_conditions,
     read_raw_plan,
@@ -122,7 +124,6 @@ from .file_edits import (
     apply_format_edit,
 )
 from .file_grounding import (
-    _civil_bounds,
     clears_files,
     cross_field_alternatives,
     format_parse_within_budget,
@@ -130,10 +131,15 @@ from .file_grounding import (
     names_extension,
     omitted_file_formats,
     only_file_format,
-    paired_conditions,
     request_extension_operand,
     stated_format_edit,
     without_file_description,
+)
+from .mention_edits import (
+    SlotEdits,
+    apply_slots,
+    finish_slot_plan,
+    missing_roles,
 )
 from .notice_codes import NoticeText, coded
 from .planner_models import (
@@ -187,6 +193,7 @@ class PlanningInputs:
     request: PlanRequest
     calendar: CalendarText
     evidence: extract.TextEvidence
+    slots: SlotEdits | None = None
 
     @cached_property
     def planner_text(self) -> extract.TextEvidence:
@@ -724,6 +731,9 @@ def _make_planning_inputs(request, calendar, text, shown):
                 }
             ),
             "query": calendar.query,
+            "mention_query": text.original_query
+            if text.mentions or text.original_query != calendar.query
+            else None,
             **shown,
             **_planner_context(request, calendar, clauses),
             # The scope gate read this question framed as a search; the
@@ -732,153 +742,6 @@ def _make_planning_inputs(request, calendar, text, shown):
         }
     )
     return PlanningInputs(planning_request, calendar, text)
-
-
-_EXCLUDED_YEAR = re.compile(
-    r"\s*[,，]?\s*(?:但是?\s*)?(?:不要|排除|不含|\bexcluding|\bexcept)"
-    r"\s*(?<!\d)([12]\d{3})(?!\d)(?:\s*年)?(?=\s*(?:的|[,，。]|$))",
-    re.IGNORECASE,
-)
-_UPDATE_DATE = re.compile(
-    r"最後更新|更新日[期]?|\blast\s+(?:update[ds]?|modified)\b", re.I
-)
-
-
-def _range_with_year_exclusion(query):
-    """Keep a stated civil interval when the user asks to leave a year out."""
-    text = without_titles(query).rstrip(" .!?。")
-    excluded = _EXCLUDED_YEAR.search(text)
-    if not excluded:
-        return None
-    periods = stated_civil_periods(text[: excluded.start()])
-    if len(periods) != 1:
-        return None
-    ((start, end),) = periods
-    low, high = date_bounds(excluded.group(1))[:2]
-    if start <= low <= high <= end and (start, end) != (low, high):
-        return _civil_bounds(start, end), excluded.group(1)
-    return None
-
-
-@dataclass(frozen=True)
-class ConditionLimits:
-    time: Interval | None = None
-    formats: list[str] = field(default_factory=list)
-    choices: list[ConditionChoice] = field(default_factory=list)
-    warning: str = ""
-
-    @property
-    def active(self):
-        return bool(self.warning)
-
-    def apply(self, plan, state):
-        if self.time:
-            plan = with_confirmed_time(plan, (self.time.start, self.time.end))
-        if self.formats:
-            previous = state if plan.action == "refine" else SearchState()
-            plan = plan.model_copy(
-                update={"formats": choose_formats(previous, self.formats)}
-            )
-        return plan
-
-
-def _condition_limits(query):
-    limits = _literal_condition_limits(query)
-    if (
-        limits.active
-        and extract.calendar_for_search(query).reason == "reversed_time"
-    ):
-        return ConditionLimits()
-    return limits
-
-
-def _literal_condition_limits(query):
-    text = without_titles(query)
-    if _UPDATE_DATE.search(text):
-        return ConditionLimits()
-    choices = paired_conditions(text)
-    if choices:
-        start = min(date_bounds(choice.time.start)[0] for choice in choices)
-        end = max(date_bounds(choice.time.end)[1] for choice in choices)
-        return ConditionLimits(
-            time=_civil_bounds(start, end),
-            formats=list(dict.fromkeys(choice.format for choice in choices)),
-            choices=choices,
-            warning=MESSAGES["paired_conditions"],
-        )
-    if excluded := _range_with_year_exclusion(query):
-        bounds, year = excluded
-        return ConditionLimits(
-            time=bounds,
-            warning=coded(
-                "condition_warning",
-                MESSAGES["year_exclusion"].format(year=year),
-                kind="exclude_year",
-                year=int(year),
-            ),
-        )
-    if cross_field_alternatives(text):
-        return _partial_condition_limits(text)
-    return ConditionLimits()
-
-
-def _partial_condition_limits(text):
-    """Use the bounded civil envelope even if branches cannot be offered."""
-    periods = stated_civil_periods(text)
-    time = None
-    if periods and all(low <= high for low, high in periods):
-        time = _civil_bounds(
-            min(low for low, _ in periods), max(high for _, high in periods)
-        )
-    return ConditionLimits(
-        time=time,
-        warning=coded(
-            "condition_warning",
-            MESSAGES["paired_conditions"]
-            + "這次先用能套用的條件搜尋，可將原本的條件分開查詢。",
-            kind="partial",
-        ),
-    )
-
-
-def _condition_warning(limits):
-    if not limits.choices:
-        return limits.warning or None
-    time = limits.time
-    period = range_text(time.start, time.end)
-    formats = " 或 ".join(limits.formats)
-    alternatives = _extra_pairings(limits.choices)
-    extra = (
-        " 或".join(
-            f" {range_text(date, date)}的 {format}"
-            for date, format in alternatives
-        )
-        or "其他年份與格式的組合"
-    )
-    return coded(
-        "condition_warning",
-        f"{limits.warning}這次先用 {period}、{formats} 搜尋，"
-        f"結果可能包含{extra}。",
-        kind="paired",
-        period={"start": time.start, "end": time.end},
-        formats=limits.formats,
-        alternatives=[
-            {"date": date, "format": format} for date, format in alternatives
-        ],
-    )
-
-
-def _extra_pairings(choices):
-    if len(choices) == 2:
-        first, second = choices
-        if first.time.start == first.time.end and (
-            second.time.start == second.time.end
-        ):
-            return [
-                (first.time.start, second.format),
-                (second.time.start, first.format),
-            ]
-    return []
 
 
 def _planner_error(output, request_id, response):
@@ -932,7 +795,12 @@ def _retry_payload(output, planning_request, found, subjects):
         )
         if revised is not None:
             return PlanRequest.model_validate(
-                {**payload, "query": revised}
+                {
+                    **payload,
+                    "query": revised,
+                    "mention_query": planning_request.mention_query
+                    or planning_request.query,
+                }
             ).model_dump()
     if initial_topic(planning_request):
         return {**payload, "retry_after": INITIAL_CONDITION_RETRY}
@@ -1567,37 +1435,85 @@ def _apply_grounded_subject_and_place(plan, planning_request):
 
 
 def _check_plan(
-    plan, request, inputs, format_sources, confirmed, response, limits
+    plan,
+    request,
+    inputs,
+    format_sources,
+    confirmed,
+    response,
+    limits,
 ):
     if isinstance(plan, TurnResponse):
         return plan
-    if limits.formats:
+    slots = inputs.slots
+    if slots is None and limits.formats:
         return limits.apply(plan, request.state), []
-    if cross_field_alternatives(request.query):
+    if slots is None and cross_field_alternatives(request.query):
         plan = plan.model_copy(
             update={"formats": "keep", "extensions": "keep"}
         )
         return plan, []
-    plan, missed = files_check.checked_formats(plan, request, format_sources)
-    notices = [condition_notices.omitted_notice(missed)] if missed else []
-    extensions = files_check.coverage_extensions(
-        plan, request, inputs.calendar
+    slotted = slots.fields if slots else ()
+    # TODO(#1109): retire literal merge and rescue for migrated operands.
+    notices = []
+    if "formats" not in slotted:
+        file_request = _legacy_file_request(request, slots)
+        plan, missed = files_check.checked_formats(
+            plan, file_request, format_sources
+        )
+        if missed:
+            notices.append(condition_notices.omitted_notice(missed))
+    if "extensions" not in slotted:
+        extensions = files_check.coverage_extensions(
+            plan, request, inputs.calendar
+        )
+        plan = extensions.plan
+        notices.extend(files_check.extension_notices(extensions))
+    if "time" not in slotted:
+        plan, time_notices = time_check.check_time(
+            plan,
+            request,
+            inputs,
+            confirmed,
+            response,
+            limits,
+            _time_omission,
+            _date_omission,
+        )
+        notices.extend(time_notices)
+    if slots:
+        plan, missed = apply_slots(
+            plan,
+            request,
+            slots,
+            block_time=bool(
+                limits.choices
+                or cross_field_alternatives(slots.query)
+                or inputs.calendar.reason
+                and not inputs.calendar.excluded_range
+                or inputs.calendar.lunar_date
+            ),
+            block_files=bool(limits.formats),
+        )
+        if missed:
+            notices.append(condition_notices.omitted_notice(missed))
+    return plan, notices
+
+
+def _legacy_file_request(request, slots):
+    return (
+        request.model_copy(
+            update={"query": slots.file_residual(request.query)}
+        )
+        if slots
+        else request
     )
-    plan, suffix_notices = (
-        extensions.plan,
-        files_check.extension_notices(extensions),
+
+
+def _legacy_file_sources(sources, slots):
+    return (
+        (slots.file_residual(sources[0]), *sources[1:]) if slots else sources
     )
-    plan, time_notices = time_check.check_time(
-        plan,
-        request,
-        inputs,
-        confirmed,
-        response,
-        limits,
-        _time_omission,
-        _date_omission,
-    )
-    return plan, notices + suffix_notices + time_notices
 
 
 def _date_omission(calendar, query):
@@ -1874,9 +1790,8 @@ def _partial_condition_fallback(output, request, scope_search, files):
 def _grounded_search(
     checked,
     request,
-    text,
+    inputs,
     sources,
-    subjects,
     fallback_notices,
     response,
     translate,
@@ -1884,38 +1799,42 @@ def _grounded_search(
     if isinstance(checked, TurnResponse):
         return checked
     plan, notices = checked
+    text, slots = inputs.evidence, inputs.slots
     clauses = _read_value(text.clauses)
+    subjects = clauses.research_subjects
     found = clauses.cues
-    if plan.browse and (topic := clauses.titled_lookup or ", ".join(subjects)):
+    if (
+        not slots
+        and plan.browse
+        and (topic := clauses.titled_lookup or ", ".join(subjects))
+    ):
         plan = files_check.condition_only_plan(
             replace_plan_topic(plan, topic), request
         )
     if not (plan.browse or plan.decisions and plan.decisions.subject):
         plan = place_check.preserve_search_subject(request, plan, text)
     if (
-        topic := files_check.topic_without_file_requirement(request, plan)
+        not slots
+        and (
+            topic := files_check.topic_without_file_requirement(request, plan)
+        )
     ) and topic != plan.topic:
         plan = replace_plan_topic(plan, topic)
     plan = _cue_plan(request, plan, clauses, response)
     if isinstance(plan, TurnResponse):
         return plan
-    extensions = files_check.check_extensions(plan, request, sources)
-    plan, extension_notices = (
-        extensions.plan,
-        files_check.extension_notices(extensions),
+    plan, extension_notices = _grounded_file_edits(
+        plan, request, sources, slots
     )
-    if (
-        plan.decisions
-        and plan.decisions.format
-        and plan.decisions.format.operation == "relax"
-    ):
-        plan = files_check.relaxed_files(plan, request.state)
     if plan.browse:
         if not plan.has_browse_filter:
             return response(
                 "clarification_required",
                 MESSAGES["missing_topic"],
                 reason="missing_topic",
+                notices=notices + _slot_omissions(slots, request.state)
+                if slots
+                else (),
             )
         return plan, None, notices + fallback_notices + extension_notices
     plan, omitted = _complete_research_plan(plan, subjects)
@@ -1929,13 +1848,37 @@ def _grounded_search(
     )
 
 
+def _slot_omissions(slots, state):
+    labels = list(missing_roles(slots, state))
+    return [condition_notices.omitted_notice(labels)] if labels else []
+
+
+def _grounded_file_edits(plan, request, sources, slots):
+    slotted = slots.fields if slots else ()
+    extension_notices = []
+    if "extensions" not in slotted:
+        extensions = files_check.check_extensions(
+            plan, _legacy_file_request(request, slots), sources
+        )
+        plan = extensions.plan
+        extension_notices = files_check.extension_notices(extensions)
+    if (
+        not ({"formats", "extensions"} & set(slotted))
+        and plan.decisions
+        and plan.decisions.format
+        and plan.decisions.format.operation == "relax"
+    ):
+        plan = files_check.relaxed_files(plan, request.state)
+    return plan, extension_notices
+
+
 async def _prepare_decided_plan(
     plan, request, original, inputs, waived, translate, settings
 ):
     if isinstance(plan, TurnResponse):
         return plan
     text = inputs.evidence
-    if not _read_value(text.clauses).titled_lookup:
+    if not plan.mention_roles and not _read_value(text.clauses).titled_lookup:
         plan = files_check.condition_only_plan(plan, request)
     if plan.browse and not request.state.topic:
         return _apply_grounded_subject_and_place(plan, inputs.request)
@@ -2238,10 +2181,11 @@ async def _plan(
     retry_notices, clue_notices = [], []
     file_browse_unverified = False
     raw_plan = None
+    slots = None
     if plan is None:
-        quotations = (raw_original.query,)
-        if confirmed is None and not waived:
-            quotations += (inputs.request.query,)
+        quotations = (raw_original.query,) + (
+            (inputs.request.query,) if confirmed is None and not waived else ()
+        )
         output, retry_notices, raw_plan = await _planner_output(
             inputs.request,
             found,
@@ -2255,34 +2199,24 @@ async def _plan(
             repaired=preplanned is not None and preplanned[4],
             scope_search=scope_search,
         )
-        output = action_check.recover_retained_switch(
-            output, request, scope_search, clauses
-        )
-        if partial := _partial_condition_fallback(
-            output, request, scope_search, _read_value(text.files)
-        ):
-            return replace(partial, evidence=evidence, raw_plan=raw_plan)
-        browse, file_browse_unverified = await _planner_file_browse(
-            request, output, settings, text
-        )
-        if browse:
-            return replace(
-                browse,
-                plan=language_check.with_dataset_language(
-                    browse.plan, text.language
-                ),
-                evidence=evidence,
-                raw_plan=raw_plan,
+        slots = SlotEdits.from_proposal(text, output)
+        if slots is None:
+            output = action_check.recover_retained_switch(
+                output, request, scope_search, clauses
             )
-        plan = _limit_plan(
-            _model_plan(
-                output, request, request_id, waived, response, calendar, text
-            ),
+            recovered, file_browse_unverified = await _legacy_planner_fallback(
+                output, request, scope_search, text, settings
+            )
+            if recovered:
+                return replace(recovered, evidence=evidence, raw_plan=raw_plan)
+        inputs = replace(inputs, slots=slots)
+        plan, clue_notices = _checked_proposal(
+            output,
             request,
+            inputs,
+            (request_id, waived, response),
             limits,
-        )
-        plan, clue_notices = _recover_proposal(
-            plan, request, calendar, scope_search, text
+            scope_search,
         )
         if isinstance(plan, PreparedTurn):
             return replace(plan, evidence=evidence)
@@ -2301,6 +2235,7 @@ async def _plan(
         confirmed is not None or waived,
         calendar,
     )
+    sources = _legacy_file_sources(sources, slots)
     request, switch_topic = _check_search_request(request, plan)
     with observe_stage("Check"):
         checked = _check_plan(
@@ -2315,24 +2250,28 @@ async def _plan(
         grounded = _grounded_search(
             checked,
             request,
-            text,
+            inputs,
             sources,
-            subjects,
             retry_notices + clue_notices,
             response,
             translate,
         )
     if isinstance(grounded, TurnResponse):
-        recovered = _recover_condition_question(
-            grounded,
-            request,
-            response,
-            text,
-            file_browse_unverified=file_browse_unverified,
-            language=text.language,
+        recovered = (
+            grounded
+            if slots
+            else _recover_condition_question(
+                grounded,
+                request,
+                response,
+                text,
+                file_browse_unverified=file_browse_unverified,
+                language=text.language,
+            )
         )
         return _with_evidence(recovered, evidence, raw_plan=raw_plan)
     plan, translate, notices = grounded
+    plan = finish_slot_plan(plan, slots)
     calendar = time_check.confirmed_referential_calendar(
         calendar, plan, raw_original.query
     )
@@ -2347,7 +2286,62 @@ async def _plan(
         conditions_checked=True,
         evidence=evidence,
         raw_plan=raw_plan,
+        slots=slots,
     )
+
+
+def _checked_proposal(
+    output, request, inputs, response_args, limits, scope_search
+):
+    # TODO(#1109): remove superseded literal rewrites after rollout.
+    request_id, waived, response = response_args
+    if inputs.slots:
+        return _slotted_proposal(output, request, inputs.slots, response), []
+    plan = _model_plan(
+        output,
+        request,
+        request_id,
+        waived,
+        response,
+        inputs.calendar,
+        inputs.evidence,
+    )
+    plan = _limit_plan(plan, request, limits)
+    return _recover_proposal(
+        plan, request, inputs.calendar, scope_search, inputs.evidence
+    )
+
+
+def _slotted_proposal(output, request, slots, response):
+    plan = action_check.validate_proposal(output)
+    if action_check.missing_refine_topic(plan, request.state):
+        return response(
+            "clarification_required",
+            MESSAGES["missing_topic"],
+            reason="missing_topic",
+            notices=_slot_omissions(slots, request.state),
+        )
+    return plan
+
+
+async def _legacy_planner_fallback(
+    output, request, scope_search, text, settings
+):
+    if partial := _partial_condition_fallback(
+        output, request, scope_search, _read_value(text.files)
+    ):
+        return partial, False
+    browse, unverified = await _planner_file_browse(
+        request, output, settings, text
+    )
+    if browse:
+        browse = replace(
+            browse,
+            plan=language_check.with_dataset_language(
+                browse.plan, text.language
+            ),
+        )
+    return browse, unverified
 
 
 def _search_instead(request, calendar, reason, response, *, notice=None):
@@ -3267,6 +3261,9 @@ class ConversationEngine:
             return planned
         action_check.record_check(planned.plan)
 
+        if planned.slots:
+            # An omitted paired filter must not advertise the legacy envelope.
+            turn.limits = ConditionLimits()
         commit = self._commit_turn(turn, planned)
         if isinstance(commit, TurnResponse):
             return commit

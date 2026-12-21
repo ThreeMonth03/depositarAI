@@ -19,13 +19,16 @@ from . import catalog_answers, overview, translation
 from .calendar import calendar_text
 from .calendar_masking import without_titles
 from .decisions import STATE_FIELD_IDS
+from .mention_read import condition_mentions
+from .mention_slots import checked_roles, numbered_mentions
 from .planner_models import (
     InvalidModelExtensions,
+    PlannerTurnPlan,
     ReversedModelTime,
     TooManyModelExtensions,
     compile_model_plan,
 )
-from .planner_schema import model_plan_schema
+from .planner_schema import slotted_plan_schema
 from .time import RELATIVE_POLICY, relative_literals
 from .wire_types import PlanRequest
 
@@ -650,12 +653,25 @@ RETRY_NOTES = {
 }
 
 
-def _planner_user_message(request, excluded_state):
+_MENTION_POLICY = """
+Fill mention_roles once for each numbered mention [field, text].
+For files: include_add adds, include_only replaces inclusions, exclude
+forbids, withdraw removes a filter, subject names the topic, optional is
+unrestricted, not_condition is incidental. Use the given formats or
+extensions facet. For dates: start/end edit just that endpoint, single
+sets both, excluded forbids a period, title is part of the topic, not_time
+is incidental. Use two endpoint roles for a range. Put a title or subject
+in topic. Do not restate slotted operands in the condition fields.
+"""
+
+
+def _planner_user_message(request, excluded_state, mentions):
     excluded = {
         "context": True,
         "map_area": True,
         "value_question": True,
         "retry_after": True,
+        "mention_query": True,
         "state": excluded_state,
     }
     if request.shown_records:
@@ -664,10 +680,28 @@ def _planner_user_message(request, excluded_state):
             shown_places={"__all__": {"title"}},
             shown_periods={"__all__": {"title"}},
         )
-    return json.dumps(request.model_dump(exclude=excluded), ensure_ascii=False)
+    message = request.model_dump(exclude=excluded)
+    if mentions:
+        message["mentions"] = {
+            key: [mention.field, mention.text]
+            for key, mention in numbered_mentions(mentions).items()
+        }
+    return json.dumps(message, ensure_ascii=False)
 
 
-def _compile_search_proposal(raw, request):
+def _compile_search_proposal(raw, request, mentions):
+    plan = _compile_proposal(raw, request)
+    if mentions or isinstance(raw, dict) and "mention_roles" in raw:
+        roles = checked_roles(mentions, raw.get("mention_roles"))
+        if isinstance(plan, PlannerTurnPlan) and plan.action in {
+            "new_search",
+            "refine",
+        }:
+            plan.mention_roles = roles
+    return plan
+
+
+def _compile_proposal(raw, request):
     from . import extract
 
     if (
@@ -682,11 +716,19 @@ def _compile_search_proposal(raw, request):
         raw = {**raw, "topic": None}
         if isinstance(raw.get("decisions"), dict):
             raw["decisions"] = {**raw["decisions"], "subject": None}
+    if isinstance(raw, dict) and raw.get("action") not in {
+        "new_search",
+        "refine",
+    }:
+        raw = {
+            key: value for key, value in raw.items() if key != "mention_roles"
+        }
     return compile_model_plan(raw)
 
 
 def plan(payload):
     request = PlanRequest.model_validate(payload)
+    mentions = condition_mentions(request.mention_query or request.query)
     clock = normalize_context(
         request.context.model_dump() if request.context else None
     )
@@ -706,6 +748,7 @@ def plan(payload):
         "\nWithout a reference clock clarify relative dates.\n"
         + RELATIVE_POLICY
     )
+    prompt += _MENTION_POLICY if mentions else ""
     if request.value_question and not request.shown_records:
         prompt += VALUE_NOTE
     if request.retry_after:
@@ -720,8 +763,9 @@ def plan(payload):
         excluded_state.add("place")
     result = LocalPlanner(ModelTransport("answer", keep_alive=-1)).generate(
         prompt,
-        _planner_user_message(request, excluded_state),
-        model_plan_schema(
+        _planner_user_message(request, excluded_state, mentions),
+        slotted_plan_schema(
+            mentions,
             allow_refine=bool(request.state.topic),
             relative_only=bool(relative),
             relative_texts=relative,
@@ -746,7 +790,7 @@ def plan(payload):
         return {"error": "planner_incomplete"}
     try:
         raw = strict_json(result["visible_output"].encode())
-        plan = _compile_search_proposal(raw, request)
+        plan = _compile_search_proposal(raw, request, mentions)
         output = plan.model_dump()
         if plan.action in {"new_search", "refine"}:
             # Required on the live wire. A legacy capture can omit this key.

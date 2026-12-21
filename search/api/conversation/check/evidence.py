@@ -14,6 +14,7 @@ from ..decisions import (
     PlaceAnchor,
     check_decision,
 )
+from ..mention_read import condition_mentions
 from ..time import relative_literals
 
 
@@ -61,7 +62,23 @@ def ground_decisions(output, request, sources):
         checked["decisions"] = ConditionDecisions(
             **fields, unsupported=unsupported
         ).model_dump(exclude_none=True)
+    if checked.get("mention_roles"):
+        missing = _unslotted_decisions(missing, request)
     return checked, missing
+
+
+def _unslotted_decisions(missing, request):
+    """A slot already supplies the decision for its written operand."""
+    fields = {
+        mention.field
+        for mention in condition_mentions(
+            request.mention_query or request.query
+        )
+    }
+    completed = {"time"} & fields
+    if fields & {"formats", "extensions"}:
+        completed.add("format")
+    return tuple(field for field in missing if field not in completed)
 
 
 def _grounded_omissions(labels, request, sources):

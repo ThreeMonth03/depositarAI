@@ -1000,7 +1000,7 @@ def record_read(evidence, calendar=None):
         record_planning("Read", ["condition_row"])
         return
     text = evidence.text
-    found = ["text", "mentions"] if text.mentions else ["text"]
+    found = ["text"]
     if text.pending:
         found.append("pending")
     if text.language:
