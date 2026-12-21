@@ -385,9 +385,15 @@ test("depositar AI branding, quieter defaults and discoverable search limitation
   const sourceScope =
     /depositar 上公開的資料集說明.*CSV 欄位.*PDF 文字.*不會搜尋其他網站/;
   await expect(page.getByText(sourceScope)).toHaveCount(0);
-  await page.getByRole("link", { name: "說明", exact: true }).click();
+  await page
+    .getByRole("banner")
+    .getByRole("link", { name: "說明", exact: true })
+    .click();
   const help = page.getByRole("main", { name: "說明" });
-  await help.getByRole("link", { name: "資料與隱私" }).click();
+  await help
+    .getByRole("navigation")
+    .getByRole("link", { name: "資料與隱私" })
+    .click();
   await expect(help.getByText(sourceScope)).toBeVisible();
   await help.getByRole("link", { name: "使用限制" }).click();
   const limits = help.getByRole("region", { name: "使用限制" });
@@ -435,7 +441,9 @@ test("search artwork is bundled locally and loads under the existing CSP", async
       externalRequests.push(entry.url());
   });
   await page.goto("/");
-  const brand = page.getByRole("link", { name: "depositar AI 首頁" });
+  const brand = page
+    .getByRole("banner")
+    .getByRole("link", { name: "depositar AI 首頁" });
   await expect(
     page.getByRole("heading", { level: 1 }).getByText("AI", { exact: true }),
   ).toHaveText("AI");

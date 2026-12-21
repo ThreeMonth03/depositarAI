@@ -87,7 +87,10 @@ async function visitStates(
   await expect(query(page)).toBeEnabled();
   await inspect("home");
 
-  await page.getByRole("link", { name: "說明", exact: true }).click();
+  await page
+    .getByRole("banner")
+    .getByRole("link", { name: "說明", exact: true })
+    .click();
   await expect(page.getByRole("main", { name: "說明" })).toBeVisible();
   await inspect("help");
   await page.getByRole("link", { name: "返回搜尋" }).click();
@@ -291,9 +294,11 @@ test("keyboard order, focus, disclosures and citations at 390px", async ({
   await page.goto("/");
   await expect(query(page)).toBeEnabled();
   await page.keyboard.press("Tab");
-  await expectFocusMark(page.getByRole("link", { name: /^探索 depositar/ }));
+  await expectFocusMark(page.getByRole("link", { name: "depositar AI 首頁" }));
   await page.keyboard.press("Tab");
-  const help = page.getByRole("link", { name: "說明", exact: true });
+  const help = page
+    .getByRole("banner")
+    .getByRole("link", { name: "說明", exact: true });
   await expectFocusMark(help);
   await page.keyboard.press("Enter");
   await expectFocusMark(
@@ -562,6 +567,7 @@ test("recording disclosure returns focus on Escape", async ({ page }) => {
   const disclosure = page.locator(".trace-choice");
   const trigger = disclosure.locator("summary");
   await expect(trigger).toBeVisible();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expectFocusMark(trigger);
   await page.keyboard.press("Enter");

@@ -22,14 +22,10 @@ import {
 import { resultCount, resultSummary } from "./search/summary";
 import { SearchAccess, SiteNoticeBanner } from "./search-access";
 import { AnswerFeedback, FeedbackProvider } from "./search-feedback";
-import {
-  BrandMark,
-  LocaleToggle,
-  SearchHelp,
-  useHelpNavigation,
-} from "./search-help";
+import { SearchHelp, useHelpNavigation } from "./search-help";
 import { RetryCountdown, SearchProgress } from "./search-progress";
 import { Results, TurnNotice } from "./search-results";
+import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
 import { TraceChoice } from "./trace-choice";
 
 import "./styles.css";
@@ -337,47 +333,31 @@ function SearchApp() {
         className={`app-shell ${hasConversation ? "has-conversation" : "home"}`}
         hidden={showHelp}
       >
-        <header className="site-header">
-          {hasConversation && <BrandMark />}
-          <div className="header-actions">
-            {access === "ready" && (
-              <TraceChoice
-                key={epoch}
-                policy={accessInfo?.trace_policy}
-                selected={captureChoice}
-                setSelected={setCaptureChoice}
-                trace={trace}
-                error={traceError ? m[traceError] : ""}
-                hasSession={hasSession}
-                locked={isRunning || isResetting || mustReset}
-                withdrawing={isTraceBusy}
-                withdraw={withdrawCapture}
-              />
-            )}
-            <a
-              className="explore"
-              href="https://data.depositar.io"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={m.exploreNewTab}
-            >
-              <span aria-hidden="true">
-                <span className="explore-prefix">{m.explorePrefix}</span>
-                depositar ↗
-              </span>
-            </a>
-            <a
-              className="help-link"
-              href={helpPath}
-              ref={helpLink}
-              onClick={openHelp}
-            >
-              {m.help}
-            </a>
-            <LocaleToggle />
-            {hasConversation && resetButton}
-          </div>
-        </header>
+        <SiteHeader>
+          {access === "ready" && (
+            <TraceChoice
+              key={epoch}
+              policy={accessInfo?.trace_policy}
+              selected={captureChoice}
+              setSelected={setCaptureChoice}
+              trace={trace}
+              error={traceError ? m[traceError] : ""}
+              hasSession={hasSession}
+              locked={isRunning || isResetting || mustReset}
+              withdrawing={isTraceBusy}
+              withdraw={withdrawCapture}
+            />
+          )}
+          <a
+            className="help-link"
+            href={siteHref(helpPath)}
+            ref={helpLink}
+            onClick={openHelp}
+          >
+            {m.help}
+          </a>
+          {hasConversation && resetButton}
+        </SiteHeader>
         <div className="site-notice-slot">
           {siteNotice && (
             <SiteNoticeBanner
@@ -674,6 +654,7 @@ function SearchApp() {
             </div>
           </div>
         </main>
+        <SiteFooter openHelp={openHelp} />
       </div>
       {showHelp && (
         <SearchHelp

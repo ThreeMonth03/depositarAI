@@ -123,6 +123,38 @@ class SourceBundlePlanTests(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stderr.decode())
             self.assertEqual(b"", result.stdout)
 
+    def test_web_nginx_context_includes_all_website_sources(self):
+        dockerfile = image_recipes.RECIPES["web-nginx"]["dockerfile"]
+        ignore = ROOT / (dockerfile + ".dockerignore")
+        included = image_recipes.inventory_paths(ignore.read_bytes())
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "web/src/"],
+            cwd=ROOT,
+            timeout=10,
+        )
+        sources = set()
+        test_directories = {"__tests__", "test", "tests"}
+        for name in os.fsdecode(tracked).split("\0"):
+            path = Path(name)
+            if path.suffix not in {".ts", ".tsx", ".css"}:
+                continue
+            if path.stem.endswith(
+                (".test", ".spec")
+            ) or test_directories.intersection(path.parts):
+                continue
+            sources.add(name)
+
+        self.assertEqual(
+            [],
+            sorted(sources - included),
+            "Website sources missing from context",
+        )
+        self.assertEqual(
+            [],
+            sorted(path for path in included if not (ROOT / path).is_file()),
+            "Context allowlist names missing files",
+        )
+
     def test_reviewed_real_source_is_complete_without_working_tree_extras(
         self,
     ):

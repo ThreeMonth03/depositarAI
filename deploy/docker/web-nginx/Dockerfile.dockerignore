@@ -31,6 +31,7 @@
 !web/src/search-help.tsx
 !web/src/search-progress.tsx
 !web/src/search-results.tsx
+!web/src/site-chrome.tsx
 !web/src/trace-choice.tsx
 !web/src/map.css
 !web/src/styles.css

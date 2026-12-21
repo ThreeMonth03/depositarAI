@@ -1,34 +1,33 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import type { TracePolicy } from "../src/api/endpoints";
 import type { Retention } from "../src/privacy/policy";
 import { retention } from "../src/privacy/policy";
 import { anonymousAccess } from "./access-fixture";
 import { expectEnglish, switchToChinese } from "./english-fixture";
+import { serveBaseline } from "./visual-baseline";
 
 test("Search, Help and Privacy share the selected language", async ({
   page,
 }) => {
   await page.goto("/help#privacy");
-  await page.getByRole("link", { name: "隱私與資料", exact: true }).click();
+  await page
+    .getByRole("region", { name: "資料與隱私" })
+    .getByRole("link", { name: "資料與隱私", exact: true })
+    .click();
   await expect(page).toHaveURL("/privacy");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "隱私與資料",
+    "資料與隱私",
   );
   await page
     .getByRole("button", { name: "English", exact: true })
     .press("Enter");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Privacy and data",
+    "Data and privacy",
   );
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await page.getByRole("link", { name: "Back to help" }).click();
-  await expect(page).toHaveURL("/help#privacy");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Help");
-  await expect(
-    page.getByRole("link", { name: "Privacy and data", exact: true }),
-  ).toBeVisible();
   await page.getByRole("link", { name: "Back to search" }).click();
   await expect(page).toHaveURL("/");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
@@ -45,18 +44,21 @@ test("the direct privacy language link honors later explicit choices", async ({
   await expect(page).toHaveURL("/privacy?lang=zh-TW");
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "隱私與資料",
+    "資料與隱私",
   );
 });
 
 const sizes = {
-  desktop: { width: 1280, height: 900 },
+  desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 },
 };
 const languages = {
   "zh-TW": {
     path: "/privacy",
-    title: "隱私與資料",
+    help: "說明",
+    back: "返回搜尋",
+    language: "English",
+    title: "資料與隱私",
     intro: "測試站",
     country: "測試站已啟用國家或地區統計",
     defenseTotals: "按防禦層和類別統計請求和事件的總數",
@@ -71,7 +73,10 @@ const languages = {
   },
   en: {
     path: "/privacy?lang=en",
-    title: "Privacy and data",
+    help: "Help",
+    back: "Back to search",
+    language: switchToChinese,
+    title: "Data and privacy",
     intro: "test site",
     country: "Country or region counting is enabled on the test site",
     defenseTotals: "request and event totals by defense layer and category",
@@ -89,6 +94,135 @@ const languages = {
 
 for (const [device, viewport] of Object.entries(sizes)) {
   for (const [locale, copy] of Object.entries(languages)) {
+    for (const phase of ["before", "after"] as const) {
+      const baseline = process.env.DEPOSITAR_VISUAL_BASE_DIST;
+      if (phase === "before" && !baseline) continue;
+      test(`header and privacy screenshots ${phase} on ${device} in ${locale}`, async ({
+        page,
+        baseURL,
+      }) => {
+        await page.setViewportSize(viewport);
+        await page.emulateMedia({
+          colorScheme: "light",
+          reducedMotion: "reduce",
+        });
+        if (phase === "before" && baseline)
+          await serveBaseline(page, baseURL!, baseline, [
+            "/",
+            "/help",
+            "/privacy",
+          ]);
+        const capture = async (view: string) => {
+          await page.evaluate(() => document.fonts.ready);
+          await page.screenshot({
+            path: `test-results/ui-preview/header-privacy-${phase}-${device}-${locale}-${view}.png`,
+            animations: "disabled",
+          });
+        };
+        await page.goto(`/?lang=${locale}`);
+        const trigger = page.locator(".trace-choice > summary");
+        await expect(trigger).toBeVisible();
+        await capture("search-closed");
+        await trigger.press("Enter");
+        await expect(page.locator(".header-panel")).toBeVisible();
+        await capture("search-open");
+        await page.goto(`/help?lang=${locale}#privacy`);
+        const chapter = page.locator("h2#privacy");
+        await expect(chapter).toBeVisible();
+        await capture("help-privacy");
+        await page.goto(`/privacy?lang=${locale}`);
+        await expect(page.locator("h1#privacy-title")).toBeVisible();
+        await capture("privacy-top");
+        await page.evaluate(() =>
+          window.scrollTo(0, document.documentElement.scrollHeight),
+        );
+        await capture("footer");
+      });
+    }
+
+    test(`shared header, footer and privacy name match on ${device} in ${locale}`, async ({
+      page,
+    }) => {
+      const header = page.getByRole("banner");
+      const language = header.getByRole("button", {
+        name: copy.language,
+        exact: true,
+      });
+      let searchPosition: { x: number; y: number } | undefined;
+      for (const path of ["/", "/help", "/privacy"]) {
+        await page.goto(`${path}?lang=${locale}`);
+        await page.evaluate(() => document.fonts.ready);
+        const footer = page.getByRole("contentinfo");
+        await expect(footer.getByRole("link")).toHaveCount(3);
+        await expect(
+          footer.getByRole("link", { name: copy.help, exact: true }),
+        ).toHaveAttribute("href", `/help?lang=${locale}`);
+        await expect(
+          footer.getByRole("link", { name: copy.title, exact: true }),
+        ).toHaveAttribute("href", `/privacy?lang=${locale}`);
+        const external = footer.getByRole("link").last();
+        await expect(external).toHaveAttribute(
+          "href",
+          "https://data.depositar.io",
+        );
+        await expect(external).toHaveAttribute("target", "_blank");
+        await expect(external).toHaveAttribute("rel", "noopener noreferrer");
+        await expect(header.getByRole("link").first()).toHaveAttribute(
+          "href",
+          `/?lang=${locale}`,
+        );
+        await expect(
+          page.getByRole("button", { name: copy.language, exact: true }),
+        ).toHaveCount(1);
+        const actions = header.locator(".header-actions > :not(.sr-only)");
+        await expect(actions.last()).toHaveAccessibleName(copy.language);
+        if (path !== "/") {
+          await expect(
+            header.getByRole("link", { name: copy.back }),
+          ).toHaveAttribute("href", `/?lang=${locale}`);
+        } else {
+          await expect(header.locator(".trace-choice summary")).toBeVisible();
+        }
+        const position = (await language.boundingBox())!;
+        searchPosition ??= position;
+        expect(Math.abs(position.x - searchPosition.x)).toBeLessThanOrEqual(2);
+        expect(Math.abs(position.y - searchPosition.y)).toBeLessThanOrEqual(2);
+        for (const action of await actions.all()) {
+          const box = (await action.boundingBox())!;
+          expect(
+            Math.abs(box.y + box.height / 2 - position.y - position.height / 2),
+          ).toBeLessThanOrEqual(1);
+        }
+
+        if (path === "/help") {
+          const entry = page
+            .getByRole("navigation")
+            .getByRole("link", { name: copy.title, exact: true });
+          await entry.click();
+          const chapter = page.getByRole("region", {
+            name: copy.title,
+            exact: true,
+          });
+          await expect(chapter.getByRole("heading")).toHaveText(copy.title);
+          const inline = chapter.getByRole("link", {
+            name: copy.title,
+            exact: true,
+          });
+          await expect(inline).toHaveAttribute(
+            "href",
+            `/privacy?lang=${locale}`,
+          );
+          await expect(inline).toHaveCSS("display", "inline");
+        }
+        if (path === "/privacy") {
+          await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+            copy.title,
+          );
+          await expect(page).toHaveTitle(`${copy.title} | depositar AI`);
+        }
+      }
+    });
+
     test(`privacy describes test-site collection and retention on ${device} in ${locale}`, async ({
       page,
       baseURL,
@@ -176,7 +310,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
       ).toBe(viewport.width);
       const audit = await new AxeBuilder({ page }).analyze();
       expect(audit.violations.map(({ id }) => id)).toEqual([]);
-      if (locale === "en") await expectEnglish(page, "Privacy and data");
+      if (locale === "en") await expectEnglish(page, "Data and privacy");
       await page.screenshot({
         path: `test-results/ui-preview/privacy-${device}-${locale}.png`,
         fullPage: true,
@@ -189,47 +323,110 @@ for (const [device, viewport] of Object.entries(sizes)) {
 
 for (const locale of ["en", "zh-TW"] as const) {
   const en = locale === "en";
+  test(`the sheet has a heading and its close button returns focus to the trigger in ${locale}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ ...sizes.mobile, width: 640 });
+    await page.goto(`/?lang=${locale}`);
+    const trigger = page.locator(".trace-choice > summary");
+    const panel = page.locator(".header-panel");
+    const name = en ? "Help improve search" : "協助改進搜尋";
+    const heading = panel.getByRole("heading", { name, exact: true });
+    const close = panel.getByRole("button", {
+      name: en ? "Close" : "關閉",
+      exact: true,
+    });
+    await trigger.press("Enter");
+    await expect(heading).toBeVisible();
+    await expect(panel).toHaveAccessibleName(name);
+    await expect(close).toBeVisible();
+    const size = (await close.boundingBox())!;
+    expect(size.width).toBeGreaterThanOrEqual(44);
+    expect(size.height).toBeGreaterThanOrEqual(44);
+    await close.click();
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await page.setViewportSize({ ...sizes.mobile, width: 641 });
+    await trigger.press("Enter");
+    await expect(panel).toBeVisible();
+    await expect(heading).toHaveCount(0);
+    await expect(close).toHaveCount(0);
+  });
+
   const disclosure = {
     normalization: en
-      ? "normalizes Unicode and whitespace"
-      : "正規化 Unicode 與空白",
-    redaction: en ? "without redaction" : "不會遮蔽內容",
+      ? "standardizes character forms"
+      : "統一全形半形等字元寫法",
+    redaction: en ? "Nothing is redacted" : "任何內容都不會遮掉",
     examples: en
       ? "addresses or credentials you type"
-      : "你輸入的任何地址或認證資料",
+      : "你輸入的地址或認證資料",
     warning: en
-      ? "Do not enter passwords or other secrets"
-      : "請勿輸入密碼或其他秘密",
+      ? "Don’t enter passwords or other secrets"
+      : "請勿輸入密碼或其他機密資料",
     overview: en ? "citations and validation metadata" : "引用資料與驗證資訊",
   };
 
-  test(`both ${locale} disclosures describe normalized, unredacted questions and overview metadata`, async ({
-    page,
-  }) => {
-    const policy = {
-      available: true,
-      notice_version: "search-trace-v3",
-      retention_days: 3,
-      deletion_contact: "trace-requests@example.test",
-    };
-    await page.route("**/api/access", (route) =>
-      route.fulfill({ json: { ...anonymousAccess, trace_policy: policy } }),
-    );
-    await page.route("**/trace-policy.json", (route) =>
-      route.fulfill({ json: policy }),
-    );
-    await page.goto(`/?lang=${locale}`);
-    await page.locator(".trace-choice > summary").click();
-    for (const text of Object.values(disclosure))
-      await expect(page.locator(".trace-choice")).toContainText(text);
-    await page.goto(`/privacy?lang=${locale}`);
-    const privacy = page.locator('section[aria-labelledby="test-records"]');
-    for (const text of Object.values(disclosure))
-      await expect(privacy).toContainText(text);
-    await expect(
-      privacy.getByRole("link", { name: policy.deletion_contact }),
-    ).toHaveAttribute("href", `mailto:${policy.deletion_contact}`);
-  });
+  for (const version of [
+    "search-trace-v1",
+    "search-trace-v2",
+    "search-trace-v3",
+  ] as const) {
+    test(`full ${version} disclosure is reachable from the mobile notice in ${locale}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(sizes.mobile);
+      const policy: TracePolicy = {
+        available: true,
+        notice_version: version,
+        retention_days: 7,
+        deletion_contact: "trace-requests@example.test",
+      };
+      await page.route("**/api/access", (route) =>
+        route.fulfill({ json: { ...anonymousAccess, trace_policy: policy } }),
+      );
+      await page.route("**/trace-policy.json", (route) =>
+        route.fulfill({ json: policy }),
+      );
+      await page.goto(`/?lang=${locale}`);
+      await page.locator(".trace-choice > summary").click();
+      const panel = page.locator(".header-panel");
+      await expect(panel.locator("p")).toHaveCount(3);
+      await expect(panel).toContainText(disclosure.warning);
+      await expect(panel).toContainText(en ? "7 days" : "7 天");
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      await expect(panel.getByRole("checkbox")).toBeInViewport({ ratio: 1 });
+      expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
+      const details = panel.getByRole("link", {
+        name: en ? "Full details" : "完整說明",
+      });
+      await expect(panel.getByRole("link")).toHaveCount(1);
+      await expect(details).toBeInViewport({ ratio: 1 });
+      await details.click();
+      await expect(page).toHaveURL(`/privacy?lang=${locale}#test-records`);
+      const privacy = page.locator('section[aria-labelledby="test-records"]');
+      await expect(privacy.getByRole("heading")).toBeFocused();
+      await expect(privacy.getByRole("heading")).toBeInViewport();
+      for (const text of Object.values(disclosure))
+        await expect(privacy).toContainText(text);
+      await expect(
+        privacy.getByText(
+          en
+            ? /scores considered at each step/
+            : /每個步驟曾考慮的資料集和分數/,
+        ),
+      ).toHaveCount(version === "search-trace-v1" ? 0 : 1);
+      await expect(
+        privacy.getByText(
+          en ? /search text used to rank/ : /重新排序時實際使用的搜尋文字/,
+        ),
+      ).toHaveCount(version === "search-trace-v3" ? 1 : 0);
+      await expect(
+        privacy.getByRole("link", { name: policy.deletion_contact }),
+      ).toHaveAttribute("href", `mailto:${policy.deletion_contact}`);
+    });
+  }
 
   test(`privacy reports when public deletion contact is missing in ${locale}`, async ({
     page,

@@ -1,6 +1,10 @@
+import type { ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef } from "react";
+
 import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import { siteHref } from "./site-chrome";
 
 function captureMessage(status: CaptureStatus, m: Messages): string {
   switch (status) {
@@ -73,97 +77,157 @@ export function TraceChoice({
     (trace.enabled ||
       error ||
       ["pending", "unavailable"].includes(trace.deletion_status));
+  const label = error
+    ? m.traceNeedsAttention
+    : trace?.enabled
+      ? m.traceSharingOn
+      : selected && !hasTrace
+        ? m.traceSharingSelected
+        : hasTrace
+          ? m.traceStatus
+          : m.helpImprove;
   return (
-    <details
-      className="trace-choice header-disclosure"
-      name="search-header"
-      key={trace?.test_session_id ?? undefined}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !event.currentTarget.open) return;
-        event.preventDefault();
-        event.currentTarget.open = false;
-        event.currentTarget.querySelector("summary")?.focus();
-      }}
+    <TraceDisclosure
+      key={trace?.test_session_id}
+      label={label}
+      heading={m.helpImprove}
+      closeLabel={m.traceClose}
     >
-      <summary>
-        <span>
-          {error
-            ? m.traceNeedsAttention
-            : trace?.enabled
-              ? m.traceSharingOn
-              : selected && !hasTrace
-                ? m.traceSharingSelected
-                : hasTrace
-                  ? m.traceStatus
-                  : m.helpImprove}
-        </span>
+      {unavailable && (
+        <p>
+          {unavailable === "deletion_contact_missing"
+            ? m.traceDeletionContactMissing
+            : m.traceUnavailable}
+        </p>
+      )}
+      {showChoice && (
+        <>
+          <p>{m.traceSummary}</p>
+          <p>
+            {m.traceRetention(
+              traceRetentionPeriod(locale, policy.retention_days),
+            )}
+          </p>
+          <p>{m.traceWarning}</p>
+          <label className="trace-opt-in">
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={(event) => setSelected(event.target.checked)}
+              disabled={locked || hasSession || !policy.available}
+            />
+            {m.traceConsent}
+          </label>
+        </>
+      )}
+      {trace?.test_session_id && (
+        <div className="trace-state" aria-live="polite">
+          <p>{deletionMessage(trace, hasSession, m)}</p>
+          <p className="trace-id">{m.traceId(trace.test_session_id)}</p>
+        </div>
+      )}
+      {error && (
+        <p className="trace-error" role="alert">
+          {error}
+        </p>
+      )}
+      {canWithdraw && (
+        <button
+          className="trace-withdraw"
+          onClick={withdraw}
+          disabled={withdrawing}
+        >
+          {withdrawing
+            ? m.traceDeleting
+            : error
+              ? m.traceRetryWithdrawal
+              : trace.enabled
+                ? m.traceWithdraw
+                : m.traceCheckDeletion}
+        </button>
+      )}
+      <a
+        className="trace-details-link"
+        href={siteHref("/privacy#test-records")}
+      >
+        {m.traceFullDetails}
+      </a>
+    </TraceDisclosure>
+  );
+}
+
+function TraceDisclosure({
+  label,
+  heading,
+  closeLabel,
+  children,
+}: {
+  label: string;
+  heading: string;
+  closeLabel: string;
+  children: ReactNode;
+}) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+  const headingId = useId();
+
+  const close = useCallback(() => {
+    if (disclosure.current) disclosure.current.open = false;
+    trigger.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    const details = disclosure.current;
+    if (!details) return;
+    const dismissOutside = (event: MouseEvent) => {
+      if (
+        details.open &&
+        event.target instanceof Node &&
+        !details.contains(event.target)
+      )
+        close();
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && details.open && !event.defaultPrevented) {
+        event.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener("click", dismissOutside);
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => {
+      document.removeEventListener("click", dismissOutside);
+      document.removeEventListener("keydown", dismissOnEscape);
+    };
+  }, [close]);
+
+  return (
+    <details className="trace-choice header-disclosure" ref={disclosure}>
+      <summary
+        ref={trigger}
+        onClick={(event) => {
+          if (disclosure.current?.open)
+            event.currentTarget.focus({ preventScroll: true });
+        }}
+      >
+        <span>{label}</span>
         <span className="disclosure-caret" aria-hidden="true">
           ▾
         </span>
       </summary>
-      <div className="header-panel">
-        {unavailable && (
-          <p>
-            {unavailable === "deletion_contact_missing"
-              ? m.traceDeletionContactMissing
-              : m.traceUnavailable}
-          </p>
-        )}
-        {showChoice && (
-          <>
-            <p>{m.tracePurpose}</p>
-            <p>
-              {m.traceRetention(
-                traceRetentionPeriod(locale, policy.retention_days),
-              )}
-            </p>
-            <p>{m.traceSensitiveData}</p>
-            <p>{m.traceContents}</p>
-            {policy.notice_version !== "search-trace-v1" && (
-              <p>{m.traceDetailedSteps}</p>
-            )}
-            {policy.notice_version === "search-trace-v3" && (
-              <p>{m.traceRanking}</p>
-            )}
-            <p>{m.traceDeleteHelp}</p>
-            {policy.deletion_contact && <p>{m.traceDeletionViaPrivacy}</p>}
-            <label className="trace-opt-in">
-              <input
-                type="checkbox"
-                checked={selected}
-                onChange={(event) => setSelected(event.target.checked)}
-                disabled={locked || hasSession || !policy.available}
-              />
-              {m.traceConsent}
-            </label>
-          </>
-        )}
-        {trace?.test_session_id && (
-          <div className="trace-state" aria-live="polite">
-            <p>{deletionMessage(trace, hasSession, m)}</p>
-            <p className="trace-id">{m.traceId(trace.test_session_id)}</p>
-          </div>
-        )}
-        {error && (
-          <p className="trace-error" role="alert">
-            {error}
-          </p>
-        )}
-        {canWithdraw && (
+      <div className="header-panel" role="group" aria-labelledby={headingId}>
+        <div className="trace-sheet-header">
+          <h2 id={headingId}>{heading}</h2>
           <button
-            className="trace-withdraw"
-            onClick={withdraw}
-            disabled={withdrawing}
+            className="trace-close"
+            type="button"
+            aria-label={closeLabel}
+            onClick={close}
           >
-            {withdrawing
-              ? m.traceDeleting
-              : error
-                ? m.traceRetryWithdrawal
-                : trace.enabled
-                  ? m.traceWithdraw
-                  : m.traceCheckDeletion}
+            ×
           </button>
-        )}
+        </div>
+        {children}
       </div>
     </details>
   );

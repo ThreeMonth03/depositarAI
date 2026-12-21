@@ -78,6 +78,13 @@
   box-sizing: border-box;
 }
 
+@media (width > 640px) {
+  :root {
+    /* Keep the shared header aligned on browsers with classic scrollbars. */
+    overflow-y: scroll;
+  }
+}
+
 body {
   margin: 0;
   color: var(--ink);
@@ -203,14 +210,16 @@ button:disabled {
 
 .header-actions {
   margin-inline-start: auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .reset,
-.explore,
 .help-link,
 .locale-toggle,
 .header-disclosure > summary,
+.trace-close,
 .examples button,
 .show-more-results,
 .primary-action,
@@ -225,6 +234,7 @@ button:disabled {
   font-size: var(--text-sm);
 }
 
+.trace-close,
 .examples button,
 .show-more-results,
 .search-anyway,
@@ -246,21 +256,25 @@ button:disabled {
   background: var(--action-hover);
 }
 
-.explore,
 .help-link,
 .locale-toggle {
   display: inline-flex;
   align-items: center;
-  border-color: var(--line-strong);
+  gap: var(--space-1);
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
 }
 
-.explore:hover,
+.locale-toggle {
+  border-color: var(--line-strong);
+  justify-content: center;
+}
+
 .header-disclosure > summary:hover,
 .help-link:hover,
 .locale-toggle:hover,
+.trace-close:hover,
 .examples button:hover:not(:disabled),
 .show-more-results:hover:not(:disabled),
 .search-anyway:hover:not(:disabled),
@@ -301,13 +315,14 @@ button:disabled {
 
 .header-panel {
   position: absolute;
-  z-index: 2;
-  inset-block-start: calc(100% - var(--space-1));
+  z-index: 3;
+  inset-block-start: calc(50% + var(--target) / 2 + var(--space-2));
   inset-inline-end: 0;
-  width: min(100%, 29rem);
-  max-height: min(36dvh, 28rem);
+  width: min(100%, 20rem);
+  max-height: min(70dvh, 28rem);
   overflow-y: auto;
-  padding: var(--space-5);
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-4) var(--space-1);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow);
@@ -318,99 +333,72 @@ button:disabled {
 }
 
 .header-panel p {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-1);
 }
 
 .header-panel p:last-child {
   margin-bottom: 0;
 }
 
-@supports selector(details::details-content) {
-  .site-header {
-    --reset-columns: 0;
-    --trace-columns: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(
-        calc(3 + var(--reset-columns) + var(--trace-columns)),
-        auto
-      );
-    padding-block: var(--space-2);
-  }
+.trace-sheet-header {
+  display: none;
+}
 
-  .site-header:has(.reset) {
-    --reset-columns: 1;
-  }
-
-  .site-header:has(.trace-choice) {
-    --trace-columns: 1;
-  }
-
-  .header-actions,
-  .header-disclosure {
-    display: contents;
-  }
-
-  .header-actions > :is(.locale-toggle, .explore, .help-link, .reset),
-  .header-disclosure > summary {
-    grid-row: 1;
-  }
-
-  .wordmark {
-    grid-row: 1;
-    grid-column: 1;
-    justify-self: start;
-  }
-
-  .header-actions > .locale-toggle {
-    grid-column: calc(-2 - var(--reset-columns));
-  }
-
-  .header-actions > .explore {
-    grid-column: calc(-4 - var(--reset-columns));
-  }
-
-  .header-actions > .help-link {
-    grid-column: calc(-3 - var(--reset-columns));
-  }
-
-  .trace-choice > summary {
-    grid-column: calc(-5 - var(--reset-columns));
-  }
-
-  .header-actions > .reset {
-    grid-column: -2;
-  }
-
-  .header-disclosure:not([open])::details-content {
-    display: none;
-  }
-
-  .header-disclosure[open]::details-content {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    justify-self: end;
-    width: min(100%, 29rem);
-  }
-
+@media (max-width: 640px) {
   .header-panel {
-    position: static;
-    width: 100%;
-    max-height: none;
+    position: fixed;
+    inset: auto var(--gutter) max(var(--space-4), env(safe-area-inset-bottom));
+    width: auto;
+    padding: var(--space-5);
+    padding-block-start: var(--space-3);
+  }
+
+  .trace-sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-block-end: var(--space-1);
+  }
+
+  .trace-sheet-header h2 {
+    margin: 0;
+    font-size: inherit;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .trace-close {
+    flex: none;
+    min-width: var(--target);
+    font-size: var(--text-lg);
   }
 }
 
-.help-header {
+.site-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 4.5rem;
-  border-bottom: 1px solid var(--line);
+  gap: var(--space-2) var(--space-3);
+  margin-block-start: auto;
+  padding-block: var(--space-3);
+  border-block-start: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
-.help-actions {
-  display: flex;
+.site-footer a {
+  display: inline-flex;
+  min-height: var(--target);
+  align-items: center;
   gap: var(--space-1);
+  color: inherit;
+  text-decoration: none;
+}
+
+.site-footer a:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 .help-page {
@@ -492,6 +480,10 @@ button:disabled {
   color: var(--muted);
 }
 
+.help-content p a {
+  padding-block: var(--space-1);
+}
+
 .help-content p + p {
   margin-block-start: var(--space-2);
 }
@@ -508,10 +500,6 @@ button:disabled {
 }
 
 @media (max-width: 42rem) {
-  .help-header {
-    min-height: 4rem;
-  }
-
   .help-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -540,20 +528,8 @@ button:disabled {
   max-width: 54rem;
 }
 
-.privacy-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-block-end: var(--space-4);
-}
-
-.privacy-title-row h1 {
-  margin: 0;
-}
-
 .privacy-intro {
-  margin-block: var(--space-4) var(--space-5);
+  margin-block: 0 var(--space-5);
   color: var(--muted);
 }
 
@@ -595,7 +571,9 @@ button:disabled {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
+  margin-block-start: var(--space-3);
   padding-block: var(--space-2);
+  border-block-start: 1px solid var(--line);
   color: var(--ink);
   font-weight: 600;
 }
@@ -603,6 +581,12 @@ button:disabled {
 .trace-opt-in input {
   flex: none;
   accent-color: var(--action);
+}
+
+.trace-details-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
 }
 
 .trace-state,
@@ -1635,77 +1619,48 @@ button:disabled {
   margin-block-end: var(--space-4);
 }
 
-@media (max-width: 36rem) {
+@media (max-width: 640px) {
   .site-header {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
     min-height: 4rem;
-    gap: var(--space-1);
+    padding-block: var(--space-1);
   }
 
-  .site-header .wordmark {
-    margin-inline-end: auto;
-  }
-
-  /* The actions stay one right-aligned group on their own row. Lines fill
-     from the end, so a group too wide for one line moves its leading
-     controls up and keeps the primary action with its neighbours. The
-     reversed order keeps the visual order the same as the DOM order. */
+  .site-header,
   .header-actions {
-    display: flex;
-    flex: 1 1 100%;
-    flex-flow: row-reverse wrap-reverse;
     gap: var(--space-1);
   }
 
-  .header-actions > .reset {
-    order: 1;
-  }
-
-  .header-actions > .locale-toggle {
-    order: 2;
-  }
-
-  .header-actions > .help-link {
-    order: 3;
-  }
-
-  .header-actions > .explore {
-    order: 4;
-  }
-
-  .header-actions > .header-disclosure,
   .header-disclosure > summary {
-    order: 5;
-  }
-
-  @supports selector(details::details-content) {
-    /* The first line is drawn last, so the open panel sits below the group. */
-    .header-disclosure[open]::details-content {
-      flex: 0 0 100%;
-      order: 0;
-    }
-
-    .header-panel {
-      width: min(100%, 29rem);
-      margin-inline-start: auto;
-    }
+    gap: var(--space-1);
   }
 
   .header-disclosure > summary,
   .help-link,
   .locale-toggle,
-  .explore,
   .reset {
     padding-inline: var(--space-2);
   }
 
-  .wordmark {
-    --brand-icon-size: 1.75rem;
-    font-size: var(--text-sm);
+  .site-header .wordmark > span {
+    display: none;
   }
 
+  .wordmark {
+    --brand-icon-size: 1.75rem;
+    min-width: var(--target);
+  }
+
+  .header-actions {
+    flex-wrap: nowrap;
+  }
+
+  .header-disclosure > summary {
+    line-height: 1.25;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 36rem) {
   .home .site-notice-slot {
     min-height: clamp(var(--space-8), 11.5dvh, 14rem);
     margin-block-end: var(--space-1);
@@ -1857,7 +1812,6 @@ button:disabled {
 }
 
 :is(
-    .explore,
     .help-link,
     .locale-toggle,
     .examples button,

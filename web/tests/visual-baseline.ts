@@ -12,12 +12,13 @@ export async function serveBaseline(
   page: Page,
   baseURL: string,
   bundle: string,
+  appPaths = ["/"],
 ) {
   if (process.env.DEPOSITAR_VISUAL_BASE_LEGACY_REPLY === "1")
     legacyBundle.add(page);
   const origin = new URL(baseURL).origin;
   await page.route(
-    (url) => url.origin === origin && url.pathname === "/",
+    (url) => url.origin === origin && appPaths.includes(url.pathname),
     (route) => route.fulfill({ path: join(bundle, "index.html") }),
   );
   await page.route(

@@ -113,7 +113,10 @@ test.describe("a Chinese browser", () => {
     await expect(banner.getByText("Scheduled maintenance")).toBeVisible();
     await expect(banner.getByText(notice, { exact: true })).toBeVisible();
     expect(requestedCatalogs).toHaveLength(1);
-    await page.getByRole("link", { name: "Help", exact: true }).click();
+    await page
+      .getByRole("banner")
+      .getByRole("link", { name: "Help", exact: true })
+      .click();
     await expect(page).toHaveTitle("Help | depositar AI");
     await page.reload();
     await expect(html).toHaveAttribute("lang", "en");
@@ -123,6 +126,27 @@ test.describe("a Chinese browser", () => {
     await page.getByRole("link", { name: "返回搜尋" }).click();
     await expect(html).toHaveAttribute("lang", "zh-TW");
   });
+});
+
+test("site links carry the active language after returning to an older history entry", async ({
+  page,
+}) => {
+  await page.goto("/?lang=en");
+  await page.getByRole("banner").getByRole("link", { name: "Help" }).click();
+  await page.getByRole("button", { name: switchToChinese }).click();
+  await expect(page).toHaveURL("/help?lang=zh-TW");
+  await page.getByRole("link", { name: "返回搜尋" }).click();
+  await expect(page).toHaveURL("/?lang=en");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+
+  await page
+    .getByRole("contentinfo")
+    .getByRole("link", { name: "資料與隱私" })
+    .click();
+  await expect(page).toHaveURL("/privacy?lang=zh-TW");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "資料與隱私",
+  );
 });
 
 test("switching languages updates existing filter actions and result labels", async ({

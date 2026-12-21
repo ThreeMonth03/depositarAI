@@ -1,0 +1,158 @@
+import type { MouseEventHandler, ReactNode } from "react";
+import { useState } from "react";
+
+import searchSymbol from "./assets/search-symbol.svg?no-inline";
+import searchSymbolDark from "./assets/search-symbol-dark.svg?no-inline";
+import {
+  getLocale,
+  getRequestedLocale,
+  setLocale,
+  useLocale,
+  useMessages,
+} from "./locale";
+
+export function siteHref(path: string) {
+  if (!getRequestedLocale()) return path;
+  const url = new URL(path, location.origin);
+  url.searchParams.set("lang", getLocale());
+  return url.pathname + url.search + url.hash;
+}
+
+export function BrandMark({
+  size = "small",
+  nameId,
+  onClick,
+}: {
+  size?: "large" | "small";
+  nameId?: string;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
+}) {
+  const m = useMessages();
+  const mark = (
+    <>
+      <picture>
+        <source
+          media="(prefers-color-scheme: dark)"
+          srcSet={searchSymbolDark}
+        />
+        <img src={searchSymbol} alt="" width="64" height="64" />
+      </picture>
+      <span id={nameId}>
+        depositar <span className="brand-accent">AI</span>
+      </span>
+    </>
+  );
+  return size === "large" ? (
+    <span className="brand-mark brand-mark-large">{mark}</span>
+  ) : (
+    <a
+      className="brand-mark wordmark"
+      href={siteHref("/")}
+      aria-label={m.homeLink}
+      onClick={onClick}
+    >
+      {mark}
+    </a>
+  );
+}
+
+function LocaleToggle() {
+  const locale = useLocale();
+  const messages = useMessages();
+  const targetLocale = locale === "zh-TW" ? "en" : "zh-TW";
+  const toChinese = targetLocale === "zh-TW";
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function switchLanguage() {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await setLocale(targetLocale);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="locale-toggle"
+        aria-label={toChinese ? messages.languageSwitch : undefined}
+        title={toChinese ? undefined : messages.languageSwitch}
+        aria-busy={busy || undefined}
+        onClick={() => void switchLanguage()}
+      >
+        <span lang={toChinese ? "zh-Hant-TW" : "en"}>
+          {messages.languageTarget}
+        </span>
+      </button>
+      {failed && (
+        <span className="sr-only" role="alert">
+          {messages.languageLoadFailed}
+        </span>
+      )}
+    </>
+  );
+}
+
+export function SiteHeader({
+  children,
+  returnToSearch,
+  backToSearch = false,
+}: {
+  children?: ReactNode;
+  returnToSearch?: MouseEventHandler<HTMLAnchorElement>;
+  backToSearch?: boolean;
+}) {
+  const m = useMessages();
+  return (
+    <header className="site-header">
+      <BrandMark onClick={returnToSearch} />
+      <div className="header-actions">
+        {backToSearch && (
+          <a
+            className="help-link"
+            href={siteHref("/")}
+            onClick={returnToSearch}
+          >
+            <span aria-hidden="true">←</span> {m.backToSearch}
+          </a>
+        )}
+        {children}
+        <LocaleToggle />
+      </div>
+    </header>
+  );
+}
+
+export function SiteFooter({
+  openHelp,
+}: {
+  openHelp?: MouseEventHandler<HTMLAnchorElement>;
+}) {
+  const m = useMessages();
+  return (
+    <footer className="site-footer">
+      <a href={siteHref("/help")} onClick={openHelp}>
+        {m.help}
+      </a>
+      <span aria-hidden="true">·</span>
+      <a href={siteHref("/privacy")}>{m.privacyTitle}</a>
+      <span aria-hidden="true">·</span>
+      <a
+        className="explore"
+        href="https://data.depositar.io"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={m.exploreNewTab}
+      >
+        {m.explorePrefix}depositar <span aria-hidden="true">↗</span>
+      </a>
+    </footer>
+  );
+}

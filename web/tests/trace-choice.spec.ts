@@ -49,6 +49,16 @@ async function installAPI(
     patches: [] as { body: unknown; authorization: string }[],
     deletes: 0,
   };
+  const policy = (): TracePolicy => ({
+    available: state.available,
+    notice_version: policyVersion,
+    retention_days: 3,
+    deletion_contact: state.deletionContact,
+    unavailable_reason: state.unavailableReason,
+  });
+  await page.route("**/trace-policy.json", (route) =>
+    route.fulfill({ json: policy() }),
+  );
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -56,13 +66,7 @@ async function installAPI(
       return route.fulfill({
         json: {
           ...state.access,
-          trace_policy: {
-            available: state.available,
-            notice_version: policyVersion,
-            retention_days: 3,
-            deletion_contact: state.deletionContact,
-            unavailable_reason: state.unavailableReason,
-          },
+          trace_policy: policy(),
         },
       });
     if (path === "/api/session" && request.method() === "POST") {
@@ -265,16 +269,9 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   await page.keyboard.press("Enter");
   await expect(choice(page)).not.toBeChecked();
   const panel = page.locator(".trace-choice .header-panel");
-  await expect(panel.locator("p").first()).toContainText(
-    "用來找出搜尋哪裡答錯",
-  );
-  await expect(panel.locator("p").first()).toContainText("不勾選也能照常搜尋");
+  await expect(panel.locator("p").first()).toContainText("用來改進搜尋");
   await expect(panel).toContainText("最多保留 3 天");
-  await expect(panel).toContainText("正規化 Unicode 與空白");
-  await expect(panel).toContainText("你輸入的任何地址或認證資料");
-  await expect(panel).toContainText("內容仍可能讓人認出你");
-  await expect(panel).toContainText("搜尋到期或重新整理後");
-  await expect(panel).toContainText("聯絡方式要求刪除");
+  await expect(panel).toContainText("請勿輸入密碼或其他機密資料");
   expect(api.sessionBodies).toEqual([]);
   expect(
     await page.evaluate(
@@ -290,6 +287,20 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
     path: "test-results/ui-preview/search-improvement-mobile-dark.png",
     fullPage: true,
   });
+  await panel.getByRole("link", { name: "完整說明" }).click();
+  const notice = page.locator('section[aria-labelledby="test-records"]');
+  for (const text of [
+    "用來找出搜尋哪裡答錯",
+    "不勾選也能照常搜尋",
+    "統一全形半形等字元寫法",
+    "你輸入的地址或認證資料",
+    "內容仍可能讓人認出你",
+    "搜尋到期或重新整理頁面後",
+    "寄到這個信箱，要求刪除紀錄",
+  ]) {
+    await expect(notice).toContainText(text);
+  }
+  await page.goBack();
   await submit(page);
   await expect(page.locator(".assistant")).toContainText("合成搜尋回覆");
   expect(api.sessionBodies).toEqual([{}]);
@@ -317,13 +328,6 @@ for (const [version, stageDetails, replayDetails] of [
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     await page.goto("/");
     await openTrace(page);
-    const panel = page.locator(".trace-choice .header-panel");
-    await expect(panel.getByText(/每個步驟曾考慮的資料集和分數/)).toHaveCount(
-      stageDetails ? 1 : 0,
-    );
-    await expect(panel.getByText(/重新排序時實際使用的搜尋文字/)).toHaveCount(
-      replayDetails ? 1 : 0,
-    );
     if (replayDetails) {
       await traceDisclosure(page).blur();
       await page.screenshot({
@@ -331,6 +335,17 @@ for (const [version, stageDetails, replayDetails] of [
         fullPage: true,
       });
     }
+    await page.getByRole("link", { name: "完整說明" }).click();
+    const notice = page.locator('section[aria-labelledby="test-records"]');
+    await expect(
+      notice.getByRole("link", { name: "trace-requests@example.test" }),
+    ).toBeVisible();
+    await expect(notice.getByText(/每個步驟曾考慮的資料集和分數/)).toHaveCount(
+      stageDetails ? 1 : 0,
+    );
+    await expect(notice.getByText(/重新排序時實際使用的搜尋文字/)).toHaveCount(
+      replayDetails ? 1 : 0,
+    );
   });
 }
 
@@ -346,7 +361,7 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
   await submit(page, "氣候 2024 CSV");
   await expect(traceDisclosure(page)).toHaveAccessibleName("已同意提供紀錄");
   const brand = page.getByRole("link", { name: "depositar AI 首頁" });
-  await expect(brand.getByText("depositar AI")).toBeVisible();
+  await expect(brand).toHaveAccessibleName("depositar AI 首頁");
   await expect(brand.locator("img")).toBeInViewport({ ratio: 1 });
   await expect(traceDisclosure(page)).toBeInViewport({ ratio: 1 });
   expect(
@@ -361,7 +376,9 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
   await expect(page.locator(".trace-state")).not.toContainText(
     "先前提問的紀錄已保存",
   );
+  await traceDisclosure(page).click();
   await submit(page, "改成 2023");
+  await openTrace(page);
   await expect(completedReplies(page)).toHaveCount(2);
   expect(api.sessionBodies).toEqual([
     { capture: true, notice_version: noticeVersion },
@@ -379,8 +396,10 @@ test("consent uses the notice version and withdrawal distinguishes pending from 
   api.deletion = "complete";
   await page.getByRole("button", { name: "查看刪除進度" }).click();
   await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
+  await traceDisclosure(page).click();
   await submit(page, "只要 CSV");
   await expect(completedReplies(page)).toHaveCount(3);
+  await openTrace(page);
   await expect(choice(page)).toBeDisabled();
   expect(api.sessionBodies).toHaveLength(1);
   expect(api.turns.map((turn) => turn.version)).toEqual([0, 1, 2]);
@@ -526,6 +545,7 @@ test("a new search after deletion starts with capture off", async ({
   await openTrace(page);
   await expect(page.locator(".trace-state")).toContainText("紀錄已刪除");
   await expect(choice(page)).not.toBeChecked();
+  await traceDisclosure(page).click();
   await submit(page, "新的搜尋");
   await expect(completedReplies(page)).toHaveCount(1);
   expect(api.sessionBodies).toEqual([
@@ -551,14 +571,17 @@ test("upstream errors preserve capture degradation and require manual retry", as
   await expect(completedReplies(page)).toHaveCount(1);
   api.trace.capture_status = "queue_full";
   api.failTurn = true;
+  await traceDisclosure(page).click();
   await submit(page, "改 2023");
   await expect(page.getByRole("alert")).toContainText("條件未修改");
+  await openTrace(page);
   await expect(page.locator(".trace-state")).toContainText("有些紀錄沒能保存");
   expect(api.turns).toEqual([
     { query: "氣候資料", version: 0 },
     { query: "改 2023", version: 1 },
   ]);
   api.failTurn = false;
+  await traceDisclosure(page).click();
   await page.getByRole("button", { name: "重試這次搜尋" }).click();
   await expect(completedReplies(page)).toHaveCount(2);
   expect(api.turns).toHaveLength(3);
@@ -666,8 +689,10 @@ test("a late status poll cannot replace the next turn's degraded capture status"
     await openTrace(page);
     await expect.poll(() => api.gets.length).toBe(1);
     api.trace.capture_status = "queue_full";
+    await traceDisclosure(page).click();
     await submit(page, "改成 2023");
     await expect(completedReplies(page)).toHaveCount(2);
+    await openTrace(page);
     await expect(page.locator(".trace-state")).toContainText("沒能保存");
     release();
     await expect(page.locator(".trace-state")).toContainText("沒能保存");
