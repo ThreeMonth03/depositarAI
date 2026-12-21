@@ -1021,7 +1021,7 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    Ready 且是 Service 唯一的 ready endpoint，等候預算為現役 Deployment 的
    termination grace 加 30 秒。
    接著由操作節點透過 Service ClusterIP 呼叫 `/v1/version`，使用獨立的
-   30 秒預算。只重試 connection refused、reset、timeout，以及帶有升級前
+   30 秒預算。首次嘗試遇到 connection refused、reset 或 timeout 時重試，也重試帶有升級前
    現役 revision 的 200 回應（`routed_version_stale_answers`）。任何非 200
    回應、其他不符或格式錯誤立即失敗。核對映像 revision、現役目錄 manifest
    與 conversation contract，並記錄 `routed_version_attempts` 和

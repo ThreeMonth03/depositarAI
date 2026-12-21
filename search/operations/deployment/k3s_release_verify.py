@@ -194,7 +194,7 @@ def version_matches(version, expected):
 
 def _check_version(peer, key, expected, stale):
     deadline = time.monotonic() + VERSION_SECONDS
-    attempts, stale_answers, first_error = 0, 0, "none"
+    attempts, stale_answers, first_error = 0, 0, None
     try:
         while (remaining := deadline - time.monotonic()) > 0:
             attempts += 1
@@ -205,8 +205,9 @@ def _check_version(peer, key, expected, stale):
                 ConnectionResetError,
                 TimeoutError,
             ) as error:
-                if first_error == "none":
-                    first_error = type(error).__name__
+                first_error = first_error or type(error).__name__
+                if attempts > 1:
+                    raise ReleaseError("routed version transport") from None
                 time.sleep(min(0.5, max(0, deadline - time.monotonic())))
                 continue
             except (HTTPException, OSError):
@@ -228,10 +229,10 @@ def _check_version(peer, key, expected, stale):
             return
         raise ReleaseError("routed version budget")
     except ReleaseError as error:
-        if first_error == "none":
-            first_error = str(error)
+        first_error = first_error or str(error)
         raise
     finally:
+        first_error = "none" if first_error is None else first_error
         print(f"routed_version_attempts={attempts}", flush=True)
         print(f"routed_version_stale_answers={stale_answers}", flush=True)
         print(f"routed_version_first_error={first_error}", flush=True)

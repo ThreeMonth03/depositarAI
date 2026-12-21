@@ -1138,20 +1138,48 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(0, code, err)
                 self.assertEqual(reads, fake.endpoint_reads)
 
-    def test_version_retries_refused_connections(self):
-        refused = (ConnectionRefusedError(), ConnectionRefusedError())
-        fake, code, out, err = self.run_release("helm-first", answers=refused)
-        self.assertEqual(0, code, err)
-        self.assertEqual(4, fake.version.request.call_count)
-        self.assertIn("routed_version_attempts=3", out)
-        self.assertIn("routed_version_first_error=ConnectionRefusedError", out)
+    def test_version_retries_transport_errors_on_first_attempt(self):
+        for error in (
+            ConnectionRefusedError,
+            ConnectionResetError,
+            TimeoutError,
+        ):
+            with self.subTest(error=error):
+                _, code, out, err = self.run_release(
+                    "helm-first", answers=(error(),)
+                )
+                self.assertEqual(0, code, err)
+                self.assertIn("routed_version_attempts=2\n", out)
+                self.assertIn("routed_version_stale_answers=0\n", out)
+                self.assertIn(
+                    f"routed_version_first_error={error.__name__}\n", out
+                )
+
+    def test_version_fails_on_second_attempt_transport_error(self):
+        for first_answer, stale, first_error in (
+            (BASELINE, 1, "ConnectionResetError"),
+            (TimeoutError(), 0, "TimeoutError"),
+        ):
+            with self.subTest(first_answer=first_answer):
+                _, code, out, err = self.run_release(
+                    "helm-first",
+                    answers=(first_answer, ConnectionResetError()),
+                )
+                self.assertEqual(1, code)
+                self.assertIn("routed version transport", err)
+                self.assertIn("routed_version_attempts=2\n", out)
+                self.assertIn(f"routed_version_stale_answers={stale}\n", out)
+                self.assertIn(
+                    f"routed_version_first_error={first_error}\n", out
+                )
 
     def test_version_retries_answers_from_the_incumbent_pod(self):
         stale = (BASELINE, BASELINE)
-        fake, code, out, err = self.run_release("helm-first", answers=stale)
+        _, code, out, err = self.run_release("helm-first", answers=stale)
         self.assertEqual(0, code, err)
         self.assertIn("routed_version_attempts=3", out)
         self.assertIn("routed_version_stale_answers=2", out)
+        self.assertIn("routed_version_first_error=none\n", out)
 
     def test_version_http_503_fails_without_retry(self):
         fake, code, out, err = self.run_release("helm-first", answers=(503,))
