@@ -5,7 +5,9 @@ extend = "../../ruff.toml"
 # ARG002, ARG005 flag deliberate overrides and callback signatures.
 # ARG003 and ARG004 already run across the tree.
 # ASYNC checks missing awaits, ineffective timeouts and blocking calls.
-# SIM117 needs separate review. Include only the selected stable SIM codes.
+# SIM117 reduces nesting without changing context entry or exit order.
+# TRY301: shared handlers intentionally normalize validation and IO errors.
+# PTH208: Path.iterdir cannot enumerate an open directory descriptor.
 # UP keeps the shared Python 3.9 floor and per-file targets.
 # UP031, UP034: percent formatting and grouping can be deliberate.
 # UP040, UP042: alias evaluation and enum string behavior can change.
@@ -29,10 +31,10 @@ select = [
     "PLW0245", "PLW0406", "PLW0602", "PLW0604", "PLW0711", "PLW1501",
     "PLW1507", "PLW2101",
     "SIM101", "SIM102", "SIM103", "SIM105", "SIM107", "SIM108", "SIM109",
-    "SIM110", "SIM112", "SIM113", "SIM114", "SIM115", "SIM116", "SIM118",
-    "SIM201", "SIM202", "SIM208", "SIM210", "SIM211", "SIM212", "SIM220",
-    "SIM221", "SIM222", "SIM223", "SIM300", "SIM401", "SIM905", "SIM910",
-    "SIM911",
+    "SIM110", "SIM112", "SIM113", "SIM114", "SIM115", "SIM116", "SIM117",
+    "SIM118", "SIM201", "SIM202", "SIM208", "SIM210", "SIM211", "SIM212",
+    "SIM220", "SIM221", "SIM222", "SIM223", "SIM300", "SIM401", "SIM905",
+    "SIM910", "SIM911",
 ]
 ignore = [
     "PTH208", "TRY003", "TRY301",
