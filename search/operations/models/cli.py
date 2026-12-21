@@ -23,7 +23,8 @@ def main():
     parser.add_argument("--source", type=Path)
     parser.add_argument("--destination", required=True, type=Path)
     parser.add_argument(
-        "--model-set", choices=("api", "embedding", "embedding-c1")
+        "--model-set",
+        choices=("api", "embedding", "embedding-c1", "embedding-c2-chunk"),
     )
     args = parser.parse_args()
     if args.model_set is not None and args.action != "fetch":
@@ -33,7 +34,11 @@ def main():
             parser.error("copy requires --source")
         receipt = prepare(args.source, args.destination)
     elif args.action == "fetch":
-        embed = args.model_set in {"embedding", "embedding-c1"}
+        embed = args.model_set in {
+            "embedding",
+            "embedding-c1",
+            "embedding-c2-chunk",
+        }
         if embed and args.source is None:
             parser.error("--model-set embedding requires --source LOCAL_GGUF")
         try:
@@ -42,6 +47,7 @@ def main():
                     args.source,
                     args.destination,
                     c1=args.model_set == "embedding-c1",
+                    c2_chunk=args.model_set == "embedding-c2-chunk",
                 )
                 if embed
                 else fetch(args.destination, source=args.source)

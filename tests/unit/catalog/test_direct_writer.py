@@ -633,6 +633,39 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(768, vector_mapping["dimension"])
         self.assertEqual(768, len(vector))
 
+    def test_c2_chunk_has_its_own_recipe_identity(self):
+        compose = {
+            "services": {
+                "ollama-embedding": {
+                    "image": embedding.IMAGE,
+                    "environment": {
+                        "DEPOSITAR_EMBEDDING_MODEL": embedding.MODEL
+                    },
+                }
+            }
+        }
+        a = reuse._direct_profile(compose)
+        candidate = reuse._direct_profile(
+            {
+                **compose,
+                embedding.CATALOG_MANIFEST: embedding.C2_CHUNK_MODEL_DIGEST,
+            }
+        )
+        # SHA-256 of the canonical recipe bytes from main for this fixture.
+        self.assertEqual(
+            "ab8f657c99b641df7fa74f4271c3eadeeb5107b607196a14464a5920d4d50c10",
+            execution.digest_record(a),
+        )
+        self.assertEqual(
+            {**a, "model_manifest_sha256": embedding.C2_CHUNK_MODEL_DIGEST},
+            candidate,
+        )
+        self.assertNotEqual(
+            execution.digest_record(a), execution.digest_record(candidate)
+        )
+        self.assertFalse(reuse._compatible_profile(a, candidate))
+        self.assertFalse(reuse._compatible_profile(candidate, a))
+
     def test_c1_and_a_refuse_each_others_vectors(self):
         compose = {
             "services": {
