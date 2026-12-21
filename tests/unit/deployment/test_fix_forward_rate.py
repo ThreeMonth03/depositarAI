@@ -15,6 +15,22 @@ FIXTURE = Path(__file__).parents[2] / "fixtures/fix-forward-search.json"
 
 
 class FixForwardTests(unittest.TestCase):
+    def test_report_escapes_unicode_other_categories_and_separators(self):
+        timestamp = rate.utc_time("2026-01-08")
+        title = (
+            "Résumé | <title> \x01\x85\u200b\u202e\u2028\u2029\U000e0061"
+            "\ud800\ue000\u0378"
+        )
+        pr = rate.PullRequest(42, title, timestamp, "1" * 40, set(), True)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            rate.print_report([pr], [rate.Match(pr, "Recorded", [])])
+        self.assertIn(
+            r"Résumé \| &lt;title&gt; \u0001\u0085\u200b\u202e\u2028\u2029"
+            r"\udb40\udc61\ud800\ue000\u0378",
+            output.getvalue(),
+        )
+
     def test_window_report_and_recorded_precedence(self):
         output = io.StringIO()
         with (

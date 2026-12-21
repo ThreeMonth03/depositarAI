@@ -1,6 +1,7 @@
 """Exercise workflow completion events and rolling Issue updates offline."""
 
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
@@ -30,6 +31,7 @@ class GitHub:
     def __init__(self):
         self.issue = None
         self.latest = {}
+        self.attempts = {}
         self.jobs = []
         self.writes = []
         self.reads = []
@@ -40,11 +42,22 @@ class GitHub:
             return {}
         self.reads.append(path)
         if path.startswith("actions/workflows/7/"):
-            event = path.split("&event=")[-1]
-            return {"workflow_runs": self.latest.get(event, [])}
+            filters = parse_qs(urlsplit(path).query)
+            (event,) = filters["event"]
+            (status,) = filters.get("status", [None])
+            (per_page,) = filters["per_page"]
+            return {
+                "workflow_runs": [
+                    run
+                    for run in self.latest.get(event, [])
+                    if status in (None, run["status"], run["conclusion"])
+                ][: int(per_page)]
+            }
         if path == "actions/runs/10/attempts/1/jobs?per_page=100":
             assert flags == ("--paginate", "--slurp")
             return [{"jobs": self.jobs}]
+        if "/attempts/" in path:
+            return self.attempts[path]
         assert path.startswith("issues?state=all&creator=")
         return [[self.issue] if self.issue else []]
 
@@ -66,6 +79,7 @@ def completion():
             "created_at": "2026-12-19T15:00:00Z",
             "head_branch": "main",
             "event": "schedule",
+            "status": "completed",
             "conclusion": "failure",
             "head_sha": SHA,
             "html_url": URL,
@@ -157,3 +171,32 @@ def test_late_failure_follows_newer_success(github, completion):
     ]
     main_alert.handle(completion, github)
     assert github.writes == []
+
+
+def test_late_failure_still_reports_after_cancellation(github, completion):
+    github.latest["schedule"] = [
+        completion["workflow_run"] | {"id": 11, "conclusion": "cancelled"},
+        completion["workflow_run"],
+    ]
+    main_alert.handle(completion, github)
+    ((path, method, payload),) = github.writes
+    assert (path, method) == ("issues", "POST")
+    assert URL in payload["body"]
+
+
+def test_late_success_reports_failure_from_earlier_attempt(github, completion):
+    failure = completion["workflow_run"]
+    github.attempts["actions/runs/10/attempts/1"] = failure
+    github.latest["schedule"] = [
+        failure | {"run_attempt": 2, "conclusion": "cancelled"}
+    ]
+    completion["workflow_run"] = failure | {
+        "id": 9,
+        "created_at": "2026-12-19T14:00:00Z",
+        "conclusion": "success",
+    }
+    main_alert.handle(completion, github)
+    ((path, method, payload),) = github.writes
+    assert (path, method) == ("issues", "POST")
+    assert URL in payload["body"]
+    assert "actions/runs/10/attempts/1/jobs?per_page=100" in github.reads

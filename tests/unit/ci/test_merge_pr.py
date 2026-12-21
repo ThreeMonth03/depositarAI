@@ -58,26 +58,24 @@ class Commands:
         self.stale_views = 0
         self.after_push = {}
         self.main_runs = []
+        self.main_attempts = {}
         self.pr_run_overrides = {}
 
     def main_workflow_runs(self, path):
         route = urlsplit(path)
         workflow = route.path.split("/")[-2]
         filters = parse_qs(route.query)
-        assert filters == {
-            "per_page": ["1"],
-            "branch": ["main"],
-            "status": ["completed"],
-            "event": filters["event"],
-        }
+        (status,) = filters.get("status", [None])
+        (per_page,) = filters["per_page"]
+        assert filters["branch"] == ["main"]
         return {
             "workflow_runs": [
                 run
                 for filename, run in reversed(self.main_runs)
                 if filename == workflow
                 and run["event"] in filters["event"]
-                and run["status"] == "completed"
-            ][:1]
+                and status in (None, run["status"], run["conclusion"])
+            ][: int(per_page)]
         }
 
     def main_run(self, workflow, event, conclusion, *, status="completed"):
@@ -217,7 +215,10 @@ class Commands:
             assert isinstance(output, str if text else bytes)
             return output
         if args[1] == "api":
-            return json.dumps(self.api(args[2]))
+            path = args[2]
+            if path in self.main_attempts:
+                return json.dumps(self.main_attempts[path])
+            return json.dumps(self.api(path))
         return json.dumps(self.pr(args[2], int(args[3]), *args[6:]))
 
 
@@ -254,8 +255,31 @@ def fake(tmp_path, monkeypatch):
 
 
 def result(capsys, code):
-    assert merge_pr.main(["42"]) == code
+    assert merge_pr.main([f"42@{HEAD}"]) == code
     return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(
+    "ref", ["42", "42@abc", f"42@{'b' * 64}", f"0@{HEAD}"]
+)
+def test_merge_requires_full_approved_head(fake, capsys, ref):
+    with pytest.raises(SystemExit) as exc:
+        merge_pr.main([ref])
+    assert exc.value.code == 2
+    assert "40-hex SHA" in capsys.readouterr().err
+    assert not fake.calls
+
+
+def test_changed_approved_head_stops_before_updates(fake, capsys):
+    fake.behind = True
+    assert merge_pr.main([f"42@{OLD_BASE}"]) == 2
+    outcome = json.loads(capsys.readouterr().out)
+    assert "differs from the approved head" in outcome["error"]
+    assert not any(call[3:4] == ("fetch",) for call in fake.calls)
+    assert not any(
+        call[:2] == ("gh", "pr") and call[2] in {"ready", "merge"}
+        for call in fake.calls
+    )
 
 
 def test_red_main_stops_before_rebase(fake, capsys):
@@ -291,6 +315,39 @@ def test_latest_completed_main_run_across_events(fake, capsys):
     fake.main_run(image, "pull_request", "success")
     assert result(capsys, 5)["runs"] == [failure]
     fake.main_run(image, "push", "success")
+    assert result(capsys, 0)["merge_commit"] == MERGE
+
+
+@pytest.mark.parametrize("conclusion", ["cancelled", "skipped"])
+def test_main_requires_a_decisive_workflow_result(fake, capsys, conclusion):
+    workflow = "ci.yml"
+    failure = fake.main_run(workflow, "push", "failure")
+    fake.main_run(workflow, "push", conclusion)
+    assert result(capsys, 5)["runs"] == [failure]
+    fake.main_run(workflow, "push", "success")
+    assert result(capsys, 0)["merge_commit"] == MERGE
+
+
+@pytest.mark.parametrize(
+    ("status", "conclusion"),
+    [("in_progress", None), ("completed", "cancelled")],
+)
+def test_main_uses_latest_decisive_attempt_during_rerun(
+    fake, capsys, status, conclusion
+):
+    workflow = "ci.yml"
+    fake.main_run(workflow, "push", "success")
+    failure = fake.main_run(workflow, "push", "failure")
+    _, run = fake.main_runs[-1]
+    attempts = f"repos/{merge_pr.REPO}/actions/runs/{run['id']}/attempts"
+    fake.main_attempts[f"{attempts}/1"] = run.copy()
+    fake.main_attempts[f"{attempts}/2"] = run | {
+        "run_attempt": 2,
+        "conclusion": "skipped",
+    }
+    run.update(run_attempt=3, status=status, conclusion=conclusion)
+    assert result(capsys, 5)["runs"] == [failure]
+    run.update(status="completed", conclusion="success")
     assert result(capsys, 0)["merge_commit"] == MERGE
 
 
@@ -408,9 +465,23 @@ def test_stray_commit_directive(fake, capsys):
     assert "undeclared issue" in result(capsys, 2)["error"]
 
 
+def test_commit_issue_url_requires_a_matching_declaration(fake, capsys):
+    fake.messages = f"Closes https://github.com/{merge_pr.REPO}/issues/43"
+    assert "undeclared issue" in result(capsys, 2)["error"]
+    fake.messages = f"Closes https://github.com/{merge_pr.REPO}/issues/42"
+    assert result(capsys, 0)["merge_commit"] == MERGE
+
+
+def test_title_issue_url_requires_the_issue_section(fake, capsys):
+    fake.info["title"] = "Closes https://github.com/example/project/issues/42"
+    assert "directives from the title" in result(capsys, 2)["error"]
+
+
 def test_draft_rebase_requires_receipt_for_new_tree(fake, capsys):
     fake.behind = True
-    assert REBASED in result(capsys, 2)["error"]
+    outcome = result(capsys, 2)
+    assert outcome["head"] == REBASED
+    assert REBASED in outcome["error"]
     (push,) = [call for call in fake.calls if call[3:4] == ("push",)]
     assert f"--force-with-lease=refs/heads/topic:{HEAD}" in push
     assert push[-1] == f"{REBASED}:refs/heads/topic"
@@ -551,7 +622,7 @@ def test_tree_mismatch_after_merge(fake, capsys):
 
 
 def test_queue_continues_and_merges_exact_head(fake, capsys):
-    assert merge_pr.main(["41", "42"]) == 2
+    assert merge_pr.main([f"41@{HEAD}", f"42@{HEAD.upper()}"]) == 2
     first, second = map(json.loads, capsys.readouterr().out.splitlines())
     assert first["code"] == 2
     assert second == {
@@ -573,7 +644,7 @@ def test_queue_continues_and_merges_exact_head(fake, capsys):
 def test_lock_refuses_second_invocation(fake):
     with (fake.directory / "merge-pr.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        assert merge_pr.main(["42"]) == 2
+        assert merge_pr.main([f"42@{HEAD}"]) == 2
     assert not any(call[0] == "gh" for call in fake.calls)
 
 

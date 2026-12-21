@@ -382,31 +382,38 @@ workflow. Measure the time savings on a later fixture-only PR.
 ### Coordinator merge helper
 
 ```sh
-python3 -B scripts/ci/merge_pr.py 42 43
+python3 -B scripts/ci/merge_pr.py NUMBER@HEADSHA [NUMBER@HEADSHA ...]
 ```
 
 Use this command from a trusted clone with Python 3.11 or newer and
 authenticated GitHub CLI. Pass one approved PR or a batch in merge order.
+Use the full 40-character hexadecimal SHA you reviewed for each PR. If a PR's
+live head differs when its turn comes, the helper stops processing that PR
+before rebasing, marking it ready, or merging it.
 Share one clone for the queue lock and coordinate edits and reruns.
 The helper checks that the repository owner wrote the PR, then its labels,
 contribution body and GitHub's closing references against standalone
 `Closes #123` lines in the Issue section. It refuses third-party PRs,
 Dependabot included; the maintainer handles those.
 
-Before rebasing and again before squashing, the helper checks the latest
-completed push or scheduled run on `main` for each required workflow listed
-in `scripts/ci/main-workflows.json`. A failure or timeout holds the PR with
-`main_red` and the failing run URLs in the JSON `runs` list. The PR that
-restores `main` may carry `status:fixes-main` to bypass this gate.
+Before rebasing and again before squashing, the helper looks for the latest
+success, failure, or timeout from a push or scheduled run on `main` for each
+workflow in `scripts/ci/main-workflows.json`. For the newest 100 runs per event
+type, it checks runs from newest to oldest and walks back through earlier
+attempts when the latest attempt is inconclusive. If that page yields no
+decisive result, it looks for older runs whose latest attempt is decisive.
+A failure or timeout holds the PR with `main_red` and the failing run URLs
+in the JSON `runs` list. The PR that restores `main` may carry
+`status:fixes-main` to bypass this gate.
 Keep that list and the alert workflow's trigger in sync with required jobs
 when branch protection changes.
 
 Use the helper to mark a draft ready. It requires a passing `make ci-dev`
 receipt for the exact head tree and current comparison base. If the helper
 publishes a rebased draft and reports a missing receipt, fetch that draft
-head in the worker checkout, run `make ci-dev` there, then repeat the merge
-command. The receipt is advisory because workers and the coordinator share
-the same account.
+head from the JSON `head` field and run `make ci-dev` in the worker checkout.
+Review the new head and pass its SHA when you repeat the merge command. The
+receipt is advisory because workers and the coordinator share the same account.
 
 A ready PR can rebase onto current `main` using its readiness approval.
 The helper compares the stable Git patch ID and the set of changed paths
@@ -414,6 +421,10 @@ between each head and its merge base. When both match, the helper pushes
 the rebased head with a lease and waits for its hosted checks. A difference
 returns code 2 with `receipt_stale_after_rebase` before publishing the
 rebase. Return the PR to draft before preparing and checking a changed patch.
+If the helper pushes a rebase and you need to retry a ready PR, pass the
+SHA from its JSON `head` field. The patch ID and changed paths have already
+been checked, so you can reuse the review. For any other head change, review
+the new head and run local CI before retrying with its SHA.
 
 The helper waits for the required hosted checks on the verified head, pins
 the squash merge to that SHA, and confirms the merge tree. The JSON line
