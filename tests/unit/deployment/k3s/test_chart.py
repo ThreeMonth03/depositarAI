@@ -2543,6 +2543,19 @@ class CutoverChartTests(unittest.TestCase):
             policy["ingress"][0]["from"][0]["ipBlock"],
         )
 
+    def test_office_edge_service_pins_origin_connections(self):
+        (service,) = (
+            row["spec"]
+            for row in yaml.safe_load_all(self.render_office())
+            if row["kind"] == "Service"
+            and row["metadata"]["name"] == "public-edge"
+        )
+        self.assertEqual("ClientIP", service["sessionAffinity"])
+        self.assertEqual(
+            {"clientIP": {"timeoutSeconds": k3s_release.HELM_WAIT_SECONDS}},
+            service["sessionAffinityConfig"],
+        )
+
     def test_office_service_only_admits_the_origin(self):
         objects = {
             (row["kind"], row["metadata"]["name"]): row["spec"]
@@ -2699,6 +2712,36 @@ class CutoverChartTests(unittest.TestCase):
             }
             self.assertEqual({("-o", metadata_output)}, secret_outputs)
 
+    def test_edge_affinity_update_needs_no_extra_rollout_capacity(self):
+        rows = k3s_release.release_workloads(self.render_office(), NAMESPACE)
+        desired = k3s_release._deployments(rows)
+        (service,) = (
+            row["spec"]
+            for row in rows
+            if row["kind"] == "Service"
+            and row["metadata"]["name"] == "public-edge"
+        )
+        del service["sessionAffinity"]
+        del service["sessionAffinityConfig"]
+        incumbent = {"manifest": yaml.safe_dump_all(rows)}
+        runner = Mock(slot="", namespace=NAMESPACE, routed="")
+        runner.name = "fixture"
+        runner.helm.return_value = b'[{"name": "fixture"}]'
+        runner.status.return_value = runner.incumbent.return_value = incumbent
+        runner.inventory.return_value = desired
+        runner.kube.side_effect = [
+            b'{"items":[{"metadata":{"name":"fixture"},"status":{"allocatable":{}}}]}',
+            b'{"items":[]}',
+        ]
+        with redirect_stdout(StringIO()) as output:
+            k3s_release.Release.plan(runner, desired)
+        report = json.loads(output.getvalue())
+        self.assertEqual("ok", report["capacity_preflight"])
+        self.assertFalse(report["office_origin_template_changed"])
+        self.assertIsNone(report["largest_cpu_surge"])
+        self.assertEqual(0, report["required_cpu_m"])
+        self.assertEqual(0, report["required_memory_mi"])
+
     def test_edge_image_rollout_keeps_origin_and_requires_full_surge(self):
         incumbent = self.render_office()
         refreshed = self.render_office(
@@ -2713,6 +2756,7 @@ class CutoverChartTests(unittest.TestCase):
         )
         self.assertEqual(old["office-origin"], new["office-origin"])
         self.assertNotEqual(old["public-edge"], new["public-edge"])
+        assert_rolling_deployment(self, new["public-edge"]["spec"])
         edge = new["public-edge"]["spec"]["template"]["spec"]
         self.assertEqual(
             {"public-edge", "public-entry", "antibot"},
@@ -2820,6 +2864,14 @@ class CutoverChartTests(unittest.TestCase):
     ):
         for value, message in (
             ("route.enabled=true", "no shadow route"),
+            (
+                "cutover.office.enabled=true,route.enabled=true",
+                "the office profile requires route.enabled=false",
+            ),
+            (
+                "cutover.office.precheck=true,route.enabled=true",
+                "the office profile requires route.enabled=false",
+            ),
             ("storage.className=local-path", "pre-bound claims"),
             ("cutover.office.enabled=true", "requires GPU and state"),
             (

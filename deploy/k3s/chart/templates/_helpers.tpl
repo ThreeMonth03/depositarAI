@@ -71,6 +71,9 @@
 {{- fail "cutover.refreshSlot requires cutover and a valid catalog slot" -}}
 {{- end -}}
 {{- if $c.enabled -}}
+{{- if and .Values.route.enabled (or $c.office.enabled $c.office.precheck) -}}
+{{- fail "the office profile requires route.enabled=false" -}}
+{{- end -}}
 {{- if or .Values.cpuOnly .Values.indexOnly .Values.route.enabled (ne .Values.storage.className "") -}}
 {{- fail "cutover requires pre-bound claims and no shadow route" -}}
 {{- end -}}

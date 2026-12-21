@@ -317,6 +317,14 @@ metadata:
 spec:
   {{- if eq $group "public-edge" }}
   type: ClusterIP
+  {{- if $office }}
+  # Keep the office origin on one edge's local limits during a rollout.
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      # Match the release's Helm wait budget. Removing an endpoint re-pins traffic.
+      timeoutSeconds: 300
+  {{- end }}
   {{- end }}
   selector:
     {{- include "shadow.selector" $group | nindent 4 }}
