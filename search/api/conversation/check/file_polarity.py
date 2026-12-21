@@ -127,6 +127,19 @@ def _member_cue(after, leading, has_next):
     return tail or leading
 
 
+def slot_conflict_polarity(before, after):
+    """Read direct polarity as a veto on the role of this single span."""
+    lead = _LEAD.search(before)
+    if _negated_complement(before, after) or _concessive_inclusion(
+        lead, after
+    ):
+        return None
+    cue = _member_cue(after, lead, has_next=False)
+    if cue:
+        return "withdraw" if cue.lastgroup == "withdraw" else "exclude"
+    return None
+
+
 def file_polarities(query, field):
     """Return names scoped by exclusion or withdrawal cues."""
     text = file_evidence_text(query, field)
