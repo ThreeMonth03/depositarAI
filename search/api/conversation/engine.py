@@ -1650,19 +1650,17 @@ def _distance_free_request(request):
     )
 
 
-def _recover_clue(reply, request, calendar, scope_search, clauses):
-    if (
-        scope_search
-        and isinstance(reply, TurnResponse)
-        and reply.plan is not None
-        and reply.plan.action == "clarify"
-        and (
-            plan := topic_check.clarified_switch(
+def _recover_proposal(reply, request, calendar, scope_search, text):
+    clauses = _read_value(text.clauses)
+    if scope_search and isinstance(reply, TurnResponse):
+        if recovered := action_check.admitted_rejection(reply, request, text):
+            return recovered, []
+        if reply.plan is not None and reply.plan.action == "clarify":
+            plan = topic_check.clarified_switch(
                 reply, request, calendar, clauses, _literal_clue_plan
             )
-        )
-    ):
-        return plan, []
+            if plan:
+                return plan, []
     return _clue_fallback(reply, request, calendar, scope_search, clauses)
 
 
@@ -2220,6 +2218,14 @@ def _before_planning(request, calendar, waived, response, text, confirmed):
     return None
 
 
+def _with_evidence(result, evidence):
+    return (
+        replace(result, evidence=evidence)
+        if isinstance(result, PreparedTurn)
+        else result
+    )
+
+
 async def _plan(
     request: TurnRequest,
     request_id,
@@ -2271,11 +2277,7 @@ async def _plan(
     if immediate := _before_planning(
         request, calendar, waived, response, text, confirmed_edit
     ):
-        return (
-            replace(immediate, evidence=evidence)
-            if isinstance(immediate, PreparedTurn)
-            else immediate
-        )
+        return _with_evidence(immediate, evidence)
     clauses = _read_value(text.clauses)
     found = clauses.cues
     plan = (
@@ -2337,13 +2339,11 @@ async def _plan(
             request,
             limits,
         )
-        plan, clue_notices = _recover_clue(
-            plan,
-            request,
-            calendar,
-            scope_search,
-            clauses,
+        plan, clue_notices = _recover_proposal(
+            plan, request, calendar, scope_search, text
         )
+        if isinstance(plan, PreparedTurn):
+            return replace(plan, evidence=evidence)
         plan = await _prepare_decided_plan(
             plan,
             request,
@@ -2390,11 +2390,7 @@ async def _plan(
             file_browse_unverified=file_browse_unverified,
             language=text.language,
         )
-        return (
-            replace(recovered, evidence=evidence)
-            if isinstance(recovered, PreparedTurn)
-            else recovered
-        )
+        return _with_evidence(recovered, evidence)
     plan, translate, notices = grounded
     calendar = time_check.confirmed_referential_calendar(
         calendar, plan, raw_original.query

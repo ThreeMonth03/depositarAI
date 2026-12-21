@@ -89,7 +89,7 @@
       "_scope_response": 24,
       "_initial_condition_notices": 18,
       "_model_plan": 16,
-      "_plan": 23,
+      "_plan": 21,
       "_search_instead": 21
     },
     "search/api/conversation/file_grounding.py": {

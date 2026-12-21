@@ -13,7 +13,7 @@ from search.tests.conversation_test_support import (
     DATA_QUESTIONS,
     ConversationHTTPCase,
 )
-from search.tests.fixtures import PLAN, include
+from search.tests.fixtures import IDS, PLAN, include
 from search.tests.fixtures import formats as format_state
 
 pytestmark = [pytest.mark.web, pytest.mark.web_common]
@@ -98,23 +98,179 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 )
                 self.assertEqual(["scope"], [c[0] for c in self.backend.calls])
 
+    def test_scope_approved_off_topic_first_turn_searches(self):
+        for query, proposed, topic, end in (
+            ("城市樹冠調查，2021 年，CSV", None, "城市樹冠調查", "2021"),
+            (
+                "street tree canopy survey, 2021 to 2022, CSV",
+                "street tree canopy",
+                "street tree canopy",
+                "2022",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.scope = {"decision": "search"}
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "reject",
+                    "topic": proposed,
+                    "reason": "off_topic",
+                }
+                value = self.send(query=query).json()
+                self.assertEqual(
+                    ("ok", "none"), (value["status"], value["reason"])
+                )
+                self.assertEqual("new_search", value["plan"]["action"])
+                self.assertEqual(topic, value["state"]["topic"])
+                self.assertEqual(
+                    format_state(["CSV"]), value["state"]["formats"]
+                )
+                self.assertEqual(
+                    {"start": "2021", "end": end}, value["state"]["time"]
+                )
+                calls = [operation for operation, _, _ in self.backend.calls]
+                self.assertEqual(["scope", "conversation_plan"], calls[:2])
+                self.assertIn("retrieve", calls)
+                self.assertTrue(value["search"]["cards"])
+
+    def test_scope_approved_off_topic_followup_repeats_committed_search(self):
+        for query, topic, message in (
+            (
+                "哪些測站曾經發布觀測？",
+                "城市樹冠調查",
+                "followup_not_answered",
+            ),
+            (
+                "Which stations publish these observations?",
+                "tree canopy survey",
+                "followup_not_answered_en",
+            ),
+        ):
+            with self.subTest(query=query):
+                self.backend.calls.clear()
+                self.backend.scope = {"decision": "search"}
+                self.backend.plan = {
+                    **PLAN,
+                    "action": "reject",
+                    "topic": None,
+                    "reason": "off_topic",
+                }
+                state = SearchState(
+                    topic=topic, formats=format_state(["CSV"])
+                ).model_dump()
+                value = self.send(
+                    query=query, state=state, previous_search={"query": topic}
+                ).json()
+                self.assertEqual(
+                    ("ok", "none"), (value["status"], value["reason"])
+                )
+                self.assertEqual("refine", value["plan"]["action"])
+                self.assertEqual(state, value["state"])
+                self.assertEqual(MESSAGES[message], value["followup_notice"])
+                calls = [operation for operation, _, _ in self.backend.calls]
+                self.assertEqual(["scope", "conversation_plan"], calls[:2])
+                self.assertIn("retrieve", calls)
+                self.assertTrue(value["search"]["cards"])
+
+    def test_scope_and_unsafe_planner_rejections_stay_terminal(self):
+        for query in ("城市樹冠觀測資料", "street tree canopy observations"):
+            for decision, reason, operations in (
+                ("out_of_scope", "off_topic", ["scope"]),
+                ("search", "unsafe", ["scope", "conversation_plan"]),
+            ):
+                with self.subTest(query=query, decision=decision):
+                    self.backend.calls.clear()
+                    self.backend.scope = {"decision": decision}
+                    self.backend.plan = {
+                        **PLAN,
+                        "action": "reject",
+                        "topic": None,
+                        "reason": reason,
+                    }
+                    value = self.send(query=query).json()
+                    self.assertEqual(
+                        ("rejected", reason),
+                        (value["status"], value["reason"]),
+                    )
+                    self.assertIsNone(value["search"])
+                    self.assertEqual(
+                        operations, [op for op, _, _ in self.backend.calls]
+                    )
+
+    def test_out_of_scope_title_does_not_override_planner_rejection(self):
+        self.backend.scope = {"decision": "out_of_scope"}
+        self.backend.plan = {
+            **PLAN,
+            "action": "reject",
+            "topic": None,
+            "reason": "off_topic",
+        }
+        value = self.send(query="《近岸漂砂年報》書目在哪裡？").json()
+        self.assertEqual(
+            ("rejected", "off_topic"), (value["status"], value["reason"])
+        )
+        self.assertIsNone(value["search"])
+        self.assertEqual(
+            ["scope", "conversation_plan"],
+            [op for op, _, _ in self.backend.calls],
+        )
+
+    def test_off_topic_catalogue_lookup_cannot_bypass_followup_guards(self):
+        self.backend.scope = {"decision": "search"}
+        self.backend.plan = {
+            **PLAN,
+            "action": "reject",
+            "topic": None,
+            "reason": "off_topic",
+        }
+        state = SearchState(topic="城市樹冠調查").model_dump()
+        for context in (
+            {},
+            {"previous_search": {"query": "另一筆調查"}},
+            {
+                "previous_search": {"query": "城市樹冠調查"},
+                "previous_dataset_ids": [IDS[0]],
+            },
+        ):
+            with self.subTest(**context):
+                self.backend.calls.clear()
+                value = self.send(
+                    query="《近岸漂砂年報》書目在哪裡？",
+                    state=state,
+                    **context,
+                ).json()
+                self.assertEqual(
+                    ("rejected", "off_topic"),
+                    (value["status"], value["reason"]),
+                )
+                self.assertEqual(state, value["state"])
+                self.assertIsNone(value["search"])
+                self.assertEqual(
+                    ["scope", "conversation_plan"],
+                    [op for op, _, _ in self.backend.calls],
+                )
+
     def test_scope_approved_planner_rejections_are_terminal(self):
         state = SearchState(topic="meadow insects").model_dump()
-        for reason in ("off_topic", "unsafe", "none"):
-            for query, context in (
-                ("Find community weaving datasets", {}),
-                (
-                    "Unrelated: searchable glacial sediment records",
-                    {"state": state},
-                ),
-                (
-                    "Tell me which charts you like",
-                    {
-                        "state": state,
-                        "previous_search": {"query": "meadow insects"},
-                    },
-                ),
-            ):
+        terminal = ("unsafe", "none")
+        for query, context, reasons in (
+            ("Find community weaving datasets", {}, terminal),
+            (
+                "Unrelated: searchable glacial sediment records",
+                {"state": state},
+                ("off_topic", *terminal),
+            ),
+            (
+                "Tell me which charts you like",
+                {
+                    "state": state,
+                    "previous_search": {"query": "meadow insects"},
+                },
+                terminal,
+            ),
+        ):
+            for reason in reasons:
                 with self.subTest(query=query, reason=reason):
                     self.backend.calls.clear()
                     self.backend.plan = {
@@ -331,7 +487,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             (
                 "reject",
                 "off_topic",
-                "rejected",
+                "ok",
                 "裡面有寫到怎麼用 pandas 嗎？",
                 True,
             ),
