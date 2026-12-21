@@ -264,32 +264,6 @@
                 }
             }
         ],
-        "./search/operations/catalog/query.py": [
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 22,
-                    "endColumn": 27,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 35,
-                    "endColumn": 44,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportGeneralTypeIssues",
-                "range": {
-                    "startColumn": 47,
-                    "endColumn": 59,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./search/operations/catalog/reuse.py": [
             {
                 "code": "reportGeneralTypeIssues",
@@ -386,24 +360,6 @@
                 }
             }
         ],
-        "./search/operations/deployment/source_bundle.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 33,
-                    "endColumn": 36,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 49,
-                    "endColumn": 52,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./search/operations/metadata/source.py": [
             {
                 "code": "reportAssignmentType",
@@ -434,26 +390,6 @@
                 "range": {
                     "startColumn": 14,
                     "endColumn": 26,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./search/operations/model_volume.py": [
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 10,
-                    "endColumn": 21,
-                    "lineCount": 1
-                }
-            }
-        ],
-        "./search/operations/shared/source_identity.py": [
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 71,
-                    "endColumn": 75,
                     "lineCount": 1
                 }
             }
