@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -21,6 +22,9 @@ from search.operations.catalog import (
     schema,
     vectors,
     writer,
+)
+from search.operations.catalog.policy import (
+    RuntimeError as CatalogRuntimeError,
 )
 from search.operations.catalog.transport import OFF_INDEX, _operation
 from search.operations.shared import private_io
@@ -163,7 +167,11 @@ class WriterTests(unittest.TestCase):
         self.inputs = []
 
     def test_compose_wall_budget_includes_donor_discovery(self):
-        context = {"root": self.intents.parent, "bundle": self.bundle}
+        context = {
+            "root": self.intents.parent,
+            "bundle": self.bundle,
+            "compose": {},
+        }
         clock = Mock()
         clock.monotonic.return_value = 1000
 
@@ -194,6 +202,23 @@ class WriterTests(unittest.TestCase):
         ):
             report = vectors._build(context, 1, 2400, None)
         self.assertEqual("checkpoint", report["status"])
+
+    def test_writer_requires_a_recorded_identity_to_match_its_configuration(
+        self,
+    ):
+        recorded = chunks.embedding_identity(
+            {embedding.CATALOG_MANIFEST: embedding.C1_MODEL_DIGEST}
+        )
+        context = {
+            "bundle": replace(self.bundle, embedding_identity=recorded),
+            "compose": {},
+        }
+        with self.assertRaisesRegex(
+            CatalogRuntimeError, "catalog_vector_inputs_changed"
+        ):
+            vectors._donor(
+                context, None, None, None, deadline=0, bootstrap=True
+            )
 
     def build(self, *, limit=10):
         def embed(inputs):

@@ -730,12 +730,14 @@ def donor_lookup(context):
     return load
 
 
-def routed_lookup(client, candidate, active):
+def routed_lookup(client, candidate, active, current_identity):
     """Reuse verified vectors from the last write-blocked routed generation."""
     bundle = CatalogBundle.load(
         Path(active["bundle_path"]),
         expected_manifest_sha256=active["manifest"],
     )
+    if bundle.embedding_identity not in (None, current_identity):
+        return lambda *_: None
     index = catalog_index(bundle.bundle_id, active.get("generation"))
     settings = projection._ok(client, "GET", "/" + index)[index]["settings"]
     _require(schema._settings(settings["index"]).get("blocks.write") == "true")

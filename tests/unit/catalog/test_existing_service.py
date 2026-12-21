@@ -415,6 +415,7 @@ class StagingTests(unittest.TestCase):
             "root": str(root),
             "kubeconfig": "fixture",
             "api_key": str(key),
+            "embedding": inputs["embedding"],
             "seed": seed,
         }
         deployment_name = refresh.name("seed")
@@ -516,7 +517,10 @@ class StagingTests(unittest.TestCase):
             sync.call_args.kwargs["baseline"],
         )
         donor = reuse.routed_lookup(
-            self.index, bundle, dict(seed, slot="seed")
+            self.index,
+            bundle,
+            dict(seed, slot="seed"),
+            chunks.embedding_identity(cfg["embedding"]),
         )
         for row in bundle.documents:
             self.assertIsNotNone(

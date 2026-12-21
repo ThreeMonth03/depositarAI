@@ -11,14 +11,11 @@ from typing import (
     Tuple,
 )
 
-from . import codec
-from . import identity
-from . import normalize
-from . import policy
-from . import snapshot
-from . import storage
 from search.catalog import metadata
 from search.catalog import policy as catalog_policy
+from search.catalog.codec import EmbeddingIdentity
+
+from . import codec, identity, normalize, policy, snapshot, storage
 
 
 def _make_manifest(
@@ -136,12 +133,14 @@ def build_bundle(
     ] = None,
     resource_context_is_sealed: bool = False,
     recipe_version: Optional[int] = None,
+    embedding_identity: Optional[EmbeddingIdentity] = None,
 ) -> Dict[str, Any]:
     """Validate *input_path* and atomically publish a deterministic bundle.
 
     Callers may supply already normalized profiles from a verified bundle.
     These entries still undergo schema validation and candidate binding.
     The retiring Compose producer uses the legacy source identity by default.
+    An embedding pipeline can bind its identity to the sealed source artifact.
     """
     identity.validate_recipe_version(recipe_version)
 
@@ -180,17 +179,22 @@ def build_bundle(
             root_descriptor
         )
         artifact_rows: Sequence[
-            Tuple[str, Sequence[Mapping[str, Any]], int]
+            tuple[
+                str,
+                Sequence[Mapping[str, Any]],
+                int,
+                Optional[EmbeddingIdentity],
+            ]
         ] = (
-            (policy.ARTIFACT_NAMES[0], source_rows, 1),
-            (policy.ARTIFACT_NAMES[1], corpus_rows, 2),
-            (policy.ARTIFACT_NAMES[2], fess_rows, 1),
-            (policy.ARTIFACT_NAMES[3], context_rows, 1),
+            (policy.ARTIFACT_NAMES[0], source_rows, 1, embedding_identity),
+            (policy.ARTIFACT_NAMES[1], corpus_rows, 2, None),
+            (policy.ARTIFACT_NAMES[2], fess_rows, 1, None),
+            (policy.ARTIFACT_NAMES[3], context_rows, 1, None),
         )
         artifacts: Dict[str, Dict[str, Any]] = {}
-        for name, rows, schema_version in artifact_rows:
+        for name, rows, schema_version, recorded in artifact_rows:
             expanded_bytes = storage.write_gzip_jsonl(
-                staging_descriptor, name, rows
+                staging_descriptor, name, rows, embedding_identity=recorded
             )
             artifacts[name] = storage._artifact_description(
                 staging_descriptor,

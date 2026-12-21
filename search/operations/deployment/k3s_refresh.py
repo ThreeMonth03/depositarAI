@@ -2,14 +2,11 @@
 
 import argparse
 import base64
-import fcntl
 import json
-import os
 import shutil
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
@@ -39,6 +36,7 @@ from search.operations.deployment.k3s_refresh_record import (
     MAX_BYTES,
     SLOT,
     STATE,
+    exclusive,
     read_record,
 )
 from search.operations.deployment.k3s_release_commands import kubectl_wait
@@ -124,17 +122,6 @@ def promotion_deadline(schedule, deadline):
     ):
         raise RefreshDeferredError("promotion_window_missed")
     return deadline
-
-
-@contextmanager
-def exclusive(root):
-    fd = private_io.open_directory(root)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        private_io.verify_directory(fd, root)
-        yield fd
-    finally:
-        os.close(fd)
 
 
 def remaining(deadline, limit):
@@ -704,6 +691,16 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     active = state["active"]
     check(active["revision"] == revision)
     cluster.verify_route(active, state["service_uid"])
+    bundle = CatalogBundle.load(
+        Path(active["bundle_path"]),
+        expected_manifest_sha256=active["manifest"],
+    )
+    current = chunks.embedding_identity(cfg["embedding"])
+    if bundle.embedding_identity not in (None, current):
+        return {
+            "status": "paused",
+            "reason": "catalog_embedding_identity_changed",
+        }
     progress.stage = "scheduler_capacity"
     generation = uuid4().hex[:16]
     spec, capacity = k3s_capacity.refresh_capacity(
@@ -714,7 +711,7 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
     cache = Path(cfg["root"]) / "cache"
     progress.stage = "sync_source"
     report = sync.sync(
-        CatalogTarget(cache, RECIPE_VERSION),
+        CatalogTarget(cache, RECIPE_VERSION, current),
         baseline=(active["bundle_path"], active["manifest"]),
         force=True,
         carry_profiles=True,

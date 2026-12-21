@@ -30,7 +30,16 @@ from typing import (
 from . import formats as format_contract
 from . import resources as resource_contract
 from . import spatial
-from .codec import _canonical_json, _exact_int, _exact_json_equal, _strict_json
+from .codec import (
+    RecordedEmbeddingIdentity,
+    _canonical_json,
+    _exact_int,
+    _exact_json_equal,
+    _strict_json,
+    manifest_line,
+    read_gzip_embedding_identity,
+    verify_bundle_identity,
+)
 from .errors import BundleError, ProtocolError
 from .metadata import (
     ARRAY_LIMITS,
@@ -77,9 +86,6 @@ MAX_MANIFEST_BYTES = 64 * 1024
 
 
 MAX_MANIFEST_LINES = 128
-
-
-MAX_MANIFEST_LINE_BYTES = 16 * 1024
 
 
 MAX_ARTIFACT_FILE_BYTES = 64 * 1024 * 1024
@@ -379,19 +385,6 @@ def _secure_read(path: Path, *, expected_uid: int, max_bytes: int) -> bytes:
         os.close(descriptor)
 
 
-def _manifest_line(raw: bytes) -> bytes:
-    if (
-        not raw.endswith(b"\n")
-        or raw.count(b"\n") != 1
-        or b"\r" in raw
-        or len(raw) - 1 > MAX_MANIFEST_LINE_BYTES
-    ):
-        raise BundleError(
-            "sealed manifest must be one newline-terminated JSON record"
-        )
-    return raw[:-1]
-
-
 def _verify_sealed_digest(
     descriptor: int, *, expected_sha256: str, expected_bytes: int
 ) -> None:
@@ -469,7 +462,7 @@ def _secure_gzip_lines(
     expected_records: int,
     max_expanded_bytes: int,
     collect: bool,
-) -> List[bytes]:
+) -> tuple[list[bytes], Optional[RecordedEmbeddingIdentity]]:
     descriptor, metadata = _open_sealed(
         path, expected_uid=expected_uid, max_bytes=MAX_ARTIFACT_FILE_BYTES
     )
@@ -493,8 +486,13 @@ def _secure_gzip_lines(
                 "sealed artifact expanded size or record count "
                 "differs from its manifest"
             )
+        embedding_identity = (
+            read_gzip_embedding_identity(descriptor)
+            if path.name == ARTIFACT_NAMES[0]
+            else None
+        )
         _assert_unchanged(path, descriptor, metadata)
-        return lines
+        return lines, embedding_identity
     finally:
         os.close(descriptor)
 
@@ -655,7 +653,7 @@ def _read_manifest(
     if hashlib.sha256(manifest_raw).hexdigest() != expected_manifest_sha256:
         raise BundleError("catalog bundle manifest digest mismatch")
     try:
-        manifest = _strict_json(_manifest_line(manifest_raw))
+        manifest = _strict_json(manifest_line(manifest_raw))
     except ProtocolError:
         raise BundleError(
             "catalog bundle manifest JSON is malformed"
@@ -736,21 +734,6 @@ def _validate_manifest_values(
         raise BundleError("catalog bundle manifest values are invalid")
 
 
-def _verify_bundle_identity(manifest: Mapping[str, Any]) -> None:
-    core = dict(manifest)
-    del core["bundle_id"]
-    try:
-        calculated_bundle_id = hashlib.sha256(
-            _canonical_json(core)
-        ).hexdigest()
-    except ProtocolError:
-        raise BundleError(
-            "catalog bundle identity cannot be reproduced"
-        ) from None
-    if calculated_bundle_id != manifest["bundle_id"]:
-        raise BundleError("catalog bundle content identity is invalid")
-
-
 _ARTIFACT_SCHEMA_VERSIONS = {
     "source.jsonl.gz": 1,
     "corpus.v2.jsonl.gz": 2,
@@ -802,15 +785,16 @@ def _validate_artifact_descriptor(
 
 def _load_artifact_lines(
     directory: Path, uid: int, manifest: Mapping[str, Any]
-) -> Dict[str, List[bytes]]:
+) -> tuple[dict[str, list[bytes]], Optional[RecordedEmbeddingIdentity]]:
     artifacts = manifest["artifacts"]
     artifact_lines: Dict[str, List[bytes]] = {}
+    embedding_identity = None
     for name in ARTIFACT_NAMES:
         descriptor = artifacts.get(name)
         _validate_artifact_descriptor(
             name, descriptor, manifest["dataset_count"]
         )
-        artifact_lines[name] = _secure_gzip_lines(
+        artifact_lines[name], recorded = _secure_gzip_lines(
             directory / name,
             expected_uid=uid,
             expected_sha256=descriptor["sha256"],
@@ -820,7 +804,9 @@ def _load_artifact_lines(
             max_expanded_bytes=_artifact_expanded_limit(name),
             collect=True,
         )
-    return artifact_lines
+        if recorded is not None:
+            embedding_identity = recorded
+    return artifact_lines, embedding_identity
 
 
 def _parse_row(
@@ -1513,6 +1499,8 @@ class CatalogBundle:
     by_url: Mapping[str, Mapping[str, Any]]
     condition_metadata: Mapping[str, Mapping[str, Any]]
     recipe_version: Optional[int] = None
+    embedding_identity: Optional[RecordedEmbeddingIdentity] = None
+    source_records_sha256: str = ""
 
     @cached_property
     def condition_values(self) -> Mapping[str, frozenset[str]]:
@@ -1569,11 +1557,17 @@ class CatalogBundle:
             recipe_version, expected_recipe_version
         ):
             raise BundleError("catalog bundle recipe version mismatch")
-        _verify_bundle_identity(manifest)
-        artifact_lines = _load_artifact_lines(directory, uid, manifest)
+        verify_bundle_identity(manifest)
+        artifact_lines, embedding_identity = _load_artifact_lines(
+            directory, uid, manifest
+        )
         documents, by_url, condition_metadata = _load_documents(
             artifact_lines, manifest, verify_membership=verify_membership
         )
+        source_digest = hashlib.sha256()
+        for line in artifact_lines[ARTIFACT_NAMES[0]]:
+            source_digest.update(line)
+            source_digest.update(b"\n")
         return cls(
             bundle_id=manifest["bundle_id"],
             manifest_sha256=expected_manifest_sha256,
@@ -1582,4 +1576,6 @@ class CatalogBundle:
             by_url=MappingProxyType(by_url),
             condition_metadata=MappingProxyType(condition_metadata),
             recipe_version=recipe_version,
+            embedding_identity=embedding_identity,
+            source_records_sha256=source_digest.hexdigest(),
         )

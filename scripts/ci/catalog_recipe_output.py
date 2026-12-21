@@ -86,6 +86,7 @@ def build_sample(root):
         output,
         resource_context=profiles,
         recipe_version=RECIPE_VERSION,
+        embedding_identity=chunks.embedding_identity({}),
     )
 
 

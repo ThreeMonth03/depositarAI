@@ -18,12 +18,14 @@ from search.catalog.build import identity, normalize
 from search.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
 from search.catalog.errors import BundleError
 from search.operations import state
+from search.operations.catalog import chunks
 from search.operations.documents import (
     controller,
     enrichment,
     sets,
 )
 from search.operations.metadata import sync as metadata_sync
+from search.operations.metadata.storage import CatalogTarget
 from search.operations.shared import private_io
 from tests.unit.deployment.test_composition import product
 from tests.unit.operations.metadata.fixtures import keyset_page
@@ -1243,6 +1245,40 @@ class ResourceEnrichmentTests(unittest.TestCase):
         )
         self.assertEqual(explicit["manifest_sha256"], again["manifest_sha256"])
         self.assertNotEqual(plain["manifest_sha256"], again["manifest_sha256"])
+
+    def test_legacy_profile_baseline_survives_recording_embedding_identity(
+        self,
+    ):
+        profile = self.publish()
+        selected = self.publish_set(
+            [
+                {
+                    "dataset_id": DATASET,
+                    "resource_id": RESOURCE,
+                    "profile_sha256": profile.stem,
+                }
+            ]
+        )
+        target = CatalogTarget(
+            self.cache, embedding_identity=chunks.embedding_identity({})
+        )
+        imported = metadata_sync.sync(
+            target,
+            fetch=self.fetch,
+            profile_set=selected,
+            profile_baseline_bundle=Path(self.base["bundle_path"]),
+        )
+        self.assertEqual(1, imported["resource_profiles"]["included_count"])
+
+        legacy = self.sync(profile_files=[profile])
+        carried = metadata_sync.sync(
+            target,
+            fetch=self.fetch,
+            baseline=(legacy["bundle_path"], legacy["manifest_sha256"]),
+            carry_profiles=True,
+            require_unchanged_profiles=True,
+        )
+        self.assertEqual(1, carried["resource_profiles"]["baseline_count"])
 
     def test_warm_captured_baseline_rechecks_pin_and_data_equivalence(self):
         selected = self.publish_set(self.many_profiles(1))

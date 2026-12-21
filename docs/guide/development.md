@@ -331,12 +331,13 @@ compatibility. The retiring Compose bootstrap uses the legacy source pin.
 The k3s refresh encodes `RECIPE_VERSION` in the existing manifest producer
 identity and requires that version when loading a candidate for staging. A
 version change stages a new slot even when the dataset diff is empty. Legacy
-bundles count as version 0. Refresh reuses a document's verified vectors when
-its title and content are unchanged, and refuses to stage when more than 5% of
-documents need recomputation. It does not yet compare the embedding model or
-template (#1157), so change either only with a full rebuild. The previous release's API can read these bundles after a
-Helm rollback. Keep the sealed file and manifest shapes and the reader's
-source-derived validation compatible when changing the writer.
+bundles count as version 0.
+
+Refresh reuses a document's stored vectors only when the embedding model reference, the model digest and the hash of the document template and chunk settings all match, and the document's title and content are unchanged. A bundle written before this check has no recorded identity, so the first refresh treats it as the current identity and records it in the bundle it writes. Refresh stops before it retires any slot when the model or template differs from the active bundle, and it stops when more than 5% of documents need new vectors. An intended model or template change has no in-place path yet: it needs the [full rebuild from empty storage](operations.md#k3s-catalog-bootstrap), which also resets sessions.
+
+The previous release's API can read these bundles after a Helm rollback.
+Keep the sealed file and manifest shapes and the reader's source-derived
+validation compatible when changing the writer.
 
 The PR gate compares the offline sample's output with the digest recorded in
 `search/catalog/build/identity.py`. The sample covers CSV and PDF profiles,

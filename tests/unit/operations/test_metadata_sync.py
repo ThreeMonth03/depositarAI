@@ -4,6 +4,7 @@ services."""
 from __future__ import annotations
 
 import fcntl
+import gzip
 import hashlib
 import json
 import os
@@ -21,6 +22,7 @@ from search.catalog.build import snapshot as snapshots
 from search.catalog.build.policy import BundleError
 from search.catalog.bundle import CatalogBundle
 from search.catalog.errors import CatalogError
+from search.operations.catalog import chunks
 from search.operations.metadata import source, storage
 from search.operations.metadata import sync as syncer
 from tests.unit.operations.metadata.fixtures import keyset_page
@@ -206,6 +208,50 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertGreaterEqual(loader.call_count, 1)
         self.assertEqual(first["fetched_at"], second["fetched_at"])
         self.assertEqual(first["bundle_id"], second["bundle_id"])
+
+    def test_ttl_hits_when_the_bundle_records_embedding_identity(self):
+        embedding = chunks.embedding_identity({})
+        target = storage.CatalogTarget(
+            self.cache, embedding_identity=embedding
+        )
+        first = syncer.sync(target, fetch=self.fetch)
+        bundle, manifest = self.baseline(first)
+        self.assertEqual(
+            embedding,
+            CatalogBundle.load(
+                bundle, expected_manifest_sha256=manifest
+            ).embedding_identity,
+        )
+        self.assertNotEqual(
+            Path(first["snapshot_path"]).read_bytes(),
+            (bundle / "source.jsonl.gz").read_bytes(),
+        )
+        second = syncer.sync(target, fetch=self.fetch, ttl_seconds=3600)
+        self.assertTrue(second["cache_hit"])
+        self.assertEqual(first["bundle_id"], second["bundle_id"])
+        self.assertEqual(4, len(self.calls))
+
+    def test_cached_source_rejects_different_or_invalid_records(self):
+        report = self.sync()
+        bundle, manifest = self.baseline(report)
+        catalog = CatalogBundle.load(bundle, expected_manifest_sha256=manifest)
+        snapshot = Path(report["snapshot_path"]).read_bytes()
+        records = gzip.decompress(snapshot)
+        for name, raw in (
+            ("changed", gzip.compress(records.replace(b"Public", b"Edited"))),
+            ("too large", gzip.compress(records + b"{}\n")),
+            ("truncated", snapshot[:-8]),
+        ):
+            with self.subTest(name=name):
+                pointer = {
+                    "manifest_sha256": manifest,
+                    "snapshot_sha256": hashlib.sha256(raw).hexdigest(),
+                }
+                self.assertFalse(
+                    storage.cached_source_matches(
+                        bundle, catalog, raw, pointer
+                    )
+                )
 
     def test_force_and_expired_ttl_download_again(self):
         first = self.sync()
@@ -817,21 +863,27 @@ class CatalogSyncTests(unittest.TestCase):
                 Path(baseline["bundle_path"]) / "bundle-manifest.json"
             ).read_bytes()
         )
-        content = syncer._profile_baseline_content(manifest)
+        records_digest = "d" * 64
+        content = syncer._profile_baseline_content(manifest, records_digest)
         recipe = deepcopy(manifest)
         recipe["bundle_id"] = "a" * 64
         recipe["builder"]["source_sha256"] = "b" * 64
-        self.assertEqual(content, syncer._profile_baseline_content(recipe))
+        self.assertEqual(
+            content, syncer._profile_baseline_content(recipe, records_digest)
+        )
         for value in (1.0, True):
             with self.subTest(dataset_count=value, type=type(value)):
                 changed = deepcopy(manifest)
                 changed["dataset_count"] = value
                 self.assertNotEqual(
-                    content, syncer._profile_baseline_content(changed)
+                    content,
+                    syncer._profile_baseline_content(changed, records_digest),
                 )
         changed = deepcopy(manifest)
         changed["normalization_counters"]["normalized_fields"] = 0
-        self.assertNotEqual(content, syncer._profile_baseline_content(changed))
+        self.assertNotEqual(
+            content, syncer._profile_baseline_content(changed, records_digest)
+        )
 
     def test_publication_faults_keep_result_latest_and_quarantine_order(self):
         original = storage.write_record

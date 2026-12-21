@@ -24,7 +24,7 @@
       "<module>": 1230
     },
     "search/catalog/bundle.py": {
-      "<module>": 1585
+      "<module>": 1581
     },
     "search/operations/catalog/backend.py": {
       "<module>": 1296
@@ -39,7 +39,7 @@
       "<module>": 1124
     },
     "search/operations/metadata/sync.py": {
-      "<module>": 1355
+      "<module>": 1344
     },
     "search/request_policy.py": {
       "<module>": 1387

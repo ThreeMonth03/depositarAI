@@ -388,13 +388,18 @@ def _bootstrap(service):
 
 
 def _donor(context, peer, ca, admin, deadline, bootstrap):
+    bundle = context["bundle"]
+    current = chunks.embedding_identity(context["compose"])
+    if bundle.embedding_identity not in (None, current):
+        raise RuntimeError("catalog_vector_inputs_changed")
     if bootstrap:
         return lambda *_: None
     if active := (context.get("service") or {}).get("active"):
         return reuse.routed_lookup(
             OpenSearchClient(peer, ca, admin, deadline=deadline),
-            context["bundle"],
+            bundle,
             active,
+            current,
         )
     return reuse.donor_lookup(context)
 

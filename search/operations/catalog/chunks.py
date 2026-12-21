@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 
-from search.catalog.embedding import DIMENSIONS as DIMENSIONS, valid_vector
+from search.catalog import embedding
 from search.catalog.build.policy import STRING_LIMITS
+from search.catalog.codec import EmbeddingIdentity
+from search.catalog.embedding import DIMENSIONS as DIMENSIONS
+from search.catalog.embedding import valid_vector
 from search.operations.catalog import chunk_boundary
 from search.operations.shared import private_io
-
 
 MAX_CONTENT_CHARACTERS = STRING_LIMITS["fess_content"]
 PROFILE = {
@@ -25,6 +27,19 @@ JAVA_OPTIONS = tuple(
     "-Dfess.system.content_chunker." + key + "=" + value
     for key, value in PROFILE.items()
 )
+
+
+def embedding_identity(compose):
+    """Bind the writer's model and document input parameters."""
+    inputs = {
+        "document_template": embedding.DOCUMENT_TEMPLATE,
+        "chunks": PROFILE,
+    }
+    return EmbeddingIdentity(
+        embedding.MODEL,
+        embedding.catalog_manifest(compose),
+        hashlib.sha256(private_io.canonical(inputs)).hexdigest(),
+    )
 
 
 def split(original_content):
