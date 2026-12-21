@@ -4,6 +4,7 @@ import asyncio
 import unittest
 from collections import Counter
 from pathlib import Path
+from time import perf_counter
 from unittest.mock import patch as mock_patch
 
 import pytest
@@ -45,6 +46,16 @@ class CalendarEngineTests(unittest.TestCase):
                 TurnRequest(query=query, **kwargs), "calendar-test"
             )
         )
+
+    def test_invalid_compact_month_range_still_returns_a_search(self):
+        self.backend.plan = {**PLAN, "topic": "雨量"}
+        started = perf_counter()
+        result = self.turn("雨量 2024年十十至三月")
+        elapsed = perf_counter() - started
+        print(f"Calendar turn: {elapsed * 1000:.2f} ms")
+        self.assertEqual("ok", result.status)
+        self.assertIsNotNone(result.search)
+        self.assertIsNone(result.state.time)
 
     def test_turn_scans_dates_and_quantities_once_per_text(self):
         query = "潮位觀測資料 2020年6月、2020年7月,至少 1500 筆"

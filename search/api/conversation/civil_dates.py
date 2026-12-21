@@ -677,11 +677,13 @@ def _compact_month_bounds(query, match, year):
     if not match["year"] or match["month"]:
         return None
     months = _COMPACT_MONTH_RANGE.match(query, match.end())
-    if months and not months["day"]:
-        return _month_bounds(
-            year, number(months["first"]), number(months["month"])
-        )
-    return None
+    if not months or months["day"]:
+        return None
+    try:
+        first, last = number(months["first"]), number(months["month"])
+    except ValueError:
+        return None
+    return _month_bounds(year, first, last)
 
 
 def _month_bounds(year, first, last):
