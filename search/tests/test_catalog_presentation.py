@@ -30,6 +30,7 @@ class CatalogPresentationTests(unittest.TestCase):
         self.document = {
             "title": "河口資料",
             "notes": " 河口資料。 ",
+            "organization_id": "organization-a",
             "organization_title": "資料中心",
             "metadata_modified": "2026-12-13",
             "resource_context": [{"columns": ["日期", "水位"], "excerpt": ""}],
@@ -129,6 +130,24 @@ class CatalogPresentationTests(unittest.TestCase):
         self.metadata["resources"][0]["url"] = ""
         self.assertNotIn("duplicate_key", self.presentation())
 
+    def test_duplicate_identity_uses_organization_id(self):
+        self.metadata["resources"] = [
+            {
+                "name": "測站",
+                "url": "https://example.test/measurements.csv",
+                "description": "",
+            }
+        ]
+        key = self.presentation()["duplicate_key"]
+        self.document["organization_id"] = "organization-b"
+        self.assertNotEqual(key, self.presentation()["duplicate_key"])
+        self.document.update(
+            organization_id="organization-a", organization_title="新資料中心"
+        )
+        self.assertEqual(key, self.presentation()["duplicate_key"])
+        self.document["organization_id"] = ""
+        self.assertNotIn("duplicate_key", self.presentation())
+
     def test_duplicate_identity_uses_calendar_and_edition_names(self):
         self.metadata["resources"] = [
             {
@@ -156,7 +175,7 @@ class CatalogPresentationTests(unittest.TestCase):
 
     def test_duplicate_identity_keeps_unicode_comparison_digest(self):
         digest = (
-            "07989ec1704eb66ed942fc83d36afd419b53fa40eebe90ca93278cba59e3bd7d"
+            "bde8b60772d5461e2105c94f842e172751dddbc4c858649ea86f4b585bb85614"
         )
         self.document.update(
             title="Ａ－Straße・河口 İ℉", organization_title="資料．中心"
@@ -207,6 +226,9 @@ class CatalogPresentationTests(unittest.TestCase):
         self.assertEqual("absent", coverage["status"])
         self.assertEqual(3, document["resource_count"])
         self.assertEqual(raw["notes"], document["notes"])
+        self.assertEqual(
+            raw["organization"]["id"], document["organization_id"]
+        )
         specified = {**coverage, "start": "2020", "status": "partial"}
         self.assertNotIn(
             "filename_years",

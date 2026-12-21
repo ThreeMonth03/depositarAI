@@ -4425,7 +4425,10 @@ class TransportTests(unittest.TestCase):
         rows = report("氣候", count=2)["results"]
         for row in rows:
             row.update(
-                title="氣候觀測", organization_title="測試機構", notes=""
+                title="氣候觀測",
+                organization_id="org-fixture",
+                organization_title="測試機構",
+                notes="",
             )
         documents = {row["dataset_id"]: row for row in rows}
         display = {
