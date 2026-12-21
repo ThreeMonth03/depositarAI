@@ -721,18 +721,6 @@ def _validate_vector_outcome(result, candidate, source_revision):
         raise ProductLifecycleError("product_stage_vector_outcome_unverified")
 
 
-def _validate_stage_budget(max_passes, wall_seconds):
-    from search.operations.catalog.vectors import MAX_PASSES, MIN_BUILD_SECONDS
-
-    if (
-        type(max_passes) is not int
-        or not 1 <= max_passes <= MAX_PASSES
-        or type(wall_seconds) is not int
-        or not MIN_BUILD_SECONDS <= wall_seconds <= 36000
-    ):
-        raise ProductLifecycleError("catalog_vector_budget_invalid")
-
-
 def withdraw_dataset(
     config: ProductConfig, *, dataset_id, repo_root=ROOT, clock=None
 ):

@@ -10,7 +10,6 @@ from search.operations.deployment import source_bundle
 MAX_RECORD_BYTES = 1024**2
 MAX_ASSET_BYTES = 1024**3
 MAX_ARCHIVE_BYTES = 64 * 1024**3
-MAX_MEMBERS = 100000
 SECRET_KEY = re.compile(
     "(?:^|[_.-])(?:passwords?|secrets?|credentials?|tokens?|api[_-]?key|access"
     "[_-]?key|private[_-]?key)(?:$|[_.-])",

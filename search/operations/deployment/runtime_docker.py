@@ -7,11 +7,9 @@ The default command runner and image JSON parsing remain owned by image_build.
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 import time
-from pathlib import Path
 
 from search.operations.deployment.images import build as image_build
 from search.operations.shared.bounded_process import (
@@ -22,7 +20,6 @@ from search.operations.shared.bounded_process import (
 MAX_COMMANDS = 64
 TOTAL_SECONDS = 1800
 _CONTAINER_ID = re.compile(r"[0-9a-f]{64}\Z")
-VOLUME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _PROJECT_INVENTORY_FORMAT = (
     '{"Id":{{json .ID}},'
     '"Project":{{json (.Label "com.docker.compose.project")}}}'
@@ -32,10 +29,6 @@ _NETWORK_INVENTORY_FORMAT = '{"Name":{{json .Name}}}'
 
 class InferenceError(ValueError):
     """Fixed operator errors without command output, Env, secrets or bytes."""
-
-
-class UnverifiedBindSource(ValueError):
-    """Docker reported a bind source that cannot be resolved on this host."""
 
 
 def _stdin_options(input_bytes, max_input_bytes):
@@ -160,19 +153,6 @@ class Docker:
         return value
 
 
-def verified_bind_source(source):
-    """Resolve an existing Docker bind source without assuming a suffix."""
-    if not isinstance(source, str) or "\x00" in source:
-        raise ValueError("docker_bind_source_invalid")
-    path = Path(source)
-    if path.anchor != "/" or ".." in path.parts:
-        raise ValueError("docker_bind_source_invalid")
-    try:
-        return Path(os.path.realpath(path, strict=True))
-    except (OSError, UnicodeError):
-        raise UnverifiedBindSource() from None
-
-
 def _container_ids(raw):
     try:
         ids = raw.decode("ascii").splitlines()
@@ -183,71 +163,6 @@ def _container_ids(raw):
     ):
         raise InferenceError("inference_container_inventory_invalid")
     return ids
-
-
-def _mount_sources(rows):
-    binds, volumes = set(), set()
-    for row in rows:
-        mounts = row["mounts"]
-        if type(mounts) is not list:
-            raise ValueError("docker_mount_inventory_invalid")
-        for mount in mounts:
-            kind = mount["Type"]
-            if kind == "bind":
-                binds.add(verified_bind_source(mount["Source"]))
-            elif kind == "volume":
-                name = mount.get("Name")
-                if not isinstance(name, str) or not VOLUME_NAME.fullmatch(
-                    name
-                ):
-                    raise ValueError("docker_mount_inventory_invalid")
-                volumes.add(name)
-            elif kind != "tmpfs" or mount["Source"] != "":
-                raise ValueError("docker_mount_inventory_invalid")
-    return binds, volumes
-
-
-def mount_sources(docker):
-    """Verify bind paths and volume names across all container states."""
-    command = ["ps", "--all", "--no-trunc", "--quiet"]
-    ids = _container_ids(docker.call(command))
-    rows = []
-    if ids:
-        raw = docker.call(
-            [
-                "container",
-                "inspect",
-                "--format",
-                '{"id":{{json .Id}},"mounts":{{json .Mounts}}}',
-                *ids,
-            ]
-        )
-        rows = [image_build._json(line) for line in raw.splitlines()]
-    if len(rows) != len(ids) or {row["id"] for row in rows} != set(ids):
-        raise ValueError("docker_mount_inventory_invalid")
-    sources = _mount_sources(rows)
-    if set(_container_ids(docker.call(command))) != set(ids):
-        raise ValueError("docker_mount_inventory_invalid")
-    return sources
-
-
-def network_references(docker, row):
-    """Read active endpoints and references from all container states."""
-    # Docker matches either filter against stored network settings, even
-    # when a container has no active endpoint or no assigned network ID.
-    raw = docker.call(
-        [
-            "ps",
-            "--all",
-            "--quiet",
-            "--no-trunc",
-            "--filter",
-            "network=" + row["Name"],
-            "--filter",
-            "network=" + row["Id"],
-        ]
-    )
-    return set(_container_ids(raw)) | set(row.get("Containers") or {})
 
 
 def project_inventory(docker, project, *, exact_network=None):

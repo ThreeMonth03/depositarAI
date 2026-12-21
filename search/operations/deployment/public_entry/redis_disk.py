@@ -1,6 +1,5 @@
 """Bound the on-disk Redis journal without weakening synchronous writes."""
 
-import subprocess
 from pathlib import Path
 
 from search.operations.shared import persistent_usage, redis_retention
@@ -55,24 +54,3 @@ tcp-keepalive 30
 loglevel warning
 logfile ""
 """
-
-
-def fits_startup_budget(data):
-    """Check retained data with the same guard that starts quota Redis."""
-    result = subprocess.run(
-        [
-            "/bin/sh",
-            "-eu",
-            "-c",
-            START_GUARD + 'quota_disk_check "$@"',
-            "quota-disk-check",
-            str(data),
-            *_budget_arguments(),
-        ],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=10,
-        check=False,
-    )
-    return result.returncode == 0

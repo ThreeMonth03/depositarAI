@@ -581,14 +581,6 @@ def gateway_networks(website, native_public):
     return networks
 
 
-def owned_gateway_networks(gateway):
-    return {
-        network["name"]
-        for network in gateway["networks"].values()
-        if network.get("external") is not True
-    }
-
-
 def gateway_mounts(routes, native_public):
     mounts = [_mount(routes, "/etc/nginx/routes")]
     if native_public is not None:
