@@ -196,7 +196,7 @@ spec:
         {{- $_ := set $contract.env "WEB_NATIVE_PUBLIC_ORIGIN" $cutover.publicOrigin }}
         {{- else if eq $name "public-edge" }}
         {{- $host := get (urlParse $cutover.publicOrigin) "host" }}
-        {{- $_ := set $contract "exec" (list "wget" "-q" "-O" "/dev/null" (printf "--header=Host: %s" $host) "http://127.0.0.1:8080/_edge_healthz") }}
+        {{- $_ := set $contract "probeHost" $host }}
         {{- else if eq $name "public-entry" }}
         {{- $_ := set $contract.env "SHADOW_AUTHORITY" (get (urlParse $cutover.publicOrigin) "host") }}
         {{- else if eq $name "antibot" }}

@@ -1282,7 +1282,15 @@ class SearchComposePolicyTests(unittest.TestCase):
                     "HTTP healthcheck",
                     lambda c: c["services"]["opensearch-search"][
                         "healthcheck"
-                    ].update(test=["CMD", "curl", "http://127.0.0.1:9200"]),
+                    ].update(
+                        test=[
+                            "CMD",
+                            "curl",
+                            "-o",
+                            "/dev/null",
+                            "http://127.0.0.1:9200",
+                        ]
+                    ),
                 ),
                 (
                     "missing native tmpdir property",

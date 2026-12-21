@@ -575,14 +575,10 @@ class NativeGatewayPreflightTests(unittest.TestCase):
                 stderr=b"",
                 returncode=0,
             )
+        self.assertEqual(argv[:5], ["docker", "exec", "-i", API_ID, "curl"])
         self.assertEqual(
-            argv,
+            argv[5:],
             [
-                "docker",
-                "exec",
-                "-i",
-                API_ID,
-                "curl",
                 "--disable",
                 "--silent",
                 "--noproxy",

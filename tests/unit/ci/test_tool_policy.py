@@ -177,34 +177,230 @@ class ToolPolicyTests(unittest.TestCase):
             [],
         )
 
-    def test_whole_http_probes_do_not_add_install_sites(self):
+    def test_http_probes_do_not_emit_a_body(self):
         curl = "curl"
         wget = "wget"
         fence = chr(96) * 3
         url = "https://example.test/healthz"
+        code = "%{http_code}"
         probes = (
-            ("check.sh", f'{curl} --fail --silent "http://$host/"'),
+            ("check.sh", f"{curl} --output /dev/null {url}"),
+            ("check.sh", f"{curl} --head -o/dev/null {url}"),
+            ("check.sh", f"{curl} -XHEAD -o /dev/null {url}"),
+            ("check.sh", f"{curl} -I -D /dev/null -o /dev/null {url}"),
+            ("check.sh", f"{curl} -o /dev/null -D - {url}"),
             (
                 "check.sh",
-                f"{curl} -fsSL -H 'Accept: text/html' -w '%{{http_code}}' "
-                f"--max-time 5 {url}",
+                f"{curl} --dump-header - --output /dev/null "
+                f"--write-out '{code}' {url}",
             ),
+            ("check.sh", f"{curl} -o /dev/null '{url}/{{a,b}}'"),
+            ("check.sh", f"{curl} -o /dev/null '{url}?q=*'"),
             (
                 "check.sh",
-                f'{curl} -X HEAD --retry 2 --connect-timeout 3 --cacert "$ca"'
-                f" \\\n  --resolve example.test:443:127.0.0.1 {url}",
+                f"status=$({curl} -fsS -o /dev/null "
+                f"-w '{code} %{{time_total}} %{{size_download}} %%' {url})",
             ),
-            ("check.sh", f'page=$({curl} -fsS --cacert "$ca" "$origin/")'),
             ("check.sh", f"{wget} -q --spider -T 2 {url}"),
-            ("check.sh", f"{wget} --spider --timeout=2 {url}"),
-            ("check.sh", f"{curl} -o /dev/null {url} && {curl} -I {url}"),
-            ("check.sh", f"{wget} -q -O /dev/null {url} 2>headers"),
-            ("guide.md", f"{fence}sh\n{curl} -fsS {url}\n{fence}\n"),
-            ("probe.py", f'run(["{curl}", "-fsS", "{url}"], check=True)'),
+            ("check.sh", f"{wget} --quiet --spider --timeout=2 {url}"),
+            (
+                "check.sh",
+                f"{curl} -o /dev/null {url} && {curl} -I -o /dev/null {url}",
+            ),
+            ("check.sh", f"{wget} -q -O/dev/null {url} 2>/dev/null"),
+            ("check.sh", f"{wget} -qq --output-document=/dev/null {url}"),
+            (
+                "guide.md",
+                f"{fence}sh\n{curl} --head -o /dev/null {url}\n{fence}\n",
+            ),
+            (
+                "probe.py",
+                f'run(["{curl}", "-sI", "-o", "/dev/null", "{url}"])',
+            ),
+            (
+                "probe.py",
+                f'run(args=["{curl}", "-o", "/dev/null", "-w", "{code}", '
+                f'"{url}"])',
+            ),
+            *(
+                ("check.sh", f"{tool} {flag}")
+                for tool in (curl, wget)
+                for flag in ("--help", "--version")
+            ),
         )
         for path, probe in probes:
             with self.subTest(probe=probe):
                 self.assertEqual(list(install_policy.scan(path, probe)), [])
+
+    def test_custom_method_is_a_download_in_each_command_context(self):
+        tool = "curl"
+        url = "https://example.test/healthz"
+        fence = chr(96) * 3
+        for option in ("-X HEAD", "-XHEAD", "--request HEAD", "-X=HEAD"):
+            command = f"{tool} {option} {url}"
+            cases = (
+                ("check.sh", f"{command} | cat"),
+                ("check.sh", f"reply=$({command})"),
+                ("check.sh", f"cat <({command})"),
+                ("check.sh", f"reply=$({tool} \\\n  {option} {url})"),
+                ("Dockerfile", f"RUN {command} | cat"),
+                ("Dockerfile", f"RUN <<'EOF'\n{command} | cat\nEOF"),
+                ("Dockerfile", f"RUN {json.dumps(command.split())}"),
+                ("guide.md", f"{fence}sh\n{command} | cat\n{fence}"),
+                ("guide.md", f"{fence}bash\n{command} | cat\n{fence}"),
+                (
+                    ".github/workflows/check.yml",
+                    "jobs:\n  check:\n    steps:\n      - run: |\n"
+                    f"          reply=$({command})\n",
+                ),
+                ("check.py", f"run({command.split()!r}, capture_output=True)"),
+                ("check.py", f"run({f'reply=$({command})'!r}, shell=True)"),
+            )
+            for path, source in cases:
+                with self.subTest(path=path, source=source):
+                    self.assertTrue(list(install_policy.scan(path, source)))
+
+    def test_probes_require_literal_arguments_and_safe_output(self):
+        curl, wget = "curl", "wget"
+        url = "https://example.test/healthz"
+        discard = f"{curl} -o /dev/null"
+        args = discard.split() + [url]
+        cases = (
+            ("check.sh", f"{curl} -o=/dev/null {url}"),
+            ("check.sh", f"{wget} -q -O=/dev/null {url}"),
+            *(
+                ("check.sh", f"{discard} --globoff {url}/{pattern}")
+                for pattern in ("{a,b}", "]", "[ab]", "*", "?")
+            ),
+            ("check.sh", f"echo {url} | xargs {discard} {url}"),
+            ("check.sh", f"find . -exec {wget} -q -O /dev/null {{}} +"),
+            ("check.sh", f"{discard} {url} | bash"),
+            ("check.sh", f'eval "$({discard} {url})"'),
+            ("check.sh", f"source <({discard} {url})"),
+            ("check.sh", f"{discard} https://example.test/${{target}}"),
+            ("check.py", f"run({['xargs', *args]!r})"),
+            ("check.py", f"run({f'{discard} {url}'!r} + extra)"),
+            ("check.sh", f"{wget}"),
+            ("check.sh", f"{wget} -q -O /dev/null"),
+            ("check.sh", f"cat <({curl} -I {url})"),
+            ("check.sh", f"{discard} -D - {url} | bash"),
+            ("check.sh", f"{discard} --config - {url}"),
+            *(
+                ("check.sh", f'eval "$({discard} -w {field!r} {url})"')
+                for field in (
+                    "%header{x-example}",
+                    "%{redirect_url}",
+                    "%{header_json}",
+                )
+            ),
+            ("check.py", f"run({args!r} + extra)"),
+            ("check.py", f"run({args!r} + [{url!r}])"),
+            ("check.py", f"run([{', '.join(map(repr, args[:-1]))}, *extra])"),
+            ("check.py", f"run({tuple(args)!r})"),
+            ("check.py", f"run({args!r} + [target])"),
+            (
+                "deploy/chart/templates/check.yaml",
+                '{{- $probe := (list "'
+                + wget
+                + '" "-q" "-O" "/dev/null") }}\n'
+                + '{{- $_ := set $contract "exec" (concat $probe '
+                + f'(list "{url}")) '
+                + "}}",
+            ),
+        )
+        for path, source in cases:
+            with self.subTest(path=path, source=source):
+                self.assertTrue(list(install_policy.scan(path, source)))
+
+    def test_response_bodies_are_install_sites(self):
+        tool = "curl"
+        url = "https://example.test/healthz"
+        command = f"{tool} -fsS {url}"
+        cases = [
+            ("check.sh", f"page=$({command})"),
+            ("check.sh", command),
+            ("check.sh", f"{command} --dump-header -"),
+            ("check.sh", f"{command} -D - --output -"),
+            ("check.sh", f"{command} -w '%{{http_code}}'"),
+            ("check.sh", f"{command} -o /dev/null {url}"),
+            ("check.sh", f'{command} -H "-o /dev/null"'),
+            ("check.sh", f"{command} --head -X GET"),
+            ("probe.py", f'run(["{tool}", "-fsS", "{url}"], check=True)'),
+        ]
+        cases.extend(
+            ("guide.md", f"{fence}sh\n{command}\n{fence}\n")
+            for fence in (chr(96) * 3, "~" * 3)
+        )
+        for path, source in cases:
+            with self.subTest(path=path, source=source):
+                self.assertEqual(
+                    len(list(install_policy.scan(path, source))), 1
+                )
+        self.assertEqual(
+            list(install_policy.scan("scripts/ci/install-common.sh", command)),
+            [],
+        )
+
+    def test_stored_commands_are_install_sites(self):
+        tool = "curl"
+        url = "https://example.test/check"
+        args = [tool, "-o", "/dev/null", url]
+        command = " ".join(args)
+        cases = (
+            ("check.py", f"probe = {args!r}\nprobe += extra\nrun(probe)"),
+            (
+                "check.py",
+                f"probe = {args!r}\nprobe.append(target)\nrun(probe)",
+            ),
+            ("check.py", f"probe = {args!r}\nrun([*probe, *extra])"),
+            ("check.py", f"probe: str = {command!r}\nrun(probe + extra)"),
+            ("check.sh", f'probe=({command})\n"${{probe[@]}}" "$target"'),
+            ("check.sh", f'probe=(\n  {command}\n)\n"${{probe[@]}}"'),
+            ("check.sh", f"local -a probe=({command}); {command}"),
+            ("check.sh", f"probe+=({tool!r})"),
+            ("check.sh", f"probe=(\n  {command}"),
+            (
+                "Dockerfile",
+                f"RUN <<'SH'\nprobe=(\n  {command}\n)\nSH\nRUN {command}",
+            ),
+        )
+        for path, source in cases:
+            with self.subTest(path=path, source=source):
+                ((site, _),) = install_policy.scan(path, source)
+                self.assertEqual(site.command, tool)
+
+    def test_wget_requires_discarding_both_the_body_and_log(self):
+        tool = "wget"
+        url = "https://example.test/check"
+        cases = (
+            (f"--spider {url}", True),
+            (f"-O /dev/null {url}", True),
+            (f"-O /dev/null {url} 2>&1", True),
+            (f"-o /dev/null {url}", True),
+            (f"--spider -o/dev/null {url}", False),
+            (f"-O /dev/null --output-file=/dev/null {url}", False),
+            (f"-O /dev/null -a /dev/null {url}", False),
+            (f"--spider --append-output=/dev/null {url}", False),
+            (f"-q -O /dev/null -o log {url}", True),
+        )
+        for opts, is_site in cases:
+            with self.subTest(opts=opts):
+                sites = list(install_policy.scan("check.sh", f"{tool} {opts}"))
+                self.assertEqual(bool(sites), is_site)
+
+    def test_antibot_compose_healthcheck_is_a_probe(self):
+        path = "tests/support/public_entry_antibot.py"
+        source = (Path(__file__).resolve().parents[3] / path).read_text()
+        self.assertEqual(list(install_policy.scan(path, source)), [])
+        with_body = source.replace('"/dev/null",', '"-",')
+        self.assertTrue(list(install_policy.scan(path, with_body)))
+
+    def test_native_gateway_probe_discards_the_body(self):
+        path = "tests/integration/public_entry/preflight.py"
+        source = (Path(__file__).resolve().parents[3] / path).read_text()
+        self.assertEqual(list(install_policy.scan(path, source)), [])
+        with_body = source.replace('"/dev/null",', '"-",')
+        self.assertTrue(list(install_policy.scan(path, with_body)))
 
     def test_downloads_and_shell_uses_are_install_sites(self):
         curl = "curl"
@@ -294,7 +490,9 @@ class ToolPolicyTests(unittest.TestCase):
             repo = Path(temporary)
             baseline = repo / install_policy.BASELINE
             baseline.parent.mkdir(parents=True)
-            source = "[\n  " + json.dumps([*site, 2, 4]) + "\n]\n"
+            row = [*site, 2, 4]
+            version = install_policy.BASELINE_VERSION
+            source = json.dumps({"version": version, "sites": [row]})
             baseline.write_text(source)
             with patch.object(
                 install_policy, "inventory", return_value=[existing, added]
@@ -306,8 +504,39 @@ class ToolPolicyTests(unittest.TestCase):
             ):
                 self.assertEqual(install_policy.prune(repo), [])
             self.assertEqual(
-                baseline.read_text(), source.replace(", 2, 4]", ", 1, 4]")
+                json.loads(baseline.read_text()),
+                {"version": version, "sites": [[*site, 1, 4]]},
             )
+
+    def test_legacy_baseline_requires_migration(self):
+        with self.assertRaisesRegex(ValueError, "unsupported policy version"):
+            install_policy.baseline_document("[]")
+
+    def test_new_policy_adopts_only_exact_inherited_sites(self):
+        tool = "curl"
+        path = "check.sh"
+        base_source = f"{tool} https://example.test/one"
+        (inherited,) = install_policy.scan(path, base_source)
+        (changed,) = install_policy.scan(
+            path, f"{tool} https://example.test/two"
+        )
+        listed = Counter({inherited[0]: 1, changed[0]: 1})
+        new_baseline = json.dumps(
+            {"version": install_policy.BASELINE_VERSION, "sites": []}
+        )
+        prefix = ["base\n", "baseline", "[]", path, base_source]
+        for responses, expected in (
+            (prefix, Counter({inherited[0]: 1})),
+            (["base\n", "baseline", new_baseline], Counter()),
+        ):
+            with (
+                self.subTest(expected=expected),
+                patch.object(install_policy, "git", side_effect=responses),
+            ):
+                self.assertEqual(
+                    install_policy.inherited(Path(), "main", listed),
+                    expected,
+                )
 
     def test_runtime_inputs_need_the_manifest_step(self):
         manifest_step = {"id": "ci-tools", "run": tool_policy.VERSION_STEP}
