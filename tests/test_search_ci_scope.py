@@ -48,7 +48,7 @@ AGGREGATE_GUARD = (
     "needs.prepare-ci-image.result != 'skipped')"
 )
 FULL_WORKFLOW_GUARD = (
-    "!cancelled() && github.event.pull_request.draft != true && "
+    "github.event.pull_request.draft != true && "
     "(github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')"
 )
 LINT_ROOTS = ("search", "scripts", "tests", "deploy/docker")
@@ -769,9 +769,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             },
             set(jobs),
         )
-        self.assertEqual(
-            "github.event_name == 'push'", jobs["main-mode"]["if"]
-        )
+        self.assertNotIn("if", jobs["main-mode"])
         self.assertEqual("main-mode", jobs["prepare-ci-image"]["needs"])
         self.assertEqual(FULL_WORKFLOW_GUARD, jobs["prepare-ci-image"]["if"])
         validate = jobs["validate"]

@@ -24,7 +24,7 @@ jobs:
   prepare-ci-image:
     needs: main-mode
     if: >-
-      !cancelled() && github.event.pull_request.draft != true &&
+      github.event.pull_request.draft != true &&
       (github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')
     permissions:
       contents: read
@@ -553,7 +553,7 @@ jobs:
   private-website-fixture:
     needs: main-mode
     if: >-
-      !cancelled() && github.event.pull_request.draft != true &&
+      github.event.pull_request.draft != true &&
       (github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -941,7 +941,6 @@ jobs:
         run: exit 1
 
   main-mode:
-    if: github.event_name == 'push'
     permissions: {actions: read, contents: read, pull-requests: read, statuses: read}
     uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
     with:

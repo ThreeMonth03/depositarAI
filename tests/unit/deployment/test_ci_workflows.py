@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import os
 import re
 import subprocess
@@ -26,6 +27,13 @@ FULL_PUSH_GATE = (
     "(github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')"
 )
 FULL_PUSH_WORKFLOWS = ci_image_scope.FULL_PUSH_WORKFLOWS
+CONDITION_TOKENS = re.compile(
+    r"\bgithub\.event_name\s*(==|!=)\s*'([a-z_]+)'|"
+    r"'(?:[^']|'')*'|&&|\|\||!(?!=)",
+    re.I,
+)
+LOGICAL_OPERATORS = {"&&": " and ", "||": " or ", "!": " not "}
+SKIP_OVERRIDE = re.compile(r"(?:!\s*cancelled|\balways)\s*\(\s*\)", re.I)
 WEBSITE_SUITES = (
     ("oss-policy", "OSS_POLICY"),
     ("oss-policy-native", "OSS_POLICY_NATIVE"),
@@ -182,7 +190,90 @@ def pull_request_workflows():
                 yield path.name, event, options or {}, workflow
 
 
+def event_condition_value(node: ast.expr) -> bool | None:
+    """Evaluate boolean operators with other contexts treated as unknown."""
+    if isinstance(node, ast.BoolOp):
+        decisive = isinstance(node.op, ast.Or)
+        results = [event_condition_value(value) for value in node.values]
+        if decisive in results:
+            return decisive
+        return None if None in results else not decisive
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        result = event_condition_value(node.operand)
+        return None if result is None else not result
+    if isinstance(node, ast.Name):
+        return {"true": True, "false": False}.get(node.id.lower())
+    return None
+
+
+def event_skips_job(condition: str, event: str) -> bool:
+    def substitute(match: re.Match[str]) -> str:
+        operator, name = match.groups()
+        if operator is not None:
+            matches = name.lower() == event
+            enabled = matches if operator == "==" else not matches
+            return "true" if enabled else "false"
+        return LOGICAL_OPERATORS.get(match[0], match[0])
+
+    condition = condition.strip().removeprefix("${{").removesuffix("}}")
+    expression = CONDITION_TOKENS.sub(substitute, condition)
+    node = ast.parse(expression.strip() or "true", mode="eval").body
+    return event_condition_value(node) is False
+
+
+def job_ancestors(jobs: dict, name: str) -> set[str]:
+    ancestors = set()
+    pending = [name]
+    while pending:
+        needs = jobs[pending.pop()].get("needs", [])
+        direct = {needs} if isinstance(needs, str) else set(needs)
+        pending.extend(direct - ancestors)
+        ancestors.update(direct)
+    return ancestors
+
+
 class WorkflowSyntaxTests(unittest.TestCase):
+    def test_pr_event_guards_account_for_boolean_conditions(self) -> None:
+        for condition, skipped in (
+            ("github.event_name != 'pull_request'", True),
+            ("!(github.event_name == 'pull_request')", True),
+            (
+                "${{ github.event_name == 'push' || "
+                "github.event_name == 'schedule' }}",
+                True,
+            ),
+            (
+                "github.event_name == 'push' || "
+                "needs.inventory.result == 'success'",
+                False,
+            ),
+        ):
+            with self.subTest(condition=condition):
+                self.assertIs(
+                    event_skips_job(condition, "pull_request"), skipped
+                )
+
+    def test_pr_jobs_can_run_with_all_their_ancestors(self) -> None:
+        for workflow, event, _, definition in pull_request_workflows():
+            jobs = definition["jobs"]
+            conditions = {
+                name: job.get("if", "") for name, job in jobs.items()
+            }
+            skipped = {
+                name
+                for name, condition in conditions.items()
+                if event_skips_job(condition, event)
+            }
+            for name in sorted(jobs.keys() - skipped):
+                if SKIP_OVERRIDE.search(conditions[name]):
+                    continue
+                with self.subTest(workflow=workflow, event=event, job=name):
+                    self.assertFalse(
+                        skipped & job_ancestors(jobs, name),
+                        "Event-skipped ancestors suppress downstream jobs "
+                        "unless they use !cancelled() or always().",
+                    )
+
     def test_full_and_light_workflows_trigger_on_main_push(self) -> None:
         push = set()
         for path in WORKFLOWS.glob("*.yml"):
@@ -200,7 +291,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         for name in FULL_PUSH_WORKFLOWS | {"container-images"}:
             jobs = workflow_jobs(name)
             mode = jobs.pop("main-mode")
-            self.assertEqual("github.event_name == 'push'", mode["if"])
+            self.assertNotIn("if", mode)
             self.assertEqual(
                 "./.github/workflows/verify-main-tree.yml", mode["uses"]
             )
@@ -220,7 +311,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             )
         elif definition.get("needs") == "main-mode":
             self.assertEqual(
-                f"!cancelled() && {DRAFT_GATE} && {FULL_PUSH_GATE}",
+                f"{DRAFT_GATE} && {FULL_PUSH_GATE}",
                 condition,
             )
         else:
@@ -260,14 +351,16 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertIs(jobs["verify-main-tree"]["with"]["verify-tree"], True)
         self.assertNotIn("if", jobs["verify-main-tree"])
         proof = workflow_jobs("verify-main-tree")["verify-main-tree"]
-        (step,) = [step for step in proof["steps"] if "run" in step]
+        step = next(
+            step for step in proof["steps"] if step.get("id") == "verify"
+        )
         self.assertEqual("bash scripts/ci/ci.sh verify-main-tree", step["run"])
         self.assertEqual(
             "${{ inputs.divergence-set }}", step["env"]["CI_DIVERGENCE_SET"]
         )
         self.assertEqual("read", proof["permissions"]["statuses"])
+        self.assertNotIn("if", proof)
         for gate in (proof, step):
-            self.assertNotIn("if", gate)
             self.assertNotIn("continue-on-error", gate)
         self.assertEqual(
             "needs.verify-main-tree.outputs.mode == 'light'",
@@ -281,11 +374,42 @@ class WorkflowSyntaxTests(unittest.TestCase):
         miss = "steps.ci-env-cache.outputs.cache-hit != 'true'"
         self.assertEqual([miss] * 3, [step["if"] for step in rest])
 
+    def test_main_mode_returns_full_without_verification_outside_main_pushes(
+        self,
+    ) -> None:
+        verifier = workflow_jobs("verify-main-tree")["verify-main-tree"]
+        fallback, checkout, verify = verifier["steps"]
+        self.assertEqual("fallback", fallback["id"])
+        self.assertEqual(
+            "github.event_name != 'push' || github.ref != 'refs/heads/main'",
+            fallback["if"],
+        )
+        for step in (checkout, verify):
+            self.assertEqual(
+                "github.event_name == 'push' && "
+                "github.ref == 'refs/heads/main'",
+                step["if"],
+            )
+        self.assertEqual(
+            "${{ steps.verify.outputs.mode || steps.fallback.outputs.mode }}",
+            verifier["outputs"]["mode"],
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            output = Path(scratch) / "output"
+            subprocess.run(
+                ["bash", "-ec", fallback["run"]],
+                cwd=scratch,
+                env={"GITHUB_OUTPUT": str(output)},
+                check=True,
+                timeout=5,
+            )
+            self.assertEqual("mode=full\n", output.read_text())
+
     def test_main_push_scans_only_images_with_changed_inputs(self) -> None:
         jobs = workflow_jobs("container-images")
         inventory_job = jobs["inventory"]
         self.assertEqual("main-mode", inventory_job["needs"])
-        self.assertIn("!cancelled()", inventory_job["if"])
+        self.assertEqual(DRAFT_GATE, inventory_job["if"])
         inventory = inventory_job["steps"]
         self.assertIn(
             "github.event.before", inventory[1]["env"]["CI_BASE_SHA"]
@@ -363,7 +487,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
                         "Add a PR-only draft/ready suffix to the group.",
                     )
 
-    def test_draft_pull_request_workflows_skip_all_jobs(self) -> None:
+    def test_draft_pull_request_workflows_skip_checks(self) -> None:
         status_override = re.compile(
             r"\b(always|cancelled|failure)\s*\(", re.I
         )
@@ -377,9 +501,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     continue
                 with self.subTest(workflow=workflow, event=event, job=name):
                     if name == "main-mode":
-                        self.assertEqual(
-                            "github.event_name == 'push'", condition
-                        )
+                        self.assertNotIn("if", job)
                         continue
                     condition = condition.removeprefix("always() && ")
                     condition = condition.removeprefix("!cancelled() && ")

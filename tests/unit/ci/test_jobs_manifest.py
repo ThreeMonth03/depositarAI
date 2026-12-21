@@ -55,6 +55,7 @@ WORKFLOW_CONTROL = {
     "Record actual checkout",
     "Require checked source before product checks",
     "Reject cancelled workflow",
+    "Select full mode outside main pushes",
     "Select affected specialist gate",
     "Report unaffected gate",
     "Require successful container security checks",

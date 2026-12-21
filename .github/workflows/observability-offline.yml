@@ -83,12 +83,11 @@ jobs:
   prepare-ci-image:
     needs: main-mode
     if: >-
-      !cancelled() && github.event.pull_request.draft != true &&
+      github.event.pull_request.draft != true &&
       (github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')
     uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]
 
   main-mode:
-    if: github.event_name == 'push'
     permissions: {actions: read, contents: read, pull-requests: read, statuses: read}
     uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
     with:
