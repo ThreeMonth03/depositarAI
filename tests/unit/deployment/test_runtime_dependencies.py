@@ -213,21 +213,13 @@ class RuntimeDependencyTests(unittest.TestCase):
                 self.assertIn(
                     dockerfile_parser.base(str(dockerfile), "uv-base"), source
                 )
-                if image == RERANKER_DOCKERFILE:
-                    self.assertIn(PROFILE_INSTALLER, exceptions)
-                    self.assertIn(
-                        f"source=/ctx/{PROFILE_INSTALLER},"
-                        f"target=/build/{PROFILE_INSTALLER}",
-                        source,
-                    )
-                    self.assertIn(
-                        "--install-export /tmp/reranker-requirements.lock",
-                        source,
-                    )
-                else:
-                    self.assertIn(
-                        "--require-hashes --only-binary=:all:", source
-                    )
+                self.assertIn(PROFILE_INSTALLER, exceptions)
+                self.assertIn(
+                    f"source=/ctx/{PROFILE_INSTALLER},"
+                    f"target=/build/{PROFILE_INSTALLER}",
+                    source,
+                )
+                self.assertIn("--install-export /tmp/", source)
 
     def test_sealed_recipes_include_every_local_copy_input(self) -> None:
         for name, recipe in image_recipes.reviewed_recipes().items():
@@ -348,7 +340,7 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertIn("--only-group api-test --only-group lint", test_stage)
         self.assertIn("source=/ctx/dependencies,target=/deps", test_stage)
         self.assertIn("rm /tmp/test.lock", test_stage)
-        self.assertIn("--require-hashes", test_stage)
+        self.assertIn("--install-export /tmp/test.lock", test_stage)
         self.assertEqual([], copy_sources(test_stage))
         self.assertEqual([], copy_sources(production))
         self.assertNotIn("--mount", production)

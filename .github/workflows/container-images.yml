@@ -122,7 +122,7 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/extractor-jar-cache
-          key: ${{ runner.os }}-${{ runner.arch }}-extractor-jars-v1-${{ hashFiles('deploy/docker/extractor/Dockerfile') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-extractor-jars-v1-${{ hashFiles('deploy/docker/extractor/jars.lock') }}
       # scan-build also verifies Python lock parity on the resulting image ID.
       - name: Build the shipped runtime image
         if: matrix.dockerfile != ''

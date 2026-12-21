@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Shared checks for installers that write only to a caller-owned directory.
-# shellcheck source=scripts/ci/tools.env
-source "$(dirname -- "${BASH_SOURCE[0]}")/tools.env"
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+  # shellcheck source=scripts/ci/tools.env
+  source "$(dirname -- "${BASH_SOURCE[0]}")/tools.env"
+fi
 
 prepare_destination() {
   local requested=${1:?Expected a destination directory}
@@ -22,10 +24,15 @@ prepare_download() {
 }
 
 download_verified() {
+  if [[ $# != 3 ]]; then
+    printf 'Expected a URL, SHA256 digest and output path\n' >&2
+    return 2
+  fi
   local url=$1 digest=$2 output=$3
-  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+  curl --disable --fail --silent --show-error --location --globoff \
+    --proto '=https' --proto-redir '=https' \
     --tlsv1.2 --connect-timeout 10 --max-time 120 --retry 3 --retry-max-time 240 \
-    --output "$output" "$url"
+    --output "$output" --url "$url" || return
   printf '%s  %s\n' "$digest" "$output" | sha256sum --check --status ||
     { printf 'Download failed SHA256 verification: %s\n' "$url" >&2; return 1; }
 }
@@ -41,3 +48,8 @@ install_archive_binary() {
   extract_archive "$member"
   install -m 0755 -- "$scratch/$member" "$destination/$tool"
 }
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  set -euo pipefail
+  download_verified "$@"
+fi

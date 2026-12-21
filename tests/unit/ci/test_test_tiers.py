@@ -43,9 +43,7 @@ def image_packages(recipe: dict) -> set[str]:
             r"\buv export ([^&\n]+?)\s+-o\s+(\S+)", commands
         )
     }
-    installed = set(
-        re.findall(r"\bpip install\b[^&\n]*?\s-r\s+(\S+)", commands)
-    )
+    installed = set(re.findall(r"\s--install-export\s+(\S+)", commands))
     assert installed and all(exports.get(lock) for lock in installed), (
         f"Expected group lock exports for {recipe['dockerfile']} installs"
     )

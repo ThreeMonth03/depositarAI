@@ -17,7 +17,10 @@ def engine_installer(tmp_path):
     commands = tmp_path / "commands"
     commands.mkdir()
     for name, body in {
-        "curl": 'printf "curl\n" >> "$CALLS"; touch "${@: -2:1}"',
+        "curl": (
+            'printf "curl\n" >> "$CALLS"; '
+            'while [ "$1" != --output ]; do shift; done; touch "$2"'
+        ),
         "sha256sum": "cat >/dev/null",
         "dpkg": 'mkdir -p "$3/usr/bin"; touch "$3/usr/bin/docker"',
         "sudo": 'printf "sudo\n" >> "$CALLS"; exit 99',

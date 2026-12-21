@@ -22,8 +22,9 @@ COPY search/ /app/search/
 FROM python-base AS runtime
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
+    --mount=from=context-inventory,source=/ctx/scripts/ci/install_python_profile.py,target=/build/scripts/ci/install_python_profile.py \
     uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api -o /tmp/api.lock \
-    && pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/api.lock
+    && python -I -B /build/scripts/ci/install_python_profile.py --install-export /tmp/api.lock
 COPY --from=sources /app/search/ /app/search/
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
@@ -36,8 +37,9 @@ FROM runtime AS tests
 USER 0:0
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
+    --mount=from=context-inventory,source=/ctx/scripts/ci/install_python_profile.py,target=/build/scripts/ci/install_python_profile.py \
     uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api --only-group api-test --only-group lint -o /tmp/test.lock \
-    && pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/test.lock \
+    && python -I -B /build/scripts/ci/install_python_profile.py --install-export /tmp/test.lock \
     && rm /tmp/test.lock
 USER 1000:1000
 
