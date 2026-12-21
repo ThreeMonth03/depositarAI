@@ -8,6 +8,7 @@ import unittest
 from concurrent.futures import Future
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
+from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,6 +17,7 @@ from unittest.mock import MagicMock, patch
 
 from search.operations.deployment import k3s_release as release
 from search.operations.deployment import k3s_release_commands as commands
+from search.operations.deployment import k3s_release_units as units
 from search.operations.deployment import k3s_release_verify as verify
 from tests.unit.deployment.k3s.test_capacity import scheduled_pod
 
@@ -417,6 +419,299 @@ class FakeCommands:
             parent[key] = change["value"]
 
 
+class RefreshUnitReleaseTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.unit_dir = self.root / "systemd/user"
+        self.config = self.root / "refresh config.json"
+        seed = {"revision": REVISION}
+        self.config.write_text(
+            json.dumps({"root": str(self.root), "seed": seed})
+        )
+        self.journal = self.root / "refresh.json"
+        self.write_binding(REVISION)
+        self.checkout = Path(__file__).resolve().parents[4]
+        self.rendered = units.render_units(
+            self.checkout, Path(sys.executable), self.config
+        )
+        self.next_elapse = "Tue 2026-12-22 19:30:00 UTC"
+        self.active = False
+        self.reachable = True
+        self.can_disable = True
+        self.show_overrides = {}
+        self.argv = [
+            sys.executable,
+            "-I",
+            "-B",
+            str(self.checkout / "scripts/k3s_refresh.py"),
+            str(self.config),
+            "--scheduled",
+        ]
+        self.live_argv = self.argv
+
+    def write_binding(self, revision):
+        active = {"slot": SLOT, "revision": revision}
+        self.journal.write_text(json.dumps({"active": active}))
+        self.journal.chmod(0o600)
+
+    def run_units(self, mode="--refresh-units"):
+        out, err = StringIO(), StringIO()
+        with (
+            patch.object(
+                sys,
+                "argv",
+                ["release", mode, sys.executable, str(self.config)],
+            ),
+            patch.object(release.Path, "cwd", return_value=self.checkout),
+            patch.dict(
+                os.environ,
+                {"XDG_CONFIG_HOME": str(self.root), "XDG_RUNTIME_DIR": ""},
+            ),
+            patch.object(units, "datetime") as clock,
+            patch.object(
+                release.source_identity,
+                "require_clean_revision",
+                return_value=REVISION,
+            ),
+            patch.object(units, "_run", side_effect=self.systemctl) as ctl,
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            clock.now.return_value = datetime(
+                2026, 12, 21, 20, tzinfo=timezone.utc
+            )
+            code = release.main()
+        return code, out.getvalue().splitlines(), err.getvalue(), ctl
+
+    def systemctl(self, tool, scope, action, args, *, timeout, env_extra):
+        self.assertEqual(20, timeout)
+        self.assertEqual(
+            f"/run/user/{os.getuid()}", env_extra["XDG_RUNTIME_DIR"]
+        )
+        if tool == "busctl":
+            return json.dumps(
+                {"data": [[sys.executable, self.live_argv, False]]}
+            ).encode()
+        if tool == "systemd-analyze":
+            self.assertEqual(("76min",), args)
+            return b"Original: 76min\n   Human: 1h 16min\n"
+        self.assertIn("--user", scope)
+        if action == "show-environment" and not self.reachable:
+            raise release.ReleaseError("systemctl show-environment failed")
+        if action == "daemon-reload":
+            for name, desired in self.rendered.items():
+                self.assertEqual(desired, (self.unit_dir / name).read_bytes())
+        if action in {"enable", "disable"}:
+            if action == "disable" and not self.can_disable:
+                raise release.ReleaseError("systemctl disable failed")
+            self.active = action == "enable"
+        if action == "show":
+            selector, name = args
+            command = " ".join(self.argv)
+            properties = {
+                "FragmentPath": str(self.unit_dir / name),
+                "DropInPaths": "",
+                "ExecStart": (
+                    f"{{ path={sys.executable} ; argv[]={command} ; "
+                    "ignore_errors=no }"
+                ),
+                "WorkingDirectory": str(self.checkout),
+                "TimeoutStartUSec": "1h 16min",
+                "TimersCalendar": (
+                    "{ OnCalendar=*-*-* 19:30:00 UTC ; next_elapse=n/a }"
+                ),
+                "NextElapseUSecRealtime": self.next_elapse
+                if self.active
+                else "",
+            }
+            properties.update(self.show_overrides.get(name, {}))
+            return "".join(
+                f"{field}={properties[field]}\n"
+                for field in selector.removeprefix("--property=").split(",")
+            ).encode()
+        return b""
+
+    def write_installed(self, service, timer):
+        self.unit_dir.mkdir(parents=True)
+        (self.unit_dir / units.SERVICE).write_bytes(service)
+        (self.unit_dir / units.TIMER).write_bytes(timer)
+
+    def assert_receipt(self, out, status):
+        self.assertEqual(f"refresh_units={status}", out[0])
+        receipt = json.loads(out[1])["release_receipt"]
+        self.assertEqual(
+            {
+                "refresh_source_revision": REVISION,
+                "refresh_units": status,
+                "refresh_next_elapse": self.next_elapse,
+            },
+            receipt,
+        )
+
+    def assert_systemctl(self, ctl):
+        self.assertEqual(
+            [
+                "show-environment",
+                "daemon-reload",
+                "show",
+                "show",
+                "enable",
+                "show",
+            ],
+            [
+                call.args[2]
+                for call in ctl.call_args_list
+                if call.args[0] == "systemctl"
+            ],
+        )
+        self.assertTrue(self.active)
+
+    def test_drift_installs_target_units_and_records_next_elapse(self):
+        service = (
+            b"[Service]\nWorkingDirectory=/previous\n"
+            b"ExecStart=/usr/bin/python3 /previous/refresh.py\n"
+            b"TimeoutStartSec=35min\n"
+        )
+        timer = b"[Timer]\nOnCalendar=*-*-* 20:10:00 UTC\n"
+        self.write_installed(service, timer)
+        code, out, err, ctl = self.run_units("--check-refresh-units")
+        self.assertEqual(0, code, err)
+        self.assertEqual(
+            {
+                units.SERVICE: [
+                    "TimeoutStartSec",
+                    "WorkingDirectory",
+                    "ExecStart",
+                    "bytes",
+                ],
+                units.TIMER: ["OnCalendar", "bytes"],
+            },
+            json.loads(out[0])["refresh_unit_drift"],
+        )
+        ctl.assert_not_called()
+        service_path = self.unit_dir / units.SERVICE
+        with service_path.open("rb") as previous:
+            code, out, err, ctl = self.run_units()
+            self.assertEqual(service, previous.read())
+        self.assertEqual(0, code, err)
+        installed = service_path.read_text()
+        self.assertIn(f"WorkingDirectory={self.checkout}\n", installed)
+        self.assertIn(f'"{sys.executable}" -I -B ', installed)
+        self.assertIn(f'"{self.config}" --scheduled\n', installed)
+        self.assert_systemctl(ctl)
+        self.assert_receipt(out, "installed")
+
+    def test_matching_units_are_unchanged_and_timer_is_restored(self):
+        self.write_installed(*self.rendered.values())
+        code, out, err, ctl = self.run_units()
+        self.assertEqual(0, code, err)
+        self.assert_systemctl(ctl)
+        self.assert_receipt(out, "unchanged")
+
+    def test_bootstrap_installs_missing_units_from_seed_binding(self):
+        self.journal.unlink()
+        with self.assertRaises(FileNotFoundError):
+            release._refresh_active(self.root)
+        code, out, err, ctl = self.run_units()
+        self.assertEqual(0, code, err)
+        self.assert_systemctl(ctl)
+        self.assert_receipt(out, "installed")
+
+    def test_incumbent_binding_cannot_install_target_units(self):
+        self.write_binding(BASELINE["revision"])
+        code, out, err, ctl = self.run_units()
+        self.assertEqual(1, code)
+        self.assertIn("refresh binding revision", err)
+        self.assertEqual([], out)
+        self.assertFalse(self.unit_dir.exists())
+        ctl.assert_not_called()
+
+    def test_wrong_next_elapse_refuses_receipt_and_disables_timer(self):
+        for value in (
+            "n/a",
+            "Tue 2026-12-22 20:10:00 UTC",
+            "Wed 2026-12-23 19:30:00 UTC",
+        ):
+            with self.subTest(value=value):
+                self.next_elapse = value
+                code, out, err, ctl = self.run_units()
+                self.assertEqual(1, code)
+                self.assertIn("NextElapseUSecRealtime", err)
+                self.assertEqual([], out)
+                self.assertEqual("disable", ctl.call_args.args[2])
+                self.assertFalse(self.active)
+
+    def test_live_unit_override_refuses_before_enabling(self):
+        for name, field, value in (
+            (
+                units.SERVICE,
+                "DropInPaths",
+                "/example/refresh.service.d/override.conf",
+            ),
+            (
+                units.TIMER,
+                "DropInPaths",
+                "/example/refresh.timer.d/override.conf",
+            ),
+            (units.TIMER, "FragmentPath", "/example/refresh.timer"),
+            (units.SERVICE, "WorkingDirectory", "/previous"),
+            (units.SERVICE, "TimeoutStartUSec", "35min"),
+            (units.SERVICE, "ExecStart", "{ path=/wrong ; argv[]=/wrong }"),
+            (
+                units.TIMER,
+                "TimersCalendar",
+                "{ OnCalendar=*-*-* 20:10:00 UTC ; next_elapse=n/a }",
+            ),
+        ):
+            with self.subTest(field=field, name=name):
+                self.show_overrides = {name: {field: value}}
+                code, out, err, ctl = self.run_units()
+                self.assertEqual(1, code)
+                self.assertIn(f"{name} {field}", err)
+                self.assertEqual([], out)
+                self.assertNotIn(
+                    "enable", [call.args[2] for call in ctl.call_args_list]
+                )
+
+    def test_timer_mismatch_is_reported_even_when_disabling_fails(self):
+        self.next_elapse = "n/a"
+        self.can_disable = False
+        code, out, err, _ = self.run_units()
+        self.assertEqual(1, code)
+        self.assertEqual([], out)
+        self.assertIn("NextElapseUSecRealtime", err)
+        self.assertIn("systemctl disable failed", err)
+
+    def test_unreachable_manager_leaves_files_and_timer_untouched(self):
+        self.write_installed(b"incumbent service", b"incumbent timer")
+        self.active = True
+        self.reachable = False
+        code, out, err, ctl = self.run_units()
+        self.assertEqual(1, code)
+        self.assertIn("show-environment failed", err)
+        self.assertEqual([], out)
+        self.assertEqual(
+            ["show-environment"], [call.args[2] for call in ctl.call_args_list]
+        )
+        self.assertTrue(self.active)
+        self.assertEqual(
+            b"incumbent service", (self.unit_dir / units.SERVICE).read_bytes()
+        )
+        self.assertEqual(
+            b"incumbent timer", (self.unit_dir / units.TIMER).read_bytes()
+        )
+
+    def test_live_arguments_must_preserve_config_path_as_one_argument(self):
+        self.live_argv = [*self.argv[:4], *self.argv[4].split(), self.argv[5]]
+        code, out, err, _ = self.run_units()
+        self.assertEqual(1, code)
+        self.assertFalse(self.active)
+        self.assertEqual([], out)
+        self.assertIn("ExecStart mismatch", err)
+
+
 class ReleaseTests(unittest.TestCase):
     def run_release(
         self,
@@ -427,6 +722,7 @@ class ReleaseTests(unittest.TestCase):
         promoted=False,
         answers=(),
         incumbent_chart=True,
+        binding=None,
     ):
         fake = FakeCommands(
             mode, slot=slot, promoted=promoted, answers=answers
@@ -441,14 +737,24 @@ class ReleaseTests(unittest.TestCase):
             render = root / "rendered.yaml"
             render.write_text(manifest(fake.applied, fake.render_slot))
             journal = root / "refresh.json"
-            active = {"slot": slot, "manifest": MANIFEST}
-            journal.write_text(json.dumps({"active": active}))
+            active = {
+                "slot": slot,
+                "manifest": MANIFEST,
+                "revision": BASELINE["revision"],
+            }
+            initial = (
+                {"active": active, "day": "2026-12-21"}
+                if binding is None
+                else binding
+            )
+            journal.write_text(json.dumps(initial))
             journal.chmod(0o600)
             chart = root / "incumbent"
             if promoted and incumbent_chart:
                 chart.mkdir()
             out, err = StringIO(), StringIO()
             with (
+                journal.open() as old_journal,
                 patch.object(
                     sys,
                     "argv",
@@ -462,6 +768,11 @@ class ReleaseTests(unittest.TestCase):
                     ],
                 ),
                 patch.object(subprocess, "run", fake.run),
+                patch.object(
+                    release.source_identity,
+                    "require_clean_revision",
+                    return_value=REVISION,
+                ),
                 patch.object(verify, "HTTPConnection", fake.connect),
                 patch.object(
                     verify, "read_secret", return_value="fixture-key"
@@ -475,6 +786,7 @@ class ReleaseTests(unittest.TestCase):
                     os.environ,
                     {
                         "K3S_RELEASE_REVISION": REVISION,
+                        "K3S_INCUMBENT_REVISION": BASELINE["revision"],
                         "API_KEY_FILE": "/example/key",
                         "K3S_INCUMBENT_CHART": str(chart),
                         "HELM_MAX_HISTORY": "1",
@@ -484,7 +796,79 @@ class ReleaseTests(unittest.TestCase):
                 redirect_stderr(err),
             ):
                 code = release.main()
+                fake.binding = json.loads(journal.read_text())
+                fake.binding_replaced = (
+                    os.fstat(old_journal.fileno()).st_ino
+                    != journal.stat().st_ino
+                )
         return fake, code, out.getvalue(), err.getvalue()
+
+    def test_release_moves_binding_and_retry_keeps_the_same_file(self):
+        fake, code, out, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        self.assertTrue(fake.binding_replaced)
+        self.assertEqual(
+            {
+                "active": {
+                    "slot": SLOT,
+                    "manifest": MANIFEST,
+                    "revision": REVISION,
+                },
+                "day": "2026-12-21",
+            },
+            fake.binding,
+        )
+        self.assertEqual(
+            REVISION,
+            json.loads(out.splitlines()[-1])["release_receipt"][
+                "refresh_source_revision"
+            ],
+        )
+        retry, code, _, err = self.run_release(
+            "helm-first", binding=fake.binding
+        )
+        self.assertEqual(0, code, err)
+        self.assertEqual(fake.binding, retry.binding)
+        self.assertFalse(retry.binding_replaced)
+
+    def test_unsuccessful_upgrade_preserves_incumbent_binding(self):
+        for mode, answers in (("failed", ()), ("helm-first", (503,))):
+            with self.subTest(mode=mode):
+                fake, code, out, _ = self.run_release(mode, answers=answers)
+                self.assertEqual(1, code)
+                self.assertEqual(
+                    BASELINE["revision"], fake.binding["active"]["revision"]
+                )
+                self.assertFalse(fake.binding_replaced)
+                self.assertNotIn("release_receipt", out)
+
+    def test_unexpected_revision_or_pending_slot_blocks_release(self):
+        bad_revision = {
+            "slot": SLOT,
+            "manifest": MANIFEST,
+            "revision": "e" * 40,
+        }
+        for binding, reason in (
+            ({"active": bad_revision}, "incumbent refresh binding revision"),
+            (
+                {
+                    "active": {
+                        **bad_revision,
+                        "revision": BASELINE["revision"],
+                    },
+                    "pending": {},
+                },
+                "refresh journal active slot",
+            ),
+        ):
+            with self.subTest(reason=reason):
+                fake, code, _, err = self.run_release(
+                    "helm-first", binding=binding
+                )
+                self.assertEqual(1, code)
+                self.assertIn(reason, err)
+                self.assertEqual([], fake.calls)
+                self.assertEqual(binding, fake.binding)
 
     def test_promotion_syncs_incumbent_values_before_upgrade(self):
         fake, code, out, err = self.run_release("helm-first", promoted=True)

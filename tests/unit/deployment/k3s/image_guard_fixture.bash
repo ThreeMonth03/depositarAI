@@ -2,6 +2,8 @@
 # Stub the Python image-store guard when exercising the runbook commands.
 K3S_IMAGE_STORE='fixture image store'
 export KUBECONFIG=fixture-kubeconfig
+REFRESH_PYTHON=/fixture/python
+REFRESH_CONFIG=/fixture/refresh.json
 
 python3() {
   if [[ $* == *search.operations.deployment.k3s_preflight* ]]; then
@@ -17,6 +19,10 @@ python3() {
     return "${tls_refusal:-0}"
   fi
   if [[ $3 == search.operations.deployment.k3s_release ]]; then
+    if [[ $4 == --check-refresh-units ]]; then
+      [[ $5 == "$REFRESH_PYTHON" && $6 == "$REFRESH_CONFIG" ]]
+      return
+    fi
     local expected_root=''
     [[ ${!#} != cutover.refreshSlot=0123456789abcdef ]] ||
       expected_root=fixture-refresh-root

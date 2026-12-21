@@ -38,9 +38,12 @@ def kubectl_wait(seconds, margin):
     return f"--timeout={wait}s", timeout
 
 
-def _run(tool, scope, action, args, *, timeout, log_stderr=True):
+def _run(
+    tool, scope, action, args, *, timeout, log_stderr=True, env_extra=None
+):
     # The pinned history limit must not come from the caller's environment.
     env = {k: v for k, v in os.environ.items() if k != "HELM_MAX_HISTORY"}
+    env.update(env_extra or {})
     try:
         return subprocess.run(
             [tool, *scope, action, *args],
