@@ -13,12 +13,12 @@ def jobs() -> dict:
     return manifest(ROOT)
 
 
-def workflow_program(run: str) -> str:
-    """Resolve a hosted call to the shell text it runs."""
+def workflow_program(run: str, *, inline_script: bool = True) -> str:
+    """Resolve a hosted call, optionally reading the invoked script."""
     prefix = "bash scripts/ci/ci.sh "
     if not run.startswith(prefix):
         return run
     command = jobs()[run.removeprefix(prefix)]["command"]
-    if command.startswith("bash -e scripts/ci/"):
+    if inline_script and command.startswith("bash -e scripts/ci/"):
         return (ROOT / command.removeprefix("bash -e ")).read_text()
     return command

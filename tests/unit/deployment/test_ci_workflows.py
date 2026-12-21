@@ -1119,13 +1119,13 @@ class WebsiteAggregateTests(unittest.TestCase):
         )
         return values
 
-    def run_aggregate(self, values, *, missing=()):
+    def run_aggregate(self, values, *, missing=(), argv=None):
         environment = dict(os.environ)
         environment.update(values)
         for key in missing:
             environment.pop(key, None)
         return subprocess.run(
-            ["bash", "-c", self.aggregate],
+            argv if argv is not None else ["bash", "-c", self.aggregate],
             cwd=ROOT,
             env=environment,
             capture_output=True,
@@ -1295,6 +1295,10 @@ class WebsiteAggregateTests(unittest.TestCase):
                     )
 
     def test_scopes_must_agree_and_use_the_two_valid_boolean_values(self):
+        # Resolve the hosted command once. The report test exercises the full
+        # workflow entry point for both affected and unaffected changes.
+        command = workflow_program(self.aggregate, inline_script=False)
+        argv = ["bash", "-e", "-c", command]
         dimensions = (
             ("OSS_POLICY", "OSS_GATEWAY", "OSS_GATEWAY_B", "BROWSER"),
             (
@@ -1321,7 +1325,7 @@ class WebsiteAggregateTests(unittest.TestCase):
                         for prefix, scope in zip(prefixes, scopes)
                     )
                     self.assertNotEqual(
-                        0, self.run_aggregate(values).returncode
+                        0, self.run_aggregate(values, argv=argv).returncode
                     )
 
     def test_unaffected_requires_a_pull_request(self):
