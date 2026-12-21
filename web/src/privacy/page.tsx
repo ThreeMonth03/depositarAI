@@ -265,7 +265,7 @@ const zhTW: PrivacyCopy = {
       id: "source-logs",
       heading: "來源容器日誌",
       description:
-        "集中保存之外，搜尋事件和連線紀錄也留在產生它們的容器日誌。測試站的節點設定為每個容器最多 3 個檔案，每個 10 MiB。仍在寫入的檔案依大小輪替，沒有固定的天數上限。節點每天檢查產品容器的輪替封存，移除最後修改時間已超過 24 小時的檔案。辦公室入口的容器日誌另依大小輪替。",
+        "集中保存之外，搜尋事件和連線紀錄也留在產生它們的容器日誌。測試站的節點設定為每個容器最多 3 個檔案，每個 10 MiB。仍在寫入的檔案依大小輪替，沒有固定的天數上限。節點每天檢查產品容器的輪替封存，移除最後修改時間已超過 24 小時的檔案。容器停止後，最後一個日誌檔不在每日清理範圍內，會留到容器被替換或所在的 Pod 被移除為止。辦公室入口的容器日誌另依大小輪替。",
       storage:
         "集中日誌的期限適用於其中的資料。來源容器日誌依上述的輪替和清理規則保存。",
       access: "有權讀取服務主機或節點日誌的維護人員和指定的事件處理人員。",
@@ -408,7 +408,7 @@ const en: PrivacyCopy = {
       id: "source-logs",
       heading: "Source container logs",
       description:
-        "Search events and connection records also stay in the container logs that produced them. The test site’s nodes are configured for up to three 10 MiB files per container. Active files rotate by size and have no fixed age limit. A daily cleanup deletes rotated product log files that were last modified more than 24 hours ago. The office entrance keeps separate container logs that rotate by size.",
+        "Search events and connection records also stay in the container logs that produced them. The test site’s nodes are configured for up to three 10 MiB files per container. Active files rotate by size and have no fixed age limit. A daily cleanup deletes rotated product log files that were last modified more than 24 hours ago. When a container stops, its last log file is not covered by the daily cleanup and stays until the container is replaced or its Pod is removed. The office entrance keeps separate container logs that rotate by size.",
       storage:
         "Central retention applies to the records stored in the central logs. Source files follow the rotation and cleanup described above.",
       access:
