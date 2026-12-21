@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useId, useRef } from "react";
 
 import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
@@ -87,89 +87,98 @@ export function TraceChoice({
           ? m.traceStatus
           : m.helpImprove;
   return (
-    <TraceDisclosure key={trace?.test_session_id} label={label}>
-      <div className="header-panel">
-        {unavailable && (
+    <TraceDisclosure
+      key={trace?.test_session_id}
+      label={label}
+      heading={m.helpImprove}
+      closeLabel={m.traceClose}
+    >
+      {unavailable && (
+        <p>
+          {unavailable === "deletion_contact_missing"
+            ? m.traceDeletionContactMissing
+            : m.traceUnavailable}
+        </p>
+      )}
+      {showChoice && (
+        <>
+          <p>{m.traceSummary}</p>
           <p>
-            {unavailable === "deletion_contact_missing"
-              ? m.traceDeletionContactMissing
-              : m.traceUnavailable}
+            {m.traceRetention(
+              traceRetentionPeriod(locale, policy.retention_days),
+            )}
           </p>
-        )}
-        {showChoice && (
-          <>
-            <p>{m.traceSummary}</p>
-            <p>
-              {m.traceRetention(
-                traceRetentionPeriod(locale, policy.retention_days),
-              )}
-            </p>
-            <p>{m.traceWarning}</p>
-            <label className="trace-opt-in">
-              <input
-                type="checkbox"
-                checked={selected}
-                onChange={(event) => setSelected(event.target.checked)}
-                disabled={locked || hasSession || !policy.available}
-              />
-              {m.traceConsent}
-            </label>
-          </>
-        )}
-        {trace?.test_session_id && (
-          <div className="trace-state" aria-live="polite">
-            <p>{deletionMessage(trace, hasSession, m)}</p>
-            <p className="trace-id">{m.traceId(trace.test_session_id)}</p>
-          </div>
-        )}
-        {error && (
-          <p className="trace-error" role="alert">
-            {error}
-          </p>
-        )}
-        {canWithdraw && (
-          <button
-            className="trace-withdraw"
-            onClick={withdraw}
-            disabled={withdrawing}
-          >
-            {withdrawing
-              ? m.traceDeleting
-              : error
-                ? m.traceRetryWithdrawal
-                : trace.enabled
-                  ? m.traceWithdraw
-                  : m.traceCheckDeletion}
-          </button>
-        )}
-        <a
-          className="trace-details-link"
-          href={siteHref("/privacy#test-records")}
+          <p>{m.traceWarning}</p>
+          <label className="trace-opt-in">
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={(event) => setSelected(event.target.checked)}
+              disabled={locked || hasSession || !policy.available}
+            />
+            {m.traceConsent}
+          </label>
+        </>
+      )}
+      {trace?.test_session_id && (
+        <div className="trace-state" aria-live="polite">
+          <p>{deletionMessage(trace, hasSession, m)}</p>
+          <p className="trace-id">{m.traceId(trace.test_session_id)}</p>
+        </div>
+      )}
+      {error && (
+        <p className="trace-error" role="alert">
+          {error}
+        </p>
+      )}
+      {canWithdraw && (
+        <button
+          className="trace-withdraw"
+          onClick={withdraw}
+          disabled={withdrawing}
         >
-          {m.traceFullDetails}
-        </a>
-      </div>
+          {withdrawing
+            ? m.traceDeleting
+            : error
+              ? m.traceRetryWithdrawal
+              : trace.enabled
+                ? m.traceWithdraw
+                : m.traceCheckDeletion}
+        </button>
+      )}
+      <a
+        className="trace-details-link"
+        href={siteHref("/privacy#test-records")}
+      >
+        {m.traceFullDetails}
+      </a>
     </TraceDisclosure>
   );
 }
 
 function TraceDisclosure({
   label,
+  heading,
+  closeLabel,
   children,
 }: {
   label: string;
+  heading: string;
+  closeLabel: string;
   children: ReactNode;
 }) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
+  const headingId = useId();
+
+  const close = useCallback(() => {
+    if (disclosure.current) disclosure.current.open = false;
+    trigger.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     const details = disclosure.current;
     if (!details) return;
-    const close = () => {
-      details.open = false;
-      trigger.current?.focus({ preventScroll: true });
-    };
     const dismissOutside = (event: MouseEvent) => {
       if (
         details.open &&
@@ -190,7 +199,7 @@ function TraceDisclosure({
       document.removeEventListener("click", dismissOutside);
       document.removeEventListener("keydown", dismissOnEscape);
     };
-  }, []);
+  }, [close]);
 
   return (
     <details className="trace-choice header-disclosure" ref={disclosure}>
@@ -206,7 +215,20 @@ function TraceDisclosure({
           ▾
         </span>
       </summary>
-      {children}
+      <div className="header-panel" role="group" aria-labelledby={headingId}>
+        <div className="trace-sheet-header">
+          <h2 id={headingId}>{heading}</h2>
+          <button
+            className="trace-close"
+            type="button"
+            aria-label={closeLabel}
+            onClick={close}
+          >
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
     </details>
   );
 }

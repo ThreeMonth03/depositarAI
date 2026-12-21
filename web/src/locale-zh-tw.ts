@@ -467,6 +467,7 @@ const zhTW = {
   traceSummary:
     "勾選後，維護者會保存這次搜尋的提問和網站的處理過程，用來改進搜尋。",
   traceWarning: "提問會原樣保存，請勿輸入密碼或其他機密資料。",
+  traceClose: "關閉",
   traceFullDetails: "完整說明",
   tracePurpose:
     "勾選後，維護者會私下保存你這次搜尋的提問和網站的處理過程，用來找出搜尋哪裡答錯或不夠好，並改進網站。不勾選也能照常搜尋。",

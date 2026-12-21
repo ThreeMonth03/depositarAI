@@ -551,6 +551,7 @@ const en: Messages = {
     "If you opt in, the maintainers save your questions in this search and how the site handled them, so they can improve results.",
   traceWarning:
     "Questions are saved as typed. Don’t enter passwords or other secrets.",
+  traceClose: "Close",
   traceFullDetails: "Full details",
   tracePurpose:
     "If you opt in, the maintainers privately save your questions and how the site handled them. They use this to find where search goes wrong or falls short, and to improve the site. You can search without sharing.",

@@ -219,6 +219,7 @@ button:disabled {
 .help-link,
 .locale-toggle,
 .header-disclosure > summary,
+.trace-close,
 .examples button,
 .show-more-results,
 .primary-action,
@@ -233,6 +234,7 @@ button:disabled {
   font-size: var(--text-sm);
 }
 
+.trace-close,
 .examples button,
 .show-more-results,
 .search-anyway,
@@ -272,6 +274,7 @@ button:disabled {
 .header-disclosure > summary:hover,
 .help-link:hover,
 .locale-toggle:hover,
+.trace-close:hover,
 .examples button:hover:not(:disabled),
 .show-more-results:hover:not(:disabled),
 .search-anyway:hover:not(:disabled),
@@ -337,12 +340,38 @@ button:disabled {
   margin-bottom: 0;
 }
 
+.trace-sheet-header {
+  display: none;
+}
+
 @media (max-width: 640px) {
   .header-panel {
     position: fixed;
     inset: auto var(--gutter) max(var(--space-4), env(safe-area-inset-bottom));
     width: auto;
     padding: var(--space-5);
+    padding-block-start: var(--space-3);
+  }
+
+  .trace-sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-block-end: var(--space-1);
+  }
+
+  .trace-sheet-header h2 {
+    margin: 0;
+    font-size: inherit;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .trace-close {
+    flex: none;
+    min-width: var(--target);
+    font-size: var(--text-lg);
   }
 }
 

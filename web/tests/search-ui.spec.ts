@@ -630,6 +630,15 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(disclosure).toHaveJSProperty("open", true);
       await expectUnmoved(composer, home);
       await page.keyboard.press("Tab");
+      if (device === "mobile") {
+        await expect(
+          disclosure.getByRole("button", {
+            name: locale === "en" ? "Close" : "關閉",
+            exact: true,
+          }),
+        ).toBeFocused();
+        await page.keyboard.press("Tab");
+      }
       await expect(consent).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(consent).toBeHidden();

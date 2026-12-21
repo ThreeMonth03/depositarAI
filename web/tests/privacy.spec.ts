@@ -323,6 +323,37 @@ for (const [device, viewport] of Object.entries(sizes)) {
 
 for (const locale of ["en", "zh-TW"] as const) {
   const en = locale === "en";
+  test(`the sheet has a heading and its close button returns focus to the trigger in ${locale}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ ...sizes.mobile, width: 640 });
+    await page.goto(`/?lang=${locale}`);
+    const trigger = page.locator(".trace-choice > summary");
+    const panel = page.locator(".header-panel");
+    const name = en ? "Help improve search" : "協助改進搜尋";
+    const heading = panel.getByRole("heading", { name, exact: true });
+    const close = panel.getByRole("button", {
+      name: en ? "Close" : "關閉",
+      exact: true,
+    });
+    await trigger.press("Enter");
+    await expect(heading).toBeVisible();
+    await expect(panel).toHaveAccessibleName(name);
+    await expect(close).toBeVisible();
+    const size = (await close.boundingBox())!;
+    expect(size.width).toBeGreaterThanOrEqual(44);
+    expect(size.height).toBeGreaterThanOrEqual(44);
+    await close.click();
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await page.setViewportSize({ ...sizes.mobile, width: 641 });
+    await trigger.press("Enter");
+    await expect(panel).toBeVisible();
+    await expect(heading).toHaveCount(0);
+    await expect(close).toHaveCount(0);
+  });
+
   const disclosure = {
     normalization: en
       ? "standardizes character forms"
@@ -364,12 +395,14 @@ for (const locale of ["en", "zh-TW"] as const) {
       await expect(panel.locator("p")).toHaveCount(3);
       await expect(panel).toContainText(disclosure.warning);
       await expect(panel).toContainText(en ? "7 days" : "7 天");
+      await expect(panel).toBeInViewport({ ratio: 1 });
       await expect(panel.getByRole("checkbox")).toBeInViewport({ ratio: 1 });
       expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
       const details = panel.getByRole("link", {
         name: en ? "Full details" : "完整說明",
       });
       await expect(panel.getByRole("link")).toHaveCount(1);
+      await expect(details).toBeInViewport({ ratio: 1 });
       await details.click();
       await expect(page).toHaveURL(`/privacy?lang=${locale}#test-records`);
       const privacy = page.locator('section[aria-labelledby="test-records"]');
