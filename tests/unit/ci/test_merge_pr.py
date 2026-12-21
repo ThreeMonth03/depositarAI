@@ -1,12 +1,16 @@
 import fcntl
 import json
+import os
+import stat
 import subprocess
 from itertools import count
 from pathlib import Path
+from tempfile import mkdtemp
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import tomllib
 
 from scripts.ci import (
     ci_image_dev,
@@ -30,6 +34,7 @@ MANIFEST = (
     'suites = ["unittest/hosted"]\n'
     'local = { command = "make lint", suites = ["pytest/fixture"] }'
 )
+LOCAL_JOBS = tomllib.loads(MANIFEST)["jobs"]
 
 
 class Commands:
@@ -284,8 +289,7 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setattr(ci_parity, "TEMP_ROOT", tmp_path)
     monkeypatch.setattr(merge_pr.time, "sleep", lambda _delay: None)
     monkeypatch.setattr(merge_pr.time, "monotonic", count(0, 1000).__next__)
-    directory = tmp_path / "depositarai-ci-fixture"
-    directory.mkdir()
+    directory = Path(mkdtemp(prefix="depositarai-ci-", dir=tmp_path))
     report = ci_image_dev.receipt(
         ci_image_dev.ROOT,
         {"commit": HEAD, "tree": TREE, "base": BASE},
@@ -437,20 +441,93 @@ def test_merge_refuses_squash_if_divergence_cannot_be_recorded(fake, capsys):
     assert not any(call[:3] == ("gh", "pr", "merge") for call in fake.calls)
 
 
-def test_receipt_paths_ignore_symlinks_and_disappearing_files(
-    tmp_path, monkeypatch
-):
-    link = tmp_path / "receipt.json"
-    link.symlink_to(tmp_path / "other.json")
-    vanished = Mock(spec=Path)
-    vanished.parent.is_symlink.return_value = False
-    vanished.is_symlink.return_value = False
-    vanished.is_file.return_value = True
-    vanished.stat.side_effect = FileNotFoundError
-    root = Mock(spec=Path)
-    root.glob.return_value = [link, vanished]
-    monkeypatch.setattr(merge_pr, "TEMP_ROOT", root)
-    assert list(merge_pr.receipt_paths()) == []
+def test_ci_dev_writer_receipt_is_accepted(fake):
+    previous = os.umask(0)
+    try:
+        ci_image_dev.write_receipt(fake.receipt_dir, fake.receipt)
+    finally:
+        os.umask(previous)
+
+    info = (fake.receipt_dir / "receipt.json").stat()
+    assert stat.S_IMODE(fake.receipt_dir.stat().st_mode) == 0o700
+    assert info.st_uid == os.getuid()
+    assert info.st_nlink == 1
+    assert stat.S_IMODE(info.st_mode) == 0o600
+    assert merge_pr.find_receipt(TREE, LOCAL_JOBS, BASE) == fake.receipt
+
+
+def test_receipt_rejects_directory_owned_by_another_uid(fake, monkeypatch):
+    other_uid = fake.receipt_dir.stat().st_uid + 1
+    monkeypatch.setattr(os, "getuid", lambda: other_uid)
+    assert merge_pr.find_receipt(TREE, LOCAL_JOBS, BASE) is None
+
+
+def test_receipt_rejects_file_owned_by_another_uid(fake, monkeypatch):
+    receipt_stat = (fake.receipt_dir / "receipt.json").stat()
+    receipt_inode = receipt_stat.st_dev, receipt_stat.st_ino
+    fstat = os.fstat
+
+    def other_file_owner(fd):
+        info = fstat(fd)
+        if (info.st_dev, info.st_ino) != receipt_inode:
+            return info
+        return Mock(
+            st_mode=info.st_mode,
+            st_uid=info.st_uid + 1,
+            st_nlink=info.st_nlink,
+        )
+
+    monkeypatch.setattr(os, "fstat", other_file_owner)
+    assert merge_pr.find_receipt(TREE, LOCAL_JOBS, BASE) is None
+
+
+@pytest.mark.parametrize("entry", ["directory", "file"])
+def test_receipt_rejects_group_write_permissions(fake, entry):
+    directory = fake.receipt_dir
+    path = directory if entry == "directory" else directory / "receipt.json"
+    path.chmod(stat.S_IMODE(path.stat().st_mode) | stat.S_IWGRP)
+    assert merge_pr.find_receipt(TREE, LOCAL_JOBS, BASE) is None
+
+
+@pytest.mark.parametrize("entry", ["directory", "file"])
+def test_receipt_rejects_symlinks(fake, monkeypatch, entry):
+    candidates = list(merge_pr.receipt_paths())
+    directory = fake.receipt_dir
+    path = directory if entry == "directory" else directory / "receipt.json"
+    target = path.rename(path.parent / "real-entry")
+    path.symlink_to(target, target_is_directory=entry == "directory")
+    monkeypatch.setattr(merge_pr, "receipt_paths", lambda: candidates)
+    assert merge_pr.find_receipt(TREE, LOCAL_JOBS, BASE) is None
+
+
+def test_receipt_rejects_hard_links(fake):
+    path = fake.receipt_dir / "receipt.json"
+    path.with_name("extra-link").hardlink_to(path)
+    assert merge_pr.find_receipt(TREE, LOCAL_JOBS, BASE) is None
+
+
+@pytest.mark.parametrize("entry", ["missing", "fifo", "malformed"])
+def test_receipt_rejects_unreadable_entries(fake, entry):
+    path = fake.receipt_dir / "receipt.json"
+    path.unlink()
+    if entry == "fifo":
+        os.mkfifo(path)
+    if entry == "malformed":
+        path.write_text("{")
+    assert merge_pr.find_receipt(TREE, LOCAL_JOBS, BASE) is None
+
+
+def test_ready_merge_with_unsafe_receipt_omits_parity_proof(fake, capsys):
+    fake.info["isDraft"] = False
+    fake.receipt_dir.chmod(0o770)
+    assert result(capsys, 0)["receipt_divergence"] == [
+        "missing local receipt",
+        "lint",
+    ]
+    (merge,) = [
+        call for call in fake.calls if call[:3] == ("gh", "pr", "merge")
+    ]
+    assert verify_main_tree.PARITY_TRAILER not in merge[-1]
 
 
 def test_merge_requires_manifest_with_ready_receipts():

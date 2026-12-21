@@ -79,24 +79,28 @@ tables, ORM, or migrations.
 
 ## Check your changes
 
-From a clean checkout, build the pinned CI image and use `make ci-dev` to
-run the offline checks selected by `scripts/ci/jobs.toml`. This includes the
-unit suite, the host contracts and test-tier guard, the host runtime tests
-that can run without a Docker daemon, and the `search/tests` selection used
-by `make test-api`.
+From a clean checkout, use `make ci-dev` to run the offline checks selected
+by `scripts/ci/jobs.toml`. These include the unit suite, the host contracts
+and test-tier guard, the host runtime tests that can run without a Docker
+daemon, and the `search/tests` selection used by `make test-api`.
 
 ```sh
-bash scripts/ci/ci-image.sh build
 make ci-dev
 make ci-dev CI_DEV_BASE=origin/main
 ```
 
 The default comparison uses the merge base with `origin/main`. Check runs
-use an offline container and a read-only lock environment. The first run for
-a new environment key downloads the locked dependencies and fixture assets
-into a private cache under `/var/tmp` (`CI_IMAGE_CACHE` overrides it; keep it
-off a networked home) before running checks. The receipt under `/var/tmp` records the source and
-environment identities, lane results, and checks deferred to hosted CI.
+use an offline container and a read-only lock environment. Before starting
+the checks, `make ci-dev` pulls the published Linux amd64 CI image for the
+checkout's image key and pins it by its registry manifest digest. If the
+registry reports that the recipe tag is absent, prepare the local fallback
+with `bash scripts/ci/ci-image.sh build`.
+
+The first run for a new environment key downloads the locked dependencies
+and fixture assets into a private cache under `/var/tmp` before running
+checks. Set `CI_IMAGE_CACHE` to use a different location on local disk. The
+receipt under `/var/tmp` records the source and environment identities, lane
+results, and checks deferred to hosted CI.
 The receipt is advisory because workers share the same host account.
 
 `make ci-dev` admits two concurrent runs per account on the host by default,
@@ -121,11 +125,10 @@ Run parity from a checkout that contains the receipt's commit. Use Python
 3.11 or newer and authenticated `gh` for a GitHub Actions run ID. For a full
 `main` push, check out the run's exact commit and use its `before` SHA as
 `BASE_SHA`. Set `CI_FULL_MAIN=true` to select the full push graph locally.
-Build the CI image, then use the hosted event and comparison base for the
-local run. Set `LOCAL_RECEIPT` to the receipt path printed by `make ci-dev`.
+Use the hosted event and comparison base for the local run. Set
+`LOCAL_RECEIPT` to the receipt path printed by `make ci-dev`.
 
 ```sh
-bash scripts/ci/ci-image.sh build
 CI_FULL_MAIN=true make ci-dev CI_DEV_EVENT=push CI_DEV_BASE="$BASE_SHA"
 python3 -B -m scripts.ci.ci_parity "$LOCAL_RECEIPT" --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT"
 ```
@@ -141,11 +144,10 @@ entries. The table lists hosted-only IDs separately. A failure on both
 sides appears as `local fail, hosted fail` and exits unsuccessfully. Keep
 receipts private and record a sanitized summary.
 
-Both sides compare the published registry manifest digest. To produce a
-comparable local receipt, pull the image by registry digest and tag it with
-the local recipe tag from `bash scripts/ci/ci-image.sh tag`. A local build
-can still produce a receipt for readiness. An unpublished image or a
-receipt without recorded dispatch evidence triggers the full post-merge run.
+Both sides record the published registry manifest digest. A local build of
+an unpublished recipe can still produce a receipt for readiness. An
+unpublished image or a receipt without recorded dispatch evidence triggers
+the full post-merge run.
 
 Before reducing post-merge CI, record two consecutive comparable `main`
 pushes on which every selected non-container ID passes locally and on hosted

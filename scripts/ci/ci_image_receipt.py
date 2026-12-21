@@ -5,6 +5,7 @@ import os
 import re
 from collections.abc import Iterable
 from pathlib import Path
+from typing import TextIO
 
 from scripts.ci.ci_image import IMAGE_ID, ROOT
 from scripts.ci.ci_image_dev import clean_revision, receipt, write_receipt
@@ -40,7 +41,15 @@ IDENTITY_FIELDS = {
 def load_receipt(path: Path) -> dict:
     """Read the shared local and hosted receipt format."""
     try:
-        report = json.loads(path.read_text(encoding="utf-8"))
+        with path.open(encoding="utf-8") as stream:
+            return read_receipt(stream)
+    except OSError as error:
+        raise ValueError("could not read receipt JSON") from error
+
+
+def read_receipt(stream: TextIO) -> dict:
+    try:
+        report = json.load(stream)
     except (OSError, ValueError) as error:
         raise ValueError("could not read receipt JSON") from error
     if not isinstance(report, dict):

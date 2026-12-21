@@ -31,6 +31,7 @@ from scripts.ci.ci_image import (
 from scripts.ci.ci_image_graph import Lane, run_graph
 from scripts.ci.ci_invocation import read_invocation
 from scripts.ci.ci_test_counts import COUNTS_PREFIX
+from scripts.ci.registry import PULL_TIMEOUT
 
 RUNNER = Path("/opt/ci-runner")
 TEMP_ROOT = Path("/var/tmp")
@@ -306,7 +307,9 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
 
 def write_receipt(directory: Path, report: dict) -> None:
     pending = directory / "receipt.pending"
-    pending.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    with pending.open("w", encoding="utf-8") as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        stream.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
     pending.replace(directory / "receipt.json")
 
 
@@ -350,38 +353,42 @@ def scratch_directory(report: dict) -> Iterator[Path]:
             )
 
 
-def registry_digest(identity: str) -> str | None:
-    payload = subprocess.check_output(
-        [
-            "docker",
-            "image",
-            "inspect",
-            "--format",
-            "{{json .RepoDigests}}",
-            identity,
-        ],
+def dev_image(image_tag: str) -> tuple[str, str | None]:
+    """Use the published recipe when available and pin it before running CI."""
+    reference = f"{CI_REGISTRY}:{image_tag.split(':', 1)[1]}"
+    pull = subprocess.run(
+        ["docker", "pull", "--platform", "linux/amd64", reference],
+        capture_output=True,
         text=True,
+        check=False,
+        timeout=PULL_TIMEOUT,
     )
-    prefix = CI_REGISTRY + "@"
-    digests = {
-        row.removeprefix(prefix)
-        for row in json.loads(payload) or []
-        if row.startswith(prefix)
-    }
-    if len(digests) != 1:
-        return None
-    (digest,) = digests
-    if not IMAGE_ID.fullmatch(digest):
-        raise ValueError("Docker returned an invalid registry digest")
-    return digest
+    if pull.returncode:
+        error = pull.stderr.strip()
+        if (
+            "manifest unknown" in error.lower()
+            or f"{reference}: not found" in error
+        ):
+            return require_image(image_tag), None
+        raise ValueError(f"could not pull CI image {reference}: {error}")
+
+    digests = [
+        line.removeprefix("Digest: ")
+        for line in pull.stdout.splitlines()
+        if line.startswith("Digest: ")
+    ]
+    if len(digests) != 1 or not IMAGE_ID.fullmatch(digests[0]):
+        raise ValueError(
+            "Docker did not return a valid CI image registry digest"
+        )
+    digest = digests[0]
+    return require_image(f"{CI_REGISTRY}@{digest}"), digest
 
 
 def run_dev(source: Path, base: str, event: str) -> int:
     started = monotonic()
     revision = clean_revision(source, base)
-    image_tag = tag(ROOT)
-    identity = require_image(image_tag)
-    digest = registry_digest(identity)
+    identity, digest = dev_image(tag(ROOT))
     directory = Path(mkdtemp(prefix="depositarai-ci-", dir=TEMP_ROOT))
     print(f"CI receipt: {directory / 'receipt.json'}", flush=True)
     report = receipt(source, revision, event, digest)
@@ -423,7 +430,7 @@ def main() -> int:
     try:
         source = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
         return run_dev(source, args.base, args.event)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"ci-image.sh dev: {error}", file=sys.stderr)
         return 1
 

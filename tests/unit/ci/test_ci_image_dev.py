@@ -313,8 +313,10 @@ def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
     monkeypatch.setattr(
         ci_image_dev, "TemporaryDirectory", lambda **_options: temporary
     )
-    monkeypatch.setattr(ci_image_dev, "require_image", lambda *_: "image")
-    monkeypatch.setattr(ci_image_dev, "registry_digest", lambda *_: None)
+    digest = "sha256:" + "b" * 64
+    monkeypatch.setattr(
+        ci_image_dev, "dev_image", lambda *_: ("image", digest)
+    )
     monkeypatch.setattr(ci_image_dev, "cache_dir", lambda: output)
     monkeypatch.setattr(
         ci_image_dev,
@@ -327,7 +329,8 @@ def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
     result = "fail" if status else "pass"
     lanes = {"network-probe": {"result": result, "exit_code": status}}
 
-    def run_lanes(_checkout, _environment, _scratch, _image, report, _output):
+    def run_lanes(_checkout, _environment, _scratch, image, report, _output):
+        assert image == "image"
         report["lanes"] = lanes
         return status
 
@@ -338,6 +341,8 @@ def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
     report = json.loads(receipt.read_text())
     assert report["result"] == result
     assert report["lanes"] == lanes
+    assert report["image_digest"] == digest
+    assert report["image_digest_source"] == "registry"
     assert "error" not in report
     assert temporary.name in report["cleanup_error"]
     assert "fixture cleanup failure" in report["cleanup_error"]
@@ -555,45 +560,89 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     assert lane["log"] == f"{coverage}.log"
 
 
+def test_ci_dev_uses_the_published_image_by_digest(monkeypatch):
+    recipe_key = "a" * 64
+    digest = "sha256:" + "b" * 64
+    identity = "sha256:" + "c" * 64
+    registry = ci_image_dev.CI_REGISTRY
+    pull = Mock(
+        return_value=subprocess.CompletedProcess(
+            [], 0, f"Digest: {digest}\n", ""
+        )
+    )
+    inspect = Mock(return_value=identity)
+    monkeypatch.setattr(ci_image_dev.subprocess, "run", pull)
+    monkeypatch.setattr(ci_image_dev, "require_image", inspect)
+
+    assert ci_image_dev.dev_image(f"depositarai-ci:{recipe_key}") == (
+        identity,
+        digest,
+    )
+    pull.assert_called_once_with(
+        [
+            "docker",
+            "pull",
+            "--platform",
+            "linux/amd64",
+            f"{registry}:{recipe_key}",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=ci_image_dev.PULL_TIMEOUT,
+    )
+    inspect.assert_called_once_with(f"{registry}@{digest}")
+
+
 @pytest.mark.parametrize(
-    ("digests", "expected"),
+    "error", ["MANIFEST UNKNOWN", "{reference}: not found"]
+)
+def test_ci_dev_falls_back_for_an_unpublished_recipe(monkeypatch, error):
+    recipe_key = "a" * 64
+    tag = f"depositarai-ci:{recipe_key}"
+    error = error.format(reference=f"{ci_image_dev.CI_REGISTRY}:{recipe_key}")
+    pull = Mock(return_value=subprocess.CompletedProcess([], 1, "", error))
+    inspect = Mock(return_value="local image")
+    monkeypatch.setattr(ci_image_dev.subprocess, "run", pull)
+    monkeypatch.setattr(ci_image_dev, "require_image", inspect)
+
+    assert ci_image_dev.dev_image(tag) == ("local image", None)
+    inspect.assert_called_once_with(tag)
+
+
+@pytest.mark.parametrize(
+    ("status", "output", "error", "message"),
     [
-        (None, None),
-        (["example.test/other@sha256:" + "d" * 64], None),
-        (
-            [ci_image_dev.CI_REGISTRY + "@sha256:" + "b" * 64],
-            "sha256:" + "b" * 64,
-        ),
-        (
-            [
-                ci_image_dev.CI_REGISTRY + "@sha256:" + char * 64
-                for char in "bc"
-            ],
-            None,
-        ),
+        (1, "", "registry unavailable", "could not pull CI image"),
+        (0, "", "", "valid CI image registry digest"),
+        (0, "Digest: bad\n", "", "valid CI image registry digest"),
     ],
 )
-def test_local_registry_digest_is_resolved_from_the_exact_image(
-    monkeypatch, digests, expected
+def test_ci_dev_rejects_unknown_publication_state(
+    monkeypatch, status, output, error, message
 ):
-    inspect = Mock(return_value=json.dumps(digests))
-    monkeypatch.setattr(ci_image_dev.subprocess, "check_output", inspect)
-    identity = "sha256:" + "a" * 64
-    assert ci_image_dev.registry_digest(identity) == expected
-    assert inspect.call_args.args[0][-2:] == [
-        "{{json .RepoDigests}}",
-        identity,
-    ]
-
-
-def test_registry_digest_rejects_invalid_manifest_digest(monkeypatch):
-    monkeypatch.setattr(
-        ci_image_dev.subprocess,
-        "check_output",
-        lambda *_a, **_k: json.dumps([ci_image_dev.CI_REGISTRY + "@bad"]),
+    pull = Mock(
+        return_value=subprocess.CompletedProcess([], status, output, error)
     )
-    with pytest.raises(ValueError, match="invalid registry digest"):
-        ci_image_dev.registry_digest("image")
+    inspect = Mock()
+    monkeypatch.setattr(ci_image_dev.subprocess, "run", pull)
+    monkeypatch.setattr(ci_image_dev, "require_image", inspect)
+
+    with pytest.raises(ValueError, match=message):
+        ci_image_dev.dev_image("depositarai-ci:" + "a" * 64)
+    inspect.assert_not_called()
+
+
+def test_ci_dev_reports_a_pull_timeout(monkeypatch, capsys):
+    monkeypatch.setattr(ci_image_dev.sys, "argv", ["ci-dev"])
+    monkeypatch.setattr(ci_image_dev, "git", lambda *_: str(ROOT))
+    timeout = subprocess.TimeoutExpired(
+        ["docker", "pull"], ci_image_dev.PULL_TIMEOUT
+    )
+    monkeypatch.setattr(ci_image_dev, "run_dev", Mock(side_effect=timeout))
+
+    assert ci_image_dev.main() == 1
+    assert "timed out" in capsys.readouterr().err
 
 
 def test_local_receipt_uses_recorded_dispatch_evidence(tmp_path, monkeypatch):
