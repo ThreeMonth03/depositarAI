@@ -131,53 +131,6 @@ def doctor_dispatch():
     )
 
 
-def prepare_entry_dispatch():
-    sys.meta_path.insert(
-        0,
-        BlockImports(
-            (
-                "search.operations.lifecycle",
-                "search.operations.deployment.public_entry.updates",
-                "search.operations.deployment.public_entry.preflight",
-                "search.operations.catalog",
-                "search.catalog",
-                "search.api",
-            )
-        ),
-    )
-    from search.operations import cli
-    from search.operations.deployment.public_entry import host
-
-    calls = []
-
-    def prepare(config, release, image, frontend):
-        assert config == Path("/unused/entry.json")
-        assert (
-            release == Path("/unused/release.json")
-            and image == "image-fixture"
-        )
-        assert frontend == "frontend-image-fixture"
-        calls.append("prepare")
-        return {"status": "prepared"}
-
-    host.prepare_public_entry = prepare
-    report_dispatch(
-        cli.main,
-        [
-            "prepare-public-entry",
-            "--entry-config",
-            "/unused/entry.json",
-            "--release-compose",
-            "/unused/release.json",
-            "--web-image",
-            "image-fixture",
-            "--web-nginx-image",
-            "frontend-image-fixture",
-        ],
-        calls,
-    )
-
-
 def unhandled_error(metadata):
     output, errors = io.StringIO(), io.StringIO()
     from search.catalog.errors import CatalogError
@@ -269,7 +222,6 @@ SCENARIOS = {
     "launcher_help": launcher_help,
     "import_launcher": import_launcher,
     "doctor_dispatch": doctor_dispatch,
-    "prepare_entry_dispatch": prepare_entry_dispatch,
     "unhandled_error": unhandled_error,
     "foreign_error": foreign_error,
 }

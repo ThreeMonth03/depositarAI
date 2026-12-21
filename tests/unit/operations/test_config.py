@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import copy
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+from search.operations import cli
 from search.operations import config as product_config
 from search.operations.config import (
     NativePublicEntry,
@@ -103,6 +105,30 @@ class ProductConfigTests(unittest.TestCase):
 
     def load(self):
         return load_config(self.path, repo_root=self.repo)
+
+    def test_doctor_reports_retired_public_entry_access_mode(self):
+        profile = self.root / "entry.json"
+        profile.write_text(json.dumps({"access_mode": "login_required"}))
+        profile.chmod(0o600)
+        self.value["native_public_entry"] = str(profile)
+        self.save()
+
+        with (
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+            mock.patch.object(cli, "_inventory_report") as inventory,
+        ):
+            result = cli.main(["--config", str(self.path), "doctor"])
+
+        self.assertEqual(result, 1)
+        inventory.assert_not_called()
+        self.assertEqual(output.getvalue(), "")
+        report = json.loads(errors.getvalue())
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(
+            report["error_code"], "public_entry_access_mode_retired"
+        )
+        self.assertEqual(report["set_fields"], {"access_mode": "anonymous"})
 
     def test_optional_session_project_round_trips_without_changing_defaults(
         self,

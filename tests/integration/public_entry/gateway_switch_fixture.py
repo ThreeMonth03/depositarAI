@@ -11,10 +11,10 @@ from unittest.mock import patch
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import composition, edge_assets, tls
-from search.operations.deployment.public_entry import preflight
 from search.operations.shared import private_io
 from search.operations.shared.container_logging import logging_config
 from search.web.origin import OPERATOR_PREFIX
+from tests.integration.public_entry import preflight
 
 ROUTE_ROOT = "/etc/nginx/routes"
 

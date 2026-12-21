@@ -30,7 +30,6 @@ from search.operations.deployment import (
     redis_session_assets,
     tls,
 )
-from search.operations.deployment.public_entry import modes, preflight, updates
 from search.operations.deployment.public_entry.antibot import (
     ANUBIS_IMAGE,
     INGRESS,
@@ -43,7 +42,7 @@ from search.operations.shared import native_traces, private_io
 from search.web.origin import OPERATOR_PREFIX
 from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
 from search.web.site_notice import DIRECTORY as NOTICE_DIRECTORY
-from tests.integration.public_entry import native_listener_probe
+from tests.integration.public_entry import native_listener_probe, preflight
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
@@ -65,6 +64,7 @@ from tests.integration.public_entry.office_edge_probe import (
     TLSConnection,
     assert_response_policy,
 )
+from tests.support import public_entry_modes as modes
 from tests.support.public_entry_images import (
     OLD_ANUBIS_IMAGE,
     PROBE_IMAGE,
@@ -786,34 +786,6 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
                             response.getheader("Cache-Control"), "no-store"
                         )
                         self.assertEqual(response.read(), shell)
-
-    def test_published_loopback_serves_readiness_and_large_assets(self):
-        authority = urlsplit(self.profile.public_origin).netloc
-        with closing(
-            HTTPConnection("127.0.0.1", self.profile.loopback_port, timeout=5)
-        ) as connection:
-            connection.request("GET", "/healthz", headers={"Host": authority})
-            with connection.getresponse() as response:
-                self.assertEqual(response.status, 200)
-                self.assertEqual(json.load(response), {"status": "ok"})
-            connection.request("GET", "/", headers={"Host": authority})
-            with connection.getresponse() as response:
-                self.assertEqual(response.status, 200)
-                assets = updates._homepage_assets(response.read())
-            sizes = []
-            for path in assets:
-                if path.endswith(".js"):
-                    connection.request(
-                        "GET", path, headers={"Host": authority}
-                    )
-                    with connection.getresponse() as response:
-                        self.assertEqual(response.status, 200)
-                        sizes.append(
-                            len(response.read(updates.DOCUMENT_LIMIT + 1))
-                        )
-                    connection.close()
-        self.assertIn(updates.DOCUMENT_LIMIT + 1, sizes)
-        updates._smoke(self.profile)
 
     def test_only_edge_is_on_ingress_and_publishes_loopback(self):
         roles = (

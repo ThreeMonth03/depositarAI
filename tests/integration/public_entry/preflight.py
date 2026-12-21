@@ -265,9 +265,7 @@ def _healthy(health: object) -> bool:
     return health.get("Status") == "healthy"
 
 
-def _verify_private_backend(profile, release, runner):
-    project, network_name, expected_image, key_source = _plan(profile, release)
-    _verify_notice_mount(profile, key_source)
+def _private_network(project, network_name, runner):
     networks = _objects(
         _output(
             runner,
@@ -303,6 +301,13 @@ def _verify_private_backend(profile, release, runner):
         ),
         "network_invalid",
     )
+    return network, members
+
+
+def _verify_private_backend(profile, release, runner):
+    project, network_name, expected_image, key_source = _plan(profile, release)
+    _verify_notice_mount(profile, key_source)
+    network, members = _private_network(project, network_name, runner)
     rows = _objects(
         _output(
             runner,
@@ -353,6 +358,10 @@ def _verify_private_backend(profile, release, runner):
         == str(CONVERSATION_CONTRACT_VERSION),
         "contract_changed",
     )
+    _verify_api_mounts_and_ports(api, key_source)
+
+
+def _verify_api_mounts_and_ports(api, key_source):
     ports = api.get("Ports")
     _require(
         api.get("PortBindings") in (None, {})
@@ -533,6 +542,12 @@ def _read_key(native_public):
         ) from None
 
 
+APISIX_GENERATION_REQUEST = (
+    "set -e; exec 3<>/dev/tcp/127.0.0.1/9081; "
+    "printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3; cat <&3"
+)
+
+
 def verify_entry_generation(call, entry, key):
     """Compare a running APISIX worker's loaded key with the requested key."""
     response = call(
@@ -541,7 +556,7 @@ def verify_entry_generation(call, entry, key):
             entry,
             "/bin/bash",
             "-c",
-            entry_profile.APISIX_GENERATION_REQUEST,
+            APISIX_GENERATION_REQUEST,
         ]
     )
     status, _, body = response.partition(b"\r\n\r\n")

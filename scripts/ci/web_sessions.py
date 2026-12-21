@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from scripts.ci.registry import pull_images
+from search.operations import image_recipes
 from search.operations.deployment import redis_session_assets as redis
 from search.operations.shared import private_io
 from search.operations.shared.container_logging import logging_config
@@ -41,7 +42,7 @@ def _service(root):
         "pids_limit": 32,
         "logging": logging_config(),
         "tmpfs": ["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"],
-        "image": redis.REDIS_IMAGE,
+        "image": image_recipes.REDIS_BASE,
         "entrypoint": redis.ENTRYPOINT,
         "command": [],
         "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
@@ -106,7 +107,9 @@ def prepare(root, project):
     environment.pop("DOCKER_CONTEXT", None)
     environment.pop("DOCKER_HOST", None)
     status = pull_images(
-        (redis.REDIS_IMAGE,), docker_command=command, environment=environment
+        (image_recipes.REDIS_BASE,),
+        docker_command=command,
+        environment=environment,
     )
     if status:
         raise SystemExit(status)

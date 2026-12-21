@@ -25,6 +25,7 @@ from tests.integration.public_entry.entry_fixture import (
     stage_entry,
     with_redis_acl_user,
 )
+from tests.support.public_entry_compose import render_public_entry
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
@@ -75,7 +76,7 @@ class FixtureTests(unittest.TestCase):
             path.write_text("a" * 64 + "\n")
             raw[key] = str(path)
         config = profile.validate_public_entry_config(raw)
-        expected = profile.render_public_entry(config)
+        expected = render_public_entry(config)
         composition = stage_entry(config)
         self.assertEqual(expected["compose"], composition)
         directory = self.root / "public-entry"

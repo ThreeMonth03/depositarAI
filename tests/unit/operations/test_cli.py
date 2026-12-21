@@ -9,7 +9,6 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 LAUNCHER = ROOT / "scripts/depositarai.py"
@@ -121,54 +120,6 @@ class CLIStartupTests(unittest.TestCase):
                 "calls": ["doctor"],
             },
             report,
-        )
-
-    def test_prepare_entry_does_not_load_update_or_restore_controllers(self):
-        report = self.run_isolated("prepare_entry_dispatch")
-        self.assertEqual(
-            {
-                "code": 0,
-                "out": {"status": "prepared"},
-                "err": "",
-                "calls": ["prepare"],
-            },
-            report,
-        )
-
-    def test_up_public_entry_forwards_reuse_to_bootstrap(self):
-        from search.operations import cli
-        from search.operations.deployment.public_entry import updates
-
-        with (
-            patch.object(
-                updates,
-                "bootstrap_public_entry",
-                return_value={"status": "ok"},
-            ) as bootstrap,
-            redirect_stdout(io.StringIO()) as output,
-        ):
-            code = cli.main(
-                [
-                    "up-public-entry",
-                    "--entry-config",
-                    "entry.json",
-                    "--release-compose",
-                    "release.json",
-                    "--web-image",
-                    "web-image",
-                    "--web-nginx-image",
-                    "frontend-image",
-                    "--reuse-stopped-state",
-                ]
-            )
-        self.assertEqual(0, code)
-        self.assertEqual({"status": "ok"}, json.loads(output.getvalue()))
-        bootstrap.assert_called_once_with(
-            Path("entry.json"),
-            Path("release.json"),
-            "web-image",
-            "frontend-image",
-            reuse_stopped_state=True,
         )
 
     def test_unhandled_errors_still_propagate_without_a_failure_report(self):
@@ -804,10 +755,6 @@ class ResourceBatchCLITests(unittest.TestCase):
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
         from search.operations.catalog import access, policy, projection
-        from search.operations.deployment.public_entry import (
-            preflight,
-            updates,
-        )
         from search.operations.documents import (
             batches,
             controller,
@@ -823,16 +770,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 projection.ProjectionError,
                 "catalog_projection_index_changed",
                 None,
-            ),
-            (
-                preflight.PublicEntryPreflightError,
-                "public_entry_backend_plan_invalid",
-                "prepare-public-entry",
-            ),
-            (
-                updates.PublicEntryUpdateError,
-                "public_entry_runtime_changed",
-                "update-public-entry",
             ),
             (
                 extractor.ExtractorError,

@@ -25,9 +25,7 @@ PIN_EXCEPTIONS = {
     Path("deploy/charts/observability/values.yaml"): 1,
     Path("deploy/edge-tls/vm.compose.json"): 1,
     Path("search/operations/deployment/edge_tls.py"): 1,
-    Path("search/operations/deployment/redis_session_assets.py"): 1,
     Path("search/operations/documents/extractor.py"): 1,
-    Path("search/operations/image_recipes.py"): 1,
     Path("tests/unit/operations/documents/test_batches.py"): 1,
 }
 

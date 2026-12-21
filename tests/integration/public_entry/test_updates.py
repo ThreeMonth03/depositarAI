@@ -13,13 +13,13 @@ from typing import ClassVar
 
 import pytest
 
-from search.operations.deployment.public_entry import modes
 from search.operations.deployment.public_entry import profile as edge
 from tests.integration.public_entry.entry_fixture import stage_entry
 from tests.integration.public_entry.test_runtime import (
     PublicEntryRuntimeFixture,
     read_entry_counters,
 )
+from tests.support import public_entry_modes as modes
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_b]
 

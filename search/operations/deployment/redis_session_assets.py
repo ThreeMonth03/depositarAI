@@ -6,10 +6,6 @@ from pathlib import Path
 from search.operations.shared import private_io, redis_retention
 from search.web.session_limits import REDIS_MAX_MEMORY, SNAPSHOT_TTL_SECONDS
 
-REDIS_IMAGE = (
-    "redis:8.4.2-alpine@sha256:"
-    "e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad"
-)
 SERVICE = "session-redis"
 SECRET_TARGET = "/run/secrets/session_redis_password"
 ENTRYPOINT = ["/bin/sh", "/run/session-store/start.sh"]

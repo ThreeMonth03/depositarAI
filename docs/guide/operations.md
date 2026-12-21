@@ -2345,7 +2345,7 @@ base 大小及尖峰流量更新估算，並確認檔案系統有足夠可用空
 保留可回復的副本在有獨立容量配額的私人備份。請勿移除使用中的 Redis segment、
 Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
 
-對已部署的入口，依[保留狀態流程](#retire-legacy-public-entry)先做停機前檢查，
+對已部署的入口，依[站台回復與交接](#k3s-recovery)先做停機前檢查，
 再重新準備入口封存並沿用 Redis 與 Anubis 資料啟動。
 依[站台回復與交接](#k3s-recovery)保存收據。退役儲存接近上限時，
 將已封存且無需留在本機供回復的資料移往私人備份，保留現役及未完成的資料。
@@ -2758,90 +2758,16 @@ ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 
 保持連線，再於自己的瀏覽器開啟同一網址。這是私有試用入口；提供公眾使用時，
 需另行配置 Anubis／APISIX 訪客入口、網域及 HTTPS。
-其 `prepare-public-entry`、`up-public-entry`、`update-public-entry`、
-`rollback-public-entry` 使用獨立的 `--entry-config`，
-管理 CPU 入口及配額，不是整套模型／catalog 的更新工具。
-同主機的公眾入口可用 `--native-gateway` 跟隨現役 release。
 
 ### Gateway 停機前後的 native 公開入口
 
 k3s 主機停機及回復依[站台回復與交接](#k3s-recovery)操作。舊 Compose 網路與
 停機順序見[原始版本的入口維護程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#stop-native-public-entry)。
 
-<a id="stop-native-public-entry"></a>
-
-#### 停機前進入維護並解除共用網路
-
-辦公室 VM 先依[部署 VM](#deploy-office-edge-vm)安裝支援維護頁的版本。停機更新時保持 VM
-的 HTTPS listener、origin 與 SSH 反向轉送運行。首次套用輪替時，依
-[VM 部署](#deploy-office-edge-vm)在維護狀態下重建 listener，並將本節主機更新與驗證
-放入 `office_retention_steps`。主機步驟須在維護期間執行 `stop-origin`，
-以核准世代執行 `start-origin`，並將新 origin 的容器 ID 加入主機輪替驗證。
-回退亦使用維護窗口與目標 checkout 重建兩端並核對該世代的有效策略。
-日後保留 listener 時，以 `vm-downtime` 執行解除入口、[舊 Compose 停機更新](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#release-downtime-sequence)
-及[恢復](#restore-native-public-entry)。任何步驟失敗均須傳回非零狀態。
-以下使用既有的操作 SSH 登入。`update_steps` 需包含私有網站驗證及
-`up-public-entry`。`retention_steps` 是重建後在產品主機執行的
-[Compose 保存期限檢查](#compose-retention-gate)，須核對容器的 `local` driver、
-兩個輪替選項、適用的使用者 trace timer 及兩個 Redis 的近期 rewrite readiness。任何檢查失敗
-均須傳回非零狀態。
-
-```sh
-python3 scripts/edge_tls.py vm-downtime --vm-dir "$EDGE_TLS_VM_DIR" \
-  --public-origin "$public_origin" --ca-file "$office_ca" \
-  --restore-at "$estimated_restore_at" -- bash -ec '
-    ssh "$1" bash -se < "$2" &&
-    ssh "$1" bash -se < "$3"
-  ' vm-update "$product_host" "$update_steps" "${retention_steps:?}"
-```
-
-`EDGE_TLS_VM_DIR` 指向目前運行的私有世代目錄。VM 必須能用公眾主機名連回自己的 HTTPS
-入口。若入口使用系統信任的憑證，可省略 `--ca-file`。`--restore-at` 接受帶時區的 ISO 8601
-時間（例如 `2030-01-15T18:30:00+08:00`），沒有可靠估計時省略該參數。
-工具先在 VM 切換到維護回應並經 HTTPS 核對 `503`，才執行主機端命令。等待期間每個新請求
-由 VM 回應。其他外層 HTTPS 代理沿用各站台的維護設定，在拆除公開入口前先停用本站的轉送。
-
-將 `entry_config` 設為現役的入口設定檔路徑。下列命令從入口的 `active.json`
-讀取現役封存的 Compose 檔，停止並移除入口專案的容器。
-
-```sh
-(
-  entry_state_root=$(jq -er '.state_root | strings | select(length > 0)' \
-    "$entry_config") || exit
-  active_entry_compose=$(jq -er '.compose_file | strings | select(length > 0)' \
-    "$entry_state_root/public-entry/active.json") || exit
-  docker compose --file "$active_entry_compose" down --timeout 10 &&
-    docker compose --file "$active_entry_compose" ps --all
-)
-```
-
-確認命令成功且 `ps --all` 已無容器，才停止 gateway。移除 APISIX 容器會解除它與
-gateway 的共用網路連線。保留入口設定、Compose 封存、憑證、金鑰及 Redis／Anubis
-資料。使用上面的 `down` 即可，勿加 `--volumes`。
-
 <a id="rerender-native-public-entry"></a>
 
-#### 重新產生公開入口
-
-升級或回退改變公開路由、Anubis 策略或容器日誌設定時，在部署中用目標 checkout 重新產生入口封存。
-先通過 [入口儲存預檢](#public-entry-storage-preflight) 並進入維護，停止入口容器並
-解除共用網路。將停止後的 `public-entry/` 移到私有保留位置。在目標 checkout
-執行下列命令，並依[保留狀態流程](#retire-legacy-public-entry)將 Redis 和 Anubis
-的資料複製回新目錄。
-
-```sh
-python3 scripts/depositarai.py prepare-public-entry --entry-config "$entry_config" --native-gateway
-```
-
-舊 Compose gateway 封存核對與錯誤碼見[原始版本的重新封存程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#rerender-native-public-entry)。
-
-<a id="restore-native-public-entry"></a>
-
-#### Gateway 啟用後恢復入口與 HTTPS
-
-現役 k3s 入口依[站台回復與交接](#k3s-recovery)核對，入口及主機憑證按
-[k3s 辦公室切換](#k3s-product-cutover)的 mTLS 項目驗收。舊 Compose gateway
-重新啟用和 bridge 遷移使用[原始版本的入口恢復與 HTTPS 程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#restore-native-public-entry)。
+依 [k3s 離線準備](#k3s-offline-prep) 重新產生入口設定，並依
+[站台回復與交接](#k3s-recovery) 套用及驗證。
 
 <a id="office-vm-legacy-rollback"></a>
 
@@ -2978,52 +2904,10 @@ Grafana 每分鐘合計上一分鐘的速率與連線拒絕樣本，每筆樣本
 頂層設定。收緊組在 `tightened_quotas` 內填寫 `quota_per_guest`、
 `quota_per_network`、`quota_global`、`session_limit`、`session_per_network`
 及 `session_global` 六個整數。每項至多等於正常組，至少一項較低。個人、網段及
-全站的比例限制與時間窗沿用原設定。以 `prepare-public-entry` 一併封存，再啟用。
-首次啟用模式時預設為 `normal`。既有 native 入口要加入模式時，安排一次公開入口維護，
-依[保留狀態流程](#retire-legacy-public-entry)
-重新準備入口並沿用原正常額度、視窗、金鑰及 Redis／Anubis 資料。搜尋及建立 session
-繼續使用舊封存的 Redis 計數鍵，既有用量與到期時間會保留。回退到舊封存時也沿用這些鍵。
-
-1. 在產品主機使用現役入口設定（`entry_config`），將模式設為 `tightened`。
-
-   ```sh
-   python3 scripts/depositarai.py public-entry-mode --entry-config "$entry_config" tightened
-   ```
-
-   同一指令最後一個參數用 `status` 可查看現況。從 HTTPS 核對訪客額度與搜尋行為。
-   切換沿用目前 Redis 的額度計數，已送往後端的請求可繼續完成。
-2. 若需要暫停新公開請求，將最後一個參數改為 `maintenance`。經 HTTPS 確認首頁
-   回 HTTP 503 並顯示維護說明，`/api/access` 回 HTTP 503 和
-   `{"error":{"code":"public_entry_maintenance"}}`。`/healthz` 繼續回報後端健康。
-   若無法從外部取得預期回應，依[入口停用步驟](#stop-native-public-entry)
-   先停用外層站台轉送。
-3. 事件緩解後，用 `previous` 回到上一次模式，或指定 `normal` 恢復正常額度。
-   重新驗證 HTTPS、訪客搜尋及額度。新紀錄包含目前模式、前一模式、UTC 時間、
-   變更識別碼與執行程序的真實 UID（`operator_uid`）。同一模式重複執行會回傳原紀錄。
-   若回報 `public_entry_mode_state_unconfirmed`，先停用外層轉送，查詢 `status`，
-   並從入口確認實際回應後再恢復轉送。
-
-模式與變更歷史儲存在入口 state root 下的 `public-entry-mode/`，與版本封存分開。
-重新部署或回退至支援模式的入口時，沿用同一個 state root 和此目錄。若須回退至早期
-入口封存，先停用外層轉送，待支援模式的入口恢復後再驗證並恢復轉送。
-
-維護期間啟動或更新入口時，readiness 從 APISIX 容器的 loopback 檢查首頁和
-JS／CSS，並從入口檢查健康頁、維護首頁及固定的 API 503。
-
-若回報 `public_entry_mode_restore_required`，先停用外層轉送。設定
-`state_root` 為該入口的 state root，並從同一入口的私人備份找回已確認的模式。
-若整個模式目錄遺失，將原目錄放回，或把保有原權限與擁有者的備份目錄還原到同一位置。
-若只有 `current` 遺失，將 `saved_change` 設為已確認的最後變更目錄名稱，
-在原目錄裡重新建立 selector。依遺失項目執行其一。
-
-```sh
-mv -T --no-clobber -- "$mode_backup" "$state_root/public-entry-mode"
-ln -s -- "$saved_change" "$state_root/public-entry-mode/current"
-```
-
-用 `public-entry-mode --entry-config "$entry_config" status` 確認復原的模式。
-若還原的是另一份目錄，以該入口封存重新建立掛載模式目錄的入口容器，再驗證
-HTTPS 回應後恢復轉送。
+全站的比例限制與時間窗沿用原設定。依 [k3s 離線準備](#k3s-offline-prep)
+配置 entry mode ConfigMap。切換模式後，以 HTTPS 核對訪客額度與搜尋行為。
+維護時移除 ConfigMap 的 `open` key，確認首頁與 `/api/access` 回 HTTP 503，
+且 `/healthz` 仍可回報後端健康。
 
 <a id="public-request-investigation"></a>
 
@@ -3135,46 +3019,6 @@ python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 現役 k3s 入口管理者依[站台回復與交接](#k3s-recovery)安排維護和回退，
 並按 [k3s 辦公室切換](#k3s-product-cutover)的 mTLS 項目核對新材料。
 舊 Compose 入口使用[原始版本的 native 憑證輪替](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#rotate-native-entry-tls)。
-
-<a id="retire-legacy-public-entry"></a>
-
-### 退場舊同主機入口與保留狀態
-
-<a id="public-entry-storage-preflight"></a>
-
-更新有持久化資料的入口時，先用新版本和指向舊入口 state root 的設定執行下列命令。
-在停用 HTTPS 轉送或停止容器前，確認回報 `public_entry_storage_ready`。
-預檢會用啟動時的預算檢查舊 AOF，確認 Anubis 資料庫有下一次擴張空間，並驗證
-既有模式選擇。若 `compaction_on_exit` 為 `true`，退出維護時會保留現役及
-上一筆紀錄，清理較早的紀錄後再切換。需要保留完整歷史時，先將它複製到私人備份。
-
-```sh
-python3 scripts/depositarai.py check-public-entry-storage --entry-config "$entry_config"
-```
-
-若預檢回報容量不足，先準備有足夠空間的遷移或離線重寫方案，再開始停機。
-若 `up-public-entry` 回報 `public_entry_backend_legacy_entry_running`，依下列步驟
-退場舊入口。停用外層 HTTPS 轉送。以舊入口 `active.json` 中記錄的 Compose 檔作為
-`$old_entry_compose`，停止整個舊入口專案並確認容器已移除。
-
-```sh
-docker compose --file "$old_entry_compose" down --timeout 10
-docker compose --file "$old_entry_compose" ps --all
-```
-
-在同一個 state root 遷移且原資料完整時，沿用原入口設定與金鑰。將停止後的舊目錄
-移到其他私有位置，讓新命令重新準備 `public-entry/`。先執行上節的
-`prepare-public-entry`，再將封存目錄中
-`redis-data/` 內容複製到新準備的對應目錄，
-保留所有者和權限。沿用對應的 Redis 密碼、訪客與 Anubis 簽章金鑰和配額設定。
-確認新的 Compose 專案尚未建立容器，再明確允許載入原資料。
-
-```sh
-python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway --reuse-stopped-state
-```
-
-儲存遺失而從零重建時，依[首次啟用公眾入口](#first-native-public-entry)採用全新入口流程，
-額度與挑戰狀態從空白開始。
 
 ### 回退到純私有版本
 

@@ -426,16 +426,6 @@
                 }
             }
         ],
-        "./search/operations/cli.py": [
-            {
-                "code": "reportCallIssue",
-                "range": {
-                    "startColumn": 52,
-                    "endColumn": 71,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./search/operations/deployment/edge_tls.py": [
             {
                 "code": "reportOptionalSubscript",

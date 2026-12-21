@@ -9,7 +9,6 @@
   ["docs/guide/operations.md", "curl", "27f686db377c7f3fafaee0cb521194e4b809e02301585c4e48174f2ff4610691", 1, 5],
   ["docs/guide/operations.md", "curl", "63fd0fceab09e9498348098eaa3a746c8c1fad36900896e956d7741500844834", 1, 5],
   ["search/operations/deployment/public_entry/antibot.py", "wget", "c5413cba40622ee22d3c4ae42a68d27e5c2dd414bfd6381fcb124994d6008bbd", 1, 5],
-  ["search/operations/deployment/public_entry/host.py", "wget", "20588f8af0801a84877852c6e9e79a56b65203c309ddac8438753490bb247156", 1, 5],
   ["search/operations/documents/source.py", "curl", "4c1fd0beaf863dd5887940b2ff897971e5859a87709e9b57e72d09575b44902b", 1, 5],
   ["tests/test_validate_catalog_compose.py", "curl", "787072751e643ba6d35d1408875efc1e6b0ab2e4fb6d66de2643b1fa2e3cdfaa", 1, 4],
   ["tests/unit/operations/documents/test_source.py", "curl", "725e46e8507c309ca43575680874482f34bc0655d52b51c7ec3b7c1dcbb7c0a3", 1, 5]

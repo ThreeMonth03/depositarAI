@@ -14,10 +14,11 @@ from unittest.mock import patch
 
 import pytest
 
-from search.operations.deployment.public_entry import modes
 from search.operations.deployment.public_entry import profile as edge
 from search.operations.deployment.public_entry.quota import CEILINGS
 from search.operations.deployment.public_entry.redis_disk import START_GUARD
+from tests.support import public_entry_modes as modes
+from tests.support.public_entry_compose import render_public_entry
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
@@ -88,7 +89,7 @@ class PublicEntryTests(unittest.TestCase):
                 retired.to_k3s_policy()
 
     def plan(self):
-        return edge.render_public_entry(self.config)
+        return render_public_entry(self.config)
 
     def test_ingress_ipam_uses_existing_configuration_without_new_fields(self):
         self.assertEqual(
@@ -429,7 +430,7 @@ class PublicEntryTests(unittest.TestCase):
         config = edge.validate_public_entry_config(
             {**self.raw, "network_subnets": subnets}
         )
-        plan = edge.render_public_entry(config)
+        plan = render_public_entry(config)
         for name, subnet in subnets.items():
             self.assertEqual(
                 plan["compose"]["networks"][name]["ipam"]["config"],
@@ -548,9 +549,7 @@ class PublicEntryTests(unittest.TestCase):
             self.assertEqual(
                 rule["time_window"], "$http_x_depositar_" + name + "_ttl"
             )
-        changed = edge.render_public_entry(
-            replace(self.config, quota_global=400)
-        )
+        changed = render_public_entry(replace(self.config, quota_global=400))
         other = next(
             route
             for route in changed["apisix_routes"]["routes"]
@@ -597,24 +596,6 @@ class PublicEntryTests(unittest.TestCase):
             plan["apisix_config"]["nginx_config"]["http"]["enable_access_log"]
         )
 
-    def test_antibot_has_no_gateway_bypass_and_state_is_staged_privately(self):
-        config = self.config
-        plan = edge.write_public_entry(config)
-        services = plan["compose"]["services"]
-        self.assertEqual(services["public-entry"]["ports"], [])
-        self.assertEqual(
-            services["public-edge"]["ports"][0]["host_ip"], "127.0.0.1"
-        )
-        self.assertNotIn("ports", services["antibot"])
-        self.assertEqual(
-            plan["apisix_config"]["nginx_config"]["http"]["real_ip_from"],
-            ["10.253.250.62"],
-        )
-        self.assertEqual(
-            (self.state / "public-entry/antibot-data").stat().st_mode & 0o777,
-            0o700,
-        )
-
     def test_header_and_io_budgets_reach_the_apisix_nginx_template(self):
         nginx = self.plan()["apisix_config"]["nginx_config"]
         snippet = nginx["http_configuration_snippet"]
@@ -629,20 +610,6 @@ class PublicEntryTests(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 self.assertEqual(nginx["http"][name], "5s")
-
-    def test_staging_is_private_and_refuses_overwrite(self):
-        plan = edge.write_public_entry(self.config)
-        output = self.state / "public-entry"
-        self.assertEqual(output.stat().st_mode & 0o777, 0o700)
-        self.assertEqual(
-            (output / "compose.json").stat().st_mode & 0o777, 0o600
-        )
-        self.assertEqual((output / "redis-data").stat().st_mode & 0o777, 0o700)
-        self.assertEqual(
-            json.loads((output / "compose.json").read_text()), plan["compose"]
-        )
-        with self.assertRaises(FileExistsError):
-            edge.write_public_entry(self.config)
 
     def test_quota_errors_precede_proxy_errors_without_mutating_inputs(self):
         for extra, code in (
@@ -676,9 +643,7 @@ class PublicEntryTests(unittest.TestCase):
             config.trusted_proxy_cidrs, ("fd00:1:2::/48", "192.168.1.0/24")
         )
         self.assertEqual(raw, before)
-        nginx = edge.render_public_entry(config)["assets"][
-            "antibot-nginx.conf"
-        ]
+        nginx = render_public_entry(config)["assets"]["antibot-nginx.conf"]
         self.assertLess(
             nginx.index("set_real_ip_from fd00:1:2::/48;"),
             nginx.index("set_real_ip_from 192.168.1.0/24;"),
@@ -786,7 +751,7 @@ class PublicEntryTests(unittest.TestCase):
                 (native, "https", "10.253.251.2:8081"),
             ):
                 config = edge.validate_public_entry_config(raw)
-                assets = edge.render_public_entry(config)["assets"]
+                assets = render_public_entry(config)["assets"]
                 routes = json.loads(
                     assets["apisix.yaml"].removesuffix("#END\n")
                 )
@@ -823,7 +788,7 @@ class PublicEntryTests(unittest.TestCase):
         }
         config = edge.validate_public_entry_config(raw)
         with patch.object(edge.tls, "certificate_serial", return_value="AA"):
-            plan = edge.render_public_entry(config)
+            plan = render_public_entry(config)
         compose = plan["compose"]
         self.assertEqual(
             compose["services"]["public-edge"]["networks"]["edge-tls"],
@@ -962,7 +927,7 @@ class PublicEntryTests(unittest.TestCase):
             (20, 60, 300, 3600),
         )
         self.assertFalse(any("oidc" in field for field in config.to_dict()))
-        plan = edge.render_public_entry(config)
+        plan = render_public_entry(config)
         routes = {
             route["id"]: route for route in plan["apisix_routes"]["routes"]
         }
@@ -1071,7 +1036,7 @@ class PublicEntryTests(unittest.TestCase):
 
     def test_anonymous_gateway_trusts_the_pinned_edge_only(self):
         config = edge.validate_public_entry_config(self.anonymous_raw())
-        plan = edge.render_public_entry(config)
+        plan = render_public_entry(config)
         compose = plan["compose"]
         self.assertEqual(
             compose["services"]["public-edge"]["networks"],
@@ -1112,9 +1077,7 @@ class PublicEntryTests(unittest.TestCase):
         config = edge.validate_public_entry_config(self.anonymous_raw())
         routes = {
             route["id"]: route
-            for route in edge.render_public_entry(config)["apisix_routes"][
-                "routes"
-            ]
+            for route in render_public_entry(config)["apisix_routes"]["routes"]
         }
         for identifier, route in routes.items():
             limit = route["plugins"]["limit-req"]
@@ -1253,9 +1216,7 @@ class PublicEntryTests(unittest.TestCase):
         )
         rules = {
             route["id"]: route
-            for route in edge.render_public_entry(config)["apisix_routes"][
-                "routes"
-            ]
+            for route in render_public_entry(config)["apisix_routes"]["routes"]
         }["turn"]["plugins"]["limit-count"]["rules"]
         self.assertEqual(
             [rule["time_window"] for rule in rules],

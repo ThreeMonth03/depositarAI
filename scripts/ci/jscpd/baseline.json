@@ -33,9 +33,6 @@
   "search/operations/deployment/images/build.py": {
     "5ea3b40281335b8d88281700922e309a2b5878b1d38bdc7330be731ba581fb8c": 1
   },
-  "search/operations/deployment/public_entry/host.py": {
-    "602cd438def91ea52da9ac2189aa9a0e5b7417bf00d1a0017bc161bba356aa17": 1
-  },
   "search/operations/documents/controller.py": {
     "602cd438def91ea52da9ac2189aa9a0e5b7417bf00d1a0017bc161bba356aa17": 1
   },

@@ -7,7 +7,7 @@ from search.operations.image_recipes import (
     ANUBIS_IMAGE,
     APISIX_IMAGE,
     NGINX_BASE,
-    ROLLBACK_REDIS_IMAGE,
+    REDIS_BASE,
 )
 from tests.support.public_entry_images import OLD_ANUBIS_IMAGE, PROBE_IMAGE
 
@@ -15,7 +15,7 @@ from tests.support.public_entry_images import OLD_ANUBIS_IMAGE, PROBE_IMAGE
 def pull_suite_images(suite):
     images = (
         APISIX_IMAGE,
-        ROLLBACK_REDIS_IMAGE,
+        REDIS_BASE,
         NGINX_BASE,
         ANUBIS_IMAGE,
         PROBE_IMAGE,

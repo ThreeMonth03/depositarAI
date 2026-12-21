@@ -8,8 +8,8 @@ before editing and make style improvements in focused batches.
 ## File and directory names
 
 - Use directories for domains and filenames for responsibilities within them.
-  For example, `deployment/public_entry/` contains `profile.py`, `host.py`,
-  `preflight.py`, and `updates.py`.
+  For example, `deployment/public_entry/` contains the ingress profile,
+  identity adapter, and quota policy.
 - Mirror source domains in tests. Keep the `test_` discovery prefix, as in
   `tests/unit/deployment/public_entry/test_profile.py`. Name shared fixtures
   for their purpose.

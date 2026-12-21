@@ -31,6 +31,7 @@ from search.transport.concurrency import AIConcurrency
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web import site_notice
 from search.web.origin import validate_origin
+from tests.support.public_entry_compose import render_public_entry
 
 ROOT = Path(__file__).resolve().parents[4]
 DEPLOY = ROOT / "deploy"
@@ -257,8 +258,8 @@ def private_plans(test):
 
 
 def plan_services(config):
-    from search.operations.deployment import composition, session_store
-    from search.operations.deployment.public_entry import profile
+    from search.operations.deployment import composition
+    from tests.support.session_store_compose import render_sessions
     from tests.unit.deployment.test_composition import (
         INFERENCE_SOURCE,
         REVISION,
@@ -280,7 +281,7 @@ def plan_services(config):
         inference_source_sha256=INFERENCE_SOURCE,
     )
     with patch.object(tls, "certificate_serial", return_value="AA"):
-        entry = profile.render_public_entry(config)
+        entry = render_public_entry(config)
     catalog_services = yaml.safe_load(
         (DEPLOY / "compose/compose.catalog.yaml").read_text()
     )["services"]
@@ -299,7 +300,7 @@ def plan_services(config):
         if not original["image"].startswith("${" + key + ":"):
             raise AssertionError("catalog compose changed its image input")
         original["image"] = env[key]
-    sessions = session_store.render(
+    sessions = render_sessions(
         product_config.state_root / "sessions",
         1000,
         1000,
@@ -415,11 +416,10 @@ class AssetsTests(unittest.TestCase):
                 self.assertIn('save ""', assets[settings]["redis.conf"])
 
     def test_native_assets_keep_tls_and_quota_policy(self):
-        from search.operations.deployment.public_entry import profile
 
         config = private_plans(self)
         with patch.object(tls, "certificate_serial", return_value="AA"):
-            compose = profile.render_public_entry(config)
+            compose = render_public_entry(config)
             data = k3s_assets.render(
                 cluster_policy(),
                 dns_service_ip="203.0.113.53",
