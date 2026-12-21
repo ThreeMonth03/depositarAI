@@ -43,6 +43,7 @@ PRIMITIVE_STDLIB = {
     "__future__",
     "ast",
     "asyncio",
+    "collections",
     "contextlib",
     "contextvars",
     "copy",
