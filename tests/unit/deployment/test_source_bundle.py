@@ -4,7 +4,6 @@ Docker.
 
 from __future__ import annotations
 
-import ast
 import copy
 import errno
 import hashlib
@@ -20,7 +19,6 @@ from unittest import mock
 from search.operations import dockerfile as dockerfile_parser
 from search.operations import image_recipes
 from search.operations.deployment import source_bundle as bundle
-from search.operations.deployment.release import probe
 from search.operations.shared import private_io
 from tests.unit.deployment.images.fixtures import blob as blob
 from tests.unit.deployment.images.fixtures import (
@@ -88,17 +86,6 @@ class SourceBundlePlanTests(unittest.TestCase):
 
     def test_web_probe_imports_are_in_the_sealed_runtime_source(self):
         sources = self.plan()["services"]["web"]["source_map"]
-        for node in ast.walk(ast.parse(probe._WEB_SCRIPT)):
-            if not isinstance(node, ast.ImportFrom) or not node.module:
-                continue
-            if not node.module.startswith("search."):
-                continue
-            module = node.module.replace(".", "/")
-            self.assertIn(module + ".py", sources)
-            for parent in Path(module).parents:
-                if parent != Path("."):
-                    self.assertIn(str(parent / "__init__.py"), sources)
-
         # Import the actual packaged transport with only its reviewed Python
         # sources and the standard library available, without the checkout or
         # installed host packages satisfying an accidentally missing module.

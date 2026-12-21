@@ -232,7 +232,7 @@ class QueueTests(unittest.TestCase):
             "passes_this_invocation": 1,
             "recipe_sha256": "3" * 64,
         }
-        return quality, vector, record, report
+        return quality, vector, report
 
     def submit_profile(self, name):
         return queue.submit(
@@ -401,44 +401,12 @@ class QueueTests(unittest.TestCase):
         self.assertFalse((self.root / "active.json").exists())
 
     def test_mixed_types_share_the_same_runner_and_verified_inventory(self):
-        quality, vector, record, vector_report = self.typed_profiles()
-        self.registry["profiles"].update(quality=quality, vector=vector)
-        identifiers = [
-            self.submit(),
-            self.submit_profile("quality"),
-            self.submit_profile("vector"),
-        ]
-        original = queue.read(
-            queue.job_root(self.registry, identifiers[1])
-            / "quality-cases.json",
-            raw=True,
-        )
-        Path(quality["cases"]).unlink()
-        Path(quality["cases"]).symlink_to(
-            self.directory / "missing-caller-cases"
-        )
-        Path(quality["config"]).write_bytes(b"caller replaced config\n")
+        _, vector, vector_report = self.typed_profiles()
+        self.registry["profiles"]["vector"] = vector
+        identifiers = [self.submit(), self.submit_profile("vector")]
+        Path(vector["config"]).write_bytes(b"caller replaced config\n")
 
         def native(argv, **options):
-            if "batch" in argv:
-                destination = Path(argv[argv.index("--capture") + 1])
-                destination.mkdir(mode=0o700)
-                fd = private_io.open_directory(destination)
-                try:
-                    for name, raw in record["files"].items():
-                        private_io.write_file(
-                            fd, name, raw, max_bytes=8 * 1024**2
-                        )
-                finally:
-                    os.close(fd)
-                value = {
-                    k: v
-                    for k, v in json.loads(record["files"]["run.json"]).items()
-                    if k != "identity"
-                }
-                return subprocess.CompletedProcess(
-                    argv, 0, private_io.canonical(value), b""
-                )
             if "build-vectors" in argv:
                 self.assertEqual(
                     argv[argv.index("--expected-inputs-sha256") + 1],
@@ -450,21 +418,22 @@ class QueueTests(unittest.TestCase):
             return self.command(argv, **options)
 
         with patch.object(queue, "command", side_effect=native):
-            for identifier, expected in zip(
-                identifiers, ("checkpoint", "completed", "checkpoint")
-            ):
+            for identifier in identifiers:
                 self.start(identifier)
                 result = queue.execute(self.registry, identifier)
-                self.assertEqual(result["status"], expected)
+                self.assertEqual(result["status"], "checkpoint")
                 self.assertEqual(
-                    queue.result(self.registry, identifier)["status"], expected
+                    queue.result(self.registry, identifier)["status"],
+                    "checkpoint",
                 )
                 self.assertEqual(
                     queue.read(self.root / "active.json"),
                     {"job_id": identifier, "status": "clean"},
                 )
-                self.assertTrue(
-                    queue.verified_evidence(self.registry, identifier)
+                inventory = queue.verified_evidence(self.registry, identifier)
+                self.assertTrue(inventory)
+                self.assertFalse(
+                    any(name.startswith("source/") for name in inventory)
                 )
                 task_id = str(
                     queue.read(
@@ -475,61 +444,50 @@ class QueueTests(unittest.TestCase):
                 self.transport.tasks[task_id]["status"] = {
                     "Done": {"result": "Success"}
                 }
-        inventory = queue.verified_evidence(self.registry, identifiers[1])
-        self.assertTrue(
-            {
-                "native-config.json",
-                "quality-cases.json",
-                "capture/run.json",
-                "capture/capture.json",
-                "capture/outcomes.json",
-            }
-            <= inventory.keys()
-        )
-        self.assertFalse(any(name.startswith("source/") for name in inventory))
-        self.assertEqual(
-            queue.read(
-                queue.job_root(self.registry, identifiers[1])
-                / "quality-cases.json",
-                raw=True,
-            ),
-            original,
-        )
-        operation = (
-            queue.job_root(self.registry, identifiers[1])
-            / "capture/outcomes.json"
-        )
-        operation.write_bytes(b"{}\n")
-        with self.assertRaises(ValueError):
-            queue.verified_evidence(self.registry, identifiers[1])
+        self.assertIn("native-config.json", inventory)
 
     def test_typed_wrong_source_is_refused_before_freezing_or_enqueuing(self):
-        quality, vector, _, _ = self.typed_profiles()
-        for profile in (quality, vector):
-            with self.subTest(profile=profile["type"]):
-                self.registry["profiles"]["wrong-source"] = {
-                    **profile,
-                    "source_revision": "c" * 40,
-                }
-                with self.assertRaisesRegex(
-                    pueue.JobError, "profile_source_changed"
-                ):
-                    self.submit_profile("wrong-source")
-                self.assertEqual(self.transport.calls, [])
+        _, vector, _ = self.typed_profiles()
+        self.registry["profiles"]["wrong-source"] = {
+            **vector,
+            "source_revision": "c" * 40,
+        }
+        with self.assertRaisesRegex(pueue.JobError, "profile_source_changed"):
+            self.submit_profile("wrong-source")
+        self.assertEqual(self.transport.calls, [])
 
-    def test_native_timeout_and_interrupt_keep_uncertainty_for_each_typed_job(
+    def test_retired_quality_jobs_block_before_execution_intent(self):
+        quality, _, _ = self.typed_profiles()
+        self.registry["profiles"]["quality"] = quality
+        with self.assertRaisesRegex(pueue.JobError, "^job_profile_retired$"):
+            self.submit_profile("quality")
+        self.assertEqual(self.transport.calls, [])
+        with patch.object(queue.profiles, "require_runnable"):
+            identifier = self.submit_profile("quality")
+        self.start(identifier)
+        with self.assertRaisesRegex(pueue.JobError, "^job_blocked$"):
+            queue.execute(self.registry, identifier)
+        report = queue.result(self.registry, identifier)
+        self.assertEqual(report["status"], "blocked")
+        saved = queue.read(
+            queue.job_root(self.registry, identifier) / "result.json"
+        )
+        self.assertEqual(saved["error"], "job_profile_retired")
+        self.assertFalse((self.root / "active.json").exists())
+
+    def test_native_timeout_and_interrupt_keep_uncertainty_for_vector_jobs(
         self,
     ):
-        quality, vector, _, _ = self.typed_profiles()
-        for profile, error in (
-            (quality, pueue.JobError("job_command_timeout")),
-            (vector, KeyboardInterrupt()),
+        _, vector, _ = self.typed_profiles()
+        for error in (
+            pueue.JobError("job_command_timeout"),
+            KeyboardInterrupt(),
         ):
-            with self.subTest(profile=profile["type"]):
-                root = self.directory / ("queue-" + profile["type"])
+            with self.subTest(error=type(error).__name__):
+                root = self.directory / ("queue-" + type(error).__name__)
                 root.mkdir(mode=0o700)
                 self.registry["root"] = str(root)
-                self.registry["profiles"] = {"typed": profile}
+                self.registry["profiles"] = {"typed": vector}
                 self.transport.tasks.clear()
                 identifier = self.submit_profile("typed")
                 self.start(identifier)

@@ -23,7 +23,6 @@ check-search-quality = "search.operations.evaluation.quality:main"
 # Deployment and k3s.
 edge-tls = "search.operations.deployment.edge_tls_cli:main"
 k3s-refresh = "search.operations.deployment.k3s_refresh:main"
-share-search-backend = "search.operations.deployment.candidate.controller:main"
 
 [tool.basedpyright]
 include = ["search", "scripts"]
@@ -99,7 +98,6 @@ forbidden_modules = ["scripts"]
 ignore_imports = [
     "search.operations.catalog.execution -> scripts.search_model_source",
     "search.operations.deployment.inference -> scripts.search_model_source",
-    "search.operations.deployment.payload.export -> scripts.search_model_source",
     "search.operations.deployment.payload.plan -> scripts.validate_catalog_compose",
     "search.operations.model_cache -> scripts.search_model_source",
     "search.operations.model_integrity -> scripts.search_model_source",

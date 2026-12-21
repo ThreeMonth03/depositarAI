@@ -5,7 +5,6 @@ import fcntl
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -20,10 +19,10 @@ from search.operations.deployment import edge_tls, edge_tls_ssh
 from search.operations.deployment import edge_tls_config as edge
 from search.operations.deployment import office_edge_config as vm
 from search.operations.deployment.gpu import collect
-from search.operations.deployment.release.runtime import WEB_COMMAND
 from search.operations.image_recipes import NGINX_BASE
 from search.operations.shared import private_io
 from search.serialization import canonical_json
+from tests.support.public_entry_images import WEB_COMMAND
 from tests.unit.deployment.gpu.fixtures import (
     CONFIG,
     CPU_ID,
@@ -37,8 +36,10 @@ SUBNET = edge.link_network("10.240.10.0/29")
 BASELINE = "33efb67192ba46afb50df2a001df5bae308cc15c"
 REVERSE_READERS = ("686c181", "f883cc0")
 BASELINE_FIXTURE = (
-    Path(__file__).with_name("edge_rollback_fixture.py").resolve()
+    "440a97e201cd4f78600bddb61c2641e20be54ebc:"
+    "tests/unit/deployment/edge_rollback_fixture.py"
 )
+ROLLBACK_RUNBOOK = "9a1e590297c99d07b14ef4064ec105c959d21b44"
 
 
 class OriginRunner(FakeRunner):
@@ -758,32 +759,6 @@ docker() {
 
 
 class NativeBudgetTests(unittest.TestCase):
-    def cli(self, action, *arguments):
-        return subprocess.run(
-            [
-                sys.executable,
-                "-S",
-                "-B",
-                edge.ASSETS.parents[1] / "scripts/edge_tls.py",
-                action,
-                "--public-origin",
-                "https://public.example.test",
-                "--bind-address",
-                "192.0.2.10",
-                *arguments,
-            ],
-            capture_output=True,
-            check=False,
-            timeout=5,
-        )
-
-    def assert_budget_error(self, result):
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stdout, b"")
-        self.assertEqual(
-            result.stderr, b"edge_tls_connection_budget_invalid\n"
-        )
-
     def test_native_policy_preserves_gateway_capacity_and_wait(self):
         concurrency = int(
             WEB_COMMAND[WEB_COMMAND.index("--limit-concurrency") + 1]
@@ -792,116 +767,32 @@ class NativeBudgetTests(unittest.TestCase):
         read = re.search(r"proxy_read_timeout (\d+)s;", gateway.read_text())
         self.assertEqual(edge.GATEWAY_CONNECTIONS, concurrency)
         self.assertEqual(edge.GATEWAY_READ_SECONDS, int(read[1]))
-        for flag, value in (
-            ("--total-connections", str(concurrency - 1)),
-            ("--total-connections", str(edge.FIRST_HOP_CONNECTIONS + 1)),
-            ("--total-connections", "invalid"),
-            ("--peer-connections", str(edge.FIRST_HOP_CONNECTIONS)),
-            ("--upstream-read-seconds", str(int(read[1]) - 1)),
-            ("--idle-seconds", "30"),
+        budget = edge.ConnectionBudget()
+        for fields in (
+            {"total": concurrency - 1},
+            {"total": edge.FIRST_HOP_CONNECTIONS + 1},
+            {"peer": edge.FIRST_HOP_CONNECTIONS},
+            {"upstream_read": int(read[1]) - 1},
+            {"idle": 30},
         ):
-            with self.subTest(flag=flag, value=value):
-                self.assert_budget_error(
-                    self.cli("render-native", flag, value)
-                )
-
-    def test_native_activation_checks_generated_file_before_issuing_digest(
-        self,
-    ):
-        with tempfile.TemporaryDirectory() as directory:
-            options = ("--directory", directory)
-            path = Path(directory) / "nginx.conf"
-            config = self.cli("render-native")
-            self.assertEqual(config.returncode, 0, config.stderr)
-            self.assert_budget_error(self.cli("verify-native", *options))
-            path.touch(mode=0o600)
-            path.write_bytes(config.stdout)
-            result = self.cli("verify-native", *options)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(
-                result.stdout.decode().strip(), edge_tls._sha(config.stdout)
-            )
-            for directive in (
-                b"limit_conn native_peer 16;",
-                b"limit_conn native_total 4096;",
-                b"worker_connections 18432;",
-                b"proxy_connect_timeout 1s;",
-                b"client_header_timeout 10s;",
-                b"client_body_timeout 10s;",
-                b"client_max_body_size 4k;",
-                b"keepalive_timeout 5s;",
-                b"keepalive_time 2m;",
-                b"lingering_time 5s;",
-                b"large_client_header_buffers 2 8k;",
-                b"proxy_timeout 150s;",
-                b'add_header Strict-Transport-Security "max-age=86400"',
+            with (
+                self.subTest(fields=fields),
+                self.assertRaises(edge.ConnectionBudgetError),
             ):
-                with self.subTest(directive=directive):
-                    self.assertIn(directive, config.stdout)
-                    path.write_bytes(config.stdout.replace(directive, b""))
-                    self.assert_budget_error(
-                        self.cli("verify-native", *options)
-                    )
-
-    def test_native_lab_opt_out_requires_matching_verification(self):
-        with tempfile.TemporaryDirectory() as directory:
-            config = self.cli("render-native", "--no-hsts")
-            self.assertEqual(config.returncode, 0, config.stderr)
-            self.assertIn(
-                b'add_header Strict-Transport-Security ""', config.stdout
-            )
-            path = Path(directory) / "nginx.conf"
-            path.touch(mode=0o600)
-            path.write_bytes(config.stdout)
-            options = ("--directory", directory)
-            self.assert_budget_error(self.cli("verify-native", *options))
-            verified = self.cli("verify-native", *options, "--no-hsts")
-            self.assertEqual(verified.returncode, 0, verified.stderr)
+                replace(budget, **fields).verify()
 
     def test_first_hop_process_limits_accommodate_the_socket_budget(self):
         budget = edge.ConnectionBudget()
         self.assertGreaterEqual(
             budget.worker_connections - 4 * budget.total, 2048
         )
-        for profile in ("native", "vm"):
-            compose = json.loads(
-                (edge.ASSETS / f"{profile}.compose.json").read_bytes()
+        compose = json.loads((edge.ASSETS / "vm.compose.json").read_bytes())
+        service = compose["services"]["edge"]
+        self.assertEqual(service["mem_limit"], "512m")
+        for limit in ("soft", "hard"):
+            self.assertGreater(
+                service["ulimits"]["nofile"][limit], budget.worker_connections
             )
-            service = compose["services"]["edge"]
-            self.assertEqual(service["mem_limit"], "512m")
-            for limit in ("soft", "hard"):
-                self.assertGreater(
-                    service["ulimits"]["nofile"][limit],
-                    budget.worker_connections,
-                )
-
-    def test_native_activation_refuses_overlapping_loopback_endpoints(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "nginx.conf"
-            path.touch(mode=0o600)
-            options = ("--listen-port", "18084", "--entry-port", "18084")
-            separate = self.cli("render-native", *options)
-            self.assertEqual(separate.returncode, 0, separate.stderr)
-            for bind in ("127.0.0.1", "0.0.0.0"):
-                path.write_bytes(
-                    separate.stdout.replace(
-                        b"listen 192.0.2.10:18084",
-                        f"listen {bind}:18084".encode(),
-                    )
-                )
-                args = (*options, "--bind-address", bind)
-                for action, extra in (
-                    ("render-native", ()),
-                    ("verify-native", ("--directory", directory)),
-                ):
-                    with self.subTest(bind=bind, action=action):
-                        result = self.cli(action, *args, *extra)
-                        self.assertEqual(result.returncode, 1)
-                        self.assertEqual(result.stdout, b"")
-                        self.assertEqual(
-                            result.stderr,
-                            b"edge_tls_native_endpoint_conflict\n",
-                        )
 
 
 def seal_fixture_origin(state_root, materials, origin):
@@ -1204,7 +1095,10 @@ class EdgeOriginTests(unittest.TestCase):
 
     def test_baseline_rollback_after_disabling_edge_and_stopping_release(self):
         checkout = export_revision(self.root, BASELINE)
-        shutil.copyfile(BASELINE_FIXTURE, checkout / BASELINE_FIXTURE.name)
+        fixture = checkout / "rollback_fixture.py"
+        fixture.write_bytes(
+            subprocess.check_output(["git", "show", BASELINE_FIXTURE])
+        )
         self.runner.named = CPU_ID
         baseline = self.baseline_entry()
         path = self.root / "entry.json"
@@ -1216,7 +1110,7 @@ class EdgeOriginTests(unittest.TestCase):
                 [self.runner.containers[CPU_ID]] if self.runner.named else []
             )
             return subprocess.run(
-                [sys.executable, "-S", "-B", BASELINE_FIXTURE.name, path],
+                [sys.executable, "-S", "-B", fixture, path],
                 cwd=checkout,
                 input=json.dumps(rows),
                 capture_output=True,
@@ -1241,13 +1135,21 @@ class EdgeOriginTests(unittest.TestCase):
         restored = preflight(baseline)
         self.assertEqual(restored.returncode, 0, restored.stderr)
 
-        handbook = (
-            Path(__file__).resolve().parents[3] / "docs/guide/operations.md"
-        ).read_text()
-        anchor = 'id="rollback-office-edge-tls"'
-        self.assertIn(anchor, handbook)
-        rollback = handbook.split(anchor, 1)[1]
-        rollback = rollback.split("\n## ", 1)[0]
+        guide = "docs/guide/operations.md"
+        handbook = (Path(__file__).resolve().parents[3] / guide).read_text()
+        anchor = "rollback-office-edge-tls"
+        section = f'id="{anchor}"'
+        self.assertIn(section, handbook)
+        current = handbook.split(section, 1)[1].split("\n## ", 1)[0]
+        self.assertIn("](#k3s-recovery)", current)
+        self.assertIn("](#k3s-release-rollback)", current)
+        self.assertIn(f"/blob/{ROLLBACK_RUNBOOK}/{guide}#{anchor})", current)
+
+        archived = subprocess.check_output(
+            ["git", "show", f"{ROLLBACK_RUNBOOK}:{guide}"], text=True
+        )
+        self.assertIn(section, archived)
+        rollback = archived.split(section, 1)[1].split("\n## ", 1)[0]
         self.assertNotIn("switch-gateway", rollback)
         stages = (
             "build-images",
@@ -1255,6 +1157,7 @@ class EdgeOriginTests(unittest.TestCase):
             "stop edge",
             "stop-origin",
             "stop-gateway --for-update",
+            "stop-release",
             "rollback_cli start-inference",
         )
         offsets = [rollback.index(stage) for stage in stages]

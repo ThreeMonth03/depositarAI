@@ -11,9 +11,8 @@ UNIT_ROOT = Path(__file__).resolve().parents[1]
 CLOCKS = {"monotonic", "perf_counter", "process_time", "thread_time", "time"}
 CLOCKS |= {f"{name}_ns" for name in CLOCKS}
 EXCEPTIONS = {
-    # These socket and CLI tests exercise real watchdogs.
+    # This socket test exercises a real watchdog.
     "catalog/test_transport.py": {"assert_slow_framing_obeys_deadline"},
-    "deployment/candidate/test_cli.py": {"assert_timeout"},
     # These web-tier tests exercise real lock and shutdown latency.
     "trace/test_worker.py": {
         "test_revoke_cancels_queue_and_fences_item_before_publication",

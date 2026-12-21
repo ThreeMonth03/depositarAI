@@ -1,14 +1,10 @@
 """Retained binding markers fence ordinary product-state mutations."""
 
-import io
-import json
 import tempfile
 import unittest
-from contextlib import redirect_stderr
 from pathlib import Path
-from unittest.mock import patch
 
-from search.operations import cli, config
+from search.operations import cli
 from search.operations.state import (
     _admit_operation,
     _locked_store,
@@ -62,35 +58,3 @@ class RetiredBindingStateTests(unittest.TestCase):
                         self.assertEqual(failure["legacy_state_file"], marker)
                     self.assertEqual(path.read_text(), "preserved marker\n")
                     path.unlink()
-
-    def test_model_migration_cli_identifies_retained_reservation(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            with _locked_store(root, create=True):
-                pass
-            (root / "binding-reservation.json").touch()
-            stderr = io.StringIO()
-            with (
-                patch.object(
-                    config,
-                    "load_config",
-                    return_value=config.ProductConfig(
-                        2, root, root, root, root, None
-                    ),
-                ),
-                redirect_stderr(stderr),
-            ):
-                result = cli.main(
-                    [
-                        "--config",
-                        "product.json",
-                        "migrate-model-state",
-                        "--rollback",
-                    ]
-                )
-            self.assertEqual(result, 1)
-            failure = json.loads(stderr.getvalue())
-            self.assertEqual(failure["error_code"], "legacy_dual_host_state")
-            self.assertEqual(
-                failure["legacy_state_file"], "binding-reservation.json"
-            )

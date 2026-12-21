@@ -52,8 +52,6 @@ PATH_SCOPES = {
 JOBS = frozenset({"private-website", *PATH_SCOPES})
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 # Exact core-host test code that the website runner neither runs nor imports.
-# The release/test_host fixture is imported by the website runner through
-# gateway.test_activation, so it stays out of this list.
 CORE_ONLY_TESTS = frozenset(
     {
         "tests/unit/deployment/test_ci_workflows.py",

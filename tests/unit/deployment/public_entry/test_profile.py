@@ -385,29 +385,10 @@ class PublicEntryTests(unittest.TestCase):
                 self.config = edge.validate_public_entry_config(
                     {**self.raw, "public_origin": origin}
                 )
+                self.assertEqual(origin, self.config.public_origin)
+                parsed = edge.validate_public_origin(self.config.public_origin)
+                self.assertEqual(port, parsed.port or 443)
                 self.plan()
-                result = subprocess.run(
-                    [
-                        sys.executable,
-                        "-S",
-                        "-B",
-                        edge.ROOT / "scripts/edge_tls.py",
-                        "render-native",
-                        "--public-origin",
-                        origin,
-                        "--bind-address",
-                        "192.0.2.10",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=5,
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(
-                    f'proxy_set_header Host "{authority}";', result.stdout
-                )
-                self.assertIn(f"listen 192.0.2.10:{port} ", result.stdout)
 
     def test_limits_and_proxy_trust_reject_unsafe_values(self):
         for fields in (

@@ -33,16 +33,6 @@
   "search/operations/deployment/credentials.py": {
     "f7c99fc7b503dab6afa59178323ee430db8e86b81693a3a8647e7cc7094c675d": 2
   },
-  "search/operations/deployment/gateway/activation.py": {
-    "2e3ce63ff226dfdb78eccbb68af3d666a077c7b6589b7c4056e7bc43f612885c": 1,
-    "823a86a2d0f25984273f9225cac6e271e46a53d3ad36aa353c3df59402a5523c": 1
-  },
-  "search/operations/deployment/gateway/preparation.py": {
-    "2e3ce63ff226dfdb78eccbb68af3d666a077c7b6589b7c4056e7bc43f612885c": 1
-  },
-  "search/operations/deployment/gateway/switch.py": {
-    "823a86a2d0f25984273f9225cac6e271e46a53d3ad36aa353c3df59402a5523c": 1
-  },
   "search/operations/deployment/images/authority.py": {
     "90dd26345a060048dd87a33b1aa159721883360ae50ec8778fcff88d6b171311": 1
   },
@@ -59,10 +49,6 @@
   },
   "search/operations/documents/controller.py": {
     "602cd438def91ea52da9ac2189aa9a0e5b7417bf00d1a0017bc161bba356aa17": 1
-  },
-  "search/operations/lifecycle.py": {
-    "1a11135e4f9d4cc2c9051527d51e481091c9369b7b30adb8a6281be18df3fb75": 2,
-    "a46e82826e6581939bdc5d62c6770d2a015661d884a00e9f917c843e99fb41f8": 2
   },
   "search/operations/metadata/source.py": {
     "04252a396abaea9b6978167de11368ab96996dd00c1c8d3bdef73c5711d142a7": 1
@@ -102,12 +88,6 @@
   },
   "tests/unit/catalog/test_runtime.py": {
     "15ed979bf46d0ce905a7c1567fd4bfd3f1a6a720fb7c88ebdb06f9ff25204469": 2
-  },
-  "tests/unit/operations/test_activation_outcome.py": {
-    "ef5f421bfcfb58227a81a72821cd03ce2f620844b4c09b264668d2f84bdf34be": 1
-  },
-  "tests/unit/operations/test_private_up.py": {
-    "ef5f421bfcfb58227a81a72821cd03ce2f620844b4c09b264668d2f84bdf34be": 1
   },
   "tests/unit/trace/test_worker.py": {
     "8d9b054a3f117d9dbc64353eb00433ff38cb6264c738934f9c5f23d5d49e30d2": 2

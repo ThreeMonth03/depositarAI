@@ -25,7 +25,6 @@ from search.operations.config import (
 from search.operations.model_integrity import (
     ModelIntegrityError,
     admitted_cache,
-    verify_model_digests,
 )
 from search.operations.shared import (
     namespace,
@@ -508,26 +507,7 @@ def unmanaged_state_names(store):
     return names
 
 
-def _unrelated_recovery(store, project):
-    from search.operations.deployment import catalog_retire, catalog_stop
-
-    if not isinstance(project, str) or not project.startswith(
-        catalog_stop.PREFIX
-    ):
-        return False
-    name = project.removeprefix(catalog_stop.PREFIX)
-    try:
-        return bool(
-            catalog_stop.SLOT.fullmatch(name)
-            and name != catalog_retire.pending_slot(store)
-        )
-    except (OSError, ValueError, TypeError, KeyError):
-        return False
-
-
-def _admit_operation(
-    store, name, *, resume_revision=None, recovery_catalog=None
-):
+def _admit_operation(store, name, *, resume_revision=None):
     """Validate an operation and all prior intents before a new receipt."""
     if name not in OPERATIONS:
         raise ValueError("product_operation_invalid")
@@ -535,10 +515,7 @@ def _admit_operation(
         names = unmanaged_state_names(store)
     except namespace.NamespaceError:
         raise ValueError("product_operation_provider_managed") from None
-    if CATALOG_RETIREMENT in names and not (
-        name == "recover-runtime"
-        and _unrelated_recovery(store, recovery_catalog)
-    ):
+    if CATALOG_RETIREMENT in names:
         raise ProductStateError(RECOVERY_REQUIRED)
     receipts = operation_receipts(store)
     # Reserve room for both the intent and atomic completion. The existing
@@ -623,21 +600,12 @@ def locked_state(
     *,
     create=False,
     inspect_models=True,
-    cutover_step=None,
 ):
     """Reject incompatible state, altered models and concurrent operations."""
     with _locked_store(config.state_root, create=create) as store:
-        if cutover_step is None:
-            _admit_marker(
-                store, config, create=create, inspect_models=inspect_models
-            )
-        else:
-            from search.operations.deployment import cutover
-
-            with cutover.track_step(store, cutover_step, completes=False):
-                _admit_marker(
-                    store, config, create=create, inspect_models=inspect_models
-                )
+        _admit_marker(
+            store, config, create=create, inspect_models=inspect_models
+        )
         yield store
 
 
@@ -680,60 +648,6 @@ def staging_state(target, current=None, *, create=False):
         yield store
 
 
-def migrate_model_state(original, target=None):
-    """Migrate to verified content identity or restore the saved marker."""
-    from search.operations.deployment import cutover
-
-    with (
-        _locked_store(original.state_root, create=False) as store,
-        cutover.track_step(store, "migrate-model-state"),
-    ):
-        plan = _migration_plan(store, original, target)
-    saved, record, was_legacy = plan
-    # A blocked legacy NFS read must leave the product lock available.
-    try:
-        verify_model_digests(original, _model_digests(record))
-    except cutover.CHECK_ERRORS:
-        with (
-            _locked_store(original.state_root, create=False) as store,
-            cutover.track_step(store, "migrate-model-state"),
-        ):
-            raise
-    with (
-        _locked_store(original.state_root, create=False) as store,
-        cutover.track_step(store, "migrate-model-state"),
-    ):
-        if _migration_plan(store, original, target) != plan:
-            raise ProductStateError(CONFIGURATION_MISMATCH)
-        with _migration_cache(target) as verify:
-            verify()
-            store.verify_lock()
-            return _change_model_marker(
-                store, saved, record, was_legacy, rollback=target is None
-            )
-
-
-@contextmanager
-def _migration_cache(target):
-    if target is None:
-        yield lambda: None
-    elif target.model_volume is None:
-        with admitted_cache(target, deep=True) as (_, _, _, verify):
-            yield verify
-    else:
-        from search.operations import model_volume
-
-        before = model_volume.admit(target)
-
-        def verify():
-            if model_volume.admit(target) != before:
-                raise ModelIntegrityError(
-                    "product_model_cache_inventory_mismatch"
-                )
-
-        yield verify
-
-
 def _migration_plan(store, original, target):
     unmanaged_state_names(store)
     if started_receipts(store):
@@ -755,18 +669,6 @@ def _migration_plan(store, original, target):
     return saved, record, was_legacy
 
 
-def _change_model_marker(store, saved, record, was_legacy, *, rollback):
-    if saved is None:
-        store.write(MODEL_MIGRATION, record)
-    if was_legacy != rollback:
-        store.write(
-            "product.json",
-            record["previous" if rollback else "current"],
-            replace=True,
-        )
-    return {"status": "rolled-back" if rollback else "migrated"}
-
-
 @contextmanager
 def operation(
     store: StateStore,
@@ -775,7 +677,6 @@ def operation(
     *,
     on_started=None,
     record_failure=None,
-    recovery_catalog=None,
 ):
     """Leave a started receipt on SIGKILL; failures never become success
     receipts.
@@ -786,7 +687,6 @@ def operation(
         store,
         name,
         resume_revision=revision,
-        recovery_catalog=recovery_catalog,
     )
     operation_id = uuid.uuid4().hex
     receipt = f"op-{operation_id}.json"

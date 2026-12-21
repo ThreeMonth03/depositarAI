@@ -253,7 +253,7 @@ class NetworkPoolTests(unittest.TestCase):
                 self.fail("admitted a daemon race")
         self.assertEqual(
             "network_subnet_conflict",
-            cli._operator_error_code(raised.exception, "start-release"),
+            cli._operator_error_code(raised.exception, "start-index"),
         )
         self.assertEqual(
             {"other"}, {row["name"] for row in self.docker.rows.values()}

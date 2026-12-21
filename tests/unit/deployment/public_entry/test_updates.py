@@ -13,17 +13,17 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import nullcontext, redirect_stderr
+from contextlib import redirect_stderr
 from io import StringIO
 from ipaddress import IPv4Network
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import patch
 
 import pytest
 
-from search.operations import cli, lifecycle
-from search.operations import config as product_config
+from search.operations import cli
 from search.operations.deployment import tls
 from search.operations.deployment.frontend import health
 from search.operations.deployment.public_entry import (
@@ -101,6 +101,9 @@ class ComposeRunner:
                 stderr=b"",
                 returncode=0,
             )
+        return self.run_compose(argv)
+
+    def run_compose(self, argv):
         path = Path(argv[argv.index("-f") + 1])
         config = json.loads(path.read_text())
         command = argv[argv.index("-f") + 2 :]
@@ -142,19 +145,19 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.state = self.root / "state"
         self.state.mkdir(mode=0o700)
-        raw = dict(
-            schema_version=1,
-            state_root=str(self.state),
-            public_origin="https://public.example.org",
-            antibot_enabled=True,
-            trusted_proxy_cidrs=["127.0.0.1/32"],
-            network_subnets={
+        raw = {
+            "schema_version": 1,
+            "state_root": str(self.state),
+            "public_origin": "https://public.example.org",
+            "antibot_enabled": True,
+            "trusted_proxy_cidrs": ["127.0.0.1/32"],
+            "network_subnets": {
                 "website": "10.253.250.0/28",
                 "quota": "10.253.250.16/28",
                 "outbound": "10.253.250.32/28",
                 "antibot-gateway": "10.253.250.48/28",
             },
-        )
+        }
         for i, key in enumerate(
             (
                 "guest_session_secret_file",
@@ -256,11 +259,11 @@ class PublicEntryUpdatesTests(unittest.TestCase):
         }
 
     def invoke(self, function, web=OLD, frontend=FRONT, **options):
-        kwargs = dict(
-            runner=self.runner,
-            image_inspector=self.inspector,
-            smoke_probe=self.smoke,
-        )
+        kwargs = {
+            "runner": self.runner,
+            "image_inspector": self.inspector,
+            "smoke_probe": self.smoke,
+        }
         if function is updates.rollback_public_entry:
             return function(self.config_path, **kwargs)
         return function(
@@ -788,15 +791,8 @@ class PublicEntryUpdatesTests(unittest.TestCase):
                 with self.assertRaisesRegex(
                     updates.PublicEntryUpdateError,
                     "^public_entry_profile_stale$",
-                ) as caught:
+                ):
                     updates.verify_route_profile(entry, target)
-                report = cli._failure_report(
-                    caught.exception, "prepare-gateway"
-                )
-                self.assertEqual(
-                    report["error_code"], "public_entry_profile_stale"
-                )
-                self.assertIn("prepare-public-entry", report["remediation"])
                 path.write_text(original)
 
         policy = target / "deploy/config/public-entry/antibot/policy.json"
@@ -807,43 +803,6 @@ class PublicEntryUpdatesTests(unittest.TestCase):
             updates.PublicEntryUpdateError, "^public_entry_profile_stale$"
         ):
             updates.verify_route_profile(entry, target)
-        self.assert_older_cli_refuses_target_policy(entry, target)
-
-    def assert_older_cli_refuses_target_policy(self, entry, target):
-        errors = StringIO()
-        with (
-            patch.object(
-                updates, "ROUTE_ASSETS", ("apisix.yaml", "antibot-nginx.conf")
-            ),
-            patch.object(
-                product_config,
-                "load_config",
-                return_value=SimpleNamespace(native_public_entry=entry),
-            ),
-            patch.object(lifecycle, "revision"),
-            patch.object(
-                lifecycle, "_runtime_state", return_value=nullcontext()
-            ),
-            patch.object(
-                lifecycle,
-                "_track_source_step",
-                side_effect=AssertionError("stale seal reached preparation"),
-            ),
-            redirect_stderr(errors),
-        ):
-            status = cli.main(
-                [
-                    "--config",
-                    str(self.root / "product.json"),
-                    "prepare-gateway",
-                    "--target-source",
-                    str(target),
-                ]
-            )
-        self.assertEqual(status, 1)
-        report = json.loads(errors.getvalue())
-        self.assertEqual(report["error_code"], "public_entry_profile_stale")
-        self.assertIn("prepare-public-entry", report["remediation"])
 
     def test_live_same_host_public_web_blocks_before_preparation(self):
         self.use_native_profile()
@@ -1902,7 +1861,7 @@ class DeploymentFailureTests(unittest.TestCase):
     )
     generation = "a" * 64
     private_text = "fixture-cookie-and-token-content"
-    private_fields = {
+    private_fields: ClassVar[dict] = {
         "token": "fixture-bearer-value",
         "cookie": "fixture-session-value",
         "headers": {"Authorization": "fixture-header-value"},
@@ -2046,14 +2005,7 @@ class DeploymentFailureTests(unittest.TestCase):
                     returncode=0,
                 )
             if action == "rm":
-                if cleanup_fails:
-                    raise subprocess.CalledProcessError(
-                        5, argv, stderr=self.private_text
-                    )
-                self.assertEqual(
-                    set(argv[-len(self.roles) :]), set(self.roles)
-                )
-                ids.clear()
+                self.remove_services(argv, ids, cleanup_fails)
             if action == "up" and start_roles == tuple(argv[-len(affected) :]):
                 self.fail_start(stage, argv)
             if action == "stop":
@@ -2063,6 +2015,14 @@ class DeploymentFailureTests(unittest.TestCase):
             return SimpleNamespace(stdout=b"", stderr=b"", returncode=0)
 
         return run
+
+    def remove_services(self, argv, ids, cleanup_fails):
+        if cleanup_fails:
+            raise subprocess.CalledProcessError(
+                5, argv, stderr=self.private_text
+            )
+        self.assertEqual(set(argv[-len(self.roles) :]), set(self.roles))
+        ids.clear()
 
     def fail_start(self, stage, argv):
         if stage == "start_redis":

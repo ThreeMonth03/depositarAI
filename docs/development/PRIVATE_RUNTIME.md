@@ -62,7 +62,7 @@ source、固定 image IDs，以及對應的 container、network 與完成收據�
 
 推論部署依固定模型、reranker 完整來源與 GPU 執行配方識別。只改網站時，可重用
 已完成的 schema 2 推論紀錄，保留原 image ID、建置 revision 與封存素材；舊 schema 1
-runtime 須安排明確交接，不自動接管或改寫收據。詳見[應用映像與推論](PRODUCT_LIFECYCLE.md#應用映像key-與推論)。
+runtime 須安排明確交接，不自動接管或改寫收據。詳見[應用映像與推論](PRODUCT_LIFECYCLE.md#應用映像與推論)。
 
 Ownership 檢查盤點所有 running containers，包括尚未執行推論的 GPU claims，
 並核對 host compute PID。允許共用的既有服務須先證明 exact container ID、
@@ -157,22 +157,13 @@ Conversation API 的 readiness 實作：成功結果最多快取30秒，backend 
 
 ## 入口與交付邊界
 
-`start-release` 在私有候選內核對 runtime、模型暖機、GPU ownership、查詢權限、
-API readiness、兩輪搜尋與 reset。Gateway preparation 核對已完成的 release 與即時
-authority，不建立 release 服務或重跑模型驗收。Gateway activation 再核對接入的私有 website
-network 與 exact peers、實際 loopback 搜尋及 reset，最後才發布 active authority。
-單改路由檔或取得一項健康結果不足以完成切換。
+站台經 Helm release 交易與 refresh slot 驗證現役 API、目錄身分及入口。
+舊 Compose 封存與啟用的責任見[原始版本的交付邊界](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRIVATE_RUNTIME.md#入口與交付邊界)。
+前端測試使用[網站測試環境](../SEARCH_WEBSITE.md#website-fixtures)。
 
-已備妥主機、GPU、模型及產品設定時，`up-private` 串接 catalog 準備與首次私有啟用，
-正常入口使用 loopback 18083 埠；分段命令保留作診斷及明確的分段操作。
-它不接管既有啟用或已開始的應用準備流程，也不安裝主機軟體或下載模型。
-獨立 CPU 前端則使用 `scripts/search-web.sh`，連接既有 HTTPS Conversation API，
-入口使用 loopback 18081 埠；兩者的用途與設定見[網站服務設定](../SEARCH_WEBSITE.md#choose-a-runtime-entry-point)。
-
-完整產品的 `install`／`update`／`rollback` CLI 尚未提供。
-`package-product` 匯出交付素材；`restore-product` 核對素材及還原來源，
-新主機安裝、registry identity restore 與完整更新回退仍須另行完成，詳見
-[產品包還原](PRODUCT_RESTORE.md)。選用的[公眾入口](PUBLIC_ACCESS.md)有獨立的
+目前的站台交接依[站台回復與交接](../guide/operations.md#k3s-recovery)。
+既有 Compose 素材包的核對與還原見[產品包還原](PRODUCT_RESTORE.md)。
+選用的[公眾入口](PUBLIC_ACCESS.md)有獨立的
 CPU 入口維護流程，其 update／rollback 不代表整套產品更新。
 
 舊版本實機量測透過 Git／PR 查閱；目前服務的身分、健康與資源

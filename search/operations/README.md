@@ -1,14 +1,11 @@
 # Product operations domain
 
 `scripts/depositarai.py` launches the product CLI owned by [cli.py](cli.py).
-Operations code prepares and verifies
-metadata, catalogs, model services, releases and entry points with source-bound
-receipts. For first private activation on a host with Docker, GPUs and models
-already prepared, use `up-private` as described in the
-[operations guide](../../docs/guide/operations.md). Granular commands remain for
-diagnosis and explicit staged operations;
-[PRODUCT_LIFECYCLE.md](../../docs/development/PRODUCT_LIFECYCLE.md) owns their
-prerequisites, side effects and incomplete installer boundaries.
+Use the [operations guide](../../docs/guide/operations.md#k3s-offline-prep)
+to prepare the k3s site and
+[stage its catalog](../../docs/guide/operations.md#k3s-catalog-bootstrap).
+The CLI also supports offline metadata and catalog work with source-bound
+receipts.
 
 | Source | Responsibility |
 |---|---|
@@ -16,7 +13,6 @@ prerequisites, side effects and incomplete installer boundaries.
 | [config.py](config.py), [doctor.py](doctor.py) | Validate operator configuration and perform read-only preflight |
 | [state.py](state.py), [lifecycle.py](lifecycle.py) | Private state, operation locks/receipts, metadata lifecycle and first private activation orchestration |
 | [local_status.py](local_status.py) | Local preparation/activation records and recovery reasons; never live service health |
-| [refresh.py](refresh.py) | Compose refresh preflight and per-run receipts; `lifecycle.refresh_catalog` runs the existing steps |
 | [refresh_policy.py](refresh_policy.py) | Refresh change limits, diff review and busy receipts shared by both runtimes |
 | [metadata/](metadata/sync.py) | Public source acquisition, bounded sync and metadata cache |
 | [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |
@@ -26,16 +22,11 @@ prerequisites, side effects and incomplete installer boundaries.
 | [catalog/](catalog/execution.py) | Sealed source preparation, CPU runtime, import/reconciliation, permissions, projection, vector passes and leases |
 | [catalog/commands.py](catalog/commands.py) | Catalog text-command runner and stdout validation; command selection and runtime authority stay with callers |
 | [deployment/](deployment/composition.py) | Images/models, private release, gateway activation, product packages and offline restore |
-| [payload/](deployment/payload/collect.py) | Product collection, closed manifest policy, archive validation, export and offline restore |
+| [payload/](deployment/payload/plan.py) | Package manifest and archive validation |
 | [images/](deployment/images/staging.py) | Product image staging, controlled builds and completed source/image evidence; shared COPY/source contracts remain in source_bundle.py |
-| [images/retention.py](deployment/images/retention.py) | Retire staged sources that no state record names, keeping every source a reader of completed evidence uses |
-| [candidate/](deployment/candidate/controller.py), [batch/](deployment/candidate/batch/execution.py) | Shared-model CPU candidates, independently verified catalog authority and bounded private case capture |
 | [frontend/](deployment/frontend/policy.py) | CPU development website admission, trace mounts and retained monitor receipt handling |
 | [office_edge.py](deployment/office_edge.py), [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener verification, maintenance, configuration and reverse transport |
 | [edge_tls_assets.py](deployment/edge_tls_assets.py), [edge_tls.py](deployment/edge_tls.py) | Shared mTLS origin assets and legacy Docker origin sealing and ownership |
-| [release/controller.py](deployment/release/controller.py), [runtime.py](deployment/release/runtime.py), [probe.py](deployment/release/probe.py) | Private CPU release startup and completed-release verification; startup owns model and HTTP acceptance |
-| [gateway/preparation.py](deployment/gateway/preparation.py), [activation.py](deployment/gateway/activation.py) | Verify completed release authority without restarting services or repeating model acceptance; prepare routes and verify the routed website at first activation |
-| [gateway/runtime.py](deployment/gateway/runtime.py), [probe_runtime.py](deployment/gateway/probe_runtime.py) | Routing profile and bounded loopback HTTP acceptance; probes do not grant routing authority |
 | [deployment/runtime_docker.py](deployment/runtime_docker.py) | Shared local Docker client with fixed CLI environment, command/output accounting, client guards and bounded project container/network inventories; controllers retain runtime authority |
 | [deployment/process_identity.py](deployment/process_identity.py) | Pure process-start digest shared by inference, CPU release and gateway proofs; callers validate snapshots and own restart and acceptance policy |
 | [deployment/images/authority.py](deployment/images/authority.py) | Read and authenticate completed source/image evidence against the caller's source plan; no runtime mutation or GPU/model policy |
@@ -64,8 +55,6 @@ The catalog path still imports mixed modules required by the pinned recipe,
 including the existing model-volume module. Its Docker probe loads when
 the legacy volume operation calls it.
 
-The CLI keeps `--config … notice`, `--config … refresh-catalog` and
-`--config … stage-catalog` available through their original options.
 The k3s notice continues to use the shared record validation in
 [site_notice.py](../web/site_notice.py).
 
@@ -81,10 +70,7 @@ also check those edges when the k3s commands exercise the same modules.
 
 CLI and lifecycle orchestration depend on domain modules. Sealed bundle and embedding contracts live in [search/catalog](../catalog/README.md); this operations domain
 owns host preparation and runtime authority. Shared IO and metadata
-acquisition must not depend on deployment controllers. Deployment code such as
-[release/runtime.py](deployment/release/runtime.py) consumes verified catalog
-state and uses [catalog/client_lease.py](catalog/client_lease.py) to verify leases.
-The lease verifier imports deployment helpers from
+acquisition must not depend on deployment controllers. The lease verifier imports deployment helpers from
 [session_store.py](deployment/session_store.py) for project and network names and
 [source_bundle.py](deployment/source_bundle.py) for image environment parsing.
 A failed or uncertain receipt does not grant runtime authority, and a cached
@@ -129,13 +115,8 @@ live deployment is healthy.
 Public-entry unit tests mirror the source domain in
 [deployment/public_entry/](../../tests/unit/deployment/public_entry/); real OSS
 cases live in [integration/public_entry/](../../tests/integration/public_entry/).
-Gateway and private-release unit tests likewise live in
-[deployment/gateway/](../../tests/unit/deployment/gateway/) and
-[deployment/release/](../../tests/unit/deployment/release/).
 Standalone frontend unit tests live in
 [deployment/frontend/](../../tests/unit/deployment/frontend/).
-Shared-model candidate and batch unit tests live in
-[deployment/candidate/](../../tests/unit/deployment/candidate/).
 
 Follow [private runtime](../../docs/development/PRIVATE_RUNTIME.md),
 [catalog reuse](../../docs/development/CATALOG_CACHE.md),

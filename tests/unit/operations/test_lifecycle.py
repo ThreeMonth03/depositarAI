@@ -5,7 +5,6 @@ from __future__ import annotations
 import errno
 import json
 import os
-import subprocess
 import tempfile
 import unittest
 from dataclasses import replace
@@ -14,19 +13,11 @@ from unittest.mock import patch
 
 from search.operations import cli, lifecycle, state
 from search.operations.config import GPUConfig, ProductConfig
+from search.operations.shared import persistent_usage
 from search.operations.state import locked_state, operation
 from tests.unit.operations.metadata.fixtures import keyset_page
 
 REVISION = "a" * 40
-
-
-def staged_images(reranker_source_sha256="c" * 64):
-    """Return the part of an image-staging result build-images reads."""
-    return {
-        "status": "images_staged",
-        "active_changed": False,
-        "images": {"reranker": {"source_sha256": reranker_source_sha256}},
-    }
 
 
 def dataset():
@@ -82,7 +73,6 @@ class ProductLifecycleTests(unittest.TestCase):
         )
         value = lifecycle.status(self.config)
         self.assertEqual("staged", value["status"])
-        self.assertIsNone(value["active_release"])
         self.assertFalse(value["runtime_verified"])
         self.assertEqual(REVISION, value["candidate"]["source_revision"])
         self.assertTrue(
@@ -101,7 +91,7 @@ class ProductLifecycleTests(unittest.TestCase):
             "failed", {item["status"] for item in value["operations"]}
         )
 
-    def test_invalid_profile_set_keeps_previous_candidate_for_sync_and_stage(
+    def test_invalid_profile_set_keeps_previous_candidate_for_sync(
         self,
     ):
         from search.operations.catalog import backend
@@ -111,22 +101,17 @@ class ProductLifecycleTests(unittest.TestCase):
         invalid = self.root / ("profile-set-" + "a" * 64 + ".json")
         invalid.write_bytes(b"{}")
         invalid.chmod(0o600)
-        for action in (self.sync, self.stage):
-            with (
-                self.subTest(action=action.__name__),
-                patch.object(
-                    backend, "prepare", side_effect=AssertionError("runtime")
-                ),
-                self.assertRaises(ProfileSetError),
-            ):
-                action(profile_set=invalid)
-            value = lifecycle.status(self.config)
-            self.assertEqual(
-                first["bundle_id"], value["candidate"]["bundle_id"]
-            )
-            self.assertIsNone(value["active_release"])
+        with (
+            patch.object(
+                backend, "prepare", side_effect=AssertionError("runtime")
+            ),
+            self.assertRaises(ProfileSetError),
+        ):
+            self.sync(profile_set=invalid)
+        value = lifecycle.status(self.config)
+        self.assertEqual(first["bundle_id"], value["candidate"]["bundle_id"])
 
-    def test_profile_baseline_reaches_sync_and_stage_without_candidate_loss(
+    def test_profile_baseline_reaches_sync_without_candidate_loss(
         self,
     ):
         from search.operations.catalog import backend
@@ -139,33 +124,30 @@ class ProductLifecycleTests(unittest.TestCase):
         invalid = self.root / ("profile-set-" + "b" * 64 + ".json")
         invalid.write_bytes(b"{}")
         invalid.chmod(0o600)
-        for action in (self.sync, self.stage):
-            with (
-                self.subTest(action=action.__name__),
-                patch.object(
-                    catalog_sync, "sync", wraps=catalog_sync.sync
-                ) as sync,
-                patch.object(
-                    backend, "prepare", side_effect=AssertionError("runtime")
-                ) as prepare,
-            ):
-                with self.assertRaises(ProfileSetError):
-                    action(
-                        profile_set=invalid,
-                        profile_baseline_bundle=baseline,
-                    )
-                sync.assert_called_once()
-                self.assertEqual(invalid, sync.call_args.kwargs["profile_set"])
-                self.assertEqual(
-                    baseline,
-                    sync.call_args.kwargs["profile_baseline_bundle"],
+        with (
+            patch.object(
+                catalog_sync, "sync", wraps=catalog_sync.sync
+            ) as sync,
+            patch.object(
+                backend, "prepare", side_effect=AssertionError("runtime")
+            ) as prepare,
+        ):
+            with self.assertRaises(ProfileSetError):
+                self.sync(
+                    profile_set=invalid,
+                    profile_baseline_bundle=baseline,
                 )
-                prepare.assert_not_called()
+            sync.assert_called_once()
+            self.assertEqual(invalid, sync.call_args.kwargs["profile_set"])
             self.assertEqual(
-                previous,
-                (self.config.state_root / "candidate.json").read_bytes(),
+                baseline,
+                sync.call_args.kwargs["profile_baseline_bundle"],
             )
-            self.assertIsNone(lifecycle.status(self.config)["active_release"])
+            prepare.assert_not_called()
+        self.assertEqual(
+            previous,
+            (self.config.state_root / "candidate.json").read_bytes(),
+        )
 
     def test_config_identity_change_rejected_but_ttl_change_allowed(self):
         self.sync()
@@ -460,6 +442,50 @@ class ProductLifecycleTests(unittest.TestCase):
                 store.write("test.json", {"value": 2})
             self.assertEqual({"value": 1}, store.read("test.json"))
 
+    def test_receipt_budget_rejects_new_intent_before_running_operation(self):
+        with (
+            locked_state(self.config, create=True) as store,
+            patch.object(persistent_usage, "RECEIPT_BYTES", 1),
+            self.assertRaisesRegex(
+                ValueError, "product_operation_retention_limit"
+            ),
+            state.operation(store, "sync", REVISION),
+        ):
+            self.fail("operation ran without room for its receipt")
+        self.assertFalse(any(self.config.state_root.glob("op-*")))
+
+    def test_abandoned_receipt_temporary_counts_against_locked_budget(self):
+        with locked_state(self.config, create=True) as store:
+            pending = store.root / ".record-interrupted"
+            pending.write_bytes(b"x" * 256)
+            with (
+                patch.object(
+                    persistent_usage, "RECEIPT_BYTES", 2 * state.MAX_BYTES
+                ),
+                self.assertRaisesRegex(
+                    ValueError, "product_operation_retention_limit"
+                ),
+                state.operation(store, "sync", REVISION),
+            ):
+                self.fail("operation ran with unbudgeted receipt bytes")
+            self.assertFalse(any(self.config.state_root.glob("op-*")))
+
+    def test_sync_failure_companion_counts_against_locked_receipt_budget(self):
+        with locked_state(self.config, create=True) as store:
+            store.write(
+                state.sync_failure_name("a" * 32), {"schema_version": 1}
+            )
+            with (
+                patch.object(
+                    persistent_usage, "RECEIPT_BYTES", 2 * state.MAX_BYTES
+                ),
+                self.assertRaisesRegex(
+                    ValueError, "product_operation_retention_limit"
+                ),
+                state.operation(store, "sync", REVISION),
+            ):
+                self.fail("operation ran with an unbudgeted failure record")
+
     def test_non_object_operation_receipt_is_rejected(self):
         with locked_state(self.config, create=True) as store:
             store.write("op-" + "a" * 32 + ".json", [])
@@ -476,11 +502,9 @@ class ProductLifecycleTests(unittest.TestCase):
 
     def test_preoperation_source_change_leaves_staged_state_intact(self):
         for action in (
-            lifecycle.start_inference,
-            lifecycle.start_release,
-            lifecycle.prepare_gateway,
-            lifecycle.activate_gateway,
-            lifecycle.build_images,
+            lifecycle.prepare_query,
+            lifecycle.start_index,
+            lifecycle.build_catalog_images,
         ):
             with self.subTest(action=action.__name__):
                 config = replace(
@@ -642,120 +666,7 @@ class ProductLifecycleTests(unittest.TestCase):
         with self.assertRaises(SystemExit), patch("sys.stderr"):
             cli.parser().parse_args(["--config", "/config.json", "install"])
 
-    def test_image_builder_runs_inside_marked_product_lock_and_receipt(self):
-        from search.operations.deployment.images import (
-            staging as image_staging,
-        )
-
-        def stage(config, store, source_revision, **options):
-            self.assertIs(config, self.config)
-            self.assertEqual(REVISION, source_revision)
-            self.assertEqual(
-                {
-                    "repo_root": lifecycle.ROOT,
-                    "source_runner": None,
-                    "docker_runner": None,
-                },
-                options,
-            )
-            with self.assertRaisesRegex(ValueError, "busy"):
-                with locked_state(config):
-                    self.fail("image build did not retain product lock")
-            self.assertEqual(
-                "started",
-                json.loads(next(store.root.glob("op-*.json")).read_text())[
-                    "status"
-                ],
-            )
-            return staged_images()
-
-        with patch.object(
-            image_staging, "stage_product_images", side_effect=stage
-        ):
-            report = lifecycle.build_images(self.config)
-        self.assertEqual("images_staged", report["status"])
-        self.assertNotIn("catalog_compatibility", report)
-        state = lifecycle.status(self.config)
-        self.assertIsNone(state["active_release"])
-        self.assertEqual("build-images", state["operations"][0]["operation"])
-        self.assertEqual("staged", state["operations"][0]["status"])
-
-    def build_inference_slot(self, reranker_source_sha256):
-        from search.operations.deployment.images import staging
-
-        with patch.object(
-            staging,
-            "stage_product_images",
-            return_value=staged_images(reranker_source_sha256),
-        ):
-            return lifecycle.build_images(self.config)["inference_slot"]
-
-    def record_inference(self, project):
-        with locked_state(self.config, create=True) as store:
-            store.write(
-                "inference-candidate.json", {"project": project}, replace=True
-            )
-
-    def test_build_images_names_the_inference_slot_an_outage_stops(self):
-        from search.operations.deployment import inference
-
-        current = inference.planned_slot(self.config, REVISION, "c" * 64)
-        changed = inference.planned_slot(self.config, REVISION, "d" * 64)
-        self.assertNotEqual(current, changed)
-        self.assertEqual(
-            {
-                "planned": current,
-                "recorded": None,
-                "new_slot_required": True,
-                "to_stop": None,
-            },
-            self.build_inference_slot("c" * 64),
-        )
-        self.record_inference("depositar-ai-" + current)
-        self.assertEqual(
-            {
-                "planned": current,
-                "recorded": current,
-                "new_slot_required": False,
-                "to_stop": None,
-            },
-            self.build_inference_slot("c" * 64),
-        )
-        # A changed reranker source plans another slot; the recorded one
-        # still holds the GPUs until stop-inference.
-        self.assertEqual(
-            {
-                "planned": changed,
-                "recorded": current,
-                "new_slot_required": True,
-                "to_stop": current,
-            },
-            self.build_inference_slot("d" * 64),
-        )
-
-    def test_build_images_refuses_an_invalid_inference_record(self):
-        for project in (
-            "inference-0123456789ab",
-            "depositar-ai-release-0123456789ab",
-            "depositar-ai-inference-0123456789ab/..",
-            None,
-        ):
-            with self.subTest(project=project):
-                self.record_inference(project)
-                with self.assertRaisesRegex(
-                    lifecycle.ProductLifecycleError,
-                    "^product_inference_candidate_invalid$",
-                ):
-                    self.build_inference_slot("c" * 64)
-        operations = lifecycle.status(self.config)["operations"]
-        self.assertEqual(
-            {("build-images", "failed")},
-            {(row["operation"], row["status"]) for row in operations},
-        )
-
-    def test_prepare_secrets_reuses_private_key_without_metadata(
-        self,
-    ):
+    def test_prepare_secrets_reuses_private_key_without_metadata(self):
         from search.operations.deployment import credentials
 
         with patch.object(
@@ -773,7 +684,6 @@ class ProductLifecycleTests(unittest.TestCase):
         )
         state = lifecycle.status(self.config)
         self.assertIsNone(state["candidate"])
-        self.assertIsNone(state["active_release"])
         self.assertEqual(2, len(state["operations"]))
         self.assertTrue(
             all(
@@ -824,7 +734,6 @@ class ProductLifecycleTests(unittest.TestCase):
             lifecycle.prepare_secrets(self.config)
         value = lifecycle.status(self.config)
         self.assertEqual("failed", value["operations"][0]["status"])
-        self.assertIsNone(value["active_release"])
         self.assertEqual(
             {credentials.STARTED},
             set(os.listdir(self.config.state_root / "secrets")),
@@ -860,85 +769,6 @@ class ProductLifecycleTests(unittest.TestCase):
             },
         )
 
-    def test_inference_start_retains_product_lock_and_durable_operation(self):
-        from search.operations.deployment import inference
-
-        self.sync()
-
-        def start(config, store, revision, **options):
-            self.assertIs(config, self.config)
-            self.assertEqual(REVISION, revision)
-            self.assertEqual(
-                {
-                    "repo_root": lifecycle.ROOT,
-                    "source_runner": None,
-                    "docker_runner": None,
-                    "gpu_runner": None,
-                },
-                options,
-            )
-            with self.assertRaisesRegex(ValueError, "busy"):
-                with locked_state(config):
-                    self.fail("inference startup did not retain product lock")
-            records = [
-                json.loads(path.read_text())
-                for path in store.root.glob("op-*.json")
-            ]
-            self.assertEqual(
-                ["started"],
-                [
-                    row["status"]
-                    for row in records
-                    if row["operation"] == "start-inference"
-                ],
-            )
-            return {
-                "status": "runtime_running",
-                "active_changed": False,
-                "model_warmup_verified": False,
-            }
-
-        with patch.object(
-            inference, "start_private_inference", side_effect=start
-        ):
-            report = lifecycle.start_inference(self.config)
-        self.assertEqual("runtime_running", report["status"])
-        self.assertFalse(report["model_warmup_verified"])
-        state = lifecycle.status(self.config)
-        self.assertIsNone(state["active_release"])
-        self.assertEqual(
-            ["staged"],
-            [
-                row["status"]
-                for row in state["operations"]
-                if row["operation"] == "start-inference"
-            ],
-        )
-
-    def test_failed_inference_start_is_not_success_or_live_activation(self):
-        from search.operations.deployment import inference
-
-        self.sync()
-        with (
-            patch.object(
-                inference,
-                "start_private_inference",
-                side_effect=inference.InferenceError("private_fixed_failure"),
-            ),
-            self.assertRaises(inference.InferenceError),
-        ):
-            lifecycle.start_inference(self.config)
-        state = lifecycle.status(self.config)
-        self.assertIsNone(state["active_release"])
-        self.assertEqual(
-            ["failed"],
-            [
-                row["status"]
-                for row in state["operations"]
-                if row["operation"] == "start-inference"
-            ],
-        )
-
     def test_query_preparation_requires_bound_candidate_and_product_lock(self):
         from search.operations.catalog import query
 
@@ -960,7 +790,6 @@ class ProductLifecycleTests(unittest.TestCase):
                 "query-ready", lifecycle.prepare_query(self.config)["status"]
             )
         value = lifecycle.status(self.config)
-        self.assertIsNone(value["active_release"])
         self.assertFalse(value["runtime_verified"])
         self.assertEqual(
             "query-ready",
@@ -973,220 +802,6 @@ class ProductLifecycleTests(unittest.TestCase):
             {item["operation"] for item in value["operations"]},
         )
 
-    def test_release_start_retains_lock_binds_candidate_and_passes_runners(
-        self,
-    ):
-        from search.operations.deployment.release import controller as release
-
-        plan = self.stage_index_plan()
-        runners = {
-            name: object()
-            for name in (
-                "source_runner",
-                "docker_runner",
-                "catalog_runner",
-                "gpu_runner",
-            )
-        }
-
-        def start(config, store, revision, actual_plan, **options):
-            self.assertIs(config, self.config)
-            self.assertEqual(REVISION, revision)
-            self.assertEqual(plan, actual_plan)
-            self.assertEqual({"repo_root": lifecycle.ROOT, **runners}, options)
-            with self.assertRaisesRegex(ValueError, "busy"):
-                with locked_state(config):
-                    self.fail("release startup did not retain product lock")
-            receipts = [
-                json.loads(path.read_text())
-                for path in store.root.glob("op-*.json")
-            ]
-            self.assertEqual(
-                ["started"],
-                [
-                    row["status"]
-                    for row in receipts
-                    if row["operation"] == "start-release"
-                ],
-            )
-            return {
-                "status": "private_release_running",
-                "active_changed": False,
-                "gateway_started": False,
-            }
-
-        with patch.object(release, "start_private_release", side_effect=start):
-            report = lifecycle.start_release(self.config, **runners)
-        self.assertEqual("private_release_running", report["status"])
-        self.assertFalse(report["gateway_started"])
-        state = lifecycle.status(self.config)
-        self.assertIsNone(state["active_release"])
-        self.assertFalse(state["runtime_verified"])
-        receipt = next(
-            row
-            for row in state["operations"]
-            if row["operation"] == "start-release"
-        )
-        self.assertEqual("staged", receipt["status"])
-        self.assertEqual(state["candidate"]["bundle_id"], receipt["bundle_id"])
-        self.assertEqual(
-            state["candidate"]["manifest_sha256"], receipt["manifest_sha256"]
-        )
-
-    def test_release_rejects_old_candidate_or_plan_before_start(self):
-        from search.operations.deployment.release import controller as release
-
-        for filename, key in (
-            ("candidate.json", "source_revision"),
-            ("index-candidate.json", "revision"),
-        ):
-            with self.subTest(filename=filename):
-                self.sync()
-                candidate = lifecycle.status(self.config)["candidate"]
-                plan = {
-                    "schema_version": 1,
-                    "revision": REVISION,
-                    **{
-                        key: candidate[key]
-                        for key in (
-                            "bundle_path",
-                            "manifest_sha256",
-                            "document_count",
-                        )
-                    },
-                }
-                with locked_state(self.config) as store:
-                    store.write("index-candidate.json", plan, replace=True)
-                    value = store.read(filename)
-                    value[key] = "b" * 40
-                    store.write(filename, value, replace=True)
-                with patch.object(release, "start_private_release") as start:
-                    with self.assertRaises(ValueError):
-                        lifecycle.start_release(self.config)
-                start.assert_not_called()
-                self.assertIsNone(
-                    lifecycle.status(self.config)["active_release"]
-                )
-
-    def test_failed_release_start_leaves_failed_operation_and_no_activation(
-        self,
-    ):
-        from search.operations.deployment.release import controller as release
-
-        self.stage_index_plan()
-        with (
-            patch.object(
-                release,
-                "start_private_release",
-                side_effect=ValueError("private_failure"),
-            ),
-            self.assertRaises(ValueError),
-        ):
-            lifecycle.start_release(self.config)
-        state = lifecycle.status(self.config)
-        self.assertIsNone(state["active_release"])
-        self.assertEqual(
-            ["failed"],
-            [
-                row["status"]
-                for row in state["operations"]
-                if row["operation"] == "start-release"
-            ],
-        )
-
-    def test_release_source_change_after_start_cannot_publish_success(self):
-        from search.operations.deployment.release import controller as release
-
-        self.stage_index_plan()
-        with (
-            patch.object(
-                release,
-                "start_private_release",
-                return_value={"status": "runtime_running"},
-            ),
-            patch.object(
-                lifecycle,
-                "revision",
-                side_effect=[REVISION, REVISION, "b" * 40],
-            ),
-            self.assertRaisesRegex(ValueError, "invocation_source_changed"),
-        ):
-            lifecycle.start_release(self.config)
-        self.assertEqual(
-            ["failed"],
-            [
-                row["status"]
-                for row in lifecycle.status(self.config)["operations"]
-                if row["operation"] == "start-release"
-            ],
-        )
-
-    def test_gateway_prepare_retains_lock_and_only_stages_candidate_receipt(
-        self,
-    ):
-        from search.operations.deployment.gateway import preparation as gateway
-
-        plan = self.stage_index_plan()
-
-        def prepare(config, store, revision, actual_plan, **options):
-            self.assertEqual(
-                (self.config, REVISION, plan), (config, revision, actual_plan)
-            )
-            with self.assertRaisesRegex(ValueError, "busy"):
-                with locked_state(config):
-                    self.fail(
-                        "gateway preparation did not retain product lock"
-                    )
-            rows = [
-                json.loads(path.read_bytes())
-                for path in store.root.glob("op-*.json")
-            ]
-            self.assertEqual(
-                ["started"],
-                [
-                    row["status"]
-                    for row in rows
-                    if row["operation"] == "prepare-gateway"
-                ],
-            )
-            return {
-                "status": "gateway_prepared",
-                "activation_performed": False,
-                "active_changed": False,
-            }
-
-        with patch.object(gateway, "prepare_gateway", side_effect=prepare):
-            result = lifecycle.prepare_gateway(self.config)
-        self.assertFalse(result["activation_performed"])
-        receipts = lifecycle.status(self.config)["operations"]
-        receipt = next(
-            row for row in receipts if row["operation"] == "prepare-gateway"
-        )
-        self.assertEqual("staged", receipt["status"])
-        self.assertEqual(plan["manifest_sha256"], receipt["manifest_sha256"])
-        self.assertFalse(receipt["active_changed"])
-
-    def test_gateway_wrong_candidate_source_is_rejected_before_prepare(self):
-        from search.operations.deployment.gateway import preparation as gateway
-
-        self.stage_index_plan()
-        with locked_state(self.config) as store:
-            candidate = store.read("candidate.json")
-            candidate["source_revision"] = "b" * 40
-            store.write("candidate.json", candidate, replace=True)
-        with patch.object(gateway, "prepare_gateway") as prepare:
-            with self.assertRaisesRegex(
-                ValueError, "gateway_candidate_source_changed"
-            ):
-                lifecycle.prepare_gateway(self.config)
-        prepare.assert_not_called()
-        receipt = next(
-            row
-            for row in lifecycle.status(self.config)["operations"]
-            if row["operation"] == "prepare-gateway"
-        )
-        self.assertEqual("failed", receipt["status"])
-
     def stage_candidate_from(self, staged_revision):
         plan = self.stage_index_plan()
         with locked_state(self.config) as store:
@@ -1195,267 +810,30 @@ class ProductLifecycleTests(unittest.TestCase):
             store.write("candidate.json", candidate, replace=True)
         return plan
 
-    def test_compatible_candidate_from_another_revision_is_reused(self):
-        from search.operations.catalog import backend
-        from search.operations.deployment.gateway import preparation as gateway
-        from search.operations.deployment.release import controller as release
-
-        plan = self.stage_candidate_from("b" * 40)
-        proof = {
-            "from_revision": "b" * 40,
-            "to_revision": REVISION,
-            "inputs": [
-                {"path": "search/catalog/bundle.py", "mode": "bytes"},
-            ],
-        }
-        runner = object()
-        for name, owner, function, status in (
-            (
-                "start_release",
-                release,
-                "start_private_release",
-                "private_release_running",
-            ),
-            (
-                "prepare_gateway",
-                gateway,
-                "prepare_gateway",
-                "gateway_prepared",
-            ),
-        ):
-            with self.subTest(command=name):
-                with (
-                    patch.object(
-                        backend, "validate_compatibility", return_value=proof
-                    ) as validate,
-                    patch.object(
-                        owner,
-                        function,
-                        return_value={
-                            "status": status,
-                            "active_changed": False,
-                            "activation_performed": False,
-                            "gateway_started": False,
-                        },
-                    ) as start,
-                ):
-                    report = getattr(lifecycle, name)(
-                        self.config, catalog_runner=runner
-                    )
-                validate.assert_called_once_with(
-                    {"revision": "b" * 40},
-                    repo_root=lifecycle.ROOT,
-                    revision=REVISION,
-                    runner=runner,
-                )
-                self.assertEqual(plan, start.call_args.args[3])
-                self.assertEqual(proof, report["catalog_compatibility"])
-                receipt = [
-                    row
-                    for row in lifecycle.status(self.config)["operations"]
-                    if row["operation"] == name.replace("_", "-")
-                ][-1]
-                self.assertEqual("staged", receipt["status"])
-                self.assertEqual(
-                    "b" * 40, receipt["candidate_source_revision"]
-                )
-
-    def test_same_revision_candidate_records_no_compatibility_proof(self):
-        from search.operations.catalog import backend
-        from search.operations.deployment.release import controller as release
-
-        self.stage_index_plan()
-        with (
-            patch.object(backend, "validate_compatibility") as validate,
-            patch.object(
-                release,
-                "start_private_release",
-                return_value={
-                    "status": "private_release_running",
-                    "active_changed": False,
-                    "gateway_started": False,
-                },
-            ),
-        ):
-            report = lifecycle.start_release(self.config)
-        validate.assert_not_called()
-        self.assertNotIn("catalog_compatibility", report)
-        receipt = next(
-            row
-            for row in lifecycle.status(self.config)["operations"]
-            if row["operation"] == "start-release"
-        )
-        self.assertNotIn("candidate_source_revision", receipt)
-
-    def test_catalog_changing_revision_is_refused_before_start(self):
-        from search.operations.catalog import backend, commands
-        from search.operations.deployment.gateway import activation
-        from search.operations.deployment.gateway import preparation as gateway
-        from search.operations.deployment.images import staging
-        from search.operations.deployment.release import controller as release
-
-        self.stage_candidate_from("b" * 40)
-        for error in (
-            backend.IncompatibleCatalog("catalog data recipe changed"),
-            commands.BackendError("missing history"),
-        ):
-            for name, owner, function, code in (
-                # An upgrade builds images before stopping the live site.
-                (
-                    "build_images",
-                    staging,
-                    "stage_product_images",
-                    "product_release_candidate_source_changed",
-                ),
-                (
-                    "start_release",
-                    release,
-                    "start_private_release",
-                    "product_release_candidate_source_changed",
-                ),
-                (
-                    "prepare_gateway",
-                    gateway,
-                    "prepare_gateway",
-                    "product_gateway_candidate_source_changed",
-                ),
-                (
-                    "activate_gateway",
-                    activation,
-                    "activate_gateway",
-                    "product_gateway_candidate_source_changed",
-                ),
-            ):
-                with self.subTest(error=type(error), command=name):
-                    with (
-                        patch.object(
-                            backend,
-                            "validate_compatibility",
-                            side_effect=error,
-                        ),
-                        patch.object(owner, function) as start,
-                        self.assertRaises(
-                            lifecycle.ProductLifecycleError
-                        ) as raised,
-                    ):
-                        getattr(lifecycle, name)(self.config)
-                    self.assertEqual((code,), raised.exception.args)
-                    self.assertIsNone(raised.exception.__cause__)
-                    start.assert_not_called()
-        self.assertIsNone(lifecycle.status(self.config)["active_release"])
-
-    def test_build_images_accepts_a_compatible_candidate(self):
-        from search.operations.catalog import backend
-        from search.operations.deployment.images import staging
-
-        self.stage_candidate_from("b" * 40)
-        proof = {
-            "from_revision": "b" * 40,
-            "to_revision": REVISION,
-            "inputs": [
-                {"path": "search/catalog/bundle.py", "mode": "bytes"},
-            ],
-        }
-        runner = object()
-        with (
-            patch.object(
-                backend, "validate_compatibility", return_value=proof
-            ) as compatible,
-            patch.object(
-                staging,
-                "stage_product_images",
-                return_value=staged_images(),
-            ) as stage,
-        ):
-            report = lifecycle.build_images(self.config, catalog_runner=runner)
-        self.assertEqual("images_staged", report["status"])
-        self.assertEqual(proof, report["catalog_compatibility"])
-        compatible.assert_called_once_with(
-            {"revision": "b" * 40},
-            repo_root=lifecycle.ROOT,
-            revision=REVISION,
-            runner=runner,
-        )
-        stage.assert_called_once()
-        receipt = next(
-            row
-            for row in lifecycle.status(self.config)["operations"]
-            if row["operation"] == "build-images"
-        )
-        self.assertEqual("b" * 40, receipt["candidate_source_revision"])
-        self.assertNotIn("catalog_compatibility", receipt)
-
-        with locked_state(self.config) as store:
-            candidate = store.read("candidate.json")
-            candidate["source_revision"] = REVISION
-            store.write("candidate.json", candidate, replace=True)
-        with (
-            patch.object(backend, "validate_compatibility") as compatible,
-            patch.object(
-                staging,
-                "stage_product_images",
-                return_value=staged_images(),
-            ),
-        ):
-            report = lifecycle.build_images(self.config)
-        compatible.assert_not_called()
-        self.assertNotIn("catalog_compatibility", report)
-
-    def test_gateway_report_prints_phase_timings_without_persisting_them(
-        self,
-    ):
-        from search.operations.deployment.gateway import preparation as gateway
-        from search.operations.shared import phase_timer
-
-        self.stage_index_plan()
-
-        def prepare(*_arguments, **_options):
-            with phase_timer.phase("query_authority"):
-                pass
-            return {
-                "status": "gateway_prepared",
-                "activation_performed": False,
-                "active_changed": False,
-            }
-
-        with patch.object(gateway, "prepare_gateway", side_effect=prepare):
-            report = lifecycle.prepare_gateway(self.config)
-        self.assertEqual(
-            {"catalog_compatibility", "catalog_plan", "query_authority"},
-            set(report["phase_timings"]),
-        )
-        self.assertEqual(
-            1, report["phase_timings"]["query_authority"]["count"]
-        )
-        receipt = next(
-            row
-            for row in lifecycle.status(self.config)["operations"]
-            if row["operation"] == "prepare-gateway"
-        )
-        self.assertNotIn("phase_timings", receipt)
-
     def test_receipt_rejects_forged_candidate_source_revision(self):
         self.stage_index_plan()
         for forged in (REVISION, "B" * 40, 7):
-            with self.subTest(forged=forged):
-                with locked_state(self.config) as store:
-                    name = "op-" + "f" * 32 + ".json"
-                    store.write(
-                        name,
-                        {
-                            "schema_version": 1,
-                            "operation": "start-release",
-                            "source_revision": REVISION,
-                            "status": "staged",
-                            "active_changed": False,
-                            "candidate_source_revision": forged,
-                        },
-                        replace=True,
-                    )
-                    with self.assertRaisesRegex(
-                        ValueError, "product_operation_receipt_invalid"
-                    ):
-                        state.operation_receipts(store)
+            with (
+                self.subTest(forged=forged),
+                locked_state(self.config) as store,
+            ):
+                name = "op-" + "f" * 32 + ".json"
+                store.write(
+                    name,
+                    {
+                        "schema_version": 1,
+                        "operation": "start-release",
+                        "source_revision": REVISION,
+                        "status": "staged",
+                        "active_changed": False,
+                        "candidate_source_revision": forged,
+                    },
+                    replace=True,
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "product_operation_receipt_invalid"
+                ):
+                    state.operation_receipts(store)
 
     def test_vector_failure_receipt_keeps_only_reviewed_error_codes(self):
         from search.operations.catalog.policy import (
@@ -1465,9 +843,11 @@ class ProductLifecycleTests(unittest.TestCase):
         code = "catalog_direct_index_schema_mismatch"
         with locked_state(self.config, create=True) as store:
             for reason in (code, "private-response-not-for-output"):
-                with self.assertRaises(CatalogRuntimeError):
-                    with state.operation(store, "build-vectors", REVISION):
-                        raise CatalogRuntimeError(reason)
+                with (
+                    self.assertRaises(CatalogRuntimeError),
+                    state.operation(store, "build-vectors", REVISION),
+                ):
+                    raise CatalogRuntimeError(reason)
             receipts = state.operation_receipts(store)
             self.assertEqual(2, len(receipts))
             self.assertTrue(all(row["status"] == "failed" for row in receipts))
@@ -1475,108 +855,13 @@ class ProductLifecycleTests(unittest.TestCase):
                 [code, None], [row.get("error_code") for row in receipts]
             )
 
-    def test_gateway_activation_keeps_lock_and_records_pointer_change(
-        self,
-    ):
-        from search.operations.deployment.gateway import (
-            activation as gateway_activation,
-        )
-
-        plan = self.stage_index_plan()
-
-        def activate(config, store, revision, actual_plan, **options):
-            self.assertEqual(
-                (self.config, REVISION, plan), (config, revision, actual_plan)
-            )
-            with self.assertRaisesRegex(ValueError, "busy"):
-                with locked_state(config):
-                    self.fail("activation did not retain product lock")
-            store.write("active.json", {"revision": revision})
-            return {
-                "status": "gateway_active",
-                "active_changed": True,
-                "activation_performed": True,
-                "confers_runtime_authority": True,
-            }
-
-        with patch.object(
-            gateway_activation, "activate_gateway", side_effect=activate
-        ):
-            result = lifecycle.activate_gateway(self.config)
-        self.assertTrue(result["active_changed"])
-        receipt = next(
-            row
-            for row in lifecycle.status(self.config)["operations"]
-            if row["operation"] == "activate-gateway"
-        )
-        self.assertEqual("staged", receipt["status"])
-        self.assertTrue(receipt["active_changed"])
-
-    def test_gateway_activation_failure_preserves_false_changed_receipt(self):
-        from search.operations.deployment.gateway import (
-            activation as gateway_activation,
-        )
-
-        self.stage_index_plan()
-        with patch.object(
-            gateway_activation,
-            "activate_gateway",
-            side_effect=ValueError("blocked"),
-        ):
-            with self.assertRaises(ValueError):
-                lifecycle.activate_gateway(self.config)
-        receipt = next(
-            row
-            for row in lifecycle.status(self.config)["operations"]
-            if row["operation"] == "activate-gateway"
-        )
-        self.assertEqual("failed", receipt["status"])
-        self.assertFalse(receipt["active_changed"])
-        self.assertFalse((self.config.state_root / "active.json").exists())
-
-    def test_gateway_activation_requires_exact_true_for_success_receipt(
-        self,
-    ):
-        from search.operations.deployment.gateway import (
-            activation as gateway_activation,
-        )
-
-        self.stage_index_plan()
-        for changed in (False, 1):
-            with (
-                self.subTest(changed=changed),
-                patch.object(
-                    gateway_activation,
-                    "activate_gateway",
-                    return_value={
-                        "status": "gateway_active",
-                        "active_changed": changed,
-                        "activation_performed": True,
-                        "confers_runtime_authority": True,
-                    },
-                ),
-            ):
-                with self.assertRaisesRegex(
-                    ValueError, "activation_result_invalid"
-                ):
-                    lifecycle.activate_gateway(self.config)
-        receipts = [
-            row
-            for row in lifecycle.status(self.config)["operations"]
-            if row["operation"] == "activate-gateway"
-        ]
-        self.assertTrue(
-            all(
-                row["status"] == "failed" and row["active_changed"] is False
-                for row in receipts
-            )
-        )
-
     def test_non_activation_receipt_cannot_claim_changed_pointer(self):
         self.stage_index_plan()
-        with locked_state(self.config) as store:
-            with operation(store, "prepare-gateway", REVISION) as outcome:
-                outcome["active_changed"] = True
+        with (
+            locked_state(self.config) as store,
+            operation(store, "prepare-gateway", REVISION) as outcome,
+        ):
+            outcome["active_changed"] = True
         with self.assertRaisesRegex(ValueError, "operation_receipt_invalid"):
             lifecycle.status(self.config)
 
@@ -1607,11 +892,6 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_new_cli_commands_dispatch_without_exposing_public_install(self):
         for command, action in (
             ("prepare-secrets", "prepare_secrets"),
-            ("start-inference", "start_inference"),
-            ("start-release", "start_release"),
-            ("prepare-gateway", "prepare_gateway"),
-            ("activate-gateway", "activate_gateway"),
-            ("build-images", "build_images"),
             ("build-catalog-images", "build_catalog_images"),
             ("prepare-query", "prepare_query"),
         ):
@@ -1685,45 +965,6 @@ class ProductLifecycleTests(unittest.TestCase):
                         ),
                     )
                 rejected.assert_not_called()
-
-    def test_package_cli_defaults_to_models_and_allows_external(
-        self,
-    ):
-        for flags, bundled in (([], True), (["--external-models"], False)):
-            with (
-                self.subTest(flags=flags),
-                patch(
-                    "search.operations.config.load_config",
-                    return_value=self.config,
-                ),
-                patch.object(
-                    lifecycle,
-                    "package_product",
-                    return_value={"status": "packaged"},
-                ) as package,
-                patch("builtins.print"),
-            ):
-                self.assertEqual(
-                    0,
-                    cli.main(
-                        [
-                            "--config",
-                            "/config.json",
-                            "package-product",
-                            "--destination",
-                            "/private/product-v1",
-                            "--scanner",
-                            "/tools/gitleaks",
-                            *flags,
-                        ]
-                    ),
-                )
-                package.assert_called_once_with(
-                    self.config,
-                    destination=Path("/private/product-v1"),
-                    scanner=Path("/tools/gitleaks"),
-                    include_models=bundled,
-                )
 
     def test_prebuilt_cli_rejects_deep_json_without_traceback_or_start(self):
         receipt = self.root / "deep.json"
@@ -1984,28 +1225,6 @@ class ProductLifecycleTests(unittest.TestCase):
                     json.loads(printed),
                 )
 
-    def test_cli_sanitizes_release_failure_without_private_diagnostic(self):
-        with (
-            patch(
-                "search.operations.config.load_config",
-                return_value=self.config,
-            ),
-            patch.object(
-                lifecycle,
-                "start_release",
-                side_effect=ValueError("private-response-not-for-output"),
-            ),
-            patch("builtins.print") as output,
-        ):
-            self.assertEqual(
-                1, cli.main(["--config", "/config.json", "start-release"])
-            )
-        printed = output.call_args.args[0]
-        self.assertNotIn("private-response-not-for-output", printed)
-        self.assertEqual(
-            "product_operation_failed", json.loads(printed)["code"]
-        )
-
     def test_cli_dispatches_vector_budget_and_checkpoint_has_nonzero_exit(
         self,
     ):
@@ -2074,7 +1293,6 @@ class ProductLifecycleTests(unittest.TestCase):
             self.config, plan, repo_root=lifecycle.ROOT, runner=None
         )
         value = lifecycle.status(self.config)
-        self.assertIsNone(value["active_release"])
         self.assertFalse(value["runtime_verified"])
         self.assertTrue(
             all(
@@ -2116,41 +1334,6 @@ class ProductLifecycleTests(unittest.TestCase):
             repo_root=lifecycle.ROOT,
             runner=None,
             prebuilt_images=receipt,
-        )
-        self.assertIsNone(lifecycle.status(self.config)["active_release"])
-
-    def test_product_package_holds_lock_and_records_failure_without_activation(
-        self,
-    ):
-        from search.operations.deployment.payload import collect as packaging
-
-        plan = self.stage_index_plan()
-
-        def export(config, store, revision, actual_plan, **options):
-            self.assertEqual(plan, actual_plan)
-            self.assertEqual(REVISION, revision)
-            with self.assertRaisesRegex(ValueError, "busy"):
-                with locked_state(config):
-                    self.fail("product export released product lock")
-            raise ValueError("payload_verification_failed")
-
-        with (
-            patch.object(packaging, "package_product", side_effect=export),
-            self.assertRaisesRegex(ValueError, "payload_verification_failed"),
-        ):
-            lifecycle.package_product(
-                self.config,
-                destination=self.root / "output",
-                scanner=self.root / "gitleaks",
-            )
-        status = lifecycle.status(self.config)
-        self.assertIsNone(status["active_release"])
-        self.assertTrue(
-            any(
-                row["operation"] == "package-product"
-                and row["status"] == "failed"
-                for row in status["operations"]
-            )
         )
 
     def test_missing_plan_is_not_automatically_prepared_or_started(self):
@@ -2255,636 +1438,8 @@ class ProductLifecycleTests(unittest.TestCase):
                 )
             action.assert_called_once_with(self.config)
 
-    def fake_stage_backend(self, *, vector_status="vectors-complete"):
-        """Fake-only orchestration; these tests do not prove Docker/GPU
-        health."""
-        from search.catalog.bundle import CatalogBundle
-        from search.operations.catalog import backend, runtime, vectors
-
-        self.stage_calls = []
-        self.vector_status = vector_status
-        self.vector_passes = 1
-        self.stage_revision = REVISION
-        self.stage_drift = None
-        self.stage_failure = None
-        patch.object(
-            lifecycle, "revision", side_effect=lambda *_: self.stage_revision
-        ).start()
-
-        def step(name):
-            self.stage_calls.append(name)
-            # The fake lower-level operation observes the same held product
-            # lock: one-click staging must not unlock between its steps.
-            with self.assertRaisesRegex(ValueError, "busy"):
-                with locked_state(self.config):
-                    self.fail("the product lock was released between steps")
-            if self.stage_failure == name:
-                raise ValueError("private-error-do-not-log")
-            if self.stage_drift == name:
-                self.stage_revision = "1" * 40
-
-        def prepare(
-            config,
-            *,
-            repo_root,
-            bundle_path,
-            manifest_sha256,
-            revision,
-            runner,
-            catalog_revision=None,
-        ):
-            step("prepare")
-            bundle = CatalogBundle.load(
-                bundle_path, expected_manifest_sha256=manifest_sha256
-            )
-            work_root = config.state_root / (
-                "catalog-" + bundle.bundle_id[:12]
-            )
-            work_root.mkdir(mode=0o700, exist_ok=True)
-            return {
-                "schema_version": 1,
-                "revision": catalog_revision or revision,
-                "bundle_path": str(bundle_path),
-                "manifest_sha256": manifest_sha256,
-                "document_count": len(bundle.documents),
-                "work_root": str(work_root),
-            }
-
-        def stage_images(config, plan, *, repo_root, runner):
-            step("images")
-            return {"status": "images_staged", "services_started": False}
-
-        def start(config, plan, *, repo_root, runner):
-            step("start")
-            return {"status": "running"}
-
-        def build(
-            config,
-            plan,
-            *,
-            repo_root,
-            runner,
-            max_passes,
-            wall_seconds,
-            expected_inputs_sha256=None,
-        ):
-            self.assertIsNone(expected_inputs_sha256)
-            step("vectors")
-            bundle = CatalogBundle.load(
-                Path(plan["bundle_path"]),
-                expected_manifest_sha256=plan["manifest_sha256"],
-            )
-            complete = self.vector_status == "vectors-complete"
-            return {
-                "schema_version": 1,
-                "revision": plan["revision"],
-                "bundle_id": bundle.bundle_id,
-                "manifest_sha256": plan["manifest_sha256"],
-                "document_count": len(bundle.documents),
-                "status": self.vector_status,
-                "passes_this_invocation": self.vector_passes,
-                "done_count": len(bundle.documents) if complete else 0,
-                "pending_count": 0 if complete else len(bundle.documents),
-                "runtime_verified": True,
-                "host_cleanup_verified": True,
-                "active_changed": False,
-            }
-
-        self.stage_prepare = patch.object(
-            backend, "prepare", side_effect=prepare
-        ).start()
-        self.stage_start = patch.object(
-            runtime, "start", side_effect=start
-        ).start()
-        self.stage_images = patch.object(
-            runtime, "stage_images", side_effect=stage_images
-        ).start()
-        self.stage_vectors = patch.object(
-            vectors, "build", side_effect=build
-        ).start()
-
-    def retain_stage_catalog(self):
-        """Keep the sealed origin plan; only Git and host execution are
-        fake."""
-        from search.operations.catalog import backend
-
-        with locked_state(self.config) as store:
-            origin = store.read("index-candidate.json")
-        prepare = self.stage_prepare.side_effect
-
-        def retained_prepare(*args, **kwargs):
-            candidate = prepare(*args, **kwargs)
-            if all(
-                candidate[key] == origin[key]
-                for key in ("bundle_path", "manifest_sha256", "document_count")
-            ):
-                return dict(origin)
-            return candidate
-
-        self.stage_prepare.side_effect = retained_prepare
-        self.stage_revision = "c" * 40
-        self.vector_passes = 0
-
-        def git_runner(argv, *, timeout):
-            self.assertEqual("git", argv[0])
-            if "ls-tree" in argv:
-                self.assertEqual(REVISION, argv[-1])
-                paths = (
-                    *backend.STAGED_FILES,
-                    *backend.BUILD_FILES,
-                    *backend.DATA_FILES,
-                )
-                return subprocess.CompletedProcess(
-                    argv, 0, "\0".join(paths) + "\0", ""
-                )
-            self.assertIn("show", argv)
-            revision, relative = argv[-1].split(":", 1)
-            self.assertIn(revision, {REVISION, self.stage_revision})
-            self.assertIn(
-                relative,
-                (
-                    *backend.STAGED_FILES,
-                    *backend.BUILD_FILES,
-                    *backend.DATA_FILES,
-                ),
-            )
-            return subprocess.CompletedProcess(
-                argv, 0, (lifecycle.ROOT / relative).read_text(), ""
-            )
-
-        return git_runner
-
-    def stage(self, **options):
-        fetch = None if options.get("snapshot") is not None else self.fetch
-        return lifecycle.stage_catalog(self.config, fetch=fetch, **options)
-
-    def stage_hint_paths(self):
-        """Only fake marker locations; actual runtime authority stays in
-        start."""
-        with locked_state(self.config) as store:
-            root = Path(store.read("index-candidate.json")["work_root"])
-        return {
-            name: root / name
-            for name in (
-                "runtime.json",
-                "image-stage-started.json",
-                "image-stage-complete.json",
-            )
-        }
-
-    def test_stage_catalog_uses_single_lock_and_granular_receipts(
-        self,
-    ):
-        from search.operations import state
-
-        self.fake_stage_backend()
-        with patch.object(state, "locked_state", wraps=locked_state) as lock:
-            result = self.stage(max_passes=2, wall_seconds=4800)
-        lock.assert_called_once_with(self.config, create=True)
-        self.assertEqual(
-            ["prepare", "images", "start", "vectors"],
-            self.stage_calls,
-        )
-        self.assertEqual("stage-catalog", result["operation"])
-        self.assertEqual("vectors-complete", result["status"])
-        self.assertIs(result["staging_only"], True)
-        self.assertIs(result["active_changed"], False)
-        self.assertIs(result["runtime_verified"], True)
-        self.assertIs(result["image_staging_skipped"], False)
-        self.assertEqual(
-            [
-                {"operation": name, "status": status}
-                for name, status in (
-                    ("sync", "staged"),
-                    ("prepare-index", "staged"),
-                    ("build-catalog-images", "staged"),
-                    ("start-index", "staged"),
-                    ("build-vectors", "vectors-complete"),
-                )
-            ],
-            result["steps"],
-        )
-        receipts = lifecycle.status(self.config)["operations"]
-        self.assertEqual(5, len(receipts))
-        self.assertEqual(
-            {
-                "sync",
-                "prepare-index",
-                "build-catalog-images",
-                "start-index",
-                "build-vectors",
-            },
-            {receipt["operation"] for receipt in receipts},
-        )
-        for receipt in receipts:
-            self.assertEqual(
-                {
-                    "schema_version",
-                    "operation",
-                    "source_revision",
-                    "status",
-                    "active_changed",
-                    "bundle_id",
-                    "manifest_sha256",
-                },
-                set(receipt),
-            )
-            self.assertEqual(REVISION, receipt["source_revision"])
-            self.assertEqual("staged", receipt["status"])
-        self.assertFalse((self.config.state_root / "active.json").exists())
-
-    def test_stage_checkpoint_rechecks_vectors(
-        self,
-    ):
-        self.fake_stage_backend(vector_status="checkpoint")
-        first = self.stage()
-        self.assertEqual("checkpoint", first["status"])
-        self.assertIs(first["runtime_verified"], False)
-        self.vector_status = "vectors-complete"
-        second = self.stage()
-        self.assertEqual("vectors-complete", second["status"])
-        self.assertEqual(2, self.stage_start.call_count)
-        self.assertEqual(2, self.stage_vectors.call_count)
-        self.assertEqual("vectors-complete", second["steps"][4]["status"])
-        self.assertEqual(2, self.stage_images.call_count)
-
-    def test_cross_commit_stage_keeps_origin_receipts_and_rechecks_host_gates(
-        self,
-    ):
-        self.fake_stage_backend()
-        first = self.stage()
-        self.assertIs(first["catalog_reused"], False)
-        origin_receipts = {
-            path: path.read_bytes()
-            for path in self.config.state_root.glob("op-*.json")
-        }
-        runner = self.retain_stage_catalog()
-        second = self.stage(runner=runner, catalog_revision=REVISION)
-        self.assertEqual(
-            REVISION, self.stage_prepare.call_args.kwargs["catalog_revision"]
-        )
-        self.assertEqual(first["bundle_id"], second["bundle_id"])
-        self.assertEqual(REVISION, second["revision"])
-        self.assertEqual(REVISION, second["catalog_revision"])
-        self.assertEqual(self.stage_revision, second["source_revision"])
-        self.assertIs(second["catalog_reused"], True)
-        self.assertEqual(2, self.stage_start.call_count)
-        self.assertEqual(2, self.stage_vectors.call_count)
-        self.assertEqual(
-            origin_receipts,
-            {path: path.read_bytes() for path in origin_receipts},
-        )
-        with locked_state(self.config) as store:
-            self.assertEqual(
-                REVISION, store.read("index-candidate.json")["revision"]
-            )
-            self.assertEqual(
-                self.stage_revision,
-                store.read("candidate.json")["source_revision"],
-            )
-        receipts = [
-            json.loads(path.read_bytes())
-            for path in self.config.state_root.glob("op-*.json")
-            if path not in origin_receipts
-        ]
-        self.assertEqual(5, len(receipts))
-        self.assertEqual(
-            {
-                "sync",
-                "prepare-index",
-                "build-catalog-images",
-                "start-index",
-                "build-vectors",
-            },
-            {row["operation"] for row in receipts},
-        )
-        self.assertTrue(
-            all(
-                row["source_revision"] == self.stage_revision
-                for row in receipts
-            )
-        )
-        self.assertFalse((self.config.state_root / "active.json").exists())
-
-    def test_cross_commit_metadata_change_requires_new_build(self):
-        self.fake_stage_backend()
-        first = self.stage()
-        runner = self.retain_stage_catalog()
-        self.rows[0]["title"] = "Changed sealed public metadata"
-        self.vector_passes = 1
-        changed = self.stage(runner=runner)
-        self.assertNotEqual(first["bundle_id"], changed["bundle_id"])
-        self.assertIs(changed["catalog_reused"], False)
-        self.assertEqual(self.stage_revision, changed["catalog_revision"])
-        self.assertEqual(2, self.stage_start.call_count)
-        self.assertEqual(2, self.stage_vectors.call_count)
-
-    def test_cross_commit_cache_cannot_bypass_runtime_start_failure(self):
-        self.fake_stage_backend()
-        self.stage()
-        runner = self.retain_stage_catalog()
-        self.stage_failure = "start"
-        with self.assertRaisesRegex(ValueError, "private-error"):
-            self.stage(runner=runner)
-        self.assertEqual(1, self.stage_vectors.call_count)
-        self.assertTrue(
-            any(
-                row["operation"] == "start-index"
-                and row["source_revision"] == self.stage_revision
-                and row["status"] == "failed"
-                for row in lifecycle.status(self.config)["operations"]
-            )
-        )
-
-    def test_cross_commit_cache_cannot_bypass_vector_completion_failure(self):
-        self.fake_stage_backend()
-        self.stage()
-        runner = self.retain_stage_catalog()
-        self.stage_failure = "vectors"
-        with self.assertRaisesRegex(ValueError, "private-error"):
-            self.stage(runner=runner)
-        self.assertEqual(2, self.stage_start.call_count)
-        self.assertEqual(2, self.stage_vectors.call_count)
-        self.assertTrue(
-            any(
-                row["operation"] == "build-vectors"
-                and row["source_revision"] == self.stage_revision
-                and row["status"] == "failed"
-                for row in lifecycle.status(self.config)["operations"]
-            )
-        )
-        self.assertFalse((self.config.state_root / "active.json").exists())
-
-    def test_stage_image_failure_stops_before_start_and_preserves_failed_step(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.stage_failure = "images"
-        with self.assertRaisesRegex(ValueError, "private-error"):
-            self.stage()
-        self.assertEqual(["prepare", "images"], self.stage_calls)
-        self.stage_start.assert_not_called()
-        self.stage_vectors.assert_not_called()
-        self.assertTrue(
-            any(
-                row["operation"] == "build-catalog-images"
-                and row["status"] == "failed"
-                for row in lifecycle.status(self.config)["operations"]
-            )
-        )
-
-    def test_stage_completed_image_records_are_reverified_before_runtime_reuse(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.stage()
-        for path in self.stage_hint_paths().values():
-            path.touch(mode=0o600)
-        self.stage_failure = "images"
-        with self.assertRaisesRegex(ValueError, "private-error"):
-            self.stage()
-        self.assertEqual(2, self.stage_images.call_count)
-        self.assertEqual(1, self.stage_start.call_count)
-        self.assertEqual(1, self.stage_vectors.call_count)
-
-    def test_stage_legacy_runtime_only_skips_image_stage_and_still_calls_start(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.sync()
-        lifecycle.prepare_index(self.config)
-        paths = self.stage_hint_paths()
-        paths["runtime.json"].touch(mode=0o600)
-        self.stage_calls.clear()
-        result = self.stage()
-        self.assertEqual(["prepare", "start", "vectors"], self.stage_calls)
-        self.stage_images.assert_not_called()
-        self.stage_start.assert_called_once()
-        self.assertIs(result["image_staging_skipped"], True)
-        self.assertEqual(
-            {
-                "operation": "build-catalog-images",
-                "status": "skipped_existing_runtime",
-            },
-            result["steps"][2],
-        )
-        self.assertFalse(paths["image-stage-started.json"].exists())
-        self.assertFalse(paths["image-stage-complete.json"].exists())
-
-    def test_stage_legacy_hint_cannot_bypass_failed_runtime_check(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.sync()
-        lifecycle.prepare_index(self.config)
-        paths = self.stage_hint_paths()
-        paths["runtime.json"].touch(mode=0o600)
-        self.stage_failure = "start"
-        with self.assertRaisesRegex(ValueError, "private-error"):
-            self.stage()
-        self.stage_images.assert_not_called()
-        self.stage_start.assert_called_once()
-        self.stage_vectors.assert_not_called()
-        self.assertFalse(paths["image-stage-started.json"].exists())
-        self.assertFalse(paths["image-stage-complete.json"].exists())
-
-    def test_stage_partial_image_marker_does_not_take_legacy_runtime_skip(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.sync()
-        lifecycle.prepare_index(self.config)
-        paths = self.stage_hint_paths()
-        paths["runtime.json"].touch(mode=0o600)
-        paths["image-stage-started.json"].touch(mode=0o600)
-        self.stage_failure = "images"
-        with self.assertRaisesRegex(ValueError, "private-error"):
-            self.stage()
-        self.stage_images.assert_called_once()
-        self.stage_start.assert_not_called()
-        self.stage_vectors.assert_not_called()
-
-    def test_stage_nonregular_or_linked_markers_fail_before_build_or_start(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.sync()
-        lifecycle.prepare_index(self.config)
-        paths = self.stage_hint_paths()
-        for name, kind in (
-            ("runtime.json", "symlink"),
-            ("runtime.json", "dangling"),
-            ("runtime.json", "fifo"),
-            ("image-stage-started.json", "dangling"),
-            ("image-stage-complete.json", "symlink"),
-        ):
-            path = paths[name]
-            if kind == "fifo":
-                os.mkfifo(path, mode=0o600)
-            else:
-                target = self.root / (
-                    "missing" if kind == "dangling" else "regular"
-                )
-                if kind == "symlink":
-                    target.touch(mode=0o600)
-                path.symlink_to(target)
-            with (
-                self.subTest(name=name, kind=kind),
-                self.assertRaisesRegex(ValueError, "catalog_hint_invalid"),
-            ):
-                self.stage()
-            path.unlink()
-        self.stage_images.assert_not_called()
-        self.stage_start.assert_not_called()
-        self.stage_vectors.assert_not_called()
-
-    def test_stage_complete_noop_rechecks_runtime_and_completion(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.stage()
-        self.stage_failure = "vectors"
-        with self.assertRaisesRegex(ValueError, "private-error"):
-            self.stage()
-        self.assertEqual(2, self.stage_start.call_count)
-        self.assertEqual(2, self.stage_vectors.call_count)
-        receipts = lifecycle.status(self.config)["operations"]
-        self.assertTrue(
-            any(
-                receipt["operation"] == "build-vectors"
-                and receipt["status"] == "failed"
-                for receipt in receipts
-            )
-        )
-        self.assertFalse((self.config.state_root / "active.json").exists())
-
-    def test_stage_new_metadata_requires_new_build(self):
-        self.fake_stage_backend()
-        old = self.stage()
-        self.rows[0]["title"] = "Different public metadata"
-        new = self.stage()
-        self.assertNotEqual(old["bundle_id"], new["bundle_id"])
-
-    def test_stage_failure_stops_later_steps_and_never_records_activation(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.stage_failure = "start"
-        with self.assertRaises(ValueError):
-            self.stage()
-        self.stage_vectors.assert_not_called()
-        self.assertFalse((self.config.state_root / "active.json").exists())
-
-    def test_stage_prepare_sha_drift_blocks_next_step_and_publication(
-        self,
-    ):
-        self.fake_stage_backend()
-        self.stage_drift = "prepare"
-        with self.assertRaisesRegex(ValueError, "invocation_source_changed"):
-            self.stage()
-        self.stage_start.assert_not_called()
-        self.stage_vectors.assert_not_called()
-        self.assertFalse(
-            (self.config.state_root / "index-candidate.json").exists()
-        )
-
-    def test_stage_sha_drift_during_sync_does_not_publish_candidate_or_prepare(
-        self,
-    ):
-        self.fake_stage_backend()
-        original_fetch = self.fetch
-
-        def changed_source_fetch(*args):
-            result = original_fetch(*args)
-            self.stage_revision = "1" * 40
-            return result
-
-        with self.assertRaisesRegex(ValueError, "invocation_source_changed"):
-            lifecycle.stage_catalog(self.config, fetch=changed_source_fetch)
-        self.stage_prepare.assert_not_called()
-        self.assertFalse((self.config.state_root / "candidate.json").exists())
-
-    def test_stage_started_operation_crash_receipt_blocks_before_any_step(
-        self,
-    ):
-        self.fake_stage_backend()
-        with locked_state(self.config, create=True) as store:
-            store.write(
-                "op-" + "1" * 32 + ".json",
-                {
-                    "schema_version": 1,
-                    "operation": "build-vectors",
-                    "source_revision": REVISION,
-                    "status": "started",
-                    "active_changed": False,
-                },
-            )
-        with self.assertRaisesRegex(ValueError, "recovery_required"):
-            self.stage()
-        self.assertEqual(0, self.fetch_calls)
-        self.stage_prepare.assert_not_called()
-        self.stage_start.assert_not_called()
-        self.stage_vectors.assert_not_called()
-
-    def test_stage_invalid_budget_refuses_before_state_or_network_mutation(
-        self,
-    ):
-        self.fake_stage_backend()
-        for options in (
-            {"max_passes": True},
-            {"max_passes": 0},
-            {"max_passes": 41},
-            {"wall_seconds": True},
-            {"wall_seconds": 2399},
-            {"wall_seconds": 36001},
-        ):
-            with (
-                self.subTest(options=options),
-                self.assertRaisesRegex(ValueError, "budget_invalid"),
-            ):
-                self.stage(**options)
-        self.assertFalse(self.config.state_root.exists())
-        self.assertEqual(0, self.fetch_calls)
-        self.stage_prepare.assert_not_called()
-
-    def test_stage_offline_snapshot_and_force_pass_through_existing_sync(self):
-        self.fake_stage_backend()
-        snapshot = self.root / "metadata.jsonl"
-        snapshot.write_text(json.dumps(dataset()) + "\n")
-        result = self.stage(snapshot=snapshot, force=True)
-        self.assertEqual("vectors-complete", result["status"])
-        self.assertEqual(0, self.fetch_calls)
-
-    def test_stage_rejects_unverified_completion_before_success_receipt(
-        self,
-    ):
-        self.fake_stage_backend()
-        build = self.stage_vectors.side_effect
-        self.stage_vectors.side_effect = lambda *args, **kwargs: {
-            **build(*args, **kwargs),
-            "host_cleanup_verified": False,
-        }
-        with self.assertRaisesRegex(ValueError, "outcome_unverified"):
-            self.stage()
-        receipts = lifecycle.status(self.config)["operations"]
-        vector_receipts = [
-            receipt
-            for receipt in receipts
-            if receipt["operation"] == "build-vectors"
-        ]
-        self.assertEqual(1, len(vector_receipts))
-        self.assertEqual("failed", vector_receipts[0]["status"])
-
-    def test_stage_receipt_retention_refuses_later_step_without_trimming(self):
-        self.fake_stage_backend()
-        with patch("search.operations.state.MAX_OPERATIONS", 4):
-            with self.assertRaisesRegex(ValueError, "retention_limit"):
-                self.stage()
-        self.stage_vectors.assert_not_called()
-        self.assertEqual(4, len(lifecycle.status(self.config)["operations"]))
-
-    def test_cli_prepare_and_stage_forward_only_explicit_catalog_origin(self):
-        for command in ("prepare-index", "stage-catalog"):
+    def test_cli_prepare_forwards_only_explicit_catalog_origin(self):
+        for command in ("prepare-index",):
             with (
                 self.subTest(command=command),
                 patch(
@@ -2916,9 +1471,9 @@ class ProductLifecycleTests(unittest.TestCase):
                 REVISION, action.call_args.kwargs["catalog_revision"]
             )
 
-    def test_cli_stage_catalog_dispatch_budget_and_checkpoint_or_complete_exit(
-        self,
-    ):
+    def test_cli_stage_catalog_dispatches_the_existing_service_budget(self):
+        from search.operations.catalog import existing_service
+
         for status, exit_code in (
             ("checkpoint", 2),
             ("vectors-complete", 0),
@@ -2926,13 +1481,9 @@ class ProductLifecycleTests(unittest.TestCase):
         ):
             with (
                 self.subTest(status=status),
-                patch(
-                    "search.operations.config.load_config",
-                    return_value=self.config,
-                ),
                 patch.object(
-                    lifecycle,
-                    "stage_catalog",
+                    existing_service,
+                    "stage",
                     return_value={"status": status, "staging_only": True},
                 ) as stage,
                 patch("builtins.print"),
@@ -2941,29 +1492,17 @@ class ProductLifecycleTests(unittest.TestCase):
                     exit_code,
                     cli.main(
                         [
-                            "--config",
-                            "/unused/config.json",
                             "stage-catalog",
-                            "--snapshot",
-                            "/private/metadata.jsonl",
-                            "--force",
-                            "--carry-active-profiles",
-                            "--max-passes",
-                            "2",
+                            "--existing-service",
+                            "/private/existing.json",
                             "--wall-seconds",
                             "4800",
                         ]
                     ),
                 )
             stage.assert_called_once_with(
-                self.config,
-                snapshot=Path("/private/metadata.jsonl"),
-                force=True,
-                carry_active_profiles=True,
-                max_passes=2,
+                None,
+                repo_root=cli.ROOT,
+                existing_service=Path("/private/existing.json"),
                 wall_seconds=4800,
             )
-
-
-if __name__ == "__main__":
-    unittest.main()

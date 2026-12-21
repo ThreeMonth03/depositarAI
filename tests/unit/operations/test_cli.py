@@ -3,16 +3,13 @@
 import io
 import json
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
-from datetime import datetime, timezone
 from pathlib import Path
-from unittest import mock
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 LAUNCHER = ROOT / "scripts/depositarai.py"
@@ -77,60 +74,17 @@ class CLIStartupTests(unittest.TestCase):
             ["search", "search.operations", "search.operations.cli"], report
         )
 
-    def test_planned_gateway_stop_uses_the_preview_target(self):
-        from unittest.mock import patch
-
-        from search.operations import cli, config, lifecycle
-
-        source = Path("/fixture/target")
-        args = [
-            "--config",
-            "/fixture/current.json",
-            "preflight-update",
-            "--target-config",
-            "/fixture/target.json",
-            "--target-source",
-            str(source),
-        ]
-        incumbent, target = object(), object()
-        with (
-            patch.object(
-                config,
-                "load_config",
-                side_effect=[
-                    incumbent,
-                    target,
-                    incumbent,
-                    target,
-                ],
-            ),
-            patch.object(lifecycle, "preflight_update") as check,
-            patch.object(lifecycle, "stop_gateway") as stop,
-        ):
-            cli._runtime_report(cli.parser().parse_args(args))
-            args[2] = "stop-gateway"
-            cli._runtime_report(
-                cli.parser().parse_args([*args, "--for-update"])
-            )
-        check.assert_called_once_with(
-            incumbent, target_config=target, repo_root=source
-        )
-        stop.assert_called_once_with(
-            incumbent,
-            for_update=True,
-            target_config=target,
-            target_source=source,
-        )
-
     def test_native_help_and_argument_errors_load_only_the_cli_owner(self):
         for arguments, expected_code in (
             (["--help"], 0),
-            (["up-private", "--help"], 0),
-            (["up-private"], 2),
-            (["up-private", "--max-passes", "invalid"], 2),
+            (["stage-catalog", "--help"], 0),
+            (["stage-catalog"], 2),
+            (["stage-catalog", "--max-passes", "invalid"], 2),
             ([], 2),
             (["unknown"], 2),
             (["recover-public-entry"], 2),
+            (["up-private"], 2),
+            (["--config", "/unused/product.json", "notice", "show"], 2),
             (["profile-resources", "derive"], 2),
         ):
             with self.subTest(arguments=arguments):
@@ -142,7 +96,12 @@ class CLIStartupTests(unittest.TestCase):
                 )
                 if expected_code == 0:
                     self.assertIn("usage: depositarai.py", report["out"])
-                    self.assertIn("--config", report["out"])
+                    option = (
+                        "--config"
+                        if arguments == ["--help"]
+                        else "--existing-service"
+                    )
+                    self.assertIn(option, report["out"])
                     self.assertEqual("", report["err"])
                 else:
                     self.assertEqual("", report["out"])
@@ -176,46 +135,41 @@ class CLIStartupTests(unittest.TestCase):
             report,
         )
 
-    def test_up_private_forwards_staging_options_to_one_lifecycle_action(self):
-        report = self.run_isolated("up_private_dispatch")
-        self.assertEqual(
-            {
-                "code": 0,
-                "out": {"status": "gateway_active", "active_changed": True},
-                "err": "",
-                "calls": ["config", "up-private"],
-            },
-            report,
+    def test_up_public_entry_forwards_reuse_to_bootstrap(self):
+        from search.operations import cli
+        from search.operations.deployment.public_entry import updates
+
+        with (
+            patch.object(
+                updates,
+                "bootstrap_public_entry",
+                return_value={"status": "ok"},
+            ) as bootstrap,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            code = cli.main(
+                [
+                    "up-public-entry",
+                    "--entry-config",
+                    "entry.json",
+                    "--release-compose",
+                    "release.json",
+                    "--web-image",
+                    "web-image",
+                    "--web-nginx-image",
+                    "frontend-image",
+                    "--reuse-stopped-state",
+                ]
+            )
+        self.assertEqual(0, code)
+        self.assertEqual({"status": "ok"}, json.loads(output.getvalue()))
+        bootstrap.assert_called_once_with(
+            Path("entry.json"),
+            Path("release.json"),
+            "web-image",
+            "frontend-image",
+            reuse_stopped_state=True,
         )
-
-    def test_up_private_defaults_preserve_checkpoint_exit_code(self):
-        report = self.run_isolated("up_private_defaults")
-        self.assertEqual(2, report["code"])
-        self.assertEqual("checkpoint", report["out"]["status"])
-        self.assertFalse(report["out"]["active_changed"])
-        self.assertTrue(report["out"]["staging_only"])
-        self.assertEqual("", report["err"])
-        self.assertEqual(["up-private"], report["calls"])
-
-    def test_up_private_fixed_diagnostics_are_safe_and_command_scoped(self):
-        for kind in ("allowed", "private", "subclass", "other_command"):
-            with self.subTest(kind=kind):
-                report = self.run_isolated("up_private_failure", kind)
-                self.assertEqual(1, report["code"])
-                self.assertEqual("", report["out"])
-                self.assertEqual("failed", report["err"]["status"])
-                self.assertEqual(
-                    "product_operation_failed", report["err"]["code"]
-                )
-                self.assertNotIn("private-secret-fixture", json.dumps(report))
-                self.assertFalse(report["err"]["active_changed"])
-                if kind == "allowed":
-                    self.assertEqual(
-                        "product_private_existing_activation",
-                        report["err"]["error_code"],
-                    )
-                else:
-                    self.assertNotIn("error_code", report["err"])
 
     def test_unhandled_errors_still_propagate_without_a_failure_report(self):
         for metadata in ("ordinary", "standard", "catalog", "raising"):
@@ -252,393 +206,26 @@ class CLIStartupTests(unittest.TestCase):
                     report,
                 )
 
-    def test_provider_help_and_invalid_args_load_only_cli(self):
-        control = ["--control-config", "/unused/provider-control.json"]
-        bootstrap = [
-            "--bootstrap",
-            "/unused/bootstrap.json",
-            "--expected-bootstrap-sha256",
-            "a" * 64,
-        ]
-        for arguments, expected in (
-            (["adopt-backend-provider", "--help"], 0),
-            (["check-backend-provider", "--help"], 0),
-            (["adopt-backend-provider"], 2),
-            (["check-backend-provider"], 2),
-            (["adopt-backend-provider", *control], 2),
-            (["adopt-backend-provider", *control, *bootstrap[:2]], 2),
-            (["adopt-backend-provider", *bootstrap], 2),
-            (["adopt-backend-provider", *control, *bootstrap[2:]], 2),
-            (["promote-backend-provider"], 2),
-            (["recover-backend-provider"], 2),
-            (
-                [
-                    "--config",
-                    "/unused/product.json",
-                    "adopt-backend-provider",
-                    *control,
-                    *bootstrap,
-                ],
-                2,
-            ),
-            (
-                [
-                    "--config",
-                    "/unused/product.json",
-                    "check-backend-provider",
-                    *control,
-                ],
-                2,
-            ),
-        ):
-            with self.subTest(arguments=arguments):
-                report = self.run_isolated("provider_help", *arguments)
-                self.assertEqual(report["code"], expected)
-                self.assertEqual(
-                    report["loaded"],
-                    ["search", "search.operations", "search.operations.cli"],
-                )
-                if expected == 0:
-                    self.assertIn("--control-config", report["out"])
-                    self.assertNotIn("--config", report["out"])
-                    self.assertEqual(report["err"], "")
-                else:
-                    self.assertEqual(report["out"], "")
-                    self.assertIn("usage: depositarai.py", report["err"])
 
-    def test_provider_dispatch_forwards_paths_without_product_config_or_io(
-        self,
+def run_error(test, command, error):
+    from unittest.mock import patch
+
+    from search.operations import cli
+
+    output, errors = io.StringIO(), io.StringIO()
+    with (
+        patch.object(cli, "_runtime_report", side_effect=error),
+        redirect_stdout(output),
+        redirect_stderr(errors),
     ):
-        for command, status in (
-            ("adopt-backend-provider", "adopted"),
-            ("check-backend-provider", "verified"),
-        ):
-            with self.subTest(command=command):
-                report = self.run_isolated(
-                    "provider_dispatch", command, status
-                )
-                self.assertEqual(report["code"], 0)
-                self.assertEqual(
-                    report["calls"],
-                    [
-                        "adopt"
-                        if command == "adopt-backend-provider"
-                        else "check"
-                    ],
-                )
-                self.assertEqual(
-                    report["out"],
-                    {"schema_version": 1, "status": status, "epoch": 1},
-                )
-                self.assertEqual(report["lines"], 1)
-                self.assertEqual(report["err"], "")
-
-    def test_provider_failures_report_only_closed_canonical_diagnostics(self):
-        for command in ("adopt-backend-provider", "check-backend-provider"):
-            for kind in ("allowed", "private", "subclass", "foreign"):
-                with self.subTest(command=command, kind=kind):
-                    report = self.run_isolated(
-                        "provider_failure", command, kind
-                    )
-                    expected = {
-                        "schema_version": 1,
-                        "status": "failed",
-                        "code": "product_operation_failed",
-                        "error_type": "Derived"
-                        if kind == "subclass"
-                        else "ProviderError",
-                        "active_changed": False,
-                    }
-                    if kind == "allowed":
-                        expected["error_code"] = "shared_backend_provider_busy"
-                    self.assertEqual(
-                        report, {"code": 1, "out": "", "err": expected}
-                    )
-                    self.assertNotIn(
-                        "control-private-canary", json.dumps(report)
-                    )
-
-
-class ReleaseDiagnosticBoundaryTests(unittest.TestCase):
-    def run_error(self, command, error):
-        import io
-        from contextlib import redirect_stderr, redirect_stdout
-        from unittest.mock import patch
-
-        from search.operations import cli
-
-        output, errors = io.StringIO(), io.StringIO()
-        with (
-            patch.object(cli, "_runtime_report", side_effect=error),
-            redirect_stdout(output),
-            redirect_stderr(errors),
-        ):
-            result = cli.main(["--config", "/unused/product.json", command])
-        self.assertEqual(result, 1)
-        self.assertEqual(output.getvalue(), "")
-        return json.loads(errors.getvalue())
-
-    def test_private_runtime_commands_report_fixed_release_diagnostics(
-        self,
-    ):
-        from search.operations.deployment.release.controller import (
-            ReleaseError,
-        )
-
-        for command in (
-            "up-private",
-            "start-inference",
-            "start-release",
-            "prepare-gateway",
-            "activate-gateway",
-        ):
-            for code in (
-                "release_acceptance_blocked",
-                "release_acceptance_invalid",
-                "release_acceptance_probe_failed",
-                # A refusal to start beside the routed release keeps its code.
-                "release_peer_catalog_not_shared",
-                "release_peer_pointer_changed",
-            ):
-                with self.subTest(command=command, code=code):
-                    self.assertEqual(
-                        self.run_error(command, ReleaseError(code)),
-                        {
-                            "schema_version": 1,
-                            "status": "failed",
-                            "code": "product_operation_failed",
-                            "error_type": "ReleaseError",
-                            "active_changed": False,
-                            "error_code": code,
-                        },
-                    )
-
-    def test_release_diagnostics_reject_untrusted_errors_without_raw_arguments(
-        self,
-    ):
-        from search.operations.deployment.release.controller import (
-            ReleaseError,
-        )
-
-        private = "private-release-detail-must-not-be-printed"
-        similar = type(
-            "ReleaseError",
-            (ValueError,),
-            {"__module__": ReleaseError.__module__},
-        )
-        subclass = type(
-            "DerivedReleaseError",
-            (ReleaseError,),
-            {"__module__": ReleaseError.__module__},
-        )
-        for kind, command, error in (
-            ("unknown", "start-release", ReleaseError(private)),
-            (
-                "similar",
-                "start-release",
-                similar("release_acceptance_blocked"),
-            ),
-            (
-                "subclass",
-                "start-release",
-                subclass("release_acceptance_blocked"),
-            ),
-            (
-                "wrong-command",
-                "doctor",
-                ReleaseError("release_acceptance_blocked"),
-            ),
-            (
-                "multiple-arguments",
-                "start-release",
-                ReleaseError("release_acceptance_blocked", private),
-            ),
-        ):
-            with self.subTest(kind=kind):
-                report = self.run_error(command, error)
-                self.assertEqual(
-                    report,
-                    {
-                        "schema_version": 1,
-                        "status": "failed",
-                        "code": "product_operation_failed",
-                        "error_type": type(error).__name__,
-                        "active_changed": False,
-                    },
-                )
-                self.assertNotIn(private, json.dumps(report))
-
-    def test_release_failure_names_the_component_code_it_replaced(self):
-        from search.operations.deployment.release.controller import (
-            ReleaseError,
-        )
-        from search.operations.deployment.release.probe import (
-            ReleaseProbeError,
-        )
-        from search.operations.deployment.release.runtime import (
-            ReleaseRuntimeError,
-        )
-        from search.operations.deployment.runtime_docker import InferenceError
-
-        for outer, inner in (
-            (
-                "release_verification_failed",
-                InferenceError("inference_gpu_ownership_blocked"),
-            ),
-            (
-                "release_verification_failed",
-                ReleaseRuntimeError("release_runtime_mounts_changed"),
-            ),
-            (
-                "release_acceptance_probe_failed",
-                ReleaseProbeError("release_probe_command_failed"),
-            ),
-        ):
-            with self.subTest(inner=inner.args[0]):
-                report = self.run_error(
-                    "start-release", chained(ReleaseError(outer), inner)
-                )
-                self.assertEqual(
-                    {
-                        "schema_version": 1,
-                        "status": "failed",
-                        "code": "product_operation_failed",
-                        "error_type": "ReleaseError",
-                        "active_changed": False,
-                        "error_code": outer,
-                        "cause_code": inner.args[0],
-                    },
-                    report,
-                )
-
-    def test_release_runtime_and_probe_codes_are_reported_directly(self):
-        from search.operations.deployment.release.probe import (
-            ReleaseProbeError,
-        )
-        from search.operations.deployment.release.runtime import (
-            ReleaseRuntimeError,
-        )
-
-        for error in (
-            ReleaseRuntimeError("release_runtime_publishes_port"),
-            ReleaseProbeError("release_probe_deadline_exceeded"),
-        ):
-            with self.subTest(error=type(error).__name__):
-                report = self.run_error("start-release", error)
-                self.assertEqual(error.args[0], report["error_code"])
-                self.assertNotIn("cause_code", report)
-
-    def test_cause_code_never_exposes_untrusted_or_distant_errors(self):
-        from search.operations.deployment.release.controller import (
-            ReleaseError,
-        )
-        from search.operations.deployment.runtime_docker import InferenceError
-
-        private = "/private/state/path-must-not-be-printed"
-        summary = "release_verification_failed"
-        gpu = InferenceError("inference_gpu_ownership_blocked")
-        for kind, command, outer, inner in (
-            ("message", "start-release", summary, OSError(private)),
-            ("unknown-code", "start-release", summary, ReleaseError(private)),
-            (
-                "extra-argument",
-                "start-release",
-                summary,
-                InferenceError("inference_gpu_ownership_blocked", private),
-            ),
-            ("wrong-command", "doctor", summary, gpu),
-            # A context shows what was being handled, not what caused a
-            # specific failure, so only summary codes name one.
-            (
-                "not-a-summary",
-                "start-release",
-                "release_partial_state_recovery_required",
-                gpu,
-            ),
-            (
-                "indirect",
-                "start-release",
-                summary,
-                chained(OSError("between"), gpu),
-            ),
-        ):
-            with self.subTest(kind=kind):
-                report = self.run_error(
-                    command, chained(ReleaseError(outer), inner)
-                )
-                self.assertNotIn("cause_code", report)
-                self.assertNotIn(private, json.dumps(report))
-
-    def test_cli_lists_every_release_code_the_source_can_raise(self):
-        from search.operations import cli
-
-        root = Path(__file__).resolve().parents[3]
-        release = root / "search/operations/deployment/release"
-        for path, codes in (
-            (release / "controller.py", cli._RELEASE_CODES),
-            (release / "runtime.py", cli._RELEASE_RUNTIME_CODES),
-            (release / "probe.py", cli._RELEASE_PROBE_CODES),
-            (release / "peer.py", cli._RELEASE_PEER_CODES),
-        ):
-            with self.subTest(module=path.name):
-                self.assertEqual(raised_codes(path), codes)
-
-    def test_peer_codes_are_one_list(self):
-        """The switch reports peer codes from the module's own list."""
-        from search.operations import cli
-        from search.operations.deployment.release import peer
-
-        self.assertEqual(cli._RELEASE_PEER_CODES, peer.ERROR_CODES)
-
-
-class ImageStagingDiagnosticTests(unittest.TestCase):
-    run_error = ReleaseDiagnosticBoundaryTests.run_error
-
-    def test_staging_lists_every_code_its_source_can_raise(self):
-        from search.operations.deployment.images import staging
-
-        self.assertEqual(
-            raised_codes(
-                ROOT / "search/operations/deployment/images/staging.py"
-            ),
-            staging.ERROR_CODES,
-        )
-
-    def test_build_images_reports_every_staging_code(self):
-        from search.operations.deployment.images import staging
-
-        for code in sorted(staging.ERROR_CODES):
-            with self.subTest(code=code):
-                self.assertEqual(
-                    {
-                        "schema_version": 1,
-                        "status": "failed",
-                        "code": "product_operation_failed",
-                        "error_type": "ImageStagingError",
-                        "active_changed": False,
-                        "error_code": code,
-                    },
-                    self.run_error(
-                        "build-images", staging.ImageStagingError(code)
-                    ),
-                )
-
-    def test_unknown_staging_text_is_not_reported(self):
-        from search.operations.deployment.images import staging
-
-        for error in (
-            staging.ImageStagingError("/private/state/image-builds"),
-            staging.ImageStagingError("image_staging_retention_limit", "x"),
-            ValueError("image_staging_retention_limit"),
-        ):
-            with self.subTest(error=repr(error)):
-                report = self.run_error("build-images", error)
-                self.assertNotIn("error_code", report)
-                self.assertNotIn("/private/", json.dumps(report))
+        result = cli.main(["--config", "/unused/product.json", command])
+    test.assertEqual(result, 1)
+    test.assertEqual(output.getvalue(), "")
+    return json.loads(errors.getvalue())
 
 
 class CatalogDiagnosticTests(unittest.TestCase):
-    run_error = ReleaseDiagnosticBoundaryTests.run_error
+    run_error = run_error
 
     def test_cli_lists_every_catalog_code_the_source_can_raise(self):
         from search.operations import cli
@@ -815,131 +402,8 @@ def _literals(value):
     return set()
 
 
-def chained(outer, inner):
-    """Raise outer while handling inner, as controllers do with from None."""
-    try:
-        try:
-            raise inner
-        except type(inner):
-            raise outer from None
-    except type(outer) as error:
-        return error
-
-
-def raised_codes(path):
-    """Collect the string codes a release module passes to its error
-    classes, directly or through helpers that raise with a code parameter
-    (including that parameter's default)."""
-    import ast
-
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    error_classes = {
-        node.name
-        for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name.endswith("Error")
-    }
-    helpers = {
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef)
-        and any(
-            isinstance(call, ast.Raise)
-            and isinstance(call.exc, ast.Call)
-            and getattr(call.exc.func, "id", None) in error_classes
-            and any(
-                isinstance(arg, ast.Name)
-                and arg.id in {a.arg for a in node.args.args}
-                for arg in call.exc.args
-            )
-            for call in ast.walk(node)
-        )
-    }
-    found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and (
-            getattr(node.func, "id", None) in error_classes | helpers
-        ):
-            found.update(
-                arg.value
-                for arg in node.args
-                if isinstance(arg, ast.Constant) and type(arg.value) is str
-            )
-        if isinstance(node, ast.FunctionDef) and node.name in helpers:
-            found.update(
-                value.value
-                for value in node.args.defaults
-                if isinstance(value, ast.Constant) and type(value.value) is str
-            )
-    return found
-
-
-class ActivationDiagnosticBoundaryTests(unittest.TestCase):
-    def test_only_closed_activation_errors_can_claim_a_changed_pointer(self):
-        import io
-        from contextlib import redirect_stderr, redirect_stdout
-        from unittest.mock import patch
-
-        from search.operations import cli
-        from search.operations.state import ActivationOutcomeError
-
-        private = "private-storage-detail-must-not-be-printed"
-        wrong_arguments = ActivationOutcomeError(active_changed=True)
-        wrong_arguments.args = (private,)
-        wrong_flag = ActivationOutcomeError(active_changed=True)
-        wrong_flag.active_changed = 1
-        missing_flag = ActivationOutcomeError(active_changed=True)
-        del missing_flag.active_changed
-        forged_type = type(
-            "ActivationOutcomeError",
-            (ValueError,),
-            {"__module__": "search.operations.state"},
-        )
-        forged = forged_type("product_activation_outcome_unconfirmed")
-        forged.active_changed = True
-        subclass = type(
-            "DerivedActivationError",
-            (ActivationOutcomeError,),
-            {"__module__": "search.operations.state"},
-        )(active_changed=True)
-        cases = [
-            ("up-private", error)
-            for error in (
-                wrong_arguments,
-                wrong_flag,
-                missing_flag,
-                forged,
-                subclass,
-            )
-        ]
-        cases.append(("sync", ActivationOutcomeError(active_changed=True)))
-        for command, error in cases:
-            with self.subTest(
-                command=command, error_type=type(error).__name__
-            ):
-                output, errors = io.StringIO(), io.StringIO()
-                with (
-                    patch.object(cli, "_runtime_report", side_effect=error),
-                    redirect_stdout(output),
-                    redirect_stderr(errors),
-                ):
-                    result = cli.main(
-                        ["--config", "/unused/product.json", command]
-                    )
-                self.assertEqual(result, 1)
-                self.assertEqual(output.getvalue(), "")
-                report = json.loads(errors.getvalue())
-                self.assertEqual(report["status"], "failed")
-                self.assertIs(report["active_changed"], False)
-                self.assertNotIn("error_code", report)
-                self.assertNotIn("activation_performed", report)
-                self.assertNotIn("confers_runtime_authority", report)
-                self.assertNotIn(private, errors.getvalue())
-
-
 class ResourceBatchCLITests(unittest.TestCase):
     def test_root_run_is_rejected_before_state_or_resource_operations(self):
-        import io
-        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1028,8 +492,6 @@ class ResourceBatchCLITests(unittest.TestCase):
                 self.assertIsNone(cli._operator_error_code(error, command))
 
     def invoke(self, arguments, action, result, *, owner=None):
-        import io
-        from contextlib import redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1187,8 +649,6 @@ class ResourceBatchCLITests(unittest.TestCase):
                 )
 
     def test_derivation_failure_exposes_only_a_closed_diagnostic(self):
-        import io
-        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1236,8 +696,6 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_explicit_and_active_profile_selections_are_mutually_exclusive(
         self,
     ):
-        import io
-        from contextlib import redirect_stderr
 
         from search.operations import cli
 
@@ -1246,13 +704,7 @@ class ResourceBatchCLITests(unittest.TestCase):
         carry = ["--carry-active-profiles"]
         for command, selection in (
             ("sync", profile_set + profile_file),
-            ("stage-catalog", profile_set + profile_file),
-            ("up-private", profile_set + profile_file),
-            ("stage-catalog", carry + profile_set),
-            ("stage-catalog", carry + profile_file),
             ("sync", carry),
-            ("up-private", carry),
-            ("refresh-catalog", carry),
         ):
             with (
                 self.subTest(command=command, selection=selection),
@@ -1270,8 +722,6 @@ class ResourceBatchCLITests(unittest.TestCase):
                 self.assertEqual(2, caught.exception.code)
 
     def assert_lifecycle_profile_dispatch(self, command, action, *options):
-        import io
-        from contextlib import redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli, config, lifecycle
@@ -1304,20 +754,12 @@ class ResourceBatchCLITests(unittest.TestCase):
         return run.call_args.kwargs
 
     def test_profile_set_reaches_each_existing_lifecycle_owner(self):
-        for command, action in (
-            ("sync", "sync_metadata"),
-            ("stage-catalog", "stage_catalog"),
-            ("up-private", "up_private"),
-        ):
+        for command, action in (("sync", "sync_metadata"),):
             with self.subTest(command=command):
                 self.assert_lifecycle_profile_dispatch(command, action)
 
     def test_profile_baseline_reaches_each_existing_lifecycle_owner(self):
-        for command, action in (
-            ("sync", "sync_metadata"),
-            ("stage-catalog", "stage_catalog"),
-            ("up-private", "up_private"),
-        ):
+        for command, action in (("sync", "sync_metadata"),):
             with self.subTest(command=command):
                 forwarded = self.assert_lifecycle_profile_dispatch(
                     command,
@@ -1331,17 +773,11 @@ class ResourceBatchCLITests(unittest.TestCase):
                 )
 
     def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):
-        import io
-        from contextlib import redirect_stderr
         from unittest.mock import patch
 
         from search.operations import cli, config, lifecycle
 
-        for command, action in (
-            ("sync", "sync_metadata"),
-            ("stage-catalog", "stage_catalog"),
-            ("up-private", "up_private"),
-        ):
+        for command, action in (("sync", "sync_metadata"),):
             for selection in ([], ["--profile-file", "/private/profile.json"]):
                 with (
                     self.subTest(command=command, selection=selection),
@@ -1367,25 +803,15 @@ class ResourceBatchCLITests(unittest.TestCase):
 
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
-        from search.operations import lifecycle
         from search.operations.catalog import access, policy, projection
-        from search.operations.deployment import (
-            inference_runtime,
-            runtime_docker,
-        )
-        from search.operations.deployment.images import retention, staging
-        from search.operations.deployment.payload import restore
-        from search.operations.deployment.provider import contract as provider
         from search.operations.deployment.public_entry import (
             preflight,
             updates,
         )
-        from search.operations.deployment.release import controller as release
         from search.operations.documents import (
             batches,
             controller,
             derivation,
-            enrichment,
             extractor,
             sets,
         )
@@ -1397,47 +823,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 projection.ProjectionError,
                 "catalog_projection_index_changed",
                 None,
-            ),
-            (
-                runtime_docker.InferenceError,
-                "inference_command_failed",
-                "up-private",
-            ),
-            (
-                inference_runtime.InferenceRuntimeError,
-                "inference_runtime_snapshot_invalid",
-                "start-inference",
-            ),
-            (
-                release.ReleaseError,
-                "release_acceptance_invalid",
-                "start-release",
-            ),
-            (
-                lifecycle.UpPrivateError,
-                "product_private_existing_activation",
-                "up-private",
-            ),
-            (staging.ImageStagingError, "image_staging_retention_limit", None),
-            (
-                retention.RetentionError,
-                "image_retention_partial_source",
-                "retire-images",
-            ),
-            (
-                restore.ProductRestoreError,
-                "product_restore_manifest_invalid",
-                "restore-product",
-            ),
-            (
-                provider.ProviderError,
-                "shared_backend_provider_not_adopted",
-                "adopt-backend-provider",
-            ),
-            (
-                provider.ProviderError,
-                "shared_backend_provider_not_adopted",
-                "check-backend-provider",
             ),
             (
                 preflight.PublicEntryPreflightError,
@@ -1470,11 +855,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 "profile-resources",
             ),
             (sets.ProfileSetError, "document_profile_set_invalid", "sync"),
-            (
-                enrichment.EnrichmentError,
-                "document_enrichment_source_mismatch",
-                "stage-catalog",
-            ),
         )
 
     def test_fixed_owners_keep_their_exact_class_and_command_boundaries(self):
@@ -1514,38 +894,6 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                             forged(code), command or "doctor"
                         )
                     )
-
-    def test_provider_codes_are_limited_to_the_two_canonical_commands(self):
-        from search.operations import cli
-        from search.operations.deployment.provider import contract
-
-        for code in contract.ERROR_CODES:
-            error = contract.ProviderError(code)
-            for command in (
-                "adopt-backend-provider",
-                "check-backend-provider",
-            ):
-                self.assertEqual(
-                    cli._operator_error_code(error, command), code
-                )
-            for command in (
-                "doctor",
-                "sync",
-                "profile-resources",
-                "up-private",
-                "promote-backend-provider",
-                "recover-backend-provider",
-                "check-backend-provider-extra",
-            ):
-                self.assertIsNone(cli._operator_error_code(error, command))
-
-        for command in ("adopt-backend-provider", "check-backend-provider"):
-            self.assertIsNone(
-                cli._operator_error_code(
-                    contract.ProviderError("shared_backend_provider_forged"),
-                    command,
-                )
-            )
 
     def test_only_one_exact_public_string_argument_can_be_a_diagnostic(self):
         from search.operations import cli
@@ -1647,8 +995,6 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
     )
 
     def invoke_failure(self, error, command):
-        import io
-        from contextlib import redirect_stderr, redirect_stdout
         from unittest.mock import patch
 
         from search.operations import cli
@@ -1770,95 +1116,3 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
         self.assert_failure(
             caught.exception, "document_extractor_report_invalid"
         )
-
-
-class NoticeCLITests(unittest.TestCase):
-    def setUp(self):
-        from search.web import site_notice
-        from tests.unit.deployment.test_composition import product
-
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        state = self.root / "state"
-        state.mkdir(mode=0o700)
-        self.file = state / site_notice.DIRECTORY / site_notice.FILENAME
-        self.config = self.root / "product.json"
-        self.config.write_text(
-            json.dumps(replace(product(), state_root=state).to_dict())
-        )
-        self.config.chmod(0o600)
-        self.now = datetime(2030, 1, 15, 12, tzinfo=timezone.utc)
-        clock = mock.patch.object(site_notice, "datetime", wraps=datetime)
-        self.clock = clock.start()
-        self.clock.now.return_value = self.now
-        self.addCleanup(clock.stop)
-        self.fields = {
-            "start": "2030-01-15T21:30:00+08:00",
-            "end": "2030-01-15T22:00:00+08:00",
-            "kind": "scheduled",
-            "text": "系統更新期間將暫停搜尋。",
-        }
-
-    def run_notice(self, action, **overrides):
-        from search.operations.cli import main
-
-        args = ["--config", str(self.config), "notice", action]
-        if action == "set":
-            for key, value in (self.fields | overrides).items():
-                args.extend(("--" + key, value))
-        output, errors = io.StringIO(), io.StringIO()
-        with redirect_stdout(output), redirect_stderr(errors):
-            status = main(args)
-        return status, json.loads(output.getvalue() or errors.getvalue())
-
-    def test_notice_set_replace_expire_and_clear(self):
-        self.assertEqual((0, None), self.notice("show"))
-        status, notice = self.notice("set")
-        self.assertEqual(0, status)
-        self.assertEqual("2030-01-15T13:30:00Z", notice["start"])
-        self.assertEqual(0o600, stat.S_IMODE(self.file.stat().st_mode))
-        self.assertEqual((0, notice), self.notice("show"))
-        with self.file.open("rb") as first:
-            status, changed = self.notice(
-                "set", kind="degraded", text="界" * 120
-            )
-            self.assertEqual(0, status)
-            self.assertEqual("界" * 120, changed["text"])
-            self.assertEqual(notice, json.load(first))
-        self.assertEqual((0, changed), self.notice("show"))
-        self.clock.now.return_value = datetime(
-            2030, 1, 15, 14, tzinfo=timezone.utc
-        )
-        self.assertEqual((0, None), self.notice("show"))
-        self.assertTrue(self.file.is_file())
-        self.assertEqual((0, None), self.notice("clear"))
-        self.assertEqual((0, None), self.notice("clear"))
-        self.assertFalse(self.file.exists())
-
-    def notice(self, action, **overrides):
-        status, report = self.run_notice(action, **overrides)
-        return status, report["notice"]
-
-    def test_notice_rejects_invalid_input_without_changing_record(self):
-        self.assertEqual(0, self.notice("set")[0])
-        before = self.file.read_bytes()
-        for key, value, code in (
-            ("text", "<b>維護</b>", "text"),
-            ("text", "界" * 121, "text"),
-            ("text", "一行\n兩行", "text"),
-            ("text", "字\x7f元", "text"),
-            ("text", "字\u202e元", "text"),
-            ("end", self.fields["start"], "window"),
-            ("start", "2030-01-15T23:00:00+08:00", "window"),
-            ("end", "2030-02-14T12:00:01Z", "window"),
-            ("end", "2030-01-15T22:00:00", "time"),
-            ("kind", "unknown", "kind"),
-        ):
-            with self.subTest(key=key, value=value):
-                status, report = self.run_notice("set", **{key: value})
-                self.assertEqual(1, status)
-                self.assertEqual(
-                    "site_notice_invalid_" + code, report["error_code"]
-                )
-                self.assertEqual(before, self.file.read_bytes())

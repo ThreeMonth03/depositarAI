@@ -16,7 +16,7 @@ from tests.unit.deployment.test_composition import REVISION, product
 
 
 def snapshot(compose, images):
-    containers, networks = [], []
+    containers = []
     network_ids = {
         key: str(index) * 64
         for index, key in enumerate(compose["networks"], 7)
@@ -149,6 +149,11 @@ def snapshot(compose, images):
             ],
         }
         containers.append(row)
+    return containers, network_snapshot(compose, network_ids, containers)
+
+
+def network_snapshot(compose, network_ids, containers):
+    networks = []
     for key, expected in compose["networks"].items():
         networks.append(
             {
@@ -173,7 +178,7 @@ def snapshot(compose, images):
                 },
             }
         )
-    return containers, networks
+    return networks
 
 
 def images():

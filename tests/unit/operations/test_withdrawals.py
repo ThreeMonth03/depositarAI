@@ -289,35 +289,6 @@ class WithdrawalTests(unittest.TestCase):
             lifecycle.status(self.config)["withdrawals"]["list"],
         )
 
-    def test_retired_receipts_leave_the_list_in_effect(self):
-        lifecycle.withdraw_dataset(self.config, dataset_id=IDS[0])
-        lifecycle.retire_receipts(self.config)
-        self.assertEqual([], self.receipts())
-        self.assertEqual({IDS[0]}, self.listed().ids)
-
-    def test_timer_example_runs_the_check_command(self):
-        root = Path(__file__).resolve().parents[3] / "deploy/systemd"
-        service = (
-            root / "depositarai-visibility-check.service.example"
-        ).read_text(encoding="utf-8")
-        timer = (
-            root / "depositarai-visibility-check.timer.example"
-        ).read_text(encoding="utf-8")
-        command = next(
-            line.removeprefix("ExecStart=").split()
-            for line in service.splitlines()
-            if line.startswith("ExecStart=")
-        )
-        self.assertEqual(["-I", "-S", "-B"], command[1:4])
-        self.assertTrue(command[4].endswith("scripts/depositarai.py"))
-        options = cli.parser().parse_args(command[5:])
-        self.assertEqual("check-visibility", options.command)
-        # The documented maximum delay adds these three settings.
-        self.assertIn("OnUnitActiveSec=1h", timer)
-        self.assertIn("RandomizedDelaySec=5min", timer)
-        self.assertIn("TimeoutStartSec=300", service)
-        self.assertLess(withdrawals.CHECK_SECONDS, 300)
-
     def test_cli_names_the_commands_and_requires_a_dataset(self):
         arguments = cli.parser()
         for argv in (

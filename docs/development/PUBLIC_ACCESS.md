@@ -370,6 +370,9 @@ networks、主機路由及機構網段重疊。`antibot-gateway` 讓外層 Nginx
 
 ### Native gateway
 
+下述 Compose 入口契約依[原始版本的部署手冊](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PUBLIC_ACCESS.md#native-gateway)
+及該版 checkout。現役站台依 [k3s 正式流量切換](../guide/operations.md#k3s-product-cutover)操作。
+
 在公眾入口設定加入 `native_gateway_subnet`，值為此主機上尚未使用的 RFC1918
 `/29` 子網。以 `native_gateway_tls` 指向由本機 CA 簽發的
 憑證世代目錄。對外 HTTPS 代理轉送到防爬入口。防爬代理透過本機連線取得
@@ -379,8 +382,8 @@ gateway 的公開 listener 驗證 APISIX 的用戶端憑證。各段都驗證服
 發布私有網站。APISIX 與現役 BFF 讀取同一份 `edge_secret_file`。
 
 在產品設定加入 `native_public_entry`，值為同一份公眾入口設定檔的路徑。
-依[首次啟用](../guide/operations.md#first-native-public-entry)準備入口與 gateway。
-變更公開路由時，依[重新產生公開入口](../guide/operations.md#rerender-native-public-entry)
+依[原始版本的首次啟用](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#first-native-public-entry)準備入口與 gateway。
+變更公開路由時，依[原始版本的重新封存](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#rerender-native-public-entry)
 更新封存。辦公室 VM 的入口與專用 bridge 見
 [邊緣部署](../guide/operations.md#office-edge-tls)。
 
@@ -562,9 +565,8 @@ docker compose -f "$active_entry_compose" \
 
 停止入口不刪除 Redis、Anubis 或版本資料。恢復之前先處理失敗原因；有 pending 版本時，
 依[獨立網站回退](#更新與人工回退)處理。不要使用 `down -v`、清空 Redis 或重建空的資料目錄。
-若接下來要執行 `stop-gateway`，依
-[native 入口停機流程](../guide/operations.md#stop-native-public-entry)移除入口容器，
-讓 APISIX 解除共用網路連線。
+舊 Compose native 入口下架使用[原始版本的停機流程](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#stop-native-public-entry)，
+確認 APISIX 與共用 Docker 網路解除連線。
 HTTP 逾時、取消、本地 slot 釋放或停止入口，都不證明遠端 GPU 已停止或既有請求已完成。
 恢復前須由操作者確認上游狀態；不因 readiness 快取成功就重新放流量。
 ## 程式邊界與離線驗證

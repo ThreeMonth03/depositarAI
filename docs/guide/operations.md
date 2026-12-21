@@ -1,13 +1,28 @@
 # 部署與維護
 
-目前的正常部署方式是在同一台已備好模型與 GPU 的 Linux 主機上進行私有試用。
-`up-private` 串接資料準備與首次私有網站啟用；主機軟體與模型須預先備妥。
-已確認相容的版本可[旁啟後切換與回退](#release-upgrade-and-rollback)，只在交換 gateway 時短暫中斷。
-跨不相容邊界或需要更換推論 slot 時，使用[停機更新](#release-downtime-upgrade)。
-以下命令都在 repository 根目錄，以操作帳號執行。
+私有測試站使用本機 k3s 與 Helm。部署前先核對現役版本、catalog 和辦公室入口。
+從操作帳號的核可 kubeconfig 選取站台，將 `SITE_NAMESPACE` 與 `HELM_RELEASE`
+設為交接紀錄中的 namespace 和 release。
 
-文件描述來源提供的操作；GitHub `main` 不代表正在服務的版本。確認網站能力時，
-須核對實際 release 與所綁定的 catalog；候選程式、資料或測試完成，都不會自動切換線上服務。
+<a id="k3s-serving-identity"></a>
+
+```sh
+helm history "$HELM_RELEASE" --namespace "$SITE_NAMESPACE"
+kubectl --namespace "$SITE_NAMESPACE" get service conversation-api \
+  -o 'jsonpath={.spec.selector.depositarai-catalog-slot}{"\n"}'
+kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
+  -l kubernetes.io/service-name=conversation-api
+```
+
+從具認證的私有入口讀取 `/v1/version` 和 `/readyz`，用實際 API revision、
+catalog manifest 與 Service endpoint 核對交接紀錄。用[辦公室入口驗收](#office-entry-smoke)
+核對 HTTPS 和搜尋，並確認[兩條外部心跳](#external-heartbeat)。
+從交接記錄的 Git revision 在 repository 根目錄執行後續指令。
+
+依 [Helm 與儲存前置條件](#k3s-offline-prep)準備映像、模型與站台私有輸入。
+服務中斷時依[站台回復](#k3s-recovery)判斷要回退 Helm、處理 catalog
+promotion 或重建卷。舊 Compose 切換演練的操作指令與來源見
+[原回退程序的固定版本](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#k3s-product-cutover)。
 
 <a id="source-data-expiry"></a>
 
@@ -180,9 +195,8 @@ cutover from the recorded destinations as well.
 
 ## k3s 測試站的離線準備
 
-用 Helm 產出隔離測試站的 manifests，先以 fixtures 核對。辦公室入口維持原有
-Docker 轉送。實機測試、還原驗收、部署與入口切換由管理者安排，避開每日
-**19:25–20:48 UTC** 的 refresh 排除時段。
+用 Helm 產出站台 manifests，先以隔離 fixtures 核對。實機還原驗收、部署與入口
+切換由協調者在核可窗口安排，避開每日 **19:25–20:48 UTC** 的 refresh 排除時段。
 
 <a id="k3s-helm-inputs"></a>
 
@@ -201,8 +215,8 @@ catalog staging 與 vector build。定時 refresh 的切換另行驗收。
 - 以獨立的本機 PVC 提供 model cache（`api`、`embedding`、`reranker` 三個
   子目錄）、catalog bundle 及 OpenSearch 字典。以單一封存記錄對應目前的
   catalog bundle、manifest、embedding digest、唯讀查詢 binding 與映像
-  digest。內建映像使用 Compose 釘選的 digest。產品建置映像以核可的 digest
-  匯入容器執行環境，所有 Pod 只使用本機映像。資料與 GPU 的節點 label
+  digest。用 chart 與 release 收據核對所有映像 digest，在部署前匯入核可映像。
+  所有 Pod 只使用本機映像。資料與 GPU 的節點 label
   指向同一個具有 model cache PVC 的節點。第一次啟動前，依 StatefulSet
   名稱與 claim template 名稱預備並還原各資料 claim，確認 PV 可保留。
 - 以 ConfigMap 提供 OpenSearch 設定、唯讀 query binding、eligibility 與
@@ -563,6 +577,83 @@ chunk 需要重算，就計為一份 miss。先驗證所有候選 donor，再計
    協調者確認 staging Pod、PVC 及 PV 均已脫離 donor backing 目錄後，才
    撤除唯讀 bind。
 
+<a id="k3s-recovery"></a>
+
+### 站台回復與交接
+
+交接記錄保存核可的 Git revision、Helm revision 和私有 values、映像與模型
+digest、Service selector、catalog 與查詢 binding、Redis 與 PV/PVC 身分、
+站台 lease 和 refresh 設定。部署前和每次回復後用
+[現役身分](#k3s-serving-identity)與實際路由核對。從
+[原始碼交接](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SOURCE_PACKAGE.md#在本機打包與還原)
+可還原指定 Git checkout。模型來源、資料重建與保存範圍見
+[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)。
+
+回復期間由辦公室入口管理者在[現役 VM 世代](#office-vm-start-gate)設定
+維護標記，經 HTTPS 確認回應後排空請求。停用 refresh timer，確認 service
+與 staging Job 已結束，再取得站台 lease 和同一 refresh root 的 writer 鎖。
+避開 refresh 窗口，完成驗證後才解除維護並恢復排程。
+
+<a id="k3s-release-rollback"></a>
+
+#### 回退相容的 Helm 版本
+
+依交接紀錄取得已驗證的 Git revision、Helm values 及 digest-pinned 映像。
+優先使用 [release 交易](#k3s-release-transaction)重新發行該版本。交易會將
+已提交的 refresh slot 帶入渲染，更新現役 slot 的 API 映像，並等待 Helm
+和 API 就緒。升級交易若回報 `release_rollback=ok`，核對下列還原結果後即可
+驗收入口。有 pending 或需回到另一個 catalog 時，先依[復原 catalog](#k3s-catalog-recovery)
+處理，再核對 API 版本與 catalog 相容。
+
+如果須人工回到 Helm 歷史中的 `GOOD_REVISION`，依本節的維護和鎖定條件操作。
+
+1. 以 `helm history`、`helm get values --revision` 及 `helm get manifest --revision`
+   核對目標。確認模型、catalog、索引與 Redis claims 相容。把目標 values 中
+   `images.conversation-api` 的 digest-pinned 映像和交接紀錄比對後設為
+   `GOOD_API_IMAGE`，並確認等於目標 manifest 中 API 容器的映像。確認目標 manifest 中 `conversation-api` Service 的完整 selector
+   和現役 Service 一致。已啟用 refresh 時，用
+   `python3 -B -m search.operations.deployment.k3s_preflight --active-refresh-slot "$REFRESH_ROOT"`
+   取得已提交的 slot，與兩份 selector 的 `depositarai-catalog-slot` 核對。
+   若不一致，停止人工回退，改走上述 release 交易或先復原相容的 catalog。
+2. 若 slot 為已 promotion 的非 `seed` slot，先記錄 Service 與現役 API Deployment 的
+   UID，核對 Pod template labels 符合 Service selector。將 `ACTIVE_SLOT` 設為已核對的
+   slot，再還原獨立於 Helm 管理的 Deployment 映像。
+
+   ```sh
+   kubectl --namespace "$SITE_NAMESPACE" set image \
+     "deployment/conversation-api-${ACTIVE_SLOT:?}" "conversation-api=${GOOD_API_IMAGE:?}"
+   ```
+
+3. 在同一 namespace 回退 Helm。從 Helm 讀回 `deployed` 狀態及目標 values，
+   核對各 Helm-managed Deployment 的 Pod template annotations，保留回退前
+   已確認需沿用的設定（包括 `restartedAt`）。
+
+   ```sh
+   helm rollback "$HELM_RELEASE" "$GOOD_REVISION" --namespace "$SITE_NAMESPACE" --wait --timeout 10m
+   ```
+
+4. 對現役 API Deployment 執行 `kubectl rollout status`，有 promotion 時使用
+   `conversation-api-$ACTIVE_SLOT`，否則用 Helm 管理的 `conversation-api`。
+   重新讀取 Deployment，核對映像等於 `GOOD_API_IMAGE`、`readyReplicas` 達到
+   `spec.replicas`，並核對 Service selector、Deployment labels 及 EndpointSlices
+   仍指向預期 slot，Service 與 promoted Deployment 的 UID 仍相符。依[現役身分](#k3s-serving-identity)驗證具認證的 readiness、
+   API release、catalog manifest、辦公室 HTTPS 與瀏覽器搜尋及兩條心跳。
+   任一步失敗時維持入口維護和停排程。全部通過後解除維護、啟用單一 k3s refresh 排程。
+
+<a id="k3s-catalog-recovery"></a>
+
+#### 復原 catalog promotion
+
+若 refresh 留下 `pending`，從相同 checkout 和私有 refresh 設定使用
+[refresh 的 rollback 程序](#k3s-refresh-retention)。保持 timer 停用和站台
+lease，將 refresh root 鎖交給 rollback 命令取得。確認原有 API endpoint、
+release、catalog manifest 和具認證的 readiness 後再繼續。
+
+若 promotion 已完成，依核可的前一代紀錄驗證相容的 bundle、唯讀 binding、
+查詢 ACL 和 claims，再以核可設定恢復前一代路由。重渲染 Helm 前比對
+`cutover.refreshSlot` 與實際 Service selector。若無可用的相容索引，走下節的
+空儲存重建。
+
 <a id="k3s-catalog-bootstrap"></a>
 
 ### 從空儲存重建 k3s 站台
@@ -591,7 +682,7 @@ chunk 需要重算，就計為一份 miss。先驗證所有候選 donor，再計
    目標 PVC 及 admin 憑證驗證後才解除暫停。接受 `vectors-complete`、正確的
    文件數與 chunk 數、全數 computed、known-ID hit 和已讀回的 write block。
    失敗或 checkpoint 時保留 work 和 index，按原 staging 重跑程序復原。
-3. 使用[查詢權限程序](#k3s-product-cutover)從同一收據發行 seed 的唯讀 binding
+3. 使用[查詢權限程序](#k3s-query-binding)從同一收據發行 seed 的唯讀 binding
    與 query credentials。保留 seed 的 index PVC 及已封存 bundle。用同一
    Helm release 停用 staging 與 index-only，啟用正式 serving values，
    設 `cutover.refreshSlot=seed`。驗證私有 API 版本、catalog manifest、
@@ -886,6 +977,8 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 帳號執行唯讀預檢時也使用相同的 PATH。
 舊 CA 仍有效時，先恢復雙根信任與 API 掛載，再復原舊葉憑證、
 重啟 OpenSearch 和驗證舊根，最後恢復原始信任。私有備份與索引資料均保留。
+
+<a id="k3s-release-transaction"></a>
 
 #### Release 交易與 refresh 憑證預檢
 
@@ -1722,8 +1815,7 @@ writer 交接分別依 #710 後續階段執行。
 
 #### 後續 GPU 交接與歸還
 
-[共用後端契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)
-與[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)
+[模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)
 說明 Docker lease、封存裝置與掛載的限制。k3s 偵測 NVIDIA handler 只配置其
 containerd，RuntimeClass 本身不分配裝置。外掛使用 NVML，裝置可能已開啟但沒有
 CUDA compute PID。Docker `status` 用宿主 compute UUID/PID 比對封存容器，故
@@ -1810,7 +1902,8 @@ device holders，回復後重新核對 runtime、GPU ownership、模型暖機與
 - 依[正式 catalog staging](#k3s-catalog-staging) 用同一代現役證據驗收隔離索引。
   保留既有 StatefulSet、index PVC、storage class 與請求大小。核對 Retain、
   可用空間、inode、配額、64 GiB 預檢與跨 runtime 持有者。
-- 於 k3s 節點用現有 catalog-access provisioner。保持路由關閉，獨占 shadow
+- <a id="k3s-query-binding"></a>於 k3s 節點用現有 catalog-access provisioner。
+  保持路由關閉，獨占 shadow
   catalog 操作，確認 staging 已完成、無並行 Job 或 writer。下列變數從同一次
   驗收取得。`STAGE_RESULT` 是 Job 的 JSON 結果，`STAGE_OS_UID` 是該次驗收的
   OpenSearch Pod UID，`KNOWN_ID`、`SEALED_BUNDLE`、`SHADOW_CA_FILE` 分別取自
@@ -2153,72 +2246,13 @@ and require its mount before starting the refresh service.
   原 API 若為零副本，先啟動並驗證它，再切回路由。
   清除 `pending` 前須確認 Service 只有原 API endpoint，且原 release、
   manifest 與具認證的 readiness 皆通過。
-  反向切回 Compose 前須停止 timer、等待 writer 結束並處理 pending。
 
-#### 最終冷切換與 Redis 單向複製
+#### 舊 Compose 遷移與回退紀錄
 
-1. 完成 [refresh 與保存期限檢查](#k3s-refresh-retention)、CPU prewarm 和
-   mTLS 預檢。暫停 Compose refresh，關閉新請求入口並排空既有請求及寫入。
-   從保留容器的 `HostConfig.NetworkMode` 與 Compose `depends_on` 推導
-   復原順序，先啟動被依賴的容器與網路 namespace 的持有者。
-   依復原順序的反向停用 caller，保留容器、配置與 catalog。
-2. 正常停止兩個 Compose Redis，確認退出碼為 0、有正常關閉日誌及 AOF
-   manifest。若存在中斷複製的 pending 目錄，停止並先釐清狀態。先前已完成
-   的複製若留下舊副本，改名加上 UTC 時戳封存並保留。將完整 AOF 目錄複製
-   到仍停用的對應 k3s 資料卷，逐檔核對 checksum。Compose 原始 AOF 留在
-   原位。用同映像的隔離 Redis 讀取原始 AOF 的暫存副本，再啟用
-   `cutover.redisEnabled`，逐資料庫比對 key 數。沿用既有 session、guest
-   和 challenge 簽名材料。
-3. 確認三個 Docker inference 容器皆已退出。依上述順序建立 handoff
-   ConfigMap、盤點四張卡並立即套用 handoff label，再執行暖機與私有入口
-   預檢。關閉 port-forward。依私有清冊比對
-   Docker origin 容器、程序與 publish 規則，停用並保留該容器。核對同埠的
-   精確位址與 wildcard socket 均已釋放，且 Docker 或 CNI publish 規則無
-   殘留。切到正式設定，啟用 `cutover.office.enabled`。比對實際 k3s
-   origin Pod UID、CRI sandbox、節點及 CNI 規則與審核過的 hostPort。
-4. 確認 listener 後解除 VM 維護，立即從辦公室 VM 路徑執行一次真實
-   [瀏覽器搜尋](#office-entry-smoke)，確認有結果卡片，以回傳的 request ID
-   核對 origin 日誌。k3s 與 Compose origin 的來源欄位都是位址的雜湊值。
-   確認兩條 heartbeat。任一項失敗立即恢復維護狀態並啟動復原。
-   另依 #708、#836 contract 18、#683、#736、#771 AC-5 及 #714
-   驗收辦公室服務與保存期限，記錄現役版本。兩個 refresh 排程維持暫停，
-   待 AC-3 辦公室驗收與 refresh 的真實 readiness、pending 復原測試
-   完成後，只啟用 k3s refresh。
-5. #785 AC-5 另開核可窗口驗收 office origin 無法連線。從首次中斷起
-   120 秒內驗證 502/504、雙語頁、Retry-After 及 API JSON，隨即恢復上一個
-   已驗證 origin。300 秒內確認辦公室瀏覽器、API 及兩條 heartbeat 恢復。
-
-#### 復原至保留的 Compose
-
-1. 關閉 k3s 新請求與 promotion，排空既有請求和寫入。停排程並處理
-   pending。停用正式 hostPort，確認紀錄中的 k3s Pod、CRI sandbox、
-   精確位址與 wildcard socket、CNI 規則都已釋放。
-2. 停用 k3s GPU consumers 並確認 Pods 與執行中的 CRI 容器和 sandbox
-   皆已離開且無法重建。執行核准的固定名稱清理，先核對專用 namespace
-   的身分，再依序移除 product、handoff label，刪除外掛 DaemonSet、
-   handoff ConfigMap、專用 namespace、admission binding 和 policy。
-   已不存在的物件可略過。重跑同一程序可接續部分完成的清理，完成前須
-   讀回確認兩個 label 和上述物件皆已移除。節點失去 Ready 或主機重開機時，
-   由維護者手動重啟 k3s，核對目標與核准紀錄後執行同一清理程序。
-   確認外掛 Pod 與 CRI 容器和 sandbox 已退出。從最後一次確認退出起
-   等至少 **300 秒**；若在外掛啟動前中止，從確認外掛從未啟動且目前
-   不存在時起算。每次重跑清理步驟後重新起算。寬限期後，確認 capacity
-   與 allocatable 為零，PodResources 與 GPU holder 盤點皆為空。kubelet
-   裝置 checkpoint 會把已刪除 Pod 的紀錄留到下次配置，僅計入 UID 仍
-   對應現存 Pod 的 GPU 項目。全部通過才啟動 Docker。
-3. 停止 k3s Redis。以原始 Compose AOF 恢復切換前的狀態，捨棄 k3s
-   接手後的寫入。依清冊的相依順序啟動原容器 IDs。若某個保留容器啟動失敗，
-   確認其已停止，再以該服務原始 release 的 Compose 設定和本機映像復原。
-   啟動 API 及其相依服務後，最多等 180 秒，確認各 Ollama 的 Docker health
-   為 healthy 且 `ollama list` 成功。先執行一次模型探測暖機冷啟的 API，
-   再啟動其餘 caller 並進行辦公室驗證。探測遇到 transport deadline 時重試一次。
-4. 核對 Docker origin 的實際 listener 位址與埠、持有該 socket 的程序，
-   以及 Docker publish 規則的所有者，三者皆須與清冊相符。檢查 GPU 暖機
-   及原始 release/catalog 後才解除 VM 維護，立即從同一 VM 路徑重跑
-   瀏覽器搜尋，核對回傳的 request ID 及兩條 heartbeat，通過才恢復原
-   Compose timer。保留兩端 claims 與
-   Compose 安裝，直到兩次成功 k3s 排程 refresh、#710 AC-5 的恢復驗證
-   及保存窗口和退役均獲批准。
+原站台的[冷切換和 Redis 複製](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#最終冷切換與-redis-單向複製)
+及[回退至保留容器](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#復原至保留的-compose)
+以原始 checkout 和切換清冊為準。現役 k3s 站台依[站台回復與交接](#k3s-recovery)
+核對資料卷、release 與路由。
 
 <a id="prepare-product-host"></a>
 
@@ -2257,7 +2291,7 @@ repository、home 根目錄或 symlink；設定檔設為0600，state 使用私�
 省略時使用 `depositar-search-sessions`。
 
 在第一次執行會寫入 state 的命令前確定 session 專案名及各角色的 GPU UUID，
-例如先核對配置再執行 `sync` 或 `build-images`。請按相同角色分配安排啟動窗口，
+例如先核對配置再執行 `sync`。請按相同角色分配安排啟動窗口，
 後續準備、更新與復原也沿用此設定。即使尚未啟動服務，改動已初始化 state 的
 `session_project` 或 GPU 角色分配也可能收到 `product_state_configuration_mismatch`。
 需變更此設定時，保留原設定及收據，使用新的私有 `state_root`。已核對的 metadata
@@ -2352,7 +2386,7 @@ Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
 
 對已部署的入口，依[保留狀態流程](#retire-legacy-public-entry)先做停機前檢查，
 再重新準備入口封存並沿用 Redis 與 Anubis 資料啟動。
-處理收據時使用下方的 `retire-receipts` 流程。退役儲存接近上限時，
+依[站台回復與交接](#k3s-recovery)保存收據。退役儲存接近上限時，
 將已封存且無需留在本機供回復的資料移往私人備份，保留現役及未完成的資料。
 
 ### Docker 網段容量
@@ -2430,825 +2464,29 @@ manifest、檔案清單、大小、權限與封存時的檔案身分。推論、
 `sync-model-cache --destination "$cache_dir"` 修復舊快取。若舊設定已有
 `model_digests`，同步要求 digest 完全相同，切換和回退可沿用現有 marker。
 
-### 停機切換
-
-1. **記下現役版本與 slot。** 保留原有 metadata snapshot 與原先使用的 profile 參數，
-   兩個方向都用相同輸入。以下先設定 `current_config="$product_config"`。
-   使用原 checkout 執行 `product_cli "$previous_source" "$current_config" status`，
-   確認沒有未完成的操作，記下 routed 和 standby release。從現役 release 的
-   `lease.json` 找到 `catalog_project`，記下對應 catalog slot 的 `plan.json` 中
-   完整的 `revision`，回退時用它指定原 slot。若是 provider 管理的
-   state，交由 provider 操作人員切換。
-   私有網站從 `stop-gateway` 到 `activate-gateway` 完成前中斷。
-   啟用 native 公開入口時，公開網站的窗口從停用 HTTPS 到恢復並驗收為止。
-   用下列唯讀查詢辨識 slot。先查候選與現役紀錄，再從
-   `compose.json` 確認目錄名與專案名對應。
-
-   ```sh
-   state_root=$(jq -er '.state_root' "$current_config")
-   for record in active.json release-candidate.json inference-candidate.json; do
-     [ -f "$state_root/$record" ] || continue
-     jq -r '.release_project // .project' "$state_root/$record"
-   done
-   for plan in "$state_root"/releases/*/compose.json "$state_root"/inference/*/compose.json; do
-     [ -f "$plan" ] || continue
-     jq -er '.name | sub("^depositar-ai-"; "")' "$plan"
-   done
-   ```
-
-   將 `inference_slot` 設為要停止的推論目錄名。以下查詢逐一比對各 release 的外部
-   網路名稱與目標 slot 的 `inference`、`ranking` 網路，每行列出一個相符的 release
-   目錄名。記下全部結果，做為下一步的 `release_slot`。
-
-   ```sh
-   (
-     inference_plan="$state_root/inference/$inference_slot/compose.json"
-     networks=$(jq -ce '
-       [.networks.inference.name, .networks.ranking.name]
-       | select(all(.[]; type == "string" and length > 0))
-     ' "$inference_plan") || exit
-     for plan in "$state_root"/releases/*/compose.json; do
-       [ -f "$plan" ] || continue
-       jq -r --argjson networks "$networks" '
-         select(any(.networks[];
-           .external == true and
-           (.name as $name | $networks | index($name) != null)
-         ))
-         | input_filename | split("/") | .[-2]
-       ' "$plan" || exit
-     done
-   )
-   ```
-
-2. **網站運作時準備並預檢目標。** 在支援預檢的 checkout 設定
-   `operator_source`，以 `--current-config` 核對現役 marker，並替 volume
-   目標準備獨立的 catalog、查詢權限及映像。將 `volume_catalog_revision`
-   設為目標 checkout 的完整 revision，須與 NFS catalog 的 revision 不同。
-   視需要為 `stage-catalog` 加上原先的 profile 選項。
-
-   ```sh
-   product_cli "$operator_source" "$volume_config" stage-catalog \
-     --current-config "$product_config" --target-source "$volume_source" \
-     --snapshot "$catalog_snapshot" --catalog-revision "$volume_catalog_revision"
-   ```
-
-   若回報 `checkpoint`，續跑 `build-vectors`，同樣傳入
-   `--current-config "$product_config"` 和 `--target-source "$volume_source"`。
-   回報 `vectors-complete` 後，完成其餘準備。
-
-   ```sh
-   product_cli "$operator_source" "$volume_config" prepare-query \
-     --current-config "$product_config" --target-source "$volume_source"
-   product_cli "$operator_source" "$volume_config" build-images \
-     --current-config "$product_config" --target-source "$volume_source"
-   product_cli "$operator_source" "$product_config" preflight-update \
-     --target-source "$volume_source" --target-config "$volume_config"
-   ```
-
-3. **通過預檢後停止現役。** 先確認[停機前各項檢查](#pre-downtime-checks)。
-   啟用 native 公開入口時，先
-   [停用公開入口並解除共用網路](#stop-native-public-entry)。
-   `stop-gateway --for-update` 持鎖複查。接著逐一停止現役和待命的 release，
-   然後停止舊推論。保留原 catalog，供回退時重用既有索引。
-
-   ```sh
-   product_cli "$operator_source" "$product_config" stop-gateway --for-update \
-     --target-source "$volume_source" --target-config "$volume_config"
-   product_cli "$operator_source" "$product_config" stop-release --release "$release_slot"
-   product_cli "$operator_source" "$product_config" stop-inference --inference "$inference_slot"
-   ```
-
-4. **切換 marker 並啟動。** 路徑設定尚無 `model_digests` 時，先執行
-   `migrate-model-state`。它再次核對來源 digest 和 volume，然後原子替換
-   marker；可重複執行。兩份設定已有同一組 digest 時沿用 marker。
-   使用新版操作工具執行啟動步驟，讓失敗紀錄寫入停機收據。
-
-   ```sh
-   product_cli "$operator_source" "$product_config" migrate-model-state --target-config "$volume_config"
-   product_cli "$operator_source" "$volume_config" start-inference --target-source "$volume_source"
-   product_cli "$operator_source" "$volume_config" start-release --target-source "$volume_source"
-   product_cli "$operator_source" "$volume_config" prepare-gateway --target-source "$volume_source"
-   product_cli "$operator_source" "$volume_config" activate-gateway --target-source "$volume_source"
-   product_cli "$operator_source" "$volume_config" status
-   ```
-
-   確認私有網站搜尋正常。若步驟 3 停用了 native 公開入口，而且目標版本仍使用它，
-   [重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。
-
-### 驗收模型 volume
-
-以 Docker Compose project 的封存紀錄辨識容器，檢查三個推論容器、filtered embedding
-與 catalog Ollama 的模型掛載。兩個 Ollama 推論容器使用
-`cache/models/api`、reranker 使用 `cache/models/reranker`，兩個 embedding
-容器使用 `cache/models/embedding`。實際掛載的 `RW` 必須是 `false`，
-宣告的 `ReadOnly` 必須是 `true`。將下列三個 slot 變數設為剛才記下的目錄名。
-
-```sh
-model_volume=$(jq -er '.model_volume' "$volume_config")
-docker volume inspect "$model_volume" --format '{{json .Labels}}'
-for project in "depositar-ai-$inference_slot" "depositar-ai-$release_slot" "depositar-ai-catalog-$catalog_slot"; do
-  for id in $(docker ps --filter "label=com.docker.compose.project=$project" --quiet); do
-    docker inspect "$id" | jq -c --arg volume "$model_volume" '
-      .[] | {
-        service: .Config.Labels["com.docker.compose.service"],
-        actual: [.Mounts[] | select(.Name == $volume) | {Name, Destination, RW}],
-        declared: [.HostConfig.Mounts[]? | select(.Source == $volume) |
-          {Target, ReadOnly, Subpath: .VolumeOptions.Subpath}]
-      }'
-  done
-done
-```
-
-在同一台主機上開一個終端，另外取樣原 NFS 模型目錄。只記錄 UTC 時間、耗時和
-`ls` 的 exit status，模型檔名不寫入量測紀錄。
-
-```sh
-nfs_manifests=$(jq -er '.api_model_root + "/manifests"' "$product_config")
-nfs_log=$(mktemp)
-(
-  until_time=$((SECONDS + 1800))
-  while (( SECONDS < until_time )); do
-    started=$(date +%s%3N)
-    timeout -k 1s 25s ls -U -- "$nfs_manifests" >/dev/null 2>&1
-    result=$?
-    printf '%s %s %s\n' "$(date -u +%FT%TZ)" "$(( $(date +%s%3N) - started ))" "$result"
-    sleep 1
-  done
-) > "$nfs_log"
-```
-
-同時從正常的網站入口開啟搜尋頁，在搜尋頁的瀏覽器主控台貼上以下程式。每 20 秒送出一次
-獨立搜尋，連續 30 分鐘，記錄 90 筆回應的時間和狀態。先在頁面確認範例查詢
-「尋找公開的降雨資料集」會回傳搜尋結果。
-
-```js
-(async () => {
-  async function request(path, method, body, token) {
-    const response = await fetch(path, {
-      method,
-      headers: {
-        ...(body === undefined ? {} : {"Content-Type": "application/json"}),
-        ...(token ? {Authorization: `Bearer ${token}`} : {}),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(135000),
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
-  }
-  async function sample() {
-    const started = performance.now();
-    const at = new Date().toISOString();
-    let token;
-    let status = "failed";
-    try {
-      ({token} = await request("/api/session", "POST", {}));
-      const {result} = await request("/api/turn", "POST", {
-        query: "尋找公開的降雨資料集", version: 0, top_k: 3,
-      }, token);
-      if (result?.status === "ok" && result.search?.status === "ok" &&
-          result.search?.rerank_status === "applied" && result.search?.cards?.length) {
-        status = "ok";
-      }
-    } catch {
-      status = "failed";
-    } finally {
-      if (token) await request("/api/session", "DELETE", undefined, token).catch(() => {});
-    }
-    const row = {at, status, ms: Math.round(performance.now() - started)};
-    console.log(row);
-    return row;
-  }
-  const rows = await Promise.all(Array.from({length: 90}, (_, index) =>
-    new Promise(resolve => setTimeout(() => resolve(sample()), index * 20000))
-  ));
-  console.table(rows);
-  console.log({searches: rows.length, failures: rows.filter(row => row.status !== "ok").length});
-})();
-```
-
-保持分頁開啟。通過條件是 90 筆搜尋皆成功，且可用 UTC 時間對照 NFS 延遲尖峰。
-如果量測期間未出現 NFS 延遲，保留結果並再量測一輪來驗證延遲期間的行為。
-
-### 回退至 NFS 模型
-
-若遷移失敗且網站已停機，依[停機後的回復](#downtime-recovery)處理。
-若 volume 版本已上線，先用共同預檢準備 NFS 回退，再停機。
-
-1. 以原 metadata snapshot 和 profile 選項重選先前保留的 NFS catalog。
-   將 `previous_catalog_revision` 設為切換前記下的 revision。若回報
-   `checkpoint`，以相同目標來源和現役設定續跑 `build-vectors`。
-   已有 `query-ready` 的 catalog 可重用既有查詢權限。
-
-   ```sh
-   product_cli "$operator_source" "$product_config" stage-catalog \
-     --current-config "$volume_config" --target-source "$previous_source" \
-     --snapshot "$catalog_snapshot" --catalog-revision "$previous_catalog_revision"
-   product_cli "$operator_source" "$product_config" prepare-query \
-     --current-config "$volume_config" --target-source "$previous_source"
-   product_cli "$operator_source" "$product_config" build-images \
-     --current-config "$volume_config" --target-source "$previous_source"
-   product_cli "$operator_source" "$volume_config" preflight-update \
-     --target-source "$previous_source" --target-config "$product_config"
-   ```
-
-2. 通過預檢後，若啟用了 native 公開入口，先
-   [停用入口並解除共用網路](#stop-native-public-entry)。
-   以現役設定停止 gateway、release 和推論。逐一停止預檢確認的 release。
-   若遷移時切換過 marker，再用原 NFS 設定回退 marker。
-
-   ```sh
-   product_cli "$operator_source" "$volume_config" stop-gateway --for-update \
-     --target-source "$previous_source" --target-config "$product_config"
-   product_cli "$operator_source" "$volume_config" stop-release --release "$release_slot"
-   product_cli "$operator_source" "$volume_config" stop-inference --inference "$inference_slot"
-   product_cli "$operator_source" "$product_config" migrate-model-state --rollback
-   ```
-
-3. 確認所選 catalog 是原 NFS slot。停止已無 release 或候選使用的 volume
-   catalog（`catalog_slot`），保留索引與 volume。接著啟動並實際送出搜尋。
-
-   ```sh
-   product_cli "$operator_source" "$product_config" stop-catalog --catalog "$catalog_slot"
-   product_cli "$operator_source" "$product_config" start-inference --target-source "$previous_source"
-   product_cli "$operator_source" "$product_config" start-release --target-source "$previous_source"
-   product_cli "$operator_source" "$product_config" prepare-gateway --target-source "$previous_source"
-   product_cli "$operator_source" "$product_config" activate-gateway --target-source "$previous_source"
-   ```
-
-   若回退的原設定使用 native 公開入口，
-   [重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。
-
 <a id="first-private-activation"></a>
-
-## 首次啟用私有網站
-
-主機、模型與設定已備妥時，可直接[一併啟用](#up-private)。分段命令供準備離線素材、
-個別核對及接續中途停止的流程。
-
 <a id="first-build-from-source"></a>
-
-### 先準備來源、映像與 catalog
-
-在新環境演練時，先保留來源、模型、資料和映像的身分與耗時。請在新目錄 clone
-repository 的 `main` 並記錄 `git rev-parse HEAD` 的完整 SHA。設定、state 和
-模型目錄使用獨立位置，後續操作維持同一份設定與 checkout。可依下列順序準備應用映像
-和 CPU catalog，將 GPU 推論及網站啟用留在已排定的時段。
-
-1. 執行 `build-images`，保留每個角色的 image ID、revision 與來源摘要。共享 daemon
-   的建置可能命中既有 layer 或映像；記錄結果和使用的 builder。需要驗證沒有既有
-   cache 的建置時，使用專用的乾淨 daemon 或 builder，避免清理其他工作使用的 cache。
-   開始前，依[還原時的 daemon 身分核對](#verify-product-docker-daemon)確認產品 CLI
-   實際使用的 daemon。切換 Docker context 前後都要核對，單獨切換 context 無法
-   改變一般產品建置命令使用的固定 socket。`build-images --docker-socket`
-   是 `--package` 的載入後核對選項。對同一 revision 重跑會使用同一組產品標籤；
-   如果無法確認這些標籤的歸屬，請把冷建置安排在產品預設端點為獨立 daemon 的環境。
-   記錄建置前的映像及 cache 狀態，以及各映像的建置時間、整批耗時和 layer 命中情形。
-   若產品輸出未列出 layer 命中，且使用的 Buildx 支援 history，可從同一 builder 的
-   `docker buildx history ls` 與 `docker buildx history logs` 核對這次新增的建置紀錄。
-   `source_staging_reused` 只表示產品是否重用已封存的來源。
-   Catalog 冷建置也要涵蓋 `prepare-index`。它會先建置 OpenSearch 密碼雜湊 helper，
-   其餘 catalog 映像由 `build-catalog-images` 準備。保存 builder 的紀錄以確認
-   兩個命令都確實使用所選的 builder。
-
-   如果產品 CLI 未使用指定的 builder，可依[來源封存建置範例](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md#3-為獨立網站建置同一版本的前端與-bff)
-   和[映像目錄表](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/README.md#deployment-components)，
-   對同一個 revision 以 `docker buildx build --builder NAME --no-cache` 做獨立核對。
-   使用專用標籤。OpenSearch 的 build args 可從本次 `prepare-index` 的
-   `compose_file` 取得。OpenSearch 服務和密碼雜湊 helper 的 context 使用
-   `deploy/docker/opensearch/`。獨立建置的標籤與 image ID 作為冷建置證據，部署
-   繼續由產品 CLI 封存並核對 runtime 的映像身分。
-
-   ```sh
-   python3 scripts/depositarai.py --config "$product_config" build-images
-   ```
-
-2. 依[模型手冊](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)
-   執行 `fetch`，以固定 manifest 依摘要下載 API 與 embedding 模型。接著以 `copy`
-   及 `verify` 準備 API 快取，並取得固定版本的 reranker。純私有網站的產品 API key
-   由 `prepare-secrets` 產生，catalog 的安全素材由 `prepare-index` 準備。公眾入口的
-   TLS 憑證要在有配置該入口時依[首次啟用公眾入口](#first-native-public-entry)取得。
-3. <a id="first-catalog-sync"></a>於允許下載的時段單獨執行 `sync`。線上同步最多每秒向 CKAN 發出兩個請求；
-   預留停止及收尾時間，避開同站的[每日 catalog 更新](#catalog-daily-refresh)。若有硬性
-   UTC 截止時間，用外部程序時限在截止前停止 `sync`。向量的 `--wall-seconds` 不限制
-   metadata 下載。若中斷留下 `started` 收據，保留它並依
-   [故障診斷](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#故障診斷與人工停用)
-   處置。完成後記錄 snapshot hash、筆數、觀測時間和下載用量的量測方式。
-
-   有截止時間時，先將 `sync_stop_utc` 設為預留收尾時間後的 UTC 停止點。
-   例如要在 20:00 前停止所有請求，可把同一天的停止點設為 19:59:45 UTC。
-   沒有截止時間時可略過此變數。以下範例使用 GNU `date` 與 `timeout`。
-   等待停止及確認程序結束的時間也計在窗口內。
-
-   ```sh
-   (
-     if [ -n "${sync_stop_utc:-}" ]; then
-       stop_epoch=$(date -u -d "$sync_stop_utc" +%s) || exit 1
-       now_epoch=$(date -u +%s) || exit 1
-       remaining=$((stop_epoch - now_epoch))
-       if [ "$remaining" -le 0 ]; then
-         printf '%s\n' 'CKAN sync stop time has passed. Reschedule the sync.' >&2
-         exit 1
-       fi
-       timeout --kill-after=5s "${remaining}s" \
-         python3 scripts/depositarai.py --config "$product_config" sync
-     else
-       python3 scripts/depositarai.py --config "$product_config" sync
-     fi
-   )
-   ```
-
-4. 以成功的同步結果繼續下列步驟。它們從本次 state 讀取候選及收據，無須再次連線
-   CKAN。新 `state_root` 並不保證 Docker project 隔離。在共用 daemon 上，根據
-   `prepare-index` 輸出的 `project` 和 `compose_file` 核對 project、網路與索引
-   volume。可用 `docker ps -a` 和 `docker network ls` 的 Compose project label
-   篩選，以及以該 Compose 的 `volumes` 名稱檢查 `docker volume ls`。若任一名稱
-   已由別次部署使用，應停止並安排隔離的 daemon，再繼續 catalog 啟動。
-
-   先將 `catalog_plan` 設為新的私有收據路徑。以下用 `mktemp` 建立該檔案；
-   也可以指定自己的私有路徑以便留存。
-
-   ```sh
-   umask 077
-   catalog_plan=$(mktemp)
-   python3 scripts/depositarai.py --config "$product_config" prepare-index \
-     > "$catalog_plan"
-   ```
-
-   確認 project 與 volume 後，從收據的
-   `compose_file` 讀出 `services["ollama-embedding"].image`。保留完整的
-   digest-qualified reference，並從官方 registry `docker pull` 該 reference。
-   `start-inference` 也要求本機已有產品固定的 Ollama 映像。
-
-   ```sh
-   python3 scripts/depositarai.py --config "$product_config" build-catalog-images
-   python3 scripts/depositarai.py --config "$product_config" start-index
-   python3 scripts/depositarai.py --config "$product_config" build-vectors
-   ```
-
-   Catalog 的 EmbeddingGemma 2 在 CPU 執行。共用主機可用
-   `build-vectors --max-passes 2 --wall-seconds 4800` 分段執行，在各次開始前重新
-   核對主機窗口。只有乾淨的 checkpoint 可以用同一來源、設定與候選續跑。
-   若回報逾時並留下 quarantine，保留該次 state 和收據，依
-   [向量失敗處理](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/VECTOR_PASSES.md)
-   核對。隔離重建時，新的 catalog project 與 volume 必須先檢查同名資源。
-   向量建置持有產品鎖，同一 state 的 `status` 可能回報 `product_operation_busy`。
-   等本次命令結束後再核對結果。GPU 推論需另外協調四張卡的使用權與切換窗口；
-   未取得窗口時先保留 CPU 準備結果。
-5. 執行 `prepare-secrets` 與 `doctor --deep`。保留各檢查結果並處理 `blocked` 項目。
-
-   ```sh
-   python3 scripts/depositarai.py --config "$product_config" prepare-secrets
-   python3 scripts/depositarai.py --config "$product_config" doctor --deep
-   ```
-
-<a id="first-private-activation"></a>
-
-### 分段啟用服務
-
-已有上一個演練版本的 catalog 時，先依[配方相容規則](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#只改程式時沿用已-staged-的-catalog)
-核對來源。`build-images` 回報 `product_release_candidate_source_changed` 時，
-依前一節建置 CPU catalog。手上有身分相符的 JSONL 或 gzip 快照時，可用
-`sync --snapshot` 離線建置 metadata。另行保留原先的公開性觀測時間，離線匯入
-不會再查詢 CKAN。若同一設定下僅更新應用來源，且 `build-images` 的
-`catalog_compatibility` 核對通過，沿用原 slot 及已準備的查詢權限。
-
-完成映像、模型和 catalog 準備後，先核對 `doctor --deep` 與 `status`。首次啟用
-可在 GPU 窗口前執行 `prepare-query`，確認新 catalog 已具備查詢權限及投影。這一步會
-寫入 catalog，因此要確認目標 slot 專屬本次操作且無 release client。
-`preflight-update` 的對象是已有現役 release 的停機更新，首次啟用請走以下分段流程。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" prepare-query
-```
-
-開始前，確認四張指定 GPU、私有 gateway 的 loopback port，以及 gateway、
-catalog 和設定中的 `session_project` 所需的 Docker 資源。
-以[前一節的 Compose project 核對方式](#first-build-from-source)檢查同名容器及網路。
-若有其他部署的同名資源，請由管理者安排隔離環境或協調專用窗口。
-
-首次 `start-inference` 還會核對整台主機執行中的容器、掛載與 GPU 程序。
-不同的 Compose project 和已釋放的 GPU 仍須通過這一關。安排共用主機的窗口前，
-請由管理者一起核對這些資源：
-
-- **主機 TLS origin**的私有掛載由同一產品 state 的 origin 封存授權。另一個
-  state 啟動推論時，請依[主機代理的維護流程](#rotate-office-edge-tls)安排暫停與還原。
-  APISIX 等入口元件依[入口維護順序](#stop-native-public-entry)處理 gateway 的網路依賴。
-- **現役 release 與推論**有自己的 runtime 收據。首次啟動無法從設定列出另一套
-  產品的 GPU 容器或 trace 掛載來認領。窗口須先依各自的停機流程解除這些資源。
-- **CPU embedding** 的唯讀模型 volume 也要符合目前配置的 `model_volume`
-  和該角色的子路徑。若其他 catalog 或 release 使用不相容的掛載，安排停止其
-  容器並保留索引與模型資料，或依[模型 volume 準備](#local-model-volume)核對相容素材。
-  其他需要主機 namespace、裝置或特權的容器也須納入同一清冊。
-
-若同主機演練選擇已發布的共用模型 volume，從演練自己的模型樹核對完整摘要，
-再核對 volume 身分與內容封存。產品讀取既有 volume 的准入會短暫啟動唯讀 helper。
-需準備新 catalog 時，以新 state、已驗證的快照及不用到既有索引 volume 的
-catalog revision 建立 slot。新 state 本身不會變更同一 bundle 與 revision 算出的
-Docker 名稱。新主機可獨立建置模型素材，選用自己的路徑式設定或模型 volume。
-
-先處理不相容的資源，再在窗口中啟動。若需要保留這些工作負載，安排可獨立維護的
-主機，使用相容的 Docker runtime，並確認 NVIDIA inventory 與設定中的四張 GPU 相符。
-遇到 `inference_gpu_ownership_blocked`
-時，保留私有診斷並核對整份主機快照，以便發現第一個拒絕之後的其他問題。
-
-啟動之前先完成 [Compose 保存期限預檢](#compose-retention-gate)，並在對外轉送前
-核對新容器的 log driver 與 Redis readiness。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" start-inference
-python3 scripts/depositarai.py --config "$product_config" start-release
-python3 scripts/depositarai.py --config "$product_config" prepare-gateway
-python3 scripts/depositarai.py --config "$product_config" activate-gateway
-```
-
-瀏覽器驗收依[連線與試用](#private-website-access)。記錄每個啟動命令的耗時，
-並從瀏覽器送出第一個搜尋時計到頁面顯示結果。命令內的暖機搜尋可另記於啟動耗時。
-自動驗收可檢查瀏覽器回應的 `result.status`、`result.search.cards` 與實際顯示的卡片。
-排序服務由啟動命令的內建搜尋探針核對，瀏覽器回應使用網站對外的欄位。
-
-需要結束隔離演練時，依[停止命令](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#停止命令)
-先拆除 gateway，再依本次啟動紀錄停止 release 和 inference。
-`stop-catalog` 只接受已解除候選及 release 引用的 slot，並保留索引 volume 和收據。
-停止 gateway 與 release 也會保留 `session_project` 的容器和網路，以便更新與回退。
-若驗收要求清除所有容器與網路，演練前須安排能整體退役的隔離 daemon，或由維護者
-先核准逐一確認歸屬的清除流程。保留每個專案的容器與網路 ID 供拆除時核對。
-
+<a id="first-catalog-sync"></a>
 <a id="up-private"></a>
-
-### 在已準備的主機上一併啟用
-
-執行前完成 [Compose 保存期限預檢](#compose-retention-gate)。命令會啟用私有
-gateway，先限制入口至維護端，核對 log driver 及 Redis 後再開放試用。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" up-private
-```
-
-命令在同一設定、固定 clean Git 版本與 product lock 下，先執行 `stage-catalog`，
-再串接映像建置、API key、推論服務、查詢權限、私有 release、gateway 準備與啟用。
-最後通過網站入口驗收後，才回報 `gateway_active`。
-
-已有啟用紀錄、gateway 目錄或不確定的啟用狀態時，命令會在同步資料前拒絕。
-若已用細項 CLI 準備應用映像、API key、推論、查詢或 release，也改由細項命令
-診斷及完成；`up-private` 不接管已開始的服務準備流程。
-任何一步失敗就停止，保留狀態供調查，不自動修復或回退。這是首次私有啟用入口；
-既有網站的更新與回退見下一節，公眾訪客入口須另行管理。
-
-若輸出 `status=checkpoint` 且退出碼為2，表示向量預算用完；本輪不繼續建置應用
-映像、啟動 GPU 或啟用網站。保持同一來源、設定與 candidate，以 `build-vectors`
-直接續跑，完成後依分段流程繼續。重新執行 `up-private` 會先同步 metadata，
-範本的 TTL 為0，可能下載新的資料；要重新 staging 同一輸入，使用原本已保留且
-身分相符的 `--snapshot`。詳見下方的故障處理。
-先前只完成資料準備而尚未啟用網站時，相容且完整的 catalog 可核對後重用，
-不必重建向量。
-
-使用已下載快照時，將 `catalog_snapshot` 設為核對過的快照路徑。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" up-private \
-  --snapshot "$catalog_snapshot"
-```
-
-這會離線重新驗證、建置 metadata，不使用 TTL cache，也不確認來源網站目前是否
-仍公開。`--force` 只略過同步的 TTL；`--max-passes` 與 `--wall-seconds` 限制向量
-階段，不是整個啟用流程的時限。`--catalog-revision` 可指定資料配方相容的原始
-catalog 版本；它不略過相容性或收據檢查。
-
-逐步的 `stage-catalog`、`build-images`、`prepare-secrets`、`start-inference`、
-`prepare-query`、`start-release`、`prepare-gateway` 與 `activate-gateway` 仍可用於
-診斷及明確的分段操作，參數與前置條件見
-[產品 CLI 參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md)。
-
 <a id="release-upgrade-and-rollback"></a>
-
-## 更新到新版本與回退
-
-快速切換只適用於同一代、已驗證相容的版本之間。相容性未確認或已知不相容時，
-依[相容邊界與停機回退](#rollback-with-downtime)選擇操作順序。
-快速切換與熱回退的兩個版本都須包含以工作階段世代隔離查詢快取的修正。
-首次導入這項修正時，使用停機順序建立新的切換基線。
-
 <a id="legacy-dual-host-state"></a>
-
-更新時若回報 `legacy_dual_host_state`，請保留原收據與 `legacy_state_file` 指出的
-檔案。這個欄位顯示 state 目錄中的檔名，或以 `--bootstrap` 指向採納時指定的檔案。
-請由維護者查核舊交易已結束、檔案已無現役依賴後，再把它連同原始收據移到私有的
-`retired/` 封存位置。
-
-只改 API、BFF 或前端時，新版本沿用已 staged 的 catalog、查詢權限與推論服務，
-不必重跑 `stage-catalog`、`prepare-query` 或 `start-inference`。新版本在舊版本
-旁邊啟動、準備好自己的入口設定並通過驗收後，才把網站切過去；網站只在
-`switch-gateway` 換 gateway 的幾秒內中斷。舊版本繼續執行，可在相容的設定下切回。
-在新版本的 clean checkout 中依序執行：
-
-```sh
-
-cli build-images
-cli start-release
-cli prepare-gateway
-```
-
-接著在產品主機執行 `cli switch-gateway`。使用辦公室 VM 的站點須由 VM 執行
-[保留 listener 的快速切換](#office-vm-hot-switch)。
-
-- `start-release` 讀取目前路由中的舊版本自己的封存紀錄，兩個版本的 API 一起核對；
-  舊版本、gateway 與其啟用時的紀錄須完全不變，新版本只登記自己的網路。兩者須共用
-  推論服務，否則回報 `release_peer_inference_not_shared`。catalog 可以不同：新版本
-  使用新的 catalog slot 時，舊版本的 catalog 依它自己的封存紀錄核對；這個版本無法
-  核對時回報 `release_peer_catalog_unverified`，與紀錄不符時回報
-  `release_peer_catalog_changed`。新版本改了 release 或 gateway 的容器設定時回報
-  `release_peer_profile_incompatible`。這些情況改用下方的停機順序。
-- `prepare-gateway` 把新版本的入口設定寫到 `gateway-standby/`，不碰正在路由的
-  `gateway/`。
-- `switch-gateway` 先在舊版本仍服務時核對 catalog、映像、兩個版本與現有 gateway，
-  然後讓舊 gateway 最多排空 2 秒，時間到時仍未完成的請求會中斷，使用者需要重送。
-  接著啟動新版本的 gateway、重新載入路由並跑一次搜尋驗收，最後改寫 `active.json`。
-  中斷從開始停止舊 gateway 到載入新路由為止，包含排空、移除與啟動。
-  輸出的 `phase_timings` 以
-  `gateway_outage` 記錄總時間，`gateway_outage_stop`、`_exchange`、`_start`、
-  `_ready`、`_proof`、`_route` 記錄各段，各段內容見
-  [切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
-  `switch-gateway` 保留共用網路，native 公開入口可維持啟用。失敗時，輸出的
-  `failed_step` 與 `failed_check` 分別指出子步驟與檢查項目。
-  切換或反向切換完成後，從辦公室連線執行[入口瀏覽器驗收](#office-entry-smoke)。
-
-- 新版本啟動與驗收期間，舊版本的搜尋與新版本的驗收共用模型，回應會暫時變慢。
-- 回退期間以並行部署的反向切換為主要回退方式。待命 release 和它使用的 catalog
-  slot 都須持續執行。從支援兩種 catalog 配方的新版 clean checkout，用相容的
-  產品設定執行 `cli switch-gateway`。辦公室 VM 使用[同一個 VM 檢查](#office-vm-hot-switch)。
-  checkout 的 Git 歷史須包含待命 release 的 commit。
-  指令依待命版本的封存紀錄核對映像、catalog lease、查詢證明和 gateway 綁定，
-  支援切回 Fess 建置的 `time-format-v8` slot。完成後可用同一命令再切回新版。
-  切換中斷時，在同一 checkout 執行 `cli switch-gateway --abort` 恢復原路由，
-  或用 `--resume` 完成原切換。
-- 舊版本還在待命時，不能再啟動第三個版本（`release_peer_standby_recorded`）；
-  先[結束回退期](#end-release-rollback)。
-- 第一次更新到支援切換的版本時，gateway 的健康檢查設定改變，`start-release` 會回報
-  `release_peer_profile_incompatible`；這次改用停機順序。舊版本沒有
-  `switch-gateway` 時，回退也用停機順序。
-
-首次更換 Fess 與直接建置配方時，依[停機更新版本](#release-downtime-upgrade)
-安排維護，保留原始 checkout、設定、封存與仍執行的舊 catalog。上述快速回退
-適用於兩個 release 都仍在運行、已就緒且入口契約相容的窗口。
-
-切換或回退驗收成功後，依[切換版本後更新單元](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#切換版本後更新單元)
-更新每日 refresh。
-
 <a id="office-vm-hot-switch"></a>
-
-### 保留辦公室 VM listener 的快速切換
-
-正向、反向及 `--resume`／`--abort` 均從 VM 的新版 checkout 執行下列指令。
-`switch_steps` 是產品主機腳本，須在相容的 checkout 用對應設定執行 `cli switch-gateway`。
-
-```sh
-python3 scripts/edge_tls.py vm-switch-gateway --vm-dir "${EDGE_TLS_VM_DIR:?}" \
-  -- ssh "$product_host" bash -se < "${switch_steps:?}"
-```
-
-VM 在主機命令前後核對綁定此世代目錄的同一個運行中 listener。有效 `LogConfig` 須為
-`local`、`max-size=10m` 和 `max-file=3`。核對失敗時回傳非零狀態，並指出
-`vm_listener_unverified`、`vm_listener_logging_policy_invalid` 或 `vm_listener_changed`。
-
 <a id="failed-release-cleanup"></a>
-
-### 暖機或驗收失敗後清理
-
-`start-release` 在新建且尚未路由的 release 暖機或驗收失敗時，先寫入失敗收據並釋放
-產品鎖，再執行一次 `stop-release` 清理該 slot。成功清理後可直接重跑 `start-release`。
-`stop-release` 持鎖核對原 lease 的 API 容器 ID，保護同名重建的 release。
-清理保留共用模型與正在服務的 release，並回報原本的啟動錯誤。
-清理中按下 Ctrl-C 時，stderr 會多一行 `cleanup: interrupted`，結束碼為 `130`，
-並保留當時已寫入的操作收據。其他啟動錯誤的結束碼為 `1`。
-
-除錯時可用 `cli start-release --keep-failed-release` 保留該 slot 的資源。
-如果 stderr 的 `cleanup` 欄位回報 `stop_release_refused:<code>`，依該代碼排除原因，
-並依[失敗診斷步驟](#diagnose-operation-failure)核對 slot 與操作收據。確認該 slot 未路由、
-可以停用後，從 clean checkout 執行 `cli stop-release --release "$release_slot"`。
-若原因為 `teardown_release_identity_changed`，先核對該 slot 目前的 lease 與容器身分。
-若清理因磁碟已滿或程序被終止而中斷，依[停止 release 中斷後復原](#recover-interrupted-release-stop)操作。
-
 <a id="end-release-rollback"></a>
-
-### 結束回退期
-
-確定不再回退後，在新版本執行
-`cli stop-release --release OLD_RELEASE_SLOT --end-rollback` 停止舊版本。
-`stop-release` 對仍可切回的版本要求 `--end-rollback`，否則回報
-`teardown_release_previous`。
-依[資料退役流程](#source-data-expiry)在同一窗口刪除已停用且無掛載的請求資料
-volumes。現役仍共用的 Redis 和其保存排程須持續運行。
-
 <a id="recover-interrupted-release-stop"></a>
 
-### 停止 release 中斷後復原
+### 站台交接與回復
 
-先暫停會修改同一份 state 的排程及操作，確認當次 stop 程序已結束。若磁碟已滿，
-先恢復 `state_root` 與 Docker 儲存的可用空間及 inode。從執行 stop 的 clean checkout
-用同一份 `product_config` 執行 `cli status`，核對 `operations`、`recovery_reasons`
-與路由。將 `state_root` 設為此設定的產品狀態目錄，`release_slot` 設為當次
-`--release` 的值。用 `active.json`、
-`gateway/intent.json` 和實際路由確認該 slot 未路由，並確認沒有待收尾的 switch。
-
-用 `docker ps -a --no-trunc` 和 `docker network ls --no-trunc` 各加上
-`--filter "label=com.docker.compose.project=depositar-ai-$release_slot"`，核對當次
-project 的容器與網路。凡 slot 已移入封存的情況，兩個命令都應成功且清單為空。
-如果 slot 已重建、仍在服務、同時存在於兩處，或無法將檔案與收據對應到此次停止，
-保留現場交由維護者處理。所有路徑均相對於該站的 `state_root`。
-
-#### 建立封存項目或移動 slot 時空間不足
-
-1. `stop-release` 回報 `teardown_failed`，slot 還在 `releases/SLOT/`，Docker 資源
-   已移除。`retired/NNNN-release/` 可能為空且沒有 `retired.json`，也可能尚未建立。
-   若留下空項目，預檢回報 `update_preflight_retirement`。連失敗收據也寫不下時，
-   CLI 可能回報 `error_type=OSError`，且預檢先被 `started` 收據擋下。
-2. 有空項目時，依下文復原它。若沒有項目，略過封存搬移。若 `status` 仍列出
-   `started`，先依下文結束該收據。用原命令重試
-   `cli stop-release --release "$release_slot"`，原本有 `--end-rollback` 時保留。
-3. 確認輸出 `release_stopped`、slot 已移入帶 `retired.json` 的封存，再做下方預檢。
-
-#### 發布封存 seal 時空間不足
-
-1. `stop-release` 回報 `teardown_failed`，`releases/SLOT/` 已移入
-   `retired/NNNN-release/SLOT/`，但該項目缺少 `retired.json`。若收據已結束，
-   重試 stop 會回報 `teardown_release_unknown`，預檢回報 `update_preflight_retirement`。
-   若收據還是 `started`，預檢先回報 `product_operation_recovery_required`。
-2. 依下文將該項目中已移出的檔案移回原位，並結束尚為 `started` 的收據。
-   用原命令及參數重試 stop，讓它重新封存。
-3. 確認輸出 `release_stopped`、新項目有 `retired.json`，再做下方預檢。
-
-#### 寫入 stop 結果收據時空間不足
-
-1. CLI 回報 `code=product_operation_failed`、`error_type=OSError`。
-   slot 與 `retired.json` 都已封存，但 `status` 仍列出 `stop-release` 的
-   `started` 收據與 `operation_incomplete`。stop 和預檢會回報
-   `product_operation_recovery_required`，`recover-runtime` 則回報
-   `runtime_recovery_operation_started`。
-2. 核對 `retired/NNNN-release/retired.json` 為 schema 1、`kind=release`、
-   `removed.project` 符合此 slot，且只有一個硬連結。依下文只結束收據。
-3. 確認沒有此 stop 的 `started`，原封存仍可讀，再做下方預檢。
-
-#### 移除容器後或同步 seal 前後遭 SIGKILL
-
-1. 被終止的程序沒有機會回報 CLI 錯誤。下一次 `status` 列出
-   `started` 與 `operation_incomplete`，stop、預檢及 `recover-runtime`
-   會出現上一段的拒絕碼。若切在容器移除後，可能還有部分容器、網路和原位 slot。
-   若切在 seal 發布前後，slot 可能已移走，並留下 `.record-<32 位十六進位>`。
-2. slot 仍在原位且無封存項目時，只結束收據，再重試原 stop 命令。封存未完成時，
-   先復原該項目並結束收據，再重試原命令。若 `retired.json` 已發布，依上一段
-   核對完整封存，再只結束收據。若 seal 與暫存檔仍是同 inode 的兩個硬連結，
-   依下文復原該未完成項目。
-3. 確認原位 slot 已移走，封存可讀且沒有 `started`，再做下方預檢。
-
-#### 移動 slot 時 lease 被置換
-
-1. stop 可能已回報 `release_stopped`，`status` 顯示該 stop 為 `staged`。
-   檢查 `retired/NNNN-release/SLOT/lease.json`。若有完整的 `complete.json`，
-   算出 lease 的摘要，與其 `lease_sha256` 比對。也可將 `lease.json` 的
-   `api_container_id` 與此次 stop 前保存的 API 容器 ID 比對。
-
-   ```sh
-   python3 -c 'import json, sys; from search.operations.catalog.client_lease import lease_digest; print(lease_digest(json.load(sys.stdin)))' \
-     < "$state_root/retired/$archive_name/$release_slot/lease.json"
-   ```
-
-   置換後的 lease 仍可能通過退役預檢，因為該檢查只核對封存的 seal。
-2. 確認原位 slot 已不存在、該 project 的容器及網路清單皆空，且現役路由仍指向
-   原來的其他 release。保留封存，在私有事件紀錄註記該份 lease 身分不可靠。
-   若需要再次部署該版本，從其 clean checkout 依正常流程執行 `start-release`，
-   由啟動流程產生新 lease。
-3. 核對後執行下方預檢。以退役封存保留觀察結果，後續啟動以新 lease 為準。
-
-#### 復原未完成封存或結束 stop 收據
-
-在產品 checkout 根目錄執行下面的命令。`archive_name` 設為本次 stop 的
-`NNNN-release` 目錄名。選取前先核對它是該次中斷留下的項目，且只有原位或歸檔
-其中一份未重建的 slot；`compose.json` 的 `name` 須等於該 project。若封存
-有 `release-candidate.json` 或 `gateway-standby/intent.json`，核對其
-`project` 或 `release_project` 也等於該 project。核對來源與目的都在同一可寫
-檔案系統，目錄為操作者擁有的真實 `0700` 目錄，紀錄是 `0600` 普通檔案。
-只結束收據且 seal 已發布時，先用原封存名稱執行
-`sync -f -- "$state_root/retired/$archive_name"`。同步成功或沒有封存項目時，
-將 `archive_name` 設為 `-`。
-
-命令持有產品鎖，先把可辨認的檔案移回原路徑以供 stop 重試，再把未完成項目與
-殘留暫存檔移到 `state_root/.release-stop-recovery-*/` 保留。最後把唯一且與
-此 checkout 相符的 `started` stop 收據原子改記為失敗。若命令中斷，重新核對路徑
-及收據。原封存項目已移入保留目錄時，改用 `archive_name=-` 結束收據。
-
-```sh
-python3 - "$product_config" "$release_slot" "$archive_name" <<'PY'
-import json
-import os
-from pathlib import Path
-import re
-import sys
-import tempfile
-
-from search.operations.config import load_config
-from search.operations.deployment.gateway import bindings
-from search.operations.deployment.release.controller import SLOT
-from search.operations.shared.private_io import open_directory, read_file
-from search.operations.shared.source_identity import require_clean_revision
-from search.operations.state import MAX_BYTES, close_interrupted, locked_state, started_receipts
-
-
-def record(directory, name):
-    fd = open_directory(directory)
-    try:
-        return json.loads(read_file(fd, name, mode=0o600, max_bytes=MAX_BYTES))
-    finally:
-        os.close(fd)
-
-
-def sync_directories(*paths):
-    for path in paths:
-        fd = open_directory(path)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-
-config_path, slot, name = sys.argv[1:]
-if not SLOT.fullmatch(slot) or (name != "-" and not re.fullmatch(r"[0-9]{4}-release", name)):
-    raise SystemExit("Check the release slot and retirement entry names.")
-revision = require_clean_revision(Path.cwd())
-config = load_config(Path(config_path), inspect_models=False, inspect_tls=False)
-with locked_state(config, inspect_models=False) as store:
-    project = "depositar-ai-" + slot
-    if (os.path.lexists(store.root / bindings.JOURNAL)
-            or project in bindings.routed_release_projects(store)):
-        raise SystemExit("Resolve routing before repairing the stop.")
-    pending = started_receipts(store)
-    for value in pending.values():
-        if len(pending) != 1 or value["operation"] != "stop-release" or value["source_revision"] != revision:
-            raise SystemExit("Check the started operation and source revision.")
-    if name != "-":
-        entry = store.root / "retired" / name
-        targets = {
-            "gateway-standby": store.root / "gateway-standby",
-            "release-candidate.json": store.root / "release-candidate.json",
-            slot: store.root / "releases" / slot,
-        }
-        entries = set(os.listdir(entry))
-        temporaries = {item for item in entries if re.fullmatch(r"\.record-[0-9a-f]{32}", item)}
-        if "retired.json" in entries:
-            seal = entry / "retired.json"
-            if (len(temporaries) != 1 or seal.lstat().st_nlink != 2
-                    or not seal.samefile(entry / next(iter(temporaries)))):
-                raise SystemExit("Preserve the seal and check the archive.")
-        if entries - targets.keys() - temporaries - {"retired.json"}:
-            raise SystemExit("Preserve unexpected archive contents.")
-        for item, target in targets.items():
-            if item in entries and os.path.lexists(target):
-                raise SystemExit("Preserve both copies and check their identities.")
-        slot_path = entry / slot if slot in entries else targets[slot]
-        if record(slot_path, "compose.json")["name"] != project:
-            raise SystemExit("Check the slot project.")
-        candidate, standby = "release-candidate.json", "gateway-standby"
-        if candidate in entries and record(entry, candidate)["project"] != project:
-            raise SystemExit("Check the archived release candidate.")
-        if standby in entries and record(entry / standby, "intent.json")["release_project"] != project:
-            raise SystemExit("Check the archived standby binding.")
-        for item, target in targets.items():
-            if item in entries:
-                os.rename(entry / item, target)
-        sync_directories(entry, store.root / "releases", store.root)
-        evidence = Path(tempfile.mkdtemp(prefix=".release-stop-recovery-", dir=store.root))
-        os.rename(entry, evidence / name)
-        sync_directories(entry.parent, evidence, store.root)
-    for receipt, value in pending.items():
-        close_interrupted(store, receipt, value)
-PY
-```
-
-復原後用與原計畫相同的來源與設定執行 `cli preflight-update`，確認
-`status=passed`，且 `checks.site_lock.status` 和 `checks.retirement.status`
-都為 `passed`。停止失敗的歷史收據仍可能使 `status` 列出 `operation_failed`。
-若 gateway 已在停機更新中移除，依[停機更新順序](#release-downtime-upgrade)繼續
-啟用或依[停機回退](#rollback-with-downtime)恢復路由，再從有路由的狀態執行預檢。
-`recover-runtime` 可在主機重啟後驗證仍有完整紀錄的現役 runtime。
-它會拒絕尚為 `started` 的 stop，封存須先照本節處理。
+請依 [k3s 離線準備](#k3s-offline-prep)部署，並依[站台回復與交接](#k3s-recovery)保留可復原版本。
 
 ### 跨版本接續搜尋對話
 
-第一次從記憶體 session 更新到共用 Redis 時，依下方停機順序切換。這次
-`start-release` 通過初次 GPU ownership 檢查後，會在啟動新 BFF 前建立 session
-Redis 並等它健康。停機升級已有 session Redis 時，這一步會驗證並視需要啟動原容器。
-在舊版本旁邊啟動時，`start-release` 會核對共用的 Redis 已健康，並沿用該容器。
-GPU ownership 快照會檢查執行中的 Redis 及 Compose 封存的 session store 唯讀 bind。
-舊版記憶體中的對話須重新開始。
-選擇同樣支援共用 Redis 且使用相容 session schema 的版本作為後續回退基線。
+升級、回退和主機重啟時保留已驗證的 session Redis PVC、簽章材料和相容的
+session schema。同一個瀏覽器頁面可沿用尚未到期的 token 和最後提交的條件。
+TTL 自建立起算 30 分鐘，每個 session 最多 20 輪。瀏覽器重整會開啟空白頁面；
+需要保留對話時請保持原頁，待網站恢復後再送下一輪。
 
-之後只要兩版使用同一個 `state_root`，同一頁可在切換、回退或停機順序升級後，
-沿用尚未到期的 token 和最後提交的條件。TTL 自建立起算 30 分鐘，每個 session
-最多 20 輪。瀏覽器重整會開啟空白頁面；需要保留對話時請保持原頁，
-待網站恢復後再送下一輪。
-
-使用站台操作手冊列出的回退版本，並核對 release、catalog 與 `status` 相符。
-切換前確認現役與回退版本的網頁都能讀取精簡的
+切換前確認現役與回退版本都支援
 [網站 HTTP 契約](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/SEARCH_WEBSITE.md#browser-http-contract)。
 已開啟的頁面沿用同一個 token 搜尋、復原與匯出；回退期間回應採回退版本的格式。
 
@@ -3264,13 +2502,8 @@ Redis 無法確認本輪狀態時，也會保留對話；待服務恢復後按�
 提示「新搜尋」。同時有 1,000 個 session 時，新搜尋會提示連線已滿，既有
 session 可繼續追問。
 
-`stop-release` 和 `stop-gateway` 都會保留 Redis。升級和回退期間請保留
-`state_root/sessions/`。主機重啟後 Docker 會重啟原本執行中的 Redis，並自磁碟載入
-尚未到期的 session。從現役版本執行 `recover-runtime`，會先驗證 Redis 並啟動
-已停止的原容器，再驗收網站。停機升級時，移除路由且停止舊 BFF 後，可用
-`recover-runtime` 單獨恢復原 Redis，也可繼續 `start-release`，讓它等 Redis
-健康後再啟動新 BFF。若 AOF 資料缺失或權限不符，先由維護者核對原資料。
-參閱[產品層搜尋對話儲存](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#產品層搜尋對話儲存)。
+重啟後依[站台回復與交接](#k3s-recovery)核對工作負載及原 Redis claim。
+若要查閱舊 Compose 的 session 儲存方式，使用[原始版本的儲存契約](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRODUCT_LIFECYCLE.md#產品層搜尋對話儲存)。
 
 <a id="observability-retention"></a>
 
@@ -3348,528 +2581,18 @@ BFF 內完成。撤回刪除、匯出與副本到期步驟見
 [自願搜尋測試紀錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#擷取狀態與撤回)。
 
 <a id="gateway-outage-order"></a>
-
 <a id="release-downtime-sequence"></a>
-
-### 停機順序
-
 <a id="pre-downtime-checks"></a>
-
-#### 停機前確認是否放行
-
-進入維護模式或停止現役服務前，逐項確認。任一項未通過時，維持現役服務，
-排除問題後重跑適用的預檢。
-
-- 已確認現役與目標的 checkout、設定、catalog、release 和推論 slot，並備妥
-  回退所用的來源、入口封存及設定。
-- 同一 state root 通過 `preflight-update`。跨 state root 更換模型時，
-  通過 `preflight-model-cutover`。確認 refresh 已結束，並暫停並行的更新與路由操作。
-- 依[持久化用量](#persistent-usage)盤點主機上所有產品模型 volume（含 staging），
-  加上目標尚未備妥的模型所需空間，確認合計在 `doctor` 的 64 GiB 預算內。
-- 確認預檢已放行 GPU 擁有權。若有外部容器持有 GPU 或掛載模型 volume，
-  由管理者依容器清單確認 Compose 專案、服務及掛載來源，處理後再重跑預檢。
-- 有辦公室入口時，先確認驗收端可解析入口名稱、信任 HTTPS 憑證，
-  並已準備 Chromium、本機暫存及私有存證目錄。恢復轉送後執行
-  [入口瀏覽器驗收](#office-entry-smoke)。
-- 首次啟用或更新保存設定前，先完成 [Compose 保存期限預檢](#compose-retention-gate)。
-  重建後保持入口隔離，直到新 log driver、Redis readiness 及已配置的 trace timer 通過。
-
 <a id="rollback-with-downtime"></a>
-
-#### 跨不相容邊界回退
-
-未包含工作階段世代快取隔離修正的版本只能透過停機順序啟用。準備熱回退時，
-請核對目標版本的發行來源是否包含這項修正。
-
-在寫入操作收據前，`switch-gateway` 在產品鎖內比對現役與待命 release 的封存設定。
-檢查涵蓋 gateway 的共用網路、網路連接方式、對外連接埠與掛載、native 公開入口
-世代與 BFF 的公開來源及金鑰掛載，以及搜尋紀錄、共用 session 和模型儲存設定。
-這些項目有差異時，指令回報 `gateway_switch_incompatible_boundary`，請依下方停機
-順序切換或回退。首次啟用或移除 native 公開入口也走停機順序。
-
-辦公室 mTLS 啟用時，兩版封存與目前入口設定須指向同一個專用 bridge，且主機
-origin 的封存、執行中的容器及網路須相符。已支援辦公室 mTLS 的舊版封存若與
-目前入口的 native 設定相符，可以從入口設定取得專用 bridge。無法確認相容時，
-請在維護窗口建立相容基線。回退到 mTLS 首次導入前的版本時，
-依[辦公室入口回退流程](#rollback-office-edge-tls)。
-
-已配置 native 公開入口時，指令在開收據前也會核對運行中的 APISIX 和待命 BFF
-是否使用現行公開入口金鑰。若回報 `gateway_activation_public_contract_changed`，
-先恢復相容的入口設定或重新載入金鑰。映像、catalog 與容器權威仍要在開收據後、
-排空舊 gateway 前通過完整核對。
-
-準備回退時，保留目標版本的乾淨 checkout、產品設定與入口封存。快速回退的基線須
-能從推論 slot 的原始建置核對映像，即使最新映像候選已屬於另一個 release，
-也能重驗原始建置。
-
-依[停機更新](#release-downtime-upgrade)的順序，以保留的舊 checkout、設定及
-catalog 作為目標，使用現役設定停止現役服務。已驗證的舊 catalog、session
-與模型資料保留。較舊的 checkout 缺少預檢入口時，沿用該節的
-`--target-source` 與 `--target-config` 用法。恢復該版本的私有網站後，再依
-[公開入口恢復步驟](#restore-native-public-entry)恢復 HTTPS。
-
 <a id="更新到條件投影-v8"></a>
 <a id="stage-catalog-for-release"></a>
-
-#### 更新 catalog 或重建條件投影
-
-在現役版本繼續服務時，用目標版本的 clean checkout 和對應產品設定準備 catalog。
-需要原樣沿用現役檔案摘要時，將 `catalog_snapshot` 設為現役 bundle 內的
-`source.jsonl.gz` 路徑，沿用已核對的同一份 metadata：
-
-```sh
-cli stage-catalog --snapshot "$catalog_snapshot" --carry-active-profiles
-```
-
-`--carry-active-profiles` 只適用於 `stage-catalog`。它從現役 release 的 catalog
-取已封存的摘要與抽取證明，要求所有摘要的來源身分及鍵集合保持一致；有摘要
-無法沿用就拒絕發布候選，保留原路由。此選項與 `--profile-file`、`--profile-set`
-互斥。要使用新 metadata 並允許不符合來源身分的摘要被捨棄，依
-[每日更新規則](#catalog-daily-refresh)操作。要封入新摘要則使用明確的 profile 選取。
-
-在 staging 結果和同步收據的 `resource_profiles` 核對 manifest、來源快照與原
-artifact 的 SHA-256，並確認 `carried_count` 等於 `baseline_count`、
-`discarded_count` 為零。只有 `stage-catalog` 回報 `checkpoint` 時才需執行
-`cli build-vectors` 續跑，直到回報 `vectors-complete`。
-
-```sh
-cli prepare-query
-```
-
-確認 `query-ready`，並核對投影（現行為 `time-format-v8`）與目標 API、BFF
-的相容性。保留現役 checkout、設定、catalog slot 與映像供回退。
-依[旁啟切換](#release-upgrade-and-rollback)或[停機更新](#release-downtime-upgrade)
-啟用新版本。
-
 <a id="embedding-model-cutover"></a>
-
-#### 更新 catalog 的 embedding 模型
-
-保留兩套 checkout、產品設定、模型 volume、catalog slot 與原始收據。
-新配置使用獨立的 `state_root` 和已核對的
-[本機 EmbeddingGemma 2 快取](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-ollama-model-files)。
-每個模型 volume 的名稱綁定內容 digest。使用固定快照及原有 profile 參數，
-依[原始碼建置](#first-build-from-source)準備新 slot，並安排冷建避開每日 refresh。
-
-**準備首次切換。** 依[第二套產品的設定方式](#second-product-state)，在首次執行會寫入 state
-的命令前，為目標設定指定與現役不同的 `session_project`。
-現役繼續運作時，在目標 checkout 用目標設定執行
-`prepare-query`、`build-images`、`prepare-secrets`、`status` 和 `doctor --deep`。
-確認目標的索引維度為 768，查詢收據、映像及模型身分均相符。
-另依[分段啟用服務](#first-private-activation)核對主機的 GPU、網路與入口。
-`preflight-update` 只支援同一個 `state_root`。
-
-**停機切換或回退。** 切換時將 Granite 設為現役、Gemma 設為目標。回退時將兩套
-checkout 與設定對調，從 `status` 重新核對目前路由的 catalog、release 與
-inference slot。回退的目標 catalog 使用保留的 Granite slot。
-`embedding_operator_source` 在兩個方向都指向提供 `preflight-model-cutover`
-和 `set-catalog-embedding` 的新版 checkout。辦公室入口先依
-[主機 origin 準備步驟](#deploy-office-edge-origin)，以相同材料、入口設定和傳輸參數
-對目標 `state_root` 執行 `prepare-origin`，保留同一個世代識別碼。
-進入維護窗口前，確認[停機前各項檢查](#pre-downtime-checks)。下列預檢必須在
-`vm-downtime` 或任何入口停用命令之前執行。預檢只讀取封存和運行狀態。
-
-```sh
-product_cli() (
-  cd "$1" || exit
-  config=$2
-  shift 2
-  python3 -I -S -B scripts/depositarai.py --config "$config" "$@"
-)
-product_cli "$embedding_operator_source" "$current_config" preflight-model-cutover \
-  --target-config "$target_config" --target-source "$target_source"
-```
-
-- `product_cutover_session_project_shared` 表示兩套設定解析為同一個 session 專案名，
-  包含兩套都沿用預設值的情況。依[第二套產品的設定方式](#second-product-state)準備獨立的目標 state。
-- `product_cutover_session_network_collision` 表示保留的 session 網路名稱與目標服務的
-  專案名稱篩選條件重疊。依[第二套產品的設定方式](#second-product-state)準備 state，
-  並選用不含 `depositar-ai-` 的 session 專案名。
-- `product_cutover_runtime_project_in_use` 時用 `status` 核對現役保留的 inference 或
-  release slot，從現役設定停止佔用目標專案名且已無引用的 slot，再重跑預檢。
-- `product_cutover_staged_embedding_running` 時依 `status` 核對 slot，先用
-  `stop-release` 清除其待命 release，再用 `set-catalog-embedding --state stopped`。
-  確定無引用且不保留該 slot 時可用 `stop-catalog`。
-- `product_cutover_pending_candidate` 表示候選與路由不一致。先在現役 state 完成原模型的
-  refresh 和路由驗收，再依新的路由重新選定回退 slot。
-- `product_cutover_target_catalog_unready` 時確認目標 checkout、產品設定和候選 slot，
-  補齊建置或查詢權限，並確認 OpenSearch（舊 slot 也包含 Fess）已啟動。
-- `catalog_runtime_not_healthy` 時先查明目標 OpenSearch 的健康檢查結果，等到其
-  狀態為 `healthy` 再重跑預檢。
-- `product_cutover_operation_started` 會以 `cutover_state` 和 `interrupted_operation`
-  指出 state 與命令。用該 state 的設定執行 `status`，依
-  [失敗診斷步驟](#diagnose-operation-failure)對照收據、容器和該命令的完成紀錄。
-  可續跑的 `build-vectors`／`prepare-query` 用原 checkout 和設定續跑。
-  `build-images`、`start-inference` 等沒有收據復原入口的命令，保留證據並由維護者
-  人工釐清容器與狀態後處理收據。確認 `status` 中沒有 `started` 收據再重跑預檢。
-- `product_cutover_model_volume_in_use` 時，對兩個設定的 `model_volume` 分別使用
-  `docker ps --filter "volume=$model_volume"` 查出運行中的容器。核對所屬 state 和
-  slot，從其設定停止切換範圍外的 workload，再重跑預檢。
-- `product_cutover_edge_tls_unready` 時核對現役 origin、入口設定和目標世代。
-  以相同材料和參數重新 prepare 目標，並用所屬 state 的 `stop-origin` 清除先前在
-  目標留下的啟動紀錄。確認現役 origin 正常後再重跑預檢。
-
-預檢回傳 `model_cutover_ready` 後，[停用公開入口並解除共用網路](#stop-native-public-entry)。
-辦公室 VM 保持維護頁與 SSH 轉送。將預檢回傳的 `edge_tls_generation` 設為
-`edge_generation`（沒有 origin 則留空），`current_root` 和 `target_root` 為
-各設定的 `state_root`。以下每一步成功後才繼續。
-
-```sh
-edge_cli() (
-  cd "$embedding_operator_source" || exit
-  python3 -I -S -B scripts/edge_tls.py "$@"
-)
-product_cli "$current_source" "$current_config" stop-gateway
-product_cli "$current_source" "$current_config" stop-release --release "$current_release"
-# 若有待命 release，先用 stop-release 逐一停止。
-product_cli "$current_source" "$current_config" stop-inference --inference "$current_inference"
-product_cli "$embedding_operator_source" "$current_config" set-catalog-embedding \
-  --catalog "$current_catalog" --state stopped
-product_cli "$embedding_operator_source" "$target_config" set-catalog-embedding \
-  --catalog "$target_catalog" --state running
-if [ -n "$edge_generation" ]; then
-  edge_cli stop-origin --state-root "$current_root"
-  edge_cli start-origin --state-root "$target_root" --generation "$edge_generation"
-fi
-product_cli "$target_source" "$target_config" start-inference
-product_cli "$target_source" "$target_config" start-release
-product_cli "$target_source" "$target_config" prepare-gateway
-product_cli "$target_source" "$target_config" activate-gateway
-```
-
-`set-catalog-embedding` 保留容器 ID、索引、模型、候選和收據。
-若使用 [SSH 反向轉送](#office-edge-ssh-reverse)，恢復入口前將 `reverse.json` 的
-`state_root` 改為目標並重啟、核對 `depositar-edge-tls-reverse.service`。中斷回復時，
-啟動原 origin 後將轉送改回原 state 並重啟。
-
-驗證 `status` 所示的 release 與 catalog manifest、私有搜尋和 `doctor --deep`，
-再[恢復目標的公開入口](#restore-native-public-entry)並驗收瀏覽器搜尋。
-
-**切換中斷後回復現役。** 保持維護頁，先依兩個 state 的 `status`、封存和容器
-確認最後完成的步驟。清理按下表由上往下，僅執行已有紀錄或啟動痕跡的步驟。
-若有中斷的 `started` 收據，先依[失敗診斷步驟](#diagnose-operation-failure)處理。
-若 `start-inference` 在啟動 GPU 容器後被終止並留下 `started` 收據，該收據會擋住
-`stop-inference` 和 `set-catalog-embedding`。此時需先依上述診斷核對收據和容器，
-由維護者人工復原後再繼續下表。相關的中斷復原工作見
-[#695](https://github.com/ThreeMonth03/depositarAI/issues/695)。
-
-| 中斷位置 | 清理順序 |
-| --- | --- |
-| 入口拆除或現役 gateway 停止 | 若現役仍路由且私有驗收通過，直接恢復原入口。若 gateway 停止未完成且仍有綁定紀錄，先完成其 `stop-gateway`。 |
-| 目標 gateway 準備、啟用或入口恢復 | 若已啟用目標入口，先解除公開網路。目標有 gateway 綁定或切換紀錄才執行 `stop-gateway`。 |
-| 目標 release 啟動 | 對仍存在的目標 release slot 執行 `stop-release`。若啟動已自動清理，繼續下一步。 |
-| 目標 inference 啟動 | 若留下目標 inference slot，執行 `stop-inference`。若在建立 slot 前失敗，直接清理 embedding。 |
-| 目標 embedding 或 office origin 接手 | 若曾啟動目標 embedding，對目標 slot 執行 `set-catalog-embedding --state stopped`。若已嘗試以目標 state 啟動 origin，先由目標 state 執行 `stop-origin`。 |
-| 現役 release、inference 或 embedding 停止 | 保留原候選選擇。完成已開始但未完成的現役 stop，再啟動現役服務。 |
-
-例如目標 `start-inference` 失敗時，目標尚無 gateway 或 release，從其 inference
-slot（如果已建立）開始清理。用 `set-catalog-embedding --state running` 恢復現役 slot，
-以現役 state 和原世代執行 `start-origin`（若有）。用現役 checkout 和設定依序執行
-`start-inference`、`start-release`、
-`prepare-gateway`、`activate-gateway`，核對原 catalog manifest、私有搜尋及
-`doctor --deep`，再恢復原公開入口。若已修改 refresh unit，也一併恢復。
-
-**回退窗口主機重啟。** 先從保留 slot 的 `runtime.json` 核對專案與各容器 ID，
-確認目前未路由。依序對該 slot 的 Ollama、舊版的 Fess（若有）、OpenSearch
-用 `docker stop --time 30 <封存的容器 ID>` 停止仍運行的容器。其他未路由的 staged
-catalog 也要停止。保留容器及收據後，從已路由 checkout 和設定執行 `recover-runtime`。
-之後若要回退，先用封存 ID 啟動保留 slot 的 OpenSearch，再啟動 Fess（若有），
-逐項等到健康後執行切換預檢。Ollama 在停機切換步驟才恢復。
-
-路由驗收完成後，依[切換版本後更新單元](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#切換版本後更新單元)
-更新每日 refresh。
-
 <a id="release-downtime-upgrade"></a>
-
-#### 停機更新版本
-
-- 網站仍在運作時，用目標版本完成 catalog 的準備與查詢權限，再準備映像並執行預檢。
-  下方命令使用同一份產品設定。若現役與目標設定不同，`build-images` 使用目標設定；
-  `preflight-update` 與 `stop-gateway --for-update` 都以 `--config` 傳現役設定並以
-  `--target-config` 傳同一份目標設定。用 `--target-source` 指定與操作者 checkout
-  不同的目標 checkout。`stop-release`、`stop-inference` 使用現役設定，啟動命令使用
-  目標設定。跨 state root 更換模型請用[獨立切換流程](#embedding-model-cutover)。
-
-  ```sh
-  cli build-images
-  cli preflight-update
-  ```
-
-  預檢持有產品與目標 catalog 操作鎖，核對新 slot 能否接手 GPU、封存映像和模型、
-  目標產品與 Compose 身分、目標 catalog 的即時唯讀查詢、可用 Docker 網段、
-  `retired/` 封存完整性及容量，以及可寫的產品與 Docker 儲存空間。
-  GPU 檢查只承認已封存的現役推論容器與 release 掛載證明，並觀察整台主機，包含其他
-  容器和程序。模型 volume 準備在持鎖時執行，唯讀探測用的 helper 移除後才取 GPU
-  快照。若回報 `product_model_volume_helper_cleanup_failed`，依收據確認該次探測
-  的 helper，移除並確認已不存在，再重新預檢。預檢將起訖時間與逐項結果寫入
-  `state_root` 的私有 `update-preflight.json`。收到固定拒絕碼時，保持現役和公開
-  入口運作，排除問題後重跑。空間門檻為產品狀態 128 MiB、Docker 512 MiB，
-  同一個檔案系統須同時容納兩者。
-
-  `preflight-update` 和 `switch-gateway` 以 stdin 逐份驗證 Compose 計畫。
-  單份計畫的序列化內容上限為 256 KiB。超過上限時會在停止服務前回報
-  `update_preflight_compose_too_large`。
-
-  從 `build-images` 的 `inference_slot` 確認這次是否要更換推論服務。
-
-  ```json
-  {
-    "inference_slot": {
-      "planned": "inference-222222222222",
-      "recorded": "inference-111111111111",
-      "new_slot_required": true,
-      "to_stop": "inference-111111111111"
-    }
-  }
-  ```
-
-  `planned` 是這個版本的 `start-inference` 會啟動或重用的 slot，`recorded` 是
-  `inference-candidate.json` 記錄的目前推論服務（沒有時為 `null`）。`to_stop` 不是
-  `null` 時，推論配方改變了，而舊服務仍占用 GPU：新版本不能和舊版本共用推論服務，
-  不能用上面的切換更新；停機順序要加上
-  `stop-inference --inference OLD_INFERENCE_SLOT`，`OLD_INFERENCE_SLOT` 就是
-  `to_stop` 的值。`to_stop` 是 `null` 時省略這一步。
-  更換 slot 時，預檢從目標版本的封存核對映像，並獨立檢查舊 slot 的容器、網路與
-  GPU 擁有權。舊 slot 使用 schema 1 的 `started.json` 時也可依此順序退場。
-
-  公開路由有變更時，須依[重新產生公開入口](#rerender-native-public-entry)更新入口封存。
-  預檢通過後，若需要重新準備入口並沿用舊資料，先做
-  [公開入口儲存預檢](#public-entry-storage-preflight)。啟用 native 公開入口的站點接著
-  [進入維護並解除公開入口的共用網路](#stop-native-public-entry)，再依序執行下列命令。
-  使用辦公室 VM 的站點，把停止、啟動與驗證放在同一次 `vm-downtime` 操作中。
-  `stop-gateway --for-update` 只接受最近 30 分鐘內通過的收據，並核對現役指標、
-  目標設定、Compose 身分與候選。它持有同一把產品鎖與目標 catalog 鎖，複查 GPU、
-  網段及鎖的身分後才停止 gateway。預檢後修改目標時，重新執行預檢。
-
-  ```sh
-  cli stop-gateway --for-update
-  cli stop-release --release OLD_RELEASE_SLOT
-  cli stop-inference --inference OLD_INFERENCE_SLOT
-  # 首次套用日誌輪替時，在此執行下方 Session Redis 停機遷移。
-  cli start-inference
-  cli start-release
-  cli prepare-gateway
-  cli activate-gateway
-  ```
-
-  <a id="session-redis-logging-migration"></a>
-
-  首次套用輪替時，停止所有使用 Session Redis 的 release 後，暫停其他部署與回復操作。
-  以產品操作帳號，用 `state_root/sessions/compose.json` 執行
-  `docker compose --env-file /dev/null -f "$sessions/compose.json" down`。
-  `sessions` 為上述檔案的父目錄。確認舊 Redis 容器及 session bridge 已移除，再把
-  整個 `sessions/` 複製到 state root 外的私有備份，保留檔案權限。將原
-  `identity.json` 移至同一私有備份區。`start-release` 只在專案無容器與網路、
-  舊封存只差日誌策略且 AOF 驗證通過時，更新 Compose 並登記新 Redis。原密碼與 AOF
-  留在原路徑。確認兩個 Redis 的 readiness 後再恢復流量。
-
-  回退時同樣先停止所有 release 與入口寫入，再用現行封存移除 Session Redis 容器與
-  bridge。移出目前的 `identity.json`，從備份恢復舊 `compose.json`，保留現有
-  AOF 和密碼。用原 checkout 的 `start-release` 重建並登記舊策略的 Redis。
-  公開配額 Redis 亦在停止後向目標入口世代傳遞資料。每個角色只啟動一個 writer。
-
-  有公開路由變更時，在 `prepare-gateway` 前完成目標版本的入口準備。
-  Gateway 啟用成功且私有網站正常後，若前面停用了 native 公開入口且目標版本仍使用它，
-  [重啟公開入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。路由驗收後，依
-  [切換版本後更新單元](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#切換版本後更新單元)
-  更新每日 refresh。
-
-- slot 名稱是 `state_root` 下 `releases/` 或 `inference/` 的目錄名。
-- `stop-inference` 要在 `stop-release` 之後執行；舊 release 仍連著推論服務時，它回報
-  `teardown_inference_clients_attached`。
-- `start-inference` 在推論配方未變時直接重用現有服務。漏了 `stop-inference` 時，它
-  回報 `inference_recorded_slot_holds_gpu`，輸出的 `inference_slot_to_stop` 就是要
-  停止的 slot；停止後再重跑。GPU 上有不屬於任何已登記 slot 的程式時，仍回報
-  `inference_gpu_ownership_blocked`，須先查明那個程式，不能用停止 slot 解決。
-  即使指定 GPU 上沒有 compute PID，執行中的容器、掛載或主機快照核對也可能
-  回報此碼。先保留私有失敗收據，由管理者核對完整主機狀態再重試。
-  若啟動失敗且連回復收據也無法寫入，CLI 仍回報該次操作的錯誤與啟用結果。
-  已完成的停機記在 `update-preflight.json`，後續啟動的 `active_changed=false`
-  只描述該次命令。
-- 換上新的 catalog 時，在網站仍服務期間依[準備候選 catalog](#stage-catalog-for-release)
-  建置新 slot 及查詢權限，再準備映像。配方來源變更可能讓 `build-images` 回報
-  `product_release_candidate_source_changed`，此時需重新 staging。只改程式時沿用
-  已準備好的查詢權限；對現役 release 所用的 slot 重跑 `prepare-query`
-  會以 `catalog_runtime_network_peers_changed` 拒絕。
-
-- 新版本須能核對舊版本的 catalog 才能在它旁邊啟動。新版本改了 catalog 的產生來源
-  時無法核對，`start-release` 在啟動任何服務之前回報
-  `release_peer_catalog_unverified`；這時 `build-images` 之後改用上方的停機順序，
-  先通過 `preflight-update`，再停用公開入口並執行 `stop-gateway --for-update`。
-- 新的 catalog slot 開好後，舊 slot 的容器在回滾窗口內繼續執行、
-  占用記憶體；切換後兩個 catalog 同時執行到舊 slot 停止。`switch-gateway` 或
-  `activate-gateway` 成功、舊版本已停止（切換後以 `--end-rollback` 結束回退期），
-  且確定不再回退到舊 slot 後，停止舊 slot：
-
-  ```sh
-  cli stop-catalog --catalog OLD_CATALOG_SLOT
-  ```
-
-  slot 名稱是 `state_root` 下 `catalogs/` 的目錄名；`status` 的 `catalog_slots` 列出
-  全部 slot 與已停止的 slot。仍被路由中或待命的版本、任何 release 或候選紀錄使用的
-  slot，命令在改動前拒絕。停止前也會[檢查主機上所有容器的 bind 來源](#retire-catalog-slots)。
-  停止後會移除該 slot 的容器與專用 bridge，保留索引和 slot 紀錄。
-  已驗證並記錄停止的 slot 可以重複執行以完成移除。現有流程會拒絕
-  重新啟動已停止的 slot。待退役或重建時依[退役規則](#retire-catalog-slots)操作。
-  沒有停止的舊 slot 會在主機重開後被 Docker 帶起來，讓 `recover-runtime` 拒絕。
-  拒絕代碼見
-  [停止舊 catalog slot](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#停止舊-catalog-slot)。
-- 用停機順序回退時，在舊版本的 clean checkout 執行同一串命令（包括第一步
-  `build-images`），並停止新版本的 release slot；推論配方不同時，`to_stop` 指出
-  新版本的推論 slot。舊映像仍在時，`build-images` 只
-  重新核對；略過它的話，舊版本的 `start-inference` 會看到新版本的映像紀錄而失敗。
-- 來源與 catalog 規則相容時，若目標 checkout 早於預檢命令，可在新版工具的
-  預檢、`stop-gateway --for-update` 與啟動命令指定相同的 `--target-source`。
-  停機時用 `--config` 傳現役設定，啟動時傳目標設定。若目標版本使用 native
-  公開入口，在 `activate-gateway` 之後
-  [恢復入口與 HTTPS 並驗收](#restore-native-public-entry)。
-
-省略 `--for-update` 的 `stop-gateway` 會略過更新預檢，只在緊急下架或
-故障回復時使用。單獨的停止命令仍可用於拆除部分啟動的服務。
-
-停止命令只移除 Docker 標記為該 Compose 專案的容器與網路，並拒絕仍在使用中的
-目標：gateway 正在路由或已準備路由的 release、仍有 release 連線的推論服務，以及
-網路上有其他容器時。被停止服務的紀錄會移到 `state_root/retired/`，不會刪除。
-
-操作收據累積到 128 份後，新的操作會被拒絕；處理完失敗原因後，執行
-`retire-receipts`，把已完成與失敗的收據移到 `retired/`。其他命令仍會讀取的收據
-會保留：支撐現役網站的啟用收據、所有 API key 建立紀錄，以及目前 candidate 的匯入
-紀錄。有中斷中的操作時，命令會拒絕。
-每日更新在發布候選前失敗時，`status` 的警告會列出原因，後續排程可繼續。
-若更新需要復原，先診斷並確認網站正常，再手動執行 `retire-receipts` 封存更新摘要。
-
-`build-images` 為每個建置過的版本在 `state_root/image-builds/` 保留一組來源與建置
-紀錄，最多 16 個版本；滿了之後，新版本的 `build-images` 回報
-`image_staging_retention_limit`。`status` 的 `image_sources` 顯示目前的數量
-（`staged`）與上限（`limit`）。停止舊版本（`stop-release`、`stop-inference`，或結束
-回退期的 `stop-release --end-rollback`）之後，或 `build-images` 回報上限時，執行：
-
-```sh
-cli retire-images
-```
-
-它把沒有任何紀錄仍在使用的版本連同紀錄移到 `state_root/retired-images/`，不刪除；
-輸出的 `kept` 列出保留的版本與使用它的紀錄。仍在使用的一律保留：最新的映像候選、
-路由中的版本、每個 release 與推論服務的建置版本（推論服務可能沿用較舊版本建置的
-映像），以及回退期間待命的舊版本。被保留的版本本身就占滿 16 個時，先停止不再需要
-的 release 或推論服務。有中斷中的操作、切換紀錄未收尾，或建置中斷留下不完整的來源
-時，命令拒絕且不移動任何東西；錯誤碼見
-[產品 CLI 參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#映像來源保留)。
-
+<a id="session-redis-logging-migration"></a>
 <a id="downtime-recovery"></a>
-
-#### 停機後的回復
-
-`start-inference` 和後續啟動仍會重驗主機。若預檢後才發生衝突，私有收據的
-`recovery` 會記錄失敗步驟、固定原因及回復順序。若原因為
-`update_recovery_gpu_ownership_blocked`，先由該負載的管理者處理違反 GPU
-擁有權政策的容器或程序。回復舊 slot 仍須通過相同的主機安全檢查。
-
-1. 依失敗步驟和私有收據確認現況。若 `activate-gateway` 中斷並留下 `started`
-   收據，先執行 `status` 並依[失敗診斷步驟](#diagnose-operation-failure)人工處理，
-   保留收據與現場。該收據會阻擋 `stop-gateway` 和 `restore-update-catalog`。
-   若目標 gateway 已部分啟動，使用 `stop-gateway` 下架該綁定。
-   依序停止已建立的目標 release 和目標推論 slot，
-   保留仍可重用的舊推論、catalog、模型與 session 資料。
-2. 若已遷移模型 marker，先以原設定回復 marker。網站處於停機狀態時，
-   從執行預檢的 checkout 用舊產品設定執行
-   `python3 -I -S -B scripts/depositarai.py --config "$previous_config" restore-update-catalog`，
-   重選預檢時封存的舊 catalog。這個指令只改寫啟動所用
-   的候選指標並記錄回復狀態。若更新收據停留在 `stopping`，指令會核對本次
-   gateway 停止的完成收據與離線狀態，再接續回復。
-   若要恢復 NFS 推論，先停止已無 release 或候選使用的目標 volume catalog。
-   目標若已達 `query-ready`，須先解除查詢候選，才能停止該 catalog。
-   目前 CLI 沒有解除查詢候選的命令，此情況不支援停機回復，請用
-   [反向切換](#release-upgrade-and-rollback)。
-3. 從原 release 的 clean checkout，用舊產品設定執行以下命令。先驗證
-   loopback 的首頁、健康檢查與搜尋，再恢復舊公開入口。
-
-   ```sh
-   (
-     cd "$previous_source" || exit
-     for step in build-images start-inference start-release prepare-gateway activate-gateway; do
-       python3 -I -S -B scripts/depositarai.py --config "$previous_config" "$step" || exit
-     done
-   )
-   ```
-
-   `previous_source` 對應更新收據的 `previous_revision`，`previous_config`
-   是更新前的產品設定。由原 checkout 載入舊版映像和 catalog 規則。
-   回復 Fess 時，舊 catalog slot 須保持執行。來源與 catalog 規則均相容時，
-   新版工具也可用 `--target-source "$previous_source"` 執行這些啟動步驟。
-
-快切在 `switch-preflight.json` 留存預檢結果。若快切已開啟切換日誌，依
-[切換中斷時](#gateway-switch-interruption)回復原路由。
-
 <a id="gateway-switch-interruption"></a>
 
-### 切換中斷時
-
-`switch-gateway` 在停止舊 gateway 之前寫下 `gateway-switch/` 紀錄，成功後才移走。
-程序被中斷或某一步失敗時，紀錄留下，`status` 回報
-`recovery_reasons=["gateway_switch_open", ...]`；其他 gateway 與 release 命令都會
-拒絕，`switch-gateway` 也不會自動重試。程序被 Ctrl-C 或強制終止時，操作收據
-還停在 `started`，處理方式相同。先決定由哪個版本服務，再從支援兩種
-catalog 配方的新版 clean checkout 執行對應命令。辦公室 VM 使用[同一個 VM 檢查](#office-vm-hot-switch)。
-
-```sh
-# 完成切換，服務切換日誌中的目標版本
-cli switch-gateway --resume
-# 放棄切換，恢復切換日誌中的原路由
-cli switch-gateway --abort
-```
-
-兩個命令讀切換紀錄、兩份入口設定、`active.json` 與實際的 gateway 容器，判斷切換
-停在哪一步，重新完成切換的全部檢查後才動 gateway：
-
-- 要服務的版本的 gateway 仍在執行（放棄時舊 gateway 還沒停，或完成時新 gateway
-  已啟動）：保留這個容器，重新載入路由並重跑搜尋驗收，網站不中斷。
-- 另一個版本的 gateway 仍在執行：在它服務時完成檢查，之後最多排空 2 秒，再換
-  gateway。
-- 沒有 gateway 在服務：網站已經停止，須等檢查（含模型與 catalog 核對）完成才重新
-  開站。
-
-成功的結果與一般切換相同：新的啟用紀錄與 `active.json` 生效，切換紀錄移到
-`retired/NNNN-switch/`。原先失敗的切換收據仍在，`status` 回報 `operation_failed`；
-確認網站正常後執行 `retire-receipts`；被中止的切換收據會先記為失敗，同樣留到
-那時。
-
-若原切換尚未發佈 `gateway-switch/intent.json`，且還沒有開始復原，先執行 `--abort`。
-這也適用於切換意圖只寫到 `.record-*` 的情況。新版工具會在搬動啟用紀錄前補寫切換意圖。
-若舊版的 `--abort` 已搬走 `activation/`，復原會用原指標與留存的中止紀錄核對現況。
-
-復原在更新 `active.json` 前再次中斷時，可依要服務的版本選用 `--resume` 或 `--abort`。
-這包括舊 gateway 已停止，而復原的 `op-*.json` 收據與 `.record-*` 仍指向同一個檔案，
-以及 `stopped.json` 或 `previous.json` 寫入中斷，或復原已搬走 `activation/` 而 Nginx
-仍未載入正式路由。復原會清理可辨識的暫存檔、核對已發佈的紀錄，再讓選定版本的
-路由、binding 與 `active.json` 一致。請保留現場紀錄供核對。
-
-若復原已更新 `active.json`，但仍留下切換日誌與中斷的操作收據，兩個指令都會回報
-`gateway_switch_interrupted_after_pointer`。確認現況並保留紀錄，依下方最後手段處理。
-各步驟的處理與拒絕代碼見
-[切換 gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#切換-gateway)。
-
-紀錄被改動、出現別的版本或不明的 gateway 容器時，兩個命令都會在改動前拒絕。只有
-這時才用最後手段，網站會停止到重新啟用完成：
-
-1. 只有啟用 native 公開入口時，先[停用入口並解除共用網路](#stop-native-public-entry)。
-   舊的同主機獨立入口若仍接在不保留的 release 上，先依
-   [退場舊同主機入口](#retire-legacy-public-entry)移除其容器。
-2. 停止 gateway 及不保留的 release，再由保留版本的 checkout 啟用 gateway。
-
-   ```sh
-   cli stop-gateway
-   cli stop-release --release SLOT_NOT_KEPT
-   cli prepare-gateway
-   cli activate-gateway
-   ```
-
-3. [驗證私有 loopback](#verify-private-loopback)。若保留版本仍使用 native
-   公開入口，[重啟入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。
-
-`stop-gateway` 最多排空請求 2 秒，再移除 gateway 容器，將 gateway 紀錄、兩份入口
-設定、切換紀錄與 `active.json` 一起移到 `retired/`。兩個 release 仍在執行，停止不
-保留的那個，再在保留版本的 checkout 走首次啟用。
+請依[k3s 正式流量切換與復原](#k3s-product-cutover)操作。
 
 ## 資料重用與配方變更
 
@@ -3942,88 +2665,13 @@ visibility timer during rollback and keep the ConfigMap mounted.
 
 <a id="retire-catalog-slots"></a>
 
-## 退役已停止的 catalog
-
-先結束回退期並用 `stop-catalog` 停止舊 slot。需要騰出 slot 或儲存空間時，
-從 clean operator checkout 先預覽，核對清單後再執行：
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" retire-catalogs --dry-run
-python3 scripts/depositarai.py --config "$product_config" retire-catalogs
-```
-
-命令保留現役、仍被 release、gateway（含待命與回退）、候選或有效預檢使用的 slot，
-以及最近兩個有停止收據的 slot。兩個最近的 slot 便於交接及事後比對，同時保留刷新
-所需空間。缺少停止收據的 slot 會保留。以 slot ID 和匯出 manifest 摘要辨認的向量
-來源，會保留到使用它的候選達到 `query-ready`，或經既有流程停止該候選。
-`--dry-run` 列出各 slot 的處置、待移除的索引 volume 和可回收的向量快取用量。
-
-在同一操作主機與 Docker daemon 執行所有產品寫入。退役持有 product lock 與待退
-slot 的寫入鎖，逐筆核對鎖、引用、停止收據與索引 volume。退役與 `stop-catalog`
-都檢查主機上所有狀態的容器，包括 `created` 和 `exited`。具名 volume 以 Docker
-回報的名稱認定。每個 bind 掛載的來源都必須能在主機上嚴格解析。退役以解析後的路徑
-比對 slot、封存目的地及 volume 掛載點，包含相同路徑、祖先及子孫。
-
-任一 bind 來源無法嚴格解析時，命令會拒絕並在 `state_root` 寫入對應的失敗收據。
-
-- `stop-catalog` 回報 `catalog_stop_bind_unverified`，寫入 `stop-catalog-failure.json`。
-- `retire-catalogs` 回報 `catalog_retire_bind_unverified`，寫入 `retire-catalogs-failure.json`。
-
-這類拒絕會保留所有 volume，除失敗收據外不變更其他狀態。
-`retire-catalogs --dry-run` 回報相同的拒絕原因，且維持唯讀。
-在操作主機上用 `docker ps --all` 列出容器，再以唯讀的 `docker inspect` 查看各容器
-的 `Mounts`。檢查 `Type` 為 `bind` 的 `Source`，找出來源不存在或無法讀取的容器。
-產品容器透過產品命令修正或移除。其他人的容器保留原狀，與擁有者協調。確認現有
-容器的 bind 來源都能解析後，再重跑原操作。
-
-完整清查確認仍被掛載的槽列為 `volume_in_use`，接著檢查其他槽。清冊不完整、
-掛載來源格式無效，或已有 intent 的槽仍被掛載時，退役會拒絕。
-遇到 `runtime_remaining`，先確認舊 catalog
-沒有使用者，再用 `stop-catalog` 清理留下的合法容器和專用網路。
-若退役清冊顯示仍被該槽的失敗管理作業容器掛載，可再次執行 `stop-catalog`。
-它會核對容器已退出、啟動與失敗收據及記錄的容器 ID 一致，且沒有其他容器或
-release 使用。嚴格解析後，bind 來源須位於槽內，或指向產品 bundle 快取中摘要相符、
-以唯讀方式掛載的目錄（`state/cache/bundles/sha256-<digest>`）。符合時只移除該容器，
-保留作業收據，並在 `removed.helper_container_ids` 列出已移除的 ID。證明不完整時
-拒絕，保留現場。
-
-命令逐筆回收已驗證的索引 volume、可再生向量快取及 `write-intents/` 內的
-寫入資料，並將收據與紀錄搬入 `retired-catalogs/`。快照、bundle、模型與其他封存均保留。
-`status` 顯示 `catalog_retirement_pending` 時，確認原 Docker daemon 的身分與
-非空的絕對資料根目錄後重跑 `retire-catalogs --dry-run`，再重跑 `retire-catalogs`。
-命令會依 `catalog-retirement.json` 驗證並完成該筆退役，再處理其他候選。
-能確認使用其他 catalog 的 `recover-runtime` 仍可執行。無路由的維護時段請勿
-啟動人工退役。若已有未完成的 intent，先接續退役至完成，再執行只復原 Redis 的
-`recover-runtime`。
-
-### 重建已退役的 catalog
-
-從封存的 `plan.json` 找到原 bundle、manifest SHA256 與 catalog revision，並從
-對應的同步收據找到保留的 metadata snapshot。以相容的 clean checkout 執行
-`sync --snapshot "$saved_snapshot"`。原 bundle 若有資源摘要，須帶入原先核對的
-摘要選取。比對輸出 bundle ID 和 manifest SHA256 與封存值一致才繼續：
-
-```sh
-cli prepare-index --catalog-revision "$original_catalog_revision"
-cli build-catalog-images
-cli start-index
-cli build-vectors
-cli prepare-query
-```
-
-來源配方不相容或重建身分不符時，保留原快照和 bundle，改用相符的 checkout
-與隔離的復原狀態。查詢驗證完成後，再依正式的版本旁啟及切換流程交付。
+請依[k3s catalog 回復](#k3s-catalog-recovery)操作。
 
 <a id="catalog-daily-refresh"></a>
 
 ## 每日更新 catalog
 
-來源新增或修改的資料要等 catalog 重建才搜得到。`refresh-catalog` 在受支援的
-設定下旁啟新 catalog 與 release、切換 gateway 並停止舊 slot。時限、暫停條件、
-slot 退役及錯誤處理都由下方的排程參考說明。
-
-可安裝成每日一次的 systemd user timer；安裝、驗證排程、最長延遲、停用與故障處理見
-[資料新鮮度與撤下](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md#每日更新-catalog)。
+來源資料在 catalog 重建並切換後可供查詢。請參考 [k3s refresh 排程](#k3s-refresh-retention)。
 
 <a id="catalog-cpu-budget"></a>
 
@@ -4037,22 +2685,6 @@ slot 退役及錯誤處理都由下方的排程參考說明。
 每個運作中的 release 都要預留常駐模型的記憶體。270M 參數的 Q8 權重約
 0.3 GB，另有推論緩衝區與程序開銷。用容器的記憶體用量核對容量，容器上限為
 8 GiB，旁啟 release 時需同時容納兩份。
-
-每日 refresh 的 systemd 範本以 `Nice=19`、`CPUQuota=400%` 執行。
-已安裝的 unit 加上這兩個設定後執行 `systemctl --user daemon-reload`。
-人工值班時，用同一個 CPU 預算啟動 `stage-catalog`、`build-vectors` 或
-手動 `refresh-catalog`。若拆成個別建置步驟，每個步驟都從同樣的 scope 執行。
-
-```sh
-systemd-run --user --scope -p CPUQuota=400% nice -n 19 \
-  python3 scripts/depositarai.py --config "$product_config" stage-catalog
-```
-
-Docker daemon 啟動的容器另有自己的上限。Catalog 的 OpenSearch 與建置
-embedding 容器各限 4 CPU，密碼雜湊和磁碟輔助容器各有自己的上限。維持這些
-預設值，同一台主機一次只跑一組 catalog 建置或 refresh，並把其他高 CPU 批次工作
-排到不同時段。操作前確認 systemd 配額有套用，並核對 catalog 容器的 CPU 上限。
-重新設定既有排程時，確認正在執行的 refresh 結束後再變更其 unit。
 
 <a id="ai-concurrency"></a>
 
@@ -4149,38 +2781,12 @@ catalog 與模型，四人案例在入口後以不同 session 並行，八人案
 沒有 GPU OOM 或非預期的模型重載，每卡 VRAM 峰值 6,881 MiB。等待隊列、降級門檻
 與入口配額沿用前節數值。日後更換硬體時，依本節程序重新量測再調整。
 
-## 管理共用模型的後端權責
-
-準備共用模型的開發候選前，先登記已驗證的模型服務與現役 API。
-以 `deploy/env/provider-control.example.json` 建立新的私有 control 設定，
-將 `control_config` 指向該設定，並從交付紀錄取得 `provider_bootstrap` 檔案及
-`bootstrap_sha256`。
-
-```sh
-python3 -I -S -B scripts/depositarai.py adopt-backend-provider \
-  --control-config "$control_config" \
-  --bootstrap "$provider_bootstrap" \
-  --expected-bootstrap-sha256 "$bootstrap_sha256"
-
-python3 -I -S -B scripts/depositarai.py check-backend-provider \
-  --control-config "$control_config"
-```
-
-這兩個命令使用獨立的 control 設定。Adopt 核對既有來源、映像、資料權限、模型與
-容器及網路身分，完成後才建立新的 immutable records；不啟動模型或切換入口。Check 重新核對
-provider 與已登記的完整 API clients；遇到未完成操作會拒絕，不會自行清除或修復。
-
-正常 CPU 候選使用 schema2 的 `deploy/env/shared-backend.example.json`，
-明確指定 control 與 catalog。Bootstrap 結構、權責與候選操作見
-[共用後端參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SHARED_BACKEND.md)。
-辦公室流量接入 [HTTPS 邊緣入口](#office-edge-tls)，網站及 API 隨同主機的 gateway 切換和回退。
-
 <a id="private-website-access"></a>
 
 ## 連線與試用
 
-`up-private` 完成後，在主機上開啟 IPv4 loopback 的 HTTP 18083 埠，
-實際搜尋、追問及建立新搜尋，確認使用流程正常。
+私有 k3s 站台依[現役版本、catalog 和辦公室入口](#k3s-serving-identity)核對服務。
+舊 Compose 站台以[原始版本的 loopback 試用流程](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#private-website-access)查閱。
 
 遠端試用可從自己的電腦建立 SSH tunnel。將 `product_ssh` 設為 SSH 連線目標，
 `loopback_ipv4` 設為 IPv4 loopback 的數字位址。
@@ -4198,9 +2804,8 @@ ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 
 ### Gateway 停機前後的 native 公開入口
 
-只有啟用 native 公開入口時才需要本節。用 `switch-gateway` 在同一代、已驗證相容的版本之間
-切換、回退或收尾中斷的切換時，入口容器留在共用網路上。用 `stop-gateway` 拆除網路時，APISIX
-仍連著該網路會觸發 `teardown_network_shared`。
+k3s 主機停機及回復依[站台回復與交接](#k3s-recovery)操作。舊 Compose 網路與
+停機順序見[原始版本的入口維護程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#stop-native-public-entry)。
 
 <a id="stop-native-public-entry"></a>
 
@@ -4212,7 +2817,7 @@ ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 放入 `office_retention_steps`。主機步驟須在維護期間執行 `stop-origin`，
 以核准世代執行 `start-origin`，並將新 origin 的容器 ID 加入主機輪替驗證。
 回退亦使用維護窗口與目標 checkout 重建兩端並核對該世代的有效策略。
-日後保留 listener 時，以 `vm-downtime` 執行解除入口、[停機更新](#release-downtime-sequence)
+日後保留 listener 時，以 `vm-downtime` 執行解除入口、[舊 Compose 停機更新](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#release-downtime-sequence)
 及[恢復](#restore-native-public-entry)。任何步驟失敗均須傳回非零狀態。
 以下使用既有的操作 SSH 登入。`update_steps` 需包含私有網站驗證及
 `up-public-entry`。`retention_steps` 是重建後在產品主機執行的
@@ -4267,92 +2872,15 @@ gateway 的共用網路連線。保留入口設定、Compose 封存、憑證、�
 python3 scripts/depositarai.py prepare-public-entry --entry-config "$entry_config" --native-gateway
 ```
 
-在執行 `prepare-gateway` 前完成上述準備。`prepare-gateway` 會比對目標來源
-產生的 APISIX 路由、Anubis nginx 設定及 Anubis 策略與現役封存。已重新準備且尚未啟用時，
-則比對新封存。`up-public-entry` 也會在啟動前比對封存的 Anubis 策略。公開路由或策略變更時，
-用上述流程重新封存，再依[恢復入口與 HTTPS](#restore-native-public-entry)啟動。
-
-| `prepare-gateway` 拒絕碼 | 處理方式 |
-| --- | --- |
-| `public_entry_profile_stale` | 入口封存與目標來源不同。依上述步驟用目標 checkout 執行 `prepare-public-entry` 並重跑 `prepare-gateway`。 |
-| `public_entry_profile_render_failed` | 確認目標 checkout 能讀取入口設定及所需檔案，再重新執行 `prepare-gateway`。 |
+舊 Compose gateway 封存核對與錯誤碼見[原始版本的重新封存程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#rerender-native-public-entry)。
 
 <a id="restore-native-public-entry"></a>
 
 #### Gateway 啟用後恢復入口與 HTTPS
 
-`activate-gateway` 或 `recover-runtime` 成功且私有 loopback 驗證通過後，使用準備入口
-封存的 checkout 和入口設定重啟。目標產品設定的 `native_public_entry` 須引用
-同一份入口設定。輪替入口憑證時使用[憑證輪替流程](#rotate-native-entry-tls)。
-
-```sh
-python3 scripts/depositarai.py up-public-entry \
-  --entry-config "$entry_config" --native-gateway
-```
-
-若已[重新產生入口](#rerender-native-public-entry)並複製舊資料，請從目標 checkout
-執行同一命令並加上 `--reuse-stopped-state`。
-
-入口內部健康與私有網站驗證通過後，仍須完成重建後的
-[Compose 保存期限檢查](#compose-retention-gate)。主機端啟動與保存期限檢查均成功
-結束後，`vm-downtime` 核對現役 listener 的有效日誌策略再解除維護。
-缺少輪替選項時回報 `vm_listener_logging_policy_invalid`。若命令失敗或中斷，
-VM 保留維護頁。查明原因後，用同一個 `vm-downtime` 執行剩下的步驟，或包住
-[回復舊版本](#downtime-recovery)和該版本封存的保存設定檢查，全部成功後再解除。
-回到輪替前的 VM 世代時，須使用[明確的舊世代回退程序](#office-vm-legacy-rollback)。其他外層 HTTPS
-代理依原操作恢復轉送。`https_ca` 指向客戶端驗證外層 HTTPS 的測試 CA 憑證，
-`public_origin` 從入口設定取得。
-
-```sh
-public_origin=$(jq -er '.public_origin | strings' "$entry_config") &&
-  homepage=$(curl --fail --silent --show-error --cacert "$https_ca" "$public_origin/") &&
-  printf '%s\n' "$homepage" | grep -F '<div id="root"></div>'
-```
-
-經由同一 HTTPS origin 執行[入口瀏覽器驗收](#office-entry-smoke)，再手動確認訪客可追問，
-並從兩個來源確認各自的配額。若保留中的模式為 `maintenance`，先驗證首頁與 API 都回維護狀態，
-待事件結束再執行搜尋驗收。若解除 VM 維護後的 HTTPS 驗收失敗，以 `vm-downtime` 包住
-診斷和回復流程，讓訪客在處理期間繼續看到維護頁。
-
-`deployment_failed` 會在清理前把階段、原因代碼、受影響服務、容器狀態、
-發布埠檢查和最近最多五次健康檢查的時間與退出碼寫入私人
-`public-entry/last-failure.json`。每個可查詢的服務從最近 20 行日誌擷取最多五筆
-已知事件，只儲存事件代碼和 UTC 時間。探測失敗會標明健康頁、首頁、JS 或 CSS 的檢查項目
-及已收到的 HTTP 狀態碼。首頁與健康頁有 256 KiB 讀取上限，JS 與 CSS 核對 MIME
-並讀一個位元組確認資源非空。收據只保留固定欄位，包括清理結果和入口指標狀態。
-首次啟用失敗會移除入口容器，保留 Redis 和 Anubis 的資料目錄供重試。
-更新失敗會關閉入口並移除本次嘗試啟動的服務，已運行的 Redis 保留供明確回退。
-`receipt_writes.before_cleanup` 與 `receipt_writes.after_cleanup` 分別記錄兩次寫入。
-`failure_receipt` 為 `complete` 表示兩次均成功，`before_cleanup` 表示只保存了清理前
-收據，`after_cleanup` 表示只保存了清理後收據，`unavailable` 表示兩次均失敗。
-清理前的寫入失敗會立即在 stderr 輸出去機密診斷，隨後繼續安全停機。
-清理後的寫入失敗時，從本次 CLI 的 JSON 回傳讀取清理結果。若結果是 `failed` 或
-`unverified`，確認專案容器狀態後再重試。
-
-#### 更換只接 internal 網路的入口封存
-
-目前入口由邊緣 Nginx 使用專用 `public-ingress` bridge 發布於 IPv4 loopback。
-封存會從 `antibot-gateway` 之後選擇與入口設定中其他子網分離的私有 `/28`。
-入口啟動、更新與回退前會使用共用預檢核對 Docker 網段與主機 IPv4 路由。
-若回報 `public_entry_backend_ingress_subnet_conflict`，
-核對既有 Docker 網路與本機路由，選擇能讓 `antibot-gateway` 及後續 ingress
-各有可用小網段的配置，再封存。
-APISIX、Redis 和網站容器維持原網路，native Anubis 的 HTTP 和 metrics 在邊緣
-容器的 loopback。辦公室 origin 繼續使用原本的 mTLS link 和固定信任來源。
-
-Docker Engine 29 可能不發布只接 internal 網路的入口埠。若入口封存的
-`public-edge` 缺少 `public-ingress`，或 ingress 缺少顯式 IPAM，安排一次入口維護。
-先做[入口儲存預檢](#public-entry-storage-preflight)，再停用外層轉送，使用
-該入口封存的 Compose 執行 `down --timeout 10` 並確認專案已無容器。如果首次啟用
-失敗而只有 `pending.json`，使用其 `candidate` 選擇
-`public-entry/versions/<generation>/compose.json`。保留整份原封存，再依
-[保留狀態流程](#retire-legacy-public-entry)從支援新 bridge 的 checkout 重新準備入口，
-沿用設定、金鑰和資料，使用 `--reuse-stopped-state` 啟動後驗證。
-
-新 bridge 會產生新的入口 Compose 封存。同一 native 入口契約的 release 可維持
-這個入口運行並用 `switch-gateway` 雙向切換，包含相容的較舊 release。若停機回退至
-同契約的 release，使用支援新 bridge 的 checkout 恢復這份入口封存。回退到不同的
-native 或 mTLS 契約時，依[停機回退順序](#rollback-office-edge-tls)重建相容的入口封存。
+現役 k3s 入口依[站台回復與交接](#k3s-recovery)核對，入口及主機憑證按
+[k3s 辦公室切換](#k3s-product-cutover)的 mTLS 項目驗收。舊 Compose gateway
+重新啟用和 bridge 遷移使用[原始版本的入口恢復與 HTTPS 程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#restore-native-public-entry)。
 
 <a id="office-vm-legacy-rollback"></a>
 
@@ -4438,16 +2966,6 @@ python3 scripts/depositarai.py notice --kubeconfig "$kubeconfig" \
 在健康節點上，以 120 秒為確認上限，期間重新載入辦公室入口確認橫幅出現或消失。
 超時時檢查掛載與 kubelet 同步狀態。若回報 `site_notice_k3s_target_invalid`，
 先核對現役 web Deployment 使用支援更新的 chart。
-
-Compose 部署仍使用現役產品設定 `product_config`，公告寫入該設定的狀態目錄。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" notice set \
-  --start "$maintenance_start" --end "$maintenance_end" \
-  --kind scheduled --text "系統更新期間將暫停搜尋。"
-python3 scripts/depositarai.py --config "$product_config" notice show
-python3 scripts/depositarai.py --config "$product_config" notice clear
-```
 
 開始與結束時間須包含 UTC 偏移，例如 `2030-01-15T21:30:00+08:00`。
 結束時間須晚於開始與目前時間，且在目前時間起 30 天內。
@@ -4576,100 +3094,17 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
 
 ### 測試站首次啟用公眾入口
 
-1. 準備公眾入口設定，為 gateway 與 APISIX 選一段未使用的 RFC1918 `/29`
-   Docker 子網。用 OpenSSL 產生本機 CA 及一組 mTLS 憑證。以下兩個目錄都
-   使用尚未存在的路徑，父目錄須由操作帳號獨占。把 `$tls_generation`
-   設為入口設定的 `native_gateway_tls`。
-
-   ```sh
-   python3 -B -m search.operations.deployment.tls create-ca "$local_ca"
-   python3 -B -m search.operations.deployment.tls issue-native "$local_ca" "$tls_generation"
-   ```
-
-   在新 checkout 的產品設定中，以 `native_public_entry` 指向
-   同一份入口設定。保留原 checkout 與純私有產品設定供回退。先用新設定建置
-   映像，並依「停機順序」核對推論是否需要更換。以現役設定執行 `preflight-update`，
-   加上 `--target-config` 指定新設定並確認通過。
-2. 停用既有的外層 HTTPS 轉送。若舊同主機入口仍在跑，先依
-   [退場舊同主機入口](#retire-legacy-public-entry)移除其容器及解除網路連線。
-   在維護時段用支援預檢的工具與現役設定執行 `stop-gateway --for-update`，
-   傳入預檢使用的目標選項，
-   再執行 `stop-release --release OLD_RELEASE_SLOT`。逐一停掉預檢中確認的 release。
-   需要更換推論時依停機順序停止舊 slot。保留共用 session Redis、catalog 和模型。
-3. 用新 checkout 和產品設定依序執行 `start-inference`、`start-release`、
-   `prepare-gateway`、`activate-gateway`。私有 loopback 驗證通過後，
-   先執行下列命令準備公眾入口。
-
-   ```sh
-   python3 scripts/depositarai.py prepare-public-entry --entry-config "$entry_config" --native-gateway
-   ```
-
-   若要接續舊資料，依[保留狀態流程](#retire-legacy-public-entry)搬回資料並以
-   `--reuse-stopped-state` 啟用。全新入口以這個命令啟用。
-
-   ```sh
-   python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway
-   ```
-
-4. 確認 APISIX 啟用成功，再恢復外層 HTTPS 轉送至防爬入口。由同主機直接接收訪客
-   連線時，依[同主機 HTTPS 第一跳](#native-first-hop-tls)啟用代理。
-   使用測試 CA 在設定的 HTTPS origin 驗證首頁、訪客搜尋、追問及 reset。
-   從兩個來源確認各自的配額。後續同一代、使用相同入口設定且已驗證相容的 release，可用
-   `switch-gateway` 切換及回退。最後依本節末尾的步驟驗證辦公室私有 loopback。
+新站依 [k3s 離線準備](#k3s-offline-prep)部署，再依
+[k3s 正式流量切換](#k3s-product-cutover)及[辦公室入口驗收](#office-entry-smoke)
+核對 TLS、搜尋及配額。舊 Compose 站台使用[原始版本的入口啟用程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#first-native-public-entry)。
 
 <a id="native-first-hop-tls"></a>
 
-#### 同主機 HTTPS 第一跳
+#### HTTPS 入口
 
-當訪客直接連到產品主機時，用固定映像的 Nginx 接收 HTTPS，轉送到防爬入口的
-loopback 埠（入口設定的 `loopback_port`，預設 18084）。按 TCP peer 位址分配
-每個來源預設 16 條連線，全站 4,096 條，在 TLS 交握前計數。共用 NAT 位址的訪客
-共用同一份額度。代理覆寫訪客送來的來源標頭，防爬入口的 `trusted_proxy_cidrs`
-只列其實際看到的可信代理位址。
-
-TLS 交握與完整 HTTP 標頭的時限為 10 秒。請求本文上限 4 KiB，兩次讀取之間
-可等 10 秒。發送回應與 HTTP keep-alive 的閒置時限為 5 秒。標頭使用 1 KiB 緩衝
-及兩塊 8 KiB 的大緩衝，可攜帶 Anubis 通行證與訪客 cookie。上游讀取可等 140 秒，外層
-TCP 閒置時限為 150 秒，供搜尋處理及轉送。逾時或斷線後，socket 額度可重新使用。
-
-`NATIVE_TLS_DIR` 指向產品操作帳號擁有的私有世代目錄（0700）。將該 HTTPS
-網域的憑證鏈與私鑰分別放在 `server.crt`、`server.key`（0600）。
-`public_origin` 使用入口設定中的 HTTPS authority。將 `native_bind` 設為核准的
-主機 IPv4，`entry_port` 設為防爬入口的 loopback 埠。
-以站台的公開憑證續期流程追蹤此 `server.crt` 的到期日。
-`doctor` 的 `native_*` 角色盤點的是站內 mTLS 憑證。
-代理使用主機網路，所選的
-HTTPS 埠須由產品操作帳號綁定且尚未被占用。若維護者在外層做保留來源位址的埠轉送，
-可在兩個命令加入同一個 `--listen-port` 指定主機上的非特權埠。
-
-```sh
-umask 077
-export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
-export NATIVE_TLS_DIR
-python3 scripts/edge_tls.py render-native --public-origin "$public_origin" \
-  --bind-address "$native_bind" --entry-port "$entry_port" > "$NATIVE_TLS_DIR/nginx.conf" &&
-NATIVE_TLS_CONFIG_SHA256=$(python3 scripts/edge_tls.py verify-native \
-  --directory "$NATIVE_TLS_DIR" --public-origin "$public_origin" \
-  --bind-address "$native_bind" --entry-port "$entry_port") &&
-export NATIVE_TLS_CONFIG_SHA256 &&
-docker compose -f deploy/edge-tls/native.compose.json pull &&
-docker compose -f deploy/edge-tls/native.compose.json up -d --pull never
-```
-
-`verify-native` 會比對完整設定，容器核對私有暫存副本的 SHA-256 後從該副本啟動。
-HTTPS 監聽端點若與防爬入口的 loopback 端點重疊，兩個命令都回報
-`edge_tls_native_endpoint_conflict`。監聽所有 IPv4 位址時也涵蓋 loopback。
-調整預算時，對兩個命令傳入相同參數。`--total-connections` 預設 4,096，
-接受 32 至 4,096。下限保留 gateway 併發容量，上限保留 Nginx worker 的 socket 餘裕。
-`--peer-connections` 預設 16，至少為 12，並小於全站額度。`--upstream-read-seconds`
-至少為 130，`--idle-seconds` 須至少再多 10 秒，且最多 300 秒。
-額度不符、時限過短或設定缺漏時回報 `edge_tls_connection_budget_invalid`。
-修正參數後用新的私有世代重建設定再啟用。
-正式主機名預設使用 [HSTS](#office-edge-hsts)。僅限實驗室測試主機名，對兩個命令
-一併傳入 `--no-hsts`。
-
-啟用後從核准的訪客來源驗證 HTTPS `/healthz`、首頁、挑戰及搜尋。回退時恢復上一個
-已驗證的世代及 digest，再以同一 Compose 專案重建代理。
+目前站台使用[辦公室 VM 入口](#office-edge-tls)。還原既有 Compose 站台時，
+同主機 HTTPS 代理的設定與回退程序見
+[既有版本的操作手冊](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#native-first-hop-tls)。
 
 ### 檢查入口憑證到期
 
@@ -4734,20 +3169,9 @@ python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 
 ### 輪替 native 入口憑證
 
-用原 CA 對一個新目錄重做 `issue-native`。若 CA 本身要輪替，先在新目錄執行
-`create-ca`。保留使用中的憑證目錄供回退，每個世代使用不同目錄。
-以新設定和憑證路徑準備目標，通過 `preflight-update` 及
-[入口儲存預檢](#public-entry-storage-preflight)後，再於維護時段
-[停用入口並解除共用網路](#stop-native-public-entry)，執行 `stop-gateway --for-update`。
-依
-[保留狀態流程](#retire-legacy-public-entry)保留 Redis 及 Anubis 資料。依
-[首次啟用順序](#first-native-public-entry)啟動 gateway、啟用入口、恢復 HTTPS 並驗證。
-若同時輪替 `edge_secret_file`，每個要服務或可回退的 BFF 都須以新金鑰啟動。
-切換、回退或恢復若回報 `gateway_activation_public_contract_changed`，
-檢查活躍 APISIX 與目標 BFF 是否已載入同一把金鑰再重試。
-
-入口設定欄位及 TLS 邊界見
-[Native gateway](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md#native-gateway)。
+現役 k3s 入口管理者依[站台回復與交接](#k3s-recovery)安排維護和回退，
+並按 [k3s 辦公室切換](#k3s-product-cutover)的 mTLS 項目核對新材料。
+舊 Compose 入口使用[原始版本的 native 憑證輪替](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#rotate-native-entry-tls)。
 
 <a id="retire-legacy-public-entry"></a>
 
@@ -4791,11 +3215,9 @@ python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --
 
 ### 回退到純私有版本
 
-先以純私有設定建置並預檢目標。通過後
-[停用入口並解除共用網路](#stop-native-public-entry)，以現役設定執行
-`stop-gateway --for-update`（使用預檢的目標選項）及 `stop-release`，
-按停機順序用舊 checkout 與純私有設定啟動。
-外層 HTTPS 轉送維持停用，依下節驗證私有 loopback。
+回復現役站台時先依[站台回復與交接](#k3s-recovery)保持入口維護，再依
+[k3s release 回退](#k3s-release-rollback)復原。舊 Compose 純私有站台的程序見
+[原始版本的回退](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#回退到純私有版本)。
 
 <a id="verify-private-loopback"></a>
 
@@ -4822,8 +3244,8 @@ gateway → 現役網站與 API。此部署預設使用 `direct`。VM 是公眾�
 並以釘選的 mTLS 用戶端 leaf 指紋辨識 VM。VM 無法直連時，使用
 [`ssh-reverse`](#office-edge-ssh-reverse) 承載同一條 mTLS 連線。VM 使用
 [Compose 設定](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/vm.compose.json)
-中固定 digest 的 Nginx。主機的代理有獨立封存，在同一代、已驗證相容的版本之間用
-`switch-gateway` 切換和回退時保持運行。
+中固定 digest 的 Nginx。主機的代理有獨立封存。現役 k3s origin 與 VM 的相容性
+依[私有 mTLS 驗證](#k3s-product-cutover)核對。
 
 <a id="prepare-office-edge-network"></a>
 
@@ -5018,22 +3440,10 @@ container ID、HTTPS 搜尋及配額。
 
 #### 更換辦公室測試入口網址
 
-1. 用既有測試 CA 簽發符合新 DNS 名稱的伺服器憑證，準備新 VM 私有世代目錄。
-   若沿用非預設 HTTPS 埠，將埠寫入新的 `public_origin`。確認測試客戶端能解析
-   新名稱到 VM，並核對新憑證的 SAN 和 CA。
-2. 保留舊產品／入口設定、兩端代理世代與 checkout。另備私有入口設定，
-   更新 `public_origin`，讓新產品設定的 `native_public_entry` 指向這份設定。
-   用新設定先建置映像。以現役設定執行 `preflight-update --target-config`，
-   加上目標 checkout 的 `--target-source`，並執行入口儲存預檢。
-3. 取得站台租約後，依[首次啟用順序](#first-native-public-entry)和
-   [保留狀態流程](#retire-legacy-public-entry)停用外層入口，停止舊公眾入口、
-   gateway 與 release。用新設定重啟 release，準備及啟用相符的 gateway，
-   再重建公眾入口。沿用已核對的資料與金鑰。主機 origin 與 VM 都用新 authority
-   建立及啟動新世代，驗證 TLS、挑戰、搜尋、追問、摘要、重設及來源配額。
-
-跨 authority 回退需重做上述停機流程，使用舊產品設定和 checkout 重建舊 release
-公開契約及 gateway，再恢復舊主機 origin 和 VM 世代。舊入口使用反向轉送時，依
-[反向世代回退](#rollback-office-edge-transport)恢復轉送。
+更換現役站台網址時保留已驗證的 VM 世代、主機 TLS Secret 與 Helm values。
+以符合新 DNS 的憑證和私有設定依[k3s 正式流量切換](#k3s-product-cutover)
+驗收 mTLS、HTTPS、搜尋和配額。故障時依[站台回復與交接](#k3s-recovery)復原。
+舊 Compose 的跨網址切換與回退見[原始版本的網址變更程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#change-office-edge-authority)。
 
 <a id="office-edge-hsts"></a>
 
@@ -5379,10 +3789,9 @@ systemctl --user enable --now depositar-edge-tls-reverse.service
 EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_start_with_retention office_vm_compose
 ```
 
-只回退 release 時，支援辦公室 mTLS 封存的舊 checkout 仍可核對同一份
-schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
-[版本切換與回退](#release-upgrade-and-rollback)的相容性檢查。若目標版本早於辦公室 mTLS 導入，
-依[首次導入前回退](#rollback-office-edge-tls)停機。若反向 origin 重新封存到
+現役 release 回退依 [k3s release 回退](#k3s-release-rollback)核對辦公室 mTLS。
+舊版跨 mTLS 導入邊界的操作見[歷史入口回退](#rollback-office-edge-tls)。
+若反向 origin 重新封存到
 不同的主機埠，在切換 origin 後重啟 SSH 服務，讓它讀取現役世代的新埠。
 
 <a id="rotate-office-edge-tls"></a>
@@ -5412,66 +3821,10 @@ schema 2 origin，保留現役反向入口與服務的操作 checkout。使用
 
 #### 回退到首次導入前的 native 入口
 
-首次導入時，以已部署且通過驗收、支援 native 公開入口的導入前版本作為回退基線。
-跨過導入邊界的回退一律停機。進入維護窗口前，保留舊 checkout、產品和入口設定、
-完整的 `public-entry/` 封存、入口金鑰、native TLS 及舊外層 HTTPS 轉送設定，
-並以現役設定的 `status` 記下要停止的 release 與推論 slot。
-
-1. 將 `old_source`、`old_product_config` 和 `old_entry_config` 設為導入前的
-   clean checkout、產品設定和入口設定的絕對路徑。舊產品設定指向 `old_entry_config`，
-   沿用原信任代理設定、金鑰與 native TLS。若兩版使用同一入口設定檔路徑，先從封存另備
-   一份舊入口設定供回退目標使用。保持現役入口運作，在現役 checkout 執行以下命令。
-
-   ```sh
-   (
-     set -e
-     cd "$old_source"
-     python3 scripts/depositarai.py --config "$old_product_config" build-images
-   ) &&
-   python3 scripts/depositarai.py --config "$product_config" preflight-update --target-source "$old_source" --target-config "$old_product_config"
-   ```
-
-   預檢通過後，在 VM 沿用部署時的 checkout、環境變數與 VM 世代。直連模式執行
-   `docker compose -f deploy/edge-tls/vm.compose.json stop edge`。反向模式執行
-   `docker compose -f deploy/edge-tls/vm.compose.json -f deploy/edge-tls/vm.ssh-reverse.compose.yaml stop edge`，
-   再在主機執行 `systemctl --user disable --now depositar-edge-tls-reverse.service`。
-2. 在主機用支援辦公室 mTLS 的現役 checkout 執行
-   `python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root"`。
-   接著依[入口 Compose 下架命令](#stop-native-public-entry)停止現役入口 Compose，
-   確認容器已移除且共用網路已解除連線。保留新版入口目錄和設定供再次導入。
-3. 用現役 checkout 與產品設定依[停機順序](#release-downtime-sequence)執行
-   `stop-gateway --for-update`（使用步驟一的目標選項），再用 `stop-release`
-   停止新版與仍在執行的待命 release。
-   `stop-gateway` 會封存 `active.json` 與原待命綁定。若兩版無法共用推論服務，
-   等連線的 release 都停止後再停止現役推論 slot。保留 catalog、模型及 session Redis。
-4. 用舊版與步驟一的產品設定執行
-   [停機順序的啟動步驟](#release-downtime-sequence)。
-
-   ```sh
-   (
-     set -e
-     cd "$old_source"
-     rollback_cli() {
-       python3 scripts/depositarai.py --config "$old_product_config" "$@"
-     }
-     rollback_cli start-inference
-     rollback_cli start-release
-     rollback_cli prepare-gateway
-     rollback_cli activate-gateway
-   )
-   ```
-
-5. [驗證私有 loopback](#verify-private-loopback)後，將目前的 `public-entry/` 移到私有
-   保留位置，保留舊版的入口設定、封存、原金鑰與 Redis／Anubis 資料。在 Docker Engine
-   29 上，以同時支援舊產品的入口契約、顯式 ingress bridge 和新版 readiness 檢查的
-   checkout 操作入口。使用同一份 `old_entry_config` 準備新的 `public-entry/`，依
-   [保留狀態流程](#retire-legacy-public-entry)將舊封存的 Redis／Anubis 資料複製回新目錄，
-   保留所有者及權限，再用該 checkout 執行
-   `up-public-entry --entry-config "$old_entry_config" --native-gateway --reuse-stopped-state`。
-   核對 CLI 回報 `public_entry_started`，並驗證入口的 loopback 健康頁、首頁與靜態資源。
-   驗證完成後恢復導入前的外層 HTTPS 轉送設定。
-6. 用舊 HTTPS origin 驗證首頁、訪客搜尋、追問及重設，並從兩個來源確認各自的配額。
-   若驗證失敗，停用外層轉送並查明原因。
+現役 k3s release 或辦公室流量故障時，依[站台回復與交接](#k3s-recovery)
+和 [release 回退](#k3s-release-rollback)復原。舊 Compose
+產品流程的歷史步驟見[原始版本的辦公室入口回退](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#rollback-office-edge-tls)。
+其中 Compose 產品指令須配合該版及交接記錄所指定的各 release checkout。
 
 <a id="external-heartbeat"></a>
 
@@ -5593,153 +3946,23 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
 心跳 payload 與本機投遞紀錄只保存固定狀態和診斷代碼所需的資訊。要核對
 Healthchecks 的通知與收件人，使用維護者帳號在服務網頁檢查。
 
-## 打包交接與離線核對
+<a id="打包交接與離線核對"></a>
 
-資料與映像準備完成後，將 `package` 設為新的目的目錄，`gitleaks_bin` 設為已核對的執行檔。
+## 舊 Compose 素材包的離線核對
 
-```sh
-python3 scripts/depositarai.py --config "$product_config" package-product \
-  --destination "$package" \
-  --scanner "$gitleaks_bin"
-```
+k3s 站台交接依[站台回復與交接](#k3s-recovery)。以下程序供既有
+Compose 素材包使用。
 
-目的目錄須尚未存在，其父目錄由操作帳號擁有且為0700。
-包內包含來源、metadata、映像及固定模型；真實設定、key與現役索引不在包內。
-不要加 `--external-models` 來製作完整交接包，該選項會省略模型內容。
+建立舊素材包時，使用其 Compose checkout 並參照[原打包程序](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#打包交接與離線核對)。
 
-接收者依[產品包離線驗證與來源還原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_RESTORE.md#使用方式)
+接收者依[產品包離線驗證與來源還原](https://github.com/ThreeMonth03/depositarAI/blob/1a4ba56cd2216bb32a2d89659348964ea6e50ea4/docs/development/PRODUCT_RESTORE.md#使用方式)
 核對素材並將來源還原到新目錄。
 
-Fess 時期製作的產品包，使用該包原始 revision 的 checkout 執行 `restore-product`。
+使用素材包原始 revision 的 checkout 核對與還原。保留原包及外部交付的
+revision 和 manifest SHA256。此流程的主機準入與載入後驗證見
+[既有版本的操作手冊](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#verify-product-docker-daemon)。
 
-`restore-product` 離線核對素材並還原來源與 metadata。大型素材仍留在原包，
-`restore.json` 中的 `retained_package` 指向這份私有依賴。保留原包及外部交付的
-revision 和 manifest SHA256，供後續準入再次核對。
-
-### 在新的 daemon 上驗證部署準入
-
-在目標主機提供上述三項輸入（`package`、`revision`、`manifest_sha256`）、
-還原好的 `restored_source`、目標的 0600 `product_config` 與獨立 daemon 的本機
-Unix socket `docker_socket`。先用 `prepare-secrets` 備好目標設定專屬的 API key
-權威紀錄。三個模型目錄須含核准的固定版本。依目標模型、硬體和還原方式，提供
-已核准的最低 driver 版本與兩個容量門檻。Docker 容量門檻應涵蓋解開後的映像與
-新 volume，state 容量門檻應涵蓋 metadata、憑證和模型工作副本等 state 用量。
-兩者共用檔案系統時，檢查合計容量。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" doctor \
-  --package "$package" --expected-revision "$revision" \
-  --expected-manifest-sha256 "$manifest_sha256" \
-  --restored-source "$restored_source" --docker-socket "$docker_socket" \
-  --min-driver-version "$min_driver_version" \
-  --min-state-free-bytes "$min_state_free_bytes" \
-  --min-docker-free-bytes "$min_docker_free_bytes"
-```
-
-此模式重新讀取素材，深度核對模型，並檢查設定、API key、Docker、Compose、
-NVIDIA runtime 登記、配置的四張 GPU、driver 版本及可用容量。使用 daemon 主機上
-能核對 Docker 資料目錄容量的操作帳號。略過 `--restored-source` 時會檢查執行
-CLI 的 checkout。`checks` 提供固定診斷，例如 `product_restore_asset_missing`、
-`configuration_missing`、`credentials_missing`、`docker_failed`、`gpus_failed`、
-`driver_minimum_unmet`、`space_insufficient`、`space_unverified` 及
-`space_read_only`。Docker 資料或 state 所在的檔案系統為唯讀時會拒絕準入。
-`status=blocked` 時先處理列出的原因。此模式以唯讀檢查收集主機資料，
-容器掛載與實際 GPU 執行留到後續演練。
-
-受驗 daemon 必須是隔離主機的產品預設 daemon，後續部署 CLI 也會使用它。
-準入及載入後核對都會比對指定 socket 與產品固定端點的 daemon ID。
-`docker_product_daemon_unavailable` 或 `docker_product_daemon_mismatch` 時，
-請確認產品預設端點連到受驗 daemon，並重跑核對。
-
-<a id="verify-product-docker-daemon"></a>
-
-主機準入回報 `status=ok` 後，將報告的 `daemon_id_sha256` 設為
-`admitted_daemon_id_sha256`。載入前比對目前 daemon 的 ID 摘要。相符時載入已核對的
-`images.tar`，記下載入耗時與結果，再用同一份信任錨與 socket 核對映像身分：
-
-```sh
-check_restore_daemon() (
-  id=$(docker --host "$1" info --format '{{.ID}}') || exit 1
-  [ -n "$id" ] || exit 1
-  digest=$(printf '%s' "$id" | sha256sum) || exit 1
-  [ "${digest%% *}" = "$admitted_daemon_id_sha256" ]
-)
-product_docker_host=$(python3 -c \
-  'from search.operations.deployment.images.build import DOCKER_HOST; print(DOCKER_HOST)') &&
-  check_restore_daemon "$product_docker_host" &&
-  check_restore_daemon "unix://$docker_socket" &&
-  docker --host "unix://$docker_socket" image load --input "$package/images.tar"
-```
-
-比對失敗時停止寫入並重跑主機準入。載入成功後執行：
-
-```sh
-python3 scripts/depositarai.py build-images \
-  --package "$package" --expected-revision "$revision" \
-  --expected-manifest-sha256 "$manifest_sha256" --docker-socket "$docker_socket"
-```
-
-此模式再次驗證 archive 的 SHA256 並取得 `linux/amd64` 的 image config SHA256。
-Classic archive 的 image ID 就是 config SHA256。OCI archive 的 image ID 指向
-index 或 manifest；以載入後的 target descriptor 核對，並沿 archive 的摘要鏈
-取得 config SHA256。還原時使用與套件格式相容的 Docker 映像庫。每個映像也核對
-`Config.Env` 指紋及適用的 revision 與來源標籤。來源編譯的
-四個應用映像使用應用 revision。OpenSearch 與密碼雜湊 helper 使用 catalog revision。OpenSearch 也核對 catalog 專案及來源標籤。
-Ollama 另須在 `RepoDigests` 中包含產品 pin 的 repository digest，且完整 pin
-必須解析到同一個 image ID。`docker image load` 可能省略這項 registry 身分。
-此時報告 `product_package_registry_digest_mismatch` 或
-`registry_reference_unavailable`。由有權限的操作者在同一 daemon 按產品 pin
-取得映像。比照載入前核對兩個端點，取得映像後重跑映像核對。核對模式只讀本機。
-開始後續會寫入的產品 CLI 步驟前，確認映像核對回報 `status=ok`，且
-`daemon_id_sha256` 與主機準入相同。執行 `check_restore_daemon "$product_docker_host"`
-再次核對產品預設端點。操作中若 daemon 或 socket 有變動，先停止寫入，重跑準入
-與映像核對。照後續 CLI 的既有程序建立所需權威後，才啟動資料與服務。
-
-同一次還原的交接表可使用下列欄位。保留去機密摘要，私有路徑、設定、key、映像
-原始 config 及原始收據留在操作環境。
-
-| 階段 | 記錄身分與結果 | 時間與拒絕原因 |
-| --- | --- | --- |
-| 離線來源還原 | `revision`、`source_tree`、`catalog_revision`、`package_manifest_sha256` | `phase_timings_seconds.payload_verification`、`phase_timings_seconds.source_restore` 與退出碼 |
-| 部署準入 | 同一 manifest、`daemon_id_sha256`、各項 `checks` | `phase_timings_seconds` 的素材、私有設定與主機秒數，記下 `blocked` 的 `code` |
-| 映像載入與核對 | 比對同一 `daemon_id_sha256`，逐角色保留 `image_id`、`config_digest`、環境指紋、適用的 `revision` 和 Ollama 的 `repo_digest` | 自行記錄載入秒數，另記 `phase_timings_seconds.loaded_images` 與各角色的拒絕 `code` |
-| 後續還原演練 | 以 `not_run` 帶交接；記錄實際 registry 存取、資料與權限、新環境搜尋、GPU 及服務結果 | 視同一場演練結果填寫耗時與 fallback |
-
-來源還原、主機準入與映像核對三階段一律保留 `install_complete=false`。
-
-## 容器或主機重新啟動後
-
-主機重開、Docker daemon 重啟或 `docker restart` 後，Docker 依 `restart: unless-stopped`
-在同一批容器裡啟動新的程序。推論、release 與 gateway 的紀錄綁定原本的程序，之後的
-`start-release`、`prepare-gateway`、`switch-gateway` 等命令會拒絕；`status` 只讀本地
-紀錄，看不出這種情況。確認沒有其他操作正在進行後，在路由中版本的 clean checkout
-執行：
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" recover-runtime
-```
-
-它先確認主機上正好是紀錄中的容器、映像與網路，再只啟動其中停止的容器（catalog、
-推論、release、gateway 的順序），重跑模型暖機、兩輪搜尋與經過網站的搜尋驗收，最後
-在 `state_root/runtime-epochs/` 寫入新的恢復紀錄；原紀錄與收據都不改寫，之後的命令
-依這份紀錄辨認重新啟動後的程序。成功時輸出 `status=runtime_recovered`，
-`recovered_layers` 列出程序改變的層；之後 `status` 為 `active_recorded`，並在
-`runtime_epoch` 顯示這次恢復。驗收會送出幾次真實搜尋，期間其他搜尋可能收到 429。
-沒有任何重新啟動時執行也安全，只是再驗收一次。
-
-出現不明的容器或 project、映像或網路改變、紀錄缺漏、切換未收尾或其他命令中斷時，
-命令在改動前拒絕。配方改變後留下的舊 catalog slot 仍在執行時也會拒絕
-（`runtime_recovery_project_unknown`）；先依上文以 `stop-catalog` 停止，再重新執行。
-被 restart policy 自動重啟過的容器（例如 OOM 後）也會拒絕，須先查明原因，再以
-`docker stop` 停下該容器後重新執行。若要停 gateway 且已啟用 native 公開入口，先
-[停用入口並解除共用網路](#stop-native-public-entry)。需要停整組服務時，依
-[人工維護停用](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#人工維護停用)
-以 Compose `stop` 停用，恢復時同樣執行 `recover-runtime`。若維護前停了 native
-公開入口，等 `recover-runtime` 成功且私有網站正常後
-[重啟入口、恢復 HTTPS 並驗收](#restore-native-public-entry)。`start-inference`、
-`start-release` 或 Compose `up`／`start` 不能代替它。硬體故障、GPU 裝置更換與
-state 目錄遺失不在此範圍。步驟與拒絕代碼見
-[重新啟動後恢復 runtime](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#重新啟動後恢復-runtime)。
+請依[站台回復與交接](#k3s-recovery)操作。
 
 <a id="diagnose-operation-failure"></a>
 
@@ -5766,9 +3989,11 @@ state 目錄遺失不在此範圍。步驟與拒絕代碼見
 並要求恢復診斷；若無法確定指標是否發布，則為 `active_changed=null`。兩種情況都
 須核對實際路由；missing pointer 或 `active_changed=false` 也不表示沒有流量。
 
-容器或主機重新啟動後，依上文〈容器或主機重新啟動後〉執行 `recover-runtime`；
-`start-inference`、`start-release` 不能當作 restart 命令。成功的後續操作不會清除
-其他命令的歷史失敗，`status` 與 `up-private` 仍可能要求診斷。
+容器或主機重新啟動後，依[站台回復與交接](#k3s-recovery)操作。從核准的
+kubeconfig 確認節點 Ready，核對工作負載就緒、Redis 與索引 claims 仍綁定原卷。
+依[現役身分](#k3s-serving-identity)讀回 Service selector、catalog 和具認證的
+readiness，確認辦公室搜尋與兩條心跳後才恢復排程。若有 pending，依
+[catalog promotion 復原](#k3s-catalog-recovery)處理。
 
 若 CLI 回報 Docker client 錯誤碼，依
 [錯誤碼說明](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#共用-docker-client-錯誤碼)

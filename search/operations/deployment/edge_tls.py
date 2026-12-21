@@ -3,7 +3,6 @@
 import fcntl
 import os
 import stat
-import sys
 from contextlib import contextmanager
 from hashlib import sha256
 from secrets import token_hex
@@ -207,7 +206,7 @@ def _load_plan(state, generation, *, verify_budget=False):
 
 def _read_record(fd):
     try:
-        record = strict_json(_read(fd, ACTIVE))
+        record: dict[str, str] = strict_json(_read(fd, ACTIVE))
     except FileNotFoundError:
         return None
     _require(
@@ -634,41 +633,9 @@ def stop(state_root, command):
             os.fsync(fd)
 
 
-def _native_config(options):
-    try:
-        budget = tls.ConnectionBudget(
-            peer=int(options.peer_connections),
-            total=int(options.total_connections),
-            idle=int(options.idle_seconds),
-            upstream_read=int(options.upstream_read_seconds),
-        )
-    except ValueError:
-        raise tls.ConnectionBudgetError() from None
-    config = tls.render_native(
-        options.public_origin,
-        options.bind_address,
-        options.entry_port,
-        listen_port=options.listen_port,
-        budget=budget,
-        hsts=options.hsts,
-    )
-    if options.action == "render-native":
-        sys.stdout.buffer.write(config)
-        return
-    try:
-        with _directory(options.directory) as fd:
-            candidate = _read(fd, "nginx.conf", FILE_LIMIT)
-    except (OSError, ValueError):
-        raise tls.ConnectionBudgetError() from None
-    if candidate != config:
-        raise tls.ConnectionBudgetError()
-    print(_sha(config))
-
-
-def _operate(options):
-    if options.action in ("render-native", "verify-native"):
-        _native_config(options)
-    elif options.action == "prepare-origin":
+def operate(options):
+    """Run a command for the sealed Docker origin."""
+    if options.action == "prepare-origin":
         from search.operations.deployment.public_entry.profile import (
             load_public_entry_config,
         )
@@ -695,13 +662,4 @@ def _operate(options):
             start(options.state_root, options.generation, command)
         else:
             stop(options.state_root, command)
-
-
-def operate(options):
-    """Run a command for the legacy native endpoint or Docker origin."""
-    try:
-        _operate(options)
-    except tls.NativeEndpointConflictError as error:
-        print(error.code, file=sys.stderr)
-        return 1
     return 0

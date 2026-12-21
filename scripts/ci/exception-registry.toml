@@ -85,29 +85,11 @@ kind = "temporary risk acceptance"
 issue = 710
 [source.reviews]
 "search/operations/catalog/projection.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The projection masks transport failures with a fixed error. Preserve catalog recipe bytes until a planned recipe update." }
-"search/operations/deployment/candidate/batch/execution.py BLE001" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"search/operations/deployment/candidate/batch/probe.py BLE001" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"search/operations/deployment/payload/restore.py BLE001" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "search/operations/metadata/source.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The metadata worker relays failures to its waiting caller. Preserve catalog recipe bytes until a planned recipe update." }
 "search/transport/http.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Open failures are sanitized and response-close failures stay best effort. Preserve catalog recipe bytes until a planned recipe update." }
 "search/operations/catalog/backend.py S102" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The exact Git revision supplies the sealed Compose policy. Preserve catalog recipe bytes until a planned recipe update." }
-"tests/unit/deployment/candidate/test_catalog.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/candidate/test_probe.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/release/compatibility_fixtures.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/release/test_controller.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/release/test_probe.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/test_cutover.py S102" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/payload/test_admission.py RUF024" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/images/test_retention.py RUF012" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/public_entry/test_updates.py RUF012" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"search/operations/deployment/provider/adoption.py RET504" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/gateway/test_recovery.py RET503" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "tests/unit/deployment/k3s/test_chart.py RET504" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 "search/operations/catalog/backend.py C408" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Preserve catalog recipe bytes until a planned recipe update." }
-"search/operations/deployment/candidate/batch/probe.py C408" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/candidate/batch/test_probe.py C408" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/deployment/public_entry/test_updates.py C408" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"tests/unit/operations/test_refresh.py C416" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
 
 [[source]]
 name = "import-linter"
@@ -137,14 +119,9 @@ issue = 913
 "search/http/application.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "The ASGI lifespan reports all startup and shutdown failures."
 "search/operations/deployment/frontend/alert.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Classify every delivery callback failure with a fixed code."
 "search/operations/deployment/gpu/collect.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Fail closed and sanitize diagnostics from any probe or injected callback failure."
-"search/operations/deployment/gateway/probe_runtime.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Classify probe failures and keep failure handling and safe cleanup possible."
-"search/operations/deployment/gateway/probe_runtime.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Classify probe failures and keep failure handling and safe cleanup possible."
 "search/operations/deployment/k3s_refresh.py BLE001 482b6f054c54ea4a552b1f3e1833bef777a0c1ef2541d5ab952d20f0359d4368" = "The CLI reports unexpected failures with a fixed result schema."
-"search/operations/deployment/payload/export.py BLE001 1ac5b89098403148a33ba7f20ba4da7b6771cbfbdfecfe00acc71266a3b8bebf" = "Any authority callback failure must block publication."
-"search/operations/deployment/release/web_acceptance.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Emit the bounded failure report for any acceptance error."
 "search/operations/heartbeat/runner.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Report unexpected heartbeat worker and VM failures with fixed result codes."
 "search/operations/heartbeat/units.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "The remote entry point emits a fixed failure exit message."
-"search/operations/lifecycle.py BLE001 7d6d05a1512d61f7678d553af15a7e925d756adb0f2a061e0b752269e34ed19d" = "Record cleanup errors without replacing the release failure."
 "search/operations/models/preparation.py BLE001 d20ec145e97d1a0d64ab79a4fdcf8e9eb677ff592019e48427168ab49462fc61" = "Deliver resolver failures to the caller waiting on the future."
 "search/quality/capture.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Discard partial captures after any failure in the managed block."
 "search/reranker/server.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Return fixed HTTP status and body for unexpected model failures."
@@ -156,7 +133,6 @@ issue = 913
 "search/web/trace.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Keep optional capture and deletion failures within tracing so search can finish."
 "search/web/turn.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Capture setup failure must allow the admitted turn to continue."
 "scripts/ci/registry.py RET503 4bf4bd72e41f1c22047cec007105684e42cfea97c08d2b2d767d9ecf002b43fe" = "The final retry uses a sentinel delay and always returns its status."
-"search/operations/deployment/payload/archive.py RET503 68461a50a0de63357987d09ce334b91832676a02a75da24753482c92aba17520" = "The descriptor-depth guard always raises the package error."
 "search/tests/test_conversation_boundary.py RET503 9dd4f2299e149a9e3611616a1474225b6cc634287c58bb6c6e2b09c3ee84cd25" = "After the request, the uncompleted future waits for cancellation."
 "search/tests/test_conversation_boundary.py RET503 5d72ade4f433aa3ec54352a18df2b83a201b291eb3108a0eaa0f968a7594910e" = "After the request, the uncompleted future waits for cancellation."
 "tests/unit/catalog/test_backend.py RET503 01935e23eb2de907a2af5f7e158e3965000d9bf30b007ef203006669a4aad05f" = "The test runner fails the test for any unexpected command."

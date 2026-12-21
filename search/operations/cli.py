@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,178 +20,10 @@ PUBLIC_COMMANDS = frozenset(
         "check-public-entry-storage",
     }
 )
-PROVIDER_COMMANDS = frozenset(
-    {"adopt-backend-provider", "check-backend-provider"}
-)
 
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.
 
-_PRIVATE_RUNTIME_COMMANDS = frozenset(
-    {
-        "up-private",
-        "refresh-catalog",
-        "start-inference",
-        "start-release",
-        "prepare-gateway",
-        "activate-gateway",
-    }
-)
-
-_RUNTIME_DOCKER_CODES = frozenset(
-    {
-        "inference_command_budget_invalid",
-        "inference_client_guard_invalid",
-        "inference_command_budget",
-        "inference_command_invalid",
-        "inference_output_limit",
-        "inference_command_timeout",
-        "inference_command_failed",
-        "inference_gpu_ownership_blocked",
-        "inference_recorded_slot_holds_gpu",
-        "inference_image_inspection_invalid",
-        "inference_container_inventory_invalid",
-        "inference_network_inventory_invalid",
-        "inference_partial_state_recovery_required",
-        "inference_completed_runtime_changed",
-        "inference_start_identity_changed",
-    }
-)
-
-# The slot a GPU refusal names; equal to the inference owner's pattern, which
-# the failure path does not import.
-_INFERENCE_SLOT = re.compile(r"inference-[0-9a-f]{12}\Z")
-
-_GATEWAY_COMMANDS = frozenset(
-    {"up-private", "refresh-catalog", "prepare-gateway", "activate-gateway"}
-)
-
-_INFERENCE_RUNTIME_CODES = frozenset(
-    {
-        "inference_runtime_resource_or_health_changed",
-        "inference_runtime_network_peers_changed",
-        "inference_runtime_snapshot_invalid",
-    }
-)
-
-# Release codes raised only to summarize the component error they replace
-# (``except ...: raise ReleaseError(code) from None``).
-SUMMARY_CODES = frozenset(
-    {"release_verification_failed", "release_acceptance_probe_failed"}
-)
-
-# Every code the release controller, its runtime observer and its
-# acceptance probe raise; a CLI test compares these with the source.
-_RELEASE_CODES = frozenset(
-    {
-        "release_acceptance_blocked",
-        "release_acceptance_invalid",
-        "release_acceptance_probe_failed",
-        "release_api_identity_changed",
-        "release_authority_changed",
-        "release_catalog_runtime_changed",
-        "release_client_configuration_changed",
-        "release_completed_required",
-        "release_completed_runtime_changed",
-        "release_compose_interpolation_forbidden",
-        "release_daemon_unsupported",
-        "release_existing_runtime_not_adopted",
-        "release_inference_incomplete",
-        "release_inference_inventory_changed",
-        "release_inference_receipt_changed",
-        "release_network_snapshot_invalid",
-        "release_operation_deadline",
-        "release_partial_state_recovery_required",
-        "release_peer_catalog_changed",
-        "release_peer_gateway_changed",
-        "release_peer_pointer_changed",
-        "release_product_state_invalid",
-        "release_retention_limit",
-        "release_runtime_changed_during_acceptance",
-        "release_runtime_changed_during_verification",
-        "release_runtime_identity_collision",
-        "release_runtime_inventory_changed",
-        "release_runtime_snapshot_invalid",
-        "release_session_project_collision",
-        "release_session_store_unverified",
-        "release_source_image_changed",
-        "release_state_inventory_changed",
-        "release_unknown_state",
-        "release_verification_failed",
-    }
-)
-
-# Refusals to start beside the routed release; the controller reraises
-# them as release errors with the same code.
-_RELEASE_PEER_CODES = frozenset(
-    {
-        "release_peer_api_identity_changed",
-        "release_peer_catalog_changed",
-        "release_peer_catalog_not_shared",
-        "release_peer_catalog_unverified",
-        "release_peer_image_changed",
-        "release_peer_images_unverified",
-        "release_peer_inference_not_shared",
-        "release_peer_pointer_unsupported",
-        "release_peer_profile_incompatible",
-        "release_peer_records_invalid",
-        "release_peer_standby_recorded",
-        "release_peer_runtime_changed",
-        "release_peer_switch_open",
-    }
-)
-
-_RELEASE_RUNTIME_CODES = frozenset(
-    {
-        "release_runtime_api_image_env_changed",
-        "release_runtime_client_lease_invalid",
-        "release_runtime_command_changed",
-        "release_runtime_container_invalid",
-        "release_runtime_embedding_plan_invalid",
-        "release_runtime_environment_changed",
-        "release_runtime_environment_invalid",
-        "release_runtime_health_plan_invalid",
-        "release_runtime_healthcheck_changed",
-        "release_runtime_identity_changed",
-        "release_runtime_identity_collision",
-        "release_runtime_image_contract_changed",
-        "release_runtime_image_identity_changed",
-        "release_runtime_image_revision_changed",
-        "release_runtime_inventory_invalid",
-        "release_runtime_mount_plan_invalid",
-        "release_runtime_mounts_changed",
-        "release_runtime_network_attachment_changed",
-        "release_runtime_network_inventory_changed",
-        "release_runtime_process_changed",
-        "release_runtime_public_contract_changed",
-        "release_runtime_publishes_port",
-        "release_runtime_resource_plan_invalid",
-        "release_runtime_resource_policy_changed",
-        "release_runtime_service_plan_invalid",
-        "release_runtime_shared_client_changed",
-        "release_runtime_snapshot_invalid",
-        "release_runtime_user_plan_invalid",
-        "release_runtime_web_alias_changed",
-        "release_runtime_web_plan_invalid",
-        "release_runtime_website_peers_changed",
-    }
-)
-
-_RELEASE_PROBE_CODES = frozenset(
-    {
-        "release_probe_api_contract_invalid",
-        "release_probe_clock_invalid",
-        "release_probe_command_failed",
-        "release_probe_deadline_exceeded",
-        "release_probe_identity_invalid",
-        "release_probe_output_invalid",
-        "release_probe_warmup_contract_invalid",
-        "release_probe_web_contract_invalid",
-    }
-)
-
-# Every catalog module raises the shared policy RuntimeError; a test keeps
-# this list equal to the codes their source can raise.
 _CATALOG_RUNTIME_CODES = frozenset(
     {
         "catalog_admin_bundle_id_invalid",
@@ -367,51 +197,6 @@ def _catalog_error_policy(owner):
     return ProjectionError, _CATALOG_PROJECTION_CODES
 
 
-_PRIVATE_RUNTIME_POLICIES = {
-    "search.operations.deployment.runtime_docker": (
-        "InferenceError",
-        _RUNTIME_DOCKER_CODES,
-    ),
-    "search.operations.deployment.inference_runtime": (
-        "InferenceRuntimeError",
-        _INFERENCE_RUNTIME_CODES,
-    ),
-    "search.operations.deployment.release.controller": (
-        "ReleaseError",
-        _RELEASE_CODES | _RELEASE_PEER_CODES,
-    ),
-    "search.operations.deployment.release.runtime": (
-        "ReleaseRuntimeError",
-        _RELEASE_RUNTIME_CODES,
-    ),
-    "search.operations.deployment.release.probe": (
-        "ReleaseProbeError",
-        _RELEASE_PROBE_CODES,
-    ),
-}
-
-
-def _private_runtime_error_policy(owner):
-    name, codes = _PRIVATE_RUNTIME_POLICIES[owner]
-    return getattr(importlib.import_module(owner), name), codes
-
-
-def _product_error_policy(owner):
-    if owner == "search.operations.lifecycle":
-        from search.operations import lifecycle
-
-        return lifecycle.UpPrivateError, lifecycle.UP_PRIVATE_ERROR_CODES
-    if owner == "search.operations.deployment.provider.contract":
-        from search.operations.deployment.provider import contract
-
-        return contract.ProviderError, contract.ERROR_CODES
-    from search.operations.deployment.payload import (
-        restore as product_restore,
-    )
-
-    return product_restore.ProductRestoreError, product_restore.ERROR_CODES
-
-
 def _lifecycle_error_policy(_owner):
     from search.operations import lifecycle_errors
 
@@ -453,9 +238,6 @@ def _heartbeat_error_policy(owner):
 # Commands that take one option: lifecycle function, its keyword and the
 # option that supplies it.
 _NAMED_TARGETS = {
-    "switch-gateway": ("switch_gateway", "recover", "recover"),
-    "stop-inference": ("stop_inference", "slot", "inference"),
-    "stop-catalog": ("stop_catalog", "slot", "catalog"),
     "withdraw-dataset": ("withdraw_dataset", "dataset_id", "dataset_id"),
     "restore-dataset": ("restore_dataset", "dataset_id", "dataset_id"),
 }
@@ -465,52 +247,6 @@ def _withdrawal_error_policy(_owner):
     from search.operations import withdrawals
 
     return withdrawals.WithdrawalError, withdrawals.ERROR_CODES
-
-
-def _teardown_error_policy(owner):
-    if owner == "search.operations.deployment.catalog_retire":
-        from search.operations.deployment import catalog_retire
-
-        return catalog_retire.CatalogRetireError, catalog_retire.ERROR_CODES
-    if owner == "search.operations.deployment.catalog_stop":
-        from search.operations.deployment import catalog_stop
-
-        return catalog_stop.CatalogStopError, catalog_stop.ERROR_CODES
-    from search.operations.deployment import teardown
-
-    return teardown.TeardownError, teardown.ERROR_CODES
-
-
-def _image_error_policy(owner):
-    if owner == "search.operations.deployment.images.staging":
-        from search.operations.deployment.images import staging
-
-        return staging.ImageStagingError, staging.ERROR_CODES
-    from search.operations.deployment.images import retention
-
-    return retention.RetentionError, retention.ERROR_CODES
-
-
-def _gateway_error_policy(owner):
-    if owner == "search.operations.deployment.gateway.preparation":
-        from search.operations.deployment.gateway import preparation
-
-        return preparation.GatewayError, preparation.ERROR_CODES
-    if owner == "search.operations.deployment.gateway.switch":
-        from search.operations.deployment.gateway import switch
-
-        return switch.SwitchError, switch.ERROR_CODES
-    if owner == "search.operations.deployment.gateway.recovery":
-        from search.operations.deployment.gateway import recovery
-
-        return recovery.RecoveryError, recovery.ERROR_CODES
-    if owner == "search.operations.deployment.restart.controller":
-        from search.operations.deployment.restart import controller
-
-        return controller.RestartError, controller.ERROR_CODES
-    from search.operations.deployment.gateway import activation
-
-    return activation.GatewayActivationError, activation.ERROR_CODES
 
 
 def _public_entry_error_policy(owner):
@@ -563,49 +299,12 @@ def _network_pool_error_policy(_owner):
     return network_pool.NetworkPoolError, network_pool.ERROR_CODES
 
 
-def _notice_error_policy(_owner):
-    from search.web import site_notice
-
-    return site_notice.NoticeError, site_notice.ERROR_CODES
-
-
-def _cutover_error_policy(_owner):
-    from search.operations.deployment import cutover
-
-    return cutover.CutoverError, cutover.ERROR_CODES
-
-
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
-    "search.web.site_notice": (frozenset({"notice"}), _notice_error_policy),
     "search.operations.catalog.policy": (None, _catalog_error_policy),
     "search.operations.catalog.access": (None, _catalog_error_policy),
     "search.operations.catalog.projection": (None, _catalog_error_policy),
-    "search.operations.deployment.runtime_docker": (
-        _PRIVATE_RUNTIME_COMMANDS,
-        _private_runtime_error_policy,
-    ),
-    "search.operations.deployment.inference_runtime": (
-        _PRIVATE_RUNTIME_COMMANDS,
-        _private_runtime_error_policy,
-    ),
-    "search.operations.deployment.release.controller": (
-        _PRIVATE_RUNTIME_COMMANDS,
-        _private_runtime_error_policy,
-    ),
-    "search.operations.deployment.release.runtime": (
-        _PRIVATE_RUNTIME_COMMANDS,
-        _private_runtime_error_policy,
-    ),
-    "search.operations.deployment.release.probe": (
-        _PRIVATE_RUNTIME_COMMANDS,
-        _private_runtime_error_policy,
-    ),
-    "search.operations.lifecycle": (
-        frozenset({"up-private"}),
-        _product_error_policy,
-    ),
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
     "search.operations.config": (None, _state_error_policy),
     "search.operations.heartbeat.settings": (None, _heartbeat_error_policy),
@@ -620,83 +319,13 @@ _ERROR_POLICIES = {
         frozenset(
             {
                 "start-index",
-                "stage-catalog",
-                "start-inference",
-                "start-release",
-                "activate-gateway",
-                "up-private",
-                "refresh-catalog",
             }
         ),
         _network_pool_error_policy,
     ),
-    "search.operations.deployment.teardown": (None, _teardown_error_policy),
-    "search.operations.deployment.cutover": (
-        frozenset(
-            {
-                "preflight-update",
-                "stop-gateway",
-                "refresh-catalog",
-                "restore-update-catalog",
-            }
-        ),
-        _cutover_error_policy,
-    ),
-    "search.operations.deployment.catalog_stop": (
-        frozenset(
-            {
-                "stop-catalog",
-                "set-catalog-embedding",
-                "retire-catalogs",
-                "refresh-catalog",
-            }
-        ),
-        _teardown_error_policy,
-    ),
-    "search.operations.deployment.catalog_retire": (
-        frozenset({"retire-catalogs", "refresh-catalog"}),
-        _teardown_error_policy,
-    ),
-    # Staged-evidence readers in other commands raise the same fixed codes.
-    "search.operations.deployment.images.staging": (
-        None,
-        _image_error_policy,
-    ),
-    "search.operations.deployment.images.retention": (
-        frozenset({"retire-images"}),
-        _image_error_policy,
-    ),
     "search.operations.withdrawals": (
         frozenset({"check-visibility", "withdraw-dataset", "restore-dataset"}),
         _withdrawal_error_policy,
-    ),
-    "search.operations.deployment.gateway.preparation": (
-        _GATEWAY_COMMANDS,
-        _gateway_error_policy,
-    ),
-    "search.operations.deployment.gateway.activation": (
-        _GATEWAY_COMMANDS,
-        _gateway_error_policy,
-    ),
-    "search.operations.deployment.gateway.switch": (
-        frozenset({"switch-gateway"}),
-        _gateway_error_policy,
-    ),
-    "search.operations.deployment.gateway.recovery": (
-        frozenset({"switch-gateway"}),
-        _gateway_error_policy,
-    ),
-    "search.operations.deployment.restart.controller": (
-        frozenset({"recover-runtime"}),
-        _gateway_error_policy,
-    ),
-    "search.operations.deployment.payload.restore": (
-        frozenset({"restore-product"}),
-        _product_error_policy,
-    ),
-    "search.operations.deployment.provider.contract": (
-        PROVIDER_COMMANDS,
-        _product_error_policy,
     ),
     "search.operations.deployment.public_entry.profile": (
         None,
@@ -707,7 +336,7 @@ _ERROR_POLICIES = {
         _public_entry_error_policy,
     ),
     "search.operations.deployment.public_entry.updates": (
-        PUBLIC_COMMANDS | {"prepare-gateway"},
+        PUBLIC_COMMANDS,
         _public_entry_error_policy,
     ),
     "search.operations.deployment.public_entry.modes": (
@@ -735,15 +364,12 @@ _ERROR_POLICIES = {
             {
                 "profile-resources",
                 "sync",
-                "stage-catalog",
-                "up-private",
-                "refresh-catalog",
             }
         ),
         _document_error_policy,
     ),
     "search.operations.documents.enrichment": (
-        frozenset({"sync", "stage-catalog", "up-private", "refresh-catalog"}),
+        frozenset({"sync"}),
         _document_error_policy,
     ),
 }
@@ -755,13 +381,6 @@ def _diagnostic_argument(error):
         return None
     candidate = arguments[0]
     return candidate if type(candidate) is str else None
-
-
-def _valid_slot_diagnostic(error, candidate):
-    if candidate != "inference_recorded_slot_holds_gpu":
-        return True
-    slot = error.__dict__.get("inference_slot_to_stop")
-    return type(slot) is str and _INFERENCE_SLOT.fullmatch(slot) is not None
 
 
 def _operator_error_code(error, command):
@@ -776,53 +395,10 @@ def _operator_error_code(error, command):
     if error_type is not canonical_type:
         return None
     candidate = _diagnostic_argument(error)
-    if candidate is None or not _valid_slot_diagnostic(error, candidate):
-        return None
     return candidate if candidate in codes else None
 
 
-def _activation_outcome(error, command):
-    owner = type(error).__module__
-    if (
-        command
-        not in {
-            "activate-gateway",
-            "switch-gateway",
-            "up-private",
-            "refresh-catalog",
-            "stop-gateway",
-        }
-        or type(owner) is not str
-        or owner != "search.operations.state"
-    ):
-        return None
-    from search.operations.state import ActivationOutcomeError
-
-    arguments = error.args
-    if (
-        type(error) is not ActivationOutcomeError
-        or type(arguments) is not tuple
-        or len(arguments) != 1
-        or type(arguments[0]) is not str
-        or arguments[0] != "product_activation_outcome_unconfirmed"
-        or "active_changed" not in error.__dict__
-    ):
-        return None
-    changed = error.__dict__["active_changed"]
-    if changed is not True and changed is not None:
-        return None
-    performed = False if command == "stop-gateway" else changed
-    return {
-        "status": "recovery_required",
-        "error_code": "product_activation_outcome_unconfirmed",
-        "active_changed": changed,
-        "activation_performed": performed,
-        "runtime_verified": False,
-        "confers_runtime_authority": False,
-    }
-
-
-def _profile_selection(arguments, *, allow_active=False):
+def _profile_selection(arguments):
     selection = arguments.add_mutually_exclusive_group()
     selection.add_argument(
         "--profile-file",
@@ -836,35 +412,11 @@ def _profile_selection(arguments, *, allow_active=False):
         type=Path,
         help="frozen private resource batch profile set",
     )
-    if allow_active:
-        selection.add_argument(
-            "--carry-active-profiles",
-            action="store_true",
-            help="carry all routed profiles from the same source snapshot",
-        )
     arguments.add_argument(
         "--profile-baseline-bundle",
         type=Path,
         help="captured metadata baseline pinned by the explicit profile set",
     )
-
-
-def _provider_parsers(commands):
-    for name, help_text in (
-        (
-            "adopt-backend-provider",
-            "adopt an already verified native provider",
-        ),
-        (
-            "check-backend-provider",
-            "verify the registered provider and clients",
-        ),
-    ):
-        entry = commands.add_parser(name, help=help_text)
-        entry.add_argument("--control-config", type=Path, required=True)
-        if name == "adopt-backend-provider":
-            entry.add_argument("--bootstrap", type=Path, required=True)
-            entry.add_argument("--expected-bootstrap-sha256", required=True)
 
 
 def _tls_inventory_options(command):
@@ -878,44 +430,11 @@ def _tls_inventory_options(command):
     )
 
 
-def _package_admission_options(command):
-    command.add_argument(
-        "--package",
-        type=Path,
-        help="check an already restored private package",
-    )
-    command.add_argument("--expected-revision")
-    command.add_argument("--expected-manifest-sha256")
-    command.add_argument(
-        "--docker-socket",
-        type=Path,
-        help="absolute local Unix socket for the product's Docker daemon",
-    )
-
-
-def _restore_limits(command):
-    command.add_argument("--min-driver-version")
-    command.add_argument("--min-state-free-bytes", type=int)
-    command.add_argument("--min-docker-free-bytes", type=int)
-    command.add_argument(
-        "--restored-source",
-        type=Path,
-        help="check the restored checkout's revision instead of this checkout",
-    )
-
-
 def _model_commands(commands):
     sync = commands.add_parser(
         "sync-model-cache", help="publish a verified local model volume"
     )
     sync.add_argument("--destination", type=Path, help="legacy host cache")
-    migrate = commands.add_parser(
-        "migrate-model-state",
-        help="migrate or restore the product model identity",
-    )
-    actions = migrate.add_mutually_exclusive_group(required=True)
-    actions.add_argument("--target-config", type=Path)
-    actions.add_argument("--rollback", action="store_true")
 
 
 def _heartbeat_parser(commands):
@@ -961,8 +480,12 @@ def _notice_parser(commands):
     notice = commands.add_parser(
         "notice", help="manage a website announcement"
     )
-    notice.add_argument("--kubeconfig", help="kubeconfig for the k3s site")
-    notice.add_argument("--namespace", help="namespace of the k3s web site")
+    notice.add_argument(
+        "--kubeconfig", required=True, help="kubeconfig for the k3s site"
+    )
+    notice.add_argument(
+        "--namespace", required=True, help="namespace of the k3s web site"
+    )
     actions = notice.add_subparsers(dest="notice_action", required=True)
     publish = actions.add_parser("set")
     for field in ("start", "end", "kind", "text"):
@@ -982,19 +505,7 @@ def parser():
     _heartbeat_parser(commands)
     _notice_parser(commands)
     _index_tls_parser(commands)
-    _provider_parsers(commands)
     _model_commands(commands)
-    restore = commands.add_parser(
-        "restore-product",
-        help=(
-            "verify a trusted product package and restore source "
-            "without runtime configuration"
-        ),
-    )
-    restore.add_argument("--package", type=Path, required=True)
-    restore.add_argument("--expected-revision", required=True)
-    restore.add_argument("--expected-manifest-sha256", required=True)
-    restore.add_argument("--destination", type=Path, required=True)
     profiles = commands.add_parser(
         "profile-resources",
         help="prepare, process, derive or inspect offline CSV/PDF profiles",
@@ -1104,8 +615,6 @@ def parser():
         help="read the office receipt over an existing SSH management target",
     )
     _tls_inventory_options(doctor)
-    _package_admission_options(doctor)
-    _restore_limits(doctor)
     sync = commands.add_parser(
         "sync", help="cache public metadata; never alter the live index"
     )
@@ -1129,134 +638,6 @@ def parser():
             "rotate its bytes"
         ),
     )
-    for name, help_text in (
-        ("start-inference", "start/reverify private GPU inference services"),
-        ("prepare-gateway", "verify the release and stage a gateway route"),
-        ("activate-gateway", "activate a prepared gateway route"),
-    ):
-        _target_source_option(commands.add_parser(name, help=help_text))
-    start_release = commands.add_parser(
-        "start-release", help="start/reverify the private website release"
-    )
-    _target_source_option(start_release)
-    start_release.add_argument(
-        "--keep-failed-release",
-        action="store_true",
-        help="keep a new release for debugging if acceptance fails",
-    )
-    switch = commands.add_parser(
-        "switch-gateway",
-        help=(
-            "route this checkout's standby binding; the routed release "
-            "keeps running as previous and the outage lasts seconds"
-        ),
-    )
-    recover = switch.add_mutually_exclusive_group()
-    recover.add_argument(
-        "--recover",
-        choices=("resume", "abort"),
-        help="recover an interrupted switch from the target checkout",
-    )
-    recover.add_argument(
-        "--resume",
-        dest="recover",
-        action="store_const",
-        const="resume",
-        help=(
-            "finish an interrupted switch; run from the checkout of the "
-            "release it was routing to"
-        ),
-    )
-    recover.add_argument(
-        "--abort",
-        dest="recover",
-        action="store_const",
-        const="abort",
-        help=(
-            "undo an interrupted switch; run from the checkout of the "
-            "release it was routing from"
-        ),
-    )
-    commands.add_parser(
-        "recover-runtime",
-        help=(
-            "after a container or host restart: start only stopped "
-            "recorded containers, reverify the routed runtime and record "
-            "a runtime epoch from the routed release checkout, or recover "
-            "the session store during a maintenance outage"
-        ),
-    )
-    update_preflight = commands.add_parser(
-        "preflight-update",
-        help="check a staged downtime update while the incumbent still serves",
-    )
-    _update_target_options(update_preflight)
-    model_cutover = commands.add_parser(
-        "preflight-model-cutover",
-        help="check a separate-root model cutover before ingress downtime",
-    )
-    _target_source_option(model_cutover)
-    model_cutover.add_argument("--target-config", type=Path, required=True)
-    commands.add_parser(
-        "restore-update-catalog",
-        help="reselect the prior sealed catalog during downtime recovery",
-    )
-    stop_gateway = commands.add_parser(
-        "stop-gateway",
-        help=(
-            "remove and retire the gateway; without --for-update this "
-            "is an emergency stop that bypasses preflight"
-        ),
-    )
-    _update_target_options(stop_gateway)
-    stop_gateway.add_argument(
-        "--for-update",
-        action="store_true",
-        help="require and consume a current downtime preflight receipt",
-    )
-    stop = commands.add_parser(
-        "stop-release",
-        help="remove one release that the gateway does not route",
-    )
-    stop.add_argument(
-        "--release", required=True, help="release slot name under releases/"
-    )
-    stop.add_argument(
-        "--end-rollback",
-        action="store_true",
-        help=(
-            "stop the previous release of the last switch; a switch back "
-            "to it is no longer possible"
-        ),
-    )
-    stop = commands.add_parser(
-        "stop-inference",
-        help="remove one inference project with no attached release",
-    )
-    stop.add_argument(
-        "--inference",
-        required=True,
-        help="inference slot name under inference/",
-    )
-    stop = commands.add_parser(
-        "stop-catalog",
-        help=(
-            "stop one catalog slot that no release, gateway binding or "
-            "candidate uses; its containers, network, index data and "
-            "records stay"
-        ),
-    )
-    stop.add_argument(
-        "--catalog", required=True, help="catalog slot name under catalogs/"
-    )
-    embedding = commands.add_parser(
-        "set-catalog-embedding",
-        help="stop or resume the embedding runner of an unrouted catalog",
-    )
-    embedding.add_argument("--catalog", required=True, help="catalog slot")
-    embedding.add_argument(
-        "--state", required=True, choices=("running", "stopped")
-    )
     commands.add_parser(
         "check-visibility",
         help=(
@@ -1265,99 +646,17 @@ def parser():
             "nothing and exits 1"
         ),
     )
-    refresh = commands.add_parser(
-        "refresh-catalog",
-        help=(
-            "sync public metadata; when searches would change within the "
-            "limits, stage a new catalog, start a release on it beside the "
-            "routed one and switch the gateway; a new inference slot "
-            "pauses by default and a busy product lock skips the run"
-        ),
-    )
-    refresh.add_argument(
-        "--max-missing",
-        type=int,
-        help="pause when more datasets disappear; default 20",
-    )
-    refresh.add_argument(
-        "--max-changed",
-        type=int,
-        help="pause when more datasets change; default 200",
-    )
-    refresh.add_argument(
-        "--inference-policy",
-        choices=("shared-only", "allow-outage"),
-        default="shared-only",
-        help="keep the current inference slot (default) or allow an outage",
-    )
-    refresh.add_argument(
-        "--deadline-seconds",
-        type=int,
-        help=(
-            "pause before cutover if it cannot finish within this many "
-            "seconds from the start of the refresh"
-        ),
-    )
-    _profile_selection(refresh)
-    refresh.add_argument("--max-passes", type=int, default=16)
-    refresh.add_argument("--wall-seconds", type=int, default=7200)
     for name, text in (
         ("withdraw-dataset", "withdraw one catalogued dataset until restored"),
         ("restore-dataset", "return one withdrawn dataset to results"),
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument("--dataset-id", required=True)
-    retire_catalogs = commands.add_parser(
-        "retire-catalogs", help="retire stopped, unused catalog slots"
-    )
-    retire_catalogs.add_argument(
-        "--dry-run", action="store_true", help="show what would be retired"
-    )
-    commands.add_parser(
-        "retire-receipts",
-        help=(
-            "archive finished and acknowledged failed operation receipts; "
-            "refused while an operation is interrupted"
-        ),
-    )
-    commands.add_parser(
-        "retire-images",
-        help=(
-            "archive staged image sources that no release, inference, "
-            "candidate or active pointer names; refused while an "
-            "operation is interrupted"
-        ),
-    )
-    build_images = commands.add_parser(
-        "build-images",
-        help=("build sealed private images or verify loaded package images"),
-    )
-    _package_admission_options(build_images)
-    _update_staging_options(build_images)
     commands.add_parser(
         "build-catalog-images",
         help=(
             "build/reverify private catalog and admin images; never "
             "start services"
-        ),
-    )
-    package = commands.add_parser(
-        "package-product",
-        help=(
-            "scan source and export prepared images, metadata and "
-            "pinned models"
-        ),
-    )
-    package.add_argument("--destination", type=Path, required=True)
-    package.add_argument(
-        "--scanner", type=Path, required=True, help="reviewed Gitleaks binary"
-    )
-    package.add_argument(
-        "--external-models",
-        action="store_true",
-        help=(
-            "record required models without copying them; package is "
-            "incomplete"
         ),
     )
     prepare_query = commands.add_parser(
@@ -1405,49 +704,11 @@ def parser():
     vectors.add_argument("--max-passes", type=int, default=16)
     vectors.add_argument("--wall-seconds", type=int, default=7200)
     vectors.add_argument("--expected-inputs-sha256")
-    for command, description in (
-        (
-            "stage-catalog",
-            (
-                "one locked metadata/index/vector staging flow; no website "
-                "or activation"
-            ),
-        ),
-        (
-            "up-private",
-            (
-                "first private website activation on a prepared host; no "
-                "update or public ingress"
-            ),
-        ),
-    ):
-        stage = commands.add_parser(
-            command,
-            help=description,
-            description=description,
-            epilog=(
-                "Pass --config /absolute/private/product.json before "
-                "the command."
-            ),
-        )
-        if command == "stage-catalog":
-            _update_staging_options(stage)
-            stage.add_argument("--existing-service", type=Path)
-        stage.add_argument(
-            "--snapshot",
-            type=Path,
-            help="absolute JSONL(.gz); rebuild metadata offline",
-        )
-        stage.add_argument(
-            "--force", action="store_true", help="bypass opt-in cache TTL"
-        )
-        _profile_selection(stage, allow_active=command == "stage-catalog")
-        stage.add_argument("--max-passes", type=int, default=16)
-        stage.add_argument("--wall-seconds", type=int, default=7200)
-        stage.add_argument(
-            "--catalog-revision",
-            help="original catalog revision from a compatible product package",
-        )
+    stage = commands.add_parser(
+        "stage-catalog", help="stage a catalog through an existing service"
+    )
+    stage.add_argument("--existing-service", type=Path, required=True)
+    stage.add_argument("--wall-seconds", type=int, default=7200)
     return result
 
 
@@ -1457,15 +718,6 @@ def _target_source_option(parser):
         type=Path,
         default=ROOT,
         help="clean checkout for the target release",
-    )
-
-
-def _update_target_options(parser):
-    _target_source_option(parser)
-    parser.add_argument(
-        "--target-config",
-        type=Path,
-        help="target configuration when it differs from --config",
     )
 
 
@@ -1488,8 +740,6 @@ def _staging_options(options):
         fields["current_config"] = load_config(
             current, repo_root=ROOT, inspect_models=False
         )
-    if getattr(options, "keep_failed_release", False):
-        fields["keep_failed_release"] = True
     return fields
 
 
@@ -1564,67 +814,8 @@ def _sync_report(lifecycle, config, options):
     )
 
 
-def _stage_report(lifecycle, config, options):
-    stage = (
-        lifecycle.stage_catalog
-        if options.command == "stage-catalog"
-        else lifecycle.up_private
-    )
-    return stage(
-        config,
-        snapshot=options.snapshot,
-        force=options.force,
-        max_passes=options.max_passes,
-        wall_seconds=options.wall_seconds,
-        **_selected_profiles(options),
-        **_staging_options(options),
-        **(
-            {"carry_active_profiles": True}
-            if getattr(options, "carry_active_profiles", False)
-            else {}
-        ),
-        **(
-            {}
-            if options.catalog_revision is None
-            else {"catalog_revision": options.catalog_revision}
-        ),
-    )
-
-
-def _refresh_report(lifecycle, config, options):
-    return lifecycle.refresh_catalog(
-        config,
-        max_missing=options.max_missing,
-        max_changed=options.max_changed,
-        allow_inference_outage=options.inference_policy == "allow-outage",
-        deadline_seconds=options.deadline_seconds,
-        max_passes=options.max_passes,
-        wall_seconds=options.wall_seconds,
-        # The summary records the same closed code stderr reports.
-        describe=lambda error: _failure_report(error, options.command).get(
-            "error_code"
-        ),
-        **_selected_profiles(options),
-    )
-
-
-def _set_catalog_embedding_report(lifecycle, config, options):
-    return lifecycle.set_catalog_embedding(
-        config, slot=options.catalog, start=options.state == "running"
-    )
-
-
-def _retire_catalogs_report(lifecycle, config, options):
-    return lifecycle.retire_catalogs(config, dry_run=options.dry_run)
-
-
 _CATALOG_REPORTS = {
-    "set-catalog-embedding": _set_catalog_embedding_report,
-    "retire-catalogs": _retire_catalogs_report,
     "sync": _sync_report,
-    "stage-catalog": _stage_report,
-    "up-private": _stage_report,
-    "refresh-catalog": _refresh_report,
 }
 
 
@@ -1657,12 +848,6 @@ def _runtime_report(options):
 
     if options.command in _CATALOG_REPORTS:
         return _CATALOG_REPORTS[options.command](lifecycle, config, options)
-    if options.command in {
-        "preflight-update",
-        "preflight-model-cutover",
-        "stop-gateway",
-    }:
-        return _update_report(lifecycle, config, options)
     if options.command == "build-vectors":
         return lifecycle.build_vectors(
             config,
@@ -1685,34 +870,14 @@ def _runtime_report(options):
         return lifecycle.prepare_index(
             config, catalog_revision=options.catalog_revision
         )
-    if options.command == "package-product":
-        return lifecycle.package_product(
-            config,
-            destination=options.destination,
-            scanner=options.scanner,
-            include_models=not options.external_models,
-        )
-    if options.command == "stop-release":
-        return lifecycle.stop_release(
-            config, slot=options.release, end_rollback=options.end_rollback
-        )
     if options.command in _NAMED_TARGETS:
         action, keyword, option = _NAMED_TARGETS[options.command]
         return getattr(lifecycle, action)(
             config, **{keyword: getattr(options, option)}
         )
     actions = {
-        "restore-update-catalog": lifecycle.restore_update_catalog,
-        "retire-receipts": lifecycle.retire_receipts,
-        "retire-images": lifecycle.retire_images,
         "check-visibility": lifecycle.check_visibility,
         "prepare-secrets": lifecycle.prepare_secrets,
-        "start-inference": lifecycle.start_inference,
-        "start-release": lifecycle.start_release,
-        "prepare-gateway": lifecycle.prepare_gateway,
-        "activate-gateway": lifecycle.activate_gateway,
-        "recover-runtime": lifecycle.recover_runtime,
-        "build-images": lifecycle.build_images,
         "build-catalog-images": lifecycle.build_catalog_images,
         "prepare-query": lifecycle.prepare_query,
         "prepare-index": lifecycle.prepare_index,
@@ -1724,61 +889,10 @@ def _runtime_report(options):
     )
 
 
-def _update_report(lifecycle, config, options):
-    from search.operations.config import load_config
-
-    target = options.target_config
-    target_config = (
-        None
-        if target is None
-        else load_config(
-            target, repo_root=options.target_source, inspect_models=False
-        )
-    )
-    if options.command == "preflight-update":
-        return lifecycle.preflight_update(
-            config,
-            target_config=target_config,
-            repo_root=options.target_source,
-        )
-    if options.command == "preflight-model-cutover":
-        return lifecycle.preflight_model_cutover(
-            config, target_config, repo_root=options.target_source
-        )
-    if options.for_update:
-        return lifecycle.stop_gateway(
-            config,
-            for_update=True,
-            target_config=target_config,
-            target_source=options.target_source,
-        )
-    return lifecycle.stop_gateway(config)
-
-
 def _load_runtime_config(product_config, options):
     if options.command in {"doctor", "status"}:
         return product_config.load_config(
             options.config, repo_root=ROOT, inspect_tls=False
-        )
-    if options.command == "switch-gateway":
-        from search.operations.deployment.gateway.switch import (
-            SwitchCheck,
-            check,
-        )
-
-        with check(SwitchCheck.CONFIGURATION):
-            return product_config.load_config(options.config, repo_root=ROOT)
-    if options.command.startswith("stop-") or options.command in {
-        "preflight-update",
-        "preflight-model-cutover",
-        "restore-update-catalog",
-        "retire-catalogs",
-        "set-catalog-embedding",
-    }:
-        return product_config.load_config(
-            options.config,
-            repo_root=getattr(options, "target_source", ROOT),
-            inspect_models=False,
         )
     return product_config.load_config(
         options.config, repo_root=getattr(options, "target_source", ROOT)
@@ -1789,24 +903,13 @@ def _model_report(options):
     from search.operations.config import load_config
 
     config = load_config(options.config, repo_root=ROOT, inspect_models=False)
-    if options.command == "sync-model-cache":
-        if options.destination is None or config.model_volume is not None:
-            from search.operations import model_volume
+    if options.destination is None or config.model_volume is not None:
+        from search.operations import model_volume
 
-            return model_volume.sync(config)
-        from search.operations.model_cache import sync_model_cache
+        return model_volume.sync(config)
+    from search.operations.model_cache import sync_model_cache
 
-        return sync_model_cache(config, options.destination)
-    from search.operations.state import migrate_model_state
-
-    target = (
-        None
-        if options.rollback
-        else load_config(
-            options.target_config, repo_root=ROOT, inspect_models=False
-        )
-    )
-    return migrate_model_state(config, target)
+    return sync_model_cache(config, options.destination)
 
 
 def _profile_report(options):
@@ -1866,38 +969,21 @@ def _public_entry_report(options):
         in {"prepare-public-entry", "up-public-entry", "update-public-entry"}
         else ()
     )
-    if options.command in {"prepare-public-entry", "up-public-entry"}:
+    if options.command == "prepare-public-entry":
         from search.operations.deployment.public_entry import host
 
-        action = (
-            host.prepare_public_entry
-            if options.command == "prepare-public-entry"
-            else host.up_public_entry
-        )
+        action = host.prepare_public_entry
     else:
         from search.operations.deployment.public_entry import updates
 
         action = {
+            "up-public-entry": updates.bootstrap_public_entry,
             "update-public-entry": updates.update_public_entry,
             "rollback-public-entry": updates.rollback_public_entry,
         }[options.command]
     if getattr(options, "reuse_stopped_state", False):
         return action(options.entry_config, *extra, reuse_stopped_state=True)
     return action(options.entry_config, *extra)
-
-
-def _provider_report(options):
-    if options.command == "adopt-backend-provider":
-        from search.operations.deployment.provider import adoption
-
-        return adoption.adopt_running(
-            options.control_config,
-            options.bootstrap,
-            expected_bootstrap_sha256=options.expected_bootstrap_sha256,
-        )
-    from search.operations.deployment.provider import runtime
-
-    return runtime.verify_provider(options.control_config)
 
 
 def _heartbeat_only(options):
@@ -1932,51 +1018,20 @@ def _heartbeat_report(options):
     )
 
 
-def _legacy_notice_report(options):
-    from search.operations.config import load_config
-    from search.web import site_notice
-
-    config = load_config(
-        options.config, repo_root=ROOT, inspect_models=False, inspect_tls=False
-    )
-    return site_notice.command(config.state_root, options)
-
-
 def _command_report(options):
-    if options.command == "notice":
-        return _legacy_notice_report(options)
     if options.command == "heartbeat" or _heartbeat_only(options):
         return _heartbeat_report(options)
-    if options.command in PROVIDER_COMMANDS:
-        return _provider_report(options)
     if options.command == "profile-resources":
         return _profile_report(options)
     if options.command in PUBLIC_COMMANDS:
         return _public_entry_report(options)
-    if options.command in {"sync-model-cache", "migrate-model-state"}:
+    if options.command == "sync-model-cache":
         return _model_report(options)
-    if _admission_mode(options):
-        from search.operations.deployment.payload import admission
-
-        if options.command == "doctor":
-            return admission.preflight(options, repo_root=ROOT)
-        return admission.verify_loaded(options)
-    if options.command == "restore-product":
-        from search.operations.deployment.payload import (
-            restore as product_restore,
-        )
-
-        return product_restore.restore_product(
-            options.package,
-            expected_revision=options.expected_revision,
-            expected_manifest_sha256=options.expected_manifest_sha256,
-            destination=options.destination,
-        )
     return _runtime_report(options)
 
 
 # Outcomes that change nothing yet need a person; the exit code shows them.
-_ATTENTION = {"check-visibility": "anomaly", "refresh-catalog": "paused"}
+_ATTENTION = {"check-visibility": "anomaly"}
 
 
 def _exit_status(options, report):
@@ -1986,8 +1041,6 @@ def _exit_status(options, report):
         return 0
     if options.command in PUBLIC_COMMANDS:
         return 1 if report.get("status") == "deployment_failed" else 0
-    if options.command == "restore-product":
-        return 0
     if report.get("status") == "checkpoint":
         return 2
     if options.command in _ATTENTION:
@@ -1995,98 +1048,28 @@ def _exit_status(options, report):
     return 1 if report.get("status") in {"blocked", "recovery_required"} else 0
 
 
-def _admission_mode(options):
-    return (
-        options.command in {"doctor", "build-images"}
-        and options.package is not None
-    )
-
-
-def _validate_admission_options(arguments, options):
-    anchor_fields = (
-        "expected_revision",
-        "expected_manifest_sha256",
-        "docker_socket",
-    )
-    limits = (
-        "min_driver_version",
-        "min_state_free_bytes",
-        "min_docker_free_bytes",
-    )
-    required = anchor_fields + (limits if options.command == "doctor" else ())
-    values = [getattr(options, name) for name in required]
-    if options.package is None:
-        if (
-            any(value is not None for value in values)
-            or getattr(options, "restored_source", None) is not None
-        ):
-            arguments.error("package admission options require --package")
-        return
-    if any(value is None for value in values):
-        arguments.error(
-            "--package requires both anchors, --docker-socket "
-            "and applicable restore limits"
-        )
-    if options.command == "build-images":
-        if options.config is not None:
-            arguments.error("build-images --package does not use --config")
-        return
-    from search.operations.deployment.payload import admission
-
-    if (
-        admission.DRIVER_VERSION.fullmatch(options.min_driver_version) is None
-        or not 0 < options.min_state_free_bytes <= 2**63 - 1
-        or not 0 < options.min_docker_free_bytes <= 2**63 - 1
-    ):
-        arguments.error(
-            "restore limits require positive byte counts "
-            "and a numeric driver version"
-        )
-
-
-def _validate_notice_options(arguments, options):
-    if options.kubeconfig is None and options.namespace is None:
-        if options.config is None:
-            arguments.error("notice requires --config or k3s options")
-    else:
-        if not options.kubeconfig or not options.namespace:
-            arguments.error("k3s notice requires --kubeconfig and --namespace")
-        if options.config is not None:
-            arguments.error("k3s notice does not use --config")
-
-
 def _validate_config_options(arguments, options):
+    if options.command == "notice" and not (
+        options.kubeconfig and options.namespace
+    ):
+        arguments.error("k3s notice requires --kubeconfig and --namespace")
     independent = {
-        "restore-product",
         "profile-resources",
+        "stage-catalog",
         "index-tls",
+        "notice",
         *PUBLIC_COMMANDS,
-        *PROVIDER_COMMANDS,
     }
-    if options.command == "notice":
-        _validate_notice_options(arguments, options)
-    elif options.command in independent:
+    if options.command in independent:
         if options.config is not None:
             arguments.error(f"{options.command} does not use --config")
-    elif options.config is None and not _admission_mode(options):
+    elif options.config is None:
         arguments.error("--config is required for runtime commands")
 
 
 def _validate_options(arguments, options):
-    if getattr(options, "existing_service", None) is not None:
-        defaults = vars(arguments.parse_args(["stage-catalog"]))
-        extras = vars(options) | {
-            "existing_service": None,
-            "wall_seconds": 7200,
-        }
-        if extras != defaults:
-            arguments.error("--existing-service only accepts --wall-seconds")
-        return
-    if options.command in {"doctor", "build-images"}:
-        _validate_admission_options(arguments, options)
     if options.command == "doctor":
         _validate_heartbeat_options(arguments, options)
-    _validate_update_options(arguments, options)
     if options.command in PUBLIC_COMMANDS - {
         "rollback-public-entry",
         "public-entry-mode",
@@ -2105,21 +1088,8 @@ def _validate_options(arguments, options):
 def _validate_heartbeat_options(arguments, options):
     if options.heartbeat_office_ssh and not options.heartbeat_only:
         arguments.error("--heartbeat-office-ssh requires --heartbeat-only")
-    if options.heartbeat_only and (
-        options.package is not None or options.deep
-    ):
+    if options.heartbeat_only and options.deep:
         arguments.error("--heartbeat-only uses only the product configuration")
-
-
-def _validate_update_options(arguments, options):
-    if options.command == "stop-gateway" and not options.for_update:
-        if options.target_config is not None or options.target_source != ROOT:
-            arguments.error("stop-gateway target options require --for-update")
-    if _admission_mode(options) and (
-        getattr(options, "current_config", None) is not None
-        or getattr(options, "target_source", ROOT) != ROOT
-    ):
-        arguments.error("staging options require a product configuration")
 
 
 def _validate_public_entry_options(arguments, options):
@@ -2146,55 +1116,11 @@ def _handled_error(error):
 def _metadata_diagnostic(error, command):
     if command not in {
         "sync",
-        "stage-catalog",
-        "up-private",
-        "refresh-catalog",
     }:
         return {}
     from search.operations.metadata.sync import known_failure_diagnostic
 
     return known_failure_diagnostic(error)
-
-
-def _failure_outcome(error, command):
-    owner = type(error).__module__
-    if type(owner) is str and owner == "search.operations.deployment.cutover":
-        from search.operations.deployment.cutover import RecoveryReceiptError
-
-        if type(error) is RecoveryReceiptError:
-            return error.operation_error, {"activation_performed": False}
-    return error, _activation_outcome(error, command) or {}
-
-
-def _release_cleanup_diagnostic(error):
-    cleanup = getattr(error, "cleanup_error", None)
-    if cleanup is None:
-        return {}
-    if isinstance(cleanup, KeyboardInterrupt):
-        return {"cleanup": "interrupted"}
-    cleanup, _ = _failure_outcome(cleanup, "stop-release")
-    code = _operator_error_code(cleanup, "stop-release")
-    if type(cleanup) is ValueError and _diagnostic_argument(cleanup) == (
-        "product_source_dirty"
-    ):
-        code = "product_source_dirty"
-    return {
-        "cleanup": f"stop_release_refused:{code or 'product_operation_failed'}"
-    }
-
-
-def _release_failure_details(error, command, error_code):
-    if command not in {"start-release", "refresh-catalog"}:
-        return {}
-    details = _release_cleanup_diagnostic(error)
-    if error_code in {
-        "release_acceptance_blocked",
-        "release_acceptance_probe_failed",
-    }:
-        from search.operations.shared import release_diagnostics as diagnostics
-
-        details.update(diagnostics.fields(vars(error)))
-    return details
 
 
 def _operation_failed(error):
@@ -2208,48 +1134,17 @@ def _operation_failed(error):
 
 
 def _failure_report(error, command):
-    error, outcome = _failure_outcome(error, command)
     report = _operation_failed(error)
-    report.update(outcome)
     report.update(_metadata_diagnostic(error, command))
     error_code = _operator_error_code(error, command)
     if error_code is not None:
         report["error_code"] = error_code
-        if command == "restore-product":
-            report["install_complete"] = False
-        if error_code == "inference_recorded_slot_holds_gpu":
-            report["inference_slot_to_stop"] = error.__dict__[
-                "inference_slot_to_stop"
-            ]
         if error_code == "catalog_projection_transport_failed":
             report.update(_projection_diagnostic(error))
         if error_code == "legacy_dual_host_state":
             report.update(_legacy_state_diagnostic(error))
     report.update(_public_entry_diagnostic(error, error_code))
-    if error_code == "product_cutover_operation_started":
-        report.update(_cutover_operation_diagnostic(error))
-    cause_code = _cause_code(error, error_code, command)
-    if cause_code is not None:
-        report["cause_code"] = cause_code
-    if command == "switch-gateway":
-        report.update(_switch_diagnostic(error, report.get("error_code")))
-    report.update(_release_failure_details(error, command, error_code))
     return report
-
-
-def _cutover_operation_diagnostic(error):
-    from search.operations.state import OPERATIONS
-
-    operation = vars(error).get("interrupted_operation")
-    side = vars(error).get("cutover_state")
-    if (
-        type(operation) is str
-        and operation in OPERATIONS
-        and type(side) is str
-        and side in {"outgoing", "target"}
-    ):
-        return {"interrupted_operation": operation, "cutover_state": side}
-    return {}
 
 
 def _public_entry_diagnostic(error, error_code):
@@ -2295,31 +1190,6 @@ def _legacy_state_diagnostic(error):
     return {}
 
 
-def _switch_diagnostic(error, error_code):
-    from search.operations.deployment.gateway import recovery, switch
-
-    if type(error) not in {
-        switch.SwitchError,
-        recovery.RecoveryError,
-        switch.ActivationOutcomeError,
-        switch.ProductLifecycleError,
-        switch.ProductStateError,
-        switch.ProductStorageError,
-        switch.ModelIntegrityError,
-    }:
-        return {}
-    at = error.__dict__.get("check")
-    if type(at) is not switch.SwitchCheck or error_code is None:
-        return {}
-    step, check = at.value
-    result = {"failed_step": step, "failed_check": check}
-    if error_code == "gateway_switch_incompatible_boundary":
-        result["recovery_guide"] = (
-            "docs/guide/operations.md#rollback-with-downtime"
-        )
-    return result
-
-
 def _projection_diagnostic(error):
     from search.operations.catalog.transport import FAILURE_KINDS
 
@@ -2333,21 +1203,6 @@ def _projection_diagnostic(error):
     ):
         return {"phase": phase, "transport": transport}
     return {}
-
-
-def _cause_code(error, error_code, command):
-    """Return the fixed code of the component error a summary replaced.
-
-    ``raise ... from None`` hides the original error from tracebacks but
-    keeps it as the context. A context only shows what was being handled,
-    not what caused a later failure, so only a summary code may name it,
-    and only the directly replaced error counts. The code must pass the
-    same owner policy as a top-level error; messages never leave.
-    """
-    inner = error.__context__
-    if error_code not in SUMMARY_CODES or inner is None:
-        return None
-    return _operator_error_code(inner, command)
 
 
 def _print_report(report):
@@ -2394,12 +1249,12 @@ def main(argv=None):
         from search.operations.deployment.k3s_tls import command
 
         return command(options)
-    if options.command == "notice" and options.kubeconfig is not None:
+    if options.command == "notice":
         return _run_k3s_notice(options)
     try:
         report = (
             _existing_service_report(options)
-            if getattr(options, "existing_service", None) is not None
+            if options.command == "stage-catalog"
             else _command_report(options)
         )
         _print_report(report)
@@ -2408,11 +1263,5 @@ def main(argv=None):
         if not _handled_error(error):
             raise
         failure = _failure_report(error, options.command)
-        if _admission_mode(options):
-            failure["install_complete"] = False
-        interrupted = failure.get("cleanup") == "interrupted"
-        if interrupted:
-            del failure["cleanup"]
-            print("cleanup: interrupted", file=sys.stderr)
         print(json.dumps(failure), file=sys.stderr)
-        return 130 if interrupted else 1
+        return 1

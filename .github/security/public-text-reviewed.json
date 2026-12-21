@@ -56,11 +56,6 @@
         "75dea4d060d8c7eb776d0d5eec4cbd03a3a7ed2fa1426dfd401b3398e35dc6a8",
         "a7739a5390aea32914c984f6adae3a58196af36c6e21f689974b2b08d6baa1ff"
       ]
-    },
-    "docs/development/SHARED_BACKEND.md": {
-      "host_port": [
-        "25995e387c8a82355aae7263076d321a829749aaa2915c6c14557afe7b65b6a3"
-      ]
     }
   },
   "Fixed network classifications and local subnet allocation ranges are part of the product policy.": {
@@ -84,13 +79,6 @@
     "search/operations/config.py": {
       "private_ipv4": [
         "13130e8876fbfbc5746b83e2c4d06385c15dabfa32c21ce444330eabd9f9e75d"
-      ]
-    },
-    "search/operations/deployment/candidate/batch/probe.py": {
-      "private_ipv4": [
-        "3c671691ce438d916ee9827efb792e630ca439d01e3323a0729eafe3340894dc",
-        "4427176f06f216776ed5a8c9d334cec10e5fd215a71eabfc4fc9a2cb5faddf16",
-        "c6b656eb5d80d62ea96dac5639397b00a049410b033acf2842bf7b8acbf1c54c"
       ]
     },
     "search/operations/deployment/frontend/access.py": {
@@ -249,12 +237,6 @@
         "b0e735fa9ddca8685248619e7d82c54d2496a4fb668f0e685fb13a58e4ca08de"
       ]
     },
-    "search/operations/deployment/release/runtime.py": {
-      "host_port": [
-        "37c0c72010ff8b7f0fa3b6841b5cc4431b000108f1427baf23d8f4ccbfd46221",
-        "bf1e7d00a2d01e8c5155b36f3304a443d03b8e8f785cee03d2f727b7773246cd"
-      ]
-    },
     "search/operations/deployment/tls.py": {
       "host_port": [
         "adb80105944e6c75f64dd8e512e51babf8aab6369f1c6453caa11d7ce33b5b7b"
@@ -293,16 +275,6 @@
     }
   },
   "Sample environment files illustrate local binds and synthetic ingress and backend settings.": {
-    "deploy/env/.env.search-web-intranet.example": {
-      "host_port": [
-        "4ff4921b544631c31c8cfb586c41085b0dead31ee9ab89ad723eb1cb74b3560d"
-      ],
-      "private_ipv4": [
-        "007668ffbb5b249778dfe30304ce0e9232d5eb5e04dbdc7bb0b83785f3dfb1b5",
-        "3f97a792097a5e8b2910089eb3802a298e702e455238c74681cb9761393a5769",
-        "4ff4921b544631c31c8cfb586c41085b0dead31ee9ab89ad723eb1cb74b3560d"
-      ]
-    },
     "deploy/env/public-entry.example.json": {
       "private_ipv4": [
         "1037dcf4f98652115a4a7d95a7de147900e996a8bf229b74e9bc7a2b2f5f3357",
@@ -409,16 +381,6 @@
         "9a4f9c80aa926ec805ababf9cb63d21860746e7320737d9efbe1c998ff020e67"
       ]
     },
-    "tests/integration/test_model_cache.py": {
-      "private_ipv4": [
-        "24675e0b2f9c03c068c337bdcd02ea0e4720bb9a95555633f04cc07d09e552cd"
-      ]
-    },
-    "tests/integration/test_model_volume.py": {
-      "private_ipv4": [
-        "92da1e46ad6ffcb08fa184d8e95aebf8befcca64c2495d3ff66f06d6dd9248b2"
-      ]
-    },
     "tests/test_search_web_deploy.py": {
       "private_ipv4": [
         "007d0f4cc74884f9c5aed1de46013698abcf8e2bd8cd31b273a5fdc663a2bf64",
@@ -426,7 +388,6 @@
         "7069d183640dc46ef4529f91203a081231bd4babc09c199cc5e27932976c0930",
         "7550cc4ba9e88269708c4a6b17634933384fcbb0cec422eb1818b4ff6990fb1e",
         "acbcb6974964d289e16f696077bf5caef291e2f8fbaf4b77cf2260393fe31605",
-        "c447f0c1b7c7d59ee3475b441216686c380e71f4cb729ab0d74836277865270b",
         "df8e509e103b5c562ee43bcefa0751f289a6e34117b75f7f747b526d97ee54a8",
         "e4c073883446dface6332cee191ec3e3ed93fbc3ac4d3e00fd714b97988869af",
         "e636c66f773c123a80509caef2121d8fd751048ee6d780ebb3df9a025044df4c",
@@ -477,22 +438,6 @@
         "239a1879064978502af44fefbf224ff4e6b0cc32a9b4f96f3b9d3f2846ab7fd2"
       ]
     },
-    "tests/unit/deployment/candidate/batch/test_execution.py": {
-      "private_ipv4": [
-        "3f145f9a142220e163d4c7d097af36f422747e1feff0584115bf62cf957c5ee3",
-        "5beb35329982fe1e59e3e1d38572fbcb00925689e2bc897db9ae20c06ed86267"
-      ]
-    },
-    "tests/unit/deployment/candidate/batch/test_probe.py": {
-      "private_ipv4": [
-        "167d287a41846beb1c62f8b697f5081eb0328563e36ba78455aaa073b6aaecb5",
-        "168dbbcb8b78d551c7943de8cd11e17fa4d1625a432187d67467701e96a92607",
-        "a629db941ffeb30bab1bdfceb2c49686cb2ee7f31b2a6eb9c61ac8080be2c35f",
-        "da2a5329864dec9c68a2c056ee3233207f2daef07f8a8478a288f1e4e94b8fe9",
-        "e8d8c8387c09acb1192eef2aab5503d68965f481fac47a9aecf4c642a02415c5",
-        "f1c5f090c91809f35cec20d57ae2bf0f05440464918c9b3baca027e5df87f4e8"
-      ]
-    },
     "tests/unit/deployment/frontend/test_access.py": {
       "private_ipv4": [
         "231a63c16a18883ee3c549f299ddc97102b4a6d89629d2d68597ef8e47a3ed22",
@@ -507,23 +452,6 @@
       "private_ipv4": [
         "2050ee947dda28b86ac090566c00dc0bca31cb8a52b3b4d278325cf077796c1e",
         "4333060330f71d496fcd650ddded0831a3e850b6f3fdb12ac33e715f1dc1a901"
-      ]
-    },
-    "tests/unit/deployment/gateway/test_activation.py": {
-      "private_ipv4": [
-        "4ab81ed4116dd5e349d1cff178af3e3d21028b161dd154b3a9aa6409d3075fa6"
-      ]
-    },
-    "tests/unit/deployment/gateway/test_preparation.py": {
-      "private_ipv4": [
-        "d07117073b3995c87f9f0274bc3eefddeb966404b05e7bff3f94a6ec386266d4"
-      ]
-    },
-    "tests/unit/deployment/gateway/test_switch.py": {
-      "private_ipv4": [
-        "761ff3f2e7458da22f284b6c09c29541ad050f0d824fd8191ae44f55c7756f2a",
-        "9f592a3871f6829091c6ab02e461ffe38e9016e3ff72a757b8367c67207fdee9",
-        "ec104e1a3029a0ebb22b012077e71b9272ada581c134d1aa49bd5f5010e8dfa0"
       ]
     },
     "tests/unit/deployment/k3s/test_chart.py": {
@@ -622,24 +550,6 @@
         "bec73b24436d1bbfd9f6dc95115fc86281eb960896b1b7610cbac03501d25c21",
         "f7f7142bb33e4f1067b5045feeba000237553f14e92980ad7425f0742a753b56",
         "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
-      ]
-    },
-    "tests/unit/deployment/release/test_peer.py": {
-      "private_ipv4": [
-        "27577d94e7e1d147b438d2555cce58907c4005975e423512721f0f00afa570f7",
-        "9c3b81969707133cf8bcc550d8acfe4aaac4feda57af3cbdb89546462d4b859b"
-      ]
-    },
-    "tests/unit/deployment/release/test_runtime.py": {
-      "private_ipv4": [
-        "24675e0b2f9c03c068c337bdcd02ea0e4720bb9a95555633f04cc07d09e552cd",
-        "c135d060bb40b942c8c100db290f54256e86b9a4e78f3f21429a6cecd997a824"
-      ]
-    },
-    "tests/unit/deployment/test_cutover.py": {
-      "private_ipv4": [
-        "5b9b297dc01152249818bdcf43db064df7c3e8b1ef8b199732fa371e479a0fde",
-        "9c3b81969707133cf8bcc550d8acfe4aaac4feda57af3cbdb89546462d4b859b"
       ]
     },
     "tests/unit/deployment/test_edge_tls.py": {
@@ -947,7 +857,6 @@
     "tests/test_search_web_deploy.py": {
       "host_port": [
         "11408dc7c3a35a210a606b64b09aa882af7bb1c76b17f77163d5f9ad4af04cb9",
-        "a98dd0632b09f2d2af551deede6da78eb90e488fd60791089d5e7a4c648ca592",
         "d73985e31b5a040d8cb35a3bf31df752fb952853d2d6c44bdd985089bbcf654a"
       ]
     },
@@ -974,11 +883,6 @@
         "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157"
       ]
     },
-    "tests/unit/deployment/candidate/batch/test_probe.py": {
-      "host_port": [
-        "da2a5329864dec9c68a2c056ee3233207f2daef07f8a8478a288f1e4e94b8fe9"
-      ]
-    },
     "tests/unit/deployment/candidate/test_policy.py": {
       "host_port": [
         "a1429483ee95e0f6c05de15c92089ba1cb71916be34a6ce8bba682e0e30c1396",
@@ -988,11 +892,6 @@
     "tests/unit/deployment/frontend/test_access.py": {
       "host_port": [
         "52a8c8e34a6497ac1ef47c476091d8e944fcae10abb7395744aaec14ddefc64c"
-      ]
-    },
-    "tests/unit/deployment/gateway/test_runtime.py": {
-      "host_port": [
-        "d63a0bf31a5623db5596e9f1f39e1e1f61ca0a397b1689fabd6412f61291afe0"
       ]
     },
     "tests/unit/deployment/images/test_build.py": {
@@ -1048,7 +947,6 @@
     "tests/unit/deployment/test_edge_tls.py": {
       "host_port": [
         "88c104241303195cdad1be85cc79ce0238faba0f011a3b649ebd084a8ec81b42",
-        "a474185ee37b1ddc0d88a3e8ae6f56709102f818ea5994a0f8cee9ef4a6152dc",
         "c089dd952b7d0391cdc839da3c14fc3913ab95ce8c27f585c31a25026a149440"
       ]
     },

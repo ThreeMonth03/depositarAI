@@ -146,9 +146,6 @@ class RecoveryBoundaryTests(unittest.TestCase):
             "active_changed": False,
         }
 
-    def stage(self):
-        return lifecycle.stage_catalog(self.config, snapshot=self.snapshot)
-
     def prepare_candidate(self):
         lifecycle.sync_metadata(self.config, snapshot=self.snapshot)
         lifecycle.prepare_index(self.config)
@@ -226,10 +223,6 @@ class RecoveryBoundaryTests(unittest.TestCase):
             ValueError, "product_operation_recovery_required"
         ):
             lifecycle.sync_metadata(self.config, snapshot=self.snapshot)
-        with self.assertRaisesRegex(
-            ValueError, "product_operation_recovery_required"
-        ):
-            self.stage()
         for owner in self.owners.values():
             owner.assert_not_called()
         before = {
@@ -248,8 +241,12 @@ class RecoveryBoundaryTests(unittest.TestCase):
         self.assertEqual(before, {path: path.read_bytes() for path in before})
 
     def test_clean_checkpoint_resumes_vectors_without_sync_or_start(self):
+        self.prepare_candidate()
+        lifecycle.start_index(self.config)
         self.vector_status = "checkpoint"
-        self.assertEqual("checkpoint", self.stage()["status"])
+        self.assertEqual(
+            "checkpoint", lifecycle.build_vectors(self.config)["status"]
+        )
         for owner in self.owners.values():
             owner.reset_mock()
         self.vector_status = "vectors-complete"

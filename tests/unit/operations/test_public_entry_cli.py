@@ -54,7 +54,7 @@ class PublicEntryCLITests(unittest.TestCase):
     ):
         for command, module, action in (
             ("prepare-public-entry", host, "prepare_public_entry"),
-            ("up-public-entry", host, "up_public_entry"),
+            ("up-public-entry", updates, "bootstrap_public_entry"),
             ("update-public-entry", updates, "update_public_entry"),
             ("rollback-public-entry", updates, "rollback_public_entry"),
             (
@@ -197,7 +197,9 @@ class PublicEntryCLITests(unittest.TestCase):
         ]
         with (
             patch.object(
-                host, "up_public_entry", return_value={"status": "started"}
+                updates,
+                "bootstrap_public_entry",
+                return_value={"status": "started"},
             ) as start,
             contextlib.redirect_stdout(io.StringIO()),
         ):
@@ -213,7 +215,7 @@ class PublicEntryCLITests(unittest.TestCase):
     def test_retired_backend_config_is_rejected_before_dispatch(self):
         for command, module, action in (
             ("prepare-public-entry", host, "prepare_public_entry"),
-            ("up-public-entry", host, "up_public_entry"),
+            ("up-public-entry", updates, "bootstrap_public_entry"),
             ("update-public-entry", updates, "update_public_entry"),
         ):
             arguments = self.arguments(command)
@@ -262,7 +264,7 @@ class PublicEntryCLITests(unittest.TestCase):
             "manual_rollback_required": True,
         }
         for command, module, action in (
-            ("up-public-entry", host, "up_public_entry"),
+            ("up-public-entry", updates, "bootstrap_public_entry"),
             ("update-public-entry", updates, "update_public_entry"),
             ("rollback-public-entry", updates, "rollback_public_entry"),
         ):
@@ -340,7 +342,7 @@ class PublicEntryCLITests(unittest.TestCase):
     def test_pair_commands_require_every_argument_before_dispatch(self):
         for command, module, action in (
             ("prepare-public-entry", host, "prepare_public_entry"),
-            ("up-public-entry", host, "up_public_entry"),
+            ("up-public-entry", updates, "bootstrap_public_entry"),
             ("update-public-entry", updates, "update_public_entry"),
         ):
             for required in (
@@ -382,17 +384,17 @@ class PublicEntryCLITests(unittest.TestCase):
     def test_removed_recovery_command_cannot_invoke_a_deployment(self):
         with (
             patch.object(updates, "rollback_public_entry") as rollback,
-            patch.object(host, "up_public_entry") as up,
+            patch.object(updates, "bootstrap_public_entry") as up,
             contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as error,
         ):
-            with self.assertRaises(SystemExit) as error:
-                cli.main(
-                    [
-                        "recover-public-entry",
-                        "--entry-config",
-                        "/private/public.json",
-                    ]
-                )
+            cli.main(
+                [
+                    "recover-public-entry",
+                    "--entry-config",
+                    "/private/public.json",
+                ]
+            )
         self.assertEqual(error.exception.code, 2)
         rollback.assert_not_called()
         up.assert_not_called()

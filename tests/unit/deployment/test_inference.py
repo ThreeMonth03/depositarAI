@@ -626,16 +626,14 @@ class PrivateInferenceTests(unittest.TestCase):
         with previous_recipe():
             self.assertTrue(self.invoke()["runtime_reused"])
 
-    def test_build_images_notice_names_the_slots_start_inference_uses(self):
-        from search.operations import lifecycle
-
+    def test_a_replacement_slot_waits_for_the_recorded_gpu_holder(self):
         recorded = self.start_previous_recipe()
         staged = self.fixture.invoke()
-        with locked_state(self.config) as store:
-            notice = lifecycle._inference_slot(
-                self.config, store, self.revision, staged
-            )
-        self.assertEqual(recorded, notice["to_stop"])
+        planned = inference.planned_slot(
+            self.config,
+            self.revision,
+            staged["images"]["reranker"]["source_sha256"],
+        )
         with self.assertRaises(inference.InferenceError) as raised:
             self.invoke()
         self.assertEqual(recorded, raised.exception.inference_slot_to_stop)
@@ -646,7 +644,7 @@ class PrivateInferenceTests(unittest.TestCase):
         (state / "inference" / recorded).rename(self.fixture.root / "retired")
         (state / "inference-candidate.json").unlink()
         self.assertFalse(self.invoke()["runtime_reused"])
-        self.assertEqual(notice["planned"], self.slot().name)
+        self.assertEqual(planned, self.slot().name)
 
     def test_unknown_gpu_holder_keeps_the_generic_ownership_code(self):
         recorded = self.start_previous_recipe()
@@ -806,14 +804,6 @@ class PrivateInferenceTests(unittest.TestCase):
         )
 
     def test_fresh_slot_fds_close_on_intent_or_up_failure(self):
-        real_open = private_io.open_child_directory
-        real_write = private_io.write_json
-        real_close, real_fstat = os.close, os.fstat
-
-        def release(descriptor):
-            with suppress(OSError):
-                real_close(descriptor)
-
         for stage, code, expected_files in (
             ("intent", "inference_operation_failed", set()),
             (
@@ -822,61 +812,76 @@ class PrivateInferenceTests(unittest.TestCase):
                 {"started.json", "compose.json"},
             ),
         ):
-            with self.subTest(stage=stage), ExitStack() as cleanup:
-                opened = []
+            with self.subTest(stage=stage):
+                self.assert_slot_fds_closed(stage, code, expected_files)
 
-                def open_directory(parent, name, **options):
-                    descriptor = real_open(parent, name, **options)
-                    if "create" in options and (
-                        name == "inference" or inference.SLOT.fullmatch(name)
-                    ):
-                        opened.append((descriptor, len(close.call_args_list)))
-                        cleanup.callback(release, descriptor)
-                    return descriptor
+    def assert_slot_fds_closed(self, stage, code, expected_files):
+        real_open = private_io.open_child_directory
+        real_write = private_io.write_json
+        real_close, real_fstat = os.close, os.fstat
 
-                def write(directory, name, value, **options):
-                    if stage == "intent" and name == "started.json":
-                        raise OSError("synthetic intent write failure")
-                    return real_write(directory, name, value, **options)
+        def release(descriptor):
+            with suppress(OSError):
+                real_close(descriptor)
 
-                self.docker.up_failed = stage == "up"
-                with (
-                    mock.patch.object(
-                        private_io, "open_child_directory", open_directory
-                    ),
-                    mock.patch.object(private_io, "write_json", write),
-                    mock.patch.object(
-                        inference.os, "close", wraps=real_close
-                    ) as close,
-                    self.assertRaisesRegex(inference.InferenceError, code),
+        with ExitStack() as cleanup:
+            opened = []
+
+            def open_directory(parent, name, **options):
+                descriptor = real_open(parent, name, **options)
+                if "create" in options and (
+                    name == "inference" or inference.SLOT.fullmatch(name)
                 ):
-                    self.invoke()
-                slot = self.slot()
-                if stage == "intent":
-                    # Reset only the empty synthetic slot for the up case.
-                    cleanup.callback(slot.rmdir)
-                self.assertEqual(2, len(opened))
-                self.assertEqual(
-                    [descriptor for descriptor, _ in reversed(opened)],
-                    [
-                        call.args[0]
-                        for index, call in enumerate(close.call_args_list)
-                        for descriptor, start in opened
-                        if index >= start and call.args[0] == descriptor
-                    ],
-                )
-                for descriptor, _ in opened:
-                    with self.assertRaises(OSError):
-                        real_fstat(descriptor)
-                self.assertFalse((slot / "complete.json").exists())
-                self.assertFalse(
-                    (
-                        self.config.state_root / "inference-candidate.json"
-                    ).exists()
-                )
-                self.assertEqual(
-                    expected_files, {path.name for path in slot.iterdir()}
-                )
+                    opened.append((descriptor, len(close.call_args_list)))
+                    cleanup.callback(release, descriptor)
+                return descriptor
+
+            def write(directory, name, value, **options):
+                if stage == "intent" and name == "started.json":
+                    raise OSError("synthetic intent write failure")
+                return real_write(directory, name, value, **options)
+
+            self.docker.up_failed = stage == "up"
+            with (
+                mock.patch.object(
+                    private_io, "open_child_directory", open_directory
+                ),
+                mock.patch.object(private_io, "write_json", write),
+                mock.patch.object(
+                    inference.os, "close", wraps=real_close
+                ) as close,
+                self.assertRaisesRegex(inference.InferenceError, code),
+            ):
+                self.invoke()
+            slot = self.slot()
+            if stage == "intent":
+                # Reset only the empty synthetic slot for the up case.
+                cleanup.callback(slot.rmdir)
+            self.assertEqual(2, len(opened))
+            self.assert_closed_descriptors(
+                opened, close.call_args_list, real_fstat
+            )
+            self.assertFalse((slot / "complete.json").exists())
+            self.assertFalse(
+                (self.config.state_root / "inference-candidate.json").exists()
+            )
+            self.assertEqual(
+                expected_files, {path.name for path in slot.iterdir()}
+            )
+
+    def assert_closed_descriptors(self, opened, calls, real_fstat):
+        self.assertEqual(
+            [descriptor for descriptor, _ in reversed(opened)],
+            [
+                call.args[0]
+                for index, call in enumerate(calls)
+                for descriptor, start in opened
+                if index >= start and call.args[0] == descriptor
+            ],
+        )
+        for descriptor, _ in opened:
+            with self.assertRaises(OSError):
+                real_fstat(descriptor)
 
 
 class InferenceDockerBoundsTests(unittest.TestCase):
