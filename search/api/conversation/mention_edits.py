@@ -30,6 +30,7 @@ from .check.time import ground_lunar_time
 from .check.time_cues import BOUND_EDIT, negated_range
 from .civil_dates import references_period
 from .condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
+from .file_edits import FormatConflict, FormatEdit, apply_format_edit
 from .file_grounding import (
     cross_field_alternatives,
     required_format_edit,
@@ -59,6 +60,7 @@ class SlotEdits:
     entries: tuple[tuple[Mention, MentionRole], ...]
     overflow: tuple[Mention, ...] = ()
     coverage_envelope: bool = False
+    format_withdrawals: frozenset[str] = frozenset()
 
     @classmethod
     def from_proposal(cls, text, output, previous_formats):
@@ -74,7 +76,7 @@ class SlotEdits:
                     text.original_query,
                     text.mentions,
                     output.get("mention_roles"),
-                ).with_format_withdrawals(previous_formats)
+                ).with_format_withdrawals(previous_formats, output)
         return None
 
     @classmethod
@@ -148,14 +150,15 @@ class SlotEdits:
             if mention.field == field
         ]
 
-    def with_format_withdrawals(self, previous):
+    def with_format_withdrawals(self, previous, output):
         """Resolve named cancellations before applying or disclosing slots."""
         if not previous:
             return self
         negative, named = file_polarities(self.query, "formats")
-        withdrawn = named.intersection(previous.include + previous.exclude)
+        saved = set(previous.include + previous.exclude)
         if widens_format_restriction(self.query):
-            withdrawn.update(set(previous.include) - negative)
+            named.update(set(previous.include) - negative)
+        withdrawn = named & _permitted_withdrawals(previous, saved, output)
         if not withdrawn:
             return self
 
@@ -172,7 +175,31 @@ class SlotEdits:
                 overflow.append(remaining)
             if removed:
                 entries.append((removed, MentionRole(role="withdraw")))
-        return replace(self, entries=tuple(entries), overflow=tuple(overflow))
+        return replace(
+            self,
+            entries=tuple(entries),
+            overflow=tuple(overflow),
+            format_withdrawals=frozenset(withdrawn),
+        )
+
+
+def _permitted_withdrawals(previous, saved, output):
+    decision = (output.get("decisions") or {}).get("format") or {}
+    edit = output.get("formats", "keep")
+    if decision.get("operation") in {"clear", "relax"} or (
+        not decision and edit == "keep"
+    ):
+        return saved
+    try:
+        after = apply_format_edit(
+            previous,
+            FormatEdit.model_validate(edit)
+            if isinstance(edit, dict)
+            else edit,
+        )
+    except (FormatConflict, ValidationError):
+        return set()
+    return saved - set(after.include + after.exclude if after else ())
 
 
 def _split_format_withdrawal(mention, withdrawn):
@@ -293,7 +320,7 @@ def _apply_slots(plan, request, slots, *, block_time):
             )
             patch.update(time_patch)
         else:
-            group, labels = _checked_files(state, slots.query, field, entries)
+            group, labels = _checked_files(state, slots, field, entries)
             patch[field] = _file_patch(group)
         missed.extend(labels)
     return plan.__class__.model_validate(
@@ -359,12 +386,13 @@ def _slot_relative_time(relative, request, slots, entries, interval):
     return interval, relative_literals(slots.query)
 
 
-def _checked_files(state, query, field, entries):
+def _checked_files(state, slots, field, entries):
+    query = slots.query
     kind = FormatCondition if field == "formats" else ExtensionCondition
     previous = getattr(state, field)
     blocked = cross_field_alternatives(query)
     edits, missed = _file_member_roles(
-        query, field, entries, blocked, previous
+        query, field, entries, blocked, previous, slots.format_withdrawals
     )
     try:
         group = apply_file_roles(previous, edits, kind)
@@ -397,7 +425,7 @@ def _checked_file_mode(group, field, query):
     return group.model_copy(update={"mode": "all"}) if together else group
 
 
-def _file_member_roles(query, field, entries, blocked, previous):
+def _file_member_roles(query, field, entries, blocked, previous, approved):
     optional = optional_members(query, field)
     subjects = format_subjects(query) if field == "formats" else ()
     required = (
@@ -409,10 +437,14 @@ def _file_member_roles(query, field, entries, blocked, previous):
     withdrawn = file_polarities(query, field)[1] if field == "formats" else ()
     for mention, role in entries:
         polarity = _file_member_polarity(query, mention, withdrawn)
-        veto = _file_veto(
-            mention, role, polarity, optional, subjects, previous
+        canceled = role == "withdraw" and set(mention.values) <= approved
+        veto = (
+            None
+            if canceled
+            else _file_veto(
+                mention, role, polarity, optional, subjects, previous
+            )
         )
-        canceled = field == "formats" and role == polarity == "withdraw"
         if veto or blocked and not canceled and role in _FILE_EDITS:
             missed.extend(_file_labels(mention, veto or role))
         elif role not in _FILE_EDITS and required.intersection(mention.values):
@@ -423,7 +455,9 @@ def _file_member_roles(query, field, entries, blocked, previous):
 
 
 def _file_member_polarity(query, mention, withdrawn):
-    start, end = mention.span
+    start, end = (
+        mention.spans[-1] if mention.field == "formats" else mention.span
+    )
     polarity = slot_conflict_polarity(query[:start], query[end:])
     if polarity != "exclude" and set(mention.values).intersection(withdrawn):
         return "withdraw"
@@ -432,17 +466,17 @@ def _file_member_polarity(query, mention, withdrawn):
 
 def _file_veto(mention, role, polarity, optional, subjects, previous):
     values = set(mention.values)
-    if role == "withdraw" and (
-        polarity == "withdraw" or not _file_satisfied(mention, role, previous)
-    ):
-        return None
+    if polarity == "exclude" and role != "exclude":
+        return polarity
+    if role == "withdraw":
+        satisfied = _file_satisfied(mention, role, previous)
+        if polarity == "withdraw" or not satisfied:
+            return None
     if role in _FILE_EDITS and (
         values.intersection(optional) or values.intersection(subjects)
     ):
         return role
     if polarity == "withdraw" and role != "withdraw":
-        return polarity
-    if polarity == "exclude" and role != "exclude":
         return polarity
     return None
 

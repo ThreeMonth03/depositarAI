@@ -664,6 +664,43 @@ def test_later_withdrawal_wins_over_first_occurrence_of_format(api):
     assert not disclosed(result)
 
 
+@pytest.mark.parametrize(
+    ("query", "name", "operation", "omitted"),
+    [
+        ("Show trade CSV files", "CSV", None, True),
+        ("Show clear PNG scans", "PNG", None, True),
+        ("也顯示清除 PNG 影像雜訊的資料", "PNG", None, True),
+        ("Lift the PNG restriction", "PNG", "keep", True),
+        ("解除 PNG 格式限制", "PNG", "set", True),
+        (
+            "Drop the PNG restriction. Actually no, only PNG",
+            "PNG",
+            "clear",
+            False,
+        ),
+        ("取消 PNG 限制，還是只要 PNG", "PNG", "relax", False),
+    ],
+)
+def test_format_withdrawal_requires_cue_and_planner_agreement(
+    api, query, name, operation, omitted
+):
+    decision = {"operation": operation, "source": "turn", "text": query}
+    result = typed_turn(
+        api,
+        query,
+        {"topic": "Tide gauge", "formats": {"include": [name]}},
+        ["include_only"],
+        action="refine",
+        topic=None,
+        decisions={"format": decision} if operation else None,
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["formats"]["include"] == [name]
+    assert disclosed(result) == (
+        [f"remove_included_format {name}"] if omitted else []
+    )
+
+
 def test_withdrawal_beyond_slot_limit_is_not_a_missing_inclusion(api):
     clause = "PNG 的檔案格式限制請拿掉"
     query = ", ".join(map(str, range(2001, 2014))) + "。" + clause

@@ -40,33 +40,38 @@ _NEGATIVE = (
     r"排除(?:清[單单])?(?:[換换改][成為为])?|除外|除了|不含|不要(?!只)|"
     r"不包括|不需要|不用|不必|不收|別(?:給我|用|要)|[无無]需|去掉|略[過过]"
 )
-_WITHDRAW_VERBS = r"withdraw|remove|undo|lift|cancel|rescind|clear"
+_WITHDRAW_VERBS = r"withdraw|remove|undo|lift|cancel|rescind"
 _WITHDRAW_CHINESE = r"撤[回銷销掉]|移除|拿掉|取消|解除|清除"
-_RESTRICTION_EN = r"restrictions?|limits?|requirements?|rules?|constraints?"
-_RESTRICTION_ZH = r"限制|[條条]件|要求|[規规]定"
+_RESTRICTION_EN = (
+    r"restrictions?|limits?|requirements?|rules?|constraints?|"
+    r"filters?|exclusions?"
+)
+_RESTRICTION_ZH = r"限制|限定|[篩筛][選选]|[條条]件|要求|[規规]定|排除"
 
 _WITHDRAW = (
-    rf"\b(?:(?:do not|don[’']t)\s+exclude|drop|discard|{_WITHDRAW_VERBS}|"
+    r"\b(?:(?:do not|don[’']t)\s+exclude|stop\s+excluding|drop|discard|"
+    rf"{_WITHDRAW_VERBS}|"
     r"forget(?:\s+about)?|no longer need|no need to exclude|instead\s+of|"
-    rf"in\s+place\s+of|trade)\b|(?:{_WITHDRAW_CHINESE})"
+    rf"in\s+place\s+of)\b|(?:{_WITHDRAW_CHINESE})"
     r"(?:\s*(?:排除|只(?:收|要|限)|[僅仅]限))?|"
     r"不(?:要|用|必)\s*排除|免排除|別再限制[為为]|[刪删](?:除|掉)"
 )
 _LEAD = re.compile(
-    rf"(?:(?P<negative>{_NEGATIVE})|(?P<withdraw>{_WITHDRAW}))"
+    rf"(?:(?P<negative>{_NEGATIVE})|(?P<withdraw>{_WITHDRAW})|"
+    r"(?P<ambiguous>\b(?:trade|clear)\b))"
     r"\s*(?:(?:the|my|any|all|of|against|on|for|to|only|files?|formats?|"
     rf"extensions?|suffixes?|exclusion|{_RESTRICTION_EN})\s+|"
-    r"(?:對|对|副[檔档]名)\s*)*$",
+    rf"(?:對|对|副[檔档]名|格式|{_RESTRICTION_ZH})\s*)*$",
     re.I,
 )
 _TAIL = re.compile(
     r"^\s*(?:(?:files?|formats?|suffix|extension|filters?)\s+|"
     r"[檔档]案?|文[件檔档]|格式|副[檔档]名)*\s*"
     r"(?:[（(]\s*|[;；]\s*這個請)?"
-    r"(?:(?P<withdraw>(?:先|就)?不(?:用|要|必)\s*排除|"
+    r"(?:(?P<withdraw>\bfilters?\s+anymore\b|(?:先|就)?不(?:用|要|必)\s*排除|"
     rf"(?:(?:-only\s+)?(?:{_RESTRICTION_EN})\s+)?"
     r"(?:(?:can|should|must)\s+be\s+|(?:is|are)\s+)?"
-    rf"\b(?:please\s+(?:{_WITHDRAW_VERBS}|drop)|"
+    rf"\b(?:please\s+(?:{_WITHDRAW_VERBS}|drop|clear)|"
     r"removed|dropped|withdrawn|lifted|cancel(?:l)?ed|cleared|"
     r"(?:\w+\s+)*?come\s+off|no\s+longer\s+(?:needed|required|wanted))\b|"
     r"(?:[從从](?:接[受纳納]|允[許许]|包含)的副[檔档]名)?"
@@ -88,6 +93,25 @@ _OUTSIDE = re.compile(r"\s*[以之]外")
 _NEGATION = re.compile(_NEGATIVE, re.I)
 _EXCEPTION = re.compile(r"\s*(?:except|other\s+than|rather\s+than|除了)", re.I)
 _PLURAL_TAIL = re.compile(r"都|\b(?:are|both)\b", re.I)
+_RESTRICTION = re.compile(
+    rf"\b(?:{_RESTRICTION_EN})\b|{_RESTRICTION_ZH}", re.I
+)
+_RESTRICTION_TAIL = re.compile(
+    rf"^\s*(?:-only\s+|(?:files?\s+)?formats?\s+|的\s*|(?:文件|[檔档]案)?格式\s*)*"
+    rf"(?:\b(?:{_RESTRICTION_EN})\b|{_RESTRICTION_ZH})",
+    re.I,
+)
+_COMMAND = re.compile(
+    r"(?:^|[,.!?;，。！？；]|\b(?:and|but|then)\b|但(?:是)?|[並并]且|然[後后])"
+    r"\s*(?:(?:please|just|now|(?:can|could|would) you)\s+|"
+    r"[請请幫帮先把]\s*)*$",
+    re.I,
+)
+_RESTATES = re.compile(
+    r"(?:\b(?:only|just|use|keep|include|want)\s+(?:the\s+)?|"
+    r"(?:[只僅仅](?:要|用|限|收)?|保留|改[要用]|使用)\s*)$",
+    re.I,
+)
 _OPTIONAL = re.compile(
     r"(?:\bwhether\s+or\s+not|\bregardless\s+of(?:\s+whether)?|"
     r"\bno\s+matter\s+(?:if|whether)|不[論论管]|無論|无论)"
@@ -166,7 +190,7 @@ def slot_conflict_polarity(before, after):
         return None
     cue = _member_cue(after, lead, has_next=False)
     if cue:
-        return "withdraw" if cue.lastgroup == "withdraw" else "exclude"
+        return "exclude" if cue.lastgroup == "negative" else "withdraw"
     return None
 
 
@@ -175,18 +199,38 @@ def file_polarities(query, field):
     text = file_evidence_text(query, field)
     tokens = sorted(_tokens(text, field))
     negative, withdrawn = set(), set()
-    for index, cue in _token_cues(text, tokens):
-        group = negative if cue.lastgroup == "negative" else withdrawn
-        group.update(tokens[index][1])
-    withdrawn.update(
-        value
-        for index, _, after in _token_contexts(text, tokens)
-        if index + 1 < len(tokens) and _REPLACED_MEMBER.fullmatch(after)
-        for value in tokens[index][1]
-    )
+    cues = dict(_token_cues(text, tokens))
+    for index, before, after in _token_contexts(text, tokens):
+        values = tokens[index][1]
+        cue = cues.get(index)
+        if cue and cue.lastgroup == "negative":
+            negative.update(values)
+            withdrawn.difference_update(values)
+        elif (cue and _scoped_withdrawal(cue, after)) or (
+            index + 1 < len(tokens) and _REPLACED_MEMBER.fullmatch(after)
+        ):
+            withdrawn.update(values)
+            negative.difference_update(values)
+        elif _RESTATES.search(before):
+            withdrawn.difference_update(values)
+            negative.difference_update(values)
     if field == "extensions":
         negative.update(_suffix_exclusions(text, tokens))
     return negative, withdrawn
+
+
+def _scoped_withdrawal(cue, after):
+    if _RESTRICTION.search(cue[0]) or _RESTRICTION_TAIL.match(after):
+        return True
+    if cue.lastgroup == "ambiguous":
+        return False
+    if cue.re is _TAIL:
+        return bool(
+            re.match(r"\s*(?:$|[,.;!?，。；！？)])", cue.string[cue.end() :])
+        )
+    if re.match(r"(?:instead|in place|no (?:longer|need))\b", cue[0], re.I):
+        return True
+    return bool(_COMMAND.search(cue.string, 0, cue.start()))
 
 
 def _suffix_exclusions(text, tokens):
