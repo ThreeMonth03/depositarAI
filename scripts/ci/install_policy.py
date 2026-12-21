@@ -21,6 +21,7 @@ INSTALLERS = {
     "scripts/ci/install-common.sh": {"download"},
     "scripts/ci/install-checkout-tests.sh": {"pip"},
     "scripts/ci/install-npm.sh": {"npm"},
+    "scripts/ci/install-os-packages.sh": {"apt", "apk"},
     "scripts/ci/install_python_profile.py": {"pip"},
 }
 TEXT_SUFFIXES = {

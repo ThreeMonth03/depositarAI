@@ -69,6 +69,22 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.selected(path), expected)
 
+    def test_os_package_lists_select_their_runtime_images(self):
+        cases = {
+            "alpine": {"public-edge", "session-redis", "web-nginx"},
+            "bookworm": {"conversation-api", "web"},
+            "noble": {
+                "filtered-embedding",
+                "scope-model",
+                "reranker",
+                "reranker-base",
+            },
+        }
+        for distro, expected in cases.items():
+            with self.subTest(distro=distro):
+                path = f"scripts/ci/os-packages/{distro}.packages"
+                self.assertEqual(self.selected(path), expected)
+
     def test_base_pin_files_select_the_built_image_and_base(self):
         self.assertEqual(
             self.selected("deploy/docker/opensearch/Dockerfile"),

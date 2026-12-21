@@ -13,7 +13,7 @@ says otherwise. See [Development](development.md) for environment setup.
 | JavaScript packages | Keep two scopes, `web/package-lock.json` and `scripts/ci/jscpd/package-lock.json`, with their adjacent `package.json` files. For example, `jscpd` belongs in the detector scope. | `scripts/ci/install-npm.sh` uses `npm ci`, which checks the manifest against its lock. `tests/unit/ci/test_dependency_versions.py` checks Dependabot coverage. The dependency-version check reports npm version splits for review. |
 | Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/tools.env`. For example, `install-hadolint.sh` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install-common.sh` verifies the downloaded bytes. |
 | Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `search/operations/dockerfile.py`. | `tests/unit/deployment/test_dockerfile_policy.py` checks the declarations, repeated references outside Dockerfiles, and registered exceptions. |
-| OS packages | Review the package pins with the base that uses them. For example, `deploy/docker/ci/Dockerfile` installs exact apt package versions from a dated Ubuntu snapshot. `deploy/docker/web-nginx/Dockerfile` has its own Alpine patch list. | `scripts/ci/install_policy.py` guards the existing install sites. Hadolint runs with `.hadolint.yaml`, which waives DL3008. The hosted `scan` job checks image contents with Trivy. The package lists still live in individual Dockerfiles. |
+| OS packages | Keep OS package versions in the distro lists under `scripts/ci/os-packages/`. For example, the API and web images share the Bookworm security floors. | `scripts/ci/pin_policy.py` validates the lists and rejects version literals at install sites. The hosted `scan` job checks the built images with Trivy. |
 | GitHub Actions | Put the full commit SHA on each external `uses:` entry. For example, the handbook workflow pins `actions/checkout` and puts the release version in a comment. | `tests/unit/ci/test_github_pins.py` checks that SHA-pinned uses of the same action agree. The `lint` job audits workflow and action YAML with Zizmor. |
 
 `scripts/ci/tools.env` also owns the standard Python and Node runtime versions.
@@ -23,6 +23,30 @@ tags match those versions. The reranker inherits Python 3.12 from its PyTorch
 base. The CI image uses Python 3.13 for checkout and handbook checks and its
 Ubuntu Python 3.12 for lint. The supported profile ranges are in
 `scripts/ci/python-profiles.json`.
+
+### OS package updates
+
+Use `scripts/ci/install-os-packages.sh` from each Dockerfile with a
+read-only bind mount of its distro list. Keep the installer and list in
+the build context inventory so both changes select the affected images
+for scanning.
+
+- The Ubuntu CI profile uses exact versions from a dated, signed Ubuntu
+  snapshot. Update the timestamp and requested versions together, rebuild
+  the CI image, and run `make ci-dev`. The snapshot also fixes the indexes
+  used to resolve transitive dependencies.
+- Runtime profiles contain only minimum fixed versions for security patches
+  still missing from pinned bases. Review the matching advisory and use the
+  distro's fixed version. APT upgrades the listed installed packages and
+  verifies the resulting versions. APK enforces the constraints when
+  resolving the Alpine packages. Exact pins on rolling indexes can disappear
+  when the distro publishes a replacement. Runtime rebuilds can take newer
+  package revisions, and releases promote the reviewed image digest.
+- Prefer the next compatible Dependabot base-digest refresh when it contains
+  the fixes. Compare the installed versions in every base using the profile
+  and remove covered entries. Remove an unused profile and its installer call
+  when the base digests cover the whole list. Require the hosted
+  `Container image security` result before merging.
 
 ### Dependabot and coordinated base updates
 
@@ -63,6 +87,7 @@ Review frozen OpenSearch inputs under the catalog recipe rules tracked in
 | Python | Call `scripts/ci/install-python-profile.sh --profile NAME --python INTERPRETER --prefix PREFIX`. The CI image uses `--profile docs` for MkDocs. For the editable checkout itself, use `scripts/ci/install-checkout-tests.sh --editable` as shown in [Development](development.md#run-individual-checks). | `scripts/ci/install_python_profile.py` checks the interpreter range, exports the lock offline with the selected interpreter, installs with `--no-deps --require-hashes` and wheels by default, and verifies the installed versions. `tests/unit/ci/test_install_python_profile.py` checks incompatible interpreters, altered hashes, and the handbook's locked build backend and jieba source build. |
 | npm | Run `bash scripts/ci/install-npm.sh web` or pass `scripts/ci/jscpd` for the detector. The installer accepts `--prefer-offline` to reuse downloads and disables package lifecycle scripts. | `tests/test_search_ci_scope.py` checks the install command and fixed flags. |
 | Standalone tools | Use the tool's `scripts/ci/install-*.sh` wrapper, for example `bash scripts/ci/install-hadolint.sh "$TOOLS_BIN"` with a caller-owned destination. Wrappers use the shared downloader and artifact verification. | `tests/unit/ci/test_install_common.py` exercises the shared helpers. `scripts/ci/install-common.sh` checks the artifact hash before installation. |
+| OS packages | Use `scripts/ci/install-os-packages.sh` with a distro list and a named profile. | `scripts/ci/install_policy.py` recognizes this installer as the owner of APT and APK install commands. |
 
 `scripts/ci/tool_policy.py` runs `scripts/ci/install_policy.py` in the
 `lint` job. It rejects new direct install commands such as `pip install`,

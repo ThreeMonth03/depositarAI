@@ -129,13 +129,17 @@ API_PATTERNS = (
     "search/reranker/*.py",
 )
 
+OS_INSTALLER = "scripts/ci/install-os-packages.sh"
+OS_PACKAGE_DIR = "scripts/ci/os-packages/"
+
+
 # The reviewed closure includes the COPY inputs and pinned bases.
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
         # The API ignore has broad patterns; its exact semantics are reviewed.
-        "dockerignore_sha256": "f6533e0379c97168eb54af1f5"
-        "fe4ec889133e517791373de82aa2e29c716bf51",
+        "dockerignore_sha256": "54684840fcee894c150ab9a6200354b53"
+        "ad25f2bc4dcf666ff031f042c133056",
         "base_stages": (
             ("uv-base", "ghcr.io/astral-sh/uv"),
             ("python-base", "python"),
@@ -156,6 +160,8 @@ RECIPES = {
             "search/operations/shared/__init__.py",
             "search/operations/shared/runtime_probe.py",
             "search/request_policy.py",
+            OS_INSTALLER,
+            "scripts/ci/os-packages/bookworm.packages",
         },
         "patterns": API_PATTERNS,
     },
@@ -211,26 +217,27 @@ BUILD_RECIPES.update(
         ),
         "filtered-embedding": BuildRecipe(
             "deploy/docker/ollama/Dockerfile",
-            "deploy/docker/ollama",
-            "filtered-embedding",
-            "filtered-embedding-base",
+            target="filtered-embedding",
+            base_stage="filtered-embedding-base",
+            inputs=(OS_INSTALLER, OS_PACKAGE_DIR + "noble.packages"),
         ),
         "scope-model": BuildRecipe(
             "deploy/docker/ollama/Dockerfile",
-            "deploy/docker/ollama",
-            "scope-model",
-            "scope-model-base",
+            target="scope-model",
+            base_stage="scope-model-base",
+            inputs=(OS_INSTALLER, OS_PACKAGE_DIR + "noble.packages"),
         ),
         "session-redis": BuildRecipe(
             "deploy/docker/redis/Dockerfile",
-            "deploy/docker/redis",
-            "session-redis",
-            "redis-base",
+            target="session-redis",
+            base_stage="redis-base",
+            inputs=(OS_INSTALLER, OS_PACKAGE_DIR + "alpine.packages"),
         ),
         "public-edge": BuildRecipe(
             RECIPES["web-nginx"]["dockerfile"],
             target="runtime-base",
             base_stage="runtime-base",
+            inputs=(OS_INSTALLER, OS_PACKAGE_DIR + "alpine.packages"),
         ),
         "resource-extractor": BuildRecipe(
             "deploy/docker/extractor/Dockerfile",
@@ -244,6 +251,7 @@ BUILD_RECIPES.update(
             RECIPES["reranker"]["dockerfile"],
             target="runtime-base",
             base_stage="runtime-base",
+            inputs=(OS_INSTALLER, OS_PACKAGE_DIR + "noble.packages"),
         ),
     }
 )

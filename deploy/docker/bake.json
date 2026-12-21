@@ -81,22 +81,22 @@
       "tags": ["depositar-opensearch-catalog:${IMAGE_TAG}"]
     },
     "filtered-embedding": {
-      "context": "deploy/docker/ollama",
-      "dockerfile": "Dockerfile",
+      "context": ".",
+      "dockerfile": "deploy/docker/ollama/Dockerfile",
       "target": "filtered-embedding",
       "platforms": ["linux/amd64"],
       "tags": ["depositar-ollama-embedding:${IMAGE_TAG}"]
     },
     "scope-model": {
-      "context": "deploy/docker/ollama",
-      "dockerfile": "Dockerfile",
+      "context": ".",
+      "dockerfile": "deploy/docker/ollama/Dockerfile",
       "target": "scope-model",
       "platforms": ["linux/amd64"],
       "tags": ["depositar-ollama-gpu:${IMAGE_TAG}"]
     },
     "session-redis": {
-      "context": "deploy/docker/redis",
-      "dockerfile": "Dockerfile",
+      "context": ".",
+      "dockerfile": "deploy/docker/redis/Dockerfile",
       "target": "session-redis",
       "platforms": ["linux/amd64"],
       "tags": ["depositar-session-redis:${IMAGE_TAG}"]

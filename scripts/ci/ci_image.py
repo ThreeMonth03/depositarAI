@@ -24,6 +24,7 @@ from scripts.ci import ci_cache
 ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
 TOOLS = Path("scripts/ci/tools.env")
+OS_PACKAGES = Path("scripts/ci/os-packages/noble.packages")
 DOCKERIGNORE = DOCKERFILE.with_suffix(".dockerignore")
 BOOTSTRAP = Path("scripts/ci/ci-image-env.sh")
 BOOTSTRAP_INVENTORY = BOOTSTRAP.with_name("ci_image_inventory.py")
@@ -122,7 +123,9 @@ def image_key(root: Path) -> str:
         path.relative_to(root)
         for path in (root / "scripts/ci").glob("install-*.sh")
     )
-    return files_digest(root, (DOCKERFILE, DOCKERIGNORE, TOOLS, *installers))
+    return files_digest(
+        root, (DOCKERFILE, DOCKERIGNORE, TOOLS, OS_PACKAGES, *installers)
+    )
 
 
 def tag(root: Path) -> str:

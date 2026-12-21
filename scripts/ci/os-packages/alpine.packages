@@ -1,0 +1,9 @@
+[redis]
+busybox-binsh>=1.37.0-r24
+busybox>=1.37.0-r24
+ssl_client>=1.37.0-r24
+
+[nginx]
+busybox-binsh>=1.37.0-r35
+busybox>=1.37.0-r35
+ssl_client>=1.37.0-r35
