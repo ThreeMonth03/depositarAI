@@ -71,9 +71,8 @@ BUILD_FILES = (
     "deploy/docker/opensearch/opensearch_healthcheck.py",
 )
 
-# These bytes determine the persisted documents, chunks, vectors, projection
-# and access policy. App/UI/gateway commits do not change this recipe. Keep the
-# original catalog revision on plans, images and journals when reusing data.
+# The legacy Compose recipe covers persisted data and index behavior.
+# Retained plans, images and journals keep their original catalog revision.
 DATA_FILES = (
     "search/catalog/geometry_limits.py",
     "search/catalog/spatial.py",
@@ -1154,7 +1153,7 @@ def _prepare_or_load(
         os.close(state_fd)
 
 
-def service_context(service):
+def service_context(service, *, expected_recipe_version: int | None = None):
     """Load the sealed bundle for a caller-verified Kubernetes runtime."""
     return dict(
         service=service,
@@ -1162,6 +1161,7 @@ def service_context(service):
         bundle=CatalogBundle.load(
             storage.real_path(Path(service["bundle"])),
             expected_manifest_sha256=service["manifest_sha256"],
+            expected_recipe_version=expected_recipe_version,
         ),
         compose=service["embedding"],
         root=Path(service["state"]),

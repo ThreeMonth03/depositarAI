@@ -46,6 +46,11 @@ _UNRESOLVED_FORMATS = frozenset(
 )
 
 
+def _declared_format_token(value: str) -> str:
+    token = value.strip().upper().removeprefix(".")
+    return canonical_format(value) or token
+
+
 def _declared(value):
     """Map one CKAN-declared format to (allowed name or None, proves format).
 
@@ -55,8 +60,7 @@ def _declared(value):
     """
     if not isinstance(value, str):
         raise ValueError("declared format must be text")
-    token = value.strip().upper().removeprefix(".")
-    token = canonical_format(value) or token
+    token = _declared_format_token(value)
     if token == "GEOTIFF":
         token = "TIFF"
     if token in FORMATS:

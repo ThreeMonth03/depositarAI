@@ -374,7 +374,9 @@ def stage(cluster, cfg, active, candidate, bundle, work):
         "vector_chunk_count": candidate["chunks"],
         "known_id": candidate["known_id"],
     }
-    context = backend.service_context(service)
+    context = backend.service_context(
+        service, expected_recipe_version=RECIPE_VERSION
+    )
     context["generation"] = candidate["generation"]
     result = vectors.build(
         None,

@@ -79,6 +79,10 @@ class IndexFilterTests(unittest.TestCase):
         self.assertEqual(projected["extensions"], ["abc123"])
         self.assertIs(projected["extensions_complete"], True)
 
+    def test_legacy_capture_recovers_supplemental_declared_formats(self):
+        document = {"resource_declared_formats": [" .GEOTIF ", " CSV "]}
+        self.assertEqual({"GEOTIFF"}, supplemental_formats(document))
+
     def test_added_formats_match_verified_suffixes_and_declarations(self):
         url = "https://example.test/dataset/example"
         for name, label, suffix in (

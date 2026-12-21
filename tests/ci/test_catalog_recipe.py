@@ -12,6 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts.ci import catalog_summary
 from scripts.ci.catalog_recipe_output import build_sample, sample_digest
 from scripts.ci.catalog_summary import (
     IDENTITY,
@@ -34,7 +35,7 @@ from search.catalog.codec import (
     verify_bundle_identity,
 )
 from search.catalog.policy import recipe_source_identity, valid_bundle_builder
-from search.operations.catalog import chunks, reuse
+from search.operations.catalog import backend, chunks, reuse
 from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
@@ -113,6 +114,29 @@ def _replace(path, before, after):
     path.write_text(original.replace(before, after, 1), encoding="utf-8")
 
 
+def test_changed_projection_requires_bump(recipe_repo, monkeypatch, capsys):
+    root, base = recipe_repo
+    source = "search/planning/predicates.py"
+    _replace(
+        root / source,
+        'result["language_known"] = bool(effective_languages(result))',
+        'result["language_known"] = not bool(effective_languages(result))',
+    )
+    head = _commit(root, "Change indexed language flag")
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("CI_BASE_SHA", base)
+    monkeypatch.setenv("CI_HEAD_SHA", head)
+    monkeypatch.setattr(sys, "argv", ["catalog_summary.py"])
+    catalog_summary.main()
+    report = capsys.readouterr().out
+    assert f"({RECIPE_VERSION} → {RECIPE_VERSION})" in report
+    assert f"- `{source}`" in report
+
+    result = _check(root, base, head)
+    assert result.returncode != 0
+    assert "sample output changed" in result.stderr
+
+
 def test_query_and_operator_comment_edits_keep_version(recipe_repo):
     root, base = recipe_repo
     path = root / "search/operations/metadata/sync.py"
@@ -129,7 +153,13 @@ def test_query_and_operator_comment_edits_keep_version(recipe_repo):
 
 
 @pytest.mark.parametrize(
-    "path", [STOPWORDS, OPENSEARCH_SETTINGS, OPENSEARCH_DOCKERFILE]
+    "path",
+    [
+        STOPWORDS,
+        OPENSEARCH_SETTINGS,
+        OPENSEARCH_DOCKERFILE,
+        "deploy/docker/opensearch/.dockerignore",
+    ],
 )
 def test_opensearch_analysis_changes_require_bump(
     recipe_repo, path, monkeypatch
@@ -137,7 +167,7 @@ def test_opensearch_analysis_changes_require_bump(
     root, base = recipe_repo
     monkeypatch.chdir(root)
     target = root / path
-    source = target.read_text(encoding="utf-8")
+    source = target.read_text(encoding="utf-8") if target.exists() else ""
     if path == OPENSEARCH_DOCKERFILE:
         source, edits = re.subn(
             r"(?<=@sha256:)[0-9a-f]{64}", "f" * 64, source, count=1
@@ -150,7 +180,7 @@ def test_opensearch_analysis_changes_require_bump(
     target.write_text(source, encoding="utf-8")
     head = _commit(root, "Update OpenSearch input")
     with pytest.raises(
-        ValueError, match="OpenSearch analysis files or its base"
+        ValueError, match="OpenSearch image inputs or analysis files"
     ):
         check_recipe(base, head, lambda: SAMPLE_SHA256)
 
@@ -164,6 +194,29 @@ def test_opensearch_analysis_changes_require_bump(
         RECIPE_VERSION + 1,
         SAMPLE_SHA256,
     )
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("USER 1000:1000", "USER 1001:1001"),
+        ("# syntax=docker/dockerfile:1.0", "# syntax=docker/dockerfile:1.1"),
+        ("RUN <<EOF\ntrue\nEOF", "RUN <<EOF\nfalse\nEOF"),
+    ],
+)
+def test_opensearch_build_instruction_changes_require_bump(
+    recipe_repo, monkeypatch, before, after
+):
+    root, base = recipe_repo
+    monkeypatch.chdir(root)
+    dockerfile = root / OPENSEARCH_DOCKERFILE
+    if before not in dockerfile.read_text():
+        dockerfile.write_text(before + "\n" + dockerfile.read_text())
+        base = _commit(root, "Add Dockerfile fixture instruction")
+    _replace(dockerfile, before, after)
+    head = _commit(root, "Change Dockerfile instruction")
+    with pytest.raises(ValueError, match="needs a version bump"):
+        check_recipe(base, head, lambda: SAMPLE_SHA256)
 
 
 @pytest.mark.parametrize(
@@ -368,6 +421,24 @@ def test_writer_rejects_oversized_embedding_identity():
     oversized = chunks.embedding_identity({})._replace(model="界" * 180)
     with pytest.raises(BundleError, match="catalog embedding identity"):
         gzip_embedding_field(oversized)
+
+
+def test_writer_context_admits_the_bundle_recipe_version(tmp_path):
+    built = build_sample(tmp_path)
+    service = {
+        "bundle": built["bundle_path"],
+        "manifest_sha256": built["manifest_sha256"],
+        "state": str(tmp_path),
+        "embedding": {},
+    }
+    context = backend.service_context(
+        service, expected_recipe_version=RECIPE_VERSION
+    )
+    assert context["bundle"].bundle_id == built["bundle_id"]
+    with pytest.raises(BundleError, match="recipe version mismatch"):
+        backend.service_context(
+            service, expected_recipe_version=RECIPE_VERSION + 1
+        )
 
 
 def test_sealed_manifest_requires_a_line_terminator():

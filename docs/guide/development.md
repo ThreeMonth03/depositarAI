@@ -422,10 +422,10 @@ The PR gate compares the offline sample's output with the digest recorded in
 extension evidence, date ranges, inferred labels, geometry limits and
 fallback, and text near the aggregate projection limit. It runs the builder
 and reader, OpenSearch projection and schema, chunking, embedding request
-encoding, and the writer with fixture vectors. The gate also requires a version
-bump for changes to the OpenSearch dictionaries, `opensearch.yml`, or base
-image reference. Query-only behavior and editorial Python and Dockerfile
-edits can keep the current version.
+encoding, and the writer with fixture vectors. Changes to OpenSearch build
+instructions, build context inputs, or analysis files require a version bump.
+Query-only behavior and editorial Python and Dockerfile edits can keep the
+current version.
 
 For an intentional recipe change, increment `RECIPE_VERSION` and run
 `python3 -B -m scripts.ci.catalog_recipe_output` to compute the new digest.
