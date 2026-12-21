@@ -20,9 +20,8 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import ci_cache
-from search.operations.shared.paths import repository_root
 
-ROOT = repository_root()
+ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
 TOOLS = Path("scripts/ci/tools.env")
 OS_PACKAGES = Path("scripts/ci/os-packages/noble.packages")

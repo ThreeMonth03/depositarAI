@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from scripts.ci import search_syntax
 from scripts.ci.python_size import GATES, baseline_path, inventory
 from search.operations.shared.paths import repository_root
 
@@ -43,6 +44,8 @@ class PythonGateTests(unittest.TestCase):
         self.git("config", "user.email", "fixture@example.test")
         self.git("config", "commit.gpgsign", "false")
         self.git("commit", "--allow-empty", "--quiet", "-m", "base")
+        for folder in ("scripts", "tests", "deploy"):
+            self.write(f"{folder}/scope_probe.py", "# Scope fixture.\n")
         self.base = self.git("rev-parse", "HEAD").strip()
 
     def git(self, *args):
@@ -112,6 +115,9 @@ class PythonGateTests(unittest.TestCase):
 
     def test_new_function_at_limit_and_over_limit(self):
         self.baseline(COGNITIVE, {})
+        result = self.run_gate(COGNITIVE)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("No tracked Python source in: search", result.stderr)
         self.write(SOURCE, nested_function(5))
         self.assertEqual(self.run_gate(COGNITIVE).returncode, 0)
         self.write(
@@ -159,6 +165,20 @@ class PythonGateTests(unittest.TestCase):
         self.assertEqual(entries[SOURCE]["outer::calculate"], 21)
 
     def test_new_module_at_limit_and_over_limit(self):
+        for script in search_syntax.SCRIPTS:
+            self.write(script, "# Staged syntax fixture.\n")
+        self.write(SOURCE, "# Source syntax fixture.\n")
+        syntax = [sys.executable, str(Path(search_syntax.__file__))]
+        result = subprocess.run(syntax, cwd=self.repo, capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"No Python source in: deploy/docker", result.stderr)
+        self.write("deploy/docker/probe.py", "# Deployment syntax fixture.\n")
+        result = subprocess.run(syntax, cwd=self.repo, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.repo / "deploy/docker/untracked.py").write_text("bad syntax!\n")
+        result = subprocess.run(syntax, cwd=self.repo, capture_output=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"untracked.py", result.stderr)
         self.baseline(LENGTH, {})
         self.write("tests/test_large.py", "# fixture\n" * 1001)
         self.write(SOURCE, "# line\n" * 999 + "# final line without newline")

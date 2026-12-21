@@ -6,7 +6,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.ci import container_inventory, container_scan, container_scope
 
@@ -124,6 +127,24 @@ class ScopeTests(unittest.TestCase):
         for path in container_scope.FULL_SCAN_PATHS:
             with self.subTest(path=path):
                 self.assertEqual(self.selected(path), self.names)
+
+    def test_cli_rejects_stale_scope_paths(self):
+        stderr = StringIO()
+        with (
+            patch.object(sys, "argv", ["container_scope"]),
+            patch.object(container_scope, "FULL_SCAN_PATHS", {"missing/full"}),
+            patch.object(
+                container_scope, "PYTHON_LOCK_PATHS", {"missing/lock"}
+            ),
+            redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as error,
+        ):
+            container_scope.main()
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn(
+            "Scope paths match no file: missing/full, missing/lock",
+            stderr.getvalue(),
+        )
 
     def partition(self, root, names):
         reports = root / "reports"

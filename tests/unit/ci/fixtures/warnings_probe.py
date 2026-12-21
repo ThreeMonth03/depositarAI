@@ -2,6 +2,10 @@
 
 import warnings
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def test_first_party_deprecation():
     warnings.warn(

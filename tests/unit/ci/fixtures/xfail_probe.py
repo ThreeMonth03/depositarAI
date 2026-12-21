@@ -2,6 +2,8 @@
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.xfail(reason="intentional strict-xfail probe")
 def test_unexpected_pass():

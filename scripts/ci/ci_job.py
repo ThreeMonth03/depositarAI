@@ -18,7 +18,6 @@ if __package__ in {None, ""}:
 
 from scripts.ci.ci_invocation import record_invocation
 from scripts.ci.ci_test_counts import COUNTS_PREFIX
-from search.operations.shared.paths import repository_root
 
 MANIFEST = Path("scripts/ci/jobs.toml")
 TEST_RUNNERS = ("pytest", "unittest", "node", "playwright")
@@ -139,7 +138,7 @@ def shell_argv(command: str, *, local: bool) -> list[str]:
 
 
 def run(args: argparse.Namespace) -> int:
-    jobs = manifest(repository_root())
+    jobs = manifest(Path(__file__).resolve().parents[2])
     if args.id not in jobs:
         raise ValueError(f"unknown CI job ID {args.id!r}")
     job = jobs[args.id]

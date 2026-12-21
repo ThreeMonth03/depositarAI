@@ -391,6 +391,14 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 )
 
     def test_shared_inputs_and_uncertain_diffs_keep_all_gates(self):
+        self.scope.validate_scopes(ROOT)
+        with (
+            patch.dict(
+                self.scope.PATH_SCOPES, {"docs": ("missing-directory/**",)}
+            ),
+            self.assertRaisesRegex(ValueError, "missing-directory"),
+        ):
+            self.scope.validate_scopes(ROOT)
         for path in (
             "dependencies/uv.lock",
             "Makefile",

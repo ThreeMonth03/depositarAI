@@ -60,6 +60,43 @@ class ToolPolicyTests(unittest.TestCase):
     def test_repository_passes_tool_policy(self):
         self.assertEqual(list(tool_policy.repository_errors()), [])
 
+    def test_scope_patterns_match_whole_paths(self):
+        project = {
+            "tool": {
+                "basedpyright": {"include": ["search"], "strict": ["search"]},
+                "coverage": {"report": {"include": ["missing/**"]}},
+            }
+        }
+        ruff = {
+            "lint": {
+                "per-file-ignores": {
+                    "search/**/example.py": [],
+                    "search/**/nested.py": [],
+                    "search/*/nested.py": [],
+                    "example.py": [],
+                }
+            },
+            "per-file-target-version": {"search/[e]xample.py": "py312"},
+        }
+        self.assertEqual(
+            list(
+                tool_policy.scope_errors(
+                    project,
+                    ruff,
+                    [
+                        Path("search/example.py"),
+                        Path("search/a/b/nested.py"),
+                    ],
+                )
+            ),
+            [
+                "coverage.include: 'missing/**' matches no tracked file",
+                "ruff.per-file-ignores: 'search/*/nested.py'"
+                " matches no tracked file",
+                "ruff.per-file-ignores: 'example.py' matches no tracked file",
+            ],
+        )
+
     def test_development_guide_uses_shared_installers(self):
         path = "docs/guide/development.md"
         source = (repository_root() / path).read_text()

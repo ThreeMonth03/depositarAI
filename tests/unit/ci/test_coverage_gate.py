@@ -52,6 +52,25 @@ def test_summary_and_status(
     assert "Total line coverage: **75%**" in summary.read_text()
 
 
+def test_gate_rejects_include_without_matching_file(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    Path("scripts/ci").mkdir(parents=True)
+    Path("scripts/ci/live.py").touch()
+    Path("search/empty.py").mkdir(parents=True)
+    monkeypatch.setattr(
+        gate.sys, "argv", ["gate", str(tmp_path), "base", "75", "--local"]
+    )
+    assert gate.main() == 1
+    assert (
+        "Coverage include 'search/**/*.py' matches no file"
+        in capsys.readouterr().err
+    )
+    Path("search/top_level.py").touch()
+    gate.require_coverage_sources()
+
+
 def test_review_only_excludes_its_file(monkeypatch, tmp_path):
     entry = registry.Entry(f"42 {PATH}", 913, TODAY)
     monkeypatch.setattr(
@@ -196,6 +215,8 @@ def test_local_gate_omits_uncovered_lines_bound_to_docker_lane(
     monkeypatch, tmp_path, capsys
 ):
     monkeypatch.chdir(tmp_path)
+    Path("scripts/ci").mkdir(parents=True)
+    Path("scripts/ci/live.py").touch()
     monkeypatch.setattr(
         gate,
         "manifest",

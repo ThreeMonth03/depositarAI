@@ -125,6 +125,17 @@ class DuplicationTests(unittest.TestCase):
         self.baseline = self.repo / duplication.BASELINE
         self.write(duplication.BASELINE, "{}\n")
         self.write("search/original.py", PYTHON)
+        for path in (
+            ".github/workflows/scope.yml",
+            "deploy/scope.yaml",
+            "scripts/scope.py",
+            "tests/scope.py",
+            "web/src/scope.test.ts",
+            "web/src/scope.ts",
+            "web/tests/scope.ts",
+            "web/acceptance/scope.ts",
+        ):
+            self.write(path, "")
         self.commit()
 
     def git(self, *args):
@@ -343,3 +354,12 @@ class DuplicationTests(unittest.TestCase):
         self.write("search/untracked.py", PYTHON)
         result = self.run_ratchet(base)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        (self.repo / "web/acceptance/scope.ts").unlink()
+        self.commit()
+        self.write("web/acceptance/untracked.ts", TYPESCRIPT)
+        result = self.run_ratchet(base)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(
+            "No tracked duplication source in: web/acceptance", result.stderr
+        )

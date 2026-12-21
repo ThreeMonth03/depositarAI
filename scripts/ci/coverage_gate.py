@@ -15,6 +15,7 @@ from scripts.ci.ci_job import manifest
 from scripts.ci.exception_registry import Repository
 
 MINIMUM = 80
+INCLUDED = ("search/**/*.py", "scripts/**/*.py")
 EXCLUDED = (
     "*/test/*",
     "*/tests/*",
@@ -31,6 +32,12 @@ EXCLUDED = (
 )
 
 
+def require_coverage_sources():
+    for pattern in INCLUDED:
+        if not any(path.is_file() for path in Path().glob(pattern)):
+            raise ValueError(f"Coverage include {pattern!r} matches no file")
+
+
 def diff_report(directory, base, output, *, minimum, excluded=()):
     report = directory / output
     report.unlink(missing_ok=True)
@@ -45,8 +52,7 @@ def diff_report(directory, base, output, *, minimum, excluded=()):
             "--ignore-unstaged",
             "--quiet",
             "--include",
-            "search/**/*.py",
-            "scripts/**/*.py",
+            *INCLUDED,
             "--exclude",
             *EXCLUDED,
             *excluded,
@@ -184,6 +190,7 @@ def main():
     parser.add_argument("--local", action="store_true")
     args = parser.parse_args()
     try:
+        require_coverage_sources()
         with ExitStack() as stack:
             summary = sys.stdout
             if not args.local:
