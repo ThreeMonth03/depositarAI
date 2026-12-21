@@ -14,7 +14,6 @@ from search.operations.deployment.public_entry import redis_disk
 from search.operations.deployment.public_entry.antibot import (
     INGRESS,
     pinned_edge,
-    render_antibot,
 )
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
@@ -28,6 +27,7 @@ from search.operations.image_recipes import REDIS_BASE
 from search.operations.shared.container_logging import logging_config
 from search.web.origin import NATIVE_PUBLIC_VERSION
 from tests.support import public_entry_modes as modes
+from tests.support.public_entry_antibot import render_antibot
 
 
 def _mount(source, target, *, read_only=True):

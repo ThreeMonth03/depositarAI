@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from search.operations import cli, config, doctor, state
-from search.operations.deployment import edge_tls, tls, tls_expiry
+from search.operations.deployment import tls, tls_expiry
 from tests.unit.deployment.test_composition import product
 
 NATIVE_ROLES = {
@@ -24,7 +24,6 @@ NATIVE_ROLES = {
     "native_gateway",
     "native_ca",
 }
-ORIGIN_ROLES = {"origin_server", "origin_vm_client_ca", "origin_server_ca"}
 VM_ROLES = {
     "vm_server",
     "vm_client",
@@ -141,27 +140,6 @@ class TLSExpiryTests(unittest.TestCase):
             pass
         return configured
 
-    def write_origin(self, configured):
-        origin = configured.state_root / edge_tls.STATE
-        generation = origin / ("a" * 64)
-        origin.mkdir(mode=0o700)
-        generation.mkdir(mode=0o700)
-        self.write_private_json(
-            origin / edge_tls.ACTIVE,
-            {
-                "generation": generation.name,
-                "image": "sha256:" + "b" * 64,
-                "network": "c" * 64,
-                "container": "d" * 64,
-            },
-        )
-        (generation / "server.crt").write_bytes(
-            self.certificates["native-gateway.pem"]
-        )
-        (generation / "vm-ca.crt").write_bytes(self.certificates["ca.pem"])
-        self.write_key(generation / "server.key")
-        return origin
-
     def run_cli(
         self,
         command,
@@ -226,20 +204,25 @@ class TLSExpiryTests(unittest.TestCase):
         self.assertEqual(row["key_status"], status)
 
     def test_key_missing_from_current_generation(self):
-        configured = self.configured_product()
-        origin = self.write_origin(configured)
-        key = origin / ("a" * 64) / "server.key"
-        previous = origin / ("b" * 64)
+        current = self.vm / ("generation-" + "a" * 32)
+        previous = self.vm / ("generation-" + "b" * 32)
+        current.mkdir()
         previous.mkdir()
-        key.rename(previous / key.name)
-
-        rows = tls_expiry.product_expiry(configured)
-        self.assert_key(rows, "origin_server", "tls_key_missing")
+        self.write_vm(current)
+        (self.vm / "current").symlink_to(current.name)
+        key = current / "server.key"
+        self.write_key(previous / key.name)
+        self.assert_key(
+            tls_expiry.vm_expiry(self.vm), "vm_server", "tls_key_missing"
+        )
 
         # A hard link still associates the key with the previous generation.
         os.link(previous / key.name, key)
-        rows = tls_expiry.product_expiry(configured)
-        self.assert_key(rows, "origin_server", "tls_key_generation_mismatch")
+        self.assert_key(
+            tls_expiry.vm_expiry(self.vm),
+            "vm_server",
+            "tls_key_generation_mismatch",
+        )
 
     def test_key_rejects_symlink_and_non_regular_file(self):
         configured = self.configured_product()
@@ -302,7 +285,7 @@ class TLSExpiryTests(unittest.TestCase):
     def test_cli_reports_validate_all_local_key_roles_without_opening_keys(
         self,
     ):
-        self.write_origin(self.configured_product())
+        self.configured_product()
         generation = self.vm / ("generation-" + "a" * 32)
         generation.mkdir()
         self.write_vm(generation)
@@ -313,7 +296,6 @@ class TLSExpiryTests(unittest.TestCase):
             "native_public_edge",
             "native_public_entry",
             "native_gateway",
-            "origin_server",
             "vm_server",
             "vm_client",
         }
@@ -337,7 +319,7 @@ class TLSExpiryTests(unittest.TestCase):
                     self.assertFalse(str(call.args[0]).endswith(".key"))
 
     def test_cli_reports_key_error_alongside_valid_certificate(self):
-        self.write_origin(self.configured_product())
+        self.configured_product()
         self.write_vm(self.vm)
         (self.native / "native-gateway.key").chmod(0o640)
         for command in ("doctor", "status"):
@@ -349,7 +331,7 @@ class TLSExpiryTests(unittest.TestCase):
                 self.assert_key(rows, "native_gateway", "tls_key_unsafe_mode")
 
     def test_cli_combines_local_vm_key_checks_with_public_ca_copies(self):
-        self.write_origin(self.configured_product())
+        self.configured_product()
         self.write_vm(self.vm)
         for name in ("server.key", "client.key"):
             self.write_key(self.vm / name)
@@ -425,7 +407,7 @@ class TLSExpiryTests(unittest.TestCase):
                 self.assertEqual(row["remaining_days"], remaining.days)
 
     def test_both_cli_reports_include_the_inclusive_thresholds(self):
-        self.write_origin(self.configured_product())
+        self.configured_product()
         self.write_vm(self.vm)
         for days, status in ((21, "warning"), (7, "error")):
             now = self.deadline - timedelta(days=days)
@@ -447,7 +429,6 @@ class TLSExpiryTests(unittest.TestCase):
 
     def test_vm_public_snapshot_and_ca_bundle(self):
         configured = self.configured_product()
-        self.write_origin(configured)
         selected = self.vm / ("generation-" + "a" * 32)
         selected.mkdir()
         self.write_vm(selected)
@@ -458,10 +439,7 @@ class TLSExpiryTests(unittest.TestCase):
         rows = tls_expiry.product_expiry(configured, self.vm)
         self.assertEqual(
             {row["role"] for row in rows},
-            NATIVE_ROLES
-            | ORIGIN_ROLES
-            | VM_ROLES
-            | {"vm_origin_ca_chain_2", "origin_server_ca_chain_2"},
+            NATIVE_ROLES | VM_ROLES | {"vm_origin_ca_chain_2"},
         )
         self.assertTrue(all(row["status"] == "ok" for row in rows))
         for role in ("vm_server", "vm_client"):
@@ -471,27 +449,17 @@ class TLSExpiryTests(unittest.TestCase):
 
     def test_missing_vm_snapshot_warns_for_each_remote_role(self):
         configured = self.configured_product()
-        self.write_origin(configured)
         rows = {r["role"]: r for r in tls_expiry.product_expiry(configured)}
-        self.assertEqual(set(rows), NATIVE_ROLES | ORIGIN_ROLES | VM_ROLES)
-        for role in VM_ROLES | {"origin_server_ca"}:
+        self.assertEqual(set(rows), NATIVE_ROLES | VM_ROLES)
+        for role in VM_ROLES:
             self.assert_diagnostic(
                 rows, role, "tls_vm_inventory_unavailable", status="warning"
             )
 
-    def test_active_origin_is_inventoried_without_office_profile(self):
-        configured = self.configured_product()
-        self.write_origin(configured)
-        configured = replace(configured, native_public_entry=None)
-        rows = {r["role"]: r for r in tls_expiry.product_expiry(configured)}
-        self.assertEqual(set(rows), ORIGIN_ROLES | VM_ROLES)
-        self.assertEqual(rows["origin_server"]["status"], "ok")
-
     def test_doctor_and_status_report_missing_invalid_and_unreadable_files(
         self,
     ):
-        configured = self.configured_product()
-        self.write_origin(configured)
+        self.configured_product()
         self.write_vm(self.vm)
         (self.vm / "origin-ca.crt").unlink()
         (self.native / "public-edge.pem").write_bytes(b"internal.example.test")
@@ -500,12 +468,9 @@ class TLSExpiryTests(unittest.TestCase):
         for command in ("doctor", "status"):
             with self.subTest(command=command):
                 rows = {r["role"]: r for r in self.run_cli(command)}
-                self.assertEqual(
-                    set(rows), NATIVE_ROLES | ORIGIN_ROLES | VM_ROLES
-                )
-                self.assertEqual(rows["origin_server"]["status"], "ok")
+                self.assertEqual(set(rows), NATIVE_ROLES | VM_ROLES)
                 self.assert_diagnostic(
-                    rows, "origin_server_ca", "tls_certificate_missing"
+                    rows, "vm_origin_ca", "tls_certificate_missing"
                 )
                 self.assert_diagnostic(
                     rows, "native_public_edge", "tls_certificate_invalid"
@@ -522,8 +487,7 @@ class TLSExpiryTests(unittest.TestCase):
                     self.assertNotIn(secret, serialized)
 
     def test_doctor_and_status_report_selector_failures_for_every_role(self):
-        origin = self.write_origin(self.configured_product())
-        (origin / edge_tls.ACTIVE).write_text("[" * 2500, encoding="ascii")
+        self.configured_product()
         selector = self.vm / "current"
         for target, code in (
             ("generation-" + "b" * 32, "tls_inventory_missing"),
@@ -533,13 +497,7 @@ class TLSExpiryTests(unittest.TestCase):
             for command in ("doctor", "status"):
                 with self.subTest(command=command, code=code):
                     rows = {r["role"]: r for r in self.run_cli(command)}
-                    self.assertEqual(
-                        set(rows), NATIVE_ROLES | ORIGIN_ROLES | VM_ROLES
-                    )
-                    for role in VM_ROLES | {"origin_server_ca"}:
+                    self.assertEqual(set(rows), NATIVE_ROLES | VM_ROLES)
+                    for role in VM_ROLES:
                         self.assert_diagnostic(rows, role, code)
-                    for role in {"origin_server", "origin_vm_client_ca"}:
-                        self.assert_diagnostic(
-                            rows, role, "tls_inventory_invalid"
-                        )
             selector.unlink()

@@ -31,7 +31,6 @@ from search.transport.concurrency import AIConcurrency
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web import site_notice
 from search.web.origin import validate_origin
-from tests.support.public_entry_compose import render_public_entry
 
 ROOT = Path(__file__).resolve().parents[4]
 DEPLOY = ROOT / "deploy"
@@ -259,6 +258,7 @@ def private_plans(test):
 
 def plan_services(config):
     from search.operations.deployment import composition
+    from tests.support.public_entry_compose import render_public_entry
     from tests.support.session_store_compose import render_sessions
     from tests.unit.deployment.test_composition import (
         INFERENCE_SOURCE,
@@ -416,6 +416,7 @@ class AssetsTests(unittest.TestCase):
                 self.assertIn('save ""', assets[settings]["redis.conf"])
 
     def test_native_assets_keep_tls_and_quota_policy(self):
+        from tests.support.public_entry_compose import render_public_entry
 
         config = private_plans(self)
         with patch.object(tls, "certificate_serial", return_value="AA"):

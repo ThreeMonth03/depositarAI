@@ -17,12 +17,12 @@ from urllib.error import HTTPError
 import pytest
 
 from search.operations.deployment.public_entry.antibot import (
-    ANUBIS_IMAGE,
     INGRESS,
     NETWORK,
-    render_antibot,
 )
+from search.operations.image_recipes import ANUBIS_IMAGE
 from search.tests.public_entry import fixture
+from tests.support.public_entry_antibot import render_antibot
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 

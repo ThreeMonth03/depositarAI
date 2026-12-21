@@ -2,7 +2,6 @@
 
 import os
 import re
-from pathlib import Path
 from shlex import join
 
 from search.operations.deployment.edge_tls_assets import LOOPBACK, port_number
@@ -21,8 +20,7 @@ def _read_settings(fd, name):
     common = {"ssh_target", "ssh_port", "forward_port"}
     if (
         type(settings) is not dict
-        or set(settings)
-        not in (common | {"state_root"}, common | {"k3s_origin_port"})
+        or set(settings) != common | {"k3s_origin_port"}
         or type(settings["ssh_target"]) is not str
         or not TARGET.fullmatch(settings["ssh_target"])
     ):
@@ -103,13 +101,6 @@ def reverse_command(settings_path):
         settings = _read_settings(fd, settings_path.name)
     finally:
         os.close(fd)
-    if "k3s_origin_port" in settings:
-        origin_port = port_number(settings["k3s_origin_port"])
-    else:
-        from search.operations.deployment import edge_tls
-
-        state_root = settings["state_root"]
-        if type(state_root) is not str or not Path(state_root).is_absolute():
-            raise ValueError("edge_tls_reverse_settings_invalid")
-        origin_port = edge_tls.reverse_origin_port(Path(state_root))
-    return command(directory, settings, origin_port)
+    return command(
+        directory, settings, port_number(settings["k3s_origin_port"])
+    )

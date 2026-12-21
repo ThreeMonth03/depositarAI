@@ -11,6 +11,7 @@ from search.operations import dockerfile, image_recipes
 CHART = Path("deploy/k3s/chart/workloads.yaml")
 OBSERVABILITY = Path("deploy/charts/observability/values.yaml")
 GPU_PLUGIN = Path("deploy/k3s/gpu/device-plugin.yaml")
+OFFICE_VM_EDGE = Path("deploy/edge-tls/vm.compose.json")
 PIN = re.compile(r"[^@\s]+@sha256:[a-f0-9]{64}")
 
 
@@ -74,6 +75,10 @@ def auxiliary_pins():
     (container,) = plugin["spec"]["template"]["spec"]["containers"]
     yield pinned(
         "gpu-device-plugin", container["image"], GPU_PLUGIN, "          image:"
+    )
+    edge = json.loads(OFFICE_VM_EDGE.read_text())["services"]["edge"]
+    yield pinned(
+        "office-vm-edge", edge["image"], OFFICE_VM_EDGE, '      "image":'
     )
 
 

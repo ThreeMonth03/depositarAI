@@ -1,4 +1,4 @@
-"""Configure the office VM listener and operate the legacy TLS origin."""
+"""Configure and verify the office VM TLS listener."""
 
 import argparse
 import os
@@ -44,22 +44,6 @@ def _vm_cutover_arguments(commands):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    origin = commands.add_parser("prepare-origin")
-    origin.add_argument(
-        "--transport", choices=tls.TRANSPORTS, default=tls.DIRECT
-    )
-    origin.add_argument("--state-root", type=Path, required=True)
-    origin.add_argument("--entry-config", type=Path, required=True)
-    origin.add_argument("--materials", type=Path, required=True)
-    origin.add_argument("--bind-address", required=True)
-    origin.add_argument("--port", type=int, required=True)
-    origin.add_argument("--vm-address", required=True)
-    origin.add_argument("--client-sha256", action="append", required=True)
-    for action in ("start-origin", "stop-origin"):
-        operation = commands.add_parser(action)
-        operation.add_argument("--state-root", type=Path, required=True)
-        if action == "start-origin":
-            operation.add_argument("--generation", required=True)
     vm = commands.add_parser("render-vm")
     vm.add_argument("--transport", choices=tls.TRANSPORTS, default=tls.DIRECT)
     vm.add_argument(
@@ -119,23 +103,19 @@ def _operate(options):
     if options.action == "run-reverse":
         command = edge_tls_ssh.reverse_command(options.settings)
         return os.execv(command[0], command)
-    if options.action == "render-vm":
-        sys.stdout.buffer.write(
-            office_edge_config.render_vm(
-                options.public_origin,
-                options.origin_name,
-                options.origin_address,
-                options.origin_port,
-                transport=options.transport,
-                vm_bind_address=options.vm_bind_address,
-                client_cidrs=options.allow_client_cidr,
-                hsts=options.hsts,
-            )
+    sys.stdout.buffer.write(
+        office_edge_config.render_vm(
+            options.public_origin,
+            options.origin_name,
+            options.origin_address,
+            options.origin_port,
+            transport=options.transport,
+            vm_bind_address=options.vm_bind_address,
+            client_cidrs=options.allow_client_cidr,
+            hsts=options.hsts,
         )
-        return 0
-    from search.operations.deployment import edge_tls
-
-    return edge_tls.operate(options)
+    )
+    return 0
 
 
 def _vm_cutover(options):

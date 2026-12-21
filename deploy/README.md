@@ -34,7 +34,6 @@ product Compose definitions by component.
 | Website session Redis | [Redis Dockerfile](docker/redis/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) | [Redis settings](config/session-redis/) |
 | Public edge (APISIX, Anubis, quota Redis) | [k3s workloads](k3s/chart/workloads.yaml) | [Example profile](env/public-entry.example.json) and [edge configuration](config/public-entry/) | [k3s asset renderer](../search/operations/deployment/k3s_assets.py) |
 | Office HTTPS proxy | Pinned upstream image | [VM Compose](edge-tls/vm.compose.json) and [edge configuration](edge-tls/) | [office_edge_config.py](../search/operations/deployment/office_edge_config.py) renders the VM listener and [k3s_assets.py](../search/operations/deployment/k3s_assets.py) renders the k3s origin |
-| Legacy Docker origin | Pinned upstream image | [Edge configuration](edge-tls/) | [edge_tls.py](../search/operations/deployment/edge_tls.py) manages the sealed Docker origin |
 
 The API, website, databases, and model services have separate resources and
 credentials. All searches go through the Conversation API, which handles

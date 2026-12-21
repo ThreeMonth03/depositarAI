@@ -2769,23 +2769,6 @@ k3s 主機停機及回復依[站台回復與交接](#k3s-recovery)操作。舊 C
 依 [k3s 離線準備](#k3s-offline-prep) 重新產生入口設定，並依
 [站台回復與交接](#k3s-recovery) 套用及驗證。
 
-<a id="office-vm-legacy-rollback"></a>
-
-#### 回退到輪替前的 VM 世代
-
-以原始 checkout 重建已封存的舊 listener，啟動前在舊世代目錄的 `maintenance` 寫入 `unknown`。
-讓 `EDGE_TLS_VM_DIR` 指向該目錄，並從新版 VM checkout 執行下列命令。
-`rollback_steps` 是產品主機的回復及目標世代保存設定檢查腳本。
-
-```sh
-python3 scripts/edge_tls.py vm-downtime --vm-dir "${EDGE_TLS_VM_DIR:?}" \
-  --public-origin "$public_origin" --ca-file "$office_ca" \
-  --rollback-to-legacy -- ssh "$product_host" bash -se < "${rollback_steps:?}"
-```
-
-主機命令成功後，僅在此明確回退流程接受完整的舊策略
-`{"Type":"journald","Config":{"tag":"{{.Name}}"}}`。核對通過才解除維護。
-
 <a id="office-entry-smoke"></a>
 
 #### 辦公室入口瀏覽器驗收
@@ -2963,10 +2946,10 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
 `error` 時會回傳非零結束碼。`status` 的結束碼沿用本機狀態檢查。
 
 在產品主機上執行 `python3 scripts/depositarai.py --config "$product_config" status`
-盤點 native 入口與現役 origin 的公憑證。若使用辦公室 VM，將 VM 現役的
+盤點本機 native 入口的公憑證。叢集內的 origin 憑證依 [k3s TLS 檢查](#k3s-internal-tls)盤點。若使用辦公室 VM，將 VM 現役的
 `server.crt`、`client.crt`、`origin-ca.crt`，以及現役的辦公室入口 CA
 和 VM 用戶端 CA 公憑證（分別命名為 `office-ca.crt` 與 `vm-ca.crt`）
-存入一個私人目錄。`origin_server_ca` 取自 VM 信任的 `origin-ca.crt`。
+存入一個私人目錄。
 請在每次輪替後更新副本。未提供副本時，需要 VM 材料的角色會回報
 `tls_vm_inventory_unavailable`。
 
@@ -3008,8 +2991,8 @@ python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 
 看到即將到期的警告時，安排維護時段，依角色準備新的憑證與回退材料。
 `native_*` 走[輪替 native 入口憑證](#rotate-native-entry-tls)的停用、準備和重啟流程。
-`vm_*` 或 `origin_*` 走[辦公室入口憑證輪替](#rotate-office-edge-tls)，
-依角色重建 VM 代理，或先封存新世代再以 `stop-origin` 和 `start-origin` 切換。
+`vm_*` 走[辦公室入口憑證輪替](#rotate-office-edge-tls)。
+叢集內的 origin 憑證依 [k3s TLS 檢查](#k3s-internal-tls)盤點與輪替。
 完成後驗證 `/healthz`，並重新盤點到期時間。
 
 <a id="rotate-native-entry-tls"></a>
@@ -3051,7 +3034,7 @@ gateway → 現役網站與 API。此部署預設使用 `direct`。VM 是公眾�
 並以釘選的 mTLS 用戶端 leaf 指紋辨識 VM。VM 無法直連時，使用
 [`ssh-reverse`](#office-edge-ssh-reverse) 承載同一條 mTLS 連線。VM 使用
 [Compose 設定](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/vm.compose.json)
-中固定 digest 的 Nginx。主機的代理有獨立封存。現役 k3s origin 與 VM 的相容性
+中固定 digest 的 Nginx。現役 k3s origin 與 VM 的相容性
 依[私有 mTLS 驗證](#k3s-product-cutover)核對。
 
 <a id="prepare-office-edge-network"></a>
@@ -3060,7 +3043,7 @@ gateway → 現役網站與 API。此部署預設使用 `direct`。VM 是公眾�
 
 直連模式由維護者先核准辦公室可達的 VM IPv4、主機 IPv4 與連接埠，以及 VM 出站到主機時
 實際使用的單一來源 IPv4。若實驗室共用 NAT，可經維護者核准沿用主機實際看到的
-出口 /32。在 Docker 轉送流量也適用的防火牆或上游 ACL，只允許該 /32 存取主機入口埠。
+出口 /32。在主機防火牆或上游 ACL，只允許該 /32 存取主機入口埠。
 共用 /32 限縮網路來源。主機另驗證用戶端憑證鏈和釘選的 leaf 指紋，確認 VM 身分。
 實驗室的其他電腦即使使用相同出口，缺少用戶端憑證仍無法通過 mTLS 驗證，會在轉送至
 Anubis／APISIX 之前遭拒。Nginx 可在 TLS 層中斷連線，或先回 HTTP 400。
@@ -3084,56 +3067,8 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
 
 #### 部署主機入口
 
-1. 在支援 native 公開入口的版本工作。入口設定加入 `edge_tls_subnet`，使用與
-   `native_gateway_subnet`、其他 Docker 網路及主機路由不重疊的 RFC1918 `/29`。
-   設 `trusted_proxy_cidrs` 為空陣列。防爬代理只信任該網段第二個可用位址
-   （網段位址加 2）的轉送標頭，APISIX 照常驗證防爬代理的身分及計算配額。
-   `public_origin` 使用 VM 的 HTTPS authority，包含非預設連接埠。
-2. 在主機建立專用 bridge，把 `edge_subnet`、`edge_gateway_ip` 和
-   `edge_dynamic_range` 設為入口的 `/29`、網段位址加 1 和上半部 `/30`。
-
-   只將本流程的主機 TLS 與 `public-edge` 接入此 bridge。前者固定在加 2，
-   後者固定在加 3，保留兩個位址給這兩個 peer。
-
-   ```sh
-   docker network create --driver bridge --label io.depositar.edge-tls.link=1 \
-     --subnet "$edge_subnet" --gateway "$edge_gateway_ip" \
-     --ip-range "$edge_dynamic_range" depositar-edge-tls-link
-   ```
-
-3. 首次部署依[公眾入口啟用順序](#first-native-public-entry)啟動 native gateway
-   與 APISIX。遷移已有的 native 入口時，先做
-   [入口儲存預檢](#public-entry-storage-preflight)，再停用外層轉送及停止入口 Compose。
-   依[保留狀態流程](#retire-legacy-public-entry)封存入口設定與舊 `public-entry/`，
-   在原入口 state root 下以新設定重新 prepare，恢復 Redis／Anubis 資料後用
-   `--reuse-stopped-state` 啟動。若 HTTPS authority、入口金鑰與 native TLS 皆沿用，
-   gateway 可保持運行。保留舊 checkout 和入口封存供[停機回退](#rollback-office-edge-tls)。
-   更換 HTTPS authority 時，依下方的[測試入口變更](#change-office-edge-authority)。
-4. `product_state_root` 取自現役產品設定的 `state_root`，供 GPU 擁有權快照定位
-   主機代理的封存。`entry_config` 指向入口設定，`origin_materials` 指向私有
-   `origin/` 目錄。以管理者核對過的 VM leaf 憑證計算 DER 的 SHA-256 指紋，
-   保留 64 個小寫十六進位字元。此步只用公開憑證。在產品主機用同一位非 root
-   產品操作帳號執行：
-
-   ```sh
-   vm_client_sha256=$(openssl x509 -in "$vm_client_cert" -noout -fingerprint -sha256) &&
-   vm_client_sha256=$(printf '%s' "${vm_client_sha256#*=}" | tr -d ':' | tr 'A-F' 'a-f') &&
-   edge_image=$(jq -er '.services.edge.image' deploy/edge-tls/vm.compose.json) &&
-   docker pull "$edge_image" &&
-   edge_generation=$(python3 scripts/edge_tls.py prepare-origin \
-     --state-root "$product_state_root" --entry-config "$entry_config" \
-     --materials "$origin_materials" --bind-address "$origin_bind" \
-     --port "$origin_port" --vm-address "$vm_source" \
-     --client-sha256 "$vm_client_sha256") &&
-   python3 scripts/edge_tls.py start-origin \
-     --state-root "$product_state_root" --generation "$edge_generation"
-   ```
-
-   保留世代識別碼及其私有目錄。入口容器由封存的固定映像、網路、唯讀掛載和完整
-   container ID 辨識。若操作拒絕未知同名容器，先查清擁有權再恢復。
-   `start-origin` 在啟用前檢查封存的連線預算。若舊世代缺少預算而回報
-   `edge_tls_connection_budget_invalid`，以目前版本重新執行 `prepare-origin`
-   建立新世代。停機回退至舊世代時使用其原始 checkout。
+以 [k3s 的私有 office mTLS 驗證](#k3s-product-cutover)部署 origin，確認
+VM 來源、服務端憑證與核准的用戶端憑證指紋，再連接 VM listener。
 
 <a id="deploy-office-edge-vm"></a>
 
@@ -3359,27 +3294,11 @@ GPU 搜尋依既有單槽設定逐一執行。兩邊都在排隊時，先接手�
 和用戶端位址送往入口。能連到任一台機器 loopback 埠的其他本機帳號仍須持有核准的
 VM 憑證私鑰才能通過主機驗證。
 
-For a k3s origin using SSH reverse transport, set `k3s_origin_port` in the
-private reverse settings in place of `state_root`. Use the port of the
-approved loopback k3s listener. Verify the source address seen by the origin
-Pod and use that address for its mTLS peer allowlist. Keep the VM forward
-port and its SSH authorization aligned with the installed tunnel.
-
-1. 沿用[網路與憑證準備](#prepare-office-edge-network)中的辦公室 ACL 和憑證設定。VM
-   選一個空閒的非特權 HTTPS 埠，將它寫入 `public_origin`。另選一個空閒的
-   loopback `forward_port`，與 VM 的 HTTPS 埠分開。主機沿用專用 bridge，確認
-   Docker 的 localhost 發布僅可由本機到達，且外部網路無法直接路由到該 bridge。
-   Docker 28.0.0 以前的版本還需確認上游或主機防火牆已封鎖同一 L2 的外部來源。
-   專用 bridge 僅接入主機 origin 與 `public-edge`。Docker 將本機發布埠的連線從
-   bridge gateway 交給 origin，Nginx 只接受該 gateway 的單一 `/32`。部署後從
-   主機外驗證兩個 loopback 轉送埠都不可達。
-   [Docker 埠發布說明](https://docs.docker.com/engine/network/port-publishing/)
-
-2. 依[主機部署](#deploy-office-edge-origin)準備入口和憑證。封存主機代理時加入
-   `--transport ssh-reverse`，並以 `--bind-address "$loopback_ipv4"` 和
-   `--vm-address "$loopback_ipv4"` 指定兩端位址。
-   `--port` 使用 `origin_port`，`--client-sha256` 照常必填。記下新世代
-   `reverse_origin_generation`，保留原世代供回退。
+1. 沿用[網路與憑證準備](#prepare-office-edge-network)中的辦公室 ACL 和憑證設定。
+   VM 的 HTTPS 埠和 loopback `forward_port` 分開設定。
+2. 依[主機部署](#deploy-office-edge-origin)備妥 k3s origin。
+   `k3s_origin_port` 使用核准的主機 loopback listener 埠。核對 origin Pod
+   實際收到的來源位址和 mTLS 允許清單，並從主機外驗證兩個 loopback 埠均不可達。
 
 3. 主機與 VM 都使用既有的一般帳號。主機在 `~/.config/depositar-edge-tls/` 準備
    兩把專用金鑰 `transport_id` 和 `id`。VM 在自己的同名目錄建立私有 SSH 主機
@@ -3421,15 +3340,14 @@ port and its SSH authorization aligned with the installed tunnel.
    在主機的 `known_hosts` 為外層 VM 與內層 `depositar-edge-tls-inner` 各放一筆
    已核對的主機公鑰。外層 SSH 若用非預設埠，名稱使用 `[主機名稱]:埠`。
    內層用 VM 新建的 `host_key.pub`。在同一主機目錄以 0600 儲存 `reverse.json`，
-   將範例值換成實際設定。兩個埠都必須是 1–65535 的 JSON 十進位整數。
-   `state_root` 使用產品狀態目錄的絕對路徑。
+   將範例值換成實際設定。三個埠都必須是 1–65535 的 JSON 十進位整數。
 
    ```json
    {
      "ssh_target": "<專用 SSH 使用者與 VM 目的地>",
      "ssh_port": 22,
      "forward_port": 18443,
-     "state_root": "<產品設定的 state_root>"
+     "k3s_origin_port": 29443
    }
    ```
 
@@ -3520,14 +3438,9 @@ port and its SSH authorization aligned with the installed tunnel.
 
    進入維護窗口後，先在 VM 用原本的 Compose 檔與原世代停止現役代理。若原本是
    直連，執行 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge`。
-   若是原先手動轉送的入口，沿用其部署時的停止命令並保留設定。在主機啟動已封存的
-   origin，再啟動轉送服務。
+   若是原先手動轉送的入口，沿用其部署時的停止命令並保留設定。核對 k3s loopback listener 後，在主機啟動反向轉送服務。
 
    ```sh
-   # 有現役 origin 時，先執行 stop-origin。
-   python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root" &&
-   python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
-     --generation "$reverse_origin_generation" &&
    systemctl --user enable --now depositar-edge-tls-reverse.service
    ```
 
@@ -3555,74 +3468,28 @@ port and its SSH authorization aligned with the installed tunnel.
 
 #### 切換或回退辦公室入口的傳輸模式
 
-保留各模式的主機 origin 世代（`direct_origin_generation`、`reverse_origin_generation`）
-與 VM 目錄（`direct_vm_dir`、`reverse_vm_dir`）。先從維護者取得直連 ACL，
-核對主機看見的 VM 出站來源，依[主機部署](#deploy-office-edge-origin)封存直連 origin。
-直連 VM 設定使用 `render-vm --transport direct` 與主機可達的 IPv4。
-在 VM 的 Bash 工作階段載入[啟動函式](#office-vm-start-gate)，並依 VM 部署設定
-`office_retention_steps`。切換和回退均在保存期限檢查成功後才恢復轉送。
-切換前以 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose config --quiet`
-核對直連，反向模式沿用上面的 host network 與埠發布檢查。
-
-從反向切至直連時，依序在 VM、主機、VM 執行下列命令。主機沿用有 `edge_tls.py`
-的 checkout。
-
-```bash
-# VM
-EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose stop edge
-# 主機
-systemctl --user disable --now depositar-edge-tls-reverse.service &&
-python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root" &&
-python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
-  --generation "$direct_origin_generation"
-# VM
-EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_start_with_retention office_vm_direct_compose
-```
-
-直連未如期通過 HTTPS、搜尋或配額驗證時，依序還原反向模式。啟動服務後先在
-VM 核對 loopback 監聽，再啟動 VM 代理並驗證同一 HTTPS 網址。
-若這次同時變更 authority，先依[測試入口變更](#change-office-edge-authority)
-恢復舊的 release 公開契約、gateway 和公眾入口，再接回原反向世代。
-
-```bash
-# VM
-EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge
-# 主機
-python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root" &&
-python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
-  --generation "$reverse_origin_generation" &&
-systemctl --user enable --now depositar-edge-tls-reverse.service
-# VM
-EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_start_with_retention office_vm_compose
-```
-
-現役 release 回退依 [k3s release 回退](#k3s-release-rollback)核對辦公室 mTLS。
-舊版跨 mTLS 導入邊界的操作見[歷史入口回退](#rollback-office-edge-tls)。
-若反向 origin 重新封存到
-不同的主機埠，在切換 origin 後重啟 SSH 服務，讓它讀取現役世代的新埠。
+保留直連與反向模式的 VM 世代目錄。切換前依 [k3s office mTLS 驗證](#k3s-product-cutover)
+核對目的 listener、來源及憑證。進入維護後使用目標世代與對應的 Compose 設定，
+沿用 [VM 啟動及保存期限檢查](#office-vm-start-gate)。反向模式先核對 VM loopback
+轉送。切換或回退後依[辦公室入口驗收](#office-entry-smoke)驗證 HTTPS、搜尋與配額。
 
 <a id="rotate-office-edge-tls"></a>
 
 #### 憑證輪替與故障回復
 
 將新憑證放在新目錄並保留原世代與 CA 信任，避免更新正在掛載的檔案。VM
-伺服器憑證可單獨重建 VM 代理。更換 VM 用戶端憑證時，先封存同時帶有新舊
-兩個 `--client-sha256` 的主機世代。若更換用戶端 CA，該世代需包含新舊 CA 公憑證。
-主機同時驗證憑證鏈與核准的 leaf 指紋。安排短窗口，以 `stop-origin` 停止現役主機代理，
-再以 `start-origin --generation` 啟動過渡世代。重建 VM 代理使其載入新材料，從 VM
-驗證成功後，再封存並切至只接受新指紋／CA 的世代。主機伺服器 CA 輪替時，
-先在 VM 信任新舊 CA，再切主機世代，驗證後移除舊 CA。
+伺服器憑證可單獨重建 VM 代理。更換 VM 用戶端憑證時，先在 k3s origin
+部署同時接受新舊指紋的設定。若更換用戶端 CA，同時保留新舊 CA 公憑證。
+重建 VM 代理載入新材料，通過 mTLS 驗證後移除舊指紋與 CA。輪替 origin
+伺服器 CA 時，先在 VM 信任新舊 CA，再更新 k3s origin，驗證後移除舊 CA。
 
 每次換主機或 VM 代理，從停止舊代理起計時，最多用 60 秒讓同一 HTTPS origin 的
 `/healthz` 恢復 200。啟停命令失敗、TLS 驗證失敗或 60 秒到期仍未恢復時，立即回退。
 另外預留 60 秒恢復原世代並確認健康。超過復原時間時，停用站台轉送並依故障處理接手。
 輪替前先準備好新舊兩邊的完整設定、映像與憑證，並確認回退時舊憑證仍在有效期內。
 
-若啟動中斷，在窗口內可用同一個 `--generation` 重試一次。主機會用啟動前寫入的
-意圖紀錄核對已建立的容器。要回退時，在 VM 停用此站台轉送。主機先執行
-`python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root"`，
-再用原世代執行 `start-origin`。在 VM 以原世代目錄和來源版本重建代理，
-重新驗證 TLS、搜尋和來源配額。各世代、材料與資料保留到回退窗口結束。
+若需回退，依 [k3s release 回退](#k3s-release-rollback)復原主機來源，
+在 VM 使用上一個相容的世代目錄，並重新驗證 TLS、搜尋和來源配額。
 
 <a id="rollback-office-edge-tls"></a>
 

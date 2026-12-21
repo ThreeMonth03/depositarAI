@@ -73,6 +73,11 @@ PLATFORM_STEPS = {
         "github/codeql-action/upload-sarif",
     ): "publish",
     (
+        "container-images",
+        "publish",
+        "Upload additional container SARIF runs",
+    ): "publish-overflow",
+    (
         "dependency-security",
         "dependency-review",
         "actions/dependency-review-action",
@@ -225,11 +230,14 @@ def remaining_ids(source):
     return {line for line in source.splitlines() if line and line[0] != "#"}
 
 
-def issue_publishers(jobs, definitions, eligible):
+def hosted_publishers(jobs, definitions, eligible):
     locations = {
         location
         for location, definition in definitions.items()
-        if definition.get("permissions", {}).get("issues") == "write"
+        if any(
+            definition.get("permissions", {}).get(scope) == "write"
+            for scope in ("issues", "security-events")
+        )
     }
     return {
         name
@@ -266,8 +274,8 @@ def check_environments(jobs, definitions, remaining, previous):
         assert entry.get("environment") == expected, (
             f"{name}: environment drift"
         )
-    # The proof must run before the workflow can resolve or publish the image.
-    infrastructure = issue_publishers(jobs, definitions, eligible)
+    # Platform publishing jobs and the CI image proof run on the host.
+    infrastructure = hosted_publishers(jobs, definitions, eligible)
     infrastructure.add("verify-main-tree")
     pending = eligible - migrated - infrastructure
     assert remaining == pending, "update remaining CI image IDs"

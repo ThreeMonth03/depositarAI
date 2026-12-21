@@ -31,13 +31,12 @@ from search.operations.deployment import (
     tls,
 )
 from search.operations.deployment.public_entry.antibot import (
-    ANUBIS_IMAGE,
     INGRESS,
 )
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
 )
-from search.operations.image_recipes import NGINX_BASE
+from search.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
 from search.operations.shared import native_traces, private_io
 from search.web.origin import OPERATOR_PREFIX
 from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE

@@ -7,7 +7,7 @@ import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from search.operations.deployment import edge_tls, tls
+from search.operations.deployment import tls
 from search.operations.shared import private_io
 from search.operations.shared import tls as pem_tls
 
@@ -22,10 +22,6 @@ _VM_FILES = {
     "vm_office_ca": "office-ca.crt",
     "vm_client_ca": "vm-ca.crt",
 }
-_ORIGIN_FILES = {
-    "origin_server": "server.crt",
-    "origin_vm_client_ca": "vm-ca.crt",
-}
 _NATIVE_FILES = {
     "native_public_edge": "public-edge.pem",
     "native_public_entry": "public-entry.pem",
@@ -36,7 +32,6 @@ _KEY_FILES = {
     "native_public_edge": "public-edge.key",
     "native_public_entry": "public-entry.key",
     "native_gateway": "native-gateway.key",
-    "origin_server": "server.key",
     "vm_server": "server.key",
     "vm_client": "client.key",
 }
@@ -70,25 +65,6 @@ def _vm_directory(root):
         return selected
     finally:
         os.close(directory)
-
-
-def _origin_directory(root):
-    with edge_tls._directory(root) as descriptor:
-        active = edge_tls._read_record(descriptor)
-    if active is None or "container" not in active:
-        raise FileNotFoundError("tls_inventory_missing")
-    return root / active["generation"]
-
-
-def _has_origin_record(root):
-    try:
-        (root / edge_tls.ACTIVE).lstat()
-    except FileNotFoundError:
-        return False
-    except OSError:
-        # Let the inventory report the unreadable selection for each role.
-        return True
-    return True
 
 
 def _inventory_paths(select_directory, root, files):
@@ -275,8 +251,6 @@ def product_expiry(config, vm_dir=None, *, vm_local_dir=None, now=None):
     now = datetime.now(timezone.utc) if now is None else now
     entry = config.native_public_entry
     office = entry is not None and entry.edge_tls_subnet is not None
-    origin = config.state_root / edge_tls.STATE
-    office = office or _has_origin_record(origin)
     paths = {}
     if entry is not None:
         paths.update(
@@ -284,16 +258,6 @@ def product_expiry(config, vm_dir=None, *, vm_local_dir=None, now=None):
             for role, name in _NATIVE_FILES.items()
         )
     vm = _vm_inventory_paths(vm_dir, vm_local_dir)
-    if office:
-        paths.update(
-            _inventory_paths(
-                _origin_directory,
-                origin,
-                _ORIGIN_FILES,
-            )
-        )
-        # The VM is the relying party for the origin's server certificate.
-        paths["origin_server_ca"] = vm["vm_origin_ca"]
     if office or vm_dir is not None or vm_local_dir is not None:
         paths.update(vm)
     return _rows(paths, now, public_vm=vm_local_dir is None)
