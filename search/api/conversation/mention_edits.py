@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pydantic import ValidationError
 
@@ -19,10 +19,12 @@ from .calendar_ranges import (
     stated_range_parts,
 )
 from .check.file_polarity import (
+    file_polarities,
     format_subjects,
     optional_members,
     slot_conflict_polarity,
     suffix_operation,
+    widens_format_restriction,
 )
 from .check.time import ground_lunar_time
 from .check.time_cues import BOUND_EDIT, negated_range
@@ -59,7 +61,7 @@ class SlotEdits:
     coverage_envelope: bool = False
 
     @classmethod
-    def from_proposal(cls, text, output):
+    def from_proposal(cls, text, output, previous_formats):
         if isinstance(output, dict) and (
             output.get("mention_signature") or output.get("mention_roles")
         ):
@@ -72,7 +74,7 @@ class SlotEdits:
                     text.original_query,
                     text.mentions,
                     output.get("mention_roles"),
-                )
+                ).with_format_withdrawals(previous_formats)
         return None
 
     @classmethod
@@ -145,6 +147,44 @@ class SlotEdits:
             for mention, slot in self.entries
             if mention.field == field
         ]
+
+    def with_format_withdrawals(self, previous):
+        """Resolve named cancellations before applying or disclosing slots."""
+        if not previous:
+            return self
+        negative, named = file_polarities(self.query, "formats")
+        withdrawn = named.intersection(previous.include + previous.exclude)
+        if widens_format_restriction(self.query):
+            withdrawn.update(set(previous.include) - negative)
+        if not withdrawn:
+            return self
+
+        entries, overflow = [], []
+        for mention, slot in self.entries:
+            removed, remaining = _split_format_withdrawal(mention, withdrawn)
+            if remaining:
+                entries.append((remaining, slot))
+            if removed:
+                entries.append((removed, MentionRole(role="withdraw")))
+        for mention in self.overflow:
+            removed, remaining = _split_format_withdrawal(mention, withdrawn)
+            if remaining:
+                overflow.append(remaining)
+            if removed:
+                entries.append((removed, MentionRole(role="withdraw")))
+        return replace(self, entries=tuple(entries), overflow=tuple(overflow))
+
+
+def _split_format_withdrawal(mention, withdrawn):
+    if mention.field != "formats" or withdrawn.isdisjoint(mention.values):
+        return None, mention
+    removed = tuple(value for value in mention.values if value in withdrawn)
+    remaining = tuple(
+        value for value in mention.values if value not in withdrawn
+    )
+    return replace(mention, values=removed), (
+        replace(mention, values=remaining) if remaining else None
+    )
 
 
 def _mask(query, mentions):
@@ -366,20 +406,28 @@ def _file_member_roles(query, field, entries, blocked, previous):
         else set()
     )
     edits, missed = [], []
+    withdrawn = file_polarities(query, field)[1] if field == "formats" else ()
     for mention, role in entries:
-        start, end = mention.span
-        polarity = slot_conflict_polarity(query[:start], query[end:])
-        values = set(mention.values)
+        polarity = _file_member_polarity(query, mention, withdrawn)
         veto = _file_veto(
             mention, role, polarity, optional, subjects, previous
         )
-        if veto or blocked and role in _FILE_EDITS:
+        canceled = field == "formats" and role == polarity == "withdraw"
+        if veto or blocked and not canceled and role in _FILE_EDITS:
             missed.extend(_file_labels(mention, veto or role))
-        elif role not in _FILE_EDITS and values.intersection(required):
+        elif role not in _FILE_EDITS and required.intersection(mention.values):
             missed.extend(_file_labels(mention, "include_only"))
         else:
             edits.append((mention.values, role))
     return edits, missed
+
+
+def _file_member_polarity(query, mention, withdrawn):
+    start, end = mention.span
+    polarity = slot_conflict_polarity(query[:start], query[end:])
+    if polarity != "exclude" and set(mention.values).intersection(withdrawn):
+        return "withdraw"
+    return polarity
 
 
 def _file_veto(mention, role, polarity, optional, subjects, previous):

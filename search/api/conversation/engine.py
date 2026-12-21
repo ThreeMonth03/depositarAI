@@ -2187,7 +2187,7 @@ async def _plan(
             repaired=preplanned is not None and preplanned[4],
             scope_search=scope_search,
         )
-        slots = _proposal_slots(text, output, limits)
+        slots = _proposal_slots(text, output, limits, request.state.formats)
         if slots is None:
             output = action_check.recover_retained_switch(
                 output, request, scope_search, clauses
@@ -2278,9 +2278,9 @@ async def _plan(
     )
 
 
-def _proposal_slots(text, output, limits):
+def _proposal_slots(text, output, limits, previous_formats):
     try:
-        slots = SlotEdits.from_proposal(text, output)
+        slots = SlotEdits.from_proposal(text, output, previous_formats)
     except ValueError as error:
         raise UnreadablePlan("planner_invalid_output") from error
     return (

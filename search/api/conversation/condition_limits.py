@@ -9,6 +9,7 @@ from ..shared.dates import Interval
 from . import extract
 from .calendar_masking import without_titles
 from .calendar_ranges import range_text
+from .check.file_polarity import file_polarities
 from .civil_dates import stated_civil_periods
 from .commit import with_confirmed_time
 from .condition_edits import ConditionChoice, choose_formats
@@ -84,7 +85,7 @@ def _literal_condition_limits(query):
     if UPDATE_DATE.search(text):
         return ConditionLimits()
     choices = paired_conditions(text)
-    if choices:
+    if choices and not file_polarities(text, "formats")[1]:
         start = min(date_bounds(choice.time.start)[0] for choice in choices)
         end = max(date_bounds(choice.time.end)[1] for choice in choices)
         return ConditionLimits(

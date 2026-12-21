@@ -529,6 +529,186 @@ def test_withdrawal_wins_when_the_filter_exists(api, field):
     assert not disclosed(value)
 
 
+_ZH_TW_TIDE = "找 2007 到 2013 年的潮位資料，只要 PNG", "潮位資料"
+_ZH_CN_TIDE = "找 2007 到 2013 年的潮位数据，只要 PNG", "潮位数据"
+_EN_TIDE = (
+    "Find tide gauge records from 2007 to 2013, only PNG",
+    "Tide gauge records",
+)
+
+
+@pytest.mark.parametrize(
+    ("initial", "followup", "role"),
+    [
+        pytest.param(
+            _ZH_TW_TIDE,
+            "請撤銷只收 PNG 的規定",
+            "include_only",
+            id="zh-tw-leading-verb",
+        ),
+        pytest.param(
+            _ZH_TW_TIDE,
+            "PNG 的檔案格式限制請拿掉",
+            "include_add",
+            id="zh-tw-trailing-verb",
+        ),
+        pytest.param(
+            _ZH_TW_TIDE,
+            "PNG 也行，各種檔案格式都可接受",
+            "optional",
+            id="zh-tw-widening",
+        ),
+        pytest.param(
+            _ZH_CN_TIDE,
+            "撤掉仅限 PNG 的要求",
+            "include_only",
+            id="zh-cn-leading-verb",
+        ),
+        pytest.param(
+            _ZH_CN_TIDE,
+            "PNG 的文件格式限制请解除",
+            "include_add",
+            id="zh-cn-trailing-verb",
+        ),
+        pytest.param(
+            _ZH_CN_TIDE,
+            "PNG 也行，其他文件格式也能接受",
+            "include_add",
+            id="zh-cn-widening",
+        ),
+        pytest.param(
+            _EN_TIDE,
+            "Please lift the restriction to PNG",
+            "include_add",
+            id="en-leading-verb",
+        ),
+        pytest.param(
+            _EN_TIDE,
+            "The PNG file format restriction can be lifted",
+            "include_only",
+            id="en-trailing-verb",
+        ),
+        pytest.param(
+            _EN_TIDE,
+            "PNG is okay but any other file format works too",
+            "include_add",
+            id="en-widening",
+        ),
+    ],
+)
+def test_format_withdrawal_preserves_committed_coverage(
+    api, initial, followup, role
+):
+    query, topic = initial
+    first = typed_turn(
+        api, query, {}, ["start", "end", "include_only"], topic=topic
+    )
+    assert first["status"] == "ok", first
+    previous = first["state"]
+    assert previous["formats"]["include"] == ["PNG"]
+    assert previous["time"] == {"start": "2007", "end": "2013"}
+
+    api.backend.calls.clear()
+    second = typed_turn(
+        api,
+        followup,
+        previous,
+        [role],
+        action="refine",
+        topic=None,
+        decisions={
+            "format": {
+                "operation": "clear",
+                "source": "turn",
+                "text": followup,
+            },
+            "time": {
+                "operation": "keep",
+                "source": "previous",
+                "text": "time",
+            },
+        },
+    )
+    assert second["status"] == "ok", second
+    assert second["state"]["topic"] == topic
+    assert second["state"]["time"] == previous["time"]
+    assert second["state"]["formats"] is None
+    assert not disclosed(second)
+
+
+def test_later_withdrawal_wins_over_first_occurrence_of_format(api):
+    query = "PNG is fine, but drop the PNG requirement and exclude SVG"
+    time = {"start": "2007", "end": "2013"}
+    result = typed_turn(
+        api,
+        query,
+        {
+            "topic": "Tide gauge records",
+            "time": time,
+            "formats": {"include": ["PNG"], "exclude": ["ZIP"]},
+        },
+        ["include_only", "exclude"],
+        action="refine",
+        topic=None,
+        decisions={
+            "format": {"operation": "relax", "source": "turn", "text": query}
+        },
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] == time
+    assert result["state"]["formats"] == {
+        "mode": "any",
+        "include": [],
+        "exclude": ["ZIP", "SVG"],
+    }
+    assert not disclosed(result)
+
+
+def test_withdrawal_beyond_slot_limit_is_not_a_missing_inclusion(api):
+    clause = "PNG 的檔案格式限制請拿掉"
+    query = ", ".join(map(str, range(2001, 2014))) + "。" + clause
+    time = {"start": "2000", "end": "2013"}
+    result = typed_turn(
+        api,
+        query,
+        {"topic": "潮位資料", "time": time, "formats": {"include": ["PNG"]}},
+        ["not_time"] * 12,
+        action="refine",
+        topic=None,
+        decisions={
+            "format": {"operation": "clear", "source": "turn", "text": clause}
+        },
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] == time
+    assert result["state"]["formats"] is None
+    assert not disclosed(result)
+
+
+def test_paired_condition_limit_cannot_restore_a_canceled_format(api):
+    query = "Lift the PNG restriction for 2007 or use PDF for 2013"
+    time = {"start": "2007", "end": "2013"}
+    result = typed_turn(
+        api,
+        query,
+        {
+            "topic": "Tide gauge records",
+            "time": time,
+            "formats": {"include": ["PNG"]},
+        },
+        ["include_add", "start", "include_add", "end"],
+        action="refine",
+        topic=None,
+        decisions={
+            "format": {"operation": "relax", "source": "turn", "text": query}
+        },
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] == time
+    assert result["state"]["formats"] is None
+    assert not any("PNG" in label for label in disclosed(result))
+
+
 @pytest.mark.parametrize(
     ("query", "cleared"),
     [("Remove the 2014 year limit", True), ("Exclude 2014", False)],

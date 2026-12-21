@@ -15,6 +15,7 @@ from ..file_edits import (
     format_word_values,
 )
 from ..file_grounding import (
+    _FORMAT_SCOPE,
     EXTENSION_LIST,
     FORMAT_WORD,
     LIST_SEPARATOR,
@@ -39,27 +40,39 @@ _NEGATIVE = (
     r"排除(?:清[單单])?(?:[換换改][成為为])?|除外|除了|不含|不要(?!只)|"
     r"不包括|不需要|不用|不必|不收|別(?:給我|用|要)|[无無]需|去掉|略[過过]"
 )
-_WITHDRAW_VERBS = r"withdraw|remove|undo|lift"
-_WITHDRAW_CHINESE = r"撤[回銷销掉]|移除|拿掉|取消|解除"
+_WITHDRAW_VERBS = r"withdraw|remove|undo|lift|cancel|rescind|clear"
+_WITHDRAW_CHINESE = r"撤[回銷销掉]|移除|拿掉|取消|解除|清除"
+_RESTRICTION_EN = r"restrictions?|limits?|requirements?|rules?|constraints?"
+_RESTRICTION_ZH = r"限制|[條条]件|要求|[規规]定"
 
 _WITHDRAW = (
     rf"\b(?:(?:do not|don[’']t)\s+exclude|drop|discard|{_WITHDRAW_VERBS}|"
     r"forget(?:\s+about)?|no longer need|no need to exclude|instead\s+of|"
-    rf"in\s+place\s+of|trade)\b|(?:{_WITHDRAW_CHINESE})(?:\s*排除)?|"
+    rf"in\s+place\s+of|trade)\b|(?:{_WITHDRAW_CHINESE})"
+    r"(?:\s*(?:排除|只(?:收|要|限)|[僅仅]限))?|"
     r"不(?:要|用|必)\s*排除|免排除|別再限制[為为]|[刪删](?:除|掉)"
 )
 _LEAD = re.compile(
     rf"(?:(?P<negative>{_NEGATIVE})|(?P<withdraw>{_WITHDRAW}))"
-    r"\s*(?:(?:the|my|any|all|of|against|on|for|files?|extensions?|"
-    r"suffixes?|exclusion|restriction)\s+|(?:對|对|副[檔档]名)\s*)*$",
+    r"\s*(?:(?:the|my|any|all|of|against|on|for|to|only|files?|formats?|"
+    rf"extensions?|suffixes?|exclusion|{_RESTRICTION_EN})\s+|"
+    r"(?:對|对|副[檔档]名)\s*)*$",
     re.I,
 )
 _TAIL = re.compile(
-    r"^\s*(?:(?:files?|format|suffix|extension|filters?)\s+|[檔档]案?|文[檔档]|"
-    r"格式|副[檔档]名)*\s*(?:[（(]\s*|[;；]\s*這個請)?(?:(?P<withdraw>(?:先|就)?不(?:用|要|必)\s*排除|"
-    r"\b(?:removed|dropped|withdrawn|(?:\w+\s+)*?come\s+off|"
-    r"no\s+longer\s+(?:needed|required|wanted))\b|(?:[從从](?:接[受纳納]|允[許许]|包含)的副[檔档]名)?(?:(?:的)?(?:[篩筛][選选]|"
-    r"限制|[條条]件)\s*)?(?:取消|移除|拿掉|撤回|撤掉|不要了|不用了))|"
+    r"^\s*(?:(?:files?|formats?|suffix|extension|filters?)\s+|"
+    r"[檔档]案?|文[件檔档]|格式|副[檔档]名)*\s*"
+    r"(?:[（(]\s*|[;；]\s*這個請)?"
+    r"(?:(?P<withdraw>(?:先|就)?不(?:用|要|必)\s*排除|"
+    rf"(?:(?:-only\s+)?(?:{_RESTRICTION_EN})\s+)?"
+    r"(?:(?:can|should|must)\s+be\s+|(?:is|are)\s+)?"
+    rf"\b(?:please\s+(?:{_WITHDRAW_VERBS}|drop)|"
+    r"removed|dropped|withdrawn|lifted|cancel(?:l)?ed|cleared|"
+    r"(?:\w+\s+)*?come\s+off|no\s+longer\s+(?:needed|required|wanted))\b|"
+    r"(?:[從从](?:接[受纳納]|允[許许]|包含)的副[檔档]名)?"
+    rf"(?:的\s*)?(?:(?:[檔档]案|文件)?格式\s*)?"
+    rf"(?:[篩筛][選选]|{_RESTRICTION_ZH})?\s*(?:[請请]\s*)?"
+    rf"(?:{_WITHDRAW_CHINESE}|不要了|不用了))|"
     r"(?P<negative>\b(?:(?:is|are|to\s+be)\s+)?"
     r"(?:not\s+(?:needed|required|wanted|included|necessary)|excluded|"
     r"unnecessary|left\s+out|omitted|out)\b|(?:isn|aren)[’']t\s+(?:needed|"
@@ -81,6 +94,23 @@ _OPTIONAL = re.compile(
     r"(?:\s*(?:there\s+(?:is|are)|an?|the|any|有沒有|有没有))*\s*$",
     re.I,
 )
+_WIDEN_FORMATS = re.compile(
+    r"(?:^|(?:\b(?:but|or|and)\b|但(?:是)?|或(?:者|是)?|[並并]且)\s*)"
+    r"(?:(?:任何|各[種种]|其他|其它|[別别]的)\s*(?:[檔档]案|文件|[資资]料)?格式"
+    r"\s*(?:都|也|皆|均)?\s*(?:可以|可接受|能接受|行|可)"
+    rf"|(?:any(?:\s+other)?|other)\s+{_FORMAT_SCOPE}\s+"
+    r"(?:(?:is|are)\s+(?:fine|ok(?:ay)?|acceptable)|will\s+(?:do|work)|works?)"
+    r"(?:\s+(?:too|as well))?)$",
+    re.I,
+)
+
+
+def widens_format_restriction(query):
+    """Read a clause that accepts formats beyond the requested ones."""
+    return any(
+        _WIDEN_FORMATS.search(clause.strip(" ."))
+        for clause in split_clauses(query)
+    )
 
 
 def _tokens(text, field):
