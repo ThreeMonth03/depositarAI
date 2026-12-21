@@ -113,7 +113,10 @@ test.describe("a Chinese browser", () => {
     await expect(banner.getByText("Scheduled maintenance")).toBeVisible();
     await expect(banner.getByText(notice, { exact: true })).toBeVisible();
     expect(requestedCatalogs).toHaveLength(1);
-    await page.getByRole("link", { name: "Help", exact: true }).click();
+    await page
+      .getByRole("banner")
+      .getByRole("link", { name: "Help", exact: true })
+      .click();
     await expect(page).toHaveTitle("Help | depositar AI");
     await page.reload();
     await expect(html).toHaveAttribute("lang", "en");

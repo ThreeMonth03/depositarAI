@@ -1,6 +1,11 @@
+import type { ReactNode } from "react";
+import { createElement } from "react";
+
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels } from "./search/notices";
 type ResultSuffix = (count: number) => string;
+
+const privacyTitle = "資料與隱私";
 
 const clarification: Partial<Record<string, string>> = {
   ambiguous_time: "想限定哪段時間？可輸入年份、日期範圍，或回覆「不限時間」。",
@@ -459,6 +464,9 @@ const zhTW = {
   traceSharingSelected: "已勾選提供紀錄",
   traceStatus: "查看紀錄狀態",
   helpImprove: "協助改進搜尋",
+  traceSummary: "勾選後，維護者會保存這次搜尋的提問與處理過程，以改進搜尋。",
+  traceWarning: "請勿輸入密碼或其他秘密。",
+  traceFullDetails: "完整說明",
   tracePurpose:
     "勾選後，維護者會私下保存你這次搜尋的提問和系統處理過程，用來找出搜尋哪裡答錯或不夠好，並改進網站。不勾選也能照常搜尋。",
   traceSensitiveData:
@@ -466,7 +474,7 @@ const zhTW = {
   traceDeleteHelp:
     "這次搜尋還有效時，按「撤回並刪除紀錄」就能停止記錄，並要求刪除已保存的內容。",
   traceDeletionViaPrivacy:
-    "請記下紀錄編號。搜尋到期或重新整理後，可透過「隱私與資料」頁面的聯絡方式要求刪除。",
+    "請記下紀錄編號。搜尋到期或重新整理後，可透過「資料與隱私」頁面的聯絡方式要求刪除。",
   traceUnavailable: "目前無法提供測試紀錄。",
   traceDeletionContactMissing:
     "尚未設定刪除聯絡方式，公開入口暫不提供測試紀錄。",
@@ -507,7 +515,7 @@ const zhTW = {
     usage: "使用方式",
     conditions: "條件與格式",
     limits: "使用限制",
-    privacy: "資料與隱私",
+    privacy: privacyTitle,
     "test-records": "協助改進搜尋",
   },
   helpQuery: "用平常說話的方式提問。例如「我想找臺灣河川水質的資料」。",
@@ -530,14 +538,19 @@ const zhTW = {
     "從第一次提問起，網站會保留這段搜尋 30 分鐘。你最多可以提問 20 次。",
   helpIndexedData:
     "網站只搜尋 depositar 上公開的資料集說明，以及已收錄的 CSV 欄位和部分 PDF 文字，不會搜尋其他網站。",
-  helpPrivacyDetails:
-    "「隱私與資料」說明網站保存哪些搜尋、回饋和連線紀錄，以及保存期限和存取權限。",
-  privacyTitle: "隱私與資料",
-  privacyBackToHelp: "返回說明",
+  helpPrivacyDetails: (link: ReactNode) =>
+    createElement(
+      "span",
+      null,
+      "「",
+      link,
+      "」說明網站保存哪些搜尋、回饋和連線紀錄，以及保存期限和存取權限。",
+    ),
+  privacyTitle,
   helpOptIn:
     "如果搜尋頁有「協助改進搜尋」，你可以在開始前勾選，同意維護者另外保存這次搜尋的測試紀錄。例如網站找錯河川時，維護者可以用測試紀錄查原因。不勾選也能照常搜尋。",
   helpWithdraw:
-    "面板會說明測試紀錄的內容和保存期限。這次搜尋還有效時，可以在面板按「撤回並刪除紀錄」來刪除測試紀錄。搜尋到期或重新整理頁面後，你可以提供紀錄編號，請維護者協助刪除這份測試紀錄。",
+    "面板會顯示測試紀錄的保存期限，並提供完整說明的連結。這次搜尋還有效時，可以在面板按「撤回並刪除紀錄」來刪除測試紀錄。搜尋到期或重新整理頁面後，你可以提供紀錄編號，請維護者協助刪除這份測試紀錄。",
   guestAllowance: (turns: number, seconds: number) =>
     `訪客每 ${seconds % 3600 === 0 ? `${seconds / 3600} 小時` : seconds % 60 === 0 ? `${seconds / 60} 分鐘` : `${seconds} 秒`}最多可搜尋 ${turns} 次。`,
   queryLength: (max: number) => `每次請輸入 ${max} 個字以內。`,

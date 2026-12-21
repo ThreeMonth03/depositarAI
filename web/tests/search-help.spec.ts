@@ -60,7 +60,9 @@ test("the help link and browser Back restore the live search, draft, and scroll"
   await page.setViewportSize({ width: 1100, height: 650 });
   await page.goto("/");
   const input = page.getByRole("textbox", { name: "搜尋或追問" });
-  const link = page.getByRole("link", { name: "說明", exact: true });
+  const link = page
+    .getByRole("banner")
+    .getByRole("link", { name: "說明", exact: true });
   await expect(
     page.locator("header summary").filter({ hasText: /^說明$/ }),
   ).toHaveCount(0);
@@ -86,7 +88,10 @@ test("the help link and browser Back restore the live search, draft, and scroll"
     await expect(
       page.getByRole("region", { name: "條件與格式" }),
     ).toContainText("2026-10-14");
-    await page.getByRole("link", { name: "資料與隱私", exact: true }).click();
+    await page
+      .getByRole("navigation")
+      .getByRole("link", { name: "資料與隱私", exact: true })
+      .click();
     await expect(page).toHaveURL("/help#privacy");
     if (returnBy === "link")
       await page.getByRole("link", { name: "返回搜尋" }).click();
@@ -122,10 +127,9 @@ test("direct help navigation serves the app while unknown and hidden routes stay
     "資料與隱私",
   ]);
   await expect(page.getByRole("heading", { name: "資料與隱私" })).toBeFocused();
-  await expect(page.getByRole("link", { name: "資料與隱私" })).toHaveAttribute(
-    "aria-current",
-    "location",
-  );
+  await expect(
+    page.getByRole("navigation").getByRole("link", { name: "資料與隱私" }),
+  ).toHaveAttribute("aria-current", "location");
   await expect(page.getByText(/訪客.*最多/)).toHaveCount(0);
   expect((await request.head("/help")).status()).toBe(200);
   expect((await request.post("/help")).status()).toBe(405);
@@ -198,7 +202,9 @@ for (const [device, viewport] of [
         page.getByRole("textbox", { name: "搜尋或追問" }),
       ).toBeEnabled();
       await expect(page.getByText(allowance)).toHaveCount(0);
-      const link = page.getByRole("link", { name: "說明", exact: true });
+      const link = page
+        .getByRole("banner")
+        .getByRole("link", { name: "說明", exact: true });
       await link.focus();
       await page.keyboard.press("Enter");
 

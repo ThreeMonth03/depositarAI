@@ -184,8 +184,6 @@ for (const [locale, labels] of Object.entries({
               banner.getByRole("button", { name: labels.dismiss }),
             ).toBeFocused();
             await page.keyboard.press("Tab");
-            await expect(page.locator(".home-title a")).toBeFocused();
-            await page.keyboard.press("Tab");
             await expect(page.getByRole("textbox")).toBeFocused();
           }
         });

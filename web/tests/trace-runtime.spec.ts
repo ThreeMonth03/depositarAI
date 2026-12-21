@@ -40,6 +40,7 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     statuses.push(value.trace);
   });
   await page.goto("/");
+  const trigger = page.locator(".trace-choice > summary");
   const openChoice = () =>
     page.locator(".trace-choice:not([open]) > summary").press("Enter");
   const choice = page.getByRole("checkbox", {
@@ -48,7 +49,10 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   await openChoice();
   await expect(choice).not.toBeChecked();
   await expect(page.locator(".trace-choice")).toContainText("最多保留 3 天");
-  await expect(page.locator(".trace-choice")).toContainText("這次搜尋還有效時");
+  await expect(page.getByRole("link", { name: "完整說明" })).toHaveAttribute(
+    "href",
+    "/privacy#test-records",
+  );
   const ordinary = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/session") &&
@@ -98,7 +102,9 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     "先前提問的紀錄已保存",
   );
   await expect(page.locator(".trace-state")).not.toContainText("沒能保存");
+  await trigger.press("Enter");
   const second = await ask(page, "只要 CSV");
+  await openChoice();
   await expect(page.locator(".trace-state")).toContainText(
     "先前提問的紀錄已保存",
   );
@@ -190,12 +196,17 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
     true,
   );
   if (root) expect(await ids()).not.toContain(identifier);
+  await trigger.press("Enter");
   await ask(page, "改成 2024 年");
   if (root) expect(await ids()).not.toContain(identifier);
 
-  await page.getByRole("button", { name: "新搜尋" }).click();
+  const reset = page.getByRole("button", { name: "新搜尋" });
+  await reset.click();
+  await expect(reset).toHaveCount(0);
   await openChoice();
   await expect(choice).not.toBeChecked();
+  await trigger.click();
+  await expect(choice).toBeHidden();
   const fresh = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/session") &&

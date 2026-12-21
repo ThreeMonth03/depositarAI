@@ -3,85 +3,9 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type { Access } from "./api/endpoints";
-import searchSymbol from "./assets/search-symbol.svg?no-inline";
-import searchSymbolDark from "./assets/search-symbol-dark.svg?no-inline";
-import { setLocale, useLocale, useMessages } from "./locale";
+import { useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
-
-export function BrandMark({
-  size = "small",
-  nameId,
-  onClick,
-}: {
-  size?: "large" | "small";
-  nameId?: string;
-  onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
-}) {
-  const m = useMessages();
-  return (
-    <a
-      className={`brand-mark ${size === "large" ? "brand-mark-large" : "wordmark"}`}
-      href="/"
-      aria-label={m.homeLink}
-      onClick={onClick}
-    >
-      <picture>
-        <source
-          media="(prefers-color-scheme: dark)"
-          srcSet={searchSymbolDark}
-        />
-        <img src={searchSymbol} alt="" width="64" height="64" />
-      </picture>
-      <span id={nameId}>
-        depositar <span className="brand-accent">AI</span>
-      </span>
-    </a>
-  );
-}
-
-export function LocaleToggle() {
-  const locale = useLocale();
-  const messages = useMessages();
-  const targetLocale = locale === "zh-TW" ? "en" : "zh-TW";
-  const toChinese = targetLocale === "zh-TW";
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  async function switchLanguage() {
-    if (busy) return;
-    setBusy(true);
-    setFailed(false);
-    try {
-      await setLocale(targetLocale);
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <>
-      <button
-        type="button"
-        className="locale-toggle"
-        aria-label={toChinese ? messages.languageSwitch : undefined}
-        title={toChinese ? undefined : messages.languageSwitch}
-        aria-busy={busy || undefined}
-        onClick={() => void switchLanguage()}
-      >
-        <span lang={toChinese ? "zh-Hant-TW" : "en"}>
-          {messages.languageTarget}
-        </span>
-      </button>
-      {failed && (
-        <span className="sr-only" role="alert">
-          {messages.languageLoadFailed}
-        </span>
-      )}
-    </>
-  );
-}
+import { SiteFooter, SiteHeader, siteHref } from "./site-chrome";
 
 const helpPath = "/help";
 const mobileHelpQuery = "(max-width: 42rem)";
@@ -112,6 +36,7 @@ export function useHelpNavigation() {
   const [showHelp, setShowHelp] = useState(location.pathname === helpPath);
   const searchScroll = useRef(0);
   const helpLink = useRef<HTMLAnchorElement>(null);
+  const helpOpener = useRef<HTMLAnchorElement>(null);
   const previousView = useRef(showHelp);
   const searchRestoration = useRef(history.scrollRestoration);
   const pointerNavigation = useRef(false);
@@ -148,7 +73,7 @@ export function useHelpNavigation() {
     document.title = showHelp ? m.helpTitle : "depositar AI";
     if (showHelp) history.scrollRestoration = "manual";
     if (previousView.current && !showHelp) {
-      focusDestination(helpLink.current);
+      focusDestination(helpOpener.current ?? helpLink.current);
       window.scrollTo(0, searchScroll.current);
     }
     previousView.current = showHelp;
@@ -158,7 +83,8 @@ export function useHelpNavigation() {
     if (!followHere(event)) return;
     pointerNavigation.current = event.detail > 0;
     searchScroll.current = window.scrollY;
-    history.pushState({ fromSearch: true }, "", helpPath);
+    helpOpener.current = event.currentTarget;
+    history.pushState({ fromSearch: true }, "", event.currentTarget.href);
     setShowHelp(true);
   }
 
@@ -168,7 +94,7 @@ export function useHelpNavigation() {
     if (history.state?.fromSearch === true)
       history.go(-1 - (history.state.chapterSteps ?? 0));
     else {
-      history.replaceState(null, "", "/");
+      history.replaceState(null, "", event.currentTarget.href);
       history.scrollRestoration = searchRestoration.current;
       setShowHelp(false);
     }
@@ -209,6 +135,7 @@ export function SearchHelp({
 }) {
   const m = useMessages();
   const title = useRef<HTMLHeadingElement>(null);
+  const navigation = useRef<HTMLElement>(null);
   const sections = useRef<HTMLDivElement>(null);
   const selected = useRef<{ id: ChapterId; scrollY: number } | null>(null);
   const [chapter, setChapter] = useState(() => currentChapter() ?? chapters[0]);
@@ -217,6 +144,9 @@ export function SearchHelp({
     const heading = document.getElementById(id);
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView();
+    navigation.current
+      ?.querySelector(`a[href="#${id}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
     selected.current = { id, scrollY: window.scrollY };
   }
 
@@ -305,11 +235,10 @@ export function SearchHelp({
     privacy: (
       <>
         <p>{m.helpIndexedData}</p>
-        <p>{m.helpPrivacyDetails}</p>
         <p>
-          <a className="help-link" href="/privacy">
-            {m.privacyTitle}
-          </a>
+          {m.helpPrivacyDetails(
+            <a href={siteHref("/privacy")}>{m.privacyTitle}</a>,
+          )}
         </p>
       </>
     ),
@@ -323,21 +252,17 @@ export function SearchHelp({
 
   return (
     <div className="app-shell">
-      <header className="help-header">
-        <BrandMark onClick={returnToSearch} />
-        <div className="help-actions">
-          <LocaleToggle />
-          <a className="help-link" href="/" onClick={returnToSearch}>
-            <span aria-hidden="true">←</span> {m.backToSearch}
-          </a>
-        </div>
-      </header>
+      <SiteHeader backToSearch returnToSearch={returnToSearch} />
       <main className="help-page" aria-labelledby="help-title">
         <h1 id="help-title" tabIndex={-1} ref={title}>
           {m.help}
         </h1>
         <div className="help-layout">
-          <nav className="help-nav" aria-label={m.helpChaptersLabel}>
+          <nav
+            className="help-nav"
+            aria-label={m.helpChaptersLabel}
+            ref={navigation}
+          >
             {chapters.map((id) => (
               <a
                 key={id}
@@ -387,6 +312,7 @@ export function SearchHelp({
           </div>
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }

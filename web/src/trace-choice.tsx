@@ -1,6 +1,10 @@
+import type { ReactNode } from "react";
+import { useEffect, useRef } from "react";
+
 import type { CaptureStatus, TracePolicy, TraceStatus } from "./api/endpoints";
 import { traceRetentionPeriod, useLocale, useMessages } from "./locale";
 import type { Messages } from "./locale-zh-tw";
+import { siteHref } from "./site-chrome";
 
 function captureMessage(status: CaptureStatus, m: Messages): string {
   switch (status) {
@@ -73,34 +77,17 @@ export function TraceChoice({
     (trace.enabled ||
       error ||
       ["pending", "unavailable"].includes(trace.deletion_status));
+  const label = error
+    ? m.traceNeedsAttention
+    : trace?.enabled
+      ? m.traceSharingOn
+      : selected && !hasTrace
+        ? m.traceSharingSelected
+        : hasTrace
+          ? m.traceStatus
+          : m.helpImprove;
   return (
-    <details
-      className="trace-choice header-disclosure"
-      name="search-header"
-      key={trace?.test_session_id ?? undefined}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !event.currentTarget.open) return;
-        event.preventDefault();
-        event.currentTarget.open = false;
-        event.currentTarget.querySelector("summary")?.focus();
-      }}
-    >
-      <summary>
-        <span>
-          {error
-            ? m.traceNeedsAttention
-            : trace?.enabled
-              ? m.traceSharingOn
-              : selected && !hasTrace
-                ? m.traceSharingSelected
-                : hasTrace
-                  ? m.traceStatus
-                  : m.helpImprove}
-        </span>
-        <span className="disclosure-caret" aria-hidden="true">
-          ▾
-        </span>
-      </summary>
+    <TraceDisclosure key={trace?.test_session_id} label={label}>
       <div className="header-panel">
         {unavailable && (
           <p>
@@ -111,22 +98,13 @@ export function TraceChoice({
         )}
         {showChoice && (
           <>
-            <p>{m.tracePurpose}</p>
+            <p>{m.traceSummary}</p>
             <p>
               {m.traceRetention(
                 traceRetentionPeriod(locale, policy.retention_days),
               )}
             </p>
-            <p>{m.traceSensitiveData}</p>
-            <p>{m.traceContents}</p>
-            {policy.notice_version !== "search-trace-v1" && (
-              <p>{m.traceDetailedSteps}</p>
-            )}
-            {policy.notice_version === "search-trace-v3" && (
-              <p>{m.traceRanking}</p>
-            )}
-            <p>{m.traceDeleteHelp}</p>
-            {policy.deletion_contact && <p>{m.traceDeletionViaPrivacy}</p>}
+            <p>{m.traceWarning}</p>
             <label className="trace-opt-in">
               <input
                 type="checkbox"
@@ -164,7 +142,71 @@ export function TraceChoice({
                   : m.traceCheckDeletion}
           </button>
         )}
+        <a
+          className="trace-details-link"
+          href={siteHref("/privacy#test-records")}
+        >
+          {m.traceFullDetails}
+        </a>
       </div>
+    </TraceDisclosure>
+  );
+}
+
+function TraceDisclosure({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const details = disclosure.current;
+    if (!details) return;
+    const close = () => {
+      details.open = false;
+      trigger.current?.focus({ preventScroll: true });
+    };
+    const dismissOutside = (event: MouseEvent) => {
+      if (
+        details.open &&
+        event.target instanceof Node &&
+        !details.contains(event.target)
+      )
+        close();
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && details.open && !event.defaultPrevented) {
+        event.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener("click", dismissOutside);
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => {
+      document.removeEventListener("click", dismissOutside);
+      document.removeEventListener("keydown", dismissOnEscape);
+    };
+  }, []);
+
+  return (
+    <details className="trace-choice header-disclosure" ref={disclosure}>
+      <summary
+        ref={trigger}
+        onClick={(event) => {
+          if (disclosure.current?.open)
+            event.currentTarget.focus({ preventScroll: true });
+        }}
+      >
+        <span>{label}</span>
+        <span className="disclosure-caret" aria-hidden="true">
+          ▾
+        </span>
+      </summary>
+      {children}
     </details>
   );
 }

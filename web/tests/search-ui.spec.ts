@@ -36,7 +36,7 @@ const textbox = (page: Page) =>
   page.getByRole("textbox", { name: "搜尋或追問" });
 const overview = (page: Page) => page.getByRole("region", { name: "AI 摘要" });
 const explore = (page: Page) =>
-  page.getByRole("banner").getByRole("link", {
+  page.getByRole("contentinfo").getByRole("link", {
     name: "探索 depositar（另開新視窗）",
     exact: true,
   });
@@ -425,10 +425,10 @@ async function verifyGlowContrast(page: Page) {
 
 async function verifyHomeBrand(page: Page, height: number) {
   const heading = page.getByRole("heading", { name: "depositar AI" });
-  await verifyBrand(brandLink(heading));
+  await verifyBrand(heading);
   const subtitle = page.getByText("用一句話搜尋 depositar 的研究資料");
   await expect(subtitle).toBeVisible();
-  await expect(page.locator("header img")).toHaveCount(0);
+  await expect(brandLink(page.getByRole("banner"))).toBeVisible();
   const logo = heading.locator("img");
   await expect(logo).toBeVisible();
   const dimensions = await logo.evaluate((element: HTMLImageElement) => ({
@@ -475,10 +475,13 @@ async function verifyHomeBrand(page: Page, height: number) {
   return logoPath;
 }
 
-async function verifyResultBrand(page: Page, logoPath: string) {
+async function verifyResultBrand(
+  page: Page,
+  logoPath: string,
+  mobile: boolean,
+) {
   const brand = brandLink(page.getByRole("banner"));
-  await verifyBrand(brand);
-  await expect(brand.getByText("depositar AI")).toBeVisible();
+  if (!mobile) await verifyBrand(brand);
   const logo = brand.locator("img");
   await expect(logo).toBeVisible();
   await expect(logo).toHaveJSProperty("currentSrc", logoPath);
@@ -501,36 +504,15 @@ async function verifyHeader(page: Page, hasConversation = false) {
   const banner = page.getByRole("banner");
   const help = banner.getByRole("link", { name: "說明", exact: true });
   const reset = banner.getByRole("button", { name: "＋ 新搜尋", exact: true });
-  await expect(page.getByRole("contentinfo")).toHaveCount(0);
-  await expect(link.getByText("探索", { exact: true })).toBeVisible();
+  await expect(page.getByRole("contentinfo")).toHaveCount(1);
+  await expect(
+    banner.getByRole("link", { name: /^探索 depositar/ }),
+  ).toHaveCount(0);
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
-  for (const property of [
-    "height",
-    "border",
-    "border-radius",
-    "color",
-    "font-weight",
-    "font-size",
-  ]) {
-    const value = await link.evaluate(
-      (element, property) =>
-        getComputedStyle(element).getPropertyValue(property),
-      property,
-    );
-    await expect(help).toHaveCSS(property, value);
-  }
-  const ink = await page
-    .locator("body")
-    .evaluate((element) => getComputedStyle(element).color);
-  await expect(link).toHaveCSS("color", ink);
-  await expect(link).toHaveCSS("font-weight", "500");
-  await expect(link).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(reset).toHaveCount(hasConversation ? 1 : 0);
   const language = banner.getByRole("button", { name: "English", exact: true });
-  const controls = hasConversation
-    ? [link, help, language, reset]
-    : [link, help, language];
+  const controls = hasConversation ? [help, reset, language] : [help, language];
   await banner.evaluate((header) => header.scrollIntoView({ block: "start" }));
   const boxes = await Promise.all(
     controls.map(async (control) => {
@@ -555,14 +537,14 @@ async function verifyHeader(page: Page, hasConversation = false) {
     }
   }
   await link.hover();
-  await expect(link).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
   await verifyColorContrast(page);
   await page.mouse.move(0, 0);
   await help.press("Shift+Tab");
-  await expect(link).toBeFocused();
-  await expect(link).toHaveCSS("outline-style", "solid");
-  await expect(link).toHaveCSS("outline-width", "2px");
-  await link.blur();
+  const brand = brandLink(banner);
+  await expect(brand).toBeFocused();
+  await expect(brand).toHaveCSS("outline-style", "solid");
+  await expect(brand).toHaveCSS("outline-width", "2px");
 }
 
 async function captureHeaderPanel(page: Page, prefix: string, width?: number) {
@@ -601,14 +583,90 @@ async function captureHeaderPanel(page: Page, prefix: string, width?: number) {
       return color;
     });
     await expect(toggle).toHaveCSS("border-top-color", accent);
-    const link = (await explore(page).boundingBox())!;
-    await expect(toggle).toHaveCSS("height", `${link.height}px`);
-    expect((await toggle.boundingBox())!.y).toBeLessThanOrEqual(link.y);
+    const language = page
+      .getByRole("banner")
+      .getByRole("button", { name: "English" });
+    const box = (await language.boundingBox())!;
+    await expect(toggle).toHaveCSS("height", `${box.height}px`);
+    expect((await toggle.boundingBox())!.y).toBe(box.y);
     await expect(panel.locator("p").first()).toHaveCSS("color", ink);
     await verifyLayout(page, width);
   }
   await toggle.blur();
   await capture(page, prefix, "header-panel");
+}
+
+async function expectUnmoved(
+  target: Locator,
+  before: Awaited<ReturnType<Locator["boundingBox"]>>,
+) {
+  const after = await target.boundingBox();
+  expect(before).not.toBeNull();
+  expect(after).not.toBeNull();
+  for (const dimension of ["x", "y", "width", "height"] as const)
+    expect(
+      Math.abs(after![dimension] - before![dimension]),
+    ).toBeLessThanOrEqual(1);
+}
+
+for (const [device, viewport] of Object.entries(viewports)) {
+  for (const locale of ["zh-TW", "en"] as const) {
+    test(`record notice keeps the composer and results steady on ${device} in ${locale}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`/?lang=${locale}`);
+      const composer = page.getByRole("search");
+      const trigger = page.locator(".trace-choice > summary");
+      const disclosure = page.locator(".trace-choice");
+      const consent = disclosure.getByRole("checkbox");
+      await expect(trigger).toHaveAccessibleName(
+        locale === "en" ? "Help improve search" : "協助改進搜尋",
+      );
+      const home = await composer.boundingBox();
+
+      await trigger.press("Enter");
+      await expect(disclosure).toHaveJSProperty("open", true);
+      await expectUnmoved(composer, home);
+      await page.keyboard.press("Tab");
+      await expect(consent).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(consent).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await expectUnmoved(composer, home);
+
+      await trigger.click();
+      await page.mouse.click(2, viewport.height / 3);
+      await expect(consent).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await expectUnmoved(composer, home);
+
+      await trigger.click();
+      await consent.check();
+      await trigger.press("Enter");
+      await expect(consent).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await expectUnmoved(composer, home);
+
+      await composer.getByRole("textbox").fill("颱風路徑");
+      await composer.getByRole("textbox").press("Enter");
+      const results = page.locator(".results").last();
+      await expect(results).toBeVisible();
+      await expect(page.locator(".overview-text")).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const resultPosition = await results.boundingBox();
+      const followUpPosition = await composer.boundingBox();
+      await trigger.click();
+      await expect(disclosure.locator(".trace-state")).toBeVisible();
+      await expectUnmoved(composer, followUpPosition);
+      await expectUnmoved(results, resultPosition);
+      await trigger.click();
+      await expect(disclosure.locator(".trace-state")).toBeHidden();
+      await expectUnmoved(composer, followUpPosition);
+      await expectUnmoved(results, resultPosition);
+    });
+  }
 }
 
 test("a search after an omitted condition and its retry request ten results", async ({
@@ -758,11 +816,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(page.locator("html")).toHaveCSS("color-scheme", scheme);
       await expect(page.getByLabel("結果數")).toHaveCount(0);
       await expect(page.locator(".trace-choice")).toHaveCount(0);
-      const privacyLink = page.getByRole("link", {
-        name: "隱私與資料",
-        exact: true,
-      });
-      await expect(privacyLink).toBeHidden();
+      const privacyLink = page
+        .getByRole("main")
+        .getByRole("region", { name: "資料與隱私" })
+        .getByRole("link", { name: "資料與隱私", exact: true });
+      await expect(privacyLink).toHaveCount(0);
       const logoPath = await verifyHomeBrand(page, viewport.height);
       await verifyHeader(page);
       const prefix = `after-${device}-${scheme}`;
@@ -770,7 +828,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await verifyGlowContrast(page);
       await capture(page, prefix, "home");
 
-      const help = page.getByRole("link", { name: "說明", exact: true });
+      const help = page
+        .getByRole("banner")
+        .getByRole("link", { name: "說明", exact: true });
       await help.press("Enter");
       const chapters = page.getByRole("navigation", { name: "說明章節" });
       await chapters.getByRole("link", { name: "資料與隱私" }).press("Enter");
@@ -798,7 +858,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(overview(page).getByRole("link")).toHaveText(["1", "2"]);
       await expect(page.getByRole("heading", { name: title })).toBeVisible();
       await expect(page.getByLabel("結果數")).toHaveCount(0);
-      await verifyResultBrand(page, logoPath);
+      await verifyResultBrand(page, logoPath, device === "mobile");
       await verifyHeader(page, true);
       const results = page.locator(".results").last();
       await expect(
@@ -852,7 +912,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await help.click();
       const helpHeader = page.getByRole("banner");
       const helpBrand = brandLink(helpHeader);
-      await verifyBrand(helpBrand);
+      if (device === "desktop") await verifyBrand(helpBrand);
       await expect(helpBrand.locator("img")).toHaveJSProperty(
         "currentSrc",
         logoPath,
@@ -905,7 +965,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
         page,
       }) => {
         await page.goto("/");
-        const help = page.getByRole("link", { name: "說明", exact: true });
+        const help = page
+          .getByRole("banner")
+          .getByRole("link", { name: "說明", exact: true });
         const title = page.getByRole("heading", { name: "說明", level: 1 });
         const back = page.getByRole("link", { name: "返回搜尋" });
         const activate = (link: Locator) =>

@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import type { TracePolicy } from "../api/endpoints";
 import { requestTracePolicy } from "../api/endpoints";
 import { traceRetentionPeriod, useLocale, useMessages } from "../locale";
-import { BrandMark, LocaleToggle } from "../search-help";
+import type { Messages } from "../locale-zh-tw";
+import { SiteFooter, SiteHeader } from "../site-chrome";
 import { privacyPolicy, retention } from "./policy";
 
 export default function PrivacyPage() {
@@ -32,6 +33,13 @@ export default function PrivacyPage() {
     document.title = `${m.privacyTitle} | depositar AI`;
   }, [locale, m.privacyTitle]);
 
+  useLayoutEffect(() => {
+    if (location.hash !== "#test-records") return;
+    const heading = document.getElementById("test-records");
+    heading?.scrollIntoView();
+    heading?.focus({ preventScroll: true });
+  }, []);
+
   function retentionLabel(key: RetentionKey) {
     const value = retention[key];
     const { amount, unit } = value;
@@ -45,47 +53,32 @@ export default function PrivacyPage() {
 
   return (
     <div className="app-shell">
-      <header className="help-header">
-        <BrandMark />
-        <a className="help-link" href="/help#privacy">
-          <span aria-hidden="true">←</span> {m.privacyBackToHelp}
-        </a>
-      </header>
+      <SiteHeader backToSearch />
       <main className="help-page privacy-page" aria-labelledby="privacy-title">
-        <div className="privacy-title-row">
-          <h1 id="privacy-title">{m.privacyTitle}</h1>
-          <LocaleToggle />
-        </div>
+        <h1 id="privacy-title">{m.privacyTitle}</h1>
         <p className="privacy-intro">{copy.intro}</p>
         <div className="help-content">
           {copy.entries.map(
             ({ id, heading, description, storage, access, periods }) => (
               <section aria-labelledby={id} key={id}>
-                <h2 id={id}>{heading}</h2>
+                <h2 id={id} tabIndex={id === "test-records" ? -1 : undefined}>
+                  {heading}
+                </h2>
                 <p>{description}</p>
-                <p>{storage}</p>
                 {id === "test-records" && (
-                  <>
-                    {tracePolicy?.available === false && (
-                      <p>
-                        {tracePolicy.unavailable_reason ===
-                        "deletion_contact_missing"
-                          ? m.traceDeletionContactMissing
-                          : m.traceUnavailable}
-                      </p>
-                    )}
-                    {tracePolicy === null && (
-                      <p>{copy.tracePolicyUnavailable}</p>
-                    )}
-                    {tracePolicy?.deletion_contact && (
-                      <p>
-                        {copy.contact}{" "}
-                        <a href={`mailto:${tracePolicy.deletion_contact}`}>
-                          {tracePolicy.deletion_contact}
-                        </a>
-                      </p>
-                    )}
-                  </>
+                  <TestRecordNotice policy={tracePolicy} m={m} />
+                )}
+                <p>{storage}</p>
+                {id === "test-records" && tracePolicy?.deletion_contact && (
+                  <p>
+                    {m.traceDeletionViaPrivacy} {copy.contact}{" "}
+                    <a href={`mailto:${tracePolicy.deletion_contact}`}>
+                      {tracePolicy.deletion_contact}
+                    </a>
+                  </p>
+                )}
+                {id === "test-records" && tracePolicy === null && (
+                  <p>{copy.tracePolicyUnavailable}</p>
                 )}
                 <dl className="privacy-details">
                   {id === "test-records" && tracePolicy && (
@@ -115,7 +108,36 @@ export default function PrivacyPage() {
           )}
         </div>
       </main>
+      <SiteFooter />
     </div>
+  );
+}
+
+function TestRecordNotice({
+  policy,
+  m,
+}: {
+  policy: TracePolicy | null | undefined;
+  m: Messages;
+}) {
+  return (
+    <>
+      {policy?.available === false && (
+        <p>
+          {policy.unavailable_reason === "deletion_contact_missing"
+            ? m.traceDeletionContactMissing
+            : m.traceUnavailable}
+        </p>
+      )}
+      <p>{m.tracePurpose}</p>
+      <p>{m.traceSensitiveData}</p>
+      <p>{m.traceContents}</p>
+      {policy && policy.notice_version !== "search-trace-v1" && (
+        <p>{m.traceDetailedSteps}</p>
+      )}
+      {policy?.notice_version === "search-trace-v3" && <p>{m.traceRanking}</p>}
+      <p>{m.traceDeleteHelp}</p>
+    </>
   );
 }
 
@@ -218,10 +240,10 @@ const zhTW: PrivacyCopy = {
       id: "test-records",
       heading: "自願提供的搜尋測試紀錄",
       description:
-        "可提供測試紀錄時，「協助改進搜尋」的勾選只適用於接下來的新搜尋。網站會正規化 Unicode 與空白後保存提問，不會遮蔽內容，包括你輸入的任何地址或認證資料。請勿輸入密碼或其他秘密。" +
+        "可提供測試紀錄時，「協助改進搜尋」的勾選只適用於接下來的新搜尋。" +
         "其他內容包括查詢說法與譯文、搜尋時間與時區、搜尋條件與執行計畫、澄清文字、搜尋回覆訊息與狀態、候選及回傳的資料集、卡片標題、格式與涵蓋日期、排序與分數、階段與處理時間、來源版本及用於重播的資料雜湊。" +
         "總覽紀錄保存引用資料與驗證資訊，包括哪些資料集被引用。網站不會另外把連線 IP 位址、Cookie、存取權杖或模型的隱藏推理寫入測試紀錄。",
-      storage: `伺服器在私有目錄保存紀錄，預設最多 ${privacyPolicy.traceSessionCap} 段。測試紀錄服務運作時會檢查到期情形，從第一筆寫入起算。公開入口每個來源網段每 24 小時最多開啟一段紀錄。額度使用網段代碼，與紀錄分開保存。你可在對話有效時按「撤回並刪除紀錄」。`,
+      storage: `伺服器在私有目錄保存紀錄，預設最多 ${privacyPolicy.traceSessionCap} 段。測試紀錄服務運作時會檢查到期情形，從第一筆寫入起算。公開入口每個來源網段每 24 小時最多開啟一段紀錄。額度使用網段代碼，與紀錄分開保存。`,
       access: "獲准查看測試紀錄的維護人員。",
       periods: [],
     },
@@ -290,7 +312,7 @@ const en: PrivacyCopy = {
       heading: "Searches, clicks and feedback",
       description:
         "For each search or filter edit, the site and search service record the time, input type, scope and any scope override, planning decision and reason, filters applied, ordered dataset IDs, relevant result count, step and total timings, outcome and reason, HTTP status, and identifiers for the request, session and turn. " +
-        "The analysis copy masks text that matches email, phone or Taiwan national ID patterns in questions and filters. Other text may still identify someone. The test site's search events keep this analysis copy.",
+        "The analysis copy masks text that matches email, phone or Taiwan national ID patterns in questions and filters. Other text may still identify someone. The test site’s search events keep this analysis copy.",
       storage:
         "When you click a result, rate an answer or mark a result as irrelevant, the site records the time, action, request, search session and turn, plus the dataset ID and rank when applicable. A change of rating also records the previous choice. " +
         "Search, click and feedback events go to the source container logs and the private Loki search log. Older central records may be removed sooner if storage fills up. Counts of dropped events are used for monitoring.",
@@ -346,7 +368,7 @@ const en: PrivacyCopy = {
       heading: "Connection logs",
       description:
         "The gateway and website services log the request ID, HTTP status and elapsed time. Depending on the service, they also log an event type and route category or the HTTP method. Some records include a source network code, sample count, block flag or upstream request ID. The network code is calculated from an IPv4 /24 or IPv6 /48 prefix using a key that changes periodically. " +
-        "The test site's connection logs omit raw IP addresses, browser identification strings, full URLs, questions and cookies.",
+        "The test site’s connection logs omit raw IP addresses, browser identification strings, full URLs, questions and cookies.",
       storage:
         "The private Loki access log keeps selected rate limits, quota denials, verification failures, upstream errors and abuse records. Older records may be removed sooner to stay within storage limits.",
       access:
@@ -360,10 +382,10 @@ const en: PrivacyCopy = {
       id: "test-records",
       heading: "Optional search test records",
       description:
-        "When test recording is available, your choice in Help improve search applies to the next new search. The site normalizes Unicode and whitespace in your questions and saves them without redaction, including any addresses or credentials you type. Do not enter passwords or other secrets. " +
-        "It also includes search wording and translations, time and time zone, filters and the executed plan, clarification text, search messages and outcomes, candidate and returned datasets, card titles, formats and date coverage, rankings and scores, processing stages and timings, source versions, and replay hashes. " +
+        "When test recording is available, your choice in Help improve search applies to the next new search. " +
+        "The record includes search wording and translations, time and time zone, filters and the executed plan, clarification text, search messages and outcomes, candidate and returned datasets, card titles, formats and date coverage, rankings and scores, processing stages and timings, source versions, and replay hashes. " +
         "For overviews, it keeps citations and validation metadata, including which datasets were cited. The site does not separately add the connection IP address, cookies, access tokens or hidden model reasoning to the test record.",
-      storage: `The server keeps records in a private directory, with room for up to ${privacyPolicy.traceSessionCap} sessions by default. The test recording service checks for expiry while it is running and counts age from the first write. The public entrance allows one recorded session per source network every 24 hours. It keeps the coded network allowance separately from the record. While your session is active, select Stop sharing and delete this record.`,
+      storage: `The server keeps records in a private directory, with room for up to ${privacyPolicy.traceSessionCap} sessions by default. The test recording service checks for expiry while it is running and counts age from the first write. The public entrance allows one recorded session per source network every 24 hours. It keeps the coded network allowance separately from the record.`,
       access: "Maintainers with permission to view test records.",
       periods: [],
     },
@@ -386,7 +408,7 @@ const en: PrivacyCopy = {
       id: "source-logs",
       heading: "Source container logs",
       description:
-        "Search events and connection records also stay in the container logs that produced them. The test site's nodes are configured for up to three 10 MiB files per container. Active files rotate by size and have no fixed age limit. A daily cleanup deletes rotated product log files that were last modified more than 24 hours ago. The office entrance keeps separate container logs that rotate by size.",
+        "Search events and connection records also stay in the container logs that produced them. The test site’s nodes are configured for up to three 10 MiB files per container. Active files rotate by size and have no fixed age limit. A daily cleanup deletes rotated product log files that were last modified more than 24 hours ago. The office entrance keeps separate container logs that rotate by size.",
       storage:
         "Central retention applies to the records stored in the central logs. Source files follow the rotation and cleanup described above.",
       access:

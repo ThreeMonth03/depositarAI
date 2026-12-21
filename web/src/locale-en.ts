@@ -1,6 +1,11 @@
+import type { ReactNode } from "react";
+import { createElement } from "react";
+
 import type { Messages } from "./locale-zh-tw";
 import type { NoticeCatalog } from "./search/notices";
 import { noticeLabels } from "./search/notices";
+
+const privacyTitle = "Data and privacy";
 
 const seconds = new Intl.NumberFormat("en", {
   style: "unit",
@@ -542,6 +547,10 @@ const en: Messages = {
   traceSharingSelected: "Sharing selected",
   traceStatus: "Record status",
   helpImprove: "Help improve search",
+  traceSummary:
+    "Share a record of this search to help maintainers improve results.",
+  traceWarning: "Do not enter passwords or other secrets.",
+  traceFullDetails: "Full details",
   tracePurpose:
     "If you opt in, the maintainers privately save your questions and how the site processed them to find problems and improve search. You can search without sharing.",
   traceSensitiveData:
@@ -549,7 +558,7 @@ const en: Messages = {
   traceDeleteHelp:
     "While the search is active, select Stop sharing and delete this record to stop recording and request deletion.",
   traceDeletionViaPrivacy:
-    "Keep the record ID. For deletion after expiry or a reload, see the contact on the Privacy and data page.",
+    "Keep the record ID. For deletion after expiry or a reload, see the contact on the Data and privacy page.",
   traceUnavailable: "Test recording is unavailable.",
   traceDeletionContactMissing:
     "Public test recording is unavailable because no deletion contact is configured.",
@@ -592,7 +601,7 @@ const en: Messages = {
     usage: "How to search",
     conditions: "Filters and formats",
     limits: "Search limits",
-    privacy: "Data and privacy",
+    privacy: privacyTitle,
     "test-records": "Help improve search",
   },
   helpQuery:
@@ -616,14 +625,19 @@ const en: Messages = {
     "You can ask up to 20 questions within 30 minutes of your first question.",
   helpIndexedData:
     "Search covers public dataset descriptions on depositar, indexed CSV fields, and some indexed PDF text.",
-  helpPrivacyDetails:
-    "See Privacy and data for the search, feedback, and connection records the site keeps, how long it keeps them, and who can access them.",
-  privacyTitle: "Privacy and data",
-  privacyBackToHelp: "Back to help",
+  helpPrivacyDetails: (link: ReactNode) =>
+    createElement(
+      "span",
+      null,
+      "See ",
+      link,
+      " for what the site keeps about searches, feedback, and connections, how long it keeps it, and who can access it.",
+    ),
+  privacyTitle,
   helpOptIn:
     "If you see Help improve search, you can choose to share a separate test record before you start. It can help maintainers see why a search went wrong. Sharing is optional.",
   helpWithdraw:
-    "The panel explains what’s in the record and how long it’s kept. While the search is active, select Stop sharing and delete this record. If the search has expired or you reloaded the page, give the record ID to the maintainers and ask them to delete it.",
+    "The panel shows how long the record is kept and links to the full notice. While the search is active, select Stop sharing and delete this record. If the search has expired or you reloaded the page, give the record ID to the maintainers and ask them to delete it.",
   guestAllowance: (turns: number, seconds: number) =>
     `Guests can search up to ${turns} times every ${duration(seconds)}.`,
   queryLength: (max: number) => `Use ${max} characters or fewer.`,
