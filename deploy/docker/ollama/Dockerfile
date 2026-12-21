@@ -7,9 +7,11 @@ FROM filtered-embedding-base AS filtered-embedding
 RUN --mount=type=bind,source=scripts/ci/install-os-packages.sh,target=/tmp/install-os-packages.sh \
     --mount=type=bind,source=scripts/ci/os-packages/noble.packages,target=/tmp/os-packages \
     sh /tmp/install-os-packages.sh /tmp/os-packages runtime
+USER 1000:1000
 
 FROM ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06 AS scope-model-base
 FROM scope-model-base AS scope-model
 RUN --mount=type=bind,source=scripts/ci/install-os-packages.sh,target=/tmp/install-os-packages.sh \
     --mount=type=bind,source=scripts/ci/os-packages/noble.packages,target=/tmp/os-packages \
     sh /tmp/install-os-packages.sh /tmp/os-packages runtime
+USER 1000:1000
