@@ -4,6 +4,12 @@ import unittest
 
 from search.operations.deployment.k3s_capacity import evaluate_capacity
 
+NON_SURGING_STRATEGIES = (
+    {"type": "Recreate"},
+    {"rollingUpdate": {"maxSurge": 0}},
+    {"rollingUpdate": {"maxSurge": "0%"}},
+)
+
 
 def deployment_spec(requests, **fields):
     return {
@@ -21,6 +27,22 @@ def deployment_spec(requests, **fields):
             },
         },
         **fields,
+    }
+
+
+def scheduled_pod(requests, owner):
+    return {
+        "metadata": {
+            "namespace": "fixture",
+            "ownerReferences": [
+                {"kind": "ReplicaSet", "uid": owner, "controller": True}
+            ],
+        },
+        "spec": {
+            **deployment_spec(requests)["template"]["spec"],
+            "nodeName": "fixture",
+        },
+        "status": {"phase": "Running"},
     }
 
 
@@ -43,15 +65,20 @@ class CapacityTests(unittest.TestCase):
             "conversation-api": deployment_spec({"cpu": "2", "memory": "2Gi"}),
             "web": deployment_spec({"cpu": "1", "memory": "512Mi"}),
         }
-        self.live_replicas = dict.fromkeys(self.deployments, 1)
+        self.live = {
+            name: {"spec": dict(spec)}
+            for name, spec in self.deployments.items()
+        }
 
-    def evaluate(self, *pods):
+    def evaluate(self, *pods, owners=None, scale_down_only=()):
         return evaluate_capacity(
             self.nodes,
             {"items": [self.pod, *pods]},
             "fixture",
             self.deployments,
-            self.live_replicas,
+            self.live,
+            replica_set_deployments=owners,
+            scale_down_only=scale_down_only,
         )
 
     def test_capacity_at_threshold(self):
@@ -75,6 +102,130 @@ class CapacityTests(unittest.TestCase):
     def test_low_memory(self):
         self.nodes["items"][0]["status"]["allocatable"]["memory"] = "8191Mi"
         self.assertEqual(["memory"], self.evaluate()["reasons"])
+
+    def test_growing_non_surging_rollouts_require_the_request_delta(self):
+        old = {"cpu": "1", "memory": "1Gi"}
+        incumbent = scheduled_pod(old, "api")
+        self.live = {"api": {"spec": deployment_spec(old)}}
+        for strategy in NON_SURGING_STRATEGIES:
+            with self.subTest(strategy=strategy):
+                self.deployments = {
+                    "api": deployment_spec(
+                        {"cpu": "2200m", "memory": "2304Mi"}, strategy=strategy
+                    )
+                }
+                allocatable = self.nodes["items"][0]["status"]["allocatable"]
+                allocatable.update(cpu="4", memory="8Gi")
+                result = self.evaluate(incumbent)
+                self.assertEqual("refused", result["capacity_preflight"])
+                self.assertEqual(["cpu", "memory"], result["reasons"])
+                self.assertEqual(
+                    {"deployment": "api", "cpu_m": 1200, "memory_mi": 1280},
+                    result["largest_cpu_surge"],
+                )
+                allocatable.update(cpu="4200m", memory="8448Mi")
+                self.assertEqual(
+                    "ok", self.evaluate(incumbent)["capacity_preflight"]
+                )
+
+    def test_equal_and_shrinking_recreate_rollouts_need_no_headroom(self):
+        old = {"cpu": "1", "memory": "1Gi"}
+        incumbent = scheduled_pod(old, "api")
+        self.live = {"api": {"spec": deployment_spec(old)}}
+        self.nodes["items"][0]["status"]["allocatable"].update(
+            cpu="2900m", memory="7Gi"
+        )
+        for requests in (old, {"cpu": "500m", "memory": "512Mi"}):
+            with self.subTest(requests=requests):
+                self.deployments = {
+                    "api": deployment_spec(
+                        requests, strategy={"type": "Recreate"}
+                    )
+                }
+                result = self.evaluate(incumbent)
+                self.assertEqual([], result["reasons"])
+                self.assertIsNone(result["largest_cpu_surge"])
+                self.assertIsNone(result["largest_memory_surge"])
+
+    def test_growth_counts_each_added_replica_with_or_without_incumbents(self):
+        for incumbents, old_request, total in (
+            (0, 1200, 2400),
+            (1, 1200, 2400),
+            (2, 800, 3200),
+        ):
+            with self.subTest(incumbents=incumbents, old_request=old_request):
+                requests = {"cpu": "1200m", "memory": "1200Mi"}
+                self.live = {
+                    "api": {
+                        "spec": deployment_spec(
+                            {
+                                "cpu": f"{old_request}m",
+                                "memory": f"{old_request}Mi",
+                            },
+                            replicas=incumbents,
+                        )
+                    }
+                }
+                self.deployments = {
+                    "api": deployment_spec(
+                        requests,
+                        replicas=incumbents + 2,
+                        strategy={"type": "Recreate"},
+                    )
+                }
+                result = self.evaluate()
+                self.assertEqual(["cpu", "memory"], result["reasons"])
+                self.assertEqual(
+                    {"deployment": "api", "cpu_m": total, "memory_mi": total},
+                    result["largest_cpu_surge"],
+                )
+
+    def test_partial_scale_down_credits_minimum_actual_pod_requests(self):
+        self.deployments["conversation-api"]["replicas"] = 1
+        self.live["conversation-api"]["spec"]["replicas"] = 3
+        pods = [
+            scheduled_pod({"cpu": cpu, "memory": memory}, owner)
+            for cpu, memory, owner in (
+                ("200m", "1024Mi", "api-old"),
+                ("500m", "256Mi", "api-new"),
+                ("750m", "512Mi", "api-new"),
+            )
+        ]
+        result = self.evaluate(
+            *pods,
+            owners=dict.fromkeys(("api-old", "api-new"), "conversation-api"),
+            scale_down_only={"conversation-api"},
+        )
+        self.assertEqual([], result["reasons"])
+        self.assertEqual(650, result["free_cpu_m"])
+        self.assertEqual(256, result["free_memory_mi"])
+        self.assertEqual(700, result["scale_down_credit_cpu_m"])
+        self.assertEqual(768, result["scale_down_credit_memory_mi"])
+
+    def test_scale_down_credit_excludes_unrelated_and_unscheduled_pods(self):
+        self.deployments["conversation-api"]["replicas"] = 0
+        self.live["unplanned"] = {"spec": deployment_spec({})}
+        requests = {"cpu": "50m", "memory": "80Mi"}
+        other_namespace = scheduled_pod(requests, "api")
+        other_namespace["metadata"]["namespace"] = "other"
+        other_node = scheduled_pod(requests, "api")
+        other_node["spec"]["nodeName"] = "elsewhere"
+        terminal = scheduled_pod(requests, "api")
+        terminal["status"]["phase"] = "Succeeded"
+        terminating = scheduled_pod(requests, "api")
+        terminating["metadata"]["deletionTimestamp"] = "2026-12-21T00:00:00Z"
+        result = self.evaluate(
+            scheduled_pod(requests, "api"),
+            scheduled_pod(requests, "standby"),
+            scheduled_pod(requests, "orphan"),
+            other_namespace,
+            other_node,
+            terminal,
+            terminating,
+            owners={"api": "conversation-api", "standby": "unplanned"},
+        )
+        self.assertEqual(50, result["scale_down_credit_cpu_m"])
+        self.assertEqual(80, result["scale_down_credit_memory_mi"])
 
     def test_memory_dominant_deployment(self):
         self.nodes["items"][0]["status"]["allocatable"]["memory"] = "12Gi"
@@ -145,7 +296,8 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual(["pending_pods"], self.evaluate(pending)["reasons"])
 
     def test_gpu_surge(self):
-        self.live_replicas["reranker"] = 1
+        requests = {"nvidia.com/gpu": "1"}
+        self.live["reranker"] = {"spec": deployment_spec(requests)}
         for strategy, reasons in (
             ({}, ["gpu_surge"]),
             ({"type": "Recreate"}, []),
@@ -153,12 +305,30 @@ class CapacityTests(unittest.TestCase):
         ):
             with self.subTest(strategy=strategy):
                 self.deployments["reranker"] = deployment_spec(
-                    {"nvidia.com/gpu": "1"}, strategy=strategy
+                    requests, strategy=strategy
                 )
                 self.assertEqual(reasons, self.evaluate()["reasons"])
 
+    def test_recreate_gpu_growth_requires_only_the_gpu_delta(self):
+        old = {"nvidia.com/gpu": "1"}
+        incumbent = scheduled_pod(old, "reranker")
+        self.live = {"reranker": {"spec": deployment_spec(old)}}
+        self.deployments = {
+            "reranker": deployment_spec(
+                {"nvidia.com/gpu": "2"}, strategy={"type": "Recreate"}
+            )
+        }
+        allocatable = self.nodes["items"][0]["status"]["allocatable"]
+        allocatable.update({"cpu": "1900m", "nvidia.com/gpu": "1"})
+        result = self.evaluate(incumbent)
+        self.assertEqual(["gpu_capacity"], result["reasons"])
+        self.assertEqual(1, result["additional_gpu"])
+        self.assertEqual([], result["gpu_surge_deployments"])
+        allocatable["nvidia.com/gpu"] = "2"
+        self.assertEqual([], self.evaluate(incumbent)["reasons"])
+
     def test_recreate_gpu_scale_from_zero_needs_a_free_gpu(self):
-        self.live_replicas["reranker"] = 0
+        self.live["reranker"] = {"spec": deployment_spec({}, replicas=0)}
         self.deployments["reranker"] = deployment_spec(
             {"nvidia.com/gpu": "1"}, strategy={"type": "Recreate"}
         )
@@ -170,4 +340,14 @@ class CapacityTests(unittest.TestCase):
         ] = "1"
         result = self.evaluate()
         self.assertEqual(0, result["free_gpu"])
+        self.assertEqual(["gpu_capacity"], result["reasons"])
+
+    def test_scale_down_does_not_credit_gpu_capacity(self):
+        self.deployments["conversation-api"]["replicas"] = 0
+        requests = {"nvidia.com/gpu": "1"}
+        self.deployments["candidate"] = deployment_spec(requests)
+        self.nodes["items"][0]["status"]["allocatable"].update(requests)
+        result = self.evaluate(
+            scheduled_pod(requests, "api"), owners={"api": "conversation-api"}
+        )
         self.assertEqual(["gpu_capacity"], result["reasons"])

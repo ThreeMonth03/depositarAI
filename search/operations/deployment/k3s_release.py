@@ -9,7 +9,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from search.operations.deployment.k3s_capacity import evaluate_capacity
+from search.operations.deployment.k3s_capacity import (
+    evaluate_capacity,
+    replica_set_owners,
+    scale_down_targets,
+)
 from search.operations.deployment.k3s_preflight import (
     read_release_workloads,
     release_workloads,
@@ -210,7 +214,7 @@ class Release(SlotSync, RoutedVerification):
             )
         live = self.inventory()
         self.check_route()
-        changed = _changed_deployments(rendered, old, live)
+        changed, scale_down_only = _changed_deployments(rendered, old, live)
         api_patch = None
         if self.routed:
             baseline = live[self.routed]
@@ -218,6 +222,7 @@ class Release(SlotSync, RoutedVerification):
             api_patch = _routed_patch(baseline, baseline, rendered[API])
             if api_patch:
                 changed[self.routed] = baseline["spec"]
+        scale_downs = scale_down_targets(changed, live)
         report = evaluate_capacity(
             strict_json(self.kube("get", "nodes", "-o", "json")),
             strict_json(
@@ -225,14 +230,24 @@ class Release(SlotSync, RoutedVerification):
             ),
             self.namespace,
             changed,
-            {
-                name: row["spec"].get("replicas", 1)
-                for name, row in live.items()
-            },
+            live,
+            replica_set_deployments=self.scale_down_owners(live, scale_downs),
+            scale_down_only=scale_down_only,
         )
         print(json.dumps(report), flush=True)
         _require(not report["reasons"], "scheduler capacity")
         return previous, live, api_patch
+
+    def scale_down_owners(self, live, scale_downs):
+        if not scale_downs:
+            return {}
+        deployments_by_uid = {
+            live[name]["metadata"]["uid"]: name for name in scale_downs
+        }
+        replica_sets = strict_json(
+            self.kube("get", "replicasets", "-o", "json")
+        )
+        return replica_set_owners(replica_sets["items"], deployments_by_uid)
 
     def plan_budget(self, previous, live, candidate):
         verify = 0
@@ -548,19 +563,23 @@ class Release(SlotSync, RoutedVerification):
 
 def _changed_deployments(rendered, old, live):
     changed = {}
+    scale_down_only = set()
     for name, row in rendered.items():
         spec = row["spec"]
         if name not in old or name not in live:
             changed[name] = spec
             continue
-        if _template(row) != _template(old[name]) or spec.get(
-            "replicas", 1
-        ) > live[name]["spec"].get("replicas", 1):
+        replicas = spec.get("replicas", 1)
+        incumbents = live[name]["spec"].get("replicas", 1)
+        if _template(row) != _template(old[name]) or replicas > incumbents:
             strategy = spec.get("strategy")
             if strategy == old[name]["spec"].get("strategy"):
                 strategy = live[name]["spec"].get("strategy")
             changed[name] = {**spec, "strategy": strategy}
-    return changed
+        elif replicas < incumbents:
+            changed[name] = spec
+            scale_down_only.add(name)
+    return changed, scale_down_only
 
 
 def _saved_annotations(old, live, now):

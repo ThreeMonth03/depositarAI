@@ -994,10 +994,14 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    有 `pending` 時先依 [refresh 復原流程](#k3s-refresh-retention) 處理。
 3. 依序渲染 chart、檢查憑證與現役 Service selector，再檢查映像儲存空間。
    排程容量預檢列出單節點 allocatable 扣除所有 namespace 已排程 Pod 的
-   requests 後的餘量，分別列出 CPU 和記憶體 request 最大的 Deployment
-   （含改映像的現役 slot）。每個計畫中的 Pod 須容納其 CPU request 再加
-   100 mCPU，以及完整的記憶體 request。站台 namespace 有 Pending Pod、
-   既有 GPU Deployment 需要 surge，或擴展 GPU Deployment 所需的 GPU
+   requests 後的餘量，並列出 CPU 和記憶體額外需求各自最大的 Deployment。
+   滾動 surge 與新增副本計入完整 requests。既有副本採 Recreate 或
+   `maxSurge: 0` 時，CPU、記憶體及 GPU 各自只計入新 Pod 模板相對於
+   線上 Deployment 模板的 request 增量。計畫縮減的站台 Deployment 依其現有 Pod 的
+   requests 釋出容量，另列 `scale_down_credit_cpu_m` 和
+   `scale_down_credit_memory_mi`。CPU 餘量加上釋出量須容納最大需求再加
+   100 mCPU，記憶體則須容納其最大需求。站台 namespace 有 Pending Pod、
+   既有 GPU Deployment 需要 surge，或替換及新增副本所需的額外 GPU
    超過餘量時，拒絕發行。其他 namespace 的 Pending Pod 依已排程的
    requests 計入餘量。這些預檢的拒絕會保留現有 Helm revision、Deployment
    與 Service selector。
