@@ -16,10 +16,13 @@ from hypothesis.configuration import set_hypothesis_home_dir
 # unusable. Verbose runs still read the built-in default database when they
 # print changed settings, so point that lookup at a writable temporary path.
 # The profile disables the database; Hypothesis keeps only its caches there.
+# It also disables the per-example wall-clock deadline: CI shares loaded hosts,
+# and a slow first example (cold caches) is not a defect. Tests that need a
+# time bound should assert it explicitly.
 os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = os.path.join(
     tempfile.gettempdir(), f"depositarai-hypothesis-{os.getuid()}"
 )
-settings.register_profile("repository", database=None)
+settings.register_profile("repository", database=None, deadline=None)
 settings.load_profile("repository")
 
 TIERS = frozenset({"unit", "integration", "image", "web"})
