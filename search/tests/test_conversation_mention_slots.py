@@ -722,8 +722,14 @@ def test_withdrawal_beyond_slot_limit_is_not_a_missing_inclusion(api):
     assert not disclosed(result)
 
 
-def test_paired_condition_limit_cannot_restore_a_canceled_format(api):
-    query = "Lift the PNG restriction for 2007 or use PDF for 2013"
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Lift the PNG restriction for 2007 or use PDF for 2013",
+        "解除 PNG 的限制於 2007 年，或用 PDF 查 2013 年",
+    ],
+)
+def test_paired_condition_limit_cannot_restore_a_canceled_format(api, query):
     time = {"start": "2007", "end": "2013"}
     result = typed_turn(
         api,
@@ -743,7 +749,37 @@ def test_paired_condition_limit_cannot_restore_a_canceled_format(api):
     assert result["status"] == "ok", result
     assert result["state"]["time"] == time
     assert result["state"]["formats"] is None
-    assert not any("PNG" in label for label in disclosed(result))
+    assert result["notices"] == []
+    assert [choice["format"] for choice in result["condition_choices"]] == [
+        "PDF"
+    ]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "2004 CSV tree surveys and 2007 PDF tree surveys, drop ZIP",
+        "2004 年 CSV 樹木調查和 2007 年 PDF 樹木調查，取消 ZIP 限制",
+    ],
+)
+def test_unrelated_withdrawal_preserves_paired_choices(api, query):
+    result = typed_turn(
+        api,
+        query,
+        {"topic": "Tree surveys", "formats": {"exclude": ["ZIP"]}},
+        ["single", "include_only", "single", "include_only", "withdraw"],
+        action="refine",
+        topic=None,
+    )
+    assert result["state"]["time"] == {"start": "2004", "end": "2007"}
+    assert result["state"]["formats"] == {
+        "mode": "any",
+        "include": ["CSV", "PDF"],
+        "exclude": [],
+    }
+    assert [c["format"] for c in result["condition_choices"]] == ["CSV", "PDF"]
+    assert result["condition_warning"]
+    assert result["notices"] == []
 
 
 @pytest.mark.parametrize(

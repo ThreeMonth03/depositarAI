@@ -13,10 +13,13 @@ from .check.file_polarity import file_polarities
 from .civil_dates import stated_civil_periods
 from .commit import with_confirmed_time
 from .condition_edits import ConditionChoice, choose_formats
+from .file_edits import MAX_FORMAT_VALUES
 from .file_grounding import (
     _civil_bounds,
     cross_field_alternatives,
     paired_conditions,
+    split_clauses,
+    stated_formats,
 )
 from .notice_codes import coded
 from .public_replies import MESSAGES
@@ -54,24 +57,43 @@ class ConditionLimits:
     formats: list[str] = field(default_factory=list)
     choices: list[ConditionChoice] = field(default_factory=list)
     warning: str = ""
+    withdrawals: frozenset[str] = frozenset()
 
     @property
     def active(self):
         return bool(self.warning)
 
-    def apply(self, plan, state):
+    def apply(self, plan, state, withdrawn=frozenset()):
         if self.time:
             plan = with_confirmed_time(plan, (self.time.start, self.time.end))
         if self.formats:
             previous = state if plan.action == "refine" else SearchState()
-            plan = plan.model_copy(
-                update={"formats": choose_formats(previous, self.formats)}
-            )
+            held = [
+                name
+                for name in getattr(previous.formats, "include", ())
+                if name in self.withdrawals - withdrawn
+            ]
+            formats = list(dict.fromkeys(held + self.formats))[
+                :MAX_FORMAT_VALUES
+            ]
+            edit = choose_formats(previous, formats)
+            if isinstance(edit.exclude, list):
+                edit = edit.model_copy(
+                    update={
+                        "exclude": [
+                            name
+                            for name in edit.exclude
+                            if name not in withdrawn
+                        ]
+                        or "clear",
+                    }
+                )
+            plan = plan.model_copy(update={"formats": edit})
         return plan
 
 
-def condition_limits(query):
-    limits = _literal_condition_limits(query)
+def condition_limits(query, previous=None):
+    limits = _literal_condition_limits(query, previous)
     if (
         limits.active
         and extract.calendar_for_search(query).reason == "reversed_time"
@@ -80,20 +102,29 @@ def condition_limits(query):
     return limits
 
 
-def _literal_condition_limits(query):
+def _literal_condition_limits(query, previous):
     text = without_titles(query)
     if UPDATE_DATE.search(text):
         return ConditionLimits()
-    choices = paired_conditions(text)
-    if choices and not file_polarities(text, "formats")[1]:
+    saved = set(previous.include + previous.exclude) if previous else set()
+    withdrawn = saved & file_polarities(text, "formats")[1] if saved else set()
+    choices = paired_conditions(_without_withdrawal_clauses(text, withdrawn))
+    if choices:
         start = min(date_bounds(choice.time.start)[0] for choice in choices)
         end = max(date_bounds(choice.time.end)[1] for choice in choices)
-        return ConditionLimits(
-            time=_civil_bounds(start, end),
-            formats=list(dict.fromkeys(choice.format for choice in choices)),
-            choices=choices,
-            warning=MESSAGES["paired_conditions"],
-        )
+        choices = [
+            choice for choice in choices if choice.format not in withdrawn
+        ]
+        if choices:
+            return ConditionLimits(
+                time=_civil_bounds(start, end),
+                formats=list(dict.fromkeys(c.format for c in choices))
+                if len(choices) > 1
+                else [],
+                choices=choices,
+                warning=MESSAGES["paired_conditions"],
+                withdrawals=frozenset(withdrawn),
+            )
     if excluded := _range_with_year_exclusion(query):
         bounds, year = excluded
         return ConditionLimits(
@@ -108,6 +139,21 @@ def _literal_condition_limits(query):
     if cross_field_alternatives(text):
         return _partial_condition_limits(text)
     return ConditionLimits()
+
+
+def _without_withdrawal_clauses(text, withdrawn):
+    if not withdrawn:
+        return text
+    return "".join(
+        clause
+        for clause in split_clauses(text)
+        if not (
+            (names := stated_formats(clause))
+            and names <= withdrawn
+            and not stated_civil_periods(clause)
+            and names <= file_polarities(clause, "formats")[1]
+        )
+    )
 
 
 def _partial_condition_limits(text):
@@ -130,7 +176,7 @@ def _partial_condition_limits(text):
 
 
 def condition_warning(limits):
-    if not limits.choices or limits.time is None:
+    if not limits.formats or limits.time is None:
         return limits.warning or None
     time = limits.time
     period = range_text(time.start, time.end)

@@ -61,6 +61,7 @@ class SlotEdits:
     overflow: tuple[Mention, ...] = ()
     coverage_envelope: bool = False
     format_withdrawals: frozenset[str] = frozenset()
+    paired_formats: frozenset[str] = frozenset()
 
     @classmethod
     def from_proposal(cls, text, output, previous_formats):
@@ -109,6 +110,12 @@ class SlotEdits:
         if role in {"subject", "title"}:
             return _topic_accounts_for(mention, state.topic)
         if role in _FILE_EDITS and mention.field != "time":
+            if (
+                mention.field == "formats"
+                and role in _INCLUDE
+                and (set(mention.values) <= self.paired_formats)
+            ):
+                return True
             return _file_satisfied(
                 mention, role, getattr(state, mention.field)
             )
@@ -292,6 +299,7 @@ def check_slot_conditions(plan, request, inputs, notices, response, limits):
         plan,
         request,
         slots,
+        limits,
         block_time=bool(
             cross_field_alternatives(slots.query)
             or calendar.reason
@@ -300,13 +308,13 @@ def check_slot_conditions(plan, request, inputs, notices, response, limits):
         ),
     )
     if limits.time:
-        plan = limits.apply(plan, request.state)
+        plan = limits.apply(plan, request.state, slots.format_withdrawals)
     if missed:
         notices.append(condition_notices.omitted_notice(missed))
     return plan, notices
 
 
-def _apply_slots(plan, request, slots, *, block_time):
+def _apply_slots(plan, request, slots, limits, *, block_time):
     """Use legacy validators only on the facets outside the typed edits."""
     state = request.state
     patch, missed = {}, []
@@ -314,6 +322,8 @@ def _apply_slots(plan, request, slots, *, block_time):
         if field not in slots.fields:
             continue
         entries = slots.for_field(field)
+        if field == "time" and limits.choices:
+            continue
         if field == "time":
             time_patch, labels = _slot_time_patch(
                 plan, request, slots, entries, block_time
@@ -392,7 +402,7 @@ def _checked_files(state, slots, field, entries):
     previous = getattr(state, field)
     blocked = cross_field_alternatives(query)
     edits, missed = _file_member_roles(
-        query, field, entries, blocked, previous, slots.format_withdrawals
+        slots, field, entries, blocked, previous
     )
     try:
         group = apply_file_roles(previous, edits, kind)
@@ -425,7 +435,8 @@ def _checked_file_mode(group, field, query):
     return group.model_copy(update={"mode": "all"}) if together else group
 
 
-def _file_member_roles(query, field, entries, blocked, previous, approved):
+def _file_member_roles(slots, field, entries, blocked, previous):
+    query = slots.query
     optional = optional_members(query, field)
     subjects = format_subjects(query) if field == "formats" else ()
     required = (
@@ -436,8 +447,15 @@ def _file_member_roles(query, field, entries, blocked, previous, approved):
     edits, missed = [], []
     withdrawn = file_polarities(query, field)[1] if field == "formats" else ()
     for mention, role in entries:
+        values = set(mention.values)
+        if (
+            field == "formats"
+            and role in _INCLUDE
+            and values <= slots.paired_formats
+        ):
+            continue
         polarity = _file_member_polarity(query, mention, withdrawn)
-        canceled = role == "withdraw" and set(mention.values) <= approved
+        canceled = role == "withdraw" and values <= slots.format_withdrawals
         veto = (
             None
             if canceled

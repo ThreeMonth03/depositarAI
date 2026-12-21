@@ -1446,7 +1446,7 @@ def _check_plan(
     if isinstance(plan, TurnResponse):
         return plan
     slots = inputs.slots
-    if limits.formats:
+    if limits.formats and not (slots and limits.withdrawals):
         return limits.apply(plan, request.state), []
     if slots is None and cross_field_alternatives(request.query):
         plan = plan.model_copy(
@@ -2284,7 +2284,13 @@ def _proposal_slots(text, output, limits, previous_formats):
     except ValueError as error:
         raise UnreadablePlan("planner_invalid_output") from error
     return (
-        replace(slots, coverage_envelope=True)
+        replace(
+            slots,
+            coverage_envelope=True,
+            paired_formats=frozenset(
+                choice.format for choice in limits.choices
+            ),
+        )
         if slots and limits.time
         else slots
     )
@@ -3163,7 +3169,10 @@ class ConversationEngine:
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "plain_search" if queue_busy else "scope"
             limits = (
-                _condition_limits(places.without_distance(request.query))
+                _condition_limits(
+                    places.without_distance(request.query),
+                    request.state.formats,
+                )
                 if isinstance(request, TurnRequest) and not queue_busy
                 else ConditionLimits()
             )
