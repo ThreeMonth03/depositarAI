@@ -20,16 +20,14 @@ ANUBIS_IMAGE = (
     "ghcr.io/techarohq/anubis:v1.29.0@sha256:"
     "cb7de96564da9b3f9de363af9f931ac7cb4cbc02243befc58387e31745b96e27"
 )
-ROLLBACK_REDIS_IMAGE = (
-    "redis:8.4.2-alpine@sha256:"
-    "e1b6db24cb4fdd89f4bc9be09f671ea3bec92fbd7042554f76c34aa2be9b59ad"
-)
 
 
 def __getattr__(name):
     """Resolve existing pin attributes on access so imports stay IO-free."""
     if name == "PYTHON_BASE":
         return dockerfile.base("deploy/docker/api/Dockerfile", "python-base")
+    if name == "REDIS_BASE":
+        return dockerfile.base("deploy/docker/redis/Dockerfile", "redis-base")
     if name == "NGINX_BASE":
         return dockerfile.base(
             "deploy/docker/web-nginx/Dockerfile", "runtime-base"

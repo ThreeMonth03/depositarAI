@@ -23,10 +23,9 @@ import pytest
 
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
-    REDIS_IMAGE,
     validate_public_entry_config,
 )
-from search.operations.image_recipes import NGINX_BASE
+from search.operations.image_recipes import NGINX_BASE, REDIS_BASE
 from tests.integration.network_fixture import compose_networks
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
@@ -206,7 +205,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             )
         images = {
             "apisix": cls.image("DEPOSITAR_TEST_APISIX_IMAGE", APISIX_IMAGE),
-            "redis": cls.image("DEPOSITAR_TEST_REDIS_IMAGE", REDIS_IMAGE),
+            "redis": cls.image("DEPOSITAR_TEST_REDIS_IMAGE", REDIS_BASE),
             "web": cls.image(
                 "DEPOSITAR_TEST_PUBLIC_WEB_IMAGE", "depositar-search-web:ci"
             ),

@@ -118,7 +118,6 @@ issue = 913
 "search/http/app_events.py BLE001 955c8cd08fb14e8bfb43c87910aa759b9234598d081ebc5dee389b03719e5087" = "Account for event failures and keep draining the queue."
 "search/http/application.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "The ASGI lifespan reports all startup and shutdown failures."
 "search/operations/deployment/frontend/alert.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Classify every delivery callback failure with a fixed code."
-"search/operations/deployment/gpu/collect.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Fail closed and sanitize diagnostics from any probe or injected callback failure."
 "search/operations/deployment/k3s_refresh.py BLE001 482b6f054c54ea4a552b1f3e1833bef777a0c1ef2541d5ab952d20f0359d4368" = "The CLI reports unexpected failures with a fixed result schema."
 "search/operations/heartbeat/runner.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Report unexpected heartbeat worker and VM failures with fixed result codes."
 "search/operations/heartbeat/units.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "The remote entry point emits a fixed failure exit message."

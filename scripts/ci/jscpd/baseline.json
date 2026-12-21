@@ -30,19 +30,8 @@
   "search/operations/deployment/credentials.py": {
     "f7c99fc7b503dab6afa59178323ee430db8e86b81693a3a8647e7cc7094c675d": 2
   },
-  "search/operations/deployment/images/authority.py": {
-    "90dd26345a060048dd87a33b1aa159721883360ae50ec8778fcff88d6b171311": 1
-  },
   "search/operations/deployment/images/build.py": {
     "5ea3b40281335b8d88281700922e309a2b5878b1d38bdc7330be731ba581fb8c": 1
-  },
-  "search/operations/deployment/inference.py": {
-    "775574e1eb695e69b1da42f89aefe460d3fa498801b57d6ecc8f17e249afb85a": 2,
-    "90dd26345a060048dd87a33b1aa159721883360ae50ec8778fcff88d6b171311": 1,
-    "adcc220d8f2ecbdb54c477681aa6669f9c4dd660d095d45ae4e9432baef1c198": 2
-  },
-  "search/operations/deployment/public_entry/host.py": {
-    "602cd438def91ea52da9ac2189aa9a0e5b7417bf00d1a0017bc161bba356aa17": 1
   },
   "search/operations/documents/controller.py": {
     "602cd438def91ea52da9ac2189aa9a0e5b7417bf00d1a0017bc161bba356aa17": 1

@@ -17,8 +17,6 @@ class InventoryTests(unittest.TestCase):
         images = container_inventory.inventory()
         names = {image["name"] for image in images}
         self.assertEqual(len(images), len(names))
-        # The publisher submits the reports in one code scanning upload.
-        self.assertLessEqual(len(names), 20)
         self.assertEqual({row["platform"] for row in images}, {"linux/amd64"})
         pins = {image.get("pin", image.get("base")) for image in images}
         builds = {image["name"] for image in images if "dockerfile" in image}
@@ -40,6 +38,14 @@ class InventoryTests(unittest.TestCase):
         row = images["opensearch-base"]
         self.assertEqual(backend.APPROVED_OPENSEARCH_BASE, row["pin"])
         self.assert_pin_location(row, Path(row["path"]))
+
+    def test_office_vm_edge_pin_matches_the_shipped_compose_file(self):
+        images = {row["name"]: row for row in container_inventory.inventory()}
+        path = Path("deploy/edge-tls/vm.compose.json")
+        edge = json.loads(path.read_text())["services"]["edge"]
+        row = images["office-vm-edge"]
+        self.assertEqual(row["pin"], edge["image"])
+        self.assert_pin_location(row, path)
 
     def test_observability_and_gpu_pins_match_the_shipped_sources(self):
         images = {row["name"]: row for row in container_inventory.inventory()}

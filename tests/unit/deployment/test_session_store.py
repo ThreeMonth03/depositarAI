@@ -4,15 +4,22 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from search.operations.config import DEFAULT_SESSION_PROJECT
 from search.operations.deployment import redis_session_assets, session_store
-from search.operations.deployment.public_entry.profile import REDIS_IMAGE
+from search.operations.image_recipes import REDIS_BASE
 from search.web import session_limits
+from tests.support.session_store_compose import render_sessions
 
 
 class SessionStoreTests(unittest.TestCase):
     def setUp(self):
         temporary = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(temporary) / session_store.DIRECTORY
+
+    def render(self):
+        return render_sessions(
+            self.root, 1000, 1000, project=DEFAULT_SESSION_PROJECT
+        )
 
     def test_redis_memory_reserves_all_session_slots_and_snapshots(self):
         config = dict(
@@ -33,15 +40,13 @@ class SessionStoreTests(unittest.TestCase):
             state_bytes + snapshot_bytes + session_limits.REDIS_HEADROOM_BYTES,
         )
         self.assertEqual(config["maxmemory-policy"], "noeviction")
-        profile = session_store._config(self.root)["services"][
-            redis_session_assets.SERVICE
-        ]
+        profile = self.render()["services"][redis_session_assets.SERVICE]
         self.assertGreaterEqual(profile["mem_limit"], maxmemory * 2)
 
     def test_render_has_one_private_network_and_no_port_or_gpu(self):
-        compose = session_store._config(self.root)
+        compose = self.render()
         service = compose["services"][redis_session_assets.SERVICE]
-        self.assertEqual(service["image"], REDIS_IMAGE)
+        self.assertEqual(service["image"], REDIS_BASE)
         self.assertIn("@sha256:", service["image"])
         self.assertEqual(service["networks"], ["private"])
         self.assertTrue(compose["networks"]["private"]["internal"])

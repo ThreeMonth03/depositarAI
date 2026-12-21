@@ -435,16 +435,39 @@ class WorkflowSyntaxTests(unittest.TestCase):
             "needs.inventory.outputs.images != '[]')",
             publisher["if"],
         )
-        download, upload, check = publisher["steps"]
+        checkout, download, partition, primary, overflow, check = publisher[
+            "steps"
+        ]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
+        self.assertEqual("false", checkout["with"]["persist-credentials"])
         self.assertRegex(
             download["uses"], r"^actions/download-artifact@[0-9a-f]{40}$"
         )
         self.assertEqual("container-sarif-*", download["with"]["pattern"])
-        self.assertRegex(
-            upload["uses"], r"^github/codeql-action/upload-sarif@[0-9a-f]{40}$"
+        self.assertEqual("partition", partition["id"])
+        self.assertEqual(
+            "bash scripts/ci/ci.sh partition-container-sarif", partition["run"]
         )
         self.assertEqual(
-            download["with"]["path"], upload["with"]["sarif_file"]
+            download["with"]["path"], partition["env"]["REPORT_DIR"]
+        )
+
+        for upload in (primary, overflow):
+            self.assertRegex(
+                upload["uses"],
+                r"^github/codeql-action/upload-sarif@[0-9a-f]{40}$",
+            )
+        self.assertNotIn("if", primary)
+        self.assertEqual(
+            "${{ runner.temp }}/container-primary.sarif",
+            primary["with"]["sarif_file"],
+        )
+        self.assertEqual(
+            "steps.partition.outputs.overflow == 'true'", overflow["if"]
+        )
+        self.assertEqual(
+            "${{ runner.temp }}/container-overflow.sarif",
+            overflow["with"]["sarif_file"],
         )
 
         self.assertEqual(

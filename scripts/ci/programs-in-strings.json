@@ -11,7 +11,6 @@
     {"path": "search/operations/catalog/writer.py", "kind": "python-string", "sha256": "3fcdd11f56ee3dae5d1f11e6972aad22b63a9d775474b5b5cb469358e93d4fab", "count": 1, "reason": "Byte-pinned catalog recipe input (#910), with a Compose probe pending #710."},
     {"path": "tests/test_search_ci_scope.py", "kind": "python-string", "sha256": "7167d474f4d22478fd82466ea21c2c7277c17568d70bf2d0451a2946bbd30914", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary.", "findings": ["E401@2:1"]},
     {"path": "tests/unit/catalog/test_legacy_query.py", "kind": "python-string", "sha256": "275d158812f3100f61586adddc3913a9b8ddd599f12931467d5d0b501be49997", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
-    {"path": "tests/unit/deployment/test_edge_tls.py", "kind": "python-string", "sha256": "9ce63a0eea36e157520730a98bb9179a774aebae098112512d76c691105f9c35", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."},
     {"path": "tests/unit/deployment/test_edge_tls.py", "kind": "shell-string", "sha256": "d1779241d8db8e85aee75c82a1967491150e41ddbf48e5e34dcf3e2f4125e973", "count": 1, "reason": "Subprocess or shell fixture constructed at the test boundary."}
   ]
 }

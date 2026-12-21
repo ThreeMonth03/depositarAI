@@ -1,6 +1,8 @@
 """PR image selection and skipped Code Scanning categories."""
 
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -60,6 +62,7 @@ class ScopeTests(unittest.TestCase):
                 },
             ),
             (str(container_inventory.GPU_PLUGIN), {"gpu-device-plugin"}),
+            ("deploy/edge-tls/vm.compose.json", {"office-vm-edge"}),
             (
                 "search/operations/deployment/session_store.py",
                 set(),
@@ -114,6 +117,65 @@ class ScopeTests(unittest.TestCase):
         for path in container_scope.FULL_SCAN_PATHS:
             with self.subTest(path=path):
                 self.assertEqual(self.selected(path), self.names)
+
+    def partition(self, root, names):
+        reports = root / "reports"
+        reports.mkdir()
+        for index, group in enumerate((names[:10], names[10:])):
+            container_scan.skipped_sarif(reports / f"{index}.sarif", group)
+        return subprocess.run(
+            ["bash", "scripts/ci/partition-container-sarif.sh"],
+            env={
+                **os.environ,
+                "GITHUB_OUTPUT": str(root / "output"),
+                "REPORT_DIR": str(reports),
+                "RUNNER_TEMP": str(root),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_publication_preserves_every_category_within_the_upload_limit(
+        self,
+    ):
+        for count in (20, 21, 40):
+            with (
+                tempfile.TemporaryDirectory() as tmp,
+                self.subTest(count=count),
+            ):
+                root = Path(tmp)
+                names = [f"fixture-{index}" for index in range(count)]
+                result = self.partition(root, names)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                primary, overflow = (
+                    json.loads(
+                        (root / f"container-{group}.sarif").read_text()
+                    )["runs"]
+                    for group in ("primary", "overflow")
+                )
+                flag = str(count > 20).lower()
+                self.assertEqual(
+                    (root / "output").read_text(), f"overflow={flag}\n"
+                )
+                self.assertEqual(len(primary), 20)
+                self.assertEqual(len(overflow), count - 20)
+                self.assertCountEqual(
+                    [
+                        run["automationDetails"]["id"]
+                        for run in primary + overflow
+                    ],
+                    [container_scan.sarif_category(name) for name in names],
+                )
+
+    def test_publication_reports_when_two_uploads_are_insufficient(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = self.partition(root, [f"fixture-{n}" for n in range(41)])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Found 41 container SARIF runs", result.stderr)
+            self.assertIn("at most 40 runs", result.stderr)
+            self.assertFalse((root / "output").exists())
 
     def test_non_pr_events_and_unavailable_pr_diff_select_all_images(self):
         for event in ("push", "schedule", "workflow_dispatch", "pull_request"):

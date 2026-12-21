@@ -390,15 +390,8 @@ API 在重用排序分數前會驗證目前的請求策略，包括重問次數�
 
 ### 公眾入口
 
-`prepare-public-entry`、`up-public-entry`、`update-public-entry` 使用
-`--entry-config`。同主機的產品另選 `--native-gateway`，
-同主機的獨立網站則提供 `--release-compose` 及兩個網站映像。
-`rollback-public-entry` 使用 `--entry-config`，供獨立網站回退。
-這些公眾入口命令使用入口設定。
-
-舊 Compose 產品的 native 入口使用[原始版本的入口契約](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PUBLIC_ACCESS.md#native-gateway)。
-獨立網站以同一版本的 BFF／Nginx 映像成對更新，更新期間暫停入口並保留 Redis 配額。
-設定、HTTPS 與瀏覽器驗證前置條件、配額及更新用法見[公眾入口](PUBLIC_ACCESS.md)。
+k3s 入口的部署與回退見[站台操作手冊](../guide/operations.md#k3s-recovery)。
+訪客身分與配額見[公眾入口](PUBLIC_ACCESS.md)。
 
 ## 既有素材與離線還原
 

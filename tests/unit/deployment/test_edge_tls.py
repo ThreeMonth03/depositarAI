@@ -1,177 +1,23 @@
-"""Check origin seal and GPU admission against synthetic Docker evidence."""
+"""Check the office VM listener configuration and shared mTLS assets."""
 
-import errno
-import fcntl
+import io
 import json
 import os
 import re
 import subprocess
 import sys
-import tarfile
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.operations.deployment import edge_tls, edge_tls_ssh
+from search.operations.deployment import edge_tls_cli, edge_tls_ssh
 from search.operations.deployment import edge_tls_config as edge
 from search.operations.deployment import office_edge_config as vm
-from search.operations.deployment.gpu import collect
-from search.operations.image_recipes import NGINX_BASE
-from search.operations.shared import private_io
-from search.serialization import canonical_json
 from tests.support.public_entry_images import WEB_COMMAND
-from tests.unit.deployment.gpu.fixtures import (
-    CONFIG,
-    CPU_ID,
-    IMAGE,
-    FakeRunner,
-    container,
-)
-
-NETWORK = "b" * 64
-SUBNET = edge.link_network("10.240.10.0/29")
-BASELINE = "33efb67192ba46afb50df2a001df5bae308cc15c"
-REVERSE_READERS = ("686c181", "f883cc0")
-BASELINE_FIXTURE = (
-    "440a97e201cd4f78600bddb61c2641e20be54ebc:"
-    "tests/unit/deployment/edge_rollback_fixture.py"
-)
-ROLLBACK_RUNBOOK = "9a1e590297c99d07b14ef4064ec105c959d21b44"
-
-
-class OriginRunner(FakeRunner):
-    def __init__(self, directory):
-        row = container()
-        row["NVIDIAEnv"] = ["NVIDIA_VISIBLE_DEVICES=void"]
-        row["Mounts"] = [
-            {
-                "Type": "bind",
-                "Source": str(directory / name),
-                "Destination": f"{edge.DIRECTORY}/{name}",
-                "Propagation": "rprivate",
-                "RW": False,
-            }
-            for name in edge.FILES
-        ]
-        row["HostConfig"]["MountSpecsCount"] = len(row["Mounts"])
-        super().__init__([row])
-        self.network = {
-            "Name": edge.LINK,
-            "Id": NETWORK,
-            "Driver": "bridge",
-            "Scope": "local",
-            "Internal": False,
-            "EnableIPv6": False,
-            "Labels": {edge.LINK_LABEL: "1"},
-            "IPAM": {"Driver": "default", "Config": [edge.link_ipam(SUBNET)]},
-        }
-        self.settings = {
-            "ImageRef": NGINX_BASE,
-            "User": f"{os.geteuid()}:{os.getegid()}",
-            "Entrypoint": [edge.ENTRYPOINT],
-            "Args": list(edge.ARGS),
-            "Host": {
-                "NetworkMode": edge.LINK,
-                "PortBindings": {
-                    "8443/tcp": [
-                        {"HostIp": "192.0.2.10", "HostPort": "9443"},
-                    ]
-                },
-                "ReadonlyRootfs": True,
-                "CapDrop": ["ALL"],
-                "SecurityOpt": ["no-new-privileges:true"],
-                "Tmpfs": {"/tmp": edge.TMPFS},
-            },
-            "Networks": {
-                edge.LINK: {
-                    "NetworkID": NETWORK,
-                    "IPAddress": str(SUBNET[2]),
-                    "IPAMConfig": {"IPv4Address": str(SUBNET[2])},
-                },
-            },
-        }
-        self.created = {
-            "Name": "/" + edge_tls.NAME,
-            "Image": IMAGE,
-            "Labels": {},
-            "Status": "created",
-            "Mounts": row["Mounts"],
-        }
-        self.logging = {
-            "Type": "local",
-            "Config": {"max-size": "10m", "max-file": "3"},
-        }
-        self.named = ""
-        self.actions = []
-
-    def _docker_output(self, argv):
-        action = argv[len(collect.DOCKER_PREFIX) :][:2]
-        if action == ["network", "inspect"]:
-            return json.dumps(self.network)
-        if action == ["container", "inspect"]:
-            return json.dumps(self.settings)
-        return super()._docker_output(argv)
-
-    def docker(self, argv):
-        action = tuple(argv[:2])
-        if argv[2:4] == ["--format", "{{json .HostConfig.LogConfig}}"]:
-            return json.dumps(self.logging)
-        read = {
-            ("container", "ls"): lambda: self.named,
-            ("image", "inspect"): lambda: IMAGE,
-            ("network", "inspect"): lambda: json.dumps(self.network),
-            ("container", "inspect"): lambda: json.dumps(
-                self.created
-                if argv[-2] == edge_tls.CREATED_FORMAT
-                else self.settings
-            ),
-            ("inspect", "--format"): lambda: self._docker_output(
-                [*collect.DOCKER_PREFIX, *argv]
-            ),
-        }.get(action)
-        if read:
-            return read()
-        self.actions.append(action[1])
-        if action == ("container", "create"):
-            self.named = CPU_ID
-            label = argv[argv.index("--label") + 1]
-            self.created["Labels"] = dict([label.split("=", 1)])
-            return CPU_ID
-        if action == ("container", "rm"):
-            self.named = ""
-        return ""
-
-
-class EdgeLockTests(unittest.TestCase):
-    def test_exclusive_flock_uses_a_writable_descriptor(self):
-        flock = fcntl.flock
-
-        def nfs_flock(fd, operation):
-            if fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDWR:
-                raise OSError(
-                    errno.EBADF, "NFS exclusive lock needs write access"
-                )
-            flock(fd, operation)
-
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            patch.object(edge_tls.fcntl, "flock", nfs_flock),
-            edge_tls._locked(Path(directory)),
-        ):
-            with self.assertRaises(BlockingIOError):
-                with edge_tls._locked(Path(directory)):
-                    self.fail("a competing operator acquired the origin lock")
-
-
-def write_fixture_materials(materials):
-    materials.mkdir(mode=0o700)
-    for name in edge.MATERIAL:
-        file = materials / name
-        file.write_text("fixture material\n")
-        file.chmod(0o600)
 
 
 class EdgeTransportTests(unittest.TestCase):
@@ -179,130 +25,16 @@ class EdgeTransportTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.materials = self.root / "materials"
-        write_fixture_materials(self.materials)
         self.entry = SimpleNamespace(
-            edge_tls_subnet=str(SUBNET),
             public_origin="https://office.test:8445",
         )
-
-    def prepare(self, **overrides):
-        options = {
-            "bind_address": "127.0.0.1",
-            "port": 9443,
-            "vm_address": "127.0.0.1",
-            "fingerprints": ["a" * 64],
-            "transport": "ssh-reverse",
-            **overrides,
-        }
-        return edge_tls.prepare(
-            self.root, self.entry, self.materials, **options
-        )
-
-    def test_reverse_origin_requires_loopback_and_enrollment(self):
-        for overrides, error in (
-            ({"bind_address": "192.0.2.10"}, "loopback_required"),
-            ({"vm_address": "192.0.2.20"}, "loopback_required"),
-            ({"fingerprints": []}, "fingerprint_invalid"),
-        ):
-            with self.subTest(overrides=overrides):
-                with self.assertRaisesRegex(ValueError, error):
-                    self.prepare(**overrides)
-                self.assertFalse((self.root / edge_tls.STATE).exists())
-
-    def test_reverse_origin_seals_loopback_and_exact_docker_source(self):
-        generation = self.prepare()
-        state = self.root / edge_tls.STATE
-        plan = edge_tls._load_plan(state, generation)
-        self.assertEqual(plan["schema_version"], 2)
-        self.assertEqual(plan["image"], NGINX_BASE)
-        self.assertNotIn("transport", plan)
-        self.assertEqual(plan["bind"], "127.0.0.1")
-        config = (state / generation / "nginx.conf").read_text()
-        self.assertLess(
-            config.index("map_hash_bucket_size 128;"),
-            config.index("map $uri $edge_csp"),
-        )
-        self.assertIn("geo $proxy_protocol_addr $approved_vm_source", config)
-        self.assertIn(f"{SUBNET[1]}/32 1;", config)
-        self.assertIn("if ($approved_vm_source = 0) { return 403; }", config)
-        self.assertIn("ssl_verify_client on;", config)
-        self.assertIn(f'"{"a" * 64}" 1;', config)
-
-    def test_historical_readers_verify_the_reverse_seal(self):
-        with patch.object(
-            edge_tls, "NGINX_BASE", edge_tls.PREVIOUS_ORIGIN_IMAGE
-        ):
-            generation = self.prepare()
-        record_fixture_origin(self.root, generation)
-        probe = """
-from pathlib import Path
-import sys
-from search.operations.deployment import edge_tls
-from search.operations.deployment.gpu.collect import DOCKER_PREFIX
-from tests.unit.deployment.test_edge_tls import OriginRunner, SUBNET, CPU_ID
-
-root, generation = Path(sys.argv[1]), sys.argv[2]
-runner = OriginRunner(root / edge_tls.STATE / generation)
-runner.named = CPU_ID
-runner.settings["Host"]["PortBindings"]["8443/tcp"][0]["HostIp"] = "127.0.0.1"
-def docker(argv):
-    assert tuple(argv[:len(DOCKER_PREFIX)]) == DOCKER_PREFIX
-    return runner.docker(argv[len(DOCKER_PREFIX):])
-
-with edge_tls.switch_origin(root, str(SUBNET), runner.docker):
-    proof, = edge_tls.gpu_proofs(root, (CPU_ID,), docker)
-    assert proof.container_id == CPU_ID, proof
-assert not runner.actions, runner.actions
-"""
-        for revision in REVERSE_READERS:
-            with self.subTest(revision=revision):
-                checkout = export_revision(self.root, revision)
-                result = subprocess.run(
-                    [
-                        sys.executable,
-                        "-S",
-                        "-B",
-                        "-c",
-                        probe,
-                        self.root,
-                        generation,
-                    ],
-                    cwd=checkout,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_new_operator_can_restart_a_sealed_previous_origin(self):
-        image = edge_tls.PREVIOUS_ORIGIN_IMAGE
-        with patch.object(edge_tls, "NGINX_BASE", image):
-            generation = self.prepare()
-        runner = OriginRunner(self.root / edge_tls.STATE / generation)
-        runner.settings["ImageRef"] = image
-        runner.settings["Host"]["PortBindings"]["8443/tcp"][0]["HostIp"] = (
-            "127.0.0.1"
-        )
-        with patch.object(runner, "docker", wraps=runner.docker) as docker:
-            edge_tls.start(self.root, generation, docker)
-            docker.assert_any_call(
-                ["image", "inspect", "--format", "{{.Id}}", image]
-            )
-            (create,) = (
-                args.args[0]
-                for args in docker.call_args_list
-                if args.args[0][:2] == ["container", "create"]
-            )
-            self.assertIn(image, create)
-        self.assertEqual(runner.actions, ["create", "start", "exec"])
 
     def reverse_settings(self, **overrides):
         settings = {
             "ssh_target": "fixture@vm.example.test",
             "ssh_port": 22,
             "forward_port": 18443,
-            "state_root": str(self.root),
+            "k3s_origin_port": 29443,
             **overrides,
         }
         path = self.root / "reverse.json"
@@ -330,7 +62,6 @@ assert not runner.actions, runner.actions
         self.assertEqual(result.stderr, b"edge_tls_operation_failed\n")
 
     def test_reverse_rejects_invalid_ports_and_a_destination_override(self):
-        record_fixture_origin(self.root, self.prepare())
         for field in ("ssh_port", "forward_port"):
             for invalid in (0, -1, 65536, "0x16", "22x", 2.2e1, True):
                 with self.subTest(field=field, invalid=invalid):
@@ -339,20 +70,7 @@ assert not runner.actions, runner.actions
                     )
         self.reject_reverse_settings(self.reverse_settings(origin_port=9444))
 
-    def test_reverse_refuses_an_invalid_or_non_loopback_active_seal(self):
-        direct = self.prepare(transport="direct", bind_address="192.0.2.10")
-        record_fixture_origin(self.root, direct)
-        settings = self.reverse_settings()
-        self.reject_reverse_settings(settings)
-        state = self.root / edge_tls.STATE
-        (state / edge_tls.ACTIVE).unlink()
-        reverse = self.prepare()
-        record_fixture_origin(self.root, reverse)
-        (state / reverse / "nginx.conf").write_bytes(b"tampered\n")
-        self.reject_reverse_settings(settings)
-
     def test_reverse_command_uses_the_verified_origin_port(self):
-        record_fixture_origin(self.root, self.prepare(port=29443))
         (self.root / "id").touch(mode=0o600)
         command = edge_tls_ssh.reverse_command(self.reverse_settings())
         self.assertEqual(command.count("-R"), 1)
@@ -375,19 +93,6 @@ assert not runner.actions, runner.actions
             line for line in effective if line.startswith("proxycommand ")
         )
         self.assertIn("-- fixture@vm.example.test edge-tls-transport", proxy)
-
-    def test_direct_origin_keeps_legacy_plan_and_vm_source(self):
-        options = {"bind_address": "192.0.2.10", "vm_address": "192.0.2.20"}
-        generation = self.prepare(transport="direct", **options)
-        state = self.root / edge_tls.STATE
-        plan = edge_tls._load_plan(state, generation)
-        self.assertEqual(plan["schema_version"], 2)
-        self.assertNotIn("transport", plan)
-        self.assertEqual(plan["bind"], options["bind_address"])
-        config = (state / generation / "nginx.conf").read_text()
-        self.assertIn("192.0.2.20/32 1;", config)
-        self.assertIn("client_header_timeout 5s;", config)
-        self.assertIn("client_body_timeout 5s;", config)
 
     def test_origin_keeps_local_bad_gateway_json(self):
         origin = edge.render_origin(
@@ -459,11 +164,8 @@ assert not runner.actions, runner.actions
                 self.assertIn("js_content maintenance.outage;", handler)
 
     def test_render_vm_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
+        python = [sys.executable, "-I", "-S", "-B"]
         cli = [
-            sys.executable,
-            "-I",
-            "-S",
-            "-B",
             str(edge.ASSETS.parents[1] / "scripts/edge_tls.py"),
             "render-vm",
             "--public-origin",
@@ -474,7 +176,7 @@ assert not runner.actions, runner.actions
             "18443",
         ]
         missing = subprocess.run(
-            [*cli, "--origin-address", edge.LOOPBACK],
+            [*python, *cli, "--origin-address", edge.LOOPBACK],
             capture_output=True,
             check=False,
         )
@@ -484,10 +186,10 @@ assert not runner.actions, runner.actions
         cli.extend(("--allow-client-cidr", f"{edge.LOOPBACK}/32"))
         render = subprocess.run(
             [
-                sys.executable,
+                *python,
                 "-X",
                 "importtime",
-                *cli[1:],
+                *cli,
                 "--origin-address",
                 "192.0.2.10",
             ],
@@ -524,7 +226,8 @@ assert not runner.actions, runner.actions
             direct,
         )
         lab = subprocess.check_output(
-            [*cli, "--origin-address", "192.0.2.10", "--no-hsts"], text=True
+            [*python, *cli, "--origin-address", "192.0.2.10", "--no-hsts"],
+            text=True,
         )
         self.assertIn('add_header Strict-Transport-Security "" always;', lab)
         self.assertIn(
@@ -539,9 +242,17 @@ assert not runner.actions, runner.actions
             "--vm-bind-address",
             "192.0.2.20",
         ]
-        config = subprocess.check_output(
-            [*reverse, "--origin-address", "127.0.0.1"], text=True
-        )
+        output = io.BytesIO()
+        with (
+            patch.object(
+                sys, "argv", [*reverse, "--origin-address", edge.LOOPBACK]
+            ),
+            io.TextIOWrapper(output, encoding="utf-8") as stdout,
+            redirect_stdout(stdout),
+        ):
+            self.assertEqual(edge_tls_cli.main(), 0)
+            stdout.flush()
+            config = output.getvalue().decode()
         self.assertIn("listen 192.0.2.20:8445 backlog=64;", config)
         self.assertIn("proxy_pass https://127.0.0.1:18443;", config)
         for directive in (
@@ -553,7 +264,7 @@ assert not runner.actions, runner.actions
         ):
             self.assertIn(directive, config)
         rejected = subprocess.run(
-            [*reverse, "--origin-address", "192.0.2.10"],
+            [*python, *reverse, "--origin-address", "192.0.2.10"],
             capture_output=True,
             check=False,
         )
@@ -637,7 +348,7 @@ assert not runner.actions, runner.actions
 
 
 class VmRunbookTests(unittest.TestCase):
-    def test_vm_deploy_switch_and_rollback_share_retention_gate(self):
+    def test_vm_deployments_share_retention_gate(self):
         handbook = (
             Path(__file__).resolve().parents[3] / "docs/guide/operations.md"
         ).read_text()
@@ -655,18 +366,9 @@ class VmRunbookTests(unittest.TestCase):
         reverse_deploy = blocks(
             "office-edge-ssh-reverse", "rollback-office-edge-transport"
         )[-1]
-        switch, rollback = blocks(
-            "rollback-office-edge-transport", "rotate-office-edge-tls"
-        )
-        # Run the final VM step without the commands for the product host.
-        switch = switch.rsplit("\n# VM\n", 1)[1]
-        rollback = rollback.rsplit("\n# VM\n", 1)[1]
-
         for path, recipe, generation in (
             ("direct deploy", direct_deploy, "initial VM"),
             ("reverse deploy", reverse_deploy, "reverse VM"),
-            ("switch to direct", switch, "direct VM"),
-            ("restore SSH reverse", rollback, "reverse VM"),
         ):
             with self.subTest(path=path):
                 self.assert_vm_start_gate(setup, recipe, generation)
@@ -793,382 +495,3 @@ class NativeBudgetTests(unittest.TestCase):
             self.assertGreater(
                 service["ulimits"]["nofile"][limit], budget.worker_connections
             )
-
-
-def seal_fixture_origin(state_root, materials, origin):
-    write_fixture_materials(materials)
-    generation = edge_tls.prepare(
-        state_root,
-        SimpleNamespace(edge_tls_subnet=str(SUBNET), public_origin=origin),
-        materials,
-        bind_address="192.0.2.10",
-        port=9443,
-        vm_address="192.0.2.20",
-        fingerprints=["a" * 64],
-    )
-    return generation, record_fixture_origin(state_root, generation)
-
-
-def record_fixture_origin(state_root, generation):
-    state = state_root / edge_tls.STATE
-    runner = OriginRunner(state / generation)
-    with edge_tls._directory(state) as fd:
-        private_io.write_json(
-            fd,
-            edge_tls.ACTIVE,
-            {
-                "generation": generation,
-                "container": CPU_ID,
-                "network": NETWORK,
-                "image": runner.containers[CPU_ID]["Image"],
-            },
-            max_bytes=4096,
-        )
-    return runner
-
-
-def export_revision(root, revision):
-    checkout = root / revision
-    checkout.mkdir()
-    archive = checkout / "source.tar"
-    subprocess.run(
-        [
-            "git",
-            "archive",
-            "-o",
-            archive,
-            revision,
-            "search",
-            "deploy",
-            "tests",
-            "scripts",
-        ],
-        check=True,
-    )
-    with tarfile.open(archive) as source:
-        source.extractall(checkout, filter="data")
-    archive.unlink()
-    return checkout
-
-
-class EdgeOriginTests(unittest.TestCase):
-    def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-        generation, self.runner = seal_fixture_origin(
-            self.root, self.root / "materials", "https://office.example.test"
-        )
-        state = self.root / edge_tls.STATE
-        self.generation_dir = state / generation
-        self.active = state / edge_tls.ACTIVE
-
-    def test_start_rejects_unbudgeted_origin_even_with_valid_seal(self):
-        files = {
-            name: (self.generation_dir / name).read_bytes()
-            for name in edge.FILES
-        }
-        original = files["nginx.conf"]
-        directive = b"limit_conn origin_total 48;"
-        self.assertIn(directive, original)
-        files["nginx.conf"] = original.replace(directive, b"")
-        plan = json.loads((self.generation_dir / "plan.json").read_bytes())
-        plan["files"]["nginx.conf"] = edge_tls._sha(files["nginx.conf"])
-        generation = edge_tls._sha(canonical_json(plan))
-        with edge_tls._locked(self.root) as fd:
-            edge_tls._publish_plan(fd, generation, plan, files)
-
-        with self.assertRaisesRegex(
-            ValueError, "^edge_tls_connection_budget_invalid$"
-        ):
-            edge_tls.start(self.root, generation, self.runner.docker)
-        self.assertEqual(self.runner.actions, [])
-
-    def test_start_and_switch_reject_missing_origin_rotation(self):
-        self.runner.named = CPU_ID
-        for key in ("max-size", "max-file"):
-            with self.subTest(option=key):
-                options = self.runner.logging["Config"]
-                value = options.pop(key)
-                with self.assertRaisesRegex(
-                    ValueError, "origin_logging_policy"
-                ):
-                    edge_tls.start(
-                        self.root, self.generation_dir.name, self.runner.docker
-                    )
-                with self.assertRaisesRegex(
-                    ValueError, "origin_logging_policy"
-                ):
-                    with edge_tls.switch_origin(
-                        self.root, str(SUBNET), self.runner.docker
-                    ):
-                        self.fail("origin logging was not verified")
-                options[key] = value
-        self.assertEqual(self.runner.actions, [])
-
-    def interrupt_create(self):
-        self.active.unlink()
-        write_json = private_io.write_json
-
-        def fail_promotion(parent, name, record, **options):
-            if "container" in record:
-                raise OSError(errno.EIO, "injected seal publication failure")
-            write_json(parent, name, record, **options)
-
-        with (
-            patch.object(private_io, "write_json", fail_promotion),
-            self.assertRaisesRegex(OSError, "seal publication failure"),
-        ):
-            edge_tls.start(
-                self.root, self.generation_dir.name, self.runner.docker
-            )
-        intent = json.loads(self.active.read_bytes())
-        self.assertEqual(self.runner.actions, ["create"])
-        self.assertEqual(
-            self.runner.created["Labels"],
-            {edge_tls.INTENT_LABEL: intent["intent"]},
-        )
-
-    def test_switch_proves_the_origin_and_excludes_rotation(self):
-        self.runner.named = CPU_ID
-        before = self.active.read_bytes()
-        with edge_tls.switch_origin(
-            self.root, str(SUBNET), self.runner.docker
-        ):
-            with self.assertRaises(BlockingIOError):
-                with edge_tls._locked(self.root):
-                    self.fail("rotation acquired the origin lock")
-        self.assertEqual(before, self.active.read_bytes())
-        self.assertEqual([], self.runner.actions)
-
-    def test_switch_refuses_stopped_origin_or_another_subnet(self):
-        before = self.active.read_bytes()
-        with self.assertRaisesRegex(ValueError, "edge_tls_identity_invalid"):
-            with edge_tls.switch_origin(
-                self.root, str(SUBNET), self.runner.docker
-            ):
-                self.fail("the sealed origin is stopped")
-        self.runner.named = CPU_ID
-        with self.assertRaisesRegex(ValueError, "edge_tls_identity_invalid"):
-            with edge_tls.switch_origin(
-                self.root, "10.240.11.0/29", self.runner.docker
-            ):
-                self.fail("the origin is on another bridge")
-        self.assertEqual(before, self.active.read_bytes())
-        self.assertEqual([], self.runner.actions)
-
-    def test_cross_state_origin_handoff_and_rollback(self):
-        origin = "https://office.example.test"
-        incoming = self.root / "incoming"
-        incoming.mkdir(mode=0o700)
-        entry = SimpleNamespace(edge_tls_subnet=str(SUBNET), origin=origin)
-        current, target = (
-            SimpleNamespace(state_root=root, native_public_entry=entry)
-            for root in (self.root, incoming)
-        )
-        generation = self.generation_dir.name
-        self.runner.named = CPU_ID
-        with self.assertRaises(FileNotFoundError):
-            edge_tls.cutover_generation(current, target, self.runner.docker)
-        self.assertEqual([], self.runner.actions)
-        _, alternate = seal_fixture_origin(
-            incoming, incoming / "materials", origin
-        )
-        (incoming / edge_tls.STATE / edge_tls.ACTIVE).unlink()
-        for source, destination, old, new in (
-            (current, target, self.runner, alternate),
-            (target, current, alternate, self.runner),
-        ):
-            self.assertEqual(
-                generation,
-                edge_tls.cutover_generation(source, destination, old.docker),
-            )
-            edge_tls.stop(source.state_root, old.docker)
-            edge_tls.start(destination.state_root, generation, new.docker)
-            self.assertEqual(("", CPU_ID), (old.named, new.named))
-
-    def test_start_recovers_after_create_before_seal(self):
-        self.interrupt_create()
-        edge_tls.start(self.root, self.generation_dir.name, self.runner.docker)
-        self.assertEqual(self.runner.actions, ["create", "start", "exec"])
-        active = json.loads(self.active.read_bytes())
-        self.assertEqual(active["container"], CPU_ID)
-        self.assertEqual(self.gather()["status"], "ok")
-
-    def test_stop_recovers_after_create_before_seal(self):
-        self.interrupt_create()
-        edge_tls.stop(self.root, self.runner.docker)
-        self.assertEqual(self.runner.actions, ["create", "rm"])
-        self.assertFalse(self.active.exists())
-        self.assertEqual(self.runner.named, "")
-
-    def test_interrupted_operations_refuse_an_unrelated_container(self):
-        self.interrupt_create()
-        self.runner.created["Labels"][edge_tls.INTENT_LABEL] = "f" * 64
-        with self.assertRaisesRegex(ValueError, "identity_invalid"):
-            edge_tls.start(
-                self.root, self.generation_dir.name, self.runner.docker
-            )
-        with self.assertRaisesRegex(ValueError, "identity_invalid"):
-            edge_tls.stop(self.root, self.runner.docker)
-        self.assertEqual(self.runner.actions, ["create"])
-        self.assertTrue(self.active.is_file())
-
-    def gather(self):
-        return collect.run_gpu_ownership(
-            replace(CONFIG, state_root=self.root),
-            runner=self.runner,
-            clock=lambda: 0,
-        )
-
-    def test_exact_origin_passes_but_identical_unsealed_container_fails(self):
-        self.assertEqual(self.gather()["status"], "ok")
-        self.active.unlink()
-        self.assertEqual(
-            self.gather()["code"], "gpu_ownership_host_access_mount"
-        )
-
-    def test_mutated_origin_bundle_is_refused(self):
-        self.assertEqual(self.gather()["status"], "ok")
-        (self.generation_dir / "nginx.conf").write_text("modified\n")
-        self.assertEqual(self.gather()["status"], "blocked")
-
-    def test_extra_mount_or_privilege_is_refused_even_with_the_right_id(self):
-        row = self.runner.containers[CPU_ID]
-        self.assertEqual(self.gather()["status"], "ok")
-        row["Mounts"].append(
-            {
-                **row["Mounts"][0],
-                "Source": "/other",
-                "Destination": "/data",
-            }
-        )
-        self.assertEqual(
-            self.gather()["code"], "gpu_ownership_preflight_failed"
-        )
-        row["Mounts"].pop()
-        row["HostConfig"]["Privileged"] = True
-        self.assertEqual(
-            self.gather()["code"], "gpu_ownership_container_host_access"
-        )
-
-    def test_changed_origin_link_is_refused(self):
-        self.assertEqual(self.gather()["status"], "ok")
-        self.runner.settings["Networks"][edge.LINK]["NetworkID"] = "c" * 64
-        self.assertEqual(self.gather()["status"], "blocked")
-
-    def baseline_entry(self):
-        from search.operations.deployment import tls
-
-        state = self.root / "entry-state"
-        state.mkdir(mode=0o700)
-        ca, peers = state / "ca", state / "native"
-        tls.create_ca(ca)
-        tls.issue_generation(ca, peers, tls.NATIVE_PEERS)
-        raw = {
-            "schema_version": 1,
-            "state_root": str(state),
-            "public_origin": "https://office.example.test",
-            "access_mode": "anonymous",
-            "antibot_enabled": True,
-            "trusted_proxy_cidrs": ["127.0.0.2/32"],
-            "network_subnets": {
-                "website": "10.240.0.0/28",
-                "quota": "10.240.0.16/28",
-                "outbound": "10.240.0.32/28",
-                "antibot-gateway": "10.240.0.48/28",
-            },
-            "native_gateway_subnet": "10.240.1.0/29",
-            "native_gateway_tls": str(peers),
-        }
-        for field in (
-            "antibot_signing_key_file",
-            "edge_secret_file",
-            "guest_session_secret_file",
-            "redis_password_file",
-        ):
-            path = self.root / field
-            path.write_text("a" * 64 + "\n")
-            path.chmod(0o600)
-            raw[field] = str(path)
-        return raw
-
-    def test_baseline_rollback_after_disabling_edge_and_stopping_release(self):
-        checkout = export_revision(self.root, BASELINE)
-        fixture = checkout / "rollback_fixture.py"
-        fixture.write_bytes(
-            subprocess.check_output(["git", "show", BASELINE_FIXTURE])
-        )
-        self.runner.named = CPU_ID
-        baseline = self.baseline_entry()
-        path = self.root / "entry.json"
-        path.touch(mode=0o600)
-
-        def preflight(config):
-            path.write_text(json.dumps(config))
-            rows = (
-                [self.runner.containers[CPU_ID]] if self.runner.named else []
-            )
-            return subprocess.run(
-                [sys.executable, "-S", "-B", fixture, path],
-                cwd=checkout,
-                input=json.dumps(rows),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-
-        rejected = preflight(
-            {
-                **baseline,
-                "edge_tls_subnet": str(SUBNET),
-                "trusted_proxy_cidrs": [],
-            }
-        )
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn("public_entry_fields", rejected.stderr)
-        rejected = preflight(baseline)
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn("gpu_ownership_host_access_mount", rejected.stderr)
-        edge_tls.stop(self.root, self.runner.docker)
-        self.assertEqual(self.runner.actions, ["stop", "rm"])
-        restored = preflight(baseline)
-        self.assertEqual(restored.returncode, 0, restored.stderr)
-
-        guide = "docs/guide/operations.md"
-        handbook = (Path(__file__).resolve().parents[3] / guide).read_text()
-        anchor = "rollback-office-edge-tls"
-        section = f'id="{anchor}"'
-        self.assertIn(section, handbook)
-        current = handbook.split(section, 1)[1].split("\n## ", 1)[0]
-        self.assertIn("](#k3s-recovery)", current)
-        self.assertIn("](#k3s-release-rollback)", current)
-        self.assertIn(f"/blob/{ROLLBACK_RUNBOOK}/{guide}#{anchor})", current)
-
-        archived = subprocess.check_output(
-            ["git", "show", f"{ROLLBACK_RUNBOOK}:{guide}"], text=True
-        )
-        self.assertIn(section, archived)
-        rollback = archived.split(section, 1)[1].split("\n## ", 1)[0]
-        self.assertNotIn("switch-gateway", rollback)
-        stages = (
-            "build-images",
-            "preflight-update --target-source",
-            "stop edge",
-            "stop-origin",
-            "stop-gateway --for-update",
-            "stop-release",
-            "rollback_cli start-inference",
-        )
-        offsets = [rollback.index(stage) for stage in stages]
-        self.assertEqual(sorted(offsets), offsets)
-        startup = re.findall(r"^ +rollback_cli ([a-z-]+)$", rollback, re.M)
-        self.assertEqual(
-            [
-                "start-inference",
-                "start-release",
-                "prepare-gateway",
-                "activate-gateway",
-            ],
-            startup,
-        )

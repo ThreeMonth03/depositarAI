@@ -63,15 +63,6 @@ MODULE_MOVES = {
     "search/operations/deployment/public_entry.py": (
         "search/operations/deployment/public_entry/profile.py"
     ),
-    "search/operations/deployment/public_entry_host.py": (
-        "search/operations/deployment/public_entry/host.py"
-    ),
-    "search/operations/deployment/public_entry_preflight.py": (
-        "search/operations/deployment/public_entry/preflight.py"
-    ),
-    "search/operations/deployment/public_entry_updates.py": (
-        "search/operations/deployment/public_entry/updates.py"
-    ),
     "search/operations/catalog_backend.py": (
         "search/operations/catalog/backend.py"
     ),

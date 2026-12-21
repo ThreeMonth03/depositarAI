@@ -224,19 +224,6 @@
         "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615"
       ]
     },
-    "search/operations/deployment/public_entry/antibot.py": {
-      "host_port": [
-        "51cfd034492906d6a325ea9ca17dcd0b5cc96b9bfb60c666f61ae6d971f2a16f",
-        "6a36b4b842e610531bf8b4c22b6a63c7e39cec1f012958a1caff90bd2749ea34",
-        "a1cfb370d3b623ccd52157e6376a7c4c3d72e92479a3a5653f7213df09b08a69"
-      ]
-    },
-    "search/operations/deployment/public_entry/host.py": {
-      "host_port": [
-        "a58eab094a8b62c0ae9b42eb848394e420608661567edb1ba0a2b406e5396f8d",
-        "b0e735fa9ddca8685248619e7d82c54d2496a4fb668f0e685fb13a58e4ca08de"
-      ]
-    },
     "search/operations/deployment/tls.py": {
       "host_port": [
         "adb80105944e6c75f64dd8e512e51babf8aab6369f1c6453caa11d7ce33b5b7b"
@@ -528,39 +515,6 @@
         "f99ae8eda220ca8d9d119899582a2909135fac03179d9daf2bfce2253f4c3acd",
         "fc2117ecedfb17e8c00632e0c7205a681e240fc59204beba5713edde339bd617",
         "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
-      ]
-    },
-    "tests/unit/deployment/public_entry/test_updates.py": {
-      "private_ipv4": [
-        "23a270cb5726ac65515934b611f38c37e79e9ac962b7d2c29d7c5d009b837663",
-        "295d16273a0ceecd4610fc1170c93c3bf8b9cd2f1f3fc8f5cecc80a9a969ea7d",
-        "3e058008edbd9477eacb154083af6843f29e98871a41f36855efa7fddd92fbaa",
-        "4433164a951548dc09def804b1baeb15686f7c8d53b37b7eb9e7dd4ecd1c77d3",
-        "4d6747cc1eb83e05a437ca276bec696ce9784eb04cfe2e21eb7db1af7c130144",
-        "664d05a525347cba8d9469408fee9a403dbea13e2cb7d1f137fb139a6c4c9125",
-        "74f827925b43aa916ee386d9e84b3f0143d31fd09d5b0ffd3ddfba05192a9b47",
-        "8313166f91e18cbff98dad907d8e79b096cc29e500625272558d1d662e7ab88b",
-        "8f0210d8231af89651d174059f410858f4a2209e31621cbb886adb02f2331de5",
-        "9075a09918fa46d0388df08806ea3d0ee4ca05e92e01e3fe01c481907342c7e3",
-        "944468e18147bf57b9dbf91b4f93340700e78306ee584b6eb81ed4c848648aff",
-        "96c0f3af9daa79d0ccac4ea4a503cfe9ecf0d6fc61d7578f487f6cd638f30a4b",
-        "9e0295ad9048822e6799fb799b16a9c70be435ad280b20125bc60f15971e40c9",
-        "a7524035fb012c7a7155c4eed18ec6f9fbd283b879beeb253a70220195c041bb",
-        "b0dada06756a40d731c1ac24e4c7537d0932781f7e00063fade428bf27b06dc4",
-        "bec73b24436d1bbfd9f6dc95115fc86281eb960896b1b7610cbac03501d25c21",
-        "f7f7142bb33e4f1067b5045feeba000237553f14e92980ad7425f0742a753b56",
-        "fcd6b0a324a70a9f5709613a7b94f777a14b5149fa7b7ad96858c984f356ecda"
-      ]
-    },
-    "tests/unit/deployment/test_edge_tls.py": {
-      "private_ipv4": [
-        "0dadc5ab19a63e8e65edfab0eb0570cc368d4fc0a67b699050c2bba1195e1705",
-        "0faccfdbf5c4de8b8f7e406c2d8db5faef88f77b6f6ff997f7d6f8f15ea530b8",
-        "5d28bd6abba4aa6e74a183ba4240215a49f5ad61c6c22350148a4ec699f167a9",
-        "7f1f1ad038390c465d74e04ad0b00df9af7971c467f4d8d0497c55045d58e849",
-        "918b6b6ca82dcece34e106baa0d526f1686cd346647adb931a941789a84bce54",
-        "d5367197d0f8bdafdc214bc5fb49acd1fb35545d7374091a6e4a3611045775bc",
-        "e582a959bb6332adb3359fd1ffcf1efba0f218bb7265cdcae32f1eca08b2b8cc"
       ]
     },
     "tests/unit/deployment/test_network_pool.py": {
@@ -915,12 +869,6 @@
         "62f55efe8b8463ea0273776ca0e1053d81411565cf23bcef1fa32a28cce6b99b"
       ]
     },
-    "tests/unit/deployment/public_entry/test_host.py": {
-      "host_port": [
-        "2865d09489d25b32fbfc8becc9bfc7864dcb0988a3736fcc601d51ef83024786",
-        "df82b8d66723c812639f9c4445af7767ec0cd81f00cde5fabc4430ac1f53c8cd"
-      ]
-    },
     "tests/unit/deployment/public_entry/test_preflight.py": {
       "host_port": [
         "41246a89df9abee624135d57652cb6081759748914bbe1a06f76e224746c6f27"
@@ -938,21 +886,10 @@
         "c675bbfc34af0212bbfbbc5564b236c21b93376cb8ef72ec3c4185f7ccdf025a"
       ]
     },
-    "tests/unit/deployment/public_entry/test_updates.py": {
-      "host_port": [
-        "96c0f3af9daa79d0ccac4ea4a503cfe9ecf0d6fc61d7578f487f6cd638f30a4b",
-        "df82b8d66723c812639f9c4445af7767ec0cd81f00cde5fabc4430ac1f53c8cd"
-      ]
-    },
     "tests/unit/deployment/test_edge_tls.py": {
       "host_port": [
         "88c104241303195cdad1be85cc79ce0238faba0f011a3b649ebd084a8ec81b42",
         "c089dd952b7d0391cdc839da3c14fc3913ab95ce8c27f585c31a25026a149440"
-      ]
-    },
-    "tests/unit/deployment/test_inference_runtime.py": {
-      "host_port": [
-        "3d772a29e1ead324867d10f3dd7a340f1fb4729fb784c128d3475cf1ce62c477"
       ]
     },
     "tests/unit/operations/documents/test_batches.py": {

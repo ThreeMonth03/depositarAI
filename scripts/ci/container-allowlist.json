@@ -744,5 +744,24 @@
         "CVE-2026-97687", "CVE-2026-97689"
       ]}
     ]
+  },
+  {
+    "images": ["office-vm-edge"],
+    "issue": 1019,
+    "owner": "ThreeMonth03",
+    "reviewed": "2026-12-21",
+    "expires": "2027-01-20",
+    "reason": "The pinned office VM listener runs nginx directly as a non-root user with a read-only root filesystem and all capabilities dropped. Review an upstream image with the fixed BusyBox packages in #1019.",
+    "packages": [
+      {"type": "alpine", "name": "busybox", "version": "1.37.0-r31", "advisories": [
+        "CVE-2026-124747", "CVE-2026-140044", "CVE-2026-38754"
+      ]},
+      {"type": "alpine", "name": "busybox-binsh", "version": "1.37.0-r31", "advisories": [
+        "CVE-2026-124747", "CVE-2026-140044", "CVE-2026-38754"
+      ]},
+      {"type": "alpine", "name": "ssl_client", "version": "1.37.0-r31", "advisories": [
+        "CVE-2026-124747", "CVE-2026-140044", "CVE-2026-38754"
+      ]}
+    ]
   }
 ]

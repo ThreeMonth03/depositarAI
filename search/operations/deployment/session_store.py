@@ -1,6 +1,5 @@
 """Product-owned Redis for private release BFFs on one Docker host."""
 
-import os
 import re
 from pathlib import Path
 
@@ -8,17 +7,12 @@ from search.operations.config import (
     DEFAULT_SESSION_PROJECT,
     validate_session_project,
 )
-from search.operations.deployment import redis_session_assets
-from search.operations.deployment.redis_session_assets import (
-    REDIS_IMAGE as REDIS_IMAGE,
-)
 from search.operations.deployment.redis_session_assets import (
     SECRET_TARGET as SECRET_TARGET,
 )
 from search.operations.deployment.redis_session_assets import (
     SERVICE as SERVICE,
 )
-from search.web.session_limits import REDIS_CONTAINER_MEMORY
 
 DIRECTORY = "sessions"
 PROJECT_COLLISION = "release_session_project_collision"
@@ -77,55 +71,5 @@ def _required_project(compose) -> str:
     return validate_session_project(name.removesuffix(NETWORK_SUFFIX))
 
 
-def render(root, uid, gid, *, project):
-    """Render the singleton independently of the routed release revision."""
-    from search.operations.deployment.composition import _mount, _runtime
-
-    data = _mount(root / "data", "/data")
-    data["read_only"] = False
-    return {
-        "name": project,
-        "services": {
-            SERVICE: {
-                **_runtime(
-                    uid, gid, cpus=0.5, memory=REDIS_CONTAINER_MEMORY, pids=32
-                ),
-                "image": REDIS_IMAGE,
-                "entrypoint": redis_session_assets.ENTRYPOINT,
-                "command": [],
-                "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
-                "networks": ["private"],
-                "volumes": [
-                    web_mount(root.parent),
-                    _mount(
-                        root / "start.sh", redis_session_assets.ENTRYPOINT[1]
-                    ),
-                    _mount(
-                        root / "redis.conf", "/run/session-store/redis.conf"
-                    ),
-                    data,
-                ],
-                "healthcheck": {
-                    "test": redis_session_assets.HEALTH,
-                    "interval": "5s",
-                    "timeout": "3s",
-                    "retries": 6,
-                },
-            },
-        },
-        "networks": {
-            "private": {
-                "name": network_name(project),
-                "internal": True,
-                "attachable": False,
-            }
-        },
-    }
-
-
 def enabled(compose):
     return "sessions" in compose["networks"]
-
-
-def _config(root, project=DEFAULT_SESSION_PROJECT):
-    return render(root, os.geteuid(), os.getegid(), project=project)

@@ -1587,7 +1587,10 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         )
         self.assertEqual(inspect[4:6], ["image", "inspect"])
         self.assertEqual(first[4:], ["pull", inspect[-1]])
-        self.assertTrue(inspect[-1].startswith("redis:8.4.2-alpine@sha256:"))
+        self.assertEqual(
+            inspect[-1],
+            dockerfile.base("deploy/docker/redis/Dockerfile", "redis-base"),
+        )
         self.assertEqual(first, retry)
         self.assertTrue(all(args[:4] == inspect[:4] for args in commands))
         self.assertIn("search.tests.test_shared_sessions", suite)

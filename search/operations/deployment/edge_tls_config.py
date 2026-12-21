@@ -1,10 +1,9 @@
-"""Configure the sealed Docker TLS origin."""
+"""Network settings shared by ingress profiles and office edge fixtures."""
 
 from ipaddress import IPv4Network
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import edge_tls_assets
-from search.serialization import strict_json
 
 ABUSE_SCRIPT = edge_tls_assets.ABUSE_SCRIPT
 ASSETS = edge_tls_assets.ASSETS
@@ -53,18 +52,3 @@ def origin_source(transport, address, network):
     address = transport_address(transport, address)
     # The loopback publication reaches Nginx from the dedicated bridge gateway.
     return str(network[1]) if transport == SSH_REVERSE else address
-
-
-def verify_origin_budget(config):
-    """Require the complete managed configuration before starting an origin."""
-    settings = config.partition(b"\n")[0]
-    if not settings.startswith(ORIGIN_SETTINGS):
-        raise ConnectionBudgetError()
-    try:
-        expected = render_origin(
-            **strict_json(settings.removeprefix(ORIGIN_SETTINGS))
-        )
-    except (ValueError, TypeError):
-        raise ConnectionBudgetError() from None
-    if config != expected:
-        raise ConnectionBudgetError()

@@ -498,10 +498,25 @@ command = "/usr/bin/python3 -B scripts/ci/container_security.py"
 container = false
 hosted = "GitHub image scan job results"
 
+[jobs.partition-container-sarif]
+workflow = "container-images"
+job = "publish"
+step = "Partition SARIF for GitHub's per-upload run limit"
+command = "bash scripts/ci/partition-container-sarif.sh"
+container = false
+hosted = "Downloaded GitHub SARIF artifacts"
+
 [jobs.publish]
 workflow = "container-images"
 job = "publish"
 step = "github/codeql-action/upload-sarif"
+container = false
+hosted = "GitHub SARIF upload"
+
+[jobs.publish-overflow]
+workflow = "container-images"
+job = "publish"
+step = "Upload additional container SARIF runs"
 container = false
 hosted = "GitHub SARIF upload"
 

@@ -17,9 +17,9 @@ import pytest
 
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
-    render_public_entry,
     validate_public_entry_config,
 )
+from tests.support.public_entry_compose import render_public_entry
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 

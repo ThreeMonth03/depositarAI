@@ -10,17 +10,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PUBLIC_COMMANDS = frozenset(
-    {
-        "prepare-public-entry",
-        "up-public-entry",
-        "update-public-entry",
-        "rollback-public-entry",
-        "public-entry-mode",
-        "check-public-entry-storage",
-    }
-)
-
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.
 
@@ -249,22 +238,10 @@ def _withdrawal_error_policy(_owner):
     return withdrawals.WithdrawalError, withdrawals.ERROR_CODES
 
 
-def _public_entry_error_policy(owner):
-    if owner == "search.operations.deployment.public_entry.profile":
-        from search.operations.deployment.public_entry import profile
+def _public_entry_error_policy(_owner):
+    from search.operations.deployment.public_entry import profile
 
-        return profile.PublicEntryError, profile.OPERATOR_CODES
-    if owner == "search.operations.deployment.public_entry.preflight":
-        from search.operations.deployment.public_entry import preflight
-
-        return preflight.PublicEntryPreflightError, preflight.ERROR_CODES
-    if owner == "search.operations.deployment.public_entry.modes":
-        from search.operations.deployment.public_entry import modes
-
-        return modes.ModeError, modes.ERROR_CODES
-    from search.operations.deployment.public_entry import updates
-
-    return updates.PublicEntryUpdateError, updates.ERROR_CODES
+    return profile.PublicEntryError, profile.OPERATOR_CODES
 
 
 def _document_error_policy(owner):
@@ -329,18 +306,6 @@ _ERROR_POLICIES = {
     ),
     "search.operations.deployment.public_entry.profile": (
         None,
-        _public_entry_error_policy,
-    ),
-    "search.operations.deployment.public_entry.preflight": (
-        PUBLIC_COMMANDS,
-        _public_entry_error_policy,
-    ),
-    "search.operations.deployment.public_entry.updates": (
-        PUBLIC_COMMANDS,
-        _public_entry_error_policy,
-    ),
-    "search.operations.deployment.public_entry.modes": (
-        PUBLIC_COMMANDS,
         _public_entry_error_policy,
     ),
     "search.operations.documents.extractor": (
@@ -555,50 +520,6 @@ def parser():
     )
     status.add_argument("--state-root", type=Path, required=True)
     status.add_argument("--expected-plan-sha256", required=True)
-    for command in (
-        "prepare-public-entry",
-        "up-public-entry",
-        "update-public-entry",
-    ):
-        entry = commands.add_parser(
-            command,
-            help=(
-                "prepare/start a separate loopback authenticated CPU "
-                "website; no GPU changes"
-            ),
-        )
-        entry.add_argument("--entry-config", type=Path, required=True)
-        backend = entry.add_mutually_exclusive_group(required=True)
-        backend.add_argument("--release-compose", type=Path)
-        backend.add_argument("--native-gateway", action="store_true")
-        entry.add_argument("--web-image")
-        entry.add_argument("--web-nginx-image")
-        if command == "up-public-entry":
-            entry.add_argument(
-                "--reuse-stopped-state",
-                action="store_true",
-                help="reuse Redis and Anubis data from a retired public entry",
-            )
-    rollback = commands.add_parser(
-        "rollback-public-entry",
-        help="restore the recorded website image pair; retain Redis quotas",
-    )
-    rollback.add_argument("--entry-config", type=Path, required=True)
-    mode = commands.add_parser(
-        "public-entry-mode",
-        help="inspect, switch or restore the sealed public admission mode",
-    )
-    mode.add_argument("--entry-config", type=Path, required=True)
-    # Parser construction also serves commands that never load deployment.
-    mode.add_argument(
-        "selection",
-        choices=("normal", "tightened", "maintenance", "status", "previous"),
-    )
-    storage = commands.add_parser(
-        "check-public-entry-storage",
-        help="check retained public entry data before an upgrade",
-    )
-    storage.add_argument("--entry-config", type=Path, required=True)
     doctor = commands.add_parser(
         "doctor", help="read-only storage, GPU, model and certificate checks"
     )
@@ -952,40 +873,6 @@ def _profile_report(options):
     return batches.status(options.state_root, options.expected_plan_sha256)
 
 
-def _public_entry_report(options):
-    if options.command == "check-public-entry-storage":
-        from search.operations.deployment.public_entry import updates
-
-        return updates.check_public_entry_storage(options.entry_config)
-    if options.command == "public-entry-mode":
-        from search.operations.deployment.public_entry import updates
-
-        return updates.public_entry_mode(
-            options.entry_config, options.selection
-        )
-    extra = (
-        (options.release_compose, options.web_image, options.web_nginx_image)
-        if options.command
-        in {"prepare-public-entry", "up-public-entry", "update-public-entry"}
-        else ()
-    )
-    if options.command == "prepare-public-entry":
-        from search.operations.deployment.public_entry import host
-
-        action = host.prepare_public_entry
-    else:
-        from search.operations.deployment.public_entry import updates
-
-        action = {
-            "up-public-entry": updates.bootstrap_public_entry,
-            "update-public-entry": updates.update_public_entry,
-            "rollback-public-entry": updates.rollback_public_entry,
-        }[options.command]
-    if getattr(options, "reuse_stopped_state", False):
-        return action(options.entry_config, *extra, reuse_stopped_state=True)
-    return action(options.entry_config, *extra)
-
-
 def _heartbeat_only(options):
     return options.command == "doctor" and options.heartbeat_only
 
@@ -1023,8 +910,6 @@ def _command_report(options):
         return _heartbeat_report(options)
     if options.command == "profile-resources":
         return _profile_report(options)
-    if options.command in PUBLIC_COMMANDS:
-        return _public_entry_report(options)
     if options.command == "sync-model-cache":
         return _model_report(options)
     return _runtime_report(options)
@@ -1039,8 +924,6 @@ def _exit_status(options, report):
         if options.profile_action in {"run", "derive"}:
             return {"checkpoint": 2, "partial": 1}.get(report["status"], 0)
         return 0
-    if options.command in PUBLIC_COMMANDS:
-        return 1 if report.get("status") == "deployment_failed" else 0
     if report.get("status") == "checkpoint":
         return 2
     if options.command in _ATTENTION:
@@ -1058,7 +941,6 @@ def _validate_config_options(arguments, options):
         "stage-catalog",
         "index-tls",
         "notice",
-        *PUBLIC_COMMANDS,
     }
     if options.command in independent:
         if options.config is not None:
@@ -1070,12 +952,6 @@ def _validate_config_options(arguments, options):
 def _validate_options(arguments, options):
     if options.command == "doctor":
         _validate_heartbeat_options(arguments, options)
-    if options.command in PUBLIC_COMMANDS - {
-        "rollback-public-entry",
-        "public-entry-mode",
-        "check-public-entry-storage",
-    }:
-        _validate_public_entry_options(arguments, options)
     _validate_config_options(arguments, options)
     if (
         options.command in _CATALOG_REPORTS
@@ -1090,15 +966,6 @@ def _validate_heartbeat_options(arguments, options):
         arguments.error("--heartbeat-office-ssh requires --heartbeat-only")
     if options.heartbeat_only and options.deep:
         arguments.error("--heartbeat-only uses only the product configuration")
-
-
-def _validate_public_entry_options(arguments, options):
-    pair = (options.web_image, options.web_nginx_image)
-    if options.native_gateway:
-        if any(pair):
-            arguments.error("--native-gateway uses the active website images")
-    elif not all(pair):
-        arguments.error("both --web-image and --web-nginx-image are required")
 
 
 def _handled_error(error):
@@ -1148,16 +1015,6 @@ def _failure_report(error, command):
 
 
 def _public_entry_diagnostic(error, error_code):
-    if error_code == "public_entry_profile_stale":
-        return {
-            "remediation": (
-                "Reseal with prepare-public-entry from the target checkout "
-                "and restart. See "
-                "docs/guide/operations.md#rerender-native-public-entry "
-                "for native gateway or docs/development/PUBLIC_ACCESS.md"
-                "#standalone-public-entry-reseal for standalone entry."
-            )
-        }
     if error_code == "public_entry_access_mode_retired":
         return {"set_fields": {"access_mode": "anonymous"}}
     if error_code != "public_entry_oidc_retired":

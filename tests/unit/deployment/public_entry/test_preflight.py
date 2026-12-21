@@ -12,8 +12,8 @@ from unittest.mock import Mock, patch
 import pytest
 
 from search.operations.deployment import composition
-from search.operations.deployment.public_entry import preflight
 from search.web import site_notice
+from tests.integration.public_entry import preflight
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 

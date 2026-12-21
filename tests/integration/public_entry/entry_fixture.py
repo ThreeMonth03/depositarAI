@@ -5,12 +5,10 @@ import os
 from contextlib import ExitStack
 
 from search.operations.deployment import edge_tls_config
-from search.operations.deployment.public_entry import modes
 from search.operations.deployment.public_entry.antibot import INGRESS
-from search.operations.deployment.public_entry.profile import (
-    render_public_entry,
-)
 from search.operations.shared import private_io
+from tests.support import public_entry_modes as modes
+from tests.support.public_entry_compose import render_public_entry
 
 
 def stage_entry(config):

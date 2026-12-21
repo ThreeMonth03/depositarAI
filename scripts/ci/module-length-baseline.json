@@ -36,16 +36,7 @@
       "<module>": 1285
     },
     "search/operations/cli.py": {
-      "<module>": 1267
-    },
-    "search/operations/deployment/inference.py": {
-      "<module>": 1006
-    },
-    "search/operations/deployment/public_entry/profile.py": {
-      "<module>": 1020
-    },
-    "search/operations/deployment/public_entry/updates.py": {
-      "<module>": 1313
+      "<module>": 1124
     },
     "search/operations/metadata/sync.py": {
       "<module>": 1356

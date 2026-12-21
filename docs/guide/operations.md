@@ -1256,59 +1256,6 @@ Pod 根 cgroup 各讀取 `cpu.stat` 的 `usage_usec`，間隔約 60 秒以兩邊
 遮罩時，才允許這些既有 Pod 使用 0–15。步驟 3 起包含 pause 的完整
 Pod CPU 預檢必須通過。
 
-#### GPU 外掛權限預檢
-
-步驟 1 前先盤點授權，再於步驟 2 建立 namespace 後、套用資源前重做。
-檢查外掛 namespace 內的 Pod、workload、ConfigMap 和 ServiceAccount
-寫入（含子資源）、Pod binding、已註冊節點的 `nodes`／`nodes/status`
-patch 和 update（含適用的萬用字元），以及 RuntimeClass 寫入。用 ClusterRoleBinding 與 RoleBinding 查出所有相關 subject，完整
-回報每個未信任的身分與無法解析的 binding，再決定是否停止。
-
-- 明確信任 `system:masters` Group，以及 `system:admin`、
-  `system:k3s-supervisor`、`system:kube-controller-manager`、
-  `system:kube-scheduler`、`k3s-cloud-controller-manager` User。
-- `kube-system` 的 controller ServiceAccount 只可由同名
-  `system:controller:<name>` ClusterRoleBinding 授權。binding 必須
-  指向同名 ClusterRole 且有 `kubernetes.io/bootstrapping=rbac-defaults`
-  label。任何 namespace 的額外 binding 或任何 Pod 使用該帳號都停止。
-- `kube-system` 的 `helm-*` ServiceAccount 要以 HelmChart 的名稱與 UID
-  核對同一 chart 擁有該帳號及使用它的安裝 Job。信任須同時符合三項條件：
-  沒有 Running 或 Pending Pod 使用、沒有對應的 legacy token Secret、
-  沒有殘留的已完成 Pod（Succeeded 或 Failed）。狀態不明也停止。
-  安裝 Job 再次執行時，等它完成後由管理者移除其 Pod，再重新查核。
-
-以管理者核准的唯讀 inventory 權限收集資料。`ACCESS_ROOT` 指向 mode 0700
-的私人目錄。定義以下 Bash 函式，每次執行都在新目錄留存原始盤點和完整
-報告。Secret 查詢只保留 token 的 type 與帳號 annotation。
-
-```sh
-phase2_access() (
-  set -euo pipefail
-  umask 077
-  audit_dir=$(mktemp -d "$ACCESS_ROOT/audit.XXXXXXXX")
-  audit_get() { kubectl --request-timeout=15s get "$@" -o json; }
-  for kind in nodes clusterroles clusterrolebindings; do
-    audit_get "$kind" > "$audit_dir/$kind.json"
-  done
-  for kind in pods roles rolebindings serviceaccounts; do
-    audit_get "$kind" -A > "$audit_dir/$kind.json"
-  done
-  audit_get helmcharts.helm.cattle.io,jobs.batch -n kube-system > "$audit_dir/helm.json"
-  audit_get secrets -n kube-system --field-selector=type=kubernetes.io/service-account-token |
-    jq -e '{items: [.items[] | {type, metadata: {annotations: {
-      "kubernetes.io/service-account.name": .metadata.annotations["kubernetes.io/service-account.name"]
-    }}}]}' > "$audit_dir/tokens.json"
-  printf 'Private audit: %s\n' "$audit_dir"
-  python3 -B -m search.operations.deployment.k3s_access "$audit_dir" > "$audit_dir/report.json"
-  test "$(kubectl -n depositarai-gpu-plugin auth can-i create pods \
-    --as=system:serviceaccount:kube-system:local-path-provisioner)" = no
-)
-```
-
-預檢會評估整份 RBAC 清單。確認只有一個註冊節點，盤點期間凍結 RBAC 和
-安裝 Job 的變更。拒絕時，將完整清單留在私人紀錄，用 API 的
-`kubectl auth can-i` 核對相關身分、資源與動詞。權限來源或盤點不明時停止。
-
 #### 步驟 3 前的 Pod CPU 設定與回復
 
 由主機管理者在已核准的窗口執行。Kubernetes v1.36 的
@@ -1524,7 +1471,6 @@ rm -f -- "$CPU_STATE/cordon.done"
 
    ```bash
    test "$(kubectl get nodes -o json | jq -er '.items | length')" -eq 1
-   phase2_access
    mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/admission.yaml
    kubectl get validatingadmissionpolicy depositarai-gpu-handoff -o yaml
    kubectl get validatingadmissionpolicybinding depositarai-gpu-handoff
@@ -1553,7 +1499,7 @@ rm -f -- "$CPU_STATE/cordon.done"
 
 2. **安裝休眠 GPU 外掛。** 建立專用 namespace，限制該 namespace 的 Pod、
    workload、ConfigMap 和 ServiceAccount 寫入、Pod binding、節點標記及
-   RuntimeClass 權限給權限預檢中的信任身分。核對節點沒有交接 label，
+   RuntimeClass 權限給經核准的維護身分。核對節點沒有交接 label，
    GPU capacity／allocatable 仍空或零，再裝外掛。
    此窗口不建立交接 ConfigMap，不標記 GPU 節點。DaemonSet 的 desired、
    current、ready 應全為零，Pod 清單應為空。撤回時用 `kubectl delete`
@@ -1563,7 +1509,6 @@ rm -f -- "$CPU_STATE/cordon.done"
    gated_nodes=$(kubectl get nodes -l depositarai-gpu-handoff -o name)
    test -z "$gated_nodes"
    mutate 60 420 360 kubectl create namespace depositarai-gpu-plugin
-   phase2_access
    mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/network.yaml
    mutate 60 360 300 kubectl apply -f deploy/k3s/gpu/runtime-class.yaml -f deploy/k3s/gpu/device-plugin.yaml
    kubectl -n depositarai-gpu-plugin get daemonset,pods
@@ -1819,9 +1764,8 @@ writer 交接分別依 #710 後續階段執行。
 [模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)
 說明 Docker lease、封存裝置與掛載的限制。k3s 偵測 NVIDIA handler 只配置其
 containerd，RuntimeClass 本身不分配裝置。外掛使用 NVML，裝置可能已開啟但沒有
-CUDA compute PID。Docker `status` 用宿主 compute UUID/PID 比對封存容器，故
-k3s CUDA 工作會觸發 `gpu_ownership_unknown_compute_pid`；它無法證明 NVML
-持有者已離開。使用既有 k3s handler，保留共享 NVIDIA Toolkit、Docker 與
+CUDA compute PID。交接盤點須確認 NVML 裝置持有者已離開。
+使用既有 k3s handler，保留共享 NVIDIA Toolkit、Docker 與
 containerd 配置。
 
 另獲協調者批准和證明跨 runtime ownership 後，Docker 操作者透過已核准
@@ -2054,8 +1998,7 @@ esac
 
 沿用 [GPU 交接及歸還](#k3s-phase-2) 的裝置持有者盤點。該節的單卡釋出
 流程適用於前一階段。正式切換前，由核准的維護者使用經審核的程序，確認
-目標與來源、執行 `k3s_access --cutover`，核對受保護 namespace 與節點
-權限。確認兩個 handoff label 與 ConfigMap 皆不存在，且外掛沒有 Pod，
+目標與來源，並核對受保護 namespace 與節點權限。確認兩個 handoff label 與 ConfigMap 皆不存在，且外掛沒有 Pod，
 GPU allocatable 為零。先以 server dry-run 驗證物件變更，再將既有單卡
 admission policy 與 DaemonSet 依核准內容升級至產品 policy 與支援四卡的
 外掛。更新 policy 與 binding 後，分別以 server dry-run 確認一般 Pod
@@ -2402,7 +2345,7 @@ base 大小及尖峰流量更新估算，並確認檔案系統有足夠可用空
 保留可回復的副本在有獨立容量配額的私人備份。請勿移除使用中的 Redis segment、
 Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
 
-對已部署的入口，依[保留狀態流程](#retire-legacy-public-entry)先做停機前檢查，
+對已部署的入口，依[站台回復與交接](#k3s-recovery)先做停機前檢查，
 再重新準備入口封存並沿用 Redis 與 Anubis 資料啟動。
 依[站台回復與交接](#k3s-recovery)保存收據。退役儲存接近上限時，
 將已封存且無需留在本機供回復的資料移往私人備份，保留現役及未完成的資料。
@@ -2815,107 +2758,16 @@ ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 
 保持連線，再於自己的瀏覽器開啟同一網址。這是私有試用入口；提供公眾使用時，
 需另行配置 Anubis／APISIX 訪客入口、網域及 HTTPS。
-其 `prepare-public-entry`、`up-public-entry`、`update-public-entry`、
-`rollback-public-entry` 使用獨立的 `--entry-config`，
-管理 CPU 入口及配額，不是整套模型／catalog 的更新工具。
-同主機的公眾入口可用 `--native-gateway` 跟隨現役 release。
 
 ### Gateway 停機前後的 native 公開入口
 
 k3s 主機停機及回復依[站台回復與交接](#k3s-recovery)操作。舊 Compose 網路與
 停機順序見[原始版本的入口維護程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#stop-native-public-entry)。
 
-<a id="stop-native-public-entry"></a>
-
-#### 停機前進入維護並解除共用網路
-
-辦公室 VM 先依[部署 VM](#deploy-office-edge-vm)安裝支援維護頁的版本。停機更新時保持 VM
-的 HTTPS listener、origin 與 SSH 反向轉送運行。首次套用輪替時，依
-[VM 部署](#deploy-office-edge-vm)在維護狀態下重建 listener，並將本節主機更新與驗證
-放入 `office_retention_steps`。主機步驟須在維護期間執行 `stop-origin`，
-以核准世代執行 `start-origin`，並將新 origin 的容器 ID 加入主機輪替驗證。
-回退亦使用維護窗口與目標 checkout 重建兩端並核對該世代的有效策略。
-日後保留 listener 時，以 `vm-downtime` 執行解除入口、[舊 Compose 停機更新](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#release-downtime-sequence)
-及[恢復](#restore-native-public-entry)。任何步驟失敗均須傳回非零狀態。
-以下使用既有的操作 SSH 登入。`update_steps` 需包含私有網站驗證及
-`up-public-entry`。`retention_steps` 是重建後在產品主機執行的
-[Compose 保存期限檢查](#compose-retention-gate)，須核對容器的 `local` driver、
-兩個輪替選項、適用的使用者 trace timer 及兩個 Redis 的近期 rewrite readiness。任何檢查失敗
-均須傳回非零狀態。
-
-```sh
-python3 scripts/edge_tls.py vm-downtime --vm-dir "$EDGE_TLS_VM_DIR" \
-  --public-origin "$public_origin" --ca-file "$office_ca" \
-  --restore-at "$estimated_restore_at" -- bash -ec '
-    ssh "$1" bash -se < "$2" &&
-    ssh "$1" bash -se < "$3"
-  ' vm-update "$product_host" "$update_steps" "${retention_steps:?}"
-```
-
-`EDGE_TLS_VM_DIR` 指向目前運行的私有世代目錄。VM 必須能用公眾主機名連回自己的 HTTPS
-入口。若入口使用系統信任的憑證，可省略 `--ca-file`。`--restore-at` 接受帶時區的 ISO 8601
-時間（例如 `2030-01-15T18:30:00+08:00`），沒有可靠估計時省略該參數。
-工具先在 VM 切換到維護回應並經 HTTPS 核對 `503`，才執行主機端命令。等待期間每個新請求
-由 VM 回應。其他外層 HTTPS 代理沿用各站台的維護設定，在拆除公開入口前先停用本站的轉送。
-
-將 `entry_config` 設為現役的入口設定檔路徑。下列命令從入口的 `active.json`
-讀取現役封存的 Compose 檔，停止並移除入口專案的容器。
-
-```sh
-(
-  entry_state_root=$(jq -er '.state_root | strings | select(length > 0)' \
-    "$entry_config") || exit
-  active_entry_compose=$(jq -er '.compose_file | strings | select(length > 0)' \
-    "$entry_state_root/public-entry/active.json") || exit
-  docker compose --file "$active_entry_compose" down --timeout 10 &&
-    docker compose --file "$active_entry_compose" ps --all
-)
-```
-
-確認命令成功且 `ps --all` 已無容器，才停止 gateway。移除 APISIX 容器會解除它與
-gateway 的共用網路連線。保留入口設定、Compose 封存、憑證、金鑰及 Redis／Anubis
-資料。使用上面的 `down` 即可，勿加 `--volumes`。
-
 <a id="rerender-native-public-entry"></a>
 
-#### 重新產生公開入口
-
-升級或回退改變公開路由、Anubis 策略或容器日誌設定時，在部署中用目標 checkout 重新產生入口封存。
-先通過 [入口儲存預檢](#public-entry-storage-preflight) 並進入維護，停止入口容器並
-解除共用網路。將停止後的 `public-entry/` 移到私有保留位置。在目標 checkout
-執行下列命令，並依[保留狀態流程](#retire-legacy-public-entry)將 Redis 和 Anubis
-的資料複製回新目錄。
-
-```sh
-python3 scripts/depositarai.py prepare-public-entry --entry-config "$entry_config" --native-gateway
-```
-
-舊 Compose gateway 封存核對與錯誤碼見[原始版本的重新封存程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#rerender-native-public-entry)。
-
-<a id="restore-native-public-entry"></a>
-
-#### Gateway 啟用後恢復入口與 HTTPS
-
-現役 k3s 入口依[站台回復與交接](#k3s-recovery)核對，入口及主機憑證按
-[k3s 辦公室切換](#k3s-product-cutover)的 mTLS 項目驗收。舊 Compose gateway
-重新啟用和 bridge 遷移使用[原始版本的入口恢復與 HTTPS 程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#restore-native-public-entry)。
-
-<a id="office-vm-legacy-rollback"></a>
-
-#### 回退到輪替前的 VM 世代
-
-以原始 checkout 重建已封存的舊 listener，啟動前在舊世代目錄的 `maintenance` 寫入 `unknown`。
-讓 `EDGE_TLS_VM_DIR` 指向該目錄，並從新版 VM checkout 執行下列命令。
-`rollback_steps` 是產品主機的回復及目標世代保存設定檢查腳本。
-
-```sh
-python3 scripts/edge_tls.py vm-downtime --vm-dir "${EDGE_TLS_VM_DIR:?}" \
-  --public-origin "$public_origin" --ca-file "$office_ca" \
-  --rollback-to-legacy -- ssh "$product_host" bash -se < "${rollback_steps:?}"
-```
-
-主機命令成功後，僅在此明確回退流程接受完整的舊策略
-`{"Type":"journald","Config":{"tag":"{{.Name}}"}}`。核對通過才解除維護。
+依 [k3s 離線準備](#k3s-offline-prep) 重新產生入口設定，並依
+[站台回復與交接](#k3s-recovery) 套用及驗證。
 
 <a id="office-entry-smoke"></a>
 
@@ -3035,52 +2887,10 @@ Grafana 每分鐘合計上一分鐘的速率與連線拒絕樣本，每筆樣本
 頂層設定。收緊組在 `tightened_quotas` 內填寫 `quota_per_guest`、
 `quota_per_network`、`quota_global`、`session_limit`、`session_per_network`
 及 `session_global` 六個整數。每項至多等於正常組，至少一項較低。個人、網段及
-全站的比例限制與時間窗沿用原設定。以 `prepare-public-entry` 一併封存，再啟用。
-首次啟用模式時預設為 `normal`。既有 native 入口要加入模式時，安排一次公開入口維護，
-依[保留狀態流程](#retire-legacy-public-entry)
-重新準備入口並沿用原正常額度、視窗、金鑰及 Redis／Anubis 資料。搜尋及建立 session
-繼續使用舊封存的 Redis 計數鍵，既有用量與到期時間會保留。回退到舊封存時也沿用這些鍵。
-
-1. 在產品主機使用現役入口設定（`entry_config`），將模式設為 `tightened`。
-
-   ```sh
-   python3 scripts/depositarai.py public-entry-mode --entry-config "$entry_config" tightened
-   ```
-
-   同一指令最後一個參數用 `status` 可查看現況。從 HTTPS 核對訪客額度與搜尋行為。
-   切換沿用目前 Redis 的額度計數，已送往後端的請求可繼續完成。
-2. 若需要暫停新公開請求，將最後一個參數改為 `maintenance`。經 HTTPS 確認首頁
-   回 HTTP 503 並顯示維護說明，`/api/access` 回 HTTP 503 和
-   `{"error":{"code":"public_entry_maintenance"}}`。`/healthz` 繼續回報後端健康。
-   若無法從外部取得預期回應，依[入口停用步驟](#stop-native-public-entry)
-   先停用外層站台轉送。
-3. 事件緩解後，用 `previous` 回到上一次模式，或指定 `normal` 恢復正常額度。
-   重新驗證 HTTPS、訪客搜尋及額度。新紀錄包含目前模式、前一模式、UTC 時間、
-   變更識別碼與執行程序的真實 UID（`operator_uid`）。同一模式重複執行會回傳原紀錄。
-   若回報 `public_entry_mode_state_unconfirmed`，先停用外層轉送，查詢 `status`，
-   並從入口確認實際回應後再恢復轉送。
-
-模式與變更歷史儲存在入口 state root 下的 `public-entry-mode/`，與版本封存分開。
-重新部署或回退至支援模式的入口時，沿用同一個 state root 和此目錄。若須回退至早期
-入口封存，先停用外層轉送，待支援模式的入口恢復後再驗證並恢復轉送。
-
-維護期間啟動或更新入口時，readiness 從 APISIX 容器的 loopback 檢查首頁和
-JS／CSS，並從入口檢查健康頁、維護首頁及固定的 API 503。
-
-若回報 `public_entry_mode_restore_required`，先停用外層轉送。設定
-`state_root` 為該入口的 state root，並從同一入口的私人備份找回已確認的模式。
-若整個模式目錄遺失，將原目錄放回，或把保有原權限與擁有者的備份目錄還原到同一位置。
-若只有 `current` 遺失，將 `saved_change` 設為已確認的最後變更目錄名稱，
-在原目錄裡重新建立 selector。依遺失項目執行其一。
-
-```sh
-mv -T --no-clobber -- "$mode_backup" "$state_root/public-entry-mode"
-ln -s -- "$saved_change" "$state_root/public-entry-mode/current"
-```
-
-用 `public-entry-mode --entry-config "$entry_config" status` 確認復原的模式。
-若還原的是另一份目錄，以該入口封存重新建立掛載模式目錄的入口容器，再驗證
-HTTPS 回應後恢復轉送。
+全站的比例限制與時間窗沿用原設定。依 [k3s 離線準備](#k3s-offline-prep)
+配置 entry mode ConfigMap。切換模式後，以 HTTPS 核對訪客額度與搜尋行為。
+維護時移除 ConfigMap 的 `open` key，確認首頁與 `/api/access` 回 HTTP 503，
+且 `/healthz` 仍可回報後端健康。
 
 <a id="public-request-investigation"></a>
 
@@ -3136,10 +2946,10 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
 `error` 時會回傳非零結束碼。`status` 的結束碼沿用本機狀態檢查。
 
 在產品主機上執行 `python3 scripts/depositarai.py --config "$product_config" status`
-盤點 native 入口與現役 origin 的公憑證。若使用辦公室 VM，將 VM 現役的
+盤點本機 native 入口的公憑證。叢集內的 origin 憑證依 [k3s TLS 檢查](#k3s-internal-tls)盤點。若使用辦公室 VM，將 VM 現役的
 `server.crt`、`client.crt`、`origin-ca.crt`，以及現役的辦公室入口 CA
 和 VM 用戶端 CA 公憑證（分別命名為 `office-ca.crt` 與 `vm-ca.crt`）
-存入一個私人目錄。`origin_server_ca` 取自 VM 信任的 `origin-ca.crt`。
+存入一個私人目錄。
 請在每次輪替後更新副本。未提供副本時，需要 VM 材料的角色會回報
 `tls_vm_inventory_unavailable`。
 
@@ -3181,8 +2991,8 @@ python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 
 看到即將到期的警告時，安排維護時段，依角色準備新的憑證與回退材料。
 `native_*` 走[輪替 native 入口憑證](#rotate-native-entry-tls)的停用、準備和重啟流程。
-`vm_*` 或 `origin_*` 走[辦公室入口憑證輪替](#rotate-office-edge-tls)，
-依角色重建 VM 代理，或先封存新世代再以 `stop-origin` 和 `start-origin` 切換。
+`vm_*` 走[辦公室入口憑證輪替](#rotate-office-edge-tls)。
+叢集內的 origin 憑證依 [k3s TLS 檢查](#k3s-internal-tls)盤點與輪替。
 完成後驗證 `/healthz`，並重新盤點到期時間。
 
 <a id="rotate-native-entry-tls"></a>
@@ -3192,46 +3002,6 @@ python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 現役 k3s 入口管理者依[站台回復與交接](#k3s-recovery)安排維護和回退，
 並按 [k3s 辦公室切換](#k3s-product-cutover)的 mTLS 項目核對新材料。
 舊 Compose 入口使用[原始版本的 native 憑證輪替](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#rotate-native-entry-tls)。
-
-<a id="retire-legacy-public-entry"></a>
-
-### 退場舊同主機入口與保留狀態
-
-<a id="public-entry-storage-preflight"></a>
-
-更新有持久化資料的入口時，先用新版本和指向舊入口 state root 的設定執行下列命令。
-在停用 HTTPS 轉送或停止容器前，確認回報 `public_entry_storage_ready`。
-預檢會用啟動時的預算檢查舊 AOF，確認 Anubis 資料庫有下一次擴張空間，並驗證
-既有模式選擇。若 `compaction_on_exit` 為 `true`，退出維護時會保留現役及
-上一筆紀錄，清理較早的紀錄後再切換。需要保留完整歷史時，先將它複製到私人備份。
-
-```sh
-python3 scripts/depositarai.py check-public-entry-storage --entry-config "$entry_config"
-```
-
-若預檢回報容量不足，先準備有足夠空間的遷移或離線重寫方案，再開始停機。
-若 `up-public-entry` 回報 `public_entry_backend_legacy_entry_running`，依下列步驟
-退場舊入口。停用外層 HTTPS 轉送。以舊入口 `active.json` 中記錄的 Compose 檔作為
-`$old_entry_compose`，停止整個舊入口專案並確認容器已移除。
-
-```sh
-docker compose --file "$old_entry_compose" down --timeout 10
-docker compose --file "$old_entry_compose" ps --all
-```
-
-在同一個 state root 遷移且原資料完整時，沿用原入口設定與金鑰。將停止後的舊目錄
-移到其他私有位置，讓新命令重新準備 `public-entry/`。先執行上節的
-`prepare-public-entry`，再將封存目錄中
-`redis-data/` 內容複製到新準備的對應目錄，
-保留所有者和權限。沿用對應的 Redis 密碼、訪客與 Anubis 簽章金鑰和配額設定。
-確認新的 Compose 專案尚未建立容器，再明確允許載入原資料。
-
-```sh
-python3 scripts/depositarai.py up-public-entry --entry-config "$entry_config" --native-gateway --reuse-stopped-state
-```
-
-儲存遺失而從零重建時，依[首次啟用公眾入口](#first-native-public-entry)採用全新入口流程，
-額度與挑戰狀態從空白開始。
 
 ### 回退到純私有版本
 
@@ -3264,7 +3034,7 @@ gateway → 現役網站與 API。此部署預設使用 `direct`。VM 是公眾�
 並以釘選的 mTLS 用戶端 leaf 指紋辨識 VM。VM 無法直連時，使用
 [`ssh-reverse`](#office-edge-ssh-reverse) 承載同一條 mTLS 連線。VM 使用
 [Compose 設定](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/vm.compose.json)
-中固定 digest 的 Nginx。主機的代理有獨立封存。現役 k3s origin 與 VM 的相容性
+中固定 digest 的 Nginx。現役 k3s origin 與 VM 的相容性
 依[私有 mTLS 驗證](#k3s-product-cutover)核對。
 
 <a id="prepare-office-edge-network"></a>
@@ -3273,7 +3043,7 @@ gateway → 現役網站與 API。此部署預設使用 `direct`。VM 是公眾�
 
 直連模式由維護者先核准辦公室可達的 VM IPv4、主機 IPv4 與連接埠，以及 VM 出站到主機時
 實際使用的單一來源 IPv4。若實驗室共用 NAT，可經維護者核准沿用主機實際看到的
-出口 /32。在 Docker 轉送流量也適用的防火牆或上游 ACL，只允許該 /32 存取主機入口埠。
+出口 /32。在主機防火牆或上游 ACL，只允許該 /32 存取主機入口埠。
 共用 /32 限縮網路來源。主機另驗證用戶端憑證鏈和釘選的 leaf 指紋，確認 VM 身分。
 實驗室的其他電腦即使使用相同出口，缺少用戶端憑證仍無法通過 mTLS 驗證，會在轉送至
 Anubis／APISIX 之前遭拒。Nginx 可在 TLS 層中斷連線，或先回 HTTP 400。
@@ -3297,56 +3067,8 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
 
 #### 部署主機入口
 
-1. 在支援 native 公開入口的版本工作。入口設定加入 `edge_tls_subnet`，使用與
-   `native_gateway_subnet`、其他 Docker 網路及主機路由不重疊的 RFC1918 `/29`。
-   設 `trusted_proxy_cidrs` 為空陣列。防爬代理只信任該網段第二個可用位址
-   （網段位址加 2）的轉送標頭，APISIX 照常驗證防爬代理的身分及計算配額。
-   `public_origin` 使用 VM 的 HTTPS authority，包含非預設連接埠。
-2. 在主機建立專用 bridge，把 `edge_subnet`、`edge_gateway_ip` 和
-   `edge_dynamic_range` 設為入口的 `/29`、網段位址加 1 和上半部 `/30`。
-
-   只將本流程的主機 TLS 與 `public-edge` 接入此 bridge。前者固定在加 2，
-   後者固定在加 3，保留兩個位址給這兩個 peer。
-
-   ```sh
-   docker network create --driver bridge --label io.depositar.edge-tls.link=1 \
-     --subnet "$edge_subnet" --gateway "$edge_gateway_ip" \
-     --ip-range "$edge_dynamic_range" depositar-edge-tls-link
-   ```
-
-3. 首次部署依[公眾入口啟用順序](#first-native-public-entry)啟動 native gateway
-   與 APISIX。遷移已有的 native 入口時，先做
-   [入口儲存預檢](#public-entry-storage-preflight)，再停用外層轉送及停止入口 Compose。
-   依[保留狀態流程](#retire-legacy-public-entry)封存入口設定與舊 `public-entry/`，
-   在原入口 state root 下以新設定重新 prepare，恢復 Redis／Anubis 資料後用
-   `--reuse-stopped-state` 啟動。若 HTTPS authority、入口金鑰與 native TLS 皆沿用，
-   gateway 可保持運行。保留舊 checkout 和入口封存供[停機回退](#rollback-office-edge-tls)。
-   更換 HTTPS authority 時，依下方的[測試入口變更](#change-office-edge-authority)。
-4. `product_state_root` 取自現役產品設定的 `state_root`，供 GPU 擁有權快照定位
-   主機代理的封存。`entry_config` 指向入口設定，`origin_materials` 指向私有
-   `origin/` 目錄。以管理者核對過的 VM leaf 憑證計算 DER 的 SHA-256 指紋，
-   保留 64 個小寫十六進位字元。此步只用公開憑證。在產品主機用同一位非 root
-   產品操作帳號執行：
-
-   ```sh
-   vm_client_sha256=$(openssl x509 -in "$vm_client_cert" -noout -fingerprint -sha256) &&
-   vm_client_sha256=$(printf '%s' "${vm_client_sha256#*=}" | tr -d ':' | tr 'A-F' 'a-f') &&
-   edge_image=$(jq -er '.services.edge.image' deploy/edge-tls/vm.compose.json) &&
-   docker pull "$edge_image" &&
-   edge_generation=$(python3 scripts/edge_tls.py prepare-origin \
-     --state-root "$product_state_root" --entry-config "$entry_config" \
-     --materials "$origin_materials" --bind-address "$origin_bind" \
-     --port "$origin_port" --vm-address "$vm_source" \
-     --client-sha256 "$vm_client_sha256") &&
-   python3 scripts/edge_tls.py start-origin \
-     --state-root "$product_state_root" --generation "$edge_generation"
-   ```
-
-   保留世代識別碼及其私有目錄。入口容器由封存的固定映像、網路、唯讀掛載和完整
-   container ID 辨識。若操作拒絕未知同名容器，先查清擁有權再恢復。
-   `start-origin` 在啟用前檢查封存的連線預算。若舊世代缺少預算而回報
-   `edge_tls_connection_budget_invalid`，以目前版本重新執行 `prepare-origin`
-   建立新世代。停機回退至舊世代時使用其原始 checkout。
+以 [k3s 的私有 office mTLS 驗證](#k3s-product-cutover)部署 origin，確認
+VM 來源、服務端憑證與核准的用戶端憑證指紋，再連接 VM listener。
 
 <a id="deploy-office-edge-vm"></a>
 
@@ -3572,27 +3294,11 @@ GPU 搜尋依既有單槽設定逐一執行。兩邊都在排隊時，先接手�
 和用戶端位址送往入口。能連到任一台機器 loopback 埠的其他本機帳號仍須持有核准的
 VM 憑證私鑰才能通過主機驗證。
 
-For a k3s origin using SSH reverse transport, set `k3s_origin_port` in the
-private reverse settings in place of `state_root`. Use the port of the
-approved loopback k3s listener. Verify the source address seen by the origin
-Pod and use that address for its mTLS peer allowlist. Keep the VM forward
-port and its SSH authorization aligned with the installed tunnel.
-
-1. 沿用[網路與憑證準備](#prepare-office-edge-network)中的辦公室 ACL 和憑證設定。VM
-   選一個空閒的非特權 HTTPS 埠，將它寫入 `public_origin`。另選一個空閒的
-   loopback `forward_port`，與 VM 的 HTTPS 埠分開。主機沿用專用 bridge，確認
-   Docker 的 localhost 發布僅可由本機到達，且外部網路無法直接路由到該 bridge。
-   Docker 28.0.0 以前的版本還需確認上游或主機防火牆已封鎖同一 L2 的外部來源。
-   專用 bridge 僅接入主機 origin 與 `public-edge`。Docker 將本機發布埠的連線從
-   bridge gateway 交給 origin，Nginx 只接受該 gateway 的單一 `/32`。部署後從
-   主機外驗證兩個 loopback 轉送埠都不可達。
-   [Docker 埠發布說明](https://docs.docker.com/engine/network/port-publishing/)
-
-2. 依[主機部署](#deploy-office-edge-origin)準備入口和憑證。封存主機代理時加入
-   `--transport ssh-reverse`，並以 `--bind-address "$loopback_ipv4"` 和
-   `--vm-address "$loopback_ipv4"` 指定兩端位址。
-   `--port` 使用 `origin_port`，`--client-sha256` 照常必填。記下新世代
-   `reverse_origin_generation`，保留原世代供回退。
+1. 沿用[網路與憑證準備](#prepare-office-edge-network)中的辦公室 ACL 和憑證設定。
+   VM 的 HTTPS 埠和 loopback `forward_port` 分開設定。
+2. 依[主機部署](#deploy-office-edge-origin)備妥 k3s origin。
+   `k3s_origin_port` 使用核准的主機 loopback listener 埠。核對 origin Pod
+   實際收到的來源位址和 mTLS 允許清單，並從主機外驗證兩個 loopback 埠均不可達。
 
 3. 主機與 VM 都使用既有的一般帳號。主機在 `~/.config/depositar-edge-tls/` 準備
    兩把專用金鑰 `transport_id` 和 `id`。VM 在自己的同名目錄建立私有 SSH 主機
@@ -3634,15 +3340,14 @@ port and its SSH authorization aligned with the installed tunnel.
    在主機的 `known_hosts` 為外層 VM 與內層 `depositar-edge-tls-inner` 各放一筆
    已核對的主機公鑰。外層 SSH 若用非預設埠，名稱使用 `[主機名稱]:埠`。
    內層用 VM 新建的 `host_key.pub`。在同一主機目錄以 0600 儲存 `reverse.json`，
-   將範例值換成實際設定。兩個埠都必須是 1–65535 的 JSON 十進位整數。
-   `state_root` 使用產品狀態目錄的絕對路徑。
+   將範例值換成實際設定。三個埠都必須是 1–65535 的 JSON 十進位整數。
 
    ```json
    {
      "ssh_target": "<專用 SSH 使用者與 VM 目的地>",
      "ssh_port": 22,
      "forward_port": 18443,
-     "state_root": "<產品設定的 state_root>"
+     "k3s_origin_port": 29443
    }
    ```
 
@@ -3733,14 +3438,9 @@ port and its SSH authorization aligned with the installed tunnel.
 
    進入維護窗口後，先在 VM 用原本的 Compose 檔與原世代停止現役代理。若原本是
    直連，執行 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge`。
-   若是原先手動轉送的入口，沿用其部署時的停止命令並保留設定。在主機啟動已封存的
-   origin，再啟動轉送服務。
+   若是原先手動轉送的入口，沿用其部署時的停止命令並保留設定。核對 k3s loopback listener 後，在主機啟動反向轉送服務。
 
    ```sh
-   # 有現役 origin 時，先執行 stop-origin。
-   python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root" &&
-   python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
-     --generation "$reverse_origin_generation" &&
    systemctl --user enable --now depositar-edge-tls-reverse.service
    ```
 
@@ -3768,74 +3468,28 @@ port and its SSH authorization aligned with the installed tunnel.
 
 #### 切換或回退辦公室入口的傳輸模式
 
-保留各模式的主機 origin 世代（`direct_origin_generation`、`reverse_origin_generation`）
-與 VM 目錄（`direct_vm_dir`、`reverse_vm_dir`）。先從維護者取得直連 ACL，
-核對主機看見的 VM 出站來源，依[主機部署](#deploy-office-edge-origin)封存直連 origin。
-直連 VM 設定使用 `render-vm --transport direct` 與主機可達的 IPv4。
-在 VM 的 Bash 工作階段載入[啟動函式](#office-vm-start-gate)，並依 VM 部署設定
-`office_retention_steps`。切換和回退均在保存期限檢查成功後才恢復轉送。
-切換前以 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose config --quiet`
-核對直連，反向模式沿用上面的 host network 與埠發布檢查。
-
-從反向切至直連時，依序在 VM、主機、VM 執行下列命令。主機沿用有 `edge_tls.py`
-的 checkout。
-
-```bash
-# VM
-EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_compose stop edge
-# 主機
-systemctl --user disable --now depositar-edge-tls-reverse.service &&
-python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root" &&
-python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
-  --generation "$direct_origin_generation"
-# VM
-EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_start_with_retention office_vm_direct_compose
-```
-
-直連未如期通過 HTTPS、搜尋或配額驗證時，依序還原反向模式。啟動服務後先在
-VM 核對 loopback 監聽，再啟動 VM 代理並驗證同一 HTTPS 網址。
-若這次同時變更 authority，先依[測試入口變更](#change-office-edge-authority)
-恢復舊的 release 公開契約、gateway 和公眾入口，再接回原反向世代。
-
-```bash
-# VM
-EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge
-# 主機
-python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root" &&
-python3 scripts/edge_tls.py start-origin --state-root "$product_state_root" \
-  --generation "$reverse_origin_generation" &&
-systemctl --user enable --now depositar-edge-tls-reverse.service
-# VM
-EDGE_TLS_VM_DIR="$reverse_vm_dir" office_vm_start_with_retention office_vm_compose
-```
-
-現役 release 回退依 [k3s release 回退](#k3s-release-rollback)核對辦公室 mTLS。
-舊版跨 mTLS 導入邊界的操作見[歷史入口回退](#rollback-office-edge-tls)。
-若反向 origin 重新封存到
-不同的主機埠，在切換 origin 後重啟 SSH 服務，讓它讀取現役世代的新埠。
+保留直連與反向模式的 VM 世代目錄。切換前依 [k3s office mTLS 驗證](#k3s-product-cutover)
+核對目的 listener、來源及憑證。進入維護後使用目標世代與對應的 Compose 設定，
+沿用 [VM 啟動及保存期限檢查](#office-vm-start-gate)。反向模式先核對 VM loopback
+轉送。切換或回退後依[辦公室入口驗收](#office-entry-smoke)驗證 HTTPS、搜尋與配額。
 
 <a id="rotate-office-edge-tls"></a>
 
 #### 憑證輪替與故障回復
 
 將新憑證放在新目錄並保留原世代與 CA 信任，避免更新正在掛載的檔案。VM
-伺服器憑證可單獨重建 VM 代理。更換 VM 用戶端憑證時，先封存同時帶有新舊
-兩個 `--client-sha256` 的主機世代。若更換用戶端 CA，該世代需包含新舊 CA 公憑證。
-主機同時驗證憑證鏈與核准的 leaf 指紋。安排短窗口，以 `stop-origin` 停止現役主機代理，
-再以 `start-origin --generation` 啟動過渡世代。重建 VM 代理使其載入新材料，從 VM
-驗證成功後，再封存並切至只接受新指紋／CA 的世代。主機伺服器 CA 輪替時，
-先在 VM 信任新舊 CA，再切主機世代，驗證後移除舊 CA。
+伺服器憑證可單獨重建 VM 代理。更換 VM 用戶端憑證時，先在 k3s origin
+部署同時接受新舊指紋的設定。若更換用戶端 CA，同時保留新舊 CA 公憑證。
+重建 VM 代理載入新材料，通過 mTLS 驗證後移除舊指紋與 CA。輪替 origin
+伺服器 CA 時，先在 VM 信任新舊 CA，再更新 k3s origin，驗證後移除舊 CA。
 
 每次換主機或 VM 代理，從停止舊代理起計時，最多用 60 秒讓同一 HTTPS origin 的
 `/healthz` 恢復 200。啟停命令失敗、TLS 驗證失敗或 60 秒到期仍未恢復時，立即回退。
 另外預留 60 秒恢復原世代並確認健康。超過復原時間時，停用站台轉送並依故障處理接手。
 輪替前先準備好新舊兩邊的完整設定、映像與憑證，並確認回退時舊憑證仍在有效期內。
 
-若啟動中斷，在窗口內可用同一個 `--generation` 重試一次。主機會用啟動前寫入的
-意圖紀錄核對已建立的容器。要回退時，在 VM 停用此站台轉送。主機先執行
-`python3 scripts/edge_tls.py stop-origin --state-root "$product_state_root"`，
-再用原世代執行 `start-origin`。在 VM 以原世代目錄和來源版本重建代理，
-重新驗證 TLS、搜尋和來源配額。各世代、材料與資料保留到回退窗口結束。
+若需回退，依 [k3s release 回退](#k3s-release-rollback)復原主機來源，
+在 VM 使用上一個相容的世代目錄，並重新驗證 TLS、搜尋和來源配額。
 
 <a id="rollback-office-edge-tls"></a>
 

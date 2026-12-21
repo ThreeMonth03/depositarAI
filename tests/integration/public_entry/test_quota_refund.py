@@ -19,9 +19,9 @@ import pytest
 from search.operations.deployment.public_entry import redis_disk
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
-    REDIS_IMAGE,
 )
 from search.operations.deployment.public_entry.quota import render_refund
+from search.operations.image_recipes import REDIS_BASE
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
@@ -142,7 +142,7 @@ class QuotaRefundRuntimeTests(unittest.TestCase):
             [
                 "--entrypoint",
                 "/bin/sh",
-                REDIS_IMAGE,
+                REDIS_BASE,
                 "-c",
                 shell,
                 "refund-script",
