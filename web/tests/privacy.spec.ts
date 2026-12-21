@@ -61,12 +61,12 @@ const languages = {
     title: "資料與隱私",
     intro: "測試站",
     country: "測試站已啟用國家或地區統計",
-    defenseTotals: "按防禦層和類別統計請求和事件的總數",
+    defenseTotals: "依防禦層和類別分列的請求和事件總數",
     metricsPrivacy: "這些統計省略提問文字、IP 位址和訪客識別碼",
     noRawIp: "連線日誌省略原始 IP 位址",
     sourceExpiry: "沒有固定的天數上限",
     stoppedContainerLog:
-      "容器停止後，最後一個日誌檔不在每日清理範圍內，會留到容器被替換或所在的 Pod 被移除為止。",
+      "容器停止後，最後一個日誌檔不在每日清理範圍內，會留到容器被替換，或所在的 Pod（一起執行的一組容器）被移除為止。",
     observability: {
       qaLoki: "1 年（365 天）",
       accessLoki: "6 個月（180 天）",
@@ -81,13 +81,13 @@ const languages = {
     title: "Data and privacy",
     intro: "test site",
     country: "Country or region counting is enabled on the test site",
-    defenseTotals: "request and event totals by defense layer and category",
+    defenseTotals: "Request and event totals by defense layer and category",
     metricsPrivacy:
       "These statistics omit question text, IP addresses and visitor IDs",
     noRawIp: "connection logs omit raw IP addresses",
     sourceExpiry: "have no fixed age limit",
     stoppedContainerLog:
-      "When a container stops, its last log file is not covered by the daily cleanup and stays until the container is replaced or its Pod is removed.",
+      "When a container stops, its last log file is not covered by the daily cleanup. It stays until the container is replaced or its Pod (a group of containers that run together) is removed.",
     observability: {
       qaLoki: "1 year (365 days)",
       accessLoki: "6 months (180 days)",
@@ -104,9 +104,9 @@ for (const [locale, copy] of Object.entries(languages)) {
     await expect(
       page
         .locator('section[aria-labelledby="source-logs"]')
-        .getByRole("paragraph")
-        .first(),
-    ).toContainText(copy.stoppedContainerLog);
+        .getByRole("listitem")
+        .filter({ hasText: copy.stoppedContainerLog }),
+    ).toHaveCount(1);
   });
 }
 
@@ -424,8 +424,9 @@ for (const locale of ["en", "zh-TW"] as const) {
       await details.click();
       await expect(page).toHaveURL(`/privacy?lang=${locale}#test-records`);
       const privacy = page.locator('section[aria-labelledby="test-records"]');
-      await expect(privacy.getByRole("heading")).toBeFocused();
-      await expect(privacy.getByRole("heading")).toBeInViewport();
+      const heading = privacy.getByRole("heading", { level: 2 });
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport();
       for (const text of Object.values(disclosure))
         await expect(privacy).toContainText(text);
       await expect(
