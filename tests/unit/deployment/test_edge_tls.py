@@ -775,9 +775,11 @@ class NativeBudgetTests(unittest.TestCase):
             {"upstream_read": int(read[1]) - 1},
             {"idle": 30},
         ):
-            with self.subTest(fields=fields):
-                with self.assertRaises(edge.ConnectionBudgetError):
-                    replace(budget, **fields).verify()
+            with (
+                self.subTest(fields=fields),
+                self.assertRaises(edge.ConnectionBudgetError),
+            ):
+                replace(budget, **fields).verify()
 
     def test_first_hop_process_limits_accommodate_the_socket_budget(self):
         budget = edge.ConnectionBudget()

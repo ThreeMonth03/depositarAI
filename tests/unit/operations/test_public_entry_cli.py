@@ -386,15 +386,15 @@ class PublicEntryCLITests(unittest.TestCase):
             patch.object(updates, "rollback_public_entry") as rollback,
             patch.object(updates, "bootstrap_public_entry") as up,
             contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as error,
         ):
-            with self.assertRaises(SystemExit) as error:
-                cli.main(
-                    [
-                        "recover-public-entry",
-                        "--entry-config",
-                        "/private/public.json",
-                    ]
-                )
+            cli.main(
+                [
+                    "recover-public-entry",
+                    "--entry-config",
+                    "/private/public.json",
+                ]
+            )
         self.assertEqual(error.exception.code, 2)
         rollback.assert_not_called()
         up.assert_not_called()

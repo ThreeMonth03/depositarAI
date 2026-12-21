@@ -449,9 +449,9 @@ class ProductLifecycleTests(unittest.TestCase):
             self.assertRaisesRegex(
                 ValueError, "product_operation_retention_limit"
             ),
+            state.operation(store, "sync", REVISION),
         ):
-            with state.operation(store, "sync", REVISION):
-                self.fail("operation ran without room for its receipt")
+            self.fail("operation ran without room for its receipt")
         self.assertFalse(any(self.config.state_root.glob("op-*")))
 
     def test_abandoned_receipt_temporary_counts_against_locked_budget(self):
@@ -813,25 +813,27 @@ class ProductLifecycleTests(unittest.TestCase):
     def test_receipt_rejects_forged_candidate_source_revision(self):
         self.stage_index_plan()
         for forged in (REVISION, "B" * 40, 7):
-            with self.subTest(forged=forged):
-                with locked_state(self.config) as store:
-                    name = "op-" + "f" * 32 + ".json"
-                    store.write(
-                        name,
-                        {
-                            "schema_version": 1,
-                            "operation": "start-release",
-                            "source_revision": REVISION,
-                            "status": "staged",
-                            "active_changed": False,
-                            "candidate_source_revision": forged,
-                        },
-                        replace=True,
-                    )
-                    with self.assertRaisesRegex(
-                        ValueError, "product_operation_receipt_invalid"
-                    ):
-                        state.operation_receipts(store)
+            with (
+                self.subTest(forged=forged),
+                locked_state(self.config) as store,
+            ):
+                name = "op-" + "f" * 32 + ".json"
+                store.write(
+                    name,
+                    {
+                        "schema_version": 1,
+                        "operation": "start-release",
+                        "source_revision": REVISION,
+                        "status": "staged",
+                        "active_changed": False,
+                        "candidate_source_revision": forged,
+                    },
+                    replace=True,
+                )
+                with self.assertRaisesRegex(
+                    ValueError, "product_operation_receipt_invalid"
+                ):
+                    state.operation_receipts(store)
 
     def test_vector_failure_receipt_keeps_only_reviewed_error_codes(self):
         from search.operations.catalog.policy import (
@@ -841,9 +843,11 @@ class ProductLifecycleTests(unittest.TestCase):
         code = "catalog_direct_index_schema_mismatch"
         with locked_state(self.config, create=True) as store:
             for reason in (code, "private-response-not-for-output"):
-                with self.assertRaises(CatalogRuntimeError):
-                    with state.operation(store, "build-vectors", REVISION):
-                        raise CatalogRuntimeError(reason)
+                with (
+                    self.assertRaises(CatalogRuntimeError),
+                    state.operation(store, "build-vectors", REVISION),
+                ):
+                    raise CatalogRuntimeError(reason)
             receipts = state.operation_receipts(store)
             self.assertEqual(2, len(receipts))
             self.assertTrue(all(row["status"] == "failed" for row in receipts))
@@ -853,9 +857,11 @@ class ProductLifecycleTests(unittest.TestCase):
 
     def test_non_activation_receipt_cannot_claim_changed_pointer(self):
         self.stage_index_plan()
-        with locked_state(self.config) as store:
-            with operation(store, "prepare-gateway", REVISION) as outcome:
-                outcome["active_changed"] = True
+        with (
+            locked_state(self.config) as store,
+            operation(store, "prepare-gateway", REVISION) as outcome,
+        ):
+            outcome["active_changed"] = True
         with self.assertRaisesRegex(ValueError, "operation_receipt_invalid"):
             lifecycle.status(self.config)
 
