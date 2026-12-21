@@ -1021,8 +1021,10 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    `maxSurge: 0` 時，CPU、記憶體及 GPU 各自只計入新 Pod 模板相對於
    線上 Deployment 模板的 request 增量。計畫縮減的站台 Deployment 依其現有 Pod 的
    requests 釋出容量，另列 `scale_down_credit_cpu_m` 和
-   `scale_down_credit_memory_mi`。餘量加上釋出量須容納同次升級的 CPU
-   與記憶體需求總和。CPU 另外保留 100 mCPU。預檢列出
+   `scale_down_credit_memory_mi`。CPU 與記憶體各自加總新增副本的 requests
+   和無 surge 替換的 request 增量，再加上所有滾動部署中最大的 surge
+   需求。餘量加上釋出量須同時容納這項需求和所有替換完成後的總增量。
+   CPU 另外保留一次 100 mCPU。預檢列出
    `required_cpu_m` 與 `required_memory_mi`。站台 namespace 有 Pending Pod、
    既有 GPU Deployment 需要 surge，或替換及新增副本所需的額外 GPU
    超過餘量時，拒絕發行。其他 namespace 的 Pending Pod 依已排程的

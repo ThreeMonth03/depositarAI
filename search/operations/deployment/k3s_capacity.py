@@ -98,6 +98,15 @@ def _surge_pods(strategy, replicas, incumbents):
     return int(surge)
 
 
+def _request_plan(request, delta, added_pods, surge_pods):
+    added = added_pods * request
+    return {
+        "rollout_growth": added + (0 if surge_pods else delta),
+        "surge": surge_pods * request,
+        "final_growth": added + delta,
+    }
+
+
 def _planned_capacity(deployments, live, scale_down_only):
     for name, spec in deployments.items():
         replicas = spec.get("replicas", 1)
@@ -106,19 +115,19 @@ def _planned_capacity(deployments, live, scale_down_only):
         strategy = spec.get("strategy") or {}
         incumbent = live.get(name)
         incumbents = _live_replicas(incumbent)
-        surge = _surge_pods(strategy, replicas, incumbents)
         added_pods = max(0, replicas - incumbents)
-        extra_pods = min(replicas, surge + added_pods)
+        surge = min(
+            replicas - added_pods, _surge_pods(strategy, replicas, incumbents)
+        )
+        extra_pods = surge + added_pods
         pod = spec["template"]["spec"]
         requests = tuple(
             _pod_request(pod, {}, resource) for resource in RESOURCES
         )
         cpu, memory, gpu = requests
-        # A zero-surge replacement reuses the incumbent's requests. Added
-        # replicas still need their full requests.
         cpu_delta, memory_delta, gpu_delta = (
             _replacement_deltas(requests, incumbent, min(incumbents, replicas))
-            if incumbents and not surge
+            if incumbents
             else (0, 0, 0)
         )
         if not any((extra_pods, cpu_delta, memory_delta, gpu_delta)):
@@ -127,11 +136,16 @@ def _planned_capacity(deployments, live, scale_down_only):
         yield {
             "deployment": name,
             "extra_pods": extra_pods,
-            "cpu_m": extra_pods * math.ceil(1000 * cpu)
-            + math.ceil(1000 * cpu_delta),
-            "memory": extra_pods * memory + memory_delta,
-            "surge_gpu": gpus * (extra_pods - added_pods),
-            "additional_gpu": gpus * added_pods + math.ceil(gpu_delta),
+            "cpu": _request_plan(
+                math.ceil(1000 * cpu),
+                math.ceil(1000 * cpu_delta),
+                added_pods,
+                surge,
+            ),
+            "memory": _request_plan(memory, memory_delta, added_pods, surge),
+            "surge_gpu": gpus * surge,
+            "additional_gpu": gpus * added_pods
+            + (0 if surge else math.ceil(gpu_delta)),
         }
 
 
@@ -215,10 +229,18 @@ def _scale_down_credit(pods, namespace, targets, owners):
     )
 
 
+def _rollout_request(request):
+    return request["rollout_growth"] + request["surge"]
+
+
 def _largest_request(planned, resource):
     return max(
-        (row for row in planned if row["extra_pods"] or row[resource]),
-        key=lambda row: row[resource],
+        (
+            row
+            for row in planned
+            if row["extra_pods"] or row[resource]["rollout_growth"]
+        ),
+        key=lambda row: _rollout_request(row[resource]),
         default=None,
     )
 
@@ -228,9 +250,18 @@ def _surge_report(row):
         return None
     return {
         "deployment": row["deployment"],
-        "cpu_m": row["cpu_m"],
-        "memory_mi": math.ceil(row["memory"] / MIB),
+        "cpu_m": _rollout_request(row["cpu"]),
+        "memory_mi": math.ceil(_rollout_request(row["memory"]) / MIB),
     }
+
+
+def _required_request(planned, resource):
+    requests = [row[resource] for row in planned]
+    rollout = sum(request["rollout_growth"] for request in requests) + max(
+        (request["surge"] for request in requests), default=0
+    )
+    # Rolling replacements can also increase the steady-state total.
+    return max(rollout, sum(request["final_growth"] for request in requests))
 
 
 def _resource_refusals(requirements):
@@ -267,11 +298,11 @@ def evaluate_capacity(
         replica_set_deployments,
     )
     planned = list(_planned_capacity(deployments, live, scale_down_only))
-    cpu_largest = _largest_request(planned, "cpu_m")
+    cpu_largest = _largest_request(planned, "cpu")
     memory_largest = _largest_request(planned, "memory")
-    cpu_required = sum(row["cpu_m"] for row in planned)
+    cpu_required = _required_request(planned, "cpu")
     cpu_required += CPU_RESERVE_M if cpu_largest else 0
-    memory_required = sum(row["memory"] for row in planned)
+    memory_required = _required_request(planned, "memory")
     # Only Pending Pods in the release namespace block by phase alone.
     # Any nonterminal Pod bound to the node still counts against its capacity.
     pending = sum(

@@ -2801,6 +2801,9 @@ class CutoverChartTests(unittest.TestCase):
                 self.assertEqual(expected, report["capacity_preflight"])
                 self.assertEqual(required, report["required_cpu_m"])
                 self.assertEqual(
+                    768 if first else 704, report["required_memory_mi"]
+                )
+                self.assertEqual(
                     first, report["office_origin_template_changed"]
                 )
                 self.assertEqual(
