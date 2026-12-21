@@ -6,6 +6,7 @@ from fractions import Fraction
 from subprocess import SubprocessError
 
 GPU = "nvidia.com/gpu"
+RESOURCES = ("cpu", "memory", GPU)
 MIB = 1024**2
 CPU_RESERVE_M = 100
 SCALES = {
@@ -75,40 +76,143 @@ def _pod_request(spec, status, resource):
     return total + _quantity(spec.get("overhead", {}).get(resource, 0))
 
 
-def _planned_capacity(deployments, live_replicas):
+def _live_replicas(deployment):
+    return deployment["spec"].get("replicas", 1) if deployment else 0
+
+
+def _replacement_deltas(requests, incumbent, replacements):
+    pod = incumbent["spec"]["template"]["spec"]
+    return (
+        replacements * max(0, request - _pod_request(pod, {}, resource))
+        for resource, request in zip(RESOURCES, requests, strict=True)
+    )
+
+
+def _planned_capacity(deployments, live, scale_down_only):
     for name, spec in deployments.items():
         replicas = spec.get("replicas", 1)
-        if not replicas:
+        if not replicas or name in scale_down_only:
             continue
         strategy = spec.get("strategy") or {}
         rolling = strategy.get("rollingUpdate") or {}
         surge = int(str(rolling.get("maxSurge", "25%")).removesuffix("%"))
+        incumbent = live.get(name)
+        incumbents = _live_replicas(incumbent)
+        can_surge = incumbents > 0 and surge > 0
+        surge_pods = int(can_surge and strategy.get("type") != "Recreate")
+        added_pods = max(0, replicas - incumbents)
+        extra_pods = max(surge_pods, added_pods)
         pod = spec["template"]["spec"]
-        gpus = math.ceil(_pod_request(pod, {}, GPU))
-        incumbents = live_replicas.get(name, 0)
-        can_surge = surge > 0 and strategy.get("type") != "Recreate"
+        requests = tuple(
+            _pod_request(pod, {}, resource) for resource in RESOURCES
+        )
+        cpu, memory, gpu = requests
+        # A zero-surge replacement reuses the incumbent's requests. Added
+        # replicas still need their full requests.
+        cpu_delta, memory_delta, gpu_delta = (
+            _replacement_deltas(requests, incumbent, min(incumbents, replicas))
+            if incumbents and not surge_pods
+            else (0, 0, 0)
+        )
+        if not any((extra_pods, cpu_delta, memory_delta, gpu_delta)):
+            continue
+        gpus = math.ceil(gpu)
         yield {
             "deployment": name,
-            "cpu_m": math.ceil(1000 * _pod_request(pod, {}, "cpu")),
-            "memory": _pod_request(pod, {}, "memory"),
-            "surge_gpu": gpus if incumbents and can_surge else 0,
-            "additional_gpu": gpus * max(0, replicas - incumbents),
+            "extra_pods": extra_pods,
+            "cpu_m": extra_pods * math.ceil(1000 * cpu)
+            + math.ceil(1000 * cpu_delta),
+            "memory": extra_pods * memory + memory_delta,
+            "surge_gpu": gpus * surge_pods,
+            "additional_gpu": gpus * added_pods + math.ceil(gpu_delta),
         }
 
 
-def _available(node, pods):
-    live = [
+def _scheduled_pods(node, pods):
+    return [
         pod
         for pod in pods
         if pod["spec"].get("nodeName") == node["metadata"]["name"]
         and pod["status"].get("phase") not in {"Succeeded", "Failed"}
     ]
+
+
+def _available(node, pods):
     return (
         _quantity(node["status"]["allocatable"].get(resource, 0))
         - sum(
-            _pod_request(pod["spec"], pod["status"], resource) for pod in live
+            _pod_request(pod["spec"], pod["status"], resource) for pod in pods
         )
-        for resource in ("cpu", "memory", GPU)
+        for resource in RESOURCES
+    )
+
+
+def scale_down_targets(deployments, live):
+    """Return the target counts of Deployments whose plans remove replicas."""
+    return {
+        name: replicas
+        for name, spec in deployments.items()
+        if (replicas := spec.get("replicas", 1))
+        < _live_replicas(live.get(name))
+    }
+
+
+def _controller_uid(metadata, kind):
+    return next(
+        (
+            ref["uid"]
+            for ref in metadata.get("ownerReferences", ())
+            if ref.get("kind") == kind and ref.get("controller") is True
+        ),
+        None,
+    )
+
+
+def replica_set_owners(replica_sets, deployments_by_uid):
+    """Map ReplicaSet UIDs to the tracked Deployment controller names."""
+    owners = {}
+    for row in replica_sets:
+        metadata = row["metadata"]
+        owner = deployments_by_uid.get(_controller_uid(metadata, "Deployment"))
+        if owner is not None:
+            owners[metadata["uid"]] = owner
+    return owners
+
+
+def _scale_down_credit(pods, namespace, targets, owners):
+    if not owners:
+        return 0, 0
+    by_deployment = {name: [] for name in targets}
+    for pod in pods:
+        metadata = pod["metadata"]
+        if metadata["namespace"] != namespace or metadata.get(
+            "deletionTimestamp"
+        ):
+            continue
+        name = owners.get(_controller_uid(metadata, "ReplicaSet"))
+        if name in by_deployment:
+            by_deployment[name].append(pod)
+    # A partial scale-down can retain any of the live Pods. Count only the
+    # minimum requests that must be released for each resource.
+    return (
+        sum(
+            sum(
+                sorted(
+                    _pod_request(pod["spec"], pod["status"], resource)
+                    for pod in incumbents
+                )[: max(0, len(incumbents) - targets[name])]
+            )
+            for name, incumbents in by_deployment.items()
+        )
+        for resource in ("cpu", "memory")
+    )
+
+
+def _largest_request(planned, resource):
+    return max(
+        (row for row in planned if row["extra_pods"] or row[resource]),
+        key=lambda row: row[resource],
+        default=None,
     )
 
 
@@ -122,13 +226,34 @@ def _surge_report(row):
     }
 
 
-def evaluate_capacity(nodes, pods, namespace, deployments, live_replicas):
-    """Return request headroom and all refusals for the planned Deployments."""
+def evaluate_capacity(
+    nodes,
+    pods,
+    namespace,
+    deployments,
+    live,
+    *,
+    replica_set_deployments=None,
+    scale_down_only=(),
+):
+    """Return request headroom and all refusals for the planned Deployments.
+
+    Use live Deployment templates to measure growth during replacements.
+    Credit for pure scale-downs requires the mapping from live ReplicaSet
+    UIDs to their Deployment controllers.
+    """
     [node] = nodes["items"]
-    free_cpu, free_memory, free_gpu = _available(node, pods["items"])
-    planned = list(_planned_capacity(deployments, live_replicas))
-    cpu_largest = max(planned, key=lambda row: row["cpu_m"], default=None)
-    memory_largest = max(planned, key=lambda row: row["memory"], default=None)
+    scheduled = _scheduled_pods(node, pods["items"])
+    free_cpu, free_memory, free_gpu = _available(node, scheduled)
+    credit_cpu, credit_memory = _scale_down_credit(
+        scheduled,
+        namespace,
+        scale_down_targets(deployments, live),
+        replica_set_deployments,
+    )
+    planned = list(_planned_capacity(deployments, live, scale_down_only))
+    cpu_largest = _largest_request(planned, "cpu_m")
+    memory_largest = _largest_request(planned, "memory")
     # Only Pending Pods in the release namespace block by phase alone.
     # Any nonterminal Pod bound to the node still counts against its capacity.
     pending = sum(
@@ -137,9 +262,14 @@ def evaluate_capacity(nodes, pods, namespace, deployments, live_replicas):
         for pod in pods["items"]
     )
     reasons = ["pending_pods"] if pending else []
-    if cpu_largest and free_cpu * 1000 < cpu_largest["cpu_m"] + CPU_RESERVE_M:
+    if cpu_largest and (free_cpu + credit_cpu) * 1000 < (
+        cpu_largest["cpu_m"] + CPU_RESERVE_M
+    ):
         reasons.append("cpu")
-    if memory_largest and free_memory < memory_largest["memory"]:
+    if (
+        memory_largest
+        and free_memory + credit_memory < memory_largest["memory"]
+    ):
         reasons.append("memory")
     gpu_deployments = [row for row in planned if row["surge_gpu"]]
     if gpu_deployments:
@@ -152,6 +282,8 @@ def evaluate_capacity(nodes, pods, namespace, deployments, live_replicas):
         "reasons": reasons,
         "free_cpu_m": math.floor(free_cpu * 1000),
         "free_memory_mi": math.floor(free_memory / MIB),
+        "scale_down_credit_cpu_m": math.floor(credit_cpu * 1000),
+        "scale_down_credit_memory_mi": math.floor(credit_memory / MIB),
         "free_gpu": math.floor(free_gpu),
         "pending_pods": pending,
         "largest_cpu_surge": _surge_report(cpu_largest),
@@ -172,6 +304,8 @@ def capacity_counts(report):
         for key in (
             "free_cpu_m",
             "free_memory_mi",
+            "scale_down_credit_cpu_m",
+            "scale_down_credit_memory_mi",
             "free_gpu",
             "pending_pods",
             "cpu_reserve_m",
@@ -211,7 +345,7 @@ def refresh_capacity(cluster, namespace, active, candidate):
             namespace,
             {candidate: spec},
             {
-                row["metadata"]["name"]: row["spec"].get("replicas", 1)
+                row["metadata"]["name"]: row
                 for row in cluster.get("deployments")["items"]
             },
         )

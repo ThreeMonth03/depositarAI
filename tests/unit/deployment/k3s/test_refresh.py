@@ -43,6 +43,8 @@ EXTENT_A, EXTENT_B = [121, 25], [139.7, 35.6]
 CAPACITY = {
     "free_cpu_m": 7500,
     "free_memory_mi": 7424,
+    "scale_down_credit_cpu_m": 0,
+    "scale_down_credit_memory_mi": 0,
     "free_gpu": 3,
     "pending_pods": 0,
     "cpu_reserve_m": 100,
@@ -834,7 +836,7 @@ class RefreshTests(unittest.TestCase):
         _, _, namespace, planned, live = capacity.call_args.args
         deployment = refresh.name(self.routed)
         self.assertEqual(refresh.NAMESPACE, namespace)
-        self.assertEqual({refresh.API: 1}, live)
+        self.assertEqual({refresh.API: self.standbys[refresh.API]}, live)
         self.assertEqual(
             {deployment: self.standbys[deployment]["spec"]}, planned
         )
@@ -846,6 +848,9 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual("refreshed", self.run_window(day=16)["status"])
         active = self.routed
         previous = self.state()["previous"]
+        self.standbys[refresh.name(active)]["spec"]["strategy"] = {
+            "type": "Recreate"
+        }
         self.extent(EXTENT_B)
         self.allocatable["cpu"] = "6500m"
         kube = self.use_candidate_rollout(ready_after=1)

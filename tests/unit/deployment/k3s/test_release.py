@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, patch
 from search.operations.deployment import k3s_release as release
 from search.operations.deployment import k3s_release_commands as commands
 from search.operations.deployment import k3s_release_verify as verify
+from tests.unit.deployment.k3s.test_capacity import scheduled_pod
 
 SLOT = "0123456789abcdef"
 FORMER_SLOT = "fedcba9876543210"
@@ -594,6 +595,135 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertEqual([], fake.mutations)
         self.assertIn('"reasons": ["cpu"]', out)
+
+    def test_release_capacity_uses_seed_scale_down_to_fit_web_rollout(self):
+        incumbent = {
+            name: deployment(name, OLD)
+            for name in (release.API, "public-edge", "web")
+        }
+        incumbent["public-edge"]["spec"]["strategy"] = {"type": "Recreate"}
+        requests = {
+            release.API: "2",
+            "public-edge": "2250m",
+            "web": "1",
+            ROUTED: "2",
+        }
+        live = {**incumbent, ROUTED: deployment(ROUTED, OLD, slot=SLOT)}
+        for name, row in live.items():
+            release._api_container(row)["resources"]["requests"]["cpu"] = (
+                requests[name]
+            )
+        desired = deepcopy(incumbent)
+        for name in ("public-edge", "web"):
+            release._api_container(desired[name])["image"] = NEW
+        recorded = deepcopy(incumbent)
+        # Helm history can disagree with the requests in the live template.
+        release._api_container(recorded["public-edge"])["resources"][
+            "requests"
+        ]["cpu"] = "3"
+        history = {
+            "info": {"status": "deployed"},
+            "manifest": "\n---\n".join(map(json.dumps, recorded.values())),
+        }
+        inventory = {
+            "service": service(SLOT),
+            "deployments": {"items": list(live.values())},
+            "nodes": {
+                "items": [
+                    {
+                        "metadata": {"name": "fixture"},
+                        "status": {
+                            "allocatable": {"cpu": "8175m", "memory": "12Gi"}
+                        },
+                    }
+                ]
+            },
+            "pods": {
+                "items": [
+                    scheduled_pod({"cpu": cpu, "memory": "2Gi"}, name)
+                    for name, cpu in requests.items()
+                ]
+            },
+            "replicasets": {
+                "items": [
+                    {
+                        "metadata": {
+                            "uid": name,
+                            "ownerReferences": [
+                                {
+                                    "kind": "Deployment",
+                                    "uid": row["metadata"]["uid"],
+                                    "controller": True,
+                                }
+                            ],
+                        }
+                    }
+                    for name, row in live.items()
+                ]
+            },
+        }
+        runner = release.Release("fixture", "fixture", SLOT)
+        for replicas, edge_cpu, status, reasons, largest in (
+            (0, "2250m", "ok", [], ("web", 1000, 2048)),
+            (1, "2250m", "refused", ["cpu"], ("web", 1000, 2048)),
+            (0, "5300m", "refused", ["cpu"], ("public-edge", 3050, 0)),
+        ):
+            with self.subTest(replicas=replicas, edge_cpu=edge_cpu):
+                desired[release.API]["spec"]["replicas"] = replicas
+                release._api_container(desired["public-edge"])["resources"][
+                    "requests"
+                ]["cpu"] = edge_cpu
+                out = StringIO()
+                with (
+                    patch.object(
+                        runner, "helm", return_value=b'[{"name":"fixture"}]'
+                    ),
+                    patch.object(runner, "status", return_value=history),
+                    patch.object(
+                        runner,
+                        "kube",
+                        side_effect=lambda _verb, kind, *_options, **_kwargs: (
+                            json.dumps(inventory[kind]).encode()
+                        ),
+                    ) as kube,
+                    redirect_stdout(out),
+                ):
+                    if reasons:
+                        with self.assertRaisesRegex(
+                            release.ReleaseError, "scheduler capacity"
+                        ):
+                            runner.plan(desired)
+                    else:
+                        runner.plan(desired)
+                self.assertEqual(
+                    not replicas,
+                    any(
+                        call.args[1] == "replicasets"
+                        for call in kube.call_args_list
+                    ),
+                )
+                report = json.loads(out.getvalue())
+                self.assertEqual(status, report["capacity_preflight"])
+                self.assertEqual(reasons, report["reasons"])
+                self.assertEqual(925, report["free_cpu_m"])
+                self.assertEqual(
+                    2000 * (1 - replicas), report["scale_down_credit_cpu_m"]
+                )
+                self.assertEqual(
+                    2048 * (1 - replicas),
+                    report["scale_down_credit_memory_mi"],
+                )
+                self.assertEqual(100, report["cpu_reserve_m"])
+                self.assertEqual(
+                    dict(
+                        zip(
+                            ("deployment", "cpu_m", "memory_mi"),
+                            largest,
+                            strict=True,
+                        )
+                    ),
+                    report["largest_cpu_surge"],
+                )
 
     def test_waits_for_new_endpoint_under_live_grace_budget(self):
         fake, code, out, err = self.run_release("slow-endpoint")
