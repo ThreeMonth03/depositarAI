@@ -1102,17 +1102,9 @@ class SearchCIStyleInvocationTests(unittest.TestCase):
         ) as raw:
             temporary = Path(raw)
             fake_docker = temporary / "docker"
+            fixture = ROOT / "tests/fixtures/lint_scope_docker.py"
             fake_docker.write_text(
-                f"#!{sys.executable}\n"
-                "import json, os, sys\n"
-                "arguments = sys.argv[1:]\n"
-                "with open(os.environ['DEPOSITAR_LINT_TEST_LOG'], "
-                "'a') as log:\n"
-                "    log.write(json.dumps(arguments) + '\\n')\n"
-                "failure = os.environ.get('DEPOSITAR_LINT_TEST_FAILURE', '')\n"
-                "if 'ruff' in arguments and failure in {'check', 'format'}:\n"
-                "    if arguments[arguments.index('ruff') + 1] == failure:\n"
-                "        sys.exit(23)\n",
+                f"#!{sys.executable}\n" + fixture.read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
             fake_docker.chmod(0o700)

@@ -1040,6 +1040,12 @@ class SearchComposePolicyTests(unittest.TestCase):
         )
         self.assert_mutations_fail(tuple(mutations))
 
+    def test_missing_tmpfs_list_is_rejected(self):
+        config = valid_config()
+        config["services"]["opensearch-search"]["tmpfs"] = None
+        with self.assertRaisesRegex(ValueError, "tmpfs must be a list"):
+            validate(config)
+
     def test_tmpfs_allowlist_is_exact_and_native_exec_is_scoped(self) -> None:
         mutations: list[Mutation] = []
         for name in ("opensearch-search", "ollama-embedding"):

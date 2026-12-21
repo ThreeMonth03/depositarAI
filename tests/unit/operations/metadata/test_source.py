@@ -996,6 +996,33 @@ class StabilityTests(unittest.TestCase):
             [call.args for call in transport.call_args_list],
         )
 
+    def test_production_transport_confirms_disputed_membership(self):
+        disputed = dataset(2)
+        pages = [
+            self.page,
+            self.empty,
+            keyset_page([self.first, disputed], None, 100),
+            self.empty,
+        ]
+        fetch_package = Mock(return_value=disputed)
+        reconciliation = source.Reconciliation()
+        with (
+            patch.object(source.time, "monotonic", return_value=0),
+            patch.object(
+                source,
+                "_paced_fetches",
+                return_value=(Mock(side_effect=pages), fetch_package),
+            ),
+        ):
+            records, checks = source.stable_download(
+                10, reconciliation=reconciliation
+            )
+
+        fetch_package.assert_called_once_with(disputed["id"], 10)
+        self.assertEqual([self.first, disputed], records)
+        self.assertEqual([disputed["id"]], reconciliation.confirmed)
+        self.assertEqual(1, checks[-1]["reconciled_ids"])
+
     def test_pacing_never_sleeps_or_fetches_past_deadline(self):
         with (
             patch.object(source.time, "monotonic", return_value=0),

@@ -244,6 +244,7 @@ Slot tooling 封存的 bootstrap、Compose 與安全設定。
 | `deploy/config/opensearch/dictionary/ja/mapping.txt` | 固定 content 複製欄位的 MinHash 字元 mapping。 |
 | `deploy/config/opensearch/dictionary/SHA256SUMS` | 固定 analyzer 字典與其 SHA-256。 |
 | `scripts/bootstrap-catalog.sh` | 初始化 slot、字典、embedding 模型與 OpenSearch 安全材料。 |
+| `search/operations/catalog/bootstrap_checks.py` | 檢查初始化狀態、映像來源與模型目錄，並產生 OpenSearch 使用者設定。 |
 | `scripts/search-lib.sh` | 提供 bootstrap 的環境載入與前置條件檢查。 |
 | `scripts/read_env.py` | 解析和驗證 bootstrap 與 Compose 使用的環境變數。 |
 | `scripts/search_model_source.py` | 驗證 bootstrap 載入的固定 embedding 模型來源。 |
@@ -306,6 +307,7 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 | `search/operations/catalog/backend.py` | 定義展開 Compose、建立 slot 及產生與驗證 `compose_sha256` 的流程。 |
 | `search/operations/catalog/vectors.py` | 固定向量 recipe 的模型、工作設定與批次參數。 |
 | `search/operations/catalog/writer.py` | 寫入完整文件，重跑路徑逐筆核對既有文件。 |
+| `search/operations/catalog/embedding_probe.py` | 透過 OpenSearch 命名空間的 loopback 傳送有大小限制的 embedding 請求。 |
 | `search/operations/catalog/schema.py` | 建立文字 analyzer、欄位及巢狀向量 mapping。 |
 | `search/operations/catalog/chunk_boundary.py` | 依固定 UTF-16 規則產生原生切片。 |
 | `search/operations/catalog/chunk_unicode.txt` | 固定 Java Unicode 字元屬性。 |

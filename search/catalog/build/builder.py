@@ -226,9 +226,6 @@ def build_bundle(
                 staging_descriptor,
                 destination_name,
             )
-            staging_name = None
-            storage._fsync_directory(root_descriptor)
-            created = True
         except FileExistsError:
             destination_descriptor = storage._open_child_directory(
                 root_descriptor,
@@ -245,9 +242,11 @@ def build_bundle(
             storage._cleanup_directory_entry(
                 root_descriptor, staging_name, staging_descriptor
             )
-            staging_name = None
-            storage._fsync_directory(root_descriptor)
             created = False
+        else:
+            created = True
+        staging_name = None
+        storage._fsync_directory(root_descriptor)
 
         return {
             "bundle_id": manifest["bundle_id"],

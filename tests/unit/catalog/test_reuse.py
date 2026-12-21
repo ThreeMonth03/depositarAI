@@ -566,6 +566,26 @@ class VectorReuseTests(unittest.TestCase):
             self.seed(context, client)
         self.assertEqual([], client.calls)
 
+    def test_invalid_record_digest_cannot_supply_vector_reuse(self):
+        self.export()
+        path = self.source["root"] / "vector-cache/manifest.json"
+        original = json.loads(path.read_bytes())
+        context, client = self.target(all_hits=True)
+        for digest in (42, "not-a-digest"):
+            value = copy.deepcopy(original)
+            value["entries"][0]["record_sha256"] = digest
+            path.chmod(0o600)
+            path.write_bytes(private_io.canonical(value))
+            path.chmod(0o400)
+            with (
+                self.subTest(digest=digest),
+                self.assertRaisesRegex(
+                    ValueError, "^catalog_vector_reuse_evidence_invalid$"
+                ),
+            ):
+                self.seed(context, client)
+        self.assertEqual([], client.calls)
+
     def test_missing_manifest_entry_cannot_hide_source_catalog_documents(self):
         self.export()
         path = self.source["root"] / "vector-cache/manifest.json"

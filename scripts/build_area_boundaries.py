@@ -62,12 +62,17 @@ def boundary_rows(path, prefix):
         )
         records = {}
         for entry in reader.iterShapeRecords():
-            attrs = entry.record
+            attrs, geometry_shape = entry.record, entry.shape
+            if attrs is None or geometry_shape is None:
+                raise ValueError("boundary shapefile record is incomplete")
             code = attrs[code_key]
             # COUNTYID is a letter. COUNTYCODE is the numeric gazetteer ID.
             if code_key == "COUNTYID":
                 code = attrs["COUNTYCODE"]
-            raw = transform(projection.transform, shape(entry.shape))
+            raw = transform(
+                projection.transform,
+                shape(dict(geometry_shape.__geo_interface__)),
+            )
             geometry = MultiPolygon(list(polygons(make_valid(raw))))
             if code in records or geometry.is_empty or not geometry.is_valid:
                 raise ValueError(

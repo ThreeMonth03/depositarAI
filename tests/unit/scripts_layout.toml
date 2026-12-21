@@ -30,5 +30,5 @@ top_level = [
 ]
 
 [shell_exceptions]
-"scripts/bootstrap-catalog.sh" = 974
+"scripts/bootstrap-catalog.sh" = 764
 "scripts/test-search-web.sh" = 300

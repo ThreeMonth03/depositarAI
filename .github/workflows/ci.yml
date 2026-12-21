@@ -302,6 +302,11 @@ jobs:
       - name: Check core Python syntax
         id: core-syntax
         run: bash scripts/ci/ci.sh core-syntax
+      - name: Run offline geo maintenance tests
+        id: geo-maintenance
+        shell: *core-image-shell
+        env: *core-coverage
+        run: bash scripts/ci/ci.sh geo-maintenance
       - name: Run offline host tests
         id: core-host-tests
         shell: *core-image-shell

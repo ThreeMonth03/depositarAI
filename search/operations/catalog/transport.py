@@ -202,9 +202,10 @@ def _credential_operation(username, method, path):
 
 
 class _PinnedHTTPSConnection(AbortableConnection, http.client.HTTPSConnection):
-    def __init__(self, peer, *, context, timeout):
+    def __init__(self, peer, *, context: ssl.SSLContext, timeout):
         super().__init__(HOST, PORT, context=context, timeout=timeout)
         self._peer = peer
+        self._tls_context = context
         self._init_abortable()
 
     def connect(self):
@@ -212,7 +213,7 @@ class _PinnedHTTPSConnection(AbortableConnection, http.client.HTTPSConnection):
         raw = socket.create_connection((self._peer, PORT), self.timeout)
         try:
             self._publish_channel(raw)
-            channel = self._context.wrap_socket(
+            channel = self._tls_context.wrap_socket(
                 raw, server_hostname=HOST, do_handshake_on_connect=False
             )
             self._publish_channel(channel)

@@ -1,7 +1,9 @@
 """Exercise the direct schema, chunking, and interrupted bulk readback."""
 
+import io
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -9,6 +11,7 @@ import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from search.api.retrieval.index import IndexClient
@@ -16,6 +19,7 @@ from search.catalog import embedding, spatial
 from search.catalog.index_name import catalog_index, valid_catalog_index
 from search.operations.catalog import (
     chunks,
+    embedding_probe,
     execution,
     projection,
     reuse,
@@ -465,6 +469,28 @@ class ContractTests(unittest.TestCase):
                 ):
                     writer._index(client, index, "a" * 64)
 
+    def test_index_write_rejects_missing_response_items(self):
+        client = Mock()
+        client.request.return_value = (200, {"errors": False})
+        with self.assertRaisesRegex(ValueError, "mget_count_mismatch"):
+            list(writer._existing(client, "index", ["id"]))
+        with self.assertRaisesRegex(ValueError, "bulk_response_invalid"):
+            writer._bulk(client, "index", ["id"], b"")
+
+    def test_index_write_rejects_mismatched_response_counts(self):
+        client = Mock()
+        client.request.return_value = (200, {"docs": []})
+        with self.assertRaisesRegex(
+            CatalogRuntimeError, "^catalog_direct_mget_count_mismatch$"
+        ):
+            list(writer._existing(client, "index", ["id"]))
+
+        client.request.return_value = (200, {"errors": False, "items": []})
+        with self.assertRaisesRegex(
+            CatalogRuntimeError, "^catalog_direct_bulk_response_invalid$"
+        ):
+            writer._bulk(client, "index", ["id"], b"")
+
     def test_mget_requires_source_for_found_document(self):
         client = Mock()
         client.request.return_value = (
@@ -573,6 +599,67 @@ class ContractTests(unittest.TestCase):
             actual = chunks.split(text)
             self.assertEqual(text, "".join(actual))
             self.assertEqual(lengths, list(map(len, actual)))
+
+    def test_loopback_probe_handles_get_post_and_read_limits(self):
+        for body, status, data, expected in (
+            (b"", 200, b"reply", "GET"),
+            (b"{}", 200, b"reply", "POST"),
+            (b"{}", 503, b"upstream failure", None),
+            (b"{}", 200, b"x" * (2 * 1024**2 + 1), None),
+            (b"x" * (2 * 1024**2 + 1), 200, b"", None),
+        ):
+            received = io.BytesIO()
+            with (
+                self.subTest(size=len(body), status=status, method=expected),
+                patch.object(
+                    sys, "stdin", SimpleNamespace(buffer=io.BytesIO(body))
+                ),
+                patch.object(sys, "stdout", SimpleNamespace(buffer=received)),
+                patch.object(
+                    embedding_probe.http.client, "HTTPConnection"
+                ) as connect,
+            ):
+                client = connect.return_value
+                reply = client.getresponse.return_value
+                reply.status, reply.read.return_value = status, data
+                if expected is None:
+                    with self.assertRaises(SystemExit):
+                        embedding_probe.main("/api/tags", 3)
+                    self.assertEqual(b"", received.getvalue())
+                else:
+                    embedding_probe.main("/api/tags", 3)
+                    connect.assert_called_once_with(
+                        "127.0.0.1", 11434, timeout=3
+                    )
+                    client.request.assert_called_once_with(
+                        expected,
+                        "/api/tags",
+                        body or None,
+                        {"Content-Type": "application/json"},
+                    )
+                    self.assertEqual(data, received.getvalue())
+
+    def test_loopback_probe_entry_point_passes_path_and_timeout(self):
+        script = Path(embedding_probe.__file__)
+        received = io.BytesIO()
+        with (
+            patch.object(sys, "argv", [str(script), "/api/tags", "0.25"]),
+            patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO())),
+            patch.object(sys, "stdout", SimpleNamespace(buffer=received)),
+            patch.object(
+                embedding_probe.http.client, "HTTPConnection"
+            ) as connect,
+        ):
+            client = connect.return_value
+            reply = client.getresponse.return_value
+            reply.status, reply.read.return_value = 200, b"{}"
+            runpy.run_path(str(script), run_name="__main__")
+
+        connect.assert_called_once_with("127.0.0.1", 11434, timeout=0.25)
+        client.request.assert_called_once_with(
+            "GET", "/api/tags", None, {"Content-Type": "application/json"}
+        )
+        self.assertEqual(b"{}", received.getvalue())
 
     def test_document_writer_and_query_api_share_embedding_contract(self):
         calls = []

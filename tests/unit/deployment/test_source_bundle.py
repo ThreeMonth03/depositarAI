@@ -4,6 +4,7 @@ Docker.
 
 from __future__ import annotations
 
+import ast
 import copy
 import errno
 import hashlib
@@ -11,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,7 +21,7 @@ from unittest import mock
 from search.operations import dockerfile as dockerfile_parser
 from search.operations import image_recipes
 from search.operations.deployment import source_bundle as bundle
-from search.operations.shared import private_io
+from search.operations.shared import private_io, source_identity
 from tests.unit.deployment.images.fixtures import blob as blob
 from tests.unit.deployment.images.fixtures import (
     fixture_sources as fixture_sources,
@@ -671,6 +673,14 @@ class SourceBundlePlanTests(unittest.TestCase):
                 plan, "conversation-api", IMAGE, inspection
             )
 
+    def test_built_image_requires_config(self):
+        with self.assertRaisesRegex(
+            bundle.SourceBundleError, "image_labels_changed"
+        ):
+            bundle.validate_built_image(
+                self.plan(), "conversation-api", IMAGE, {"Id": IMAGE}
+            )
+
     def test_image_label_and_immutable_identity_mismatches_rejected(self):
         plan = self.plan()
         labels = plan["services"]["conversation-api"]["required_labels"]
@@ -856,6 +866,10 @@ class SourceBundleStageTests(unittest.TestCase):
         self.assertEqual(planned, self.stage())
         again = bundle.committed_source_plan(self.repo, self.revision)
         self.assertEqual(planned, again)
+
+    def test_historical_recipe_rejects_a_dictionary_unpack(self):
+        with self.assertRaisesRegex(ValueError, "unpacks a dictionary"):
+            bundle._recipe_value(ast.parse("{**other}", mode="eval").body, {})
 
     def test_historical_plan_reads_both_recipe_locations(self):
         recipes = Path(image_recipes.__file__).read_bytes()
@@ -1308,6 +1322,32 @@ class SourceBundleStageTests(unittest.TestCase):
             bundle.SourceBundleError, "git_output_limit"
         ):
             git.raw(["git"], max_bytes=10)
+
+
+class ArchivedSourceTests(unittest.TestCase):
+    def test_missing_archived_file_stream_does_not_verify(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "source.py"
+            path.write_text("value = 1\n")
+            archive = root / ".source.tar"
+            with tarfile.open(
+                archive, "w", pax_headers={"comment": REVISION}
+            ) as writer:
+                writer.add(path, arcname=path.name)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+
+            self.assertTrue(
+                source_identity.verify_archive_revision(root, REVISION, digest)
+            )
+            with mock.patch.object(
+                tarfile.TarFile, "extractfile", return_value=None
+            ):
+                self.assertFalse(
+                    source_identity.verify_archive_revision(
+                        root, REVISION, digest
+                    )
+                )
 
 
 class BoundedSourceGitRunnerTests(unittest.TestCase):

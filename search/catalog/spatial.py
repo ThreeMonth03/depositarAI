@@ -651,7 +651,7 @@ def _shape_bounds(shape):
         [
             point
             for line, polygon in _parts(shape)
-            for point in (line or polygon[0])
+            for point in (polygon[0] if polygon else line)
         ]
     )
 

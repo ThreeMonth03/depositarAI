@@ -36,6 +36,7 @@ APPROVED_OPENSEARCH_BASE = (
 MAX_SLOTS = 16
 DICTIONARY_ROOT = "deploy/config/opensearch/dictionary/"
 STAGED_FILES = (
+    "search/operations/catalog/bootstrap_checks.py",
     "deploy/config/opensearch/dictionary/mapping.txt",
     "deploy/config/opensearch/dictionary/synonym.txt",
     "deploy/config/opensearch/dictionary/en/stopwords.txt",
@@ -109,6 +110,7 @@ DATA_FILES = (
     "search/operations/catalog/backend.py",
     "search/operations/catalog/vectors.py",
     "search/operations/catalog/writer.py",
+    "search/operations/catalog/embedding_probe.py",
     "search/operations/catalog/schema.py",
     "search/operations/catalog/chunk_boundary.py",
     "search/operations/catalog/chunk_unicode.txt",
@@ -294,8 +296,7 @@ def _completed_slot_hint(work_fd, count):
 def _sealed_sources(repo_root, revision, runner):
     sources = {}
     for relative in (*STAGED_FILES, *BUILD_FILES):
-        path = storage.real_path(repo_root / relative)
-        current = _source_bytes(path)
+        current = _source_bytes(storage.real_path(repo_root / relative))
         committed = commands.command_output(
             runner,
             ["git", "-C", str(repo_root), "show", revision + ":" + relative],
@@ -385,10 +386,8 @@ def _sealed_policy_module(repo_root, policy_source, sealed_build_root):
     module.__file__ = str(repo_root / "scripts/validate_catalog_compose.py")
     exec(compile(policy_source, module.__file__, "exec"), module.__dict__)
     if sealed_build_root is not None:
-        # Retained Compose records refer to the original source checkout.
-        # This is metadata only: actual builds use our sealed minimal context,
-        # and startup uses immutable images with --no-build. Never rewrite the
-        # existing Compose or treat this path as the current source authority.
+        # Keep Compose intact. Build from sealed context and use this path
+        # only as metadata. Startup uses immutable images with --no-build.
         if (
             type(sealed_build_root) is not str
             or not Path(sealed_build_root).is_absolute()
@@ -396,7 +395,7 @@ def _sealed_policy_module(repo_root, policy_source, sealed_build_root):
             or str(Path(sealed_build_root)) != sealed_build_root
         ):
             raise commands.BackendError("sealed catalog build root is invalid")
-        module.PROJECT_ROOT = Path(sealed_build_root)
+        module.__dict__["PROJECT_ROOT"] = Path(sealed_build_root)
     return module
 
 
@@ -1260,6 +1259,7 @@ def load_legacy(config, plan, bundle, *, repo_root, revision, runner):
         ],
     )
     names = set(STAGED_FILES) - {
+        "search/operations/catalog/bootstrap_checks.py",
         *DICTIONARY_FILES,
         DICTIONARY_ROOT + "SHA256SUMS",
     } | {

@@ -86,7 +86,7 @@ def require_clean_revision(repo_root: Path, runner=None) -> str:
 
 def _matches_archive_file(
     source: tarfile.TarFile, member: tarfile.TarInfo, path: Path
-):
+) -> bool:
     contents = source.extractfile(member) if member.isfile() else None
     if contents is None:
         return False

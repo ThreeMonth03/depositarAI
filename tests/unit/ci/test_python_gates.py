@@ -82,6 +82,27 @@ class PythonGateTests(unittest.TestCase):
             check=False,
         )
 
+    def test_empty_type_baseline_rejects_new_entries(self):
+        path = ".basedpyright/baseline.json"
+        self.write(path, '{"files": {}}')
+        self.commit_base()
+        command = [
+            sys.executable,
+            "-I",
+            "-B",
+            str(ROOT / "scripts/ci/typecheck-baseline.py"),
+            self.base,
+        ]
+        self.assertEqual(
+            subprocess.run(command, cwd=self.repo, check=False).returncode, 0
+        )
+        self.write(path, '{"files": {"search/example.py": [{}]}}')
+        result = subprocess.run(
+            command, cwd=self.repo, capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Type baseline grew from 0 to 1.", result.stderr)
+
     def test_new_function_at_limit_and_over_limit(self):
         self.baseline(COGNITIVE, {})
         self.write(SOURCE, nested_function(5))
