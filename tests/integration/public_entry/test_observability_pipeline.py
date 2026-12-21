@@ -23,6 +23,13 @@ from search.http.app_events import (
     TurnEvent,
 )
 from search.operations.deployment.k3s_assets import enable_country_observations
+from tests.deployment.observability.test_chart import (
+    HELM,
+    assert_loki_retention,
+    assert_prometheus_retention,
+    command,
+    render,
+)
 from tests.integration.public_entry.test_abuse_alerts import (
     ALLOY,
     LOKI,
@@ -31,13 +38,6 @@ from tests.integration.public_entry.test_abuse_alerts import (
     request,
 )
 from tests.integration.public_entry.test_challenge_edge import render_plan
-from tests.unit.deployment.observability.test_chart import (
-    HELM,
-    assert_loki_retention,
-    assert_prometheus_retention,
-    command,
-    render,
-)
 
 # This module is also imported under unittest without pytest.
 if "pytest" in sys.modules:

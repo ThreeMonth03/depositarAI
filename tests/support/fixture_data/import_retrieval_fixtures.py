@@ -6,7 +6,9 @@ def main():
     sys.path.insert(0, sys.argv[1])
     importlib.import_module("tests.support.dataset_fixtures")
     assert not any(
-        name.startswith("search.tests.test_") for name in sys.modules
+        name.startswith("tests.")
+        and name.rsplit(".", 1)[-1].startswith("test_")
+        for name in sys.modules
     ), "test suite imported by fixtures"
     for package in (
         "fastapi",

@@ -40,7 +40,7 @@ def _expectations():
 
 
 def _api_test_modules():
-    from search.tests import (
+    from tests.api.conversation import (
         test_conversation_catalog,
         test_conversation_choices,
         test_conversation_condition_edits,
@@ -127,9 +127,10 @@ def _test_diff(base, files):
             "git",
             "diff",
             "-U0",
+            "--find-renames",
             base,
             "--",
-            *(f"search/tests/{file}" for file in files),
+            *files,
         ],
         text=True,
     )
@@ -137,20 +138,25 @@ def _test_diff(base, files):
 
 def _added_api_methods(base, modules):
     files = [Path(module.__file__).name for module in modules]
+    paths = [
+        f"{directory}/{file}"
+        for file in files
+        for directory in ("tests/api/conversation", "search/tests")
+    ]
     # A pre-split base reports every moved method as an addition.
-    old_diff = _test_diff(base, [f"{LEGACY_API_TEST}.py"])
+    old_diff = _test_diff(base, [f"search/tests/{LEGACY_API_TEST}.py"])
     moved = set(re.findall(r"^-(    def test_\w+\(.*)$", old_diff, re.M))
     declarations = re.findall(
-        r"^\+(    def (test_\w+)\(.*)$", _test_diff(base, files), re.M
+        r"^\+(    def (test_\w+)\(.*)$", _test_diff(base, paths), re.M
     )
     return [
         name for declaration, name in declarations if declaration not in moved
     ]
 
 
-def _added_methods(base, file):
+def _added_methods(base, *files):
     return re.findall(
-        r"^\+    def (test_\w+)\(", _test_diff(base, [file]), re.M
+        r"^\+    def (test_\w+)\(", _test_diff(base, files), re.M
     )
 
 
@@ -165,7 +171,7 @@ def _run_recording(test_class, names):
 
 
 def _record_browser(base):
-    from search.tests.test_search_web import WebHTTPTests
+    from tests.website_backend.test_website import WebHTTPTests
 
     rows = []
     counts = Counter()
@@ -200,7 +206,11 @@ def _record_browser(base):
             )
             return super().reference_turn(query, version, status)
 
-    selected = _added_methods(base, "test_search_web.py")
+    selected = _added_methods(
+        base,
+        "search/tests/test_search_web.py",
+        "tests/website_backend/test_website.py",
+    )
     _run_recording(RecordingTest, selected)
     return rows
 
@@ -322,8 +332,12 @@ def _replay_api(rows, summarize):
         if error.name != support:
             raise
         # Replay can run from an archived checkout predating the split.
-        legacy = import_module(f"search.tests.{LEGACY_API_TEST}")
-        test = legacy.ConversationHTTPTests()
+        if Path("search/tests/conversation_test_support.py").is_file():
+            old = import_module("search.tests.conversation_test_support")
+            test = old.ConversationHTTPCase()
+        else:
+            legacy = import_module(f"search.tests.{LEGACY_API_TEST}")
+            test = legacy.ConversationHTTPTests()
 
     test.setUp()
     capable = "clarification" in signature(test.send).parameters
@@ -360,7 +374,10 @@ def _browser_choice(data):
 
 
 def _replay_browser(sessions, summarize):
-    from search.tests.test_search_web import WebHTTPTests
+    if Path("tests/website_backend/test_website.py").is_file():
+        from tests.website_backend.test_website import WebHTTPTests
+    else:
+        from search.tests.test_search_web import WebHTTPTests
     from search.web import origin
 
     for rows in sessions.values():

@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 import yaml
 
-from tests.unit.deployment.observability.test_chart import (
+from tests.deployment.observability.test_chart import (
     CHART,
     HELM,
     command,

@@ -80,7 +80,10 @@ def _fixture_transcript():
         return response
 
     suite = unittest.defaultTestLoader.loadTestsFromNames(
-        ("search.tests.test_overview", "search.tests.test_web_overview")
+        (
+            "tests.api.conversation.test_overview",
+            "tests.website_backend.test_website_overview",
+        )
     )
     request_ids = count(1)
     audit_secrets = SimpleNamespace(
