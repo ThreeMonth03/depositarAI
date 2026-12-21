@@ -47,6 +47,8 @@ ERROR_CODES = frozenset(
 class ModelIntegrityError(ValueError):
     """A model tree failed verification."""
 
+    helper_name: str  # Set on volume helper cleanup failures.
+
 
 def _close_other_descriptors(keep):
     for name in os.listdir("/proc/self/fd"):
