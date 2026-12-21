@@ -1,0 +1,57 @@
+"""The per-turn vocabulary and roles of written condition mentions."""
+
+from dataclasses import dataclass
+from typing import Literal, get_args
+
+from ..shared.schemas import StrictModel
+
+MentionField = Literal["formats", "extensions", "time"]
+FileRole = Literal[
+    "include_add",
+    "include_only",
+    "exclude",
+    "withdraw",
+    "subject",
+    "optional",
+    "not_condition",
+]
+TimeRole = Literal["start", "end", "single", "excluded", "title", "not_time"]
+FILE_ROLES = get_args(FileRole)
+TIME_ROLES = get_args(TimeRole)
+
+
+@dataclass(frozen=True)
+class Mention:
+    field: MentionField
+    span: tuple[int, int]
+    text: str
+    # Canonical file members, or the two canonical civil endpoints.
+    values: tuple[str, ...]
+
+    @property
+    def roles(self):
+        return TIME_ROLES if self.field == "time" else FILE_ROLES
+
+
+class MentionRole(StrictModel):
+    role: FileRole | TimeRole
+
+
+MentionRoles = dict[str, MentionRole]
+
+
+def numbered_mentions(mentions):
+    return {str(index): mention for index, mention in enumerate(mentions, 1)}
+
+
+def checked_roles(mentions, value) -> MentionRoles:
+    """Check the exact slot set and role vocabulary at the wire boundary."""
+    slots = numbered_mentions(mentions)
+    if not isinstance(value, dict) or slots.keys() != value.keys():
+        raise ValueError("incomplete mention roles")
+    roles = {
+        key: MentionRole.model_validate(role) for key, role in value.items()
+    }
+    if any(role.role not in slots[key].roles for key, role in roles.items()):
+        raise ValueError("invalid role for mention")
+    return roles

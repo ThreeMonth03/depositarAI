@@ -28,6 +28,7 @@ from .file_edits import (
     apply_format_edit,
     canonical_format_edit,
 )
+from .mention_slots import MentionRoles
 from .time import RelativeTime
 from .wire_types import LunarTime, SearchState
 
@@ -137,6 +138,9 @@ class TurnPlan(StrictModel):
         exclude_if=lambda value: value is None,
     )
 
+    mention_roles: SkipJsonSchema[MentionRoles] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     resource_target: ResourceTarget | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -263,7 +267,7 @@ class PlannerTurnPlan(TurnPlan):
         if self.browse and (
             self.decisions
             and self.decisions.subject
-            or not self.has_browse_filter
+            or not (self.has_browse_filter or self.mention_roles)
         ):
             raise ValueError("browse needs conditions and no subject decision")
         return self
@@ -360,11 +364,13 @@ class ModelTurnPlan(StrictModel):
     )
 
     resource_target: ResourceTarget | None = None
+    mention_roles: SkipJsonSchema[MentionRoles] = Field(default_factory=dict)
 
     def compile(self):
         return PlannerTurnPlan.model_validate(
             {
                 "action": self.action,
+                "mention_roles": self.mention_roles,
                 "topic": self.topic,
                 "browse": self.action == "new_search" and self.topic is None,
                 "decisions": self.decisions,
