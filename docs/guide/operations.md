@@ -1,8 +1,40 @@
 # 部署與維護
 
-私有測試站使用本機 k3s 與 Helm。部署前先核對現役版本、catalog 和辦公室入口。
-從操作帳號的核可 kubeconfig 選取站台，將 `SITE_NAMESPACE` 與 `HELM_RELEASE`
-設為交接紀錄中的 namespace 和 release。
+私有測試站跑在單一節點的 k3s 上，用 Helm 部署。本頁說明 k3s 站台與辦公室 VM
+入口的現行做法。舊的 Docker Compose 站台已經退役。主機上的 Docker 只用來在本機
+建置 CI 映像，以及執行離線的 catalog 與模型工具。
+
+<a id="start-here"></a>
+
+## 從這裡開始
+
+先認識幾個名詞：
+
+- **Helm release**：站台在 k3s 裡的一套安裝，名稱記在交接紀錄。每次升級或
+  回退都會留下一個編號，稱為 **Helm revision**。
+- **catalog slot**：一套建好的搜尋索引。每日 **refresh** 排程會建出新的 slot，
+  驗證通過後才把搜尋流量切過去。這次切換稱為 **promotion**。
+- **站台 lease**：協調者持有的排他鎖，避免兩個人同時變更站台。
+
+服務異常時，先[核對現役狀態](#k3s-serving-identity)，再依情況選擇程序：
+
+| 情況 | 程序 |
+| --- | --- |
+| 新版本上線後出錯 | [回退相容的 Helm 版本](#k3s-release-rollback) |
+| refresh 失敗，或切到有問題的 catalog | [復原 catalog promotion](#k3s-catalog-recovery) |
+| 主機重啟、交接或計畫維護 | [站台回復與交接](#k3s-recovery) |
+| 資料卷損毀，沒有可用的索引 | [從空儲存重建 k3s 站台](#k3s-catalog-bootstrap) |
+| 辦公室入口故障或要換憑證 | [憑證輪替與故障回復](#rotate-office-edge-tls) |
+| 產品 CLI 命令失敗 | [失敗時先看什麼](#diagnose-operation-failure) |
+
+每種回復都在維護狀態下進行：先讓辦公室入口顯示維護頁，停用 refresh 排程，
+再取得站台 lease。順序與驗收條件見[站台回復與交接](#k3s-recovery)。
+
+### 核對現役狀態
+
+部署前先核對現役版本、catalog 和辦公室入口。從操作帳號的核可 kubeconfig
+選取站台，將 `SITE_NAMESPACE` 與 `HELM_RELEASE` 設為交接紀錄中的 namespace
+和 release。
 
 <a id="k3s-serving-identity"></a>
 
@@ -19,10 +51,8 @@ catalog manifest 與 Service endpoint 核對交接紀錄。用[辦公室入口�
 核對 HTTPS 和搜尋，並確認[兩條外部心跳](#external-heartbeat)。
 從交接記錄的 Git revision 在 repository 根目錄執行後續指令。
 
-依 [Helm 與儲存前置條件](#k3s-offline-prep)準備映像、模型與站台私有輸入。
-服務中斷時依[站台回復](#k3s-recovery)判斷要回退 Helm、處理 catalog
-promotion 或重建卷。舊 Compose 切換演練的操作指令與來源見
-[原回退程序的固定版本](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#k3s-product-cutover)。
+新站或新版本依 [Helm 與儲存前置條件](#k3s-offline-prep)準備映像、模型與站台
+私有輸入。
 
 <a id="source-data-expiry"></a>
 
@@ -35,9 +65,9 @@ central settings separately before enabling collection.
 
 | Copy | Previous idle lifetime | Retention after activation |
 | --- | --- | --- |
-| API stdout | Docker and CRI rotated by size. No age limit. | Docker uses its per-container local driver with 10 MB and three files. k3s CRI rotates at 10 MiB and keeps three files per container. |
+| API stdout | Docker and CRI rotated by size. No age limit. | k3s CRI rotates at 10 MiB and keeps three files per container. |
 | BFF stdout, including masked analysis events | Same as API stdout. | Same as API stdout. |
-| Ingress stdout, including office VM, TLS frontends, public edge, APISIX and web gateway | Size-only rotation. | Same as API stdout on both hosts. |
+| Ingress stdout, including office VM, TLS frontends, public edge, APISIX and web gateway | Size-only rotation. | Same as API stdout on the product host. The office VM's Docker containers use the local driver with 10 MB and three files. |
 | Raw question field when enabled | Same source logfile as the turn event. No separate expiry. | Source log rotation applies. Collection still uses the separate Q&A policy. |
 | Session Redis AOF and RDB-format AOF bases | Session keys normally expire after 30 minutes, snapshots after 10 minutes, and trace allowances after 24 hours. Expired values can stay in the files indefinitely. | Hourly rewrite while healthy. Retire stopped stores with their data. |
 | Quota Redis AOF and RDB-format AOF bases | Counter TTLs expire logically. Old payloads and keys have no on-disk age limit. | Same rewrite and retirement rules as session Redis. |
@@ -52,8 +82,8 @@ source-bound receipts are operational material. The product does not write
 search history into these locations. The read-only app container roots
 leave request scratch data in memory-backed mounts. APISIX sends request
 audit output to stdout. Keep query slow logs and request audit indexing
-disabled in OpenSearch. Docker catalog and model process stdout follows
-the same container rotation policy. The optional k3s trace volume is dedicated to consented records. Alloy batches
+disabled in OpenSearch. The offline Docker catalog and model containers use
+the same local driver limits as the office VM. The optional k3s trace volume is dedicated to consented records. Alloy batches
 in memory and does not configure a disk WAL.
 Session and trace payloads are the interactive files under
 the private deploy roots. Operator exports, crash dumps and backups must
@@ -64,22 +94,21 @@ collection pipeline. Use the [trace export expiry procedure](https://github.com/
 
 <a id="compose-retention-gate"></a>
 
-For Compose, complete the Docker and Redis checks, and the trace check
-if capture is configured. Verify the user trace timer before starting
-trace writers. Stage recreated containers behind closed ingress, use only
-synthetic checks, and verify the logging driver and Redis readiness
-before allowing requests, enabling capture, or attaching a collector.
-Keep collection closed if any check fails.
+Complete the office VM Docker check, the k3s archive and Redis checks,
+and the trace check if capture is configured. Verify the trace timer
+before starting trace writers. Stage recreated containers behind closed
+ingress, use only synthetic checks, and verify the logging driver and
+Redis readiness before allowing requests, enabling capture, or attaching a
+collector. Keep collection closed if any check fails.
 
-- **Docker.** Check the rendered service configuration before starting
-  replacements on either host. Each managed container must use
+- **Office VM Docker.** The office VM listener is the only serving
+  workload that still runs on Docker. Check the rendered VM Compose
+  configuration before starting a replacement. Each container must use
   `logging.driver: local` with `max-size: "10m"` and `max-file: "3"`.
-  Recreate the managed containers, including shared services, in the
-  downtime window. Set `container_ids` to the exact serving container IDs
-  for the host, including shared services and both office TLS containers.
-  Verify their effective settings before reopening ingress. Short-lived
-  helpers use `none` and keep no logs. A retained rollback-only catalog slot
-  uses its original checkout and sealed policy until retirement.
+  Set `container_ids` to the exact serving VM container IDs and verify
+  their effective settings before reopening ingress. The
+  [VM start function](#office-vm-start-gate) applies the same checks.
+  Short-lived helpers use `none` and keep no logs.
 
   ```bash
   set -o pipefail
@@ -92,17 +121,13 @@ Keep collection closed if any check fails.
   Allow for a final log record past each rotation threshold and temporary
   compression space. Idle logs can remain until the container is removed.
   Apply the expiry policy to forwarded copies and backups. For rollback,
-  retain the earlier checkout and verify the exact sealed Compose policy.
+  retain the earlier VM generation and verify its logging policy the same way.
 - **k3s archives.** On participating nodes, install and enable
   `depositarai-k3s-expiry.timer` with its matching service to remove aged
   kubelet archives in the listed namespaces. Leave
   `sourceLogExpiryReady=false` and raw questions off
   until the [k3s cutover retention checks](#k3s-refresh-retention) pass.
-- **Redis.** Re-render and recreate both stores with their revised
-  startup assets. Keep the existing AOF data only through the approved
-  [offline migration](#session-redis-logging-migration), with one writer
-  per role. The public quota Redis follows the stopped-state copy in
-  [public-entry resealing](#rerender-native-public-entry).
+- **Redis.** Keep one writer per role for the session and quota stores.
   Verify the recent rewrite marker through readiness and confirm old
   AOF segments disappear after an idle rewrite. Session snapshot references
   expire after ten idle minutes, including legacy lists given a TTL on the
@@ -137,10 +162,10 @@ before reopening collection or serving a retained store.
 
 ### Retire a workload and its copies
 
-1. Record the exact release, container IDs and storage objects privately.
-   Stop the retired writers and confirm that no active deployment mounts
-   their data. Remove the retired Docker containers and confirm their
-   Docker log files are gone. Keep the k3s archive timer enabled until its
+1. Record the exact release, Pod or container IDs and storage objects
+   privately. Stop the retired writers and confirm that no active deployment
+   mounts their data. For a retired office VM listener, remove its Docker
+   containers and confirm their log files are gone. Keep the k3s archive timer enabled until its
    remaining records expire. Remove older forwarded or exported copies.
 2. Delete each retired Redis data directory or its PVC, standalone dumps,
    obsolete Anubis data and migration copies after cutover verification.
@@ -163,10 +188,6 @@ before reopening collection or serving a retained store.
    object. Deleting a release, PVC, or PV object alone is insufficient
    evidence of physical cleanup. Include Grafana alert state and any
    operator snapshots for the retired collectors in the storage check.
-   Delete retired Compose request-data volumes by their recorded names
-   with `docker volume rm "$volume"` during the same maintenance window,
-   after verifying each is detached. Verify the volume and backing data
-   are gone before closing teardown.
 
 On Grafana cutover, disable query history and both local and external
 snapshot publishing. For a retained claim, bring it to the pinned schema
@@ -640,6 +661,7 @@ digest、Service selector、catalog 與查詢 binding、Redis 與 PV/PVC 身分�
    API release、catalog manifest、辦公室 HTTPS 與瀏覽器搜尋及兩條心跳。
    任一步失敗時維持入口維護和停排程。全部通過後解除維護、啟用單一 k3s refresh 排程。
 
+<a id="retire-catalog-slots"></a>
 <a id="k3s-catalog-recovery"></a>
 
 #### 復原 catalog promotion
@@ -1119,6 +1141,8 @@ helm upgrade "$RELEASE" "$INCUMBENT_CHART" --namespace "$NAMESPACE" \
 Verify readiness before restoring the timer. Helm records the nonce in the new
 revision and uses the preceding value on rollback. Carry the nonce forward in
 the approved values for subsequent releases to keep the same Pod template.
+
+<a id="k3s-admin-steps"></a>
 
 ### 需要管理者的步驟
 
@@ -1826,6 +1850,17 @@ minor，核對 CUDA compute PID 與對應字元裝置的開啟檔案（例如用
 Docker 操作者在恢復配置前重查 allocation 和
 device holders，回復後重新核對 runtime、GPU ownership、模型暖機與現役探測。
 
+<a id="gateway-outage-order"></a>
+<a id="release-downtime-sequence"></a>
+<a id="pre-downtime-checks"></a>
+<a id="rollback-with-downtime"></a>
+<a id="更新到條件投影-v8"></a>
+<a id="stage-catalog-for-release"></a>
+<a id="embedding-model-cutover"></a>
+<a id="release-downtime-upgrade"></a>
+<a id="session-redis-logging-migration"></a>
+<a id="downtime-recovery"></a>
+<a id="gateway-switch-interruption"></a>
 <a id="k3s-product-cutover"></a>
 
 ### k3s 正式流量切換與復原
@@ -2176,7 +2211,7 @@ and require its mount before starting the refresh service.
   [憑證預檢](#k3s-internal-tls)沿用 refresh 的
   CA 檔和索引連線。先驗收節點到兩個後端與 API 的私有路徑。
   同一 root 的 flock 涵蓋準備、等候及切換。維護者須停用 timer、確認 service
-  結束並取得同一目錄鎖後才執行 Helm、staging 或切回 Compose。
+  結束並取得同一目錄鎖後才執行 Helm 或 staging。
 - 配置 `depositarai-k3s-refresh.service.example`，安裝配對 user timer。
   用 `systemctl --user list-timers` 核對 UTC 19:30，且 19:32 起拒絕啟動。
   `TimeoutStartSec=76min` 從 service 啟動起算，涵蓋兩階段、等候與收尾。
@@ -2212,24 +2247,24 @@ and require its mount before starting the refresh service.
   清除 `pending` 前須確認 Service 只有原 API endpoint，且原 release、
   manifest 與具認證的 readiness 皆通過。
 
-#### 舊 Compose 遷移與回退紀錄
-
-原站台的[冷切換和 Redis 複製](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#最終冷切換與-redis-單向複製)
-及[回退至保留容器](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#復原至保留的-compose)
-以原始 checkout 和切換清冊為準。現役 k3s 站台依[站台回復與交接](#k3s-recovery)
-核對資料卷、release 與路由。
-
 <a id="prepare-product-host"></a>
 
-## 先準備主機與設定
+## 本機產品 CLI 的前置條件
 
-- 準備 Docker、Compose 2.38.0 以上及 NVIDIA container runtime。操作帳號須能使用 Docker。
-  用 `docker compose version` 核對版本。
-- 部署 CLI 使用主機的 Python。請使用 Python 3.13，並以 `python3 --version` 確認下列
+k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步驟](#k3s-admin-steps)
+準備，站台輸入依 [Helm 與隔離資源](#k3s-helm-inputs)提供。
+
+產品 CLI 是 `scripts/depositarai.py`。它在主機上提供 `status`、`doctor`、心跳、
+站台公告與索引憑證等命令，也負責離線的 metadata 同步、catalog 準備及模型 volume
+同步。這些命令多半讀取一份私有產品設定，執行前先備妥下列條件：
+
+- CLI 使用主機的 Python。請使用 Python 3.13，並以 `python3 --version` 確認下列
   指令使用的版本。若預設 `python3` 是舊版，可將範例中的 `python3` 換成已驗證的直譯器
   絕對路徑。Python 3.9 上的 `product_operation_failed` 搭配 `TypeError` 時，先確認
   直譯器版本。隔離演練也須確認其實際執行檔及標準函式庫來自獨立的環境。
-- 準備四張互不重疊的 GPU：scope 使用一張、planner 使用兩張、reranker 使用一張。
+- `doctor` 仍會檢查本機 Docker、Compose 2.38.0 以上及 NVIDIA container runtime，
+  離線 catalog 工具也需要 Docker 與 Compose。操作帳號須能使用 Docker，並用
+  `docker compose version` 核對版本。
 - 依[模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)
   準備專用模型目錄。主機檔案系統要容納下載暫存、模型副本與 metadata；Docker daemon
   的本機檔案系統另外要容納映像與索引。兩處都要確認操作者的配額及可用空間。
@@ -2237,48 +2272,18 @@ and require its mount before starting the refresh service.
   daemon 看得到的儲存新建私有目錄，再用新路徑製作設定。
 - 使用已提交且沒有未提交修改的 checkout；整個準備流程使用同一版本與設定。
 
-從 `deploy/env/product.example.json` 複製設定到 Git 外，調整 `state_root`、三個
-模型目錄及 GPU UUID。產品設定固定為 `schema_version: 2` 與
-`catalog_storage: "docker-volume"`；OpenSearch 索引放在 Docker daemon 管理的本機
-named volume，metadata、配置、憑證及模型另存於私有目錄。
-設定與 state 須由操作帳號擁有；模型目錄可由 root 或操作
-帳號擁有，須可讀且不可由群組或其他使用者寫入。各目錄須彼此不重疊，不能指向
-repository、home 根目錄或 symlink；設定檔設為0600，state 使用私有目錄。
-範本的路徑與 UUID 都要替換，不能直接當成可用設定。
+從 `deploy/env/product.example.json` 複製設定到 Git 外，替換所有路徑與 GPU UUID，
+設定檔設為 0600。範本的路徑與 UUID 都要替換，不能直接當成可用設定。欄位、擁有者
+與路徑限制見[產品設定參考](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#配置與-gpu-分工)。
+後文的 `product_config` 指這份設定檔的路徑。
 
 <a id="second-product-state"></a>
 
-同一台 Docker 主機若要用另一個 `state_root` 部署第二套產品，請在第二套
-`product.json` 加入 `"session_project": "depositar-rehearsal-sessions"`，
-並在啟動窗口另外騰出 GPU 和入口 port。名稱需以小寫英文字母或數字開頭，
-其餘可用小寫英文字母、數字、`-`、`_`，全名最多 63 字元。`depositar-ai-`
-前綴保留給其他產品服務。`doctor` 與 `status` 會顯示 `session_project`，
-省略時使用 `depositar-search-sessions`。
-
-在第一次執行會寫入 state 的命令前確定 session 專案名及各角色的 GPU UUID，
-例如先核對配置再執行 `sync`。請按相同角色分配安排啟動窗口，
-後續準備、更新與復原也沿用此設定。即使尚未啟動服務，改動已初始化 state 的
-`session_project` 或 GPU 角色分配也可能收到 `product_state_configuration_mismatch`。
-需變更此設定時，保留原設定及收據，使用新的私有 `state_root`。已核對的 metadata
-快照可用 `sync --snapshot` 離線匯入，再依序建置 catalog。新 state 需要自己的索引
-volume、向量與查詢權限。
-Docker 已有另一套 state 的同名容器或網路時，啟動會回報
-`release_session_project_collision`。在兩套服務開始準備前就分配不同名稱。
-首次佈建共用 session Redis 時，同一 Docker daemon 與 session 專案須由同一個
-部署帳號操作。從該帳號的系統登入工作階段執行，並確認
-系統登入建立的 `XDG_RUNTIME_DIR` 對應該帳號的 systemd runtime 目錄，
-由該帳號擁有且權限為 `0700`。不同 state root 會共用這裡的
-佈建鎖。已有身分收據的 Redis 恢復流程沿用收據。
-
-將 `product_config` 設為已寫好的私有設定檔路徑。下方以 `cli` 開頭的命令
-使用同一份設定。每次開啟新的操作 shell 時，在所需版本的 checkout 定義：
-
-```sh
-: "${product_config:?請先設定私有產品設定檔路徑}"
-cli() {
-  python3 scripts/depositarai.py --config "$product_config" "$@"
-}
-```
+在第一次執行會寫入 state 的命令前，先確定 GPU UUID、`session_project` 等設定，
+例如先核對配置再執行 `sync`。改動已初始化 state 的設定可能收到
+`product_state_configuration_mismatch`。需要變更時，保留原設定及收據，改用新的私有
+`state_root`。已核對的 metadata 快照可用 `sync --snapshot` 離線匯入，再依序建置
+catalog。新 state 需要自己的索引 volume、向量與查詢權限。
 
 備妥模型後，`doctor` 核對主機、儲存與模型條件，`--deep` 另外讀取大型模型的 SHA256。
 Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的容器。
@@ -2311,7 +2316,7 @@ Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的
 配置了 native 公開入口或私有 trace 時，也會檢查它們的目錄。公開入口和產品
 可以使用不同的 state root。每類用量掃描各有 5 秒時限。遇到
 `persistent_usage_unavailable`，其他類別的結果仍會顯示。先確認該儲存可讀且回應
-正常，再重跑 `doctor`。產品還原預檢會另外驗證模型與必要的檔案系統空間。
+正常，再重跑 `doctor`。
 
 | 資料 | 上限 | 容量不足時 |
 |---|---:|---|
@@ -2349,37 +2354,32 @@ base 大小及尖峰流量更新估算，並確認檔案系統有足夠可用空
 保留可回復的副本在有獨立容量配額的私人備份。請勿移除使用中的 Redis segment、
 Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
 
-對已部署的入口，依[站台回復與交接](#k3s-recovery)先做停機前檢查，
-再重新準備入口封存並沿用 Redis 與 Anubis 資料啟動。
-依[站台回復與交接](#k3s-recovery)保存收據。退役儲存接近上限時，
-將已封存且無需留在本機供回復的資料移往私人備份，保留現役及未完成的資料。
+退役儲存接近上限時，將已封存且無需留在本機供回復的資料移往私人備份，
+保留現役及未完成的資料。
 
 ### Docker 網段容量
 
-新建的 catalog、inference、release、session store 和 gateway 私有 bridge 從產品
-位址池分配 /28。需要自訂時，在啟動產品 CLI 或執行 `doctor` 的環境設定
+離線 catalog 工具新建的私有 bridge 從產品位址池分配 /28。需要自訂時，在啟動
+產品 CLI 或執行 `doctor` 的環境設定
 `DEPOSITARAI_NETWORK_POOL`，使用一段 /16 至 /28 的私有 IPv4 CIDR。預留一段
-與主機路由、Docker 預設池及公開入口固定網段分開的範圍。gateway
-已設定的固定 ingress 仍使用原設定。分配順序由 bridge 名稱與當下占用量決定。
-已有的 bridge 保留原網段，直至正常退役。
+與主機路由、Docker 預設池及公開入口固定網段分開的範圍。分配順序由 bridge 名稱
+與當下占用量決定。已有的 bridge 保留原網段。
 
 `doctor` 的 `network_pools` 列出 `docker_default` 和 `product` 的
 `total`、`remaining`。在 Docker daemon 所在的 Linux 主機執行產品 CLI，需有
 `ip` 指令可讀取 IPv4 路由。容量計算與配置共用現有 Docker 網路及主機路由，
 略過預設路由，並依 Docker 的規則去除重疊的預設池。設定了 native 公開入口時，
 容量計算與新建 bridge 的配置都會保留其固定 ingress 網段，首次啟動前就已扣除。
-公開入口啟動及回退前會核對封存的 IPAM 與設定所保留的固定 ingress 網段，
-一致時才沿用封存 IPAM，否則回報 `public_entry_profile_changed`。當剩餘段數不足以完整初裝
-（目前需要六段）時，會出現 `network_pool_low_capacity` 警告。
+剩餘段數低於 `doctor` 的門檻（目前為六段）時，會出現 `network_pool_low_capacity` 警告。
 新建 bridge 時，固定網段重疊或名稱已被占用會回報 `network_subnet_conflict`，
 可選網段耗盡會回報 `network_pool_exhausted`。設定與 Docker 預設池有重疊時回報
 `network_pool_invalid`。無法盤點 Docker 網路或主機路由時回報 `network_pool_inventory_failed`，
-其他建立錯誤回報 `network_create_failed`。使用正常退役流程釋放已不用的 bridge。
-首次啟動 catalog 或 gateway 時，若位址池或配置預檢失敗，可修正後直接重試。
+其他建立錯誤回報 `network_create_failed`。
+首次啟動 catalog 時，若位址池或配置預檢失敗，可修正後直接重試。
 
 <a id="local-model-volume"></a>
 
-### 預先同步到本機 Docker volume（網站繼續服務）
+### 預先同步模型到本機 Docker volume
 
 當操作帳號可寫的目錄都在 NFS 時，讓同一台主機的 Docker daemon 把模型快取
 存入本機持久儲存。先以操作帳號確認 `docker version`、`docker compose version`、
@@ -2421,13 +2421,15 @@ jq -e --slurpfile cache "$sync_report" '
 已核對的檔案會重用，未完成的檔案從暫存位置接續。若回報
 `product_model_cache_file_digest_mismatch`，先核對來源內容再重跑。
 同步不切換產品 marker。正式 volume 使用內容 digest 命名，啟動及封存時核對 label、
-manifest、檔案清單、大小、權限與封存時的檔案身分。推論、filtered embedding
-與 catalog Ollama 透過唯讀 `volume.subpath` 讀取對應角色。保留舊 volume，
-完成回退窗口後再由操作人員逐一確認沒有容器引用才清理。
+manifest、檔案清單、大小、權限與封存時的檔案身分。離線 catalog 的 Ollama
+透過唯讀 `volume.subpath` 讀取 embedding 模型。保留舊 volume，由操作人員逐一確認
+沒有容器引用後才清理。
 
-舊設定的路徑格式仍可啟動與回退。已有本機目錄快取的部署也可繼續用
+舊設定的目錄路徑格式仍可使用。已有本機目錄快取時，可用
 `sync-model-cache --destination "$cache_dir"` 修復舊快取。若舊設定已有
-`model_digests`，同步要求 digest 完全相同，切換和回退可沿用現有 marker。
+`model_digests`，同步要求 digest 完全相同。
+
+## 站台資料的保存與接續
 
 <a id="first-private-activation"></a>
 <a id="first-build-from-source"></a>
@@ -2468,7 +2470,6 @@ Redis 無法確認本輪狀態時，也會保留對話；待服務恢復後按�
 session 可繼續追問。
 
 重啟後依[站台回復與交接](#k3s-recovery)核對工作負載及原 Redis claim。
-若要查閱舊 Compose 的 session 儲存方式，使用[原始版本的儲存契約](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRODUCT_LIFECYCLE.md#產品層搜尋對話儲存)。
 
 <a id="observability-retention"></a>
 
@@ -2514,8 +2515,7 @@ Retain PV/PVC 只供 web Pod 使用，紀錄檔是 `0600`。若節點名稱與
 以 UID 持有的 `0600` 模式唯讀掛載。更換 Secret 後需重新建立 web Pod。
 每個經驗證的來源網段每 24 小時可開啟一段紀錄。
 
-Compose 部署移除前，仍以私有產品設定的 `trace_directory` 指定紀錄目錄，並先完成
-[Compose 保存期限預檢](#compose-retention-gate)；k3s 改由上述 `trace.directory` 設定。
+k3s 只讀取上述 Helm 的 `trace.directory`，不使用產品設定的 `trace_directory`。
 
 <a id="k3s-trace-retention"></a>
 
@@ -2545,20 +2545,6 @@ Compose 部署移除前，仍以私有產品設定的 `trace_directory` 指定�
 BFF 內完成。撤回刪除、匯出與副本到期步驟見
 [自願搜尋測試紀錄](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_TRACES.md#擷取狀態與撤回)。
 
-<a id="gateway-outage-order"></a>
-<a id="release-downtime-sequence"></a>
-<a id="pre-downtime-checks"></a>
-<a id="rollback-with-downtime"></a>
-<a id="更新到條件投影-v8"></a>
-<a id="stage-catalog-for-release"></a>
-<a id="embedding-model-cutover"></a>
-<a id="release-downtime-upgrade"></a>
-<a id="session-redis-logging-migration"></a>
-<a id="downtime-recovery"></a>
-<a id="gateway-switch-interruption"></a>
-
-請依[k3s 正式流量切換與復原](#k3s-product-cutover)操作。
-
 ## 資料重用與配方變更
 
 儲存或 bootstrap 配方不同時，須準備新的 catalog slot，再匯入 metadata 與建立向量。
@@ -2580,12 +2566,6 @@ Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及�
 <a id="k3s-withdrawals"></a>
 
 ## 撤下不再公開的資料
-
-Compose initializes a new eligibility mount with a canonical empty list on
-first release start. If an existing mount has no list, recover the previous
-canonical list before starting a release. For an older installation with a
-verified history of zero withdrawals, provision the canonical empty list
-using `search.eligibility.encode(0, {})` with mode `0600`.
 
 Share one mutable eligibility ConfigMap across all k3s API generations.
 Set `inputs.eligibility` to that object. Before enabling the writer, preserve
@@ -2628,10 +2608,6 @@ visibility timer during rollback and keep the ConfigMap mounted.
 
 [Dataset freshness and withdrawal rules](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/DATA_FRESHNESS.md)
 
-<a id="retire-catalog-slots"></a>
-
-請依[k3s catalog 回復](#k3s-catalog-recovery)操作。
-
 <a id="catalog-daily-refresh"></a>
 
 ## 每日更新 catalog
@@ -2642,23 +2618,20 @@ visibility timer during rollback and keep the ConfigMap mounted.
 
 ## 線上推論與 catalog 批次的 CPU 預算
 
-正式 release 的查詢 embedding 和共享的 scope、answer、reranker 容器設定
-`cpu_shares: 8192`，各自保有 8 CPU 的用量上限。在 Docker 的 CPU 控制群組
-內發生競爭時，推論比使用預設權重的批次容器優先取得 CPU。
-首次套用 CPU 權重會更換共享推論 slot，請依[停機更新版本](#release-downtime-upgrade)接手。
+k3s 由 chart 為每個工作負載設定 CPU 與記憶體的 requests 和 limits。發行前的排程
+容量檢查見 [Release 交易](#k3s-release-transaction)。
 查詢 embedding 使用 `keep_alive=-1`，readiness 會驗證模型並實際執行向量查詢。
-每個運作中的 release 都要預留常駐模型的記憶體。270M 參數的 Q8 權重約
-0.3 GB，另有推論緩衝區與程序開銷。用容器的記憶體用量核對容量，容器上限為
-8 GiB，旁啟 release 時需同時容納兩份。
+270M 參數的 Q8 權重約 0.3 GB，另有推論緩衝區與程序開銷。chart 為
+`filtered-embedding` 設定的記憶體 request 與 limit 都是 8 GiB。
 
 <a id="ai-concurrency"></a>
 
 ## AI 搜尋併發
 
-私有產品 JSON 可加入 `ai_concurrency`。省略整個區塊或個別欄位時，採用下表的
-預設值。前兩階段都可用同一份產品設定產生的 release 與 inference 計畫。
+k3s 在 Helm values 的 `aiConcurrency` 區塊設定下表五個欄位，做法見
+[k3s AI 搜尋併發](#k3s-ai-concurrency)。省略整個區塊或個別欄位時，採用下表的預設值。
 
-| `ai_concurrency` 欄位 | 預設 | 允許值與作用 |
+| 欄位 | 預設 | 允許值與作用 |
 | --- | --- | --- |
 | `max_inflight_turns` | 1 | 1–4。單一 API worker 可同時處理的 AI 搜尋輪次，由 `SEARCH_API_TURN_SLOTS` 傳入。 |
 | `scope_slots` | 1 | 1–2。範圍判定的 API 槽數，由 `SEARCH_API_SCOPE_SLOTS` 傳入。 |
@@ -2692,18 +2665,12 @@ embedding 槽最多四秒。連續探測會與已等待的請求交替。
 embedding 保留 30 秒。API 記錄 `model_completion_unconfirmed`、`role` 與
 `hold_seconds`，預設單槽設定的 `hold_seconds` 為 0。
 
-非預設的 `ai_concurrency` 會寫入產品 state 的設定身分。既有 state 使用不同值時，
-產品命令會以 `product_state_configuration_mismatch` 拒絕；依[獨立主機與設定](#second-product-state)
-準備新的 state，在首次寫入前固定所需併發值。保留原 state 與設定供回復，
-切回時用原組合，勿改寫 marker。
-
 調校從單槽開始。在核准的測試站維護時段先逐步提高 `max_inflight_turns`，
 保留每模型一槽，
 量測管線交錯的效益。再依 VRAM、模型常駐和延遲驗收，逐一調整各 runner 的 Ollama
 平行度及對應 API 槽。在 release 切換期間，讓多輪設定只服務一個有效 API；
 程序內的槽數無法跨 worker 或 replica 統計。調回單槽時先降低 API 模型槽數，
-再降低 Ollama 平行度與在途輪次。每一組值配置相符的 state。全部回到 1 時
-可使用原本的單槽 state 與設定，設定檔可省略 `ai_concurrency` 區塊。
+再降低 Ollama 平行度與在途輪次。
 
 <a id="k3s-ai-concurrency"></a>
 
@@ -2751,7 +2718,6 @@ catalog 與模型，四人案例在入口後以不同 session 並行，八人案
 ## 連線與試用
 
 私有 k3s 站台依[現役版本、catalog 和辦公室入口](#k3s-serving-identity)核對服務。
-舊 Compose 站台以[原始版本的 loopback 試用流程](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#private-website-access)查閱。
 
 遠端試用可從自己的電腦建立 SSH tunnel。將 `product_ssh` 設為 SSH 連線目標，
 `loopback_ipv4` 設為 IPv4 loopback 的數字位址。
@@ -2765,8 +2731,7 @@ ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 
 ### Gateway 停機前後的 native 公開入口
 
-k3s 主機停機及回復依[站台回復與交接](#k3s-recovery)操作。舊 Compose 網路與
-停機順序見[原始版本的入口維護程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#stop-native-public-entry)。
+k3s 主機停機及回復依[站台回復與交接](#k3s-recovery)操作。
 
 <a id="rerender-native-public-entry"></a>
 
@@ -2904,14 +2869,42 @@ Grafana 每分鐘合計上一分鐘的速率與連線拒絕樣本，每筆樣本
 2. 辦公室流量先查 VM 邊緣，再到部署主機查 origin TLS 前端。其他流量從公開入口的
    `public-edge` 開始。
 3. 依序查 `public-edge`（含 Anubis 挑戰與驗證結果）、`public-entry`（APISIX）、
-   native web gateway、對應版本的 BFF，以及私有 conversation API。先用部署的
-   Compose 清單確認對應的容器，再於該主機比對 `request_id`。
+   native web gateway、對應版本的 BFF，以及私有 conversation API。下表列出各層在
+   k3s 的 Deployment 與容器名稱。
 4. 回滾期間，較早的 BFF 可能另發 ID。先以瀏覽器的 ID 查 native web gateway
    的紀錄。若流量走舊式非 native frontend，查 APISIX 的紀錄。有 `upstream_request_id` 時，
    以該值比對 BFF 與 API 的 `request_id`。欄位空白時沿用瀏覽器的 ID。
 
+| 層 | Deployment | 容器 |
+| --- | --- | --- |
+| origin TLS 前端 | `public-edge` | `office-origin` |
+| public edge | `public-edge` | `public-edge` |
+| Anubis | `public-edge` | `antibot` |
+| APISIX | `public-edge` | `public-entry` |
+| native web gateway | `web-nginx` | `web-nginx` |
+| BFF | `web` | `web` |
+| conversation API | 現役 API Deployment（`conversation-api` 或 `conversation-api-<slot>`） | `conversation-api` |
+
+將 `from_utc` 設為 RFC 3339 格式的 UTC 時間，例如 `2026-12-21T08:00:00Z`，
+再依上表傳入 Deployment 與容器名稱：
+
 ```bash
-docker logs --since "$from_utc" --until "$to_utc" "$container_id" 2>&1 |
+k3s_request_lines() {
+  kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$1" --container "$2" \
+    --since-time "$from_utc" |
+    jq -Rc --arg id "$request_id" 'fromjson? | select(.request_id == $id)'
+}
+k3s_request_lines public-edge office-origin
+```
+
+`kubectl logs deployment/…` 只讀其中一個 Pod。滾動更新期間有多個 Pod 時，改用
+`pod/<名稱>`。它也只讀目前的日誌檔。較早輪替出去的檔案留在節點的
+`/var/log/pods` 下，需由主機管理者讀取。辦公室 VM 的
+`edge` 容器仍在 Docker 上，在 VM 用[啟動函式](#office-vm-start-gate)的 Compose
+命令取得容器 ID，設為 `edge_id`：
+
+```bash
+docker logs --since "$from_utc" --until "$to_utc" "$edge_id" 2>&1 |
   jq -Rc --arg id "$request_id" 'fromjson? | select(.request_id == $id)'
 ```
 
@@ -2930,15 +2923,13 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
 
 新站依 [k3s 離線準備](#k3s-offline-prep)部署，再依
 [k3s 正式流量切換](#k3s-product-cutover)及[辦公室入口驗收](#office-entry-smoke)
-核對 TLS、搜尋及配額。舊 Compose 站台使用[原始版本的入口啟用程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#first-native-public-entry)。
+核對 TLS、搜尋及配額。
 
 <a id="native-first-hop-tls"></a>
 
 #### HTTPS 入口
 
-目前站台使用[辦公室 VM 入口](#office-edge-tls)。還原既有 Compose 站台時，
-同主機 HTTPS 代理的設定與回退程序見
-[既有版本的操作手冊](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#native-first-hop-tls)。
+目前站台使用[辦公室 VM 入口](#office-edge-tls)。
 
 ### 檢查入口憑證到期
 
@@ -3005,13 +2996,11 @@ python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 
 現役 k3s 入口管理者依[站台回復與交接](#k3s-recovery)安排維護和回退，
 並按 [k3s 辦公室切換](#k3s-product-cutover)的 mTLS 項目核對新材料。
-舊 Compose 入口使用[原始版本的 native 憑證輪替](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#rotate-native-entry-tls)。
 
 ### 回退到純私有版本
 
 回復現役站台時先依[站台回復與交接](#k3s-recovery)保持入口維護，再依
-[k3s release 回退](#k3s-release-rollback)復原。舊 Compose 純私有站台的程序見
-[原始版本的回退](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#回退到純私有版本)。
+[k3s release 回退](#k3s-release-rollback)復原。
 
 <a id="verify-private-loopback"></a>
 
@@ -3113,7 +3102,8 @@ stream 到容器內 TLS listener 的連線時限為一秒。該 HTTP listener �
 已開啟的搜尋頁換算為瀏覽器當地時間。沒有估計值或估計時間已過時，頁面顯示稍後恢復，
 `Retry-After` 提示等待 60 秒。已開啟的搜尋頁會保留失敗的搜尋文字，供使用者手動重送。
 
-依 [Compose 保存期限流程](#compose-retention-gate)檢查兩台主機的容器輪替設定。
+依[保存期限流程](#compose-retention-gate)檢查 VM 的容器輪替設定。產品主機的
+k3s 日誌輪替依 [refresh 與來源保存期限](#k3s-refresh-retention)核對。
 若有現役入口，先讓它進入維護並確認停止轉送。尚未支援維護頁的現役入口須先停用對外監聽。
 `office_retention_steps` 指向操作者準備的檢查腳本。該腳本須從核准來源確認新 VM 的
 HTTPS 回應維護狀態，並在產品主機完成適用的重建後保存期限檢查。任何檢查失敗均須傳回非零狀態。
@@ -3189,7 +3179,6 @@ container ID、HTTPS 搜尋及配額。
 更換現役站台網址時保留已驗證的 VM 世代、主機 TLS Secret 與 Helm values。
 以符合新 DNS 的憑證和私有設定依[k3s 正式流量切換](#k3s-product-cutover)
 驗收 mTLS、HTTPS、搜尋和配額。故障時依[站台回復與交接](#k3s-recovery)復原。
-舊 Compose 的跨網址切換與回退見[原始版本的網址變更程序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#change-office-edge-authority)。
 
 <a id="office-edge-hsts"></a>
 
@@ -3478,6 +3467,7 @@ VM 憑證私鑰才能通過主機驗證。
 轉送。切換或回退後依[辦公室入口驗收](#office-entry-smoke)驗證 HTTPS、搜尋與配額。
 
 <a id="rotate-office-edge-tls"></a>
+<a id="rollback-office-edge-tls"></a>
 
 #### 憑證輪替與故障回復
 
@@ -3494,15 +3484,8 @@ VM 憑證私鑰才能通過主機驗證。
 
 若需回退，依 [k3s release 回退](#k3s-release-rollback)復原主機來源，
 在 VM 使用上一個相容的世代目錄，並重新驗證 TLS、搜尋和來源配額。
-
-<a id="rollback-office-edge-tls"></a>
-
-#### 回退到首次導入前的 native 入口
-
-現役 k3s release 或辦公室流量故障時，依[站台回復與交接](#k3s-recovery)
-和 [release 回退](#k3s-release-rollback)復原。舊 Compose
-產品流程的歷史步驟見[原始版本的辦公室入口回退](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#rollback-office-edge-tls)。
-其中 Compose 產品指令須配合該版及交接記錄所指定的各 release checkout。
+與換證無關的現役 release 或辦公室流量故障，依[站台回復與交接](#k3s-recovery)
+和 [release 回退](#k3s-release-rollback)復原。
 
 <a id="external-heartbeat"></a>
 
@@ -3623,24 +3606,6 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
 `doctor` 以 UTC 顯示最後一次成功送達的結果和時間，以及最近一次投遞嘗試。
 心跳 payload 與本機投遞紀錄只保存固定狀態和診斷代碼所需的資訊。要核對
 Healthchecks 的通知與收件人，使用維護者帳號在服務網頁檢查。
-
-<a id="打包交接與離線核對"></a>
-
-## 舊 Compose 素材包的離線核對
-
-k3s 站台交接依[站台回復與交接](#k3s-recovery)。以下程序供既有
-Compose 素材包使用。
-
-建立舊素材包時，使用其 Compose checkout 並參照[原打包程序](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#打包交接與離線核對)。
-
-接收者依[產品包離線驗證與來源還原](https://github.com/ThreeMonth03/depositarAI/blob/1a4ba56cd2216bb32a2d89659348964ea6e50ea4/docs/development/PRODUCT_RESTORE.md#使用方式)
-核對素材並將來源還原到新目錄。
-
-使用素材包原始 revision 的 checkout 核對與還原。保留原包及外部交付的
-revision 和 manifest SHA256。此流程的主機準入與載入後驗證見
-[既有版本的操作手冊](https://github.com/ThreeMonth03/depositarAI/blob/f627e98e6249244a0dd4e53dffb6c1532c388979/docs/guide/operations.md#verify-product-docker-daemon)。
-
-請依[站台回復與交接](#k3s-recovery)操作。
 
 <a id="diagnose-operation-failure"></a>
 
