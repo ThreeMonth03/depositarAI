@@ -7,7 +7,8 @@ conditions, such as a topic, a coverage period and file formats, and shows
 matching dataset cards. Follow-up messages refine the same search. A short AI
 overview can then summarize the cards, with a citation on every sentence.
 
-This page explains how the parts fit together and why.
+This page explains how the parts fit together and why. To trace the code
+behind each step, read [Reading the code](reading-the-code.md) next.
 
 ## The big picture
 
@@ -310,6 +311,7 @@ sides of that contract. This decision is also recorded on #838.
 
 | To learn | Read |
 | --- | --- |
+| How to trace a request through the code | [Reading the code](reading-the-code.md) |
 | Which file owns each step | [Code map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md) |
 | The private API's requests and replies | [Conversation API](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/API.md) |
 | The browser's HTTP contract | [Search website](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/SEARCH_WEBSITE.md#browser-http-contract) |

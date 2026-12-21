@@ -36,6 +36,7 @@ search** or reload the page to start over. Search state is temporary.
 | Find data, refine conditions, and read results | [Search datasets](using-search.md) |
 | Prepare the environment, start services, and maintain them | [Deployment and operations](operations.md) |
 | Understand the roles of the website, API, data, and models | [Architecture](architecture.md) |
+| Learn to read and trace the code, coming from FastAPI | [Reading the code](reading-the-code.md) |
 | Change code, maintain documentation, and preview the handbook | [Development](development.md) |
 
 You can also browse datasets directly on [depositar](https://data.depositar.io).
