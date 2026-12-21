@@ -22,7 +22,12 @@ from ..choice_grounding import (
     stated_result_resolution,
     topic_qualifiers,
 )
-from ..commit import ChoiceTurn, carried_time, replace_plan_topic
+from ..commit import (
+    ChoiceTurn,
+    PreparedTurn,
+    carried_time,
+    replace_plan_topic,
+)
 from ..file_grounding import stated_formats
 from ..planner_models import PlannerTurnPlan, TurnPlan
 from ..public_replies import MESSAGES
@@ -181,6 +186,41 @@ def _matches_committed_search(previous, state):
     return bool(subject) and previous.query == place_check.state_query(
         state, topic=subject
     )
+
+
+def admitted_rejection(reply, request, text):
+    """Use the search admission decision for a planner's off-topic reply."""
+    if reply.reason != "off_topic" or reply.plan is None:
+        return None
+    if not (request.state.has_search or request.pending):
+        return TurnPlan(
+            action="new_search",
+            topic=reply.plan.topic
+            or extract.topic_residual(text)
+            or request.query,
+            time_op="keep",
+            time=None,
+            formats="keep",
+            reason="none",
+        )
+    previous = request.previous_search
+    if request.previous_dataset_ids or not _matches_committed_search(
+        previous, request.state
+    ):
+        return None
+    plan = TurnPlan(
+        action="refine",
+        topic=None,
+        topic_zh=previous.query_zh,
+        time_op="keep",
+        time=None,
+        formats="keep",
+        reason="none",
+    )
+    key = "followup_not_answered"
+    if needs_translation(request.query):
+        key += "_en"
+    return PreparedTurn(plan=plan, followup_notice=MESSAGES[key])
 
 
 async def ground_search_action(

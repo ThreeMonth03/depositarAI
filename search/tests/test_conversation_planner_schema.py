@@ -429,6 +429,7 @@ class ContractTests(unittest.TestCase):
             {"time_op": "set", "time": {"start": "2025-02-30", "end": "2025"}},
             {"time_op": "set", "time": {"start": "2026", "end": "2025"}},
             {"action": "reject", "reason": "unsafe"},
+            {"browse": True},
             {"topic": None},
             {"topic": "x" * 513},
             {"topic": "a\u200bb"},

@@ -143,10 +143,7 @@ class TurnPlan(StrictModel):
 
     @model_validator(mode="after")
     def coherent(self):
-        if self.topic is not None:
-            self.topic = checked_query(self.topic)
-        if self.topic_zh is not None:
-            self.topic_zh = checked_query(self.topic_zh)
+        self.check_topics()
         if (self.time_op == "set") != (self.time is not None):
             raise ValueError("time operation mismatch")
         if (self.time_op == "lunar") != (self.lunar_time is not None):
@@ -169,8 +166,28 @@ class TurnPlan(StrictModel):
         if self.reason not in allowed[self.action]:
             raise ValueError("action reason mismatch")
         self.check_clarification()
+        self.check_non_search()
+        if self.browse and (self.action != Action.NEW_SEARCH or self.topic):
+            raise ValueError("browse requires a topicless new search")
+        if self.action == Action.NEW_SEARCH and not (
+            self.topic or self.browse
+        ):
+            raise ValueError("new search needs topic")
+        return self
+
+    def check_topics(self):
+        if self.topic is not None:
+            self.topic = (
+                None
+                if self.reason == "off_topic" and not self.topic.strip()
+                else checked_query(self.topic)
+            )
+        if self.topic_zh is not None:
+            self.topic_zh = checked_query(self.topic_zh)
+
+    def check_non_search(self):
         if self.action in {Action.CLARIFY, Action.REJECT} and (
-            self.topic is not None
+            (self.topic is not None and self.reason != "off_topic")
             or self.topic_zh is not None
             or self.time_op != "keep"
             or self.formats != "keep"
@@ -181,13 +198,6 @@ class TurnPlan(StrictModel):
             or self.place_evidence is not None
         ):
             raise ValueError("non-search cannot change state")
-        if self.browse and (self.action != Action.NEW_SEARCH or self.topic):
-            raise ValueError("browse requires a topicless new search")
-        if self.action == Action.NEW_SEARCH and not (
-            self.topic or self.browse
-        ):
-            raise ValueError("new search needs topic")
-        return self
 
     def check_clarification(self):
         if self.clarification is None:
