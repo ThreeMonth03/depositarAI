@@ -19,6 +19,7 @@ from search.operations.deployment import k3s_release as release
 from search.operations.deployment import k3s_release_commands as commands
 from search.operations.deployment import k3s_release_units as units
 from search.operations.deployment import k3s_release_verify as verify
+from search.operations.shared.paths import repository_root
 from tests.unit.deployment.k3s.test_capacity import scheduled_pod
 
 # This module is also imported under unittest without pytest.
@@ -438,7 +439,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         )
         self.journal = self.root / "refresh.json"
         self.write_binding(REVISION)
-        self.checkout = Path(__file__).resolve().parents[4]
+        self.checkout = repository_root()
         self.rendered = units.render_units(
             self.checkout, Path(sys.executable), self.config
         )
