@@ -1078,15 +1078,18 @@ k3s_release() (
 )
 ```
 
-Helm 升級成功、發行指令將 refresh 紀錄的 `.active.revision` 改為目標 revision 後，
-趁 timer 仍停用，從目標 checkout 執行下列收尾指令。指令確認 checkout 沒有
-未提交修改，且 revision 等於紀錄值（尚無紀錄時用設定中 seed 的 `revision`）。
-確認 user manager 可連線後，才替換內容不同的 unit，執行
-`systemctl --user daemon-reload`，核對已載入的檔案路徑和設定且無 drop-in，再以
-`systemctl --user enable --no-reload --now` 恢復 timer。輸出 `refresh_units=installed`
-或 `refresh_units=unchanged`，收據另記錄 revision 與下次觸發時間。實際設定不符
-或下一次觸發不是 19:30 UTC 時，指令回報失敗且不輸出收據。收尾失敗時，修正原因後重跑同一
-指令。若 Helm 已回復，先驗證原紀錄與路由，再從現役版本的 checkout 執行同一指令恢復原排程。
+Helm 升級成功後，發行指令會把 refresh 紀錄的 `.active.revision` 改成目標
+revision。接著趁 timer 仍停用，在目標 checkout 執行下列收尾指令。指令先確認
+checkout 沒有未提交修改，且 revision 等於紀錄值；還沒有紀錄時，改比對設定中
+seed 的 `revision`。確認連得上 user manager 後，才替換內容不同的 unit，並執行
+`systemctl --user daemon-reload`。重新載入後，指令核對 unit 來自剛安裝的檔案、
+沒有 drop-in，且 `ExecStart`、`WorkingDirectory`、`TimeoutStartSec` 和
+`OnCalendar` 都與 checkout 相同，再以 `systemctl --user enable --no-reload --now`
+啟動 timer。成功時輸出 `refresh_units=installed` 或 `refresh_units=unchanged`，
+收據記錄 revision 與下次觸發時間。載入的設定不符時，timer 維持停用；下次觸發
+不是接下來的 19:30 UTC 時，指令會再停用 timer。兩種情況都回報失敗，不輸出
+收據。修正原因後重跑同一指令。若 Helm 已回復，先驗證原紀錄與路由，再從現役
+版本的 checkout 執行同一指令，恢復原排程。
 
 ```sh
 python3 -B -m search.operations.deployment.k3s_release --refresh-units \
