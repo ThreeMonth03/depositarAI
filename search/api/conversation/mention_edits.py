@@ -165,7 +165,9 @@ class SlotEdits:
         saved = set(previous.include + previous.exclude)
         if widens_format_restriction(self.query):
             named.update(set(previous.include) - negative)
-        withdrawn = named & _permitted_withdrawals(previous, saved, output)
+        withdrawn = named - saved | named & _permitted_withdrawals(
+            previous, saved, output
+        )
         if not withdrawn:
             return self
 

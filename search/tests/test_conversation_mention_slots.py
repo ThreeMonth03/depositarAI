@@ -725,6 +725,26 @@ def test_withdrawal_beyond_slot_limit_is_not_a_missing_inclusion(api):
 @pytest.mark.parametrize(
     "query",
     [
+        "Please lift the spreadsheet restriction",
+        "取消試算表格式限制",
+    ],
+)
+def test_format_withdrawal_of_unsaved_alias_member_is_a_noop(api, query):
+    result = typed_turn(
+        api,
+        query,
+        {"topic": "Tide gauge", "formats": {"include": ["CSV"]}},
+        ["include_add"],
+        action="refine",
+        topic=None,
+    )
+    assert result["state"]["formats"] is None
+    assert result["notices"] == []
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
         "Lift the PNG restriction for 2007 or use PDF for 2013",
         "解除 PNG 的限制於 2007 年，或用 PDF 查 2013 年",
     ],
