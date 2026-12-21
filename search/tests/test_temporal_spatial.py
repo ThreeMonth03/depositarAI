@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from search.catalog import spatial
+from search.catalog import geometry_limits, spatial
 from search.planning.conditions import (
     classify,
     classify_parts,
@@ -209,12 +209,12 @@ class SpatialBudgetTests(unittest.TestCase):
         polygon = {"type": "Polygon", "coordinates": [ring]}
         oversized_polygon = {
             "type": "Polygon",
-            "coordinates": [ring] * (spatial.MAX_POLYGON_HOLES + 2),
+            "coordinates": [ring] * (geometry_limits.MAX_POLYGON_HOLES + 2),
         }
         line = {
             "type": "LineString",
             "coordinates": [[120, 24], [121, 25]]
-            * (spatial.MAX_GEOMETRY_POSITIONS // 2),
+            * (geometry_limits.MAX_GEOMETRY_POSITIONS // 2),
         }
         for extra in (oversized_polygon, line):
             with self.subTest(kind=extra["type"]):

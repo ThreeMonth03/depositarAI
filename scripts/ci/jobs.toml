@@ -112,6 +112,16 @@ scope = "pull_request"
 hosted_events = ["pull_request"]
 local = { command = "python3 -I -S -B scripts/ci/catalog_summary.py" }
 
+[jobs.catalog-recipe]
+environment = "ci-image"
+workflow = "ci"
+job = "core-source"
+step = "Verify the catalog recipe version and sample"
+command = "python3 -B -m scripts.ci.catalog_summary --check"
+container = false
+scope = "pull_request"
+hosted_events = ["pull_request"]
+
 [jobs.public-diff]
 environment = "ci-image"
 workflow = "ci"

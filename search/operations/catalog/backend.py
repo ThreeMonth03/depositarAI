@@ -1,10 +1,8 @@
-"""Prepare an isolated CPU catalog slot; never start or switch a live service.
+"""Prepare an isolated CPU catalog slot without switching live services.
 
-Bootstrap material and the Compose policy are sealed from an exact Git
-revision.
-No research recovery file or host-specific image ID is accepted. Bootstrap may
-use an isolated password-hash helper, but the retrieval services are not
-started.
+Seal bootstrap material and Compose policy from an exact Git revision.
+Reject research recovery files and host-specific image IDs. Bootstrap may run
+an isolated password-hash helper.
 """
 
 from __future__ import annotations
@@ -76,6 +74,7 @@ BUILD_FILES = (
 # and access policy. App/UI/gateway commits do not change this recipe. Keep the
 # original catalog revision on plans, images and journals when reusing data.
 DATA_FILES = (
+    "search/catalog/geometry_limits.py",
     "search/catalog/spatial.py",
     "search/catalog/geo_data/boundaries-0.json.gz.b85",
     "search/catalog/geo_data/regions.json",

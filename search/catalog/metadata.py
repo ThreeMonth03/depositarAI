@@ -64,7 +64,7 @@ _BIDI_CODEPOINTS = frozenset(
 
 
 _SUPPRESSED_TAG_TOKEN_RE = re.compile(
-    r"<\s*(/?)\s*(script|style|noscript)\b[^>]*>", re.IGNORECASE
+    r"<\s*(?:(/)\s*)?(script|style|noscript)\b", re.IGNORECASE
 )
 
 
@@ -125,12 +125,20 @@ class _TextExtractor(HTMLParser):
             # actual raw-element close to handle_endtag.  Requiring exact LIFO
             # closes keeps malformed/unbalanced markup fail-closed; none of
             # this data is ever emitted.
-            for match in _SUPPRESSED_TAG_TOKEN_RE.finditer(data):
-                closing, raw_tag = match.groups()
-                if not closing:
-                    self._suppressed.append(raw_tag.casefold())
+            self._track_raw_openings(data)
             return
         self.parts.append(data)
+
+    def _track_raw_openings(self, data: str) -> None:
+        start = 0
+        while match := _SUPPRESSED_TAG_TOKEN_RE.search(data, start):
+            end = data.find(">", match.end())
+            if end < 0:
+                break
+            closing, raw_tag = match.groups()
+            if not closing:
+                self._suppressed.append(raw_tag.casefold())
+            start = end + 1
 
 
 def _increment(
@@ -506,7 +514,18 @@ def package_identity(
     return dataset_id, slug, dataset_url
 
 
-_LINK_OR_EMAIL = re.compile(r"(?:https?://|www\.)\S+|\S+@\S+", re.I)
+_TEXT_TOKEN = re.compile(r"\S+")
+_LINK = re.compile(r"(?:https?://|www\.)\S+", re.I)
+_EMAIL = re.compile(r"\S+@\S+")
+
+
+def _language_token(match):
+    token = match[0]
+    if _EMAIL.fullmatch(token):
+        return " "
+    return _LINK.sub(" ", token)
+
+
 _LANGUAGE_ORDINAL = re.compile(r"第\s*\d+\s*[号號巻卷]")
 _WORDS = re.compile(r"[a-z]+", re.I | re.ASCII)
 # Distinct function words give stronger evidence than names or loanwords.
@@ -530,8 +549,8 @@ def _infer_language(
     title: str, description: str
 ) -> Optional[InferredLanguage]:
     """Infer Chinese from Han share or English from Latin prose."""
-    title = _LINK_OR_EMAIL.sub(" ", title)
-    description = _LINK_OR_EMAIL.sub(" ", description)
+    title = _TEXT_TOKEN.sub(_language_token, title)
+    description = _TEXT_TOKEN.sub(_language_token, description)
     text = title + " " + description
     letters = [unicodedata.name(char, "") for char in text if char.isalpha()]
     han = sum(name.startswith("CJK ") for name in letters)
@@ -562,7 +581,7 @@ def _language_text_key(text):
 
 
 def _language_sample(text):
-    return _LANGUAGE_ORDINAL.sub(" ", _LINK_OR_EMAIL.sub(" ", text))
+    return _LANGUAGE_ORDINAL.sub(" ", _TEXT_TOKEN.sub(_language_token, text))
 
 
 def _distinct_language_text(title, values):

@@ -227,9 +227,8 @@ install the additional tools from the `lint-ci` group.
 Then run `lint-imports --no-cache` to check the dependency contracts in
 `pyproject.toml`.
 
-Ruff sorts Python imports. The catalog recipe files listed in `ruff.toml`
-keep their existing import blocks until the planned recipe change in #838.
-CI checks changed import lines in these files.
+Ruff sorts Python imports. For files covered by the legacy Compose source
+pin, CI checks changed import lines without requiring unrelated reordering.
 
 Ruff checks unused imports and locals. Vulture checks high-confidence unused
 parameters and unreachable code. With the test lock installed, you can run
@@ -328,9 +327,31 @@ When adding or moving runtime modules, check source inputs, Docker `COPY`,
 per-image ignore files, and imports inside the target images. Keep host
 operator and test helpers out of serving images. If you change catalog data
 formats, projections, or vector recipes, check existing catalog
-compatibility. Builder source and package boundaries are part of the manifest
-and data recipe. Changes to those inputs require a new catalog, import, and
-vector build even when the search documents stay the same.
+compatibility. The retiring Compose bootstrap uses the legacy source pin.
+The k3s refresh encodes `RECIPE_VERSION` in the existing manifest producer
+identity and requires that version when loading a candidate for staging. A
+version change stages a new slot even when the dataset diff is empty. Legacy
+bundles count as version 0. Refresh reuses a document's verified vectors when
+its title and content are unchanged, and refuses to stage when more than 5% of
+documents need recomputation. It does not yet compare the embedding model or
+template (#1157), so change either only with a full rebuild. The previous release's API can read these bundles after a
+Helm rollback. Keep the sealed file and manifest shapes and the reader's
+source-derived validation compatible when changing the writer.
+
+The PR gate compares the offline sample's output with the digest recorded in
+`search/catalog/build/identity.py`. The sample covers CSV and PDF profiles,
+extension evidence, date ranges, inferred labels, geometry limits and
+fallback, and text near the aggregate projection limit. It runs the builder
+and reader, OpenSearch projection and schema, chunking, embedding request
+encoding, and the writer with fixture vectors. The gate also requires a version
+bump for changes to the OpenSearch dictionaries, `opensearch.yml`, or base
+image reference. Query-only behavior and editorial Python and Dockerfile
+edits can keep the current version.
+
+For an intentional recipe change, increment `RECIPE_VERSION` and run
+`python3 -B -m scripts.ci.catalog_recipe_output` to compute the new digest.
+Review the output change before replacing `SAMPLE_SHA256`. Verify full-bundle
+parity or describe intended differences in the PR.
 
 ### Python coverage
 
@@ -459,7 +480,7 @@ directories and job logs in [Dependency graph → Dependabot](https://github.com
 | --- | --- | --- |
 | `web/package.json`, `web/package-lock.json` | Direct versions, resolved transitive versions and npm integrity hashes | Dependabot (`npm`) |
 | `.github/workflows/`, `.github/actions/` | External `uses:` entries pinned to full commit SHAs | Dependabot (`github-actions`) |
-| `deploy/docker/*/Dockerfile` | Base tags and digests in literal `FROM` lines | Dependabot (`docker`) covers every Dockerfile directory. OpenSearch retains its frozen catalog recipe pending #910. |
+| `deploy/docker/*/Dockerfile` | Base tags and digests in literal `FROM` lines | Dependabot (`docker`) covers every Dockerfile directory. |
 | `deploy/k3s/chart/workloads.yaml`, `deploy/k3s/gpu/device-plugin.yaml`, `deploy/charts/observability/values.yaml`, catalog env defaults and edge Compose JSON | Upstream image tags and SHA-256 digests. Built product image digests are supplied with the release. | Update matching pins together in the monthly review. |
 | `dependencies/pyproject.toml`, `dependencies/uv.lock` | Exact Python package versions and SHA-256 artifact hashes. Groups bind each consumer to its interpreter and platform, including the reranker base and the handbook's hashed jieba source exception. | Dependabot (`uv`). Keep hash-checked installs. |
 | `scripts/ci/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, reviewdog, Docker Engine/CLI, containerd, Trivy, Helm and uv versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |

@@ -21,11 +21,13 @@ import pytest
 
 from search.api.retrieval.index import load_binding
 from search.catalog import embedding
+from search.catalog.build import identity
 from search.catalog.bundle import CatalogBundle
 from search.operations.catalog import access, transport, writer
+from search.operations.catalog import policy as catalog_policy
 from search.operations.deployment import k3s_preflight
 from search.operations.deployment import k3s_refresh as refresh
-from search.operations.metadata import sync
+from search.operations.metadata import storage, sync
 from search.transport.http import HTTPResponse, UrllibTransport
 from tests.unit.catalog.test_access import AccessClient
 from tests.unit.catalog.test_existing_service import VECTOR, ShadowIndex
@@ -222,17 +224,22 @@ class ClusterCallTests(unittest.TestCase):
                     self.cluster.target({"slot": "seed"})
 
 
-class RefreshTests(unittest.TestCase):
+class RefreshFixture(unittest.TestCase):
+    document_count = 8
+    seed_recipe_version: int | None = identity.RECIPE_VERSION
+
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         cache = self.root / "cache"
         cache.mkdir(mode=0o700)
-        self.rows = [dataset(i) for i in range(1, 9)]
+        self.rows = [dataset(i) for i in range(1, self.document_count + 1)]
         self.extent(EXTENT_A)
         self.sync = sync.sync
-        seed = self.sync_bundle(cache)
+        seed = self.sync_bundle(
+            storage.CatalogTarget(cache, self.seed_recipe_version)
+        )
         bundle = self.bundle
         self.seed = ShadowIndex(bundle)
         proof = writer.write_documents(
@@ -291,6 +298,7 @@ class RefreshTests(unittest.TestCase):
         self.users = {}
         self.probes = []
         self.patches = []
+        self.embedding_inputs = []
         self.delayed = None
         self.race = self.reject_routed = self.wrong_manifest = False
         self.block_candidate_writes = True
@@ -335,32 +343,6 @@ class RefreshTests(unittest.TestCase):
         )
         self.use_patch(UrllibTransport, "send", self.send)
         self.use_patch(refresh, "read_routed_version", self.routed_version)
-
-    def test_read_only_preflight_does_not_start_a_refresh(self):
-        code, report = self.run_cli("--preflight")
-        self.assertEqual(0, code)
-        self.assertEqual("ready", report["status"])
-        self.assertFalse((self.root / refresh.STATE).exists())
-        self.assertEqual([], self.patches)
-        self.tls_check.assert_called_once_with(self.cluster, self.cfg)
-        self.preflight_client.request.assert_called_once_with(
-            "GET", f"/{self.seed.index}/_mapping"
-        )
-
-    def test_scheduled_refresh_refuses_before_writing_a_journal(self):
-        self.set_window()
-        report = {
-            "status": "blocked",
-            "findings": [{"source": "ca", "code": "certificate_refused"}],
-        }
-        self.tls_check.side_effect = (
-            refresh.k3s_certificates.CertificateRefusal(report)
-        )
-        self.assertEqual(
-            (1, {**report, "idle_api": "skipped"}), self.run_cli()
-        )
-        self.assertFalse((self.root / refresh.STATE).exists())
-        self.assertEqual([], self.patches)
 
     def cluster_at_deadline(self, _cfg, deadline):
         self.cluster.deadline = deadline
@@ -691,6 +673,16 @@ class RefreshTests(unittest.TestCase):
             return HTTPResponse(
                 200, (), json.dumps({"models": models}).encode(), request.url
             )
+        if path == "/api/embed":
+            payload = json.loads(request.body)
+            self.embedding_inputs.extend(payload["input"])
+            data = {
+                "model": embedding.MODEL,
+                "embeddings": [VECTOR] * len(payload["input"]),
+            }
+            return HTTPResponse(
+                200, (), json.dumps(data).encode(), request.url
+            )
         self.assertEqual(
             "Bearer " + KEY, dict(request.headers)["Authorization"]
         )
@@ -766,6 +758,34 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual("seed", state["active"]["slot"])
         self.assertNotIn("pending", state)
         self.assertEqual((SERVICE_IP, "seed", "/readyz"), self.probes[-1])
+
+
+class RefreshTests(RefreshFixture):
+    def test_read_only_preflight_does_not_start_a_refresh(self):
+        code, report = self.run_cli("--preflight")
+        self.assertEqual(0, code)
+        self.assertEqual("ready", report["status"])
+        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertEqual([], self.patches)
+        self.tls_check.assert_called_once_with(self.cluster, self.cfg)
+        self.preflight_client.request.assert_called_once_with(
+            "GET", f"/{self.seed.index}/_mapping"
+        )
+
+    def test_scheduled_refresh_refuses_before_writing_a_journal(self):
+        self.set_window()
+        report = {
+            "status": "blocked",
+            "findings": [{"source": "ca", "code": "certificate_refused"}],
+        }
+        self.tls_check.side_effect = (
+            refresh.k3s_certificates.CertificateRefusal(report)
+        )
+        self.assertEqual(
+            (1, {**report, "idle_api": "skipped"}), self.run_cli()
+        )
+        self.assertFalse((self.root / refresh.STATE).exists())
+        self.assertEqual([], self.patches)
 
     def test_late_start_leaves_seed_and_state_untouched(self):
         self.assertEqual(
@@ -1541,14 +1561,49 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertEqual(standby, self.state()["previous"]["slot"])
 
+    def test_recipe_bump_builds_slot_and_reuses_vectors(self):
+        incumbent = self.cfg["seed"]
+        self.extent(EXTENT_A)
+        old_version = identity.RECIPE_VERSION
+        with (
+            patch.object(identity, "RECIPE_VERSION", old_version + 1),
+            patch.object(refresh, "RECIPE_VERSION", old_version + 1),
+        ):
+            result = self.run_window()
+            unchanged = self.run_window(day=16)
+
+        active = self.state()["active"]
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual(
+            {"added": 0, "missing": 0, "changed": 0}, result["diff"]
+        )
+        self.assertEqual(len(self.rows), result["reused_documents"])
+        self.assertEqual([], self.embedding_inputs)
+        self.assertNotEqual(incumbent["bundle_id"], active["bundle_id"])
+        self.assertNotEqual("seed", active["slot"])
+        index = self.indexes[refresh.release_index(active)]
+        self.assertEqual(len(self.rows), len(index.documents))
+        self.assertEqual("unchanged", unchanged["status"])
+
     def test_reverted_extent_builds_new_index_without_writing_seed(self):
         self.run_window()
+        first = self.state()["active"]
         self.extent(EXTENT_A)
         second = self.run_window(day=16)
         self.assertEqual(len(self.rows), second["reused_documents"])
+        restored = self.state()["active"]
+        self.assertEqual(self.cfg["seed"]["bundle_id"], restored["bundle_id"])
+        self.assertNotEqual(self.seed.index, refresh.release_index(restored))
+
+        self.extent(EXTENT_B)
+        with patch.object(refresh, "retire"):
+            self.run_window(day=17)
         state = self.state()
         active = state["active"]
-        self.assertEqual(self.cfg["seed"]["bundle_id"], active["bundle_id"])
+        self.assertEqual(first["bundle_id"], active["bundle_id"])
+        self.assertNotEqual(
+            refresh.release_index(first), refresh.release_index(active)
+        )
         self.assertNotEqual(self.seed.index, refresh.release_index(active))
         for method, _ in self.seed.calls:
             self.assertNotIn(method, {"PUT", "DELETE"})
@@ -1563,3 +1618,50 @@ class RefreshTests(unittest.TestCase):
         )
         self.assertIsNone(state["previous"])
         self.assertNotIn("pending", state)
+
+
+class LegacyRecipeRefreshTests(RefreshFixture):
+    document_count = 20
+    seed_recipe_version = None
+
+    def test_legacy_recipe_stages_new_slot_with_full_vector_reuse(self):
+        self.assertIsNone(self.bundle.recipe_version)
+        self.extent(EXTENT_A)
+        result = self.run_window()
+
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual(
+            {"added": 0, "missing": 0, "changed": 0}, result["diff"]
+        )
+        self.assertEqual(identity.RECIPE_VERSION, self.bundle.recipe_version)
+        self.assertNotEqual("seed", self.state()["active"]["slot"])
+        self.assertEqual(self.document_count, result["reused_documents"])
+        self.assertEqual([], self.embedding_inputs)
+
+    def test_legacy_recipe_recomputes_only_the_changed_embedding_input(self):
+        self.extent(EXTENT_A)
+        self.rows[0]["title"] = "Revised dataset title"
+        result = self.run_window()
+
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual(self.document_count - 1, result["reused_documents"])
+        changed = self.bundle.documents[0]
+        self.assertEqual(self.rows[0]["id"], changed["dataset_id"])
+        self.assertEqual(
+            [embedding.document_text(changed["title"], changed["content"])],
+            self.embedding_inputs,
+        )
+
+    def test_legacy_recipe_refuses_recomputation_above_five_percent(self):
+        self.extent(EXTENT_A)
+        self.rows[0]["title"] = "Revised first title"
+        self.rows[1]["notes"] = "Revised second dataset notes"
+        with self.assertRaisesRegex(
+            catalog_policy.RuntimeError, "catalog_shadow_cache_miss_limit"
+        ):
+            self.run_window()
+
+        self.assert_rolled_back()
+        self.assertEqual([], self.patches)
+        self.assertEqual([], self.embedding_inputs)
+        self.assertEqual({self.seed.index}, self.indexes.keys())

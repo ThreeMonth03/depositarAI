@@ -1,12 +1,17 @@
-"""Bind metadata output to the complete reviewed builder sources."""
+"""Identify the versioned and legacy catalog recipes."""
 
 import hashlib
 from pathlib import Path
 
+from search.catalog.policy import MAX_RECIPE_VERSION
 from search.catalog.spatial import TABLE_FILES
 
 from . import codec, policy
 
+RECIPE_VERSION = 1
+SAMPLE_SHA256 = (
+    "cdd3df8db5bccf85528d7d76720d27e6fca345eabff3da525edb53a8207b69de"
+)
 
 SOURCE_FILES = tuple(
     sorted(
@@ -23,6 +28,7 @@ SOURCE_FILES = tuple(
             "search/catalog/build/normalize.py",
             "search/catalog/regions.py",
             "search/catalog/region_data/places.tsv",
+            "search/catalog/geometry_limits.py",
             "search/catalog/spatial.py",
             *TABLE_FILES,
             "search/catalog/build/codec.py",
@@ -35,6 +41,16 @@ SOURCE_FILES = tuple(
     )
 )
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def validate_recipe_version(version):
+    """Admit the current recipe and the legacy source-identified producer."""
+    if version is not None and (
+        type(version) is not int
+        or not 1 <= version <= MAX_RECIPE_VERSION
+        or version != RECIPE_VERSION
+    ):
+        raise policy.BundleError("catalog recipe version is invalid")
 
 
 def source_digest() -> str:

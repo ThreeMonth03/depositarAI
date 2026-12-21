@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import calendar
-from dataclasses import dataclass
-from datetime import date
-from functools import cached_property
 import gzip
 import hashlib
 import html
 import os
-from pathlib import Path
 import re
 import stat
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from datetime import date
+from functools import cached_property
+from pathlib import Path
 from types import MappingProxyType
 from typing import (
     Any,
@@ -22,24 +26,20 @@ from typing import (
     Optional,
     Tuple,
 )
-import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
 
+from . import formats as format_contract
+from . import resources as resource_contract
+from . import spatial
 from .codec import _canonical_json, _exact_int, _exact_json_equal, _strict_json
 from .errors import BundleError, ProtocolError
-from . import formats as format_contract
 from .metadata import (
     ARRAY_LIMITS,
     STRING_LIMITS,
     MetadataError,
     normalize_package,
 )
-from . import resources as resource_contract
-from . import spatial
 from .policy import (
-    BUNDLE_BUILDER_NAME,
+    _BIDI_CONTROLS,
     CATALOG_FIELDS,
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
@@ -48,11 +48,12 @@ from .policy import (
     MAX_DOCUMENTS,
     MAX_INFERRED_REGIONS,
     SHA256_RE,
-    _BIDI_CONTROLS,
+    bundle_recipe_version,
     catalog_label,
-    effective_languages,
     derived_coverage,
+    effective_languages,
     inferred_region_text,
+    valid_bundle_builder,
 )
 
 MANIFEST_NAME = "bundle-manifest.json"
@@ -688,17 +689,6 @@ def _manifest_header_valid(
     )
 
 
-def _manifest_builder_valid(builder: Any) -> bool:
-    return (
-        isinstance(builder, Mapping)
-        and set(builder) == {"name", "source_sha256", "python_minimum"}
-        and builder.get("name") == BUNDLE_BUILDER_NAME
-        and isinstance(builder.get("source_sha256"), str)
-        and SHA256_RE.fullmatch(builder["source_sha256"]) is not None
-        and builder.get("python_minimum") == "3.9"
-    )
-
-
 def _manifest_counters_valid(manifest: Mapping[str, Any]) -> bool:
     counters = manifest.get("normalization_counters")
     return (
@@ -739,7 +729,7 @@ def _validate_manifest_values(
 ) -> None:
     if not (
         _manifest_header_valid(manifest, directory)
-        and _manifest_builder_valid(manifest.get("builder"))
+        and valid_bundle_builder(manifest.get("builder"))
         and _exact_json_equal(manifest.get("policy"), CATALOG_MANIFEST_POLICY)
         and _manifest_counters_valid(manifest)
     ):
@@ -1222,14 +1212,14 @@ def file_years(names: List[Any], modified: Any) -> Tuple[int, ...]:
 
 # Republic of China (民國) year N is Western year N + 1911.
 ROC_OFFSET = 1911
-_ROC_TO = r"\s*[~\-〜–—至到]\s*"
+_ROC_TO = r"[~\-〜–—至到]"
 # Leftmost first: a range (108~109年度, 104-111年), a year with its month
 # or day (114年5月, 110年1月14日), a fiscal year (111年度) or a bare year
 # (113年-...). A number after a digit, letter, ".", "+" or "第" is a
 # chainage (1K+450), a code or an ordinal, not a year.
 _ROC_PERIOD = re.compile(
     r"(?<![0-9A-Za-z.+第])(?P<roc>民國\s*)?(?P<year>[0-9]{2,3})\s*(?:"
-    r"(?:年度?)?" + _ROC_TO + r"(?:民國\s*)?(?P<until>[0-9]{2,3})\s*年"
+    r"(?:年度?\s*)?" + _ROC_TO + r"\s*(?:民國\s*)?(?P<until>[0-9]{2,3})\s*年"
     r"(?P<fiscal_until>度)?"
     r"|年\s*(?P<month>[0-9]{1,2})\s*月(?:\s*(?P<day>[0-9]{1,2})\s*日)?"
     r"(?P<months>\s*(?:[及和與、,]|" + _ROC_TO + r")\s*[0-9]{1,2}\s*月)?"
@@ -1522,6 +1512,7 @@ class CatalogBundle:
     documents: Tuple[Mapping[str, Any], ...]
     by_url: Mapping[str, Mapping[str, Any]]
     condition_metadata: Mapping[str, Mapping[str, Any]]
+    recipe_version: Optional[int] = None
 
     @cached_property
     def condition_values(self) -> Mapping[str, frozenset[str]]:
@@ -1562,6 +1553,7 @@ class CatalogBundle:
         expected_manifest_sha256: str,
         operator_uid: Optional[int] = None,
         verify_membership: bool = True,
+        expected_recipe_version: Optional[int] = None,
     ) -> "CatalogBundle":
         if SHA256_RE.fullmatch(expected_manifest_sha256 or "") is None:
             raise BundleError("expected manifest digest is malformed")
@@ -1570,6 +1562,13 @@ class CatalogBundle:
         _assert_sealed_directory(directory, uid)
         manifest = _read_manifest(directory, uid, expected_manifest_sha256)
         _validate_manifest_values(manifest, directory)
+        recipe_version = bundle_recipe_version(
+            manifest["builder"]["source_sha256"]
+        )
+        if expected_recipe_version is not None and not _exact_json_equal(
+            recipe_version, expected_recipe_version
+        ):
+            raise BundleError("catalog bundle recipe version mismatch")
         _verify_bundle_identity(manifest)
         artifact_lines = _load_artifact_lines(directory, uid, manifest)
         documents, by_url, condition_metadata = _load_documents(
@@ -1582,4 +1581,5 @@ class CatalogBundle:
             documents=documents,
             by_url=MappingProxyType(by_url),
             condition_metadata=MappingProxyType(condition_metadata),
+            recipe_version=recipe_version,
         )

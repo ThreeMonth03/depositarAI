@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from calendar import monthrange
-from datetime import date
 import re
-from typing import Literal, get_args
 import unicodedata
-
+from calendar import monthrange
+from collections.abc import Mapping
+from datetime import date
+from typing import Literal, get_args
 
 CATALOG_LABEL = "depositar-public-dataset"
 
@@ -162,11 +162,40 @@ def derived_coverage(corpus):
 
 MAX_CATALOG_LABEL = 512
 MAX_FACET_OPTIONS = 32
-_CATALOG_LINK = re.compile(
-    r"\b(?:[a-z][a-z0-9+.-]*://|mailto:|www\.)"
-    r"|\b(?:[a-z0-9-]+\.)+[a-z]{2,63}\b",
-    re.IGNORECASE | re.ASCII,
-)
+_LINK_FLAGS = re.IGNORECASE | re.ASCII
+_LINK_PREFIX = re.compile(r"\b(?:mailto:|www\.)", _LINK_FLAGS)
+_SCHEME_TOKEN = re.compile(r"[a-z0-9+.-]+", _LINK_FLAGS)
+_SCHEME_START = re.compile(r"\b[a-z]", _LINK_FLAGS)
+_DOMAIN_LABEL = re.compile(r"[a-z0-9-]+", _LINK_FLAGS)
+_DOMAIN_START = re.compile(r"\b[a-z0-9-]", _LINK_FLAGS)
+_DOMAIN_SUFFIX = re.compile(r"[a-z]{2,63}\b", _LINK_FLAGS)
+
+
+def _contains_domain(value):
+    previous_end = -2
+    has_prefix = False
+    for label in _DOMAIN_LABEL.finditer(value):
+        start, end = label.span()
+        continues = start == previous_end + 1 and value[previous_end] == "."
+        if continues and has_prefix and _DOMAIN_SUFFIX.match(value, start):
+            return True
+        has_prefix = (continues and has_prefix) or bool(
+            _DOMAIN_START.search(value, start, end)
+        )
+        previous_end = end
+    return False
+
+
+def _contains_link(value):
+    return (
+        _LINK_PREFIX.search(value) is not None
+        or any(
+            value.startswith("://", token.end())
+            and _SCHEME_START.search(value, *token.span())
+            for token in _SCHEME_TOKEN.finditer(value)
+        )
+        or _contains_domain(value)
+    )
 
 
 def catalog_label(value):
@@ -184,7 +213,7 @@ def catalog_label(value):
         and "@" not in value
         and "[email removed]" not in value
         and "...[truncated]" not in value
-        and not _CATALOG_LINK.search(value)
+        and not _contains_link(value)
     )
 
 
@@ -195,6 +224,35 @@ MAX_INVENTORY_PAGE = 100
 
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+# Older readers check the producer identity's shape and include it in the
+# bundle ID. Reserve a namespace in that field for versioned producers.
+_RECIPE_PREFIX = b"depositar-recipe-version".hex()
+MAX_RECIPE_VERSION = 2**64 - 1
+
+
+def recipe_source_identity(version: int) -> str:
+    """Encode a recipe version in the legacy manifest's producer field."""
+    return f"{_RECIPE_PREFIX}{version:016x}"
+
+
+def bundle_recipe_version(source_identity: str) -> int | None:
+    """Read the version from a validated producer identity."""
+    if source_identity.startswith(_RECIPE_PREFIX):
+        return int(source_identity[len(_RECIPE_PREFIX) :], 16)
+    return None
+
+
+def valid_bundle_builder(builder) -> bool:
+    return (
+        isinstance(builder, Mapping)
+        and set(builder) == {"name", "source_sha256", "python_minimum"}
+        and builder.get("name") == BUNDLE_BUILDER_NAME
+        and isinstance(builder.get("source_sha256"), str)
+        and SHA256_RE.fullmatch(builder["source_sha256"]) is not None
+        and bundle_recipe_version(builder["source_sha256"]) != 0
+    )
 
 
 NONCE_RE = re.compile(r"^[0-9a-f]{12}$")

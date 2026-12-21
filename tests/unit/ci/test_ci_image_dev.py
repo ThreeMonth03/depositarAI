@@ -384,6 +384,7 @@ def test_source_receipt_accounts_for_pr_only_checks(
     jobs = ci_job.manifest(ROOT)
     steps = {
         "catalog-summary": {"outcome": pr_outcome},
+        "catalog-recipe": {"outcome": pr_outcome},
         "public-diff": {"outcome": pr_outcome},
         "core-source": {"outcome": source_outcome},
     }

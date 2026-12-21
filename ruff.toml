@@ -32,7 +32,7 @@ line-ending = "auto"
 docstring-code-format = false
 
 [lint.per-file-ignores]
-# Catalog recipe bytes stay pinned until the planned recipe change (#838).
+# The legacy Compose source pin still covers these catalog recipe files.
 # The changed-line import check still covers these blocks.
 "deploy/docker/opensearch/opensearch_healthcheck.py" = ["I001"]
 "scripts/read_env.py" = ["I001"]

@@ -147,6 +147,43 @@ class IndexFilterTests(unittest.TestCase):
                 document = evidence_document(resource(upload(filename), label))
                 self.assertEqual(expected, supplemental_formats(document))
 
+    def test_mixed_filters_keep_partial_endpoint_and_suffix_exclusion(self):
+        url = "https://example.test/dataset/surveys"
+        conditions = {
+            "time": {"start": "2020", "end": "2020"},
+            "formats": formats(["HEIC"]),
+            "extensions": formats(["txt"], exclude=["gz"]),
+        }
+        for suffix, expected in (("txt", "match"), ("gz", "outside")):
+            with self.subTest(suffix=suffix):
+                document = evidence_document(
+                    resource(upload("survey.txt")),
+                    resource(upload(f"photo.{suffix}")),
+                    resource(upload("thumbnail.heic")),
+                    end="2020-06",
+                )
+                state = classify(
+                    project(document),
+                    conditions,
+                    declared=supplemental_formats(document),
+                )
+                self.assertEqual(expected, state)
+                flat = {
+                    f"{index.FIELD}.{key}": value
+                    for key, value in index.metadata(
+                        document, "a" * 64
+                    ).items()
+                }
+                flat["url"] = url
+                compiled = compile_filters(
+                    conditions, format_urls={"HEIC": [url]}
+                )
+                for name in ("match", "outside"):
+                    self.assertEqual(
+                        expected == name,
+                        evaluate(compiler._translate(compiled[name]), flat),
+                    )
+
     def test_catalog_filters_run_before_each_branch_limit(self):
         fields = index.mapping()["properties"][index.FIELD]["properties"]
         for field in ("publisher", "data_type", "language"):

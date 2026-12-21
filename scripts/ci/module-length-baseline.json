@@ -27,7 +27,7 @@
       "<module>": 1585
     },
     "search/operations/catalog/backend.py": {
-      "<module>": 1297
+      "<module>": 1296
     },
     "search/operations/catalog/client_lease.py": {
       "<module>": 1194
@@ -39,7 +39,7 @@
       "<module>": 1124
     },
     "search/operations/metadata/sync.py": {
-      "<module>": 1356
+      "<module>": 1355
     },
     "search/request_policy.py": {
       "<module>": 1387
