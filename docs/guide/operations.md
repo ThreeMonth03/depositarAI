@@ -543,10 +543,12 @@ release、catalog manifest 和具認證的 readiness 後再繼續。
    readiness、查詢及入口健康後，再由協調者恢復辦公室入口。依 #31 的
    無備份決議，session、額度及挑戰狀態都從空卷開始，訪客需重新取得挑戰
    通行與 session。
-4. 用這次收據填寫[初始 refresh 設定](#k3s-refresh-retention)並使用新的
-   refresh root。設定的 `bundle_path` 給操作帳號讀取，seed PVC 提供 API
-   唯讀查詢。核對已路由的 seed 後，執行[發行收尾指令](#k3s-release-transaction)
-   安裝排程。以排程結果、authenticated readiness 及目前路由核對首次 refresh。
+4. 用這次收據填寫[初始 refresh 設定](#k3s-refresh-retention)，並使用新的
+   refresh root。操作帳號讀取設定中的 `bundle_path`，API 從 seed PVC 唯讀查詢。
+   核對已路由的 seed 後，在 seed `revision` 的 checkout 執行
+   [發行收尾指令](#k3s-release-transaction)安裝排程。此時還沒有 refresh 紀錄，
+   指令改用設定中 seed 的 `revision` 核對 checkout。首次 refresh 以排程結果、
+   authenticated readiness 及目前路由核對。
 
 <a id="k3s-bootstrap-rehearsal"></a>
 
@@ -966,11 +968,14 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 
 #### Release 交易與 refresh 憑證預檢
 
-1. 已啟用 refresh 的站台須避開每日 19:25–20:48 UTC 排除時段。停用 timer，
-   確認 refresh service 已結束，再持有站台 lease 與同一 refresh root 的
-   目錄鎖直到發行完成。以 refresh 帳號從目標 checkout 執行，設定
-   `REFRESH_PYTHON` 和 `REFRESH_CONFIG` 的絕對路徑，將設定的 `root` 傳給下列函式。
-   預檢會比對已安裝的 unit、列出不同的指令和檔案。
+1. 已啟用 refresh 的站台，發行須避開每日 19:25–20:48 UTC。先停用 timer，
+   確認 refresh service 已結束，再取得站台 lease 和同一 refresh root 的
+   目錄鎖，持有到發行收尾完成。以 refresh 帳號在目標 checkout 執行下列函式：
+   `REFRESH_PYTHON` 和 `REFRESH_CONFIG` 設為 refresh service 所用 Python 與
+   設定檔的絕對路徑，第三個參數傳入設定中的 `root`。函式先比對已安裝的
+   service 和 timer，內容不同的 unit 列在 `refresh_unit_drift`，附上不同的
+   `OnCalendar`、`TimeoutStartSec`、`WorkingDirectory` 或 `ExecStart` 及
+   `bytes`。這項比對只回報差異，不修改 unit，也不中止發行。
 2. Release 的 `cutover.refreshSlot` 須與 refresh 紀錄的 `.active.slot` 及
    現役 `conversation-api` Service 的 `depositarai-catalog-slot` selector
    一致。函式從紀錄取值，使用同一組 Helm 選項渲染及升級。紀錄缺失、
@@ -1073,11 +1078,15 @@ k3s_release() (
 )
 ```
 
-Helm 升級成功並將 refresh binding 移到目標版本後，保持 timer 暫停，執行
-下列發行收尾指令。指令會核對 binding 的版本、更新有差異的 unit、恢復排程，
-並在收據記錄 `refresh_units=installed|unchanged` 與下次觸發時間。
-收尾失敗時先修正原因，再重跑收尾。若 Helm 已回復，先驗證原 binding 與路由，
-再恢復原排程。
+Helm 升級成功、發行指令將 refresh 紀錄的 `.active.revision` 改為目標 revision 後，
+趁 timer 仍停用，從目標 checkout 執行下列收尾指令。指令確認 checkout 沒有
+未提交修改，且 revision 等於紀錄值（尚無紀錄時用設定中 seed 的 `revision`）。
+確認 user manager 可連線後，才替換內容不同的 unit，執行
+`systemctl --user daemon-reload`，核對已載入的檔案路徑和設定且無 drop-in，再以
+`systemctl --user enable --no-reload --now` 恢復 timer。輸出 `refresh_units=installed`
+或 `refresh_units=unchanged`，收據另記錄 revision 與下次觸發時間。實際設定不符
+或下一次觸發不是 19:30 UTC 時，指令回報失敗且不輸出收據。收尾失敗時，修正原因後重跑同一
+指令。若 Helm 已回復，先驗證原紀錄與路由，再從現役版本的 checkout 執行同一指令恢復原排程。
 
 ```sh
 python3 -B -m search.operations.deployment.k3s_release --refresh-units \
@@ -1738,9 +1747,11 @@ and require its mount before starting the refresh service.
   CA 檔和索引連線。先驗收節點到兩個後端與 API 的私有路徑。
   同一 root 的 flock 涵蓋準備、等候及切換。維護者須停用 timer、確認 service
   結束並取得同一目錄鎖後才執行 Helm 或 staging。
-- 依[發行收尾流程](#k3s-release-transaction)安裝 user units，核對下次觸發為
-  UTC 19:30。排程在 19:32 起拒絕啟動，service 以非零狀態結束並輸出
-  `outside_start_window`。
+- 以[發行收尾指令](#k3s-release-transaction)安裝 user unit，確認收據的下次
+  觸發時間是 19:30 UTC。Timer 啟動的 service 帶有 `--scheduled`，在
+  19:30–19:32 UTC 之外啟動時不執行 refresh，輸出 `failed` 與
+  `outside_start_window`，以退出碼 1 結束，unit 記為失敗。不帶
+  `--scheduled` 的手動執行仍回報 `skipped`，退出碼為 0。
   `TimeoutStartSec=76min` 從 service 啟動起算，涵蓋兩階段、等候與收尾。
   準備階段最長 65 分鐘，20:35 前完成雙掃描一致性檢查、bundle 與索引驗證，
   並確認 standby 完全就緒。20:40 UTC 開始五分鐘切換窗口。重新確認 standby，
