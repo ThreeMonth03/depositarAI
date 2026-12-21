@@ -168,6 +168,16 @@ step = "Check core Python syntax"
 command = "python3 scripts/ci/search_syntax.py"
 container = false
 
+[jobs.geo-maintenance]
+suites = ["pytest/geo-maintenance"]
+environment = "ci-image"
+workflow = "ci"
+job = "core-host"
+step = "Run offline geo maintenance tests"
+command = "bash scripts/ci/run-pytest.sh --ci-test-suite=geo-maintenance tests/unit/catalog -m geo_maintenance"
+container = false
+profile = "typecheck"
+
 [jobs.catalog-compose]
 workflow = "ci"
 job = "core-host-docker"
@@ -293,6 +303,7 @@ hosted_event_guard = "job"
 profile = "coverage-report"
 needs = [
   "core-unit",
+  "geo-maintenance",
   "core-host-tests",
   "core-host-contracts",
   "core-host-runtime",

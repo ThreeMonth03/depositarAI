@@ -204,13 +204,22 @@ class ModelIdentityTests(unittest.TestCase):
         model.verify_model(self.directory)
 
     def test_verified_snapshot_uses_local_bpe_and_eager_fp32(self):
-        torch = Mock()
-        torch.cuda.device_count.return_value = 1
-        torch.cuda.is_available.return_value = True
-        transformers = Mock()
-        load_tokenizer = transformers.TokenizersBackend.from_pretrained
-        model_loader = transformers.AutoModelForSequenceClassification
-        load_model = model_loader.from_pretrained
+        torch = SimpleNamespace(
+            cuda=SimpleNamespace(
+                is_available=lambda: True, device_count=lambda: 1
+            ),
+            float32=object(),
+            set_num_threads=Mock(),
+            set_num_interop_threads=Mock(),
+            inference_mode=Mock(),
+        )
+        load_tokenizer, load_model = Mock(), Mock()
+        transformers = SimpleNamespace(
+            TokenizersBackend=SimpleNamespace(from_pretrained=load_tokenizer),
+            AutoModelForSequenceClassification=SimpleNamespace(
+                from_pretrained=load_model
+            ),
+        )
         cuda_model = load_model.return_value.eval.return_value.to.return_value
         cuda_model.parameters.return_value = []
         with (
@@ -230,6 +239,17 @@ class ModelIdentityTests(unittest.TestCase):
             attn_implementation="eager",
             use_safetensors=True,
         )
+
+    def test_incomplete_gpu_dependencies_fail_before_loading_the_model(self):
+        with (
+            patch.dict(
+                "sys.modules",
+                torch=SimpleNamespace(),
+                transformers=SimpleNamespace(),
+            ),
+            self.assertRaisesRegex(TypeError, "incompatible reranker"),
+        ):
+            model.Ranker(self.directory)
 
     def test_modified_artifact_is_rejected_before_model_loading(self):
         for name, content in self.artifacts.items():

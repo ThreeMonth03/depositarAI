@@ -6,15 +6,18 @@ Transport failures use fixed, sanitized diagnostic strings.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from functools import partial
-from http.client import HTTPConnection
 import math
 import socket
 import time
-from typing import Any, Optional, Protocol
 import urllib.error
 import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
+from http.client import HTTPConnection
+from typing import Any, Optional, Protocol
+
+_BodyReader = Optional[Callable[[int], bytes]]
 
 
 @dataclass(frozen=True)
@@ -123,7 +126,7 @@ class UrllibTransport:
             ):
                 raise OSError("cannot enforce Ollama transport deadline")
             socket.settimeout(max(0.001, remaining))
-            read1 = getattr(read_response, "read1", None)
+            read1 = getattr(read_response, "read1", None)  # type: _BodyReader
             if not callable(read1):
                 raise OSError("cannot enforce bounded Ollama body reads")
             part = read1(min(64 * 1024, max_bytes + 1 - body_size))

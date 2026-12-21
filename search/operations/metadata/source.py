@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-from concurrent.futures import Future
 import hashlib
 import http.client
 import json
 import math
 import socket
 import ssl
-from threading import Thread
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from concurrent.futures import Future
+from threading import Thread
 
 from search.catalog import metadata
 from search.catalog.build import codec, policy
 from search.operations.shared.bounded_http import AbortableConnection
-
 
 ENDPOINT = "https://data.depositar.io/api/3/action/package_search"
 MAX_PAGE_BYTES = 8 * 1024**2
@@ -538,12 +538,14 @@ def _compare_scans(first, first_digest, second, checks, show, unconfirmed):
 def stable_download(deadline, fetch=None, *, reconciliation=None):
     if reconciliation is None:
         reconciliation = Reconciliation()
-    show = None
+    show: Callable[[str], object] | None = None
     if fetch is None:
         fetch, fetch_package = _paced_fetches()
 
-        def show(identifier):
+        def fetch_one(identifier):
             return fetch_package(identifier, deadline)
+
+        show = fetch_one
 
     first_oversized, second_oversized = set(), set()
     first, first_check = collect(
@@ -556,7 +558,7 @@ def stable_download(deadline, fetch=None, *, reconciliation=None):
             fetch, deadline, oversized_ids=second_oversized
         )
     except (ValueError, OSError, http.client.HTTPException) as error:
-        error.count_checks = checks
+        vars(error)["count_checks"] = checks
         raise
     checks.append(second_check)
     if first_oversized != second_oversized:

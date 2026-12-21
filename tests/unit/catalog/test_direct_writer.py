@@ -465,6 +465,28 @@ class ContractTests(unittest.TestCase):
                 ):
                     writer._index(client, index, "a" * 64)
 
+    def test_index_write_rejects_missing_response_items(self):
+        client = Mock()
+        client.request.return_value = (200, {"errors": False})
+        with self.assertRaisesRegex(ValueError, "mget_count_mismatch"):
+            list(writer._existing(client, "index", ["id"]))
+        with self.assertRaisesRegex(ValueError, "bulk_response_invalid"):
+            writer._bulk(client, "index", ["id"], b"")
+
+    def test_index_write_rejects_mismatched_response_counts(self):
+        client = Mock()
+        client.request.return_value = (200, {"docs": []})
+        with self.assertRaisesRegex(
+            CatalogRuntimeError, "^catalog_direct_mget_count_mismatch$"
+        ):
+            list(writer._existing(client, "index", ["id"]))
+
+        client.request.return_value = (200, {"errors": False, "items": []})
+        with self.assertRaisesRegex(
+            CatalogRuntimeError, "^catalog_direct_bulk_response_invalid$"
+        ):
+            writer._bulk(client, "index", ["id"], b"")
+
     def test_mget_requires_source_for_found_document(self):
         client = Mock()
         client.request.return_value = (

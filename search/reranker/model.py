@@ -3,11 +3,14 @@
 import hashlib
 import time
 from collections import deque
-from contextlib import nullcontext
+from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
+from importlib import import_module
 from math import ceil
 from pathlib import Path
 from time import perf_counter_ns
+from typing import Protocol, Self, TypedDict, Unpack, runtime_checkable
 
 from .contract import INFERENCE_BUDGET_S, MODEL_SHA256, prompt, rank_scores
 
@@ -42,6 +45,112 @@ MODEL_HASHES = {
 }
 
 
+class _Tensor(Protocol):
+    @property
+    def device(self) -> object: ...
+    def to(self, device: str) -> Self: ...
+    def view(self, size: int) -> Self: ...
+    def sum(self) -> Self: ...
+    def item(self) -> object: ...
+    def cpu(self) -> Self: ...
+    def tolist(self) -> list[float]: ...
+
+
+class _CUDA(Protocol):
+    OutOfMemoryError: type[RuntimeError]
+
+    def is_available(self) -> bool: ...
+    def device_count(self) -> int: ...
+
+
+@runtime_checkable
+class _Torch(Protocol):
+    cuda: _CUDA
+    float32: object
+
+    def set_num_threads(self, count: int) -> None: ...
+    def set_num_interop_threads(self, count: int) -> None: ...
+    def inference_mode(self) -> AbstractContextManager[object]: ...
+
+
+class _Tokenizer(Protocol):
+    pad_token: str | None
+    eos_token: str | None
+    pad_token_id: int | None
+
+    def __call__(
+        self,
+        texts: list[str],
+        *,
+        padding: bool,
+        padding_side: str,
+        truncation: bool,
+        max_length: int,
+        return_tensors: str,
+    ) -> Mapping[str, _Tensor]: ...
+
+
+class _ModelConfig(Protocol):
+    use_cache: bool
+    pad_token_id: int | None
+
+
+class _ModelOutput(Protocol):
+    logits: _Tensor
+
+
+class _Model(Protocol):
+    config: _ModelConfig
+
+    def eval(self) -> Self: ...
+    def to(self, device: str) -> Self: ...
+    def parameters(self) -> Iterable[_Tensor]: ...
+    def __call__(
+        self, *, use_cache: bool, **batch: _Tensor
+    ) -> _ModelOutput: ...
+
+
+class _TokenizerLoadOptions(TypedDict):
+    local_files_only: bool
+
+
+class _ModelLoadOptions(_TokenizerLoadOptions):
+    trust_remote_code: bool
+    dtype: object
+    attn_implementation: str
+    use_safetensors: bool
+
+
+@runtime_checkable
+class _TokenizerFactory(Protocol):
+    def from_pretrained(
+        self, directory: str | Path, **_options: Unpack[_TokenizerLoadOptions]
+    ) -> _Tokenizer: ...
+
+
+@runtime_checkable
+class _ModelFactory(Protocol):
+    def from_pretrained(
+        self, directory: str | Path, **_options: Unpack[_ModelLoadOptions]
+    ) -> _Model: ...
+
+
+def _load_dependencies() -> tuple[_Torch, _TokenizerFactory, _ModelFactory]:
+    # These packages belong to the pinned GPU image. Check its entry points
+    # when starting the ranker, leaving host-side tools free of CUDA imports.
+    torch = import_module("torch")
+    transformers = import_module("transformers")
+    tokenizer = getattr(transformers, "TokenizersBackend", None)
+    model = getattr(transformers, "AutoModelForSequenceClassification", None)
+    if (
+        not isinstance(torch, _Torch)
+        or not isinstance(tokenizer, _TokenizerFactory)
+        or not isinstance(model, _ModelFactory)
+    ):
+        raise TypeError("incompatible reranker dependencies")
+    return torch, tokenizer, model
+
+
 def verify_model(directory):
     for name, expected in MODEL_HASHES.items():
         digest = hashlib.sha256()
@@ -62,11 +171,7 @@ class Ranker:
         verify_model(
             directory
         )  # Includes local custom code; before loading it.
-        import torch
-        from transformers import (
-            AutoModelForSequenceClassification,
-            TokenizersBackend,
-        )
+        torch, tokenizer_factory, model_factory = _load_dependencies()
 
         if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
             raise RuntimeError("exactly one GPU required; no CPU fallback")
@@ -74,13 +179,13 @@ class Ranker:
         torch.set_num_threads(8)
         torch.set_num_interop_threads(1)
         # The snapshot supplies a BPE tokenizer JSON and needs no AutoConfig.
-        self.tokenizer = TokenizersBackend.from_pretrained(
+        self.tokenizer = tokenizer_factory.from_pretrained(
             directory, local_files_only=True
         )
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
         self.model = (
-            AutoModelForSequenceClassification.from_pretrained(
+            model_factory.from_pretrained(
                 directory,
                 local_files_only=True,
                 trust_remote_code=True,

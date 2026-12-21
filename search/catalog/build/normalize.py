@@ -106,7 +106,7 @@ def _bounded_join(
 
 
 def resource_profile_content(
-    file_format: str,
+    file_format: object,
     *,
     name: str,
     columns: List[str],

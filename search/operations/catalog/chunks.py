@@ -85,6 +85,7 @@ def validate(content_chunks, vectors, original_content):
         if (
             type(item) is not dict
             or set(item) != {"vector"}
+            or type(vector) is not list
             or not valid_vector(vector)
         ):
             raise ValueError("catalog_chunk_vectors_invalid")

@@ -50,6 +50,7 @@ SHARED_SESSIONS = "search/tests/test_shared_sessions.py"
 # Mirror Make and CI selection. web/all also covers its narrower OSS shards.
 PYTEST_PROFILES = (
     ("unit", "tests/", "unit"),
+    ("geo-maintenance", "tests/unit/catalog/", "geo_maintenance"),
     ("performance", "tests/integration/", "performance"),
     (
         "integration/core",

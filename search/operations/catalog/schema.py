@@ -102,7 +102,7 @@ def index_definition():
             "parameters": {"m": 16, "ef_construction": 100},
         },
     }
-    properties = {
+    properties: dict[str, dict[str, object]] = {
         field: {"type": "keyword"}
         for field in (
             "dataset_id",

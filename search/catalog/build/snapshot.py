@@ -1,5 +1,7 @@
 """Read one bounded private JSONL snapshot without network access."""
 
+from __future__ import annotations
+
 import gzip
 import json
 import os
@@ -11,9 +13,7 @@ from typing import (
     Tuple,
 )
 
-from . import codec
-from . import policy
-from . import storage
+from . import codec, policy, storage
 
 
 def _check_line_admission(
@@ -63,7 +63,7 @@ def _decode_record(line: bytes, line_number: int) -> Dict[str, Any]:
     return value
 
 
-def _read_records(stream: BinaryIO) -> List[Dict[str, Any]]:
+def _read_records(stream: BinaryIO | gzip.GzipFile) -> list[dict[str, Any]]:
     records: List[Dict[str, Any]] = []
     expanded = 0
     line_number = 0
@@ -92,7 +92,7 @@ def _source_stat_key(value: os.stat_result) -> Tuple[int, ...]:
 def load_source(path: str) -> List[Dict[str, Any]]:
     descriptor, initial = storage._safe_source_fd(path)
     raw = os.fdopen(descriptor, "rb", closefd=True)
-    stream: BinaryIO
+    stream: BinaryIO | gzip.GzipFile
     if path.casefold().endswith(".gz"):
         stream = gzip.GzipFile(fileobj=raw, mode="rb")
     else:

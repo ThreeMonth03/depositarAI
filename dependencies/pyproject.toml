@@ -120,7 +120,15 @@ checkout = [
     "pytest-xdist==3.8.0",
 ]
 
+# Offline maintenance commands for generating and checking map assets.
+geo-maintenance = [
+    "pyproj==3.8.0",
+    "pyshp==3.2.0",
+    "shapely==2.2.0",
+]
+
 typecheck = [
+    { include-group = "geo-maintenance" },
     { include-group = "lint-ci" },
     "basedpyright==1.40.2",
     "nodejs-wheel-binaries==24.19.0",
@@ -158,6 +166,7 @@ reranker = { requires-python = "==3.12.*" }
 docs = { requires-python = ">=3.10" }
 lint-ci = { requires-python = ">=3.11" }
 checkout = { requires-python = "==3.13.*" }
+geo-maintenance = { requires-python = "==3.13.*" }
 typecheck = { requires-python = "==3.13.*" }
 coverage-report = { requires-python = "==3.13.*" }
 audit = { requires-python = "==3.13.*" }

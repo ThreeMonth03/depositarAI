@@ -184,7 +184,7 @@
       "_inventory": 38
     },
     "search/operations/catalog/reuse.py": {
-      "_published": 17,
+      "_published": 16,
       "donor_lookup": 25
     },
     "search/operations/catalog/transport.py": {

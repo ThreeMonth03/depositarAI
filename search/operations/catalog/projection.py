@@ -200,7 +200,7 @@ def _inventory_page(
     client, index, start, count, *, full_source=False, query=None
 ):
     """One complete, untimed page of the index in URL order."""
-    fields = list(SOURCE_FIELDS)
+    fields: list[str] = list(SOURCE_FIELDS)
     if index.startswith(CATALOG_INDEX_PREFIX):
         fields.extend(
             ("title", "important_content", "depositar_embedding_reused")

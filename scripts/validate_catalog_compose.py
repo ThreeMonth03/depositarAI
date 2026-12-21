@@ -444,6 +444,13 @@ def assert_resources_and_health(service: Mapping[str, Any], name: str) -> None:
         ),
         f"{name}: boolean resource limits are forbidden",
     )
+    if (
+        raw_cpus is None
+        or raw_memory is None
+        or raw_swap is None
+        or raw_pids is None
+    ):
+        fail(f"{name}: invalid resource limit")
     try:
         cpus = float(raw_cpus)
         memory = int(raw_memory)
@@ -484,7 +491,8 @@ def assert_resources_and_health(service: Mapping[str, Any], name: str) -> None:
     )
     test = health.get("test")
     require(
-        test and test != ["NONE"], f"{name}: healthcheck command is required"
+        bool(test) and test != ["NONE"],
+        f"{name}: healthcheck command is required",
     )
     for key in ("interval", "timeout", "retries"):
         require(
@@ -653,7 +661,8 @@ def assert_exact_tmpfs(
     }
     for name, expected_entries in expected.items():
         entries = services[name].get("tmpfs")
-        require(isinstance(entries, list), f"{name}: tmpfs must be a list")
+        if not isinstance(entries, list):
+            fail(f"{name}: tmpfs must be a list")
         require(
             len(entries) == len(expected_entries)
             and all(isinstance(item, str) for item in entries)

@@ -133,6 +133,7 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         "lint",
         "web-static",
         "core-unit",
+        "geo-maintenance",
         "core-host-tests",
         "core-host-contracts",
         "core-host-runtime",
@@ -485,6 +486,7 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     producers = jobs[coverage]["needs"]
     assert set(producers) == {
         "core-unit",
+        "geo-maintenance",
         "core-host-tests",
         "core-host-contracts",
         "core-host-runtime",

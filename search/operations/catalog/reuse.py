@@ -417,6 +417,25 @@ def _load_record(exported, entry, original):
     return {**native, "content_chunk_status": "done"}
 
 
+def _published_entries(manifest):
+    entries = manifest["entries"]
+    record_bytes = manifest["record_bytes"]
+    if (
+        type(entries) is not list
+        or not 1 <= len(entries) <= MAX_RECORDS
+        or type(record_bytes) is not int
+        or not 0 <= record_bytes <= MAX_EXPORT_BYTES
+    ):
+        raise RuntimeError("catalog_vector_reuse_evidence_invalid")
+    return entries, record_bytes
+
+
+def _record_filename(digest: object) -> str:
+    if type(digest) is not str or SHA256.fullmatch(digest) is None:
+        raise RuntimeError("catalog_vector_reuse_evidence_invalid")
+    return digest + ".json"
+
+
 def _published(root, profile, *, exported=None, bundle=None):
     exported = exported or root / "vector-cache"
     try:
@@ -441,9 +460,8 @@ def _published(root, profile, *, exported=None, bundle=None):
         and type(manifest["schema_version"]) is int
         and manifest["schema_version"] == 1
         and manifest["profile_sha256"] == _digest(manifest["profile"])
-        and type(manifest["entries"]) is list
-        and 1 <= len(manifest["entries"]) <= MAX_RECORDS
     )
+    entries, record_bytes = _published_entries(manifest)
     plan, _ = _read(root / "plan.json")
     bundle = bundle or CatalogBundle.load(
         Path(plan["bundle_path"]),
@@ -469,7 +487,7 @@ def _published(root, profile, *, exported=None, bundle=None):
     identifiers = []
     files = {"manifest.json", "export-started.json"}
     hashes, cached = [], 0
-    for entry in manifest["entries"]:
+    for entry in entries:
         _require(
             type(entry) is dict
             and set(entry)
@@ -489,10 +507,7 @@ def _published(root, profile, *, exported=None, bundle=None):
         hashes.append((entry["dataset_id"], entry["vectors_sha256"]))
         digest = entry["record_sha256"]
         if digest is not None:
-            _require(
-                type(digest) is str and SHA256.fullmatch(digest) is not None
-            )
-            files.add(digest + ".json")
+            files.add(_record_filename(digest))
             cached += 1
     _require(
         identifiers == sorted(documents)
@@ -502,8 +517,6 @@ def _published(root, profile, *, exported=None, bundle=None):
         and manifest["cached_count"] == cached
         and type(manifest["skipped_size_limit_count"]) is int
         and manifest["skipped_size_limit_count"] == len(documents) - cached
-        and type(manifest["record_bytes"]) is int
-        and 0 <= manifest["record_bytes"] <= MAX_EXPORT_BYTES
         and set(os.listdir(exported)) == files
     )
     sizes = []
@@ -517,7 +530,7 @@ def _published(root, profile, *, exported=None, bundle=None):
             and 1 <= info.st_size <= MAX_ENTRY_BYTES
         )
         sizes.append(info.st_size)
-    _require(sum(sizes) == manifest["record_bytes"])
+    _require(sum(sizes) == record_bytes)
     intent, _ = _read(exported / "export-started.json")
     _require(
         projection.same_json(

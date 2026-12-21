@@ -197,10 +197,8 @@ def _existing(client, index, identities):
         {"ids": list(identities)},
     )
     rows = response.get("docs")
-    _require(
-        type(rows) is list and len(rows) == len(identities),
-        "catalog_direct_mget_count_mismatch",
-    )
+    if type(rows) is not list or len(rows) != len(identities):
+        raise RuntimeError("catalog_direct_mget_count_mismatch")
     for identifier, row in zip(identities, rows, strict=True):
         _require(
             type(row) is dict
@@ -227,12 +225,12 @@ def _bulk(client, index, identifiers, body):
         ndjson=True,
     )
     rows = response.get("items")
-    _require(
-        response.get("errors") is False
-        and type(rows) is list
-        and len(rows) == len(identifiers),
-        "catalog_direct_bulk_response_invalid",
-    )
+    if (
+        response.get("errors") is not False
+        or type(rows) is not list
+        or len(rows) != len(identifiers)
+    ):
+        raise RuntimeError("catalog_direct_bulk_response_invalid")
     for identifier, row in zip(identifiers, rows, strict=True):
         item = row.get("create") if type(row) is dict else None
         _require(
