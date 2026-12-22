@@ -6,6 +6,7 @@ from search.catalog.bundle import file_years
 from search.eligibility import EligibilityError
 
 from ...shared.catalog import withdrawals
+from .publisher_text import clean_publisher_text, without_contacts
 from .sentences import (
     _ADDRESSED,
     _CLAUSE,
@@ -63,18 +64,24 @@ def dataset_input(number, document, conditions):
     return {
         "number": number,
         "title": document["title"],
-        "organization": document["organization_title"],
-        "description": document["notes"][:600],
+        "organization": clean_publisher_text(document["organization_title"]),
+        "description": clean_publisher_text(document["notes"], 600),
         "coverage": {"start": temporal["start"], "end": temporal["end"]},
         "file_years": list(conditions["file_years"])[:MAX_FILE_YEARS],
-        "formats": list(document["resource_formats"])[:12],
-        "tags": list(document["tags"])[:12],
+        "formats": [
+            clean_publisher_text(label)
+            for label in document["resource_formats"][:12]
+        ],
+        "tags": [clean_publisher_text(tag) for tag in document["tags"][:12]],
         "resources": [
             {
-                "name": resource["name"][:120],
+                "name": clean_publisher_text(resource["name"], 120),
                 "format": resource["format"],
-                "columns": list(resource["columns"])[:16],
-                "excerpt": resource["excerpt"][:200],
+                "columns": [
+                    clean_publisher_text(column)
+                    for column in resource["columns"][:16]
+                ],
+                "excerpt": clean_publisher_text(resource["excerpt"], 200),
             }
             for resource in document["resource_context"][:3]
         ],
@@ -94,7 +101,15 @@ def _model_dataset(item):
             for year in item["file_years"]
             if (start and year < first) or (end and year > last)
         ]
-    return {**item, "file_years_outside_coverage": outside}
+    return {
+        **_model_evidence(item),
+        "file_years_outside_coverage": outside,
+    }
+
+
+def _model_evidence(item):
+    # Keep the original title for the metadata fallback safety checks.
+    return {**item, "title": without_contacts(item.get("title", ""))}
 
 
 def _index_datasets(datasets, catalog_conditions):
@@ -104,7 +119,7 @@ def _index_datasets(datasets, catalog_conditions):
         else catalog_conditions
     )
     return [
-        _evidence(item, entry)
+        _evidence(_model_evidence(item), entry)
         for item, entry in zip(datasets, conditions, strict=True)
     ]
 

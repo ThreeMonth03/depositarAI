@@ -20,6 +20,7 @@ from search.planning.predicates import date_bounds
 from ...shared.stages import MAX_OVERVIEW_CANDIDATES
 from ..calendar_ranges import english_month_text
 from ..public_replies import MAX_OVERVIEW_SENTENCE_CHARS
+from .publisher_text import has_contact
 
 # The API container routes this logger to its server log at INFO.
 LOGGER = logging.getLogger("uvicorn.error.overview")
@@ -30,7 +31,7 @@ _LOG_REASON = {
     "invalid_sources": "invalid_sentence",
     "unsupported_fragment": "unsupported_content",
 }
-_UNSAFE = re.compile(r"[\r\n<>`#|]|\*\*|\]\(|https?:|www\.", re.IGNORECASE)
+_UNSAFE = re.compile(r"[\r\n<>`#|]|\*\*|\]\(")
 _DATASET_NUMBER = re.compile(r"(?:資料集|dataset)\s*#?\d", re.IGNORECASE)
 # The interface renders citations from sources; drop the model's own.
 _CITATION = re.compile(
@@ -971,12 +972,15 @@ def _sources(sources, count):
     return sorted(set(sources))
 
 
-def _plain_rejection(text, checked):
+def _plain_rejection(text, checked, raw):
     if (
         not 1 <= len(text) <= MAX_SENTENCE_CHARS
         or not _COMPLETE.search(checked)
         or _UNSAFE.search(checked)
         or _DATASET_NUMBER.search(checked)
+        or has_contact(checked)
+        # Citation cleanup can erase a parenthesized area code.
+        or has_contact(raw)
     ):
         return "invalid_text"
     if _ADDRESSED.search(checked):
@@ -1060,7 +1064,7 @@ def _checked_sentence(item, evidence, question, *, english=False):
     cited = [evidence[i - 1] for i in sources]
     if english:
         text = _english_display(item["text"], cited)
-    reason = _plain_rejection(text, checked)
+    reason = _plain_rejection(text, checked, item["text"])
     if reason is None and english:
         reason = _english_rejection(text, cited)
     if reason is None:
