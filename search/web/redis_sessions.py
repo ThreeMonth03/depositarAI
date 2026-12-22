@@ -483,10 +483,8 @@ def _encode_overview_sources(session):
 
 
 def _restore_overview_sources(session, raw):
-    if raw is None:
-        return
-    version, sources = strict_json(raw)
-    if version == session.overview_version:
+    version, sources = strict_json(raw) if raw else (None, None)
+    if sources is not None and version == session.overview_version:
         session.overview = OverviewRequest.model_validate(
             {**session.overview.model_dump(), "confirmed_sources": sources}
         )
