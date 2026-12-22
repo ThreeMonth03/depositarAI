@@ -3,11 +3,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from collections import Counter
-from contextlib import redirect_stdout
-from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -122,8 +118,6 @@ class DuplicationTests(unittest.TestCase):
         self.git("init", "-q")
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.test")
-        self.baseline = self.repo / duplication.BASELINE
-        self.write(duplication.BASELINE, "{}\n")
         self.write("search/original.py", PYTHON)
         for path in (
             ".github/workflows/scope.yml",
@@ -151,7 +145,7 @@ class DuplicationTests(unittest.TestCase):
         self.git("commit", "-qm", "Fixture changes")
         return self.git("rev-parse", "HEAD")
 
-    def run_ratchet(self, base, *args):
+    def run_ratchet(self, base):
         return subprocess.run(
             [
                 sys.executable,
@@ -161,7 +155,6 @@ class DuplicationTests(unittest.TestCase):
                 str(ADAPTER),
                 "--base",
                 base,
-                *args,
             ],
             cwd=self.repo,
             text=True,
@@ -172,12 +165,19 @@ class DuplicationTests(unittest.TestCase):
     def record_existing_clone(self):
         self.write("search/peer.py", PYTHON)
         revision = self.commit()
-        reports, occurrences = duplication.scan(self.repo, revision)
+        reports, _ = duplication.scan(self.repo, revision)
         self.assertEqual(len(reports), 1)
-        duplication.write_baseline(
-            self.baseline, Counter(clone.key for clone in occurrences)
-        )
-        return self.commit()
+        return revision
+
+    def assert_passes(self, base):
+        result = self.run_ratchet(base)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def assert_fails(self, base, diagnostic):
+        result = self.run_ratchet(base)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertRegex(result.stdout, diagnostic)
 
     def test_new_clone_fails_in_each_language(self):
         cases = (
@@ -201,12 +201,12 @@ class DuplicationTests(unittest.TestCase):
         ):
             self.assertRegex(diagnostic, rf"\A{re.escape(peer)}:\d+-\d+\Z")
 
-    def test_baselined_clones_pass_in_new_scopes(self):
+    def test_inherited_clones_pass_in_each_scope(self):
         for peer, original, source in NEW_SCOPE_CASES:
             self.write(original, source)
             self.write(peer, source)
-        revision = self.commit()
-        _, occurrences = duplication.scan(self.repo, revision)
+        base = self.commit()
+        _, occurrences = duplication.scan(self.repo, base)
         self.assertEqual(
             {clone.path for clone in occurrences},
             {
@@ -215,10 +215,6 @@ class DuplicationTests(unittest.TestCase):
                 for path in (peer, original)
             },
         )
-        duplication.write_baseline(
-            self.baseline, Counter(clone.key for clone in occurrences)
-        )
-        base = self.commit()
         for peer, _, source in NEW_SCOPE_CASES:
             first, second, rest = source.split("\n", 2)
             self.write(peer, f"{first}\n{second} \n{rest}")
@@ -237,59 +233,6 @@ class DuplicationTests(unittest.TestCase):
         result = self.run_ratchet(base)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_expansion_can_only_seed_existing_clones_in_new_scopes(self):
-        peer, original, source = NEW_SCOPE_CASES[0]
-        self.write(original, source)
-        self.write(peer, source)
-        self.write(duplication.SCANNER_PATH, "# Previous scanner.\n")
-        base = self.commit()
-        legacy_blob = self.git(
-            "rev-parse", f"{base}:{duplication.SCANNER_PATH}"
-        ).encode()
-
-        def list_clones(revision):
-            _, occurrences = duplication.scan(self.repo, revision)
-            duplication.write_baseline(
-                self.baseline, Counter(clone.key for clone in occurrences)
-            )
-            return self.commit()
-
-        expanded = list_clones(base)
-        with patch.object(duplication, "LEGACY_SCANNER_BLOB", legacy_blob):
-            self.assertEqual(
-                duplication.check(self.repo, base, prune=False), 0
-            )
-
-            # A new legacy-language clone cannot be hidden in the same update.
-            self.write("search/peer.py", PYTHON)
-            list_clones(self.commit())
-            with redirect_stdout(StringIO()) as diagnostics:
-                self.assertEqual(
-                    duplication.check(self.repo, base, prune=False), 1
-                )
-            self.assertIn("search/peer.py:", diagnostics.getvalue())
-
-            # A cloned workflow added after the base cannot be seeded either.
-            (self.repo / "search/peer.py").unlink()
-            new_peer = ".github/workflows/new_peer.yml"
-            self.write(new_peer, source)
-            list_clones(self.commit())
-            with redirect_stdout(StringIO()) as diagnostics:
-                self.assertEqual(
-                    duplication.check(self.repo, base, prune=False), 1
-                )
-            self.assertIn(f"{new_peer}:", diagnostics.getvalue())
-
-        # After expansion, the ordinary shrink-only check covers workflow YAML.
-        self.git("checkout", "--detach", expanded)
-        self.write(duplication.SCANNER_PATH, "# Expanded scanner.\n")
-        migrated = self.commit()
-        self.write(".github/workflows/new_peer.yml", source)
-        list_clones(self.commit())
-        result = self.run_ratchet(migrated)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn(f"{duplication.BASELINE}:1-1\n", result.stdout)
-
     def test_untouched_clone_passes_after_its_lines_move(self):
         base = self.record_existing_clone()
         self.write("search/original.py", "# A new file header.\n\n" + PYTHON)
@@ -298,7 +241,7 @@ class DuplicationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout, "")
 
-    def test_baseline_remaps_a_touched_occurrence(self):
+    def test_an_edited_line_keeps_an_inherited_clone(self):
         base = self.record_existing_clone()
         # The trailing space changes the Git line and preserves the digest.
         edited = PYTHON.replace("    return record\n", "    return record \n")
@@ -316,33 +259,44 @@ class DuplicationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertRegex(result.stdout, r"\Asearch/peer\.py:1[34]-2[0-5]\n\Z")
 
-    def test_removing_clone_prunes_both_occurrences(self):
+    def test_removing_one_clone_does_not_allow_another(self):
+        self.write("scripts/original.sh", SHELL)
         base = self.record_existing_clone()
         (self.repo / "search/peer.py").unlink()
         self.commit()
-        result = self.run_ratchet(base)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("Remove stale clone exceptions", result.stderr)
-        result = self.run_ratchet(base, "--prune")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.baseline.read_text(encoding="utf-8"), "{}\n")
+        self.assert_passes(base)
+        self.write("scripts/peer.sh", SHELL)
         self.commit()
-        result = self.run_ratchet(base)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_fails(base, r"\Ascripts/peer\.sh:\d+-\d+\n\Z")
 
-    def test_baseline_cannot_grow(self):
-        base = self.git("rev-parse", "HEAD")
+    def test_a_removed_clone_cannot_return(self):
+        self.record_existing_clone()
+        (self.repo / "search/peer.py").unlink()
+        base = self.commit()
         self.write("search/peer.py", PYTHON)
-        revision = self.commit()
-        _, occurrences = duplication.scan(self.repo, revision)
-        duplication.write_baseline(
-            self.baseline, Counter(clone.key for clone in occurrences)
-        )
         self.commit()
-        result = self.run_ratchet(base)
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn(f"{duplication.BASELINE}:1-1\n", result.stdout)
-        self.assertIn("search/peer.py:", result.stdout)
+        self.assert_fails(base, r"\Asearch/peer\.py:\d+-\d+\n\Z")
+
+    def test_an_inherited_clone_follows_only_a_recognized_rename(self):
+        base = self.record_existing_clone()
+        self.git("mv", "search/peer.py", "search/moved.py")
+        self.commit()
+        self.assert_passes(base)
+        # Rewritten beyond Git's similarity threshold, the file is new.
+        filler = "".join(f"VALUE_{n} = {n * 7}\n" for n in range(200))
+        self.write("search/moved.py", PYTHON + filler)
+        self.commit()
+        self.assert_fails(base, r"\Asearch/moved\.py:\d+-\d+\n\Z")
+
+    def test_a_missing_merge_base_fails(self):
+        base = self.record_existing_clone()
+        self.git("checkout", "-q", "--orphan", "unrelated")
+        self.commit()
+        for ref in (base, "0" * 40, "origin/main"):
+            with self.subTest(ref=ref):
+                result = self.run_ratchet(ref)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("Could not read Git", result.stderr)
 
     def test_excluded_and_untracked_files_pass(self):
         base = self.git("rev-parse", "HEAD")

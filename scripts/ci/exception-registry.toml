@@ -34,18 +34,6 @@ kind = "confirmed false positive"
 issue = 913
 
 [[source]]
-name = "layout"
-path = "tests/ci/scripts_layout.toml"
-kind = "debt baseline"
-issue = 838
-
-[[source]]
-name = "jscpd"
-path = "scripts/ci/jscpd/baseline.json"
-kind = "debt baseline"
-issue = 838
-
-[[source]]
 name = "typecheck"
 path = ".basedpyright/baseline.json"
 kind = "debt baseline"

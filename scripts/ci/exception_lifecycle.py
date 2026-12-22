@@ -13,7 +13,6 @@ from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from fnmatch import fnmatchcase
 from io import BytesIO
-from pathlib import Path
 
 import tomllib
 import yaml
@@ -23,7 +22,6 @@ from scripts.ci import (
     chart_scan,
     container_scan,
     dependency_versions,
-    duplication,
     image_python_lock,
     programs_in_strings,
     public_text,
@@ -60,7 +58,6 @@ INLINE = re.compile(
     r"yamllint\s+disable(?:-line)?|nosec|pragma:\s*no cover)\b(.*)"
 )
 CHART_PROFILES = re.compile(r"^(?:k3s|observability) ([a-z0-9-]+)\b", re.M)
-SHELL_LIMIT = 100
 TIMED_SOURCES = {
     "ci-platform",
     "container",
@@ -324,8 +321,7 @@ def baseline(
         require(type(count) is int and count > 0, "provide a positive count")
         check_debt_target(repo, source.name, path, key)
         current[path, key] += count
-        visible_count = 1 if key == "shell ceiling" else count
-        yield Entry(f"{path} {key}".strip(), source.issue, count=visible_count)
+        yield Entry(f"{path} {key}".strip(), source.issue, count=count)
     if base:
         previous = Counter()
         moved = renamed_paths(repo.root, base)
@@ -335,31 +331,15 @@ def baseline(
         )
         for path, key, count in debt_keys(source.name, blob):
             previous[moved.get(path, path), key] += count
-        added = current - previous
-        if added:
-            require(
-                source.name == "jscpd"
-                and duplication.is_expansion_base(repo.root, base)
-                and all(
-                    duplication.is_expanded_scope(Path(path))
-                    for path, _ in added
-                ),
-                "baseline grew; fix the new debt",
-            )
+        require(current <= previous, "baseline grew; fix the new debt")
 
 
 def check_debt_target(
     repo: Repository, name: str, path: str, key: str
 ) -> None:
     if path:
-        selector = path.removeprefix(".github/") if name == "jscpd" else path
-        exact(selector)
+        exact(path)
         require(path in repo.paths, f"stale baseline path {path}; remove it")
-    if name == "layout" and key == "shell ceiling":
-        require(
-            len(repo.read(path).splitlines()) > SHELL_LIMIT,
-            f"stale shell ceiling for {path}; remove it",
-        )
     if name == "import-linter":
         require(
             key in imports(repo.text(path)),

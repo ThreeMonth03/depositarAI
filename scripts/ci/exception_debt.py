@@ -37,7 +37,7 @@ def dockerfile_debt_keys(value: list) -> Iterator[tuple[str, str, int]]:
 
 def debt_keys(name: str, data: bytes) -> Iterator[tuple[str, str, int]]:
     """Read the native baseline as path, identity and multiplicity."""
-    if name in {"layout", "ruff", "import-linter"}:
+    if name in {"ruff", "import-linter"}:
         yield from toml_debt_keys(name, tomllib.loads(data.decode()))
         return
     value = json.loads(data)
@@ -55,23 +55,11 @@ def debt_keys(name: str, data: bytes) -> Iterator[tuple[str, str, int]]:
         return
     for path, rows in value.items():
         for key, count in rows.items():
-            if name == "eslint-bulk":
-                yield f"web/{path}", key, count["count"]
-            else:
-                require(
-                    public_text.DIGEST.fullmatch(key), "invalid clone hash"
-                )
-                yield path, key, count
+            yield f"web/{path}", key, count["count"]
 
 
 def toml_debt_keys(name: str, value: dict) -> Iterator[tuple[str, str, int]]:
-    if name == "layout":
-        yield from ((path, "top level", 1) for path in value["top_level"])
-        yield from (
-            (path, "shell ceiling", limit)
-            for path, limit in value["shell_exceptions"].items()
-        )
-    elif name == "ruff":
+    if name == "ruff":
         lint = value["lint"]
         require(
             set(lint)

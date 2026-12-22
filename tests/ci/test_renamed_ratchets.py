@@ -2,8 +2,6 @@
 
 import json
 import subprocess
-from collections import Counter
-from pathlib import Path
 
 import pytest
 
@@ -121,62 +119,49 @@ def test_install_sites_inherit_count_and_reject_added_call(repo):
 
 
 def test_exception_lifecycle_rejects_baseline_growth_after_rename(repo):
-    location = Path("scripts/ci/jscpd/baseline.json")
-    digest = "a" * 64
-    repo.write(OLD, "# debt target\n")
-    repo.write(location, json.dumps({OLD: {digest: 1}}))
+    location = "web/eslint-suppressions.json"
+    old, new = "web/src/old.ts", "web/src/new.ts"
+
+    def suppress(path, count):
+        rows = {path.removeprefix("web/"): {"no-console": {"count": count}}}
+        repo.write(location, json.dumps(rows))
+
+    repo.write(old, "// debt target\n")
+    suppress(old, 1)
     base = repo.commit()
-    repo.move(OLD, NEW)
-    repo.write(location, json.dumps({NEW: {digest: 1}}))
+    repo.move(old, new)
+    suppress(new, 1)
     repo.commit()
     checkout = registry.Repository(repo.root)
-    source = registry.Source("jscpd", location.as_posix(), "baseline", 913)
+    source = registry.Source("eslint-bulk", location, registry.DEBT, 894)
     (entry,) = lifecycle.baseline(checkout, source, base)
-    assert entry.key == f"{NEW} {digest}"
+    assert entry.key == f"{new} no-console"
 
-    repo.write(location, json.dumps({NEW: {digest: 2}}))
+    suppress(new, 2)
     with pytest.raises(ValueError, match="baseline grew"):
         list(lifecycle.baseline(checkout, source, base))
 
 
-@pytest.mark.parametrize("has_baseline", [True, False])
-def test_duplication_inheritance_and_touched_lines(
-    repo, monkeypatch, has_baseline
-):
+def test_duplication_inheritance_and_touched_lines(repo, monkeypatch):
     digest = "a" * 64
-    old = "search/tests/test_example.py"
-    original = duplication.Occurrence(old, digest, (2, 3))
     source = "".join(f"line_{i} = {i}\n" for i in range(20))
-    repo.write(old, source)
-    if has_baseline:
-        repo.write(duplication.BASELINE, json.dumps({}))
+    repo.write(OLD, source)
     base = repo.commit()
 
-    def scan(_repo, revision, *, require_roots=False, legacy=False):
+    def scan(_repo, revision, *, require_roots=False):
         if revision == base:
-            assert legacy
-            return [], {original}
+            return [], {duplication.Occurrence(OLD, digest, (2, 3))}
         assert require_roots
         fingerprint = (
             digest if (repo.root / NEW).read_text() == source else "b" * 64
         )
-        clone = duplication.Occurrence(NEW, fingerprint, (2, 3))
-        return [], {clone}
+        return [], {duplication.Occurrence(NEW, fingerprint, (2, 3))}
 
     monkeypatch.setattr(duplication, "scan", scan)
-    repo.move(old, NEW)
-    repo.write(duplication.BASELINE, json.dumps({NEW: {digest: 1}}))
+    repo.move(OLD, NEW)
     repo.commit()
-    assert duplication.check(repo.root, base, prune=False) == 0
+    assert duplication.check(repo.root, base) == 0
     repo.write(NEW, source.replace("line_1 = 1", "line_1 = 2"))
     repo.commit()
-    assert duplication.renamed_paths(repo.root, base) == {old: NEW}
-    assert duplication.check(repo.root, base, prune=False) == 1
-
-
-def test_untouched_duplication_baseline(tmp_path, monkeypatch):
-    replies = iter((b"object", b"{}"))
-    monkeypatch.setattr(duplication, "git", lambda *args: next(replies))
-    assert duplication.base_occurrences(
-        tmp_path, "base", Counter(), False, {}
-    ) == (Counter(), set())
+    assert duplication.renamed_paths(repo.root, base) == {OLD: NEW}
+    assert duplication.check(repo.root, base) == 1
