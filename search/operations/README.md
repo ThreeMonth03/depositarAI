@@ -21,8 +21,7 @@ receipts.
 | [metadata/storage.py](metadata/storage.py) | Metadata/catalog private receipt IO, with the existing 4 MiB record limit and `SyncError` contract |
 | [catalog/](catalog/execution.py) | Sealed source preparation, CPU runtime, import/reconciliation, permissions, projection, vector passes and leases |
 | [catalog/commands.py](catalog/commands.py) | Catalog text-command runner and stdout validation; command selection and runtime authority stay with callers |
-| [deployment/](deployment/composition.py) | Images/models, private release, gateway activation, product packages and offline restore |
-| [payload/](deployment/payload/plan.py) | Package manifest and archive validation |
+| [deployment/](deployment/composition.py) | Images/models, private release, gateway activation and offline restore |
 | [images/](deployment/images/staging.py) | Product image staging, controlled builds and completed source/image evidence; shared COPY/source contracts remain in source_bundle.py |
 | [frontend/](deployment/frontend/policy.py) | CPU development website admission, trace mounts and retained monitor receipt handling |
 | [office_edge.py](deployment/office_edge.py), [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener verification, maintenance, configuration and reverse transport |

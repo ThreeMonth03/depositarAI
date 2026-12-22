@@ -8,7 +8,6 @@ import yaml
 from search import model_policy
 from search.catalog import embedding
 from search.operations.catalog.reuse import LEGACY_MANIFEST, LEGACY_MODEL
-from search.operations.deployment.payload import plan as package_plan
 from search.operations.models import preparation
 from search.operations.shared.paths import repository_root
 from search.reranker import contract
@@ -99,10 +98,6 @@ def test_runtime_serving_profile(records, embedding_digest):
 
 
 def test_rollback_serving_profile(records):
-    path, _ = preparation.embedding_manifest_paths(LEGACY_MODEL)
-    assert package_plan.embedding_pins(
-        {path: {"sha256": LEGACY_MANIFEST}}
-    ) == {LEGACY_MODEL: LEGACY_MANIFEST}
     _check_profile([ROLLBACK], records)
 
 

@@ -218,9 +218,6 @@
     "search/operations/deployment/k3s_certificates.py": {
       "references": 24
     },
-    "search/operations/deployment/payload/plan.py": {
-      "catalog_images": 22
-    },
     "search/operations/deployment/source_bundle.py": {
       "_closure": 19
     },

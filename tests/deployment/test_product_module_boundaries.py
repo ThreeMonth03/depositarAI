@@ -141,7 +141,6 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.deployment.edge_tls_config",
     "search.operations.deployment.inference",
     "search.operations.deployment.inference_runtime",
-    "search.operations.deployment.payload",
     "search.operations.deployment.public_entry.diagnostics",
     "search.operations.deployment.public_entry.host",
     "search.operations.deployment.public_entry.preflight",
@@ -839,7 +838,6 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
             package + "." + name
             for name in (
                 "inference",
-                "payload",
                 "gpu",
             )
         ) + (
@@ -891,37 +889,16 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
         )
 
 
-class PayloadBoundaryTests(unittest.TestCase):
-    def test_payload_owners_keep_admission_and_readers_outside_publication(
-        self,
-    ):
+class RetiredPackageBoundaryTests(unittest.TestCase):
+    def test_retired_package_paths_are_absent(self):
         directory = ROOT / "search/operations/deployment/payload"
-        owner = "search.operations.deployment.payload."
-        boundaries = {
-            "contract": ("plan", "archive"),
-            "plan": ("archive",),
-        }
-        for name, forbidden in boundaries.items():
-            with self.subTest(owner=name):
-                self.assertEqual(
-                    [],
-                    forbidden_dependencies(
-                        source_dependencies(directory / (name + ".py")),
-                        tuple(owner + value for value in forbidden),
-                    ),
-                )
-        self.assertFalse((directory / "archive.py").exists())
+        self.assertFalse(directory.exists())
         self.assertFalse((directory.parent / "product_package.py").exists())
         for path in directory.parent.rglob("*.py"):
             self.assertNotIn(
                 "search.operations.deployment.product_package",
                 source_dependencies(path),
             )
-        initializer = ast.parse((directory / "__init__.py").read_text())
-        self.assertEqual(len(initializer.body), 1)
-        self.assertIsInstance(initializer.body[0], ast.Expr)
-        self.assertIsInstance(initializer.body[0].value, ast.Constant)
-        self.assertIsInstance(initializer.body[0].value.value, str)
 
 
 if __name__ == "__main__":

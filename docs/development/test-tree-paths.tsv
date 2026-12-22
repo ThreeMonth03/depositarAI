@@ -286,7 +286,6 @@ tests/unit/deployment/observability/test_chart.py	tests/deployment/observability
 tests/unit/deployment/observability/values.yaml	tests/deployment/observability/values.yaml
 tests/unit/deployment/payload/fixtures/historical_catalog_execution.py	tests/deployment/payload/fixtures/historical_catalog_execution.py
 tests/unit/deployment/payload/fixtures/reject_packaged_digest_import.py	tests/deployment/payload/fixtures/reject_packaged_digest_import.py
-tests/unit/deployment/payload/test_package.py	tests/deployment/payload/test_package.py
 tests/unit/deployment/public_entry/__init__.py	tests/deployment/public_entry/__init__.py
 tests/unit/deployment/public_entry/fixtures/quota_file_limit.py	tests/deployment/public_entry/fixtures/quota_file_limit.py
 tests/unit/deployment/public_entry/test_antibot.py	tests/deployment/public_entry/test_antibot.py
