@@ -12,7 +12,6 @@ import sys
 import time
 import uuid
 from contextlib import contextmanager
-from contextvars import ContextVar
 from http.client import HTTPException, HTTPResponse
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,25 +41,9 @@ DOCKER_SOCKET = "/var/run/docker.sock"
 DOCKER = ("docker", "--host", "unix://" + DOCKER_SOCKET)
 COMMAND_FAILED = "product_model_volume_helper_failed"
 CLEANUP_FAILED = "product_model_volume_helper_cleanup_failed"
-CLEANUP_STEPS = (
-    "identify_the_leftover_model_helper_for_this_attempt",
-    "remove_only_that_helper_and_verify_it_is_absent",
-    "rerun_preflight_before_stopping_services",
-)
 METADATA_INVALID = "product_model_volume_metadata_invalid"
 SYNC_LOCK_ROOT = Path("/tmp")
 WORKER_ERROR_CODES = integrity.ERROR_CODES | model_cache.ERROR_CODES
-_PROBE_DEADLINE = ContextVar("model_volume_probe_deadline", default=None)
-
-
-@contextmanager
-def probe_deadline(deadline):
-    """Bound nested volume probes during preparation."""
-    token = _PROBE_DEADLINE.set(deadline)
-    try:
-        yield
-    finally:
-        _PROBE_DEADLINE.reset(token)
 
 
 def _call(args, deadline):
@@ -359,9 +342,6 @@ def probe(
     if name != model_volume_name(digests):
         raise integrity.ModelIntegrityError(METADATA_INVALID)
     deadline = _deadline() if deadline is None else deadline
-    cap = _PROBE_DEADLINE.get()
-    if cap is not None:
-        deadline = min(deadline, cap)
     before = _inspect(name, deadline)
     mounts = [_volume(name, "/tmp", readonly=True)]
     if destination is not None:
@@ -378,26 +358,6 @@ def probe(
 
 def admit(config, **options):
     return probe(config.model_volume, config.model_digests, **options)
-
-
-@contextmanager
-def verified_models(config, *, include_embedding, deadline, expected):
-    action = "all-pins" if include_embedding else "inference-pins"
-    before = admit(config, action=action, deadline=deadline)
-
-    def verify():
-        if admit(config, action=action, deadline=deadline) != before:
-            raise integrity.ModelIntegrityError(
-                "product_model_cache_inventory_mismatch"
-            )
-
-    verify.file_identity_sha256 = hashlib.sha256(
-        private_io.canonical(before)
-    ).hexdigest()
-    if expected not in (None, verify.file_identity_sha256):
-        raise integrity.ModelIntegrityError("product_model_digest_mismatch")
-    yield before["plans"], verify
-    verify()
 
 
 @contextmanager

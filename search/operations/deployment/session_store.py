@@ -15,8 +15,6 @@ from search.operations.deployment.redis_session_assets import (
 )
 
 DIRECTORY = "sessions"
-PROJECT_COLLISION = "release_session_project_collision"
-LOCK_ROOT = Path("/run/user")
 NETWORK_SUFFIX = "_private"
 # Stored release sources can import the current module when re-rendered.
 PROJECT = DEFAULT_SESSION_PROJECT
@@ -24,10 +22,6 @@ NETWORK = PROJECT + NETWORK_SUFFIX
 PASSWORD = "password"
 MAX_RECORD_BYTES = 16384
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
-AOF_ENTRY = re.compile(
-    rb"file (appendonly\.aof\.([1-9][0-9]*)\.(base\.(?:rdb|aof)|incr\.aof)) "
-    rb"seq \2 type ([bhi])(?: startoffset -?[0-9]+(?: endoffset -?[0-9]+)?)?"
-)
 
 
 class SessionStoreError(ValueError):

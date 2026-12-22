@@ -29,19 +29,6 @@ from search.operations.state import (
 ROOT = repository_root()
 
 
-UP_PRIVATE_ERROR_CODES = frozenset(
-    {
-        "product_private_existing_activation",
-        "product_private_recovery_required",
-        "product_private_receipt_capacity",
-        "product_private_gateway_inventory_unverified",
-        "product_private_catalog_unverified",
-        "product_private_step_unverified",
-        "release_session_project_collision",
-    }
-)
-
-
 class UpPrivateError(ValueError):
     """Closed diagnostics for the first private activation flow."""
 

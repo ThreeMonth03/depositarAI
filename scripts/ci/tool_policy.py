@@ -24,7 +24,6 @@ PIN_SCOPE = (".github", "scripts/ci", "deploy/docker/ci", "Makefile")
 VERSIONS = ("node", "python")
 VERSION_STEP = "bash scripts/ci/github-env.sh versions"
 EXACT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
-DOWNLOAD = re.compile(r"\b(?:curl|wget|gh\s+release\s+download)\b")
 DOCKER_RUNTIME = re.compile(
     r"(?im)^\s*FROM\s+(?:--platform=\S+\s+)?"
     r"(?:[^/\s]+/)*(python|node|uv)(?=[:@\s]|$)([^\s]*)"
