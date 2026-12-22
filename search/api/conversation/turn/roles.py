@@ -6,7 +6,7 @@ the prompt, so the order of the values does not change its choice.
 
 from search.planning.predicates import date_bounds
 
-from .mentions import Mention
+from .mentions import Mention, numbered
 
 SEARCH_KINDS = ("new_search", "refine")
 KINDS = ("clarify", *SEARCH_KINDS, "record_question", "unsafe")
@@ -67,6 +67,23 @@ def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
         for role in ROLES[mention.field]
         if role in allowed - ruled_out or role == "unsure"
     )
+
+
+def plain_roles(mentions, state) -> dict[str, str]:
+    """Return the roles that need no planner: 那 2016 年呢 asks for 2016.
+
+    A CSV beside the format in force could join or replace it, so it stays
+    unsure and the person is told.
+    """
+    roles = {}
+    for key, mention in numbered(mentions).items():
+        offered = {*allowed_roles(mention, state)} - {"unsure", "topic"}
+        if mention.cue in {"unclear_bound", "unclear_refusal"}:
+            offered = set()
+        elif "include" in offered:
+            offered = {"include"}
+        roles[key] = offered.pop() if len(offered) == 1 else "unsure"
+    return roles
 
 
 def holds(state, mention: Mention) -> bool:

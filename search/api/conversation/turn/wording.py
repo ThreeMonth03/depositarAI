@@ -313,6 +313,35 @@ _LIFTED_VALUE = re.compile(
 _ASKING = re.compile(
     r"(?:[請请]|[幫帮](?:我|忙)|我[想要]*|想|要|[尋寻]?找|[搜查][尋寻詢询]?)*"
 )
+# Words that ask for a condition and name no subject. A message that has only
+# these beside its numbered conditions changes the search in force.
+_CONNECTING = re.compile(
+    r"(?:[\s\W]|那[麼么]?|呢|[嗎吗]|吧|[啊喔哦]|了|的|也|都|只|就(?:好|可以|行)?"
+    r"|即可|可以|而?且|不過|不过|但是?|如果|[還还]是|或者?|以及|[和與与及跟並并]"
+    r"|再|先|[另此]外|[請请麻]煩?|[幫帮]我|給我|给我|我(?=[想要])|想?要|想|需要"
+    r"|[有是](?:沒有|没有|什[麼么]|哪些)?|[會会]|能|[找查看](?:一下|看)?"
+    r"|搜[尋寻索]|查[詢询找]|[顯显]示|列出"
+    r"|[改換换變变](?:成|[為为]|用|找|查|看|到)?|加[上入]?|限[定於于制]*|[設设]定?"
+    r"|[縮缩](?:小|短)?|[擴扩]大|放[寬宽]|到|在|[從从]|自|於|于|把|用|以"
+    r"|[這这那]?(?:之)?(?:前|[後后]|[內内]|[間间]|外|[來来]|起|止|中|[裡里])"
+    r"|除了?|排除|不(?:要|用|需要|含|包括|包含)?|去掉|拿掉|取消"
+    r"|截至|截止|[為为]止|期[間间]|[時时][間间]|日期|年份|年度|[範范][圍围]"
+    r"|[條条]件|格式|[檔档]案?|副[檔档]名|[類类]型|[語语]言|版本?|地[區区點点方]"
+    r"|附近|[週周][邊边圍围]|[資资]料[集庫库]?|[數数][據据]|[結结]果|部分"
+    r"|\b(?:what|how|about|and|or|but|then|now|instead|also|too|as|well|again"
+    r"|only|just|please|thanks?|ok(?:ay)?|the|an?|any|some|all|those|these|that"
+    r"|this|ones?|it|them|i|i'm|we|me|my|you|your|can|could|would|do|does|have"
+    r"|is|are|be|there|should|must|want|need|like|prefer|get|give|show|find|see"
+    r"|search|look(?:ing)?|list|use|using|try|make|change|switch|set|limit(?:ed)?"
+    r"|restrict(?:ed)?|narrow|widen|extend|move|add|include|including|keep"
+    r"|exclude|excluding|except|without|no|not|remove|drop|don't|from|to|for|of"
+    r"|in|on|at|by|with|within|inside|since|after|before|until|till|up|during"
+    r"|between|through|near|around|close|onwards?|later|earlier|newer|older"
+    r"|data(?:sets?)?|files?|formats?|types?|versions?|results?|records?"
+    r"|years?|dates?|periods?|times?|range|place|area|region|location"
+    r"|availab(?:le|ility)|published|covering|dated)\b)",
+    re.I,
+)
 _PUBLISHER = re.compile(
     r"(?:由\s*)?[^\s,;。、的]{1,16}?(?:[局署部處处院所館馆]|中心|政府"
     r"|公司|大[學学]|[協协學学]?[會会])所?(?:[發发][布佈]|提供|出版)"
@@ -495,6 +524,11 @@ def language_values(query):
 def latest_words(query):
     """Find the words that ask for the newest data first."""
     return (match.span() for match in _LATEST.finditer(query))
+
+
+def is_connecting(text):
+    """Whether the text names no subject, as in 那…呢 or "only …, please"."""
+    return not _CONNECTING.sub("", text)
 
 
 def publishers(query):

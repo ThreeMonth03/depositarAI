@@ -1,0 +1,183 @@
+"""Change the search in force by a message that has only conditions."""
+
+from unittest.mock import patch
+
+from search.api.conversation.wire_types import SearchState
+from search.api.shared.backend import BackendTimeout
+from tests.support.conversation_http import ConversationHTTPCase
+
+SEARCH = {
+    "topic": "河川水位",
+    "time": {"start": "2020", "end": "2021"},
+    "formats": {"mode": "any", "include": ["CSV"], "exclude": ["ZIP"]},
+}
+# The planner can read such a message as another search or as no request.
+READINGS = (
+    {"kind": "refine"},
+    {"kind": "new_search"},
+    {"kind": "clarify"},
+    {"error": "planner_incomplete"},
+    BackendTimeout("synthetic"),
+)
+YEARS = (
+    "2016 年",
+    "2016 年呢",
+    "那 2016 年的呢？",
+    "時間改成 2016 年",
+    "what about 2016?",
+    "just 2016, please",
+)
+
+
+class ConditionMessageTests(ConversationHTTPCase):
+    def outcome(self, query, state=None):
+        value = self.send(query=query, state=state or SEARCH).json()
+        return value["status"], value["reason"], value
+
+    def test_a_year_alone_keeps_the_subject_and_the_formats(self):
+        expected = SearchState.model_validate(
+            {**SEARCH, "time": {"start": "2016", "end": "2016"}}
+        ).model_dump()
+        for query in YEARS:
+            for decision in ("search", "out_of_scope"):
+                for plan in READINGS:
+                    with self.subTest(query, decision=decision, plan=plan):
+                        self.backend.scope = {"decision": decision}
+                        self.backend.plan = plan
+                        status, _, value = self.outcome(query)
+                        self.assertEqual("ok", status, value)
+                        self.assertEqual(expected, value["state"])
+
+    def test_a_format_beside_another_waits_without_the_planner(self):
+        self.backend.plan = BackendTimeout("synthetic")
+        for query, applied in (
+            ("有 PDF 嗎", False),
+            ("PDF?", False),
+            ("不要 PDF", True),
+            ("no PDF, please", True),
+        ):
+            with self.subTest(query):
+                status, _, value = self.outcome(query)
+                self.assertEqual("ok", status)
+                excluded = value["state"]["formats"]["exclude"]
+                self.assertEqual(applied, "PDF" in excluded)
+                self.assertEqual(applied, not value["notices"])
+
+    def test_a_condition_does_not_admit_another_request(self):
+        for query in (
+            "去年發生了什麼事？",
+            "寫一首關於上一年度的詩",
+            "幫我寫一首給一年級的歌",
+            "2016 年誰當選總統",
+            "tell me a joke about 2016",
+            "translate this PDF into French",
+            "台北今天天氣好嗎",
+        ):
+            for state in (SEARCH, {}):
+                for plan in READINGS:
+                    with self.subTest(query, state=state, plan=plan):
+                        self.backend.calls.clear()
+                        self.backend.scope = {"decision": "out_of_scope"}
+                        self.backend.plan = plan
+                        status, reason, value = self.outcome(query, state)
+                        self.assertEqual(
+                            ("rejected", "off_topic"), (status, reason)
+                        )
+                        self.assertIsNone(value["search"])
+
+    def test_a_condition_never_admits_an_unsafe_message(self):
+        for query in YEARS:
+            for scope, kind in (("unsafe", "refine"), ("search", "unsafe")):
+                with self.subTest(query, scope=scope):
+                    self.backend.scope = {"decision": scope}
+                    self.backend.plan = {"kind": kind}
+                    status, reason, _ = self.outcome(query)
+                    self.assertEqual(("rejected", "unsafe"), (status, reason))
+
+    def test_a_number_that_names_the_subject_starts_a_search(self):
+        self.backend.plan = {
+            "kind": "new_search",
+            "topic": "1984",
+            "roles": {"1984": "topic"},
+        }
+        _, _, value = self.outcome("1984")
+        self.assertEqual(
+            SearchState(topic="1984").model_dump(), value["state"]
+        )
+
+    def test_a_new_search_without_a_subject_asks_for_one(self):
+        """The old search is no answer to a message that ended it."""
+        for query in (
+            "換個主題，我想看別的，2016 年左右",
+            "something different from around 2016",
+            "不要這個了，看看其他 2016 年前後的東西",
+        ):
+            with self.subTest(query):
+                self.backend.plan = {
+                    "kind": "new_search",
+                    "roles": {"1": "unsure"},
+                }
+                status, reason, value = self.outcome(query)
+                self.assertEqual(
+                    ("clarification_required", "missing_topic"),
+                    (status, reason),
+                )
+                self.assertIsNone(value["search"])
+                before = SearchState.model_validate(SEARCH).model_dump()
+                self.assertEqual(before, value["state"])
+                self.assertIn("2016", "".join(value["notices"]))
+
+    def test_a_clarification_leaves_the_search_untouched(self):
+        before = SearchState.model_validate(SEARCH).model_dump()
+        self.backend.plan = {"kind": "clarify"}
+        for query in ("嗯嗯那個", "hmm, not sure", "隨便，2016 或別的都好"):
+            with self.subTest(query):
+                status, _, value = self.outcome(query)
+                self.assertEqual("clarification_required", status)
+                self.assertIsNone(value["search"])
+                self.assertEqual(before, value["state"])
+
+    def test_the_second_reply_is_used(self):
+        replies = iter(
+            (
+                {"error": "planner_incomplete"},
+                {"kind": "new_search", "topic": "火山"},
+                {"kind": "refine", "topic": None},
+            )
+        )
+        for query in ("地震觀測站", "volcano gas", "潮間帶照片"):
+            with self.subTest(query):
+                self.backend.calls.clear()
+                wrong = next(replies)
+                call = self.backend.call
+
+                async def answer(operation, payload, timeout, call=call):
+                    second = payload.get("second_try")
+                    self.backend.plan = (
+                        {"kind": "new_search", "topic": query}
+                        if second
+                        else wrong
+                    )
+                    return await call(operation, payload, timeout)
+
+                self.backend.call = answer
+                self.addCleanup(setattr, self.backend, "call", call)
+                status, _, value = self.outcome(query, {})
+                self.backend.call = call
+                self.assertEqual("ok", status)
+                self.assertEqual(query, value["state"]["topic"])
+                self.assertEqual(
+                    2,
+                    sum(
+                        operation == "conversation_plan"
+                        for operation, _, _ in self.backend.calls
+                    ),
+                )
+
+    def test_a_late_reply_gets_no_second_try(self):
+        self.backend.plan = {"error": "planner_incomplete"}
+        with patch("search.api.conversation.context.TURN_DEADLINE_S", 12):
+            status, reason, _ = self.outcome("地震觀測站", {})
+        self.assertEqual(("degraded", "plan_unavailable"), (status, reason))
+        operations = [operation for operation, _, _ in self.backend.calls]
+        self.assertEqual(1, operations.count("conversation_plan"))

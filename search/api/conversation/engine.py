@@ -45,13 +45,21 @@ from .public_replies import MESSAGES, UNAVAILABLE
 from .translation import TranslationReplyError, call_adapter, checked_forms
 from .turn.apply import Applied, apply_roles, without_area
 from .turn.ask import Reply, planner_request, read_reply
-from .turn.mentions import committed_year, read_mentions
-from .turn.roles import SEARCH_KINDS
+from .turn.mentions import (
+    MAX_MENTIONS,
+    committed_year,
+    only_conditions,
+    read_mentions,
+)
+from .turn.roles import plain_roles
 from .turn_replies import TurnResponse
 
 LOGGER = logging.getLogger(__name__)
 # One planner generation; well under the turn deadline.
 PLAN_TIMEOUT_S = 60
+# Kept back from a second try, so that a plain search still fits after it.
+PLAIN_RESERVE_S = 10
+MIN_RETRY_S = 5
 # One short generation, usually 2-5 s; a slower one searches without it.
 TRANSLATION_DEADLINE_S = 15
 # Bound the number of session-owned translations in this process.
@@ -338,10 +346,10 @@ class ConversationEngine:
             mentions = self._read(turn, state)
         verdict = await scope.classify(request, turn.call)
         turn.exact_ids = verdict.exact_ids
-        # A short follow-up such as 2016 年呢 can look out of scope. The
-        # planner then decides whether it only changes the conditions.
+        # A short follow-up such as 2016 年呢 can look out of scope.
+        edits_only = only_conditions(request.query, mentions)
         doubted = verdict.decision == "out_of_scope"
-        if verdict.decision == "unsafe" or doubted and not mentions:
+        if verdict.decision == "unsafe" or doubted and not edits_only:
             return _rejected(turn, verdict.decision)
         if (
             state.topic
@@ -359,20 +367,26 @@ class ConversationEngine:
         )
         try:
             reply = await self._propose(turn, state, mentions, records)
-        except PlanUnavailableError:
-            if doubted:
-                return _rejected(turn, verdict.decision)
-            raise
-        if reply.kind == "record_question" and not doubted:
+        except PlanUnavailableError as error:
+            if not (edits_only and state.has_search):
+                if doubted:
+                    return _rejected(turn, verdict.decision)
+                raise
+            LOGGER.warning(
+                "conversation_unplanned request_id=%s cause=%s",
+                turn.request_id,
+                error,
+            )
+            roles = plain_roles(mentions[:MAX_MENTIONS], state)
+            reply = Reply("refine", roles=roles)
+        if reply.kind == "record_question":
             return await answer_record_question(
                 turn, request, records, reply.record
             )
-        if doubted and (
-            reply.kind not in SEARCH_KINDS or reply.topic is not None
-        ):
-            return _rejected(turn, "out_of_scope")
         if reply.kind == "unsafe":
             return _rejected(turn, reply.kind)
+        if edits_only and state.has_search and not _names_topic(reply):
+            reply = replace(reply, kind="refine", topic=None)
         return self._commit(turn, state, mentions, reply)
 
     def _read(self, turn, state):
@@ -411,20 +425,36 @@ class ConversationEngine:
             titles,
             open_question=turn.request.record_question if records else None,
         )
+        started = time.monotonic()
+        for second_try in (False, True):
+            spent = time.monotonic() - started
+            left = turn.deadline - time.monotonic() - PLAIN_RESERVE_S
+            if second_try and left < max(MIN_RETRY_S, spent):
+                break
+            output = await self._ask(
+                turn,
+                question.model_copy(update={"second_try": second_try}),
+                min(PLAN_TIMEOUT_S, max(MIN_RETRY_S, left)),
+            )
+            try:
+                reply = read_reply(
+                    output["reply"], query, state, mentions, titles
+                )
+            except (ValueError, TypeError, KeyError):
+                continue
+            record_planning("Propose", _ACTIONS[reply.kind])
+            return reply
+        raise PlanUnavailableError("unreadable reply")
+
+    async def _ask(self, turn, question, timeout):
         try:
             with observe_stage("Propose"):
-                output = await turn.call(
-                    "conversation_plan", question.model_dump(), PLAN_TIMEOUT_S
+                return await turn.call(
+                    "conversation_plan", question.model_dump(), timeout
                 )
         except (BackendFailure, Busy, TimeoutError) as error:
             stage_status("Propose", "failed")
             raise PlanUnavailableError(type(error).__name__) from error
-        try:
-            reply = read_reply(output["reply"], query, state, mentions, titles)
-        except (ValueError, TypeError, KeyError):
-            raise PlanUnavailableError("unreadable reply") from None
-        record_planning("Propose", _ACTIONS[reply.kind])
-        return reply
 
     def _commit(self, turn, state, mentions, reply):
         """Apply the planner's roles once; nothing else edits the search."""
@@ -434,7 +464,7 @@ class ConversationEngine:
             applied = apply_roles(
                 state, mentions, reply.roles, reply.topic, reply.kind
             )
-            if reply.kind not in SEARCH_KINDS or not applied.state.has_search:
+            if applied.needs_topic:
                 return _missing_topic(turn, applied)
             plan = executed_plan(previous, applied.state, reply.kind)
             omitted = [
@@ -479,13 +509,17 @@ def _rejected(turn, decision):
 def _missing_topic(turn, applied: Applied):
     """Ask for a subject and name the conditions that wait for one."""
     record_planning("Check", {"action": Action.CLARIFY, "fields": []})
-    notices = [n for n in applied.notices if n != MESSAGES["missing_topic"]]
     return turn.response(
         "clarification_required",
         MESSAGES["missing_topic"],
         reason="missing_topic",
-        notices=notices,
+        notices=list(applied.notices),
     )
+
+
+def _names_topic(reply):
+    """Whether a condition is the subject, as in a search for "1984"."""
+    return reply.topic is not None and "topic" in reply.roles.values()
 
 
 def _edited_fields(plan):

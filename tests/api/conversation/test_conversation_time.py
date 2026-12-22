@@ -263,8 +263,6 @@ class RelativeConversationTests(unittest.TestCase):
         self.backend.plan = {"error": "planner_incomplete"}
         previous = SearchState(topic="水質", formats=CSV_ONLY)
         for query in (
-            "上一年度（第一季）",
-            "上一年度與 2024 年第一季",
             "找本年度第二季與 2023 年的水質資料",
             "找民國112年與本年度 Q2 的水質資料",
         ):
@@ -280,6 +278,17 @@ class RelativeConversationTests(unittest.TestCase):
                     if op == "retrieve"
                 ]
                 self.assertEqual({}, payload["conditions"])
+
+    def test_a_fiscal_period_alone_keeps_the_search_if_planner_fails(self):
+        self.backend.plan = {"error": "planner_incomplete"}
+        previous = SearchState(topic="水質", formats=CSV_ONLY)
+        for query in ("上一年度（第一季）", "上一年度與 2024 年第一季"):
+            with self.subTest(query=query):
+                result = self.turn(query, state=previous)
+                self.assertEqual("ok", result.status)
+                kept = result.state.topic, result.state.formats
+                self.assertEqual((previous.topic, previous.formats), kept)
+                self.assertIsNotNone(result.state.time)
 
     def test_current_quarter_with_a_year_inside_a_title_reaches_retrieval(
         self,

@@ -74,6 +74,7 @@ from .wording import (
     adds_period,
     bound_noun,
     era_forms,
+    is_connecting,
     kept_fields,
     language_values,
     latest_words,
@@ -155,6 +156,19 @@ def names_place(mention: Mention) -> bool:
         bool(mention.values)
         or not (mention.cue or _MEASURED.search(mention.text))
     )
+
+
+def only_conditions(query: str, mentions: tuple[Mention, ...]) -> bool:
+    """Whether the message has nothing but conditions, as in 那 2016 年呢.
+
+    Such a message changes the search in force and never names a subject.
+    """
+    rest, start = "", 0
+    for mention in mentions:
+        if (at := query.find(mention.text, start)) >= 0:
+            rest += query[start:at] + " "
+            start = at + len(mention.text)
+    return bool(mentions) and is_connecting(rest + query[start:])
 
 
 def numbered(mentions: Sequence[Mention]) -> dict[str, Mention]:

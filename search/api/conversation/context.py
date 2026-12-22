@@ -54,7 +54,8 @@ class TurnContext:
         try:
             return await self.backend.call(operation, payload, timeout)
         finally:
-            self.timing[operation] = _elapsed_ms(started)
+            before = self.timing.get(operation, 0)
+            self.timing[operation] = before + _elapsed_ms(started)
 
     def response(self, status, message, **fields) -> TurnResponse:
         """Build a reply that keeps the committed state by default."""

@@ -297,7 +297,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_retrieval_failure_leaves_the_previous_state(self):
         request = TurnRequest(
-            query="only PDF",
+            query="tidal creeks, only PDF",
             state=prior_state(0),
         )
         with self.assertLogs("search.api.conversation.engine") as logs:

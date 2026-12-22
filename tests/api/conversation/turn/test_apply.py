@@ -537,7 +537,7 @@ def test_a_new_search_ends_the_search_in_force(topic):
 def test_search_without_subject_or_condition_asks_for_one(kind):
     applied = run("不限時間", ["remove"], None, kind)
     assert applied.state == SearchState()
-    assert applied.notices[0].items[0]["code"] == "missing_topic"
+    assert applied.needs_topic
     assert applied.placed == {"1": "notice"}
 
 

@@ -49,9 +49,15 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual(SearchState(topic=query).model_dump(), value["state"])
         self.assertIsNotNone(value["search"])
         self.assertEqual(
-            ["scope", "conversation_plan", "retrieve"],
+            ["scope", "conversation_plan", "conversation_plan", "retrieve"],
             [op for op, _, _ in self.backend.calls],
         )
+        first, second = (
+            payload["second_try"]
+            for operation, payload, _ in self.backend.calls
+            if operation == "conversation_plan"
+        )
+        self.assertEqual((False, True), (first, second))
         retrieval = self.backend.calls[-1][1]
         self.assertEqual(normalize_query(query), retrieval["query"])
         self.assertEqual({}, retrieval["conditions"])

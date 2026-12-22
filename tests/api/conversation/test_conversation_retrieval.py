@@ -1027,7 +1027,7 @@ class ColleagueSearchTests(unittest.TestCase):
             body for op, body, _ in fixture.backend.calls if op == "retrieve"
         )
         self.assertEqual(
-            ("北海道雨量", {}), (retrieve["query"], retrieve["conditions"])
+            ("北海道 雨量", {}), (retrieve["query"], retrieve["conditions"])
         )
 
     def test_foreign_topic_does_not_cancel_taiwan_county(self):

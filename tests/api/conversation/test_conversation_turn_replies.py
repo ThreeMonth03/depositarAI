@@ -15,8 +15,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
     def test_specific_clues_do_not_override_scope_or_planner_refusals(self):
         state = SearchState(topic="潮位").model_dump()
         for decision, reason, expected_calls in (
-            # The planner decides whether CSV only refines the search.
-            ("out_of_scope", "off_topic", ["scope", "conversation_plan"]),
+            ("out_of_scope", "off_topic", ["scope"]),
             ("unsafe", "unsafe", ["scope"]),
             ("search", "unsafe", ["scope", "conversation_plan"]),
         ):
@@ -174,21 +173,6 @@ class ConversationHTTPTests(ConversationHTTPCase):
                         calls, [op for op, _, _ in self.backend.calls]
                     )
 
-    def test_a_doubted_message_needs_the_planner(self):
-        state = {"topic": "河川水位"}
-        for plan, scope, expected in (
-            ({"kind": "refine"}, "out_of_scope", ("ok", "none")),
-            ({"error": 1}, "out_of_scope", ("rejected", "off_topic")),
-            ({"error": 1}, "search", ("degraded", "plan_unavailable")),
-        ):
-            with self.subTest(plan=plan, scope=scope):
-                self.backend.scope = {"decision": scope}
-                self.backend.plan = plan
-                value = self.send(query="2016 年呢", state=state).json()
-                self.assertEqual(
-                    expected, (value["status"], value["reason"]), value
-                )
-
     def test_a_value_question_with_a_reversed_range_is_framed(self):
         self.backend.scope = {"decision": "out_of_scope"}
         query = "2025年到2020年台南市平均氣溫是多少"
@@ -288,10 +272,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
     def test_off_topic_requests_still_do_not_retrieve(self):
         self.backend.scope = {"decision": "out_of_scope"}
         self.backend.plan = {"kind": "refine", "topic": "天氣"}
-        for query, calls in (
-            ("今天天氣如何", ["scope", "conversation_plan"]),
-            ("幫我寫作業", ["scope"]),
-        ):
+        for query in ("今天天氣如何", "幫我寫作業"):
             with self.subTest(query=query):
                 self.backend.calls.clear()
                 value = self.send(
@@ -302,7 +283,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     (value["status"], value["reason"]),
                 )
                 self.assertEqual(
-                    calls, [op for op, _, _ in self.backend.calls]
+                    ["scope"], [op for op, _, _ in self.backend.calls]
                 )
 
     def test_rejection_stops_before_planner(self):

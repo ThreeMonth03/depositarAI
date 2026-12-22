@@ -26,7 +26,6 @@ from ..notices import (
     omitted_notice,
 )
 from ..places import _nearest_as_nearby, resolve_area, supported_anchor
-from ..public_replies import MESSAGES
 from ..wire_types import PLACE_FIELDS, LunarTime, SearchState
 from .mentions import (
     Mention,
@@ -67,6 +66,8 @@ class Applied:
     notices: tuple[str, ...]
     # The one place that accounts for each numbered mention.
     placed: dict[str, Placement]
+    # Without a subject or a condition, there is nothing to search for.
+    needs_topic: bool = False
 
 
 def apply_roles(
@@ -82,7 +83,7 @@ def apply_roles(
     """
     slots = numbered([_located(item, state, kind) for item in mentions])
     if kind not in SEARCH_KINDS:
-        return _applied(state, slots, roles, {})
+        return _applied(state, slots, roles, {}, needs_topic=True)
     topic = unicodedata.normalize("NFKC", topic or "")
     topic = _without_waivers(topic, slots, roles, state.topic)
     settled = _settled_roles(slots, roles, state, topic)
@@ -103,7 +104,7 @@ def apply_roles(
         draft, subject = _with_new_place(draft, subject, state.place, loose)
     draft = _with_subject(draft, subject)
     if draft is None:
-        return _applied(state, slots, roles, {}, MESSAGES["missing_topic"])
+        return _applied(state, slots, roles, {}, needs_topic=True)
     kept = _placements(draft, slots, settled, applied + edited, loose)
     for key in edited:
         field = slots[key].field
@@ -179,7 +180,7 @@ def _located(mention, state, kind):
     return mention
 
 
-def _applied(state, slots, roles, kept, *notices):
+def _applied(state, slots, roles, kept, *, needs_topic=False):
     """Name every mention that neither the search nor the topic kept."""
     placed = {key: kept.get(key, "notice") for key in slots}
     left = {
@@ -187,7 +188,7 @@ def _applied(state, slots, roles, kept, *notices):
         for key, mention in slots.items()
         if kept.get(key, "notice") in {"text", "ended", "notice"}
     }
-    omitted, places = [], []
+    notices, omitted, places = (), [], []
     for key, mention in left.items():
         excluded = "exclude" in {mention.cue, roles.get(key)}
         if mention.field == "place" and len(mention.values) > 1:
@@ -198,7 +199,8 @@ def _applied(state, slots, roles, kept, *notices):
         else:
             omitted.append(("排除 " if excluded else "") + mention.text)
     named = omitted_notice(omitted), excluded_places_notice(places)
-    return Applied(state, (*notices, *filter(None, named)), placed)
+    notices = *notices, *filter(None, named)
+    return Applied(state, notices, placed, needs_topic)
 
 
 def _loose_places(slots, settled, edited):

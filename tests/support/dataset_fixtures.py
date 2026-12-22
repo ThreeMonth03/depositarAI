@@ -36,7 +36,9 @@ def planner_reply(payload, plan):
     """
     if "error" in plan:
         return plan
-    fields = payload["reply_schema"]["properties"]
+    schema = payload["reply_schema"]
+    # Both forms of a reply without conditions have the same other fields.
+    fields = schema.get("anyOf", [schema])[0]["properties"]
     offered = {
         key: [role for role in slot["enum"] if role != "unsure"]
         for key, slot in fields["roles"]["properties"].items()
@@ -294,6 +296,8 @@ class ConversationFixture:
         ):
             return copy.deepcopy(self.english)
         if operation == "conversation_plan":
+            if isinstance(self.plan, Exception):
+                raise self.plan
             return planner_reply(payload, self.plan)
         if operation in self.MODEL_REPLIES:
             return copy.deepcopy(getattr(self, self.MODEL_REPLIES[operation]))

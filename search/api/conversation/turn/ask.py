@@ -125,6 +125,12 @@ The input also has open_question. It is what the user asked about one of the
 shown datasets before the program asked which dataset was meant. A message
 that only picks a dataset is a record_question about that dataset.
 """
+# Sent once, after a reply that the program could not use.
+SECOND_TRY = """
+Your first reply to this message could not be used. Write one complete JSON
+object without spaces around it. Take every word of the topic from the message
+or from the subject of the search in force, not from a shown dataset.
+"""
 
 
 @dataclass(frozen=True)
@@ -208,6 +214,13 @@ def reply_schema(
     def choice(values, kind="string"):
         return {"type": kind, "enum": list(order(values))}
 
+    def reply(kinds, topic):
+        fields = {"kind": choice(kinds)}
+        if shown:
+            number = choice(tuple(shown)[:MAX_SHOWN_RECORDS], "integer")
+            fields["record"] = {"anyOf": [{"type": "null"}, number]}
+        return _object({**fields, "roles": _object(roles), "topic": topic})
+
     topic = {"type": "string", "minLength": 1, "maxLength": MAX_TOPIC_CHARS}
     needed = {"refine": state.has_search, "record_question": shown}
     kinds = tuple(kind for kind in KINDS if needed.get(kind, True))
@@ -215,17 +228,13 @@ def reply_schema(
         key: choice(allowed_roles(mention, state))
         for key, mention in _slots(mentions).items()
     }
-    fields = {"kind": choice(kinds)}
-    if shown:
-        number = choice(tuple(shown)[:MAX_SHOWN_RECORDS], "integer")
-        fields["record"] = {"anyOf": [{"type": "null"}, number]}
-    fields["roles"] = _object(roles)
-    # Without a condition or a shown dataset, there must be a subject.
-    optional = mentions or shown
-    fields["topic"] = (
-        {"anyOf": [{"type": "null"}, topic]} if optional else topic
-    )
-    return _object(fields)
+    optional = {"anyOf": [{"type": "null"}, topic]}
+    if mentions or shown:
+        return reply(kinds, optional)
+    # A search needs a subject here, and a refusal can do without one.
+    others = tuple(kind for kind in kinds if kind not in SEARCH_KINDS)
+    searches = tuple(kind for kind in kinds if kind in SEARCH_KINDS)
+    return {"anyOf": [reply(others, optional), reply(searches, topic)]}
 
 
 def _object(properties):
@@ -363,6 +372,9 @@ class PlannerRequest(StrictModel):
     message: str
     reply_schema: dict[str, Any]
     open_question: bool = False
+    # The model answers the same question in the same way, so a second try
+    # tells it what was wrong with the first one.
+    second_try: bool = False
 
 
 def planner_request(
@@ -382,8 +394,10 @@ def planner_request(
 
 def generate(planner: LocalPlanner, request: PlannerRequest) -> dict[str, Any]:
     """Return the planner's raw result for one turn."""
+    notes = OPEN_QUESTION * request.open_question
+    notes += SECOND_TRY * request.second_try
     return planner.generate(
-        PROMPT + OPEN_QUESTION if request.open_question else PROMPT,
+        PROMPT + notes,
         request.message,
         request.reply_schema,
         think="low",
