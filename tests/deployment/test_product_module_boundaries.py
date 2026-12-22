@@ -78,7 +78,6 @@ OPERATOR_NAMESPACES = (
     "search.operations.catalog",
     "search.operations.deployment",
     "search.operations.documents",
-    "search.operations.jobs",
     "search.operations.metadata",
     "search.operations.lifecycle",
 )
@@ -437,8 +436,6 @@ class ProductModuleBoundaryTests(unittest.TestCase):
             "from search.operations import documents",
             "from ...operations.documents import batches",
             "def later():\n    from ...operations.documents import controller",
-            "from ...operations.jobs import queue",
-            "def later():\n    from ...operations.jobs import execution",
         ):
             with self.subTest(source=source):
                 found = dependencies(ast.parse(source), "search.api.shared")

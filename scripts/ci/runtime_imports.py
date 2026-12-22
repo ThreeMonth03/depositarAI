@@ -37,7 +37,6 @@ def check_common_files(search_root):
         "quality",
         "operations/catalog",
         "operations/documents",
-        "operations/jobs",
         "operations/metadata",
         "operations/cli.py",
         "catalog/build",
@@ -208,7 +207,6 @@ def check_loaded_modules(modules, search_root):
                 "catalog/build/",
                 "operations/catalog/",
                 "operations/documents/",
-                "operations/jobs/",
                 "operations/metadata/",
             )
         ), "offline implementation loaded: " + name

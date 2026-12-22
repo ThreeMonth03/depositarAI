@@ -242,15 +242,6 @@
     "search/operations/heartbeat/units.py": {
       "configure": 17
     },
-    "search/operations/jobs/archive.py": {
-      "_archive": 20
-    },
-    "search/operations/jobs/profiles.py": {
-      "validate": 18
-    },
-    "search/operations/jobs/queue.py": {
-      "execute": 16
-    },
     "search/operations/metadata/source.py": {
       "_response_body": 17
     },
@@ -405,9 +396,6 @@
     },
     "tests/deployment/payload/test_source_bundle.py": {
       "SourceBundlePlanTests::test_reviewed_real_source_is_complete_without_working_tree_extras": 21
-    },
-    "tests/operations/jobs/test_pueue.py": {
-      "PueueDescriptorTests::test_seal_and_resnapshot_failures_close_without_dispatch": 17
     },
     "tests/operations/documents/test_batches.py": {
       "BatchTests::test_root_identities_refuse_before_state_even_without_pending_work": 17

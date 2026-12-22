@@ -48,16 +48,6 @@
       ]
     }
   },
-  "Documented queue and application identifiers use colons as separators.": {
-    "docs/development/JOB_QUEUE.md": {
-      "host_port": [
-        "3023750033e0acf8f4df8a08ad23b805a2fba41d0eaa8a90190ee561cab4a109",
-        "6f953ddc331a949d563916c949bc019e413610f0d7ee94a740a018482141152c",
-        "75dea4d060d8c7eb776d0d5eec4cbd03a3a7ed2fa1426dfd401b3398e35dc6a8",
-        "a7739a5390aea32914c984f6adae3a58196af36c6e21f689974b2b08d6baa1ff"
-      ]
-    }
-  },
   "Fixed network classifications and local subnet allocation ranges are part of the product policy.": {
     "search/api/shared/peers.py": {
       "private_ipv4": [

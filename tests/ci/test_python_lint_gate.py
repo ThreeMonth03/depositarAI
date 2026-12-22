@@ -115,9 +115,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.write(
             "search/operations/documents/__init__.py", '"""Fixtures."""\n'
         )
-        self.write("search/operations/jobs/archive.py", "")
         self.write("search/operations/metadata/sync.py", "")
-        self.write("scripts/search_jobs.py", "")
         self.write("scripts/search_model_source.py", "")
         self.write("scripts/search_dictionary_permissions.py", "")
         self.write("search/operations/deployment/frontend/policy.py", "")
