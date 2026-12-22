@@ -88,6 +88,12 @@ class PublicEntryTests(unittest.TestCase):
     def plan(self):
         return render_public_entry(self.config)
 
+    def test_private_inputs_of_another_runtime_user_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "state_root_unsafe"):
+            render_public_entry(
+                self.config, uid=os.geteuid() + 1, gid=os.getegid()
+            )
+
     def test_ingress_ipam_uses_existing_configuration_without_new_fields(self):
         self.assertEqual(
             self.config.to_dict()["network_subnets"],

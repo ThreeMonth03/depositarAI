@@ -6,12 +6,12 @@ import fcntl
 import hashlib
 import os
 import re
-import stat
 from contextlib import ExitStack, contextmanager
 from functools import partial
 
 from search.operations.shared import private_io
 from search.operations.shared.digests import canonical_json_sha256
+from search.private_files import is_private_file
 from search.serialization import strict_json
 
 MAX_FILE_BYTES = 16 * 1024**2
@@ -73,12 +73,7 @@ def _cache_lock(descriptor, read_only):
     )
     try:
         info = os.fstat(lock)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or info.st_nlink != 1
-            or stat.S_IMODE(info.st_mode) != 0o600
-        ):
+        if not is_private_file(info):
             raise CacheError("document_cache_lock_invalid")
         try:
             mode = fcntl.LOCK_SH if read_only else fcntl.LOCK_EX

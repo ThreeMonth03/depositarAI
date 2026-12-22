@@ -172,9 +172,7 @@ class ProductConfig:
         return value
 
 
-def _validated_roots(
-    value, *, repo_root: Path, home: Path, uid: int
-) -> dict[str, Path]:
+def _validated_roots(value, *, repo_root: Path, home: Path) -> dict[str, Path]:
     roots = {
         name: _root_path(
             value[name], repo_root=repo_root, home=home, inspect=False
@@ -186,10 +184,10 @@ def _validated_roots(
     state = roots["state_root"]
     _no_symlinks(state)
     if state.exists():
-        _directory(state, uid)
+        _directory(state)
     else:
         # Only the final component may be absent. No implicit broad mkdir -p.
-        _directory(state.parent, uid)
+        _directory(state.parent)
     return roots
 
 
@@ -219,7 +217,7 @@ def _model_digests(value) -> ModelDigests | None:
     return digests
 
 
-def _native_public_entry(value, *, repo_root, uid):
+def _native_public_entry(value, *, repo_root):
     if "native_public_entry" not in value:
         return None, ()
     from search.operations.deployment.public_entry.profile import (
@@ -230,16 +228,14 @@ def _native_public_entry(value, *, repo_root, uid):
     if type(raw) is not str or not Path(raw).is_absolute():
         raise ValueError("product_native_public_entry_invalid")
     path = Path(raw)
-    profile = load_public_entry_config(path, repo_root=repo_root, uid=uid)
+    profile = load_public_entry_config(path, repo_root=repo_root)
     if profile.native_gateway_subnet is None:
         raise ValueError("product_native_public_entry_required")
     entry = NativePublicEntry(path, profile.public_origin)
     return entry, profile.input_paths(path)
 
 
-def _trace_options(
-    value, roots, protected, *, config_path, repo_root, home, uid
-):
+def _trace_options(value, roots, protected, *, config_path, repo_root, home):
     if native_traces.FIELD not in value:
         return None
     raw = value[native_traces.FIELD]
@@ -249,7 +245,7 @@ def _trace_options(
         protected = (Path(os.path.normpath(config_path)), *protected)
     native_traces.require_separate(path, (*roots, *protected))
     try:
-        _directory(path, uid)
+        _directory(path)
     except OSError:
         raise ValueError("release_trace_directory_unavailable") from None
     return path
@@ -297,12 +293,10 @@ def validate_config(
     *,
     repo_root: Path = ROOT,
     home: Path | None = None,
-    uid: int | None = None,
     config_path: Path | None = None,
 ) -> ProductConfig:
     """Validate a parsed object without changing or reading model folders."""
     home = Path.home() if home is None else Path(home)
-    uid = os.geteuid() if uid is None else uid
     repo_root = Path(repo_root).resolve()
     if type(value) is not dict:
         raise ValueError("product_config_fields")
@@ -337,11 +331,8 @@ def validate_config(
         value,
         repo_root=repo_root,
         home=home,
-        uid=uid,
     )
-    entry, entry_inputs = _native_public_entry(
-        value, repo_root=repo_root, uid=uid
-    )
+    entry, entry_inputs = _native_public_entry(value, repo_root=repo_root)
     trace_directory = _trace_options(
         value,
         roots.values(),
@@ -349,7 +340,6 @@ def validate_config(
         config_path=config_path,
         repo_root=repo_root,
         home=home,
-        uid=uid,
     )
     return ProductConfig(
         schema,
@@ -373,14 +363,12 @@ def load_config(
     *,
     repo_root: Path = ROOT,
     home: Path | None = None,
-    uid: int | None = None,
 ) -> ProductConfig:
     """Load one operator-owned 0600 regular file, rejecting links and races."""
-    path, value = read_product_document(path, uid=uid)
+    path, value = read_product_document(path)
     return validate_config(
         value,
         repo_root=repo_root,
         home=home,
-        uid=uid,
         config_path=path,
     )

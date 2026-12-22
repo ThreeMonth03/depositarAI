@@ -12,10 +12,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
-import stat
 import uuid
 
-from search.private_files import identity, unchanged
+from search.private_files import (
+    identity,
+    is_private_directory,
+    is_private_file,
+    unchanged,
+)
 from search.serialization import canonical_json as canonical
 from search.serialization import strict_json
 
@@ -53,12 +57,7 @@ def _read_file(
     )
     try:
         before = os.fstat(fd)
-        if (
-            not stat.S_ISREG(before.st_mode)
-            or before.st_uid != os.geteuid()
-            or before.st_nlink != links
-            or stat.S_IMODE(before.st_mode) != mode
-        ):
+        if not is_private_file(before, (mode,), links):
             raise ValueError("private_io_file_unsafe")
         if not (0 if allow_empty else 1) <= before.st_size <= max_bytes:
             raise ValueError("private_io_file_size_invalid")
@@ -234,18 +233,7 @@ def open_directory(path, *, mode=0o700, create=False):
     else:
         fd = open_directory_path(path)
     try:
-        actual, named = os.fstat(fd), path.lstat()
-        if (
-            not stat.S_ISDIR(actual.st_mode)
-            or actual.st_uid != os.geteuid()
-            or stat.S_IMODE(actual.st_mode) != mode
-        ):
-            raise ValueError("private_io_directory_unsafe")
-        if any(
-            getattr(actual, field) != getattr(named, field)
-            for field in ("st_dev", "st_ino", "st_uid", "st_mode")
-        ):
-            raise ValueError("private_io_directory_changed")
+        verify_directory(fd, path, mode=mode)
         result, fd = fd, None
         return result
     finally:
@@ -265,13 +253,9 @@ def open_child_directory(parent_fd, name, *, mode=0o700, create=False):
     try:
         actual = os.fstat(fd)
         named = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-        if (
-            actual.st_uid != os.geteuid()
-            or stat.S_IMODE(actual.st_mode) != mode
-            or any(
-                getattr(actual, field) != getattr(named, field)
-                for field in ("st_dev", "st_ino", "st_uid", "st_mode")
-            )
+        if not is_private_directory(actual, mode) or any(
+            getattr(actual, field) != getattr(named, field)
+            for field in ("st_dev", "st_ino", "st_uid", "st_mode")
         ):
             raise ValueError("private_io_directory_unsafe")
         result, fd = fd, None
@@ -284,7 +268,7 @@ def open_child_directory(parent_fd, name, *, mode=0o700, create=False):
 def verify_directory(fd, path, *, mode=0o700):
     """Reject writes through an FD whose configured directory was replaced."""
     actual, named = os.fstat(fd), Path(path).lstat()
-    if actual.st_uid != os.geteuid() or stat.S_IMODE(actual.st_mode) != mode:
+    if not is_private_directory(actual, mode):
         raise ValueError("private_io_directory_unsafe")
     if any(
         getattr(actual, field) != getattr(named, field)

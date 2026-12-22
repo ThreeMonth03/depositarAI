@@ -7,6 +7,29 @@ The website and the search API ship this module, but not the operator code in
 from __future__ import annotations
 
 import os
+import stat
+from collections.abc import Collection
+
+
+def is_private_file(
+    info: os.stat_result, modes: Collection[int] = (0o600,), links: int = 1
+) -> bool:
+    """Tell whether only the current user can use a regular file."""
+    return (
+        stat.S_ISREG(info.st_mode)
+        and info.st_uid == os.geteuid()
+        and info.st_nlink == links
+        and stat.S_IMODE(info.st_mode) in modes
+    )
+
+
+def is_private_directory(info: os.stat_result, mode: int = 0o700) -> bool:
+    """Tell whether only the current user can use a directory."""
+    return (
+        stat.S_ISDIR(info.st_mode)
+        and info.st_uid == os.geteuid()
+        and stat.S_IMODE(info.st_mode) == mode
+    )
 
 
 def identity(info: os.stat_result) -> tuple[int, ...]:

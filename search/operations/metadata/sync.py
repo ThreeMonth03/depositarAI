@@ -27,7 +27,6 @@ import math
 import os
 import random
 import re
-import stat
 import time
 import urllib.error
 import uuid
@@ -47,6 +46,7 @@ from search.catalog.bundle import (
 )
 from search.operations.metadata import source, storage
 from search.operations.shared import paths, private_io
+from search.private_files import is_private_file
 
 MAX_RUNS = 128
 CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))
@@ -172,12 +172,7 @@ def locked_cache(root):
             dir_fd=root_fd,
         )
         info = os.fstat(lock_fd)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or info.st_nlink != 1
-            or stat.S_IMODE(info.st_mode) != 0o600
-        ):
+        if not is_private_file(info):
             raise storage.SyncError("unsafe metadata sync lock")
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

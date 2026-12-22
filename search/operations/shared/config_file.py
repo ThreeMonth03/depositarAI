@@ -2,11 +2,14 @@
 
 import json
 import os
-import stat
 from pathlib import Path
 
 from search.operations.shared.paths import paths_overlap
-from search.private_files import unchanged
+from search.private_files import (
+    is_private_directory,
+    is_private_file,
+    unchanged,
+)
 
 MAX_CONFIG_BYTES = 16 * 1024
 
@@ -39,19 +42,13 @@ def root_path(raw, *, repo_root: Path, home: Path, inspect=True) -> Path:
     return path
 
 
-def directory(path: Path, uid: int) -> None:
-    info = path.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != uid
-        or stat.S_IMODE(info.st_mode) != 0o700
-    ):
+def directory(path: Path) -> None:
+    if not is_private_directory(path.lstat()):
         raise ValueError("product_directory_unsafe")
 
 
-def read_product_document(path, *, uid=None):
+def read_product_document(path):
     """Read the same operator-owned configuration used by product commands."""
-    uid = os.geteuid() if uid is None else uid
     path = Path(path).absolute()
     reject_symlinks(path)
     fd = os.open(
@@ -60,10 +57,7 @@ def read_product_document(path, *, uid=None):
     try:
         before = os.fstat(fd)
         if (
-            not stat.S_ISREG(before.st_mode)
-            or before.st_uid != uid
-            or before.st_nlink != 1
-            or stat.S_IMODE(before.st_mode) != 0o600
+            not is_private_file(before)
             or not 1 <= before.st_size <= MAX_CONFIG_BYTES
         ):
             raise ValueError("product_config_file_unsafe")

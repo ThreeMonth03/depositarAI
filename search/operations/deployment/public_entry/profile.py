@@ -5,7 +5,6 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
-import stat
 from dataclasses import asdict, dataclass, fields
 from math import gcd
 from pathlib import Path
@@ -17,7 +16,11 @@ from search.operations.deployment import (
     tls,
 )
 from search.operations.shared.paths import repository_root
-from search.private_files import unchanged
+from search.private_files import (
+    is_private_directory,
+    is_private_file,
+    unchanged,
+)
 from search.serialization import strict_json
 
 from .policy import QUOTA_DEFAULTS, EntryQuotas, normalize_trusted_proxies
@@ -224,24 +227,12 @@ def _path(raw, repo_root):
     return path
 
 
-def _read_private(path, *, uid, maximum):
-    parent = path.parent.lstat()
-    _require(
-        stat.S_ISDIR(parent.st_mode)
-        and parent.st_uid == uid
-        and stat.S_IMODE(parent.st_mode) == 0o700,
-        "file_parent_unsafe",
-    )
+def _read_private(path, *, maximum):
+    _require(is_private_directory(path.parent.lstat()), "file_parent_unsafe")
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         before = os.fstat(fd)
-        _require(
-            stat.S_ISREG(before.st_mode)
-            and before.st_uid == uid
-            and before.st_nlink == 1
-            and stat.S_IMODE(before.st_mode) in (0o400, 0o600),
-            "file_unsafe",
-        )
+        _require(is_private_file(before, (0o400, 0o600)), "file_unsafe")
         _require(1 <= before.st_size <= maximum, "file_size")
         encoded = os.read(fd, maximum + 1)
         _require(
@@ -400,7 +391,7 @@ def _validate_access(value):
     _require("antibot_signing_key_file" in value, "antibot_secret_required")
 
 
-def _read_secrets(value, parsed, *, repo_root, uid):
+def _read_secrets(value, parsed, *, repo_root):
     fields = [
         field
         for field in (
@@ -413,7 +404,7 @@ def _read_secrets(value, parsed, *, repo_root, uid):
     ]
     for field in fields:
         parsed[field] = _path(value[field], repo_root)
-        encoded = _read_private(parsed[field], uid=uid, maximum=4097)
+        encoded = _read_private(parsed[field], maximum=4097)
         if encoded.endswith(b"\n"):
             encoded = encoded[:-1]
         _require(
@@ -500,7 +491,7 @@ def _parse_abuse_settings(value, parsed):
     parsed["abuse_allowlist"] = tuple(networks)
 
 
-def _native_config(value, parsed, repo_root, uid):
+def _native_config(value, parsed, repo_root):
     if "native_gateway_subnet" not in value:
         _require("native_gateway_tls" not in value, "native_tls_unexpected")
         return
@@ -513,7 +504,7 @@ def _native_config(value, parsed, repo_root, uid):
     )
     directory = _path(value["native_gateway_tls"], repo_root)
     for filename in tls.generation_files(*tls.NATIVE_PEERS):
-        _read_private(directory / filename, uid=uid, maximum=16384)
+        _read_private(directory / filename, maximum=16384)
     parsed["native_gateway_tls"] = directory
 
 
@@ -533,10 +524,9 @@ def _parse_edge_tls(value, parsed):
     return str(network)
 
 
-def validate_public_entry_config(value, *, repo_root=None, uid=None):
+def validate_public_entry_config(value, *, repo_root=None):
     """Validate existing private inputs and bounded secret-file formats."""
     repo_root = ROOT if repo_root is None else Path(repo_root).resolve()
-    uid = os.geteuid() if uid is None else uid
     try:
         _require(type(value) is dict, "fields")
         _reject_retired_fields(value)
@@ -552,18 +542,15 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
         )
         parsed = dict(value)
         parsed["state_root"] = _path(value["state_root"], repo_root)
-        root_info = parsed["state_root"].lstat()
         _require(
-            stat.S_ISDIR(root_info.st_mode)
-            and root_info.st_uid == uid
-            and stat.S_IMODE(root_info.st_mode) == 0o700,
+            is_private_directory(parsed["state_root"].lstat()),
             "state_root_unsafe",
         )
         _validate_access(value)
         _parse_abuse_settings(value, parsed)
         validate_public_origin(value["public_origin"])
-        _native_config(value, parsed, repo_root, uid)
-        _read_secrets(value, parsed, repo_root=repo_root, uid=uid)
+        _native_config(value, parsed, repo_root)
+        _read_secrets(value, parsed, repo_root=repo_root)
         _validate_quota_limits(value)
         _validate_quota_modes(value)
         parsed["trusted_proxy_cidrs"] = _normalize_trusted_proxy_cidrs(
@@ -587,8 +574,7 @@ def validate_public_entry_config(value, *, repo_root=None, uid=None):
         raise PublicEntryError("public_entry_configuration_invalid") from None
 
 
-def load_public_entry_config(path, *, repo_root=None, uid=None):
-    uid = os.geteuid() if uid is None else uid
+def load_public_entry_config(path, *, repo_root=None):
     try:
         path = Path(path)
         _require(
@@ -596,16 +582,14 @@ def load_public_entry_config(path, *, repo_root=None, uid=None):
             and all(not p.is_symlink() for p in (path, *path.parents)),
             "config_path_invalid",
         )
-        raw = _read_private(path, uid=uid, maximum=MAX_CONFIG_BYTES)
+        raw = _read_private(path, maximum=MAX_CONFIG_BYTES)
         try:
             value = strict_json(raw)
         except ValueError as error:
             if error.args == ("duplicate JSON key",):
                 raise PublicEntryError("public_entry_duplicate_key") from None
             raise
-        return validate_public_entry_config(
-            value, repo_root=repo_root, uid=uid
-        )
+        return validate_public_entry_config(value, repo_root=repo_root)
     except PublicEntryError:
         raise
     except (OSError, ValueError, TypeError, UnicodeError, OverflowError):

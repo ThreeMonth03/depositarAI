@@ -12,6 +12,8 @@ import stat
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+from search.private_files import is_private_directory
+
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
@@ -28,7 +30,7 @@ def _directory_identity(info):
     )
 
 
-def _ancestor_policy(info, uid, gid):
+def _ancestor_policy(info, gid):
     """Return whether this ancestor needs the private allocated-root policy."""
     mode = stat.S_IMODE(info.st_mode)
     if not mode & 0o022:
@@ -45,23 +47,19 @@ def _ancestor_policy(info, uid, gid):
     raise ModelSourceError("model_source_ancestor_unsafe")
 
 
-def _source_directory_policy(info, uid):
-    if info.st_uid not in {0, uid} or stat.S_IMODE(info.st_mode) & 0o022:
+def _source_directory_policy(info):
+    if info.st_uid not in {0, os.geteuid()} or info.st_mode & 0o022:
         raise ModelSourceError("model_source_directory_unsafe")
 
 
-def _private_directory_policy(info, uid):
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != uid
-        or stat.S_IMODE(info.st_mode) != 0o700
-    ):
+def _private_directory_policy(info):
+    if not is_private_directory(info):
         raise ModelSourceError("model_destination_directory_unsafe")
 
 
 class _PinnedRoot:
-    def __init__(self, root, fd, uid, records, descriptors):
-        self.root, self.fd, self.uid = root, fd, uid
+    def __init__(self, root, fd, records, descriptors):
+        self.root, self.fd = root, fd
         self.records, self.descriptors = records, descriptors
         self.directory_fds = {"": fd}
 
@@ -96,9 +94,9 @@ class _PinnedRoot:
             named
         ) != _directory_identity(opened):
             raise ModelSourceError("model_source_directory_changed")
-        _source_directory_policy(opened, self.uid)
+        _source_directory_policy(opened)
         if private:
-            _private_directory_policy(opened, self.uid)
+            _private_directory_policy(opened)
         self.records.append((parent, name, child, _directory_identity(opened)))
         return child
 
@@ -124,7 +122,7 @@ class _PinnedRoot:
         ):
             raise ModelSourceError("model_source_relative_path_invalid")
         if private:
-            _private_directory_policy(os.fstat(self.fd), self.uid)
+            _private_directory_policy(os.fstat(self.fd))
         parent = self.fd
         prefix = []
         for name in parts[:-1]:
@@ -134,7 +132,7 @@ class _PinnedRoot:
             if key in self.directory_fds:
                 parent = self.directory_fds[key]
                 if private:
-                    _private_directory_policy(os.fstat(parent), self.uid)
+                    _private_directory_policy(os.fstat(parent))
                 continue
             child = self._open_relative_directory(
                 parent, name, private=private, create=create
@@ -158,7 +156,7 @@ def open_source_root(path):
         or "\x00" in str(root)
     ):
         raise ModelSourceError("model_source_root_path_invalid")
-    uid, gid = os.geteuid(), os.getegid()
+    gid = os.getegid()
     descriptor = os.open("/", DIRECTORY_FLAGS)
     descriptors, records = [descriptor], []
     allocated = False
@@ -175,21 +173,18 @@ def open_source_root(path):
                     raise ModelSourceError("model_source_directory_changed")
                 final = index == len(root.parts) - 2
                 if final:
-                    _source_directory_policy(opened, uid)
-                    if allocated and (
-                        opened.st_uid != uid
-                        or stat.S_IMODE(opened.st_mode) != 0o700
-                    ):
+                    _source_directory_policy(opened)
+                    if allocated and not is_private_directory(opened):
                         raise ModelSourceError(
                             "model_source_allocated_root_not_private"
                         )
                 else:
-                    allocated = _ancestor_policy(opened, uid, gid) or allocated
+                    allocated = _ancestor_policy(opened, gid) or allocated
                 records.append(
                     (descriptor, name, child, _directory_identity(opened))
                 )
                 descriptor = child
-            pinned = _PinnedRoot(root, descriptor, uid, records, descriptors)
+            pinned = _PinnedRoot(root, descriptor, records, descriptors)
             pinned.verify()
             yield pinned
             pinned.verify()
@@ -202,7 +197,7 @@ def open_source_root(path):
 def open_private_root(path):
     """Retain an existing operator-owned 0700 store without changing it."""
     with open_source_root(path) as root:
-        _private_directory_policy(os.fstat(root.fd), root.uid)
+        _private_directory_policy(os.fstat(root.fd))
         yield root
 
 
@@ -221,7 +216,7 @@ def create_private_root(parent, name):
     ):
         raise ModelSourceError("model_destination_root_name_invalid")
     with open_source_root(parent) as source:
-        _private_directory_policy(os.fstat(source.fd), source.uid)
+        _private_directory_policy(os.fstat(source.fd))
         source.verify()
         os.mkdir(name, mode=0o700, dir_fd=source.fd)
         os.fsync(source.fd)
@@ -229,7 +224,7 @@ def create_private_root(parent, name):
         descriptor = os.open(name, DIRECTORY_FLAGS, dir_fd=source.fd)
         source.descriptors.append(descriptor)
         opened = os.fstat(descriptor)
-        _private_directory_policy(opened, source.uid)
+        _private_directory_policy(opened)
         if _directory_identity(opened) != _directory_identity(named):
             raise ModelSourceError("model_source_directory_changed")
         source.records.append(
@@ -238,7 +233,6 @@ def create_private_root(parent, name):
         root = _PinnedRoot(
             source.root / name,
             descriptor,
-            source.uid,
             source.records,
             source.descriptors,
         )

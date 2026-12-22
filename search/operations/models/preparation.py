@@ -39,7 +39,7 @@ from search.operations.shared.bounded_http import (
     AbortableConnection,
 )
 from search.operations.shared.paths import repository_root
-from search.private_files import identity, unchanged
+from search.private_files import identity, is_private_directory, unchanged
 from search.serialization import strict_json
 
 ROOT = repository_root()
@@ -531,8 +531,7 @@ def prepare(source, destination):
     source = directory(source)
     destination = Path(destination)
     parent = directory(destination.parent)
-    info = parent.stat()
-    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+    if not is_private_directory(parent.stat()):
         raise ValueError("destination parent must be operator-owned mode 0700")
     if (
         destination in (ROOT, Path.home(), Path("/"))

@@ -19,7 +19,7 @@ from typing import (
 )
 
 from search.catalog.codec import EmbeddingIdentity, gzip_embedding_field
-from search.private_files import unchanged
+from search.private_files import is_private_directory, unchanged
 
 from . import codec, policy
 
@@ -219,11 +219,7 @@ def _make_staging_directory(root_fd: int) -> Tuple[str, int]:
                 name,
                 "new staging directory changed while it was opened",
             )
-            metadata = os.fstat(descriptor)
-            if (
-                metadata.st_uid != os.geteuid()
-                or stat.S_IMODE(metadata.st_mode) != 0o700
-            ):
+            if not is_private_directory(os.fstat(descriptor)):
                 os.close(descriptor)
                 raise policy.BundleError("new staging directory is unsafe")
             return name, descriptor
@@ -421,12 +417,7 @@ def _cleanup_directory_entry(
 
 
 def _check_portable_reservation(destination_fd: int) -> None:
-    metadata = os.fstat(destination_fd)
-    if (
-        not stat.S_ISDIR(metadata.st_mode)
-        or metadata.st_uid != os.geteuid()
-        or stat.S_IMODE(metadata.st_mode) != 0o700
-    ):
+    if not is_private_directory(os.fstat(destination_fd)):
         raise policy.BundleError(
             "portable bundle publication reservation is unsafe"
         )
@@ -552,7 +543,7 @@ def _verify_existing(
     info = os.fstat(directory_fd)
     if not stat.S_ISDIR(info.st_mode):
         raise policy.BundleError("bundle destination is not a safe directory")
-    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o500:
+    if not is_private_directory(info, 0o500):
         raise policy.BundleError(
             "bundle destination ownership or permissions are unsafe"
         )

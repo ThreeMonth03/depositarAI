@@ -2,10 +2,9 @@
 
 import os
 import re
-import stat
 from pathlib import Path
 
-from search.private_files import unchanged
+from search.private_files import is_private_file, unchanged
 
 
 def read_secret(path: Path) -> str:
@@ -14,13 +13,9 @@ def read_secret(path: Path) -> str:
     )
     try:
         metadata = os.fstat(fd)
-        if (
-            not stat.S_ISREG(metadata.st_mode)
-            or metadata.st_nlink != 1
-            or metadata.st_uid != os.geteuid()
-            or stat.S_IMODE(metadata.st_mode) not in (0o400, 0o600)
-            or metadata.st_size not in (64, 65)
-        ):
+        if not is_private_file(
+            metadata, (0o400, 0o600)
+        ) or metadata.st_size not in (64, 65):
             raise ValueError("invalid secret file")
         raw = os.read(fd, 66)
         if not unchanged(metadata, fd, path):

@@ -5,7 +5,11 @@ import time
 
 import pytest
 
-from search.private_files import unchanged
+from search.private_files import (
+    is_private_directory,
+    is_private_file,
+    unchanged,
+)
 
 
 @pytest.fixture
@@ -14,6 +18,44 @@ def file(tmp_path):
     path.write_bytes(b"content")
     path.chmod(0o600)
     return path
+
+
+@pytest.mark.parametrize("mode", [0o700, 0o644, 0o640, 0o1600, 0o4600])
+def test_a_private_file_is_closed_to_others(file, mode):
+    assert is_private_file(file.stat())
+    assert not is_private_file(file.stat(), (0o400,))
+    file.chmod(mode)
+    assert not is_private_file(file.stat(), (0o400, 0o600))
+
+
+def test_a_private_file_has_one_name_unless_the_caller_expects_more(file):
+    os.link(file, file.with_name("link"))
+    assert not is_private_file(file.stat())
+    assert is_private_file(file.stat(), links=2)
+
+
+@pytest.mark.parametrize("mode", [0o500, 0o750, 0o1700, 0o2700])
+def test_a_private_directory_is_closed_to_others(tmp_path, mode):
+    tmp_path.chmod(0o700)
+    assert is_private_directory(tmp_path.stat())
+    tmp_path.chmod(mode)
+    assert not is_private_directory(tmp_path.stat())
+    assert is_private_directory(tmp_path.stat(), mode)
+
+
+def test_other_kinds_and_owners_are_not_private(file, monkeypatch):
+    folder = file.with_name("folder")
+    folder.mkdir(0o700)
+    link = file.with_name("link")
+    link.symlink_to(file)
+    pipe = file.with_name("pipe")
+    os.mkfifo(pipe, 0o600)
+    for path in (folder, link, pipe):
+        assert not is_private_file(path.lstat(), range(0o10000))
+    assert not is_private_directory(file.stat(), 0o600)
+    monkeypatch.setattr(os, "geteuid", lambda: file.stat().st_uid + 1)
+    assert not is_private_file(file.stat())
+    assert not is_private_directory(folder.stat())
 
 
 def rewrite(path):

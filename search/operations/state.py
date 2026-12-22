@@ -6,7 +6,6 @@ import fcntl
 import hashlib
 import os
 import re
-import stat
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,6 +17,7 @@ from search.operations.shared import (
     persistent_usage,
     private_io,
 )
+from search.private_files import is_private_file
 from search.serialization import strict_json
 
 MAX_BYTES = 1024 * 1024
@@ -47,12 +47,7 @@ class ProductStateError(ValueError):
 
 
 def _owned_file(info):
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or info.st_uid != os.geteuid()
-        or stat.S_IMODE(info.st_mode) != 0o600
-        or info.st_nlink != 1
-    ):
+    if not is_private_file(info):
         raise ValueError("product_state_file_unsafe")
 
 

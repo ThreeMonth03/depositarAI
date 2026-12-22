@@ -11,7 +11,6 @@ import io
 import json
 import os
 import re
-import stat
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -21,6 +20,7 @@ from search.operations.documents.cache import lock_matches_directory_entry
 from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
 from search.operations.shared.digests import canonical_json_sha256
+from search.private_files import is_private_file
 
 MAX_RESOURCES = 20
 MAX_RECORD_BYTES = 512 * 1024
@@ -189,12 +189,7 @@ def _state(path, *, create=True, read_only=False, on_lock=None):
             dir_fd=descriptor,
         )
         info = os.fstat(lock)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or info.st_nlink != 1
-            or stat.S_IMODE(info.st_mode) != 0o600
-        ):
+        if not is_private_file(info):
             raise ProfileError("document_state_lock_invalid")
         fcntl.flock(
             lock,
