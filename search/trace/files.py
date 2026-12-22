@@ -185,7 +185,8 @@ def _discard_staging(fd, name, expected, records, alias, event_bytes):
     if alias is not None:
         linked = os.stat(alias, dir_fd=fd, follow_symlinks=False)
         if (
-            _directory_identity(linked) != _directory_identity(expected)
+            private_io.directory_identity(linked)
+            != private_io.directory_identity(expected)
             or linked.st_size != expected.st_size
             or linked.st_mtime_ns != expected.st_mtime_ns
         ):
@@ -225,7 +226,7 @@ def inventory(fd, maximum, event_bytes):
 def remove_session(root, identifier, files, expected_directory):
     """Remove inode-pinned files, retaining the expiry record until last."""
     with child(root, identifier) as fd:
-        if _directory_identity(os.fstat(fd)) != expected_directory:
+        if private_io.directory_identity(os.fstat(fd)) != expected_directory:
             raise ValueError("trace_directory_changed")
         for name, expected in files.items():
             actual = os.stat(name, dir_fd=fd, follow_symlinks=False)
@@ -239,11 +240,7 @@ def remove_session(root, identifier, files, expected_directory):
             os.unlink(name, dir_fd=fd)
         os.fsync(fd)
         named = os.stat(identifier, dir_fd=root, follow_symlinks=False)
-        if _directory_identity(named) != expected_directory:
+        if private_io.directory_identity(named) != expected_directory:
             raise ValueError("trace_directory_changed")
         os.rmdir(identifier, dir_fd=root)
         os.fsync(root)
-
-
-def _directory_identity(info):
-    return info.st_dev, info.st_ino, info.st_uid, info.st_mode

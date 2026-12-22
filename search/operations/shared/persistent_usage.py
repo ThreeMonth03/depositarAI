@@ -4,6 +4,8 @@ import os
 import stat
 from contextlib import contextmanager
 
+from search.private_files import DIRECTORY, open_directory_path
+
 MIB = 1024**2
 QUOTA_BYTES = 512 * MIB
 MODEL_CACHE_BYTES = 64 * 1024 * MIB
@@ -19,11 +21,7 @@ def _entry_bytes(parent, name, *, allocated):
     try:
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
         if stat.S_ISDIR(info.st_mode):
-            fd = os.open(
-                name,
-                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                dir_fd=parent,
-            )
+            fd = os.open(name, DIRECTORY, dir_fd=parent)
             try:
                 return directory_bytes(fd, allocated=allocated)
             finally:
@@ -49,15 +47,10 @@ def directory_bytes(fd, names=None, *, allocated=False):
 
 @contextmanager
 def _usage_directory(path):
-    if not path.is_absolute() or len(path.parts) < 2 or ".." in path.parts:
+    if path.anchor != "/" or len(path.parts) < 2 or ".." in path.parts:
         raise ValueError("persistent_usage_path_unsafe")
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fd = os.open(path.anchor, flags)
+    fd = open_directory_path(path)
     try:
-        for component in path.parts[1:]:
-            child = os.open(component, flags, dir_fd=fd)
-            os.close(fd)
-            fd = child
         yield fd
     finally:
         os.close(fd)

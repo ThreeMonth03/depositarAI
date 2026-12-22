@@ -195,6 +195,7 @@ class NamespaceTests(unittest.TestCase):
                         st_dev=info.st_dev,
                         st_ino=info.st_ino,
                         st_uid=foreign_uid,
+                        st_gid=info.st_gid,
                         st_mode=info.st_mode,
                     )
                 return info
@@ -236,6 +237,7 @@ class NamespaceTests(unittest.TestCase):
                     st_dev=info.st_dev,
                     st_ino=info.st_ino,
                     st_uid=0,
+                    st_gid=info.st_gid,
                     st_mode=info.st_mode,
                 )
             return info
@@ -302,15 +304,13 @@ class NamespaceTests(unittest.TestCase):
     ):
         leaf = self.directory("leaf")
         real_stat = os.stat
-        for field in ("st_dev", "st_ino", "st_uid", "st_mode"):
+        fields = ("st_dev", "st_ino", "st_uid", "st_gid", "st_mode")
+        for field in fields:
 
             def changed_entry(path, **options):
                 info = real_stat(path, **options)
                 if path == leaf.name:
-                    values = {
-                        name: getattr(info, name)
-                        for name in ("st_dev", "st_ino", "st_uid", "st_mode")
-                    }
+                    values = {name: getattr(info, name) for name in fields}
                     values[field] += 1
                     return SimpleNamespace(**values)
                 return info
@@ -329,11 +329,14 @@ class NamespaceTests(unittest.TestCase):
         leaf = self.directory("leaf")
         moved = self.root / "moved"
         real_stat = os.stat
+        looks = 0
         replaced = False
 
         def replace_entry(path, **options):
-            nonlocal replaced
-            if path == leaf.name and not replaced:
+            nonlocal looks, replaced
+            looks += path == leaf.name
+            # The first look comes before the folder is opened.
+            if looks == 2 and not replaced:
                 leaf.rename(moved)
                 leaf.symlink_to(moved, target_is_directory=True)
                 replaced = True
@@ -354,6 +357,29 @@ class NamespaceTests(unittest.TestCase):
             if replaced:
                 leaf.unlink()
                 moved.rename(leaf)
+
+    def test_a_folder_that_becomes_private_during_the_check_is_refused(self):
+        leaf = self.directory("leaf", 0o755)
+        real_stat = os.stat
+        looks = 0
+
+        def stat_then_restrict(path, **options):
+            nonlocal looks
+            info = real_stat(path, **options)
+            looks += path == leaf.name
+            if looks == 2:
+                leaf.chmod(0o700)
+            return info
+
+        with (
+            self.descriptors(),
+            patch.object(namespace.os, "stat", stat_then_restrict),
+            self.assertRaisesRegex(
+                namespace.NamespaceError, "private_directory_unsafe"
+            ),
+        ):
+            namespace.check_directory(leaf, private=True)
+        self.assertEqual(2, looks)
 
     def test_fstat_failure_closes_new_child_and_held_parent(self):
         leaf = self.directory("leaf")

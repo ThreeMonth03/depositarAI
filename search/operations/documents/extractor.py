@@ -459,9 +459,7 @@ def _input_bytes(path):
         mode = stat.S_IMODE(path.lstat().st_mode)
         if mode not in {0o400, 0o600}:
             raise ExtractorError("document_extractor_input_invalid")
-        descriptor = os.open(
-            path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-        )
+        descriptor = private_io.open_directory_path(path.parent)
         return private_io.read_file(
             descriptor, path.name, mode=mode, max_bytes=MAX_INPUT_BYTES
         )

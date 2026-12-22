@@ -43,6 +43,28 @@ class CatalogSafeInputTests(unittest.TestCase):
             with self.assertRaisesRegex(policy.BundleError, "regular file"):
                 storage._safe_source_fd(str(self.fifo))
 
+    def test_a_relative_folder_is_refused(self):
+        with self.assertRaisesRegex(policy.BundleError, "must be absolute"):
+            storage._open_directory_chain("relative", "source path")
+
+    def test_a_folder_that_is_replaced_while_it_opens_is_refused(self):
+        child = self.root / "child"
+        child.mkdir()
+
+        def open_then_replace(*args, **options):
+            descriptor = self.real_open(*args, **options)
+            child.rename(self.root / "old")
+            child.mkdir()
+            return descriptor
+
+        with (
+            patch.object(os, "open", side_effect=open_then_replace),
+            self.assertRaisesRegex(policy.BundleError, "child changed"),
+        ):
+            storage._open_child_directory(
+                self.directory_fd, "child", "child changed"
+            )
+
     def test_artifact_hasher_refuses_fifo_without_waiting_for_a_writer(self):
         with patch.object(os, "open", side_effect=self.guarded_open):
             with self.assertRaisesRegex(policy.BundleError, "unsafe"):
