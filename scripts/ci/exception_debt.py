@@ -15,7 +15,13 @@ TOKEN = re.compile(r"@?[a-zA-Z0-9][a-zA-Z0-9_.+:/@~-]*")
 # Issue #913 widens the rules in this version of web/eslint.config.js. Findings
 # that they add may enter the baseline once. Remove this after the merge.
 ESLINT_BEFORE_ENROLLMENT = "a6a471ccf89f4fb2cdd5633727242e094c57237e"
-ESLINT_ENROLLED_RULES: frozenset[str] = frozenset()
+ESLINT_ENROLLED_RULES = {
+    "jsx-a11y-x/no-noninteractive-element-interactions",
+    "jsx-a11y-x/no-noninteractive-tabindex",
+    "max-lines",
+    "sonarjs/deprecation",
+    "sonarjs/super-linear-regex",
+}
 
 
 def require(condition: object, message: str) -> None:
@@ -31,9 +37,9 @@ def exact(value: str) -> None:
 
 
 def enrolls_eslint(config: str, added: Iterable[tuple[str, str]]) -> bool:
-    """Accept new rules, and any rule in files that ESLint did not check."""
+    """Accept new rules, and any rule outside the former strict scope."""
     return config == ESLINT_BEFORE_ENROLLMENT and all(
-        rule in ESLINT_ENROLLED_RULES or not path.startswith("web/")
+        rule in ESLINT_ENROLLED_RULES or not path.startswith("web/src/")
         for path, rule in added
     )
 

@@ -98,13 +98,16 @@ export type LocalizedText =
 
 export function localize(
   text: LocalizedText,
-  messages = getMessages(),
+  currentMessages = getMessages(),
   currentLocale = getLocale(),
 ): string {
-  return typeof text === "string" ? text : text(messages, currentLocale);
+  return typeof text === "string" ? text : text(currentMessages, currentLocale);
 }
 
-export function traceRetentionPeriod(locale: string, days: number): string {
+export function traceRetentionPeriod(
+  numberLocale: string,
+  days: number,
+): string {
   const seconds = Math.round(days * 86400);
   const units = [
     ["day", 86400],
@@ -113,8 +116,8 @@ export function traceRetentionPeriod(locale: string, days: number): string {
     ["second", 1],
   ] as const;
   const [unit, length] =
-    units.find(([, length]) => seconds % length === 0) ?? units[3];
-  return new Intl.NumberFormat(locale, {
+    units.find(([, size]) => seconds % size === 0) ?? units[3];
+  return new Intl.NumberFormat(numberLocale, {
     style: "unit",
     unit,
     unitDisplay: "long",

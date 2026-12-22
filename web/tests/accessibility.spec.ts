@@ -503,12 +503,12 @@ for (const colorScheme of ["light", "dark"] as const) {
       const swatch = document.createElement("span");
       swatch.style.background = root.getPropertyValue("--tint");
       document.body.append(swatch);
-      const tint = getComputedStyle(swatch).backgroundColor;
+      const swatchColor = getComputedStyle(swatch).backgroundColor;
       swatch.remove();
       return {
         border: style.borderTopColor,
         canvas: getComputedStyle(document.body).backgroundColor,
-        tint,
+        tint: swatchColor,
       };
     });
     expect(contrast(border, canvas)).toBeGreaterThanOrEqual(3);

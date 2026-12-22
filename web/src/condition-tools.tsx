@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import type { SubmitEvent } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type {
@@ -380,7 +380,7 @@ export function ConditionToolbar({
     trigger.current?.focus();
   }
 
-  async function apply(event: FormEvent) {
+  async function apply(event: SubmitEvent) {
     event.preventDefault();
     if (!editor || !value || disabled) return;
     const submittedForm = form.current;
@@ -400,7 +400,7 @@ export function ConditionToolbar({
   function editorLabel(target: Editor): LocalizedText {
     if (target.source === "chip") {
       const label = chips.find(
-        ({ group, id }) => group === target.group && id === target.id,
+        (chip) => chip.group === target.group && chip.id === target.id,
       )?.label;
       if (label) return (messages) => messages.modifyCondition(label());
     }

@@ -17,7 +17,7 @@ export default defineConfig(
   { ignores: ["src/generated/**"] },
   {
     files: ["**/*.{js,cjs,mjs,ts,tsx}"],
-    plugins: { "simple-import-sort": simpleImportSort },
+    plugins: { "simple-import-sort": simpleImportSort, sonarjs },
     rules: {
       "simple-import-sort/imports": [
         "error",
@@ -27,6 +27,13 @@ export default defineConfig(
         },
       ],
       "simple-import-sort/exports": "error",
+      complexity: ["error", 10],
+      "consistent-return": "error",
+      "max-lines": ["error", 1000],
+      "no-param-reassign": "error",
+      "no-shadow": "error",
+      "sonarjs/cognitive-complexity": ["error", 15],
+      "sonarjs/super-linear-regex": "error",
     },
     extends: [js.configs.recommended],
   },
@@ -39,31 +46,14 @@ export default defineConfig(
     ],
   },
   {
-    files: [
-      ...njsModules,
-      "scripts/**/*.{cjs,mjs}",
-      "tests/**/*.cjs",
-      "src/**/*.{ts,tsx}",
-    ],
-    plugins: { sonarjs },
-    rules: {
-      complexity: ["error", 10],
-      "sonarjs/cognitive-complexity": ["error", 15],
-    },
-  },
-  {
-    files: ["{deploy,scripts,tests}/**/*.{cjs,js,mjs}"],
-    rules: {
-      "consistent-return": "error",
-      "max-lines": ["error", 1000],
-      "no-param-reassign": "error",
-      "no-shadow": "error",
-      "sonarjs/super-linear-regex": "error",
-    },
-  },
-  {
     files: ["src/**/*.{ts,tsx}"],
     extends: [tseslint.configs.strictTypeChecked],
+    rules: {
+      "sonarjs/deprecation": "error",
+      "sonarjs/function-return-type": "error",
+      "sonarjs/no-alphabetical-sort": "error",
+      "sonarjs/prefer-regexp-exec": "error",
+    },
     languageOptions: {
       parserOptions: {
         projectService: true,
@@ -73,12 +63,7 @@ export default defineConfig(
   },
   {
     files: ["src/**/*.tsx"],
-    plugins: { "jsx-a11y": jsxA11y },
-    rules: {
-      "jsx-a11y/click-events-have-key-events": "error",
-      "jsx-a11y/mouse-events-have-key-events": "error",
-      "jsx-a11y/no-access-key": "error",
-    },
+    extends: [jsxA11y.configs.recommended],
   },
   {
     files: ["src/**/*.{js,ts,tsx}"],

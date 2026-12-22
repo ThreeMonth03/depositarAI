@@ -225,17 +225,17 @@ test.describe("results with a notice", () => {
     );
     await loadHome(page);
     await search(page);
-    const notice = page.getByRole("complementary", {
+    const banner = page.getByRole("complementary", {
       name: "Site announcement",
     });
     const results = page.locator(".results");
     await expect(results).toBeVisible();
     const header = (await page.getByRole("banner").boundingBox())!;
-    const box = (await notice.boundingBox())!;
+    const box = (await banner.boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
     expect(box.y + box.height).toBeLessThan((await results.boundingBox())!.y);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await expect(notice).toBeInViewport({ ratio: 1 });
+    await expect(banner).toBeInViewport({ ratio: 1 });
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await capture(page, "after-site-notice-390-dark-en-results");
   });

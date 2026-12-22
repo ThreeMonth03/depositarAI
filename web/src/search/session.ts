@@ -242,7 +242,7 @@ export function useSearchSession(showHelp: boolean) {
   }, [recheckAccess]);
 
   useEffect(() => {
-    if (showHelp || verification?.phase !== "automatic") return;
+    if (showHelp || verification?.phase !== "automatic") return undefined;
     verificationTimer.current = window.setTimeout(
       () => {
         verificationTimer.current = null;
@@ -312,12 +312,12 @@ export function useSearchSession(showHelp: boolean) {
   function navigateToVerification(
     attempt: Verification,
     automatic: boolean,
-    draft?: string,
+    typed?: string,
   ) {
     const text = attempt.query
       ? { query: attempt.query }
-      : draft
-        ? { draft }
+      : typed
+        ? { draft: typed }
         : undefined;
     const outcome = startVerification(automatic, text);
     setVerification({
@@ -332,14 +332,14 @@ export function useSearchSession(showHelp: boolean) {
     verificationTimer.current = null;
   }
 
-  function retryVerification(draft: string) {
+  function retryVerification(typed: string) {
     if (verification?.phase === "required")
-      navigateToVerification(verification, false, draft);
+      navigateToVerification(verification, false, typed);
     else if (!verification && access === "verify")
       navigateToVerification(
         { phase: "required", interrupted: false, condition: false },
         false,
-        draft,
+        typed,
       );
   }
 
@@ -576,11 +576,11 @@ export function useSearchSession(showHelp: boolean) {
       verification?.phase === "leaving" ||
       access !== "ready"
     )
-      return;
+      return undefined;
     if (queryTooLong(text)) {
       setRetryQuery(null);
       setError((m) => m.queryLength(MAX_QUERY_LENGTH));
-      return;
+      return undefined;
     }
     busy.current = true;
     setRunning(true);
@@ -649,7 +649,8 @@ export function useSearchSession(showHelp: boolean) {
             signal,
           ),
         );
-        if (signal.aborted || generation.current !== ownerGeneration) return;
+        if (signal.aborted || generation.current !== ownerGeneration)
+          return undefined;
         session.current = current;
         setHasSession(true);
         setTrace(current.trace ?? null);
@@ -667,13 +668,13 @@ export function useSearchSession(showHelp: boolean) {
         if (!captureChoice && current.trace?.enabled)
           throw new Error("unexpected_capture");
         expiry.current = setTimeout(() => {
-          const pending = maintenanceDraft.current;
+          const held = maintenanceDraft.current;
           const retained = stoppedDraft.current;
           clearSession();
-          if (pending) {
-            maintenanceDraft.current = pending;
-            setDraft(pending.text);
-            setRetryQuery(pending);
+          if (held) {
+            maintenanceDraft.current = held;
+            setDraft(held.text);
+            setRetryQuery(held);
             return;
           }
           if (retained) {
@@ -724,7 +725,7 @@ export function useSearchSession(showHelp: boolean) {
         generation.current !== ownerGeneration ||
         session.current !== current
       )
-        return;
+        return undefined;
       if ("uncommitted" in sent) {
         applyTurnTrace(current, sent.trace, turnTraceGeneration);
         setRetryQuery({
@@ -741,7 +742,7 @@ export function useSearchSession(showHelp: boolean) {
         });
         setRetryAt(null);
         setError((m) => m.turnUnavailable);
-        return;
+        return undefined;
       }
       if ("committedVersion" in sent) {
         if (sent.committedVersion > current.max_turns)
@@ -759,7 +760,7 @@ export function useSearchSession(showHelp: boolean) {
           },
         ]);
         checkTurnLimit(current);
-        return;
+        return undefined;
       }
       const reply = decodeReply(sent.reply, current);
       const proofs = reply.interaction;
@@ -820,7 +821,7 @@ export function useSearchSession(showHelp: boolean) {
         generation.current !== ownerGeneration ||
         session.current !== current
       )
-        return;
+        return undefined;
       const cause = err instanceof Error ? err.cause : undefined;
       const traceSource = err instanceof ApiError ? err : cause;
       if (current && traceSource instanceof ApiError)
@@ -934,11 +935,7 @@ export function useSearchSession(showHelp: boolean) {
             },
       );
     } catch (err) {
-      if (
-        generation.current !== ownerGeneration ||
-        session.current !== target.session
-      )
-        return;
+      if (!isCurrent()) return;
       // Only a request the website did not accept can be sent again.
       const maintenance = isPublicEntryMaintenance(err);
       const retry =

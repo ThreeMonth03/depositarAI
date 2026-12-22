@@ -56,6 +56,9 @@ const sharedRules = {
 for (const file of [
   "../deploy/edge-tls/vm-maintenance.js",
   "../scripts/ci/node-test-proof.mjs",
+  "acceptance/private-runtime.spec.ts",
+  "src/api/errors.ts",
+  "tests/english-fixture.ts",
 ]) {
   test(file + " follows the shared rules", async () => {
     for (const [rule, source] of Object.entries(sharedRules))
@@ -91,11 +94,30 @@ for (const [rule, atLimit, overLimit] of [
   ["complexity", cyclomaticFixture(9), cyclomaticFixture(10)],
 ]) {
   test(rule + " accepts its limit and rejects one more branch", async () => {
-    const file = "src/api/errors.ts";
-    assert.equal((await ruleErrors(atLimit, file, rule)).length, 0);
-    assert.equal((await ruleErrors(overLimit, file, rule)).length, 1);
+    for (const file of ["src/api/errors.ts", "tests/english-fixture.ts"]) {
+      assert.equal((await ruleErrors(atLimit, file, rule)).length, 0);
+      assert.equal((await ruleErrors(overLimit, file, rule)).length, 1);
+    }
   });
 }
+
+test("typed SonarJS rules reject deprecated, unordered and mixed results", async () => {
+  for (const [rule, source] of Object.entries({
+    "sonarjs/deprecation":
+      "export const f = (event: KeyboardEvent) => event.keyCode;",
+    "sonarjs/function-return-type":
+      'export function f(a: boolean) { if (a) return 1; return "b"; }',
+    "sonarjs/no-alphabetical-sort":
+      "export const f = (a: string[]) => [...a].sort();",
+    "sonarjs/prefer-regexp-exec":
+      "export const f = (a: string) => a.match(/b/);",
+  }))
+    assert.equal(
+      (await ruleErrors(source, "src/api/errors.ts", rule)).length,
+      1,
+      rule,
+    );
+});
 
 test("strict type checking rejects interpolating a possibly undefined string", async () => {
   const rule = "@typescript-eslint/restrict-template-expressions";
@@ -112,24 +134,26 @@ test("strict type checking rejects interpolating a possibly undefined string", a
   );
 });
 
-test("JSX lint catches missing keyboard handlers and shortcut conflicts", async () => {
+test("JSX lint catches missing text, keyboard handlers and shortcut conflicts", async () => {
   const filePath = "src/search-results.tsx";
   const [{ messages }] = await eslint.lintText(
-    'export const fixture = <div accessKey="s" onClick={() => {}} onMouseOver={() => {}}>Open</div>;',
+    'export const fixture = <div accessKey="s" onClick={() => {}} onMouseOver={() => {}}><img src="a.png" /></div>;',
     { filePath },
   );
   assert.deepEqual(
     messages
       .filter(
         ({ ruleId, severity }) =>
-          ruleId?.startsWith("jsx-a11y/") && severity === 2,
+          ruleId?.startsWith("jsx-a11y-x/") && severity === 2,
       )
       .map(({ ruleId }) => ruleId)
       .sort(),
     [
-      "jsx-a11y/click-events-have-key-events",
-      "jsx-a11y/mouse-events-have-key-events",
-      "jsx-a11y/no-access-key",
+      "jsx-a11y-x/alt-text",
+      "jsx-a11y-x/click-events-have-key-events",
+      "jsx-a11y-x/mouse-events-have-key-events",
+      "jsx-a11y-x/no-access-key",
+      "jsx-a11y-x/no-static-element-interactions",
     ],
   );
 });

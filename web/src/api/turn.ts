@@ -244,6 +244,7 @@ async function reconcileWhileBusy(
   pending = false,
   signal?: AbortSignal,
 ): Promise<TurnReconciliation | null> {
+  let sawBusy = pending;
   // A disconnected worker can still hold the 150-second Redis write lease.
   try {
     return await retryWhileBusy(
@@ -254,8 +255,8 @@ async function reconcileWhileBusy(
       160_000,
       (error) => {
         const hint = busyRetryAfter(error);
-        if (hint !== null) pending = true;
-        return hint ?? (pending && isLookupInterruption(error) ? 2 : null);
+        if (hint !== null) sawBusy = true;
+        return hint ?? (sawBusy && isLookupInterruption(error) ? 2 : null);
       },
       signal,
     );
@@ -269,13 +270,14 @@ async function retryInterruptedTurn(
   reconcile: ReconcileTurn,
   isCurrent: () => boolean,
   onWait: (wait: TurnWait | null) => void,
-  failure: unknown,
+  firstFailure: unknown,
   signal?: AbortSignal,
 ): Promise<TurnReconciliation | null> {
   let deadline = performance.now() + SWITCH_RETRY_BUDGET_MS;
   const remaining = () => Math.max(0, Math.ceil(deadline - performance.now()));
   let backoffMs = SWITCH_RETRY_INITIAL_MS;
-  let turnFailure = failure;
+  let failure = firstFailure;
+  let turnFailure = firstFailure;
   let pending = false;
 
   while (isCurrent() && remaining() > 0) {

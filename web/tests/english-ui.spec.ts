@@ -314,7 +314,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await page.route("**/api/session", async (route) => {
           if (route.request().method() !== "GET") return route.fallback();
           await lookup.promise;
-          await route.fallback();
+          return route.fallback();
         });
         await page.goto("/");
         await search(page);
@@ -495,8 +495,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
           const point = { x: x + width / 2, y: y + height / 2 };
           const previewAtPointer = () =>
             preview.evaluate(
-              (button, { x, y }) =>
-                button.contains(document.elementFromPoint(x, y)),
+              (button, target) =>
+                button.contains(document.elementFromPoint(target.x, target.y)),
               point,
             );
           await page.mouse.move(point.x, point.y);

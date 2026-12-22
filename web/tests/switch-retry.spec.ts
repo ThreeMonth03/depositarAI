@@ -42,7 +42,7 @@ for (const outage of [
       }
       const response = await route.fetch();
       exchanges.push(`GET ${response.status()}`);
-      await route.fulfill({ response });
+      return route.fulfill({ response });
     });
     await page.route("**/api/turn", async (route) => {
       expect(route.request().headers()["x-search-turn"]).toMatch(/^v2:/);
@@ -66,7 +66,7 @@ for (const outage of [
         return route.abort("connectionreset");
       }
       exchanges.push("POST 200");
-      await route.fulfill({ response });
+      return route.fulfill({ response });
     });
 
     await submit(page);
@@ -183,7 +183,7 @@ for (const reply of ["delivered", "lost again"] as const) {
       const response = await route.fetch();
       expect(response.status()).toBe(200);
       if (reply === "lost again") return route.abort("connectionreset");
-      await route.fulfill({ response });
+      return route.fulfill({ response });
     });
 
     await submit(page);
@@ -265,7 +265,7 @@ test("a slow lookup after busy recovers the turn beyond the resend window", asyn
     }
     await new Promise((resolve) => setTimeout(resolve, 3_500));
     await hold;
-    await route.continue();
+    return route.continue();
   });
 
   await submit(page);
@@ -461,7 +461,7 @@ test("a stalled first lookup times out without authorizing another POST", async 
     lookups++;
     started = performance.now();
     await hold;
-    await route.abort().catch(() => {});
+    return route.abort().catch(() => {});
   });
   await page.route("**/api/turn", (route) => {
     posts++;

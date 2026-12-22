@@ -392,13 +392,13 @@ for (const locale of ["zh-TW", "en"] as const)
               .route("https://data.depositar.io/dataset/**", (route) =>
                 route.fulfill({ status: 204 }),
               );
-            const card = weak.getByRole("article").filter({
+            const weakCard = weak.getByRole("article").filter({
               has: page.getByRole("link", { name: "水質採樣表單" }),
             });
             const report = () => page.waitForRequest("**/api/interactions");
             const [feedback] = await Promise.all([
               report(),
-              card.getByRole("button", { name: "回報不相關" }).click(),
+              weakCard.getByRole("button", { name: "回報不相關" }).click(),
             ]);
             expect(feedback.postDataJSON()).toMatchObject({
               action: "not_relevant",
@@ -408,7 +408,7 @@ for (const locale of ["zh-TW", "en"] as const)
             });
             const [click] = await Promise.all([
               report(),
-              card.getByRole("link").press("Enter"),
+              weakCard.getByRole("link").press("Enter"),
             ]);
             expect(click.postDataJSON()).toMatchObject({
               action: "result_click",

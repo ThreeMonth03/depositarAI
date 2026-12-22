@@ -168,7 +168,7 @@ export default function MapCanvas({
 
   useEffect(() => {
     const instance = map.current;
-    if (!instance) return;
+    if (!instance) return undefined;
     const control = L.control
       .zoom({ zoomInTitle: m.mapZoomIn, zoomOutTitle: m.mapZoomOut })
       .addTo(instance);
@@ -179,7 +179,7 @@ export default function MapCanvas({
 
   useEffect(() => {
     const instance = map.current;
-    if (!instance) return;
+    if (!instance) return undefined;
     if (drawing) {
       instance.dragging.disable();
       instance.touchZoom.disable();
@@ -196,7 +196,7 @@ export default function MapCanvas({
 
   useEffect(() => {
     const instance = map.current;
-    if (!area || !instance) return;
+    if (!area || !instance) return undefined;
     let active = true;
     let selection: ReturnType<typeof areaLayer> | undefined;
     void loadBasemap().then(

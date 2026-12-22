@@ -134,14 +134,15 @@ Prettier, the web gate tests, both TypeScript checks, and the build. Lint and
 Prettier cover every JavaScript and TypeScript file in the repository. The
 root `eslint.config.mjs` applies `web/eslint.config.js` outside `web/`. The
 configuration uses the recommended ESLint, typescript-eslint, and React Hooks
-rules. Product TypeScript also uses `strictTypeChecked`, a cyclomatic
-complexity limit of 10, and a cognitive complexity limit of 15. Existing
-findings are recorded in
-`web/eslint-suppressions.json`. Fix new findings. To remove unused entries
-from that file, run `npm run lint:eslint -- --prune-suppressions` in `web/`.
-Product JSX checks keyboard handlers for custom click and mouse handlers and
-disallows access keys. ESLint uses TypeScript 6 APIs. TypeScript 7 and Vite
-build the app.
+rules. Every file also has a cyclomatic complexity limit of 10, a cognitive
+complexity limit of 15, and a length limit of 1,000 lines. Product TypeScript
+also uses `strictTypeChecked` and the SonarJS rules for deprecated calls,
+mixed return types, and sorting without a comparison. Existing findings are
+recorded in `web/eslint-suppressions.json`. Fix new findings. To remove
+unused entries from that file, run
+`npm run lint:eslint -- --prune-suppressions` in `web/`. Product JSX follows
+the recommended `jsx-a11y-x` rules. ESLint uses TypeScript 6 APIs. TypeScript 7
+and Vite build the app.
 
 nginx runs the scripts under `deploy/` with its njs engine, which supports
 only part of ES2015. ESLint rejects the syntax that njs can't parse. Keep the

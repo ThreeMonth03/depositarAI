@@ -275,7 +275,7 @@ export async function reply(
 ) {
   const { version } = route.request().postDataJSON();
   const applied = result.search?.applied_conditions;
-  const response: Reply = {
+  const body: Reply = {
     version: version + 1,
     context_used: { reference_date: "2026-10-14", timezone: "Asia/Taipei" },
     result,
@@ -301,7 +301,7 @@ export async function reply(
       cards: (result.search?.cards ?? []).map(() => "a".repeat(32)),
     },
   };
-  await turnFixture(route, response);
+  await turnFixture(route, body);
 }
 
 export function response(

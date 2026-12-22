@@ -7,7 +7,7 @@ import { noticeLabels } from "./search/notices";
 
 const privacyTitle = "Data and privacy";
 
-const seconds = new Intl.NumberFormat("en", {
+const secondFormat = new Intl.NumberFormat("en", {
   style: "unit",
   unit: "second",
   unitDisplay: "long",
@@ -713,14 +713,14 @@ const en: Messages = {
   noticeDismiss: "Dismiss announcement",
   reconnectHint: "Checking the status of your search. Please wait.",
   busyHint: (delay, retry, attempts) =>
-    `We’ll retry in about ${seconds.format(delay)} (attempt ${retry} of ${attempts}).`,
+    `We’ll retry in about ${secondFormat.format(delay)} (attempt ${retry} of ${attempts}).`,
   progressReconnect: "Connection lost. Reconnecting…",
   progressBusy: "Search is busy",
   progressSearching: "Searching…",
   progressElapsed: (seconds) => `Elapsed time: ${seconds} s`,
   progressStop: "Stop waiting",
   retryLater: (delay) =>
-    `Choose “Retry this search” in about ${seconds.format(delay)}.`,
+    `Choose “Retry this search” in about ${secondFormat.format(delay)}.`,
   retryNow: "You can now choose “Retry this search”.",
   feedbackRetry: "We couldn’t send your feedback. Please try again.",
   feedbackHelpful: "Helpful",
