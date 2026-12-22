@@ -48,7 +48,7 @@ from ..time import (
 from .file_polarity import (
     continues_list,
     file_polarity,
-    may_refuse,
+    nearby_refusal,
     optional_members,
     refuses_run,
     separates_values,
@@ -85,6 +85,7 @@ from .wording import (
     lifts_value,
     plain_forms,
     publishers,
+    refusal,
     tool_operands,
     unknown_limits,
 )
@@ -104,6 +105,8 @@ Cue = Literal[
     "unclear_bound",
     # A word beside a file value may reject it, but no rule reads it.
     "unclear_refusal",
+    # A refusal in the clause could be about this value or another word.
+    "undecided",
     # Asks for this period beside the one in force: 也要 2016.
     "added",
     # 改成 2016 replaces the whole period, not one end of it.
@@ -464,7 +467,18 @@ def _dates(text, unquoted, dates):
         for item in singles
     )
     yield from (_time(text, item) for item in ranges)
-    yield from (_time(text, item, max(apart, 1)) for item in singles)
+    found = [_time(text, item, max(apart, 1)) for item in singles]
+    yield from _with_shared_refusal(text, found)
+
+
+def _with_shared_refusal(text, found):
+    """Reject both years of 2018、2020 年都不要, not only the last one."""
+    for one, other in [*pairwise(found), *pairwise(found[::-1])]:
+        first, last = sorted((one.span, other.span))
+        between = text[first[1] : last[0]].strip(" 的年")
+        if one.cue in {"exclude", "remove"} and continues_list(between):
+            found[found.index(other)] = other._replace(cue=one.cue)
+    return found
 
 
 def _relative_periods(text, context):
@@ -599,17 +613,17 @@ def _files(text, operands):
     polarities: list[Cue | None] = [
         file_polarity(text[:a], text[b:]) for a, b in spans
     ]
-    doubts = _doubts(text, spans, polarities)
-    for items, polarity, doubt in zip(lists, polarities, doubts, strict=True):
+    refusals = _refusals(text, spans, polarities)
+    for items, polarity, refused in zip(
+        lists, polarities, refusals, strict=True
+    ):
         for item in items:
-            cue: Cue = polarity or _group_cue(item, groups)
-            if doubt and not cue:
-                cue = "unclear_refusal"
+            cue = polarity or _group_cue(item, groups) or refused
             yield _Found(item.span, item.field, item.values, cue)
 
 
-def _doubts(text, spans, polarities):
-    """Say for each list whether a word beside it could reject it.
+def _refusals(text, spans, polarities) -> list[Cue]:
+    """Say for each list whether a word near it rejects it or could do so.
 
     In "no CSV, PDF" only the planner can tell what the comma separates.
     """
@@ -618,19 +632,21 @@ def _doubts(text, spans, polarities):
         text[start:end]
         for start, end in zip(edges[::2], edges[1::2], strict=True)
     ]
-    doubts = [may_refuse(*around) for around in pairwise(gaps)]
+    found: list[Cue] = [
+        nearby_refusal(*around, is_last=index == len(spans))
+        for index, around in enumerate(pairwise(gaps), 1)
+    ]
     first = 0
     for last, gap in enumerate(gaps[1:]):
         if last + 1 < len(spans) and separates_values(gap):
             continue
-        refused = [
-            doubts[index] or polarities[index] == "exclude"
-            for index in (first, last)
-        ]
-        if refuses_run(gaps[first], gap, *refused):
-            doubts[first : last + 1] = [True] * (last + 1 - first)
+        ends = [polarities[index] or found[index] for index in (first, last)]
+        shared = refuses_run(gaps[first], gap, *ends)
+        for index in range(first, last + 1):
+            if found[index] not in {"exclude", "undecided"}:
+                found[index] = shared or found[index]
         first = last + 1
-    return doubts
+    return found
 
 
 def _group_cue(item, groups) -> Cue:
@@ -701,7 +717,12 @@ def _place_cue(text, span, end, nearby) -> Cue:
     name = text[slice(*span)]
     if lifts_value(" ".join(_same_clause(text, span))):
         return "remove"
-    if _is_excluded(text, name) or excludes_period("", text[end:]):
+    around = text[: span[0]], text[end:]
+    if (
+        _is_excluded(text, name)
+        or excludes_period("", around[1])
+        or refusal(*around) == "exclude"
+    ):
         return "exclude"
     if nearby:
         return "nearby"

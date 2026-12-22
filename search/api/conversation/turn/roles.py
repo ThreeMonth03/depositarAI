@@ -40,6 +40,7 @@ _CUE_ROLES = {
     "lunar": {"topic", "exclude", "include"},
     "nearby": {"topic", "near", "include"},
     "beside": set(),
+    "undecided": set(),
 }
 
 

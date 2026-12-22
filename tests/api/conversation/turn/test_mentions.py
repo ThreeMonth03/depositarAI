@@ -358,9 +358,9 @@ def test_a_part_of_a_year_takes_the_year_in_force(query, text, values):
         ("不要 ZIP，CSV 就好", ["exclude", ""]),
         ("要 CSV 和 PDF，不要 ZIP", ["", "", "exclude"]),
         ("要 CSV，PDF 不要", ["", "exclude"]),
-        # Or it continues the list, and only the planner can tell.
+        # Or it continues the list. Only 都 tells, or else the planner.
         ("no CSV, PDF or ZIP", ["exclude", *["unclear_refusal"] * 2]),
-        ("CSV, PDF 都不要", ["unclear_refusal", "exclude"]),
+        ("CSV, PDF 都不要", ["exclude", "exclude"]),
         (
             "CSV, PDF and ZIP are not needed",
             ["unclear_refusal", "exclude", "exclude"],
@@ -692,9 +692,9 @@ def test_a_negation_of_something_else_leaves_the_period(wording):
         ("PDF 不要，改 CSV", ["exclude", ""]),
         ("PDF 替換成 CSV", ["", ""]),
         ("switch from PDF to CSV", ["", ""]),
-        # No rule reads these, so the planner decides about each format.
-        ("PDF 和 CSV 我都不想要", ["unclear_refusal"] * 2),
-        ("PDF 就免了", ["unclear_refusal"]),
+        ("PDF 和 CSV 我都不想要", ["exclude"] * 2),
+        ("PDF 就免了", ["exclude"]),
+        # No rule reads this, so the planner decides.
         ("hide the PDF ones", ["unclear_refusal"]),
     ],
 )

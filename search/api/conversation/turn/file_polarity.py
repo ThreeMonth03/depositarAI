@@ -16,14 +16,15 @@ from ..file_grounding import (
     file_evidence_text,
     split_clauses,
 )
+from .wording import ALL_OF_IT, refusal
 
 _NEGATIVE = (
     r"\b(?:except(?:\s+for)?|other\s+than|rather\s+than|minus|without|"
     r"excluding|exclude|omit|skip|no|neither|nor|anything but|leave out|"
     r"(?:do not|don[’']t)\s+(?:require|include|use|want|need)|"
     r"(?<!whether\sor\s)not(?!\s+(?:only|just)\b))\b|"
-    r"排除(?:清[單单])?(?:[換换改][成為为])?|除外|除了|不含|不要(?!只)|"
-    r"不包括|不需要|不用|不必|不收|別(?:給我|用|要)|[无無]需|去掉|而[不非]是?|(?<!是)不是|略[過过]"
+    r"排除(?:清[單单])?(?:[換换改][成為为])?|除外|除了|不含|(?<!要)不要(?!只)|"
+    r"不包括|不需要|不用|不必|不收|(?<![分特個])別(?:給我|用|要)|[无無]需|去掉|而[不非]是?|(?<!是)不是|略[過过]"
 )
 _WITHDRAW_VERBS = r"withdraw|remove|undo|lift|cancel|rescind"
 _WITHDRAW_CHINESE = r"撤[回銷销掉]|移除|拿掉|取消|解除|(?P<chinese_clear>清除)"
@@ -74,7 +75,7 @@ _TAIL = re.compile(
     re.I,
 )
 _LIST = re.compile(rf"{LIST_SEPARATOR}|\s*跟\s*", re.I)
-_CONCESSIVE = re.compile(r"^\s*(?:以外|之外)?[，,]?\s*(?:也|[還还])要")
+_CONCESSIVE = re.compile(r"^\s*(?:[以之]?外)?[，,]?\s*(?:也|[還还])要")
 _OUTSIDE = re.compile(r"\s*[以之]外")
 _NEGATION = re.compile(_NEGATIVE, re.I)
 _EXCEPTION = re.compile(r"\s*(?:except|other\s+than|rather\s+than|除了)", re.I)
@@ -99,6 +100,7 @@ _DIRECT_END = re.compile(
     r"(?:$|[,.!?;，。！？；]|\b(?:and|but|or)\b|但|或|[吧了])",
     re.I,
 )
+_ALL_OF_THEM = re.compile(rf"\s*我?(?:都|{ALL_OF_IT})")
 # Any word that could reject a value, also where no rule above reads it.
 _REFUSAL = re.compile(
     r"[不別别勿非無无沒没毋免拒棄弃刪删濾滤剔除排略跳避掉扣少外厭厌討讨]|n[’']t\b"
@@ -185,35 +187,41 @@ def file_polarity(before, after):
     return "remove"
 
 
-def may_refuse(before, after):
-    """Whether a word beside a file value could reject it.
+def nearby_refusal(before, after, *, is_last):
+    """Say what a word of refusal beside a file value means for this value.
 
     The words on each side end at another value. Those that settle the
     polarity of that value say nothing about this one.
     """
     if _negated_complement(before, after):
         # 不要 ZIP 以外的 wants ZIP.
-        return False
+        return ""
     if file_polarity("", before):
         before = DATE_CLAUSE.split(before)[-1]
+    if not _concessive_inclusion(_LEAD.search(before), after):
+        # In 要 CSV 不要給我 PDF, the refusal belongs to the next value.
+        own = after if is_last or DATE_CLAUSE.search(after) else ""
+        if found := refusal(before, own):
+            return found
     if file_polarity(after, ""):
         after = ""
-    return bool(_REFUSAL.search(before) or _REFUSAL.search(after))
+    refused = _REFUSAL.search(before) or _REFUSAL.search(after)
+    return "unclear_refusal" if refused else ""
 
 
 def refuses_run(before, after, first, last):
-    """Whether a refusal of one end can cover "CSV, PDF" to the other end.
+    """Say whether a refusal of one end covers "CSV, PDF" to the other end.
 
     In 不要 ZIP，CSV 就好 and 要 CSV，PDF 不要 it covers one value.
     """
-    return bool(
-        first
-        and _REFUSAL.search(before)
-        and _DIRECT_END.match(after)
-        or last
-        and _REFUSAL.search(after)
-        and (after.isascii() or re.match(r"\s*我?[都全皆]", after))
-    )
+    if last == "exclude" and _ALL_OF_THEM.match(after):
+        wanted = re.search(r"要|[給给]", [*split_clauses(before)][-1])
+        return "undecided" if wanted else "exclude"
+    if (first and _REFUSAL.search(before) and _DIRECT_END.match(after)) or (
+        last and after.isascii() and _REFUSAL.search(after)
+    ):
+        return "unclear_refusal"
+    return ""
 
 
 def _scoped_withdrawal(cue, after):

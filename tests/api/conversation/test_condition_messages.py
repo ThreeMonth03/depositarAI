@@ -201,6 +201,31 @@ class ConditionMessageTests(ConversationHTTPCase):
                         ["已清除的條件：時間、檔案格式。"], value["notices"]
                     )
 
+    def test_a_refused_format_is_never_asked_for(self):
+        for query in (
+            "河川水位，不要給我 PDF",
+            "河川水位，PDF 我不要",
+            "河川水位，別拿 PDF 給我",
+            "河川水位，PDF 通通不要",
+            "river levels, please don't give me PDF",
+        ):
+            for role in ("exclude", "unsure"):
+                for state in ({}, SEARCH):
+                    with self.subTest(query, role=role, state=bool(state)):
+                        self.backend.plan = {
+                            "kind": "new_search",
+                            "topic": query.partition("，")[0].split(",")[0],
+                            "roles": {"1": role},
+                        }
+                        status, _, value = self.outcome(query, state)
+                        self.assertEqual("ok", status, value)
+                        formats = value["state"]["formats"] or {}
+                        self.assertFalse(formats.get("include"))
+                        if formats:
+                            self.assertEqual(["PDF"], formats["exclude"])
+                        else:
+                            self.assertIn("PDF", "".join(value["notices"]))
+
     def test_a_clarification_or_refusal_leaves_the_search_untouched(self):
         before = SearchState.model_validate(SEARCH).model_dump()
         for query, role in (

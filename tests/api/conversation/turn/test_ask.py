@@ -173,7 +173,7 @@ def test_kinds_that_need_context_are_offered_with_it(state, shown, absent):
         ("CSV", {"unsure", "also", "only", "topic"}),
         ("KML", {"unsure", "only", "topic", "remove"}),
         (".gpx", {"unsure", "include", "only", "topic"}),
-        ("我討厭 CSV", {"unsure", "also", "only", "topic", "exclude"}),
+        ("我討厭 CSV", {"unsure", "exclude"}),
     ],
 )
 def test_roles_offered_for_a_mention(query, expected):

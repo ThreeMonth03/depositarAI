@@ -17,6 +17,7 @@ from ..calendar_ranges import (
 from ..civil_dates import date_edit_text, stated_month_ranges
 from ..file_grounding import excludes_formats, split_clauses
 from .file_polarity import file_polarity
+from .wording import refusal
 
 # Adjacent cues can rule out a bare date without proving either endpoint.
 _BOUND_CLAUSE = re.compile(rf"{DATE_CLAUSE.pattern}|\n|\bbut\b|但是?", re.I)
@@ -198,7 +199,11 @@ def _excluded_ranges(query):
 def _excluded_date(query, mention):
     start, end = mention.span
     around = query[:start], query[end:]
-    if excludes_period(*around) or file_polarity(*around) == "exclude":
+    if (
+        excludes_period(*around)
+        or file_polarity(*around) == "exclude"
+        or refusal(*around) == "exclude"
+    ):
         return True
     return any(
         mention.text in clause

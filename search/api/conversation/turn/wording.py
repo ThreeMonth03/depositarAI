@@ -5,7 +5,12 @@ from collections.abc import Iterator
 from typing import Literal
 
 from ..calendar_masking import DATE_CLAUSE, without_titles
-from ..calendar_ranges import _MONTH_WORD
+from ..calendar_ranges import (
+    _MONTH_WORD,
+    _RANGE_CLAUSE_BREAK,
+    _RANGE_EXCLUSION_PREFIX,
+    _RANGE_EXCLUSION_SUFFIX,
+)
 from ..civil_dates import (
     _RANGE_LINK,
     _YEAR_PART,
@@ -327,7 +332,7 @@ _CONNECTING = re.compile(
     r"|[這这那]?(?:之)?(?:前|[後后]|[內内]|[間间]|外|[來来]|起|止|中|[裡里])"
     r"|除了?|排除|略過|略过|[優优]先|不(?:要|用|需要|含|包括|包含)?|去掉|拿掉|取消"
     r"|截至|截止|[為为]止|期[間间]|[時时][間间]|日期|年份|年度|[範范][圍围]"
-    r"|[條条]件|格式|[檔档]案?|副[檔档]名|[類类]型|[語语]言|版本?|地[區区點点方]"
+    r"|[條条]件|格式|[檔档]案?|(?:副|延伸|[擴扩]展)[檔档]?名|[類类]型|[語语]言|版本?|地[區区點点方]"
     r"|附近|[週周][邊边圍围]|[資资]料[集庫库]?|[數数][據据]|[結结]果|部分"
     r"|\b(?:what|how|about|and|or|but|then|now|instead|also|too|as|well|again"
     r"|only|just|please|thanks?|ok(?:ay)?|the|an?|any|some|all|those|these|that"
@@ -338,7 +343,7 @@ _CONNECTING = re.compile(
     r"|exclude|excluding|skip|omit|except|without|no|not|remove|drop|don't|from|to|for|of"
     r"|in|on|at|by|with|within|inside|since|after|before|until|till|up|during"
     r"|between|through|near|around|close|onwards?|later|earlier|newer|older"
-    r"|data(?:sets?)?|files?|formats?|types?|versions?|results?|records?"
+    r"|data(?:sets?)?|files?|formats?|suffix(?:es)?|extensions?|types?|versions?|results?|records?"
     r"|years?|dates?|periods?|times?|range|place|area|region|location"
     r"|availab(?:le|ility)|published|cover(?:s|ing|age)?|dated|browse)\b)",
     re.I,
@@ -538,6 +543,66 @@ NEAR_OTHER = re.compile(
 def is_connecting(text):
     """Whether the text names no subject, as in 那…呢 or "only …, please"."""
     return not _CONNECTING.sub("", text)
+
+
+# A word that turns a request around, unlike 找不到 or "not before".
+_NO = re.compile(
+    r"[不別别勿非免厭厌討讨](?![到出])|拒[絕绝]|避免|除了|n[’']t\b|\bhate\b"
+    r"|\b(?:not?|never|nothing|none)\b"
+    r"(?!\s+(?:but|before|after|later|earlier)\b)",
+    re.I,
+)
+ALL_OF_IT = r"一[概律]|通通|[統统]{2}|全部?|[皆均]"
+# Words that can stand between a refusal and its value: 別拿 PDF 給我.
+_FILLER = re.compile(
+    rf"{ALL_OF_IT}|(?<![幫帮])我|[給给]我?|[為为拿放行必]|提供|出[現现]"
+    r"|考[慮虑]|希望|打算|的[話话]|\bsend\b",
+    re.I,
+)
+# 別放 PDF and PDF 不行 may be refusals. 別墅 is a house.
+_MAYBE_LEAD = re.compile(r"[別别](?![墅人])|(?:除|[沒没]有)\s*$")
+_MAYBE_TAIL = re.compile(r"(?:[不免別别](?![錯错])\w{1,2}|外)\s*$")
+# Beside these words, 不 does not reject the value: 有沒有 PDF, 其他不要,
+# 別忘了 PDF, PDF 不變, 不是只要 PDF.
+_NO_REFUSAL = re.compile(
+    r"(\w)[不沒没]\1|[不沒没]\w{1,3}的?[話话]|其[他它餘余]|[別别]的|[為为]什[麼么]|分[別别]"
+    r"|[忘漏刪删只僅仅限改變变換换]|[不別别][動动]"
+    r"|\b(?:others?|else|rest|forget|miss|remove|why|if|or|only|just|limit"
+    r"|restrict|change|touch)\b|n[’']t\s+you\b",
+    re.I,
+)
+
+
+def refusal(before, after) -> Literal["", "exclude", "undecided"]:
+    """Say whether a refusal in the clause of a value is about this value.
+
+    It is if only connecting words stand between, as in 不要給我 PDF or
+    PDF 我不要. In 不要 2019 年的 PDF, it could be about something else.
+    """
+    before = _RANGE_CLAUSE_BREAK.split(before)[-1]
+    after = _RANGE_CLAUSE_BREAK.split(after, maxsplit=1)[0]
+    lead = [*_RANGE_EXCLUSION_PREFIX.finditer(before)][-1:]
+    tail = [*_RANGE_EXCLUSION_SUFFIX.finditer(after)]
+    found = {
+        _side_refusal(before, [before[m.end() :] for m in lead], _MAYBE_LEAD),
+        _side_refusal(after, [after[: m.start()] for m in tail], _MAYBE_TAIL),
+    }
+    if "exclude" in found:
+        return "exclude"
+    return "undecided" if "undecided" in found else ""
+
+
+def _side_refusal(side, gaps, maybe) -> Literal["", "exclude", "undecided"]:
+    """Read one side, where the gaps lie between a refusal and the value."""
+    if _NO_REFUSAL.search(side):
+        return ""
+    plain = _NO.sub("", side)
+    direct = gaps if plain == side else [*gaps, plain]
+    if any(is_connecting(_FILLER.sub("", gap)) for gap in direct):
+        return "exclude"
+    may = maybe.search(side)
+    doubt = gaps or may and is_connecting(side[: may.start()])
+    return "undecided" if doubt else ""
 
 
 def publishers(query):
