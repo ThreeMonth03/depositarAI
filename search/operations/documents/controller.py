@@ -4,7 +4,6 @@ extraction.
 
 from __future__ import annotations
 
-import fcntl
 import gzip
 import hashlib
 import io
@@ -12,15 +11,12 @@ import json
 import os
 import re
 from contextlib import contextmanager
-from functools import partial
 from pathlib import Path
 
 from search.catalog.bundle import CatalogBundle
-from search.operations.documents.cache import lock_matches_directory_entry
 from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
 from search.operations.shared.digests import canonical_json_sha256
-from search.private_files import is_private_file
 
 MAX_RESOURCES = 20
 MAX_RECORD_BYTES = 512 * 1024
@@ -153,17 +149,6 @@ def _catalog_artifact(bundle_path, manifest_sha256, name):
     return expanded
 
 
-def _verify_state_lock(descriptor, held, expected):
-    try:
-        matches = lock_matches_directory_entry(
-            descriptor, ".profiles.lock", held, expected
-        )
-    except OSError:
-        raise ProfileError("document_state_lock_invalid") from None
-    if not matches:
-        raise ProfileError("document_state_lock_invalid")
-
-
 @contextmanager
 def _state(path, *, create=True, read_only=False, on_lock=None):
     """Hold private state and optionally expose its scoped lock verifier.
@@ -174,45 +159,30 @@ def _state(path, *, create=True, read_only=False, on_lock=None):
     if on_lock is not None and not callable(on_lock):
         raise ProfileError("document_state_lock_invalid")
     descriptor = private_io.open_directory(path, create=create)
-    lock = None
     try:
-        lock = os.open(
+        with private_io.lock_file(
+            descriptor,
             ".profiles.lock",
-            (
-                os.O_RDONLY
-                if read_only
-                else os.O_RDWR | (os.O_CREAT if create else 0)
-            )
-            | os.O_NOFOLLOW
-            | os.O_NONBLOCK,
-            0o600,
-            dir_fd=descriptor,
-        )
-        info = os.fstat(lock)
-        if not is_private_file(info):
-            raise ProfileError("document_state_lock_invalid")
-        fcntl.flock(
-            lock,
-            (fcntl.LOCK_SH if read_only else fcntl.LOCK_EX) | fcntl.LOCK_NB,
-        )
-        verify = partial(_verify_state_lock, descriptor, lock, info)
-        verify()
-        private_io.verify_directory(descriptor, path)
-        if on_lock is not None:
-            on_lock(verify)
-        try:
-            yield descriptor
-        finally:
+            busy=ProfileError("document_state_busy"),
+            unsafe=ProfileError("document_state_lock_invalid"),
+            changed=ProfileError("document_state_lock_invalid"),
+            create=create,
+            shared=read_only,
+        ) as verify:
+            private_io.verify_directory(descriptor, path)
+            if on_lock is not None:
+                on_lock(verify)
             try:
-                verify()
-                private_io.verify_directory(descriptor, path)
-            except (OSError, ValueError) as error:
-                raise ProfileError("document_state_changed") from error
+                yield descriptor
+            finally:
+                try:
+                    verify()
+                    private_io.verify_directory(descriptor, path)
+                except (OSError, ValueError) as error:
+                    raise ProfileError("document_state_changed") from error
     except BlockingIOError as error:
         raise ProfileError("document_state_busy") from error
     finally:
-        if lock is not None:
-            os.close(lock)
         os.close(descriptor)
 
 

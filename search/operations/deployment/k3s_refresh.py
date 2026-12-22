@@ -38,7 +38,6 @@ from search.operations.deployment.k3s_refresh_record import (
     NAMESPACE,
     SLOT,
     STATE,
-    exclusive,
     read_record,
 )
 from search.operations.deployment.k3s_release_commands import kubectl_wait
@@ -895,7 +894,7 @@ def check_refresh_tls(cluster, cfg):
 def run_preflight(cfg, progress):
     """Verify refresh TLS, the routed API and index mapping read-only."""
     progress.stage = "initialize"
-    with exclusive(Path(cfg["root"])) as fd:
+    with private_io.locked_directory(Path(cfg["root"])) as fd:
         cluster = Cluster(cfg, time.monotonic() + 120)
         progress.stage = "certificates"
         client, report = check_refresh_tls(cluster, cfg)
@@ -924,7 +923,7 @@ def run(cfg, *, rollback=False, progress=None):
         if schedule
         else ROLLBACK_RESERVE
     )
-    with exclusive(root) as fd:
+    with private_io.locked_directory(root) as fd:
 
         def save():
             private_io.verify_directory(fd, root)

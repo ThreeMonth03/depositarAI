@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import fcntl
 import json
 import os
 import stat
@@ -10,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from search.operations.shared import private_io as io
 
@@ -131,7 +134,6 @@ class PrivateIOTests(unittest.TestCase):
             with self.subTest(limit=limit), self.assertRaises(ValueError):
                 self.read("large.json", limit=limit)
 
-    def test_named_file_replacement_during_read_is_rejected(self):
     def test_a_record_that_disappears_during_the_read_is_missing(self):
         target = self.private_file("race.json")
         original_read = os.read
@@ -146,6 +148,7 @@ class PrivateIOTests(unittest.TestCase):
         ):
             self.read("race.json")
 
+    def test_named_file_replacement_during_read_is_rejected(self):
         target = self.private_file("race.json")
         original_read = os.read
         replaced = False
@@ -397,6 +400,158 @@ class PrivateIOTests(unittest.TestCase):
         ):
             io.open_child_directory(self.fd, "child")
         self.assertTrue(replaced)
+
+
+class LockError(ValueError):
+    """Stand for the error of a caller."""
+
+
+@pytest.fixture
+def folder(tmp_path):
+    tmp_path.chmod(0o700)
+    fd = io.open_directory(tmp_path)
+    yield fd
+    os.close(fd)
+
+
+def lock(folder, **options):
+    errors = {name: LockError(name) for name in ("busy", "unsafe", "changed")}
+    return io.lock_file(folder, ".lock", **errors, **options)
+
+
+def test_one_writer_or_several_readers_hold_a_lock_file(folder):
+    with lock(folder):
+        for options in ({}, {"shared": True}):
+            with (
+                pytest.raises(LockError, match="busy"),
+                lock(folder, **options),
+            ):
+                pass
+    with (
+        lock(folder, shared=True),
+        lock(folder, shared=True),
+        pytest.raises(LockError, match="busy"),
+        lock(folder),
+    ):
+        pass
+
+
+@pytest.mark.parametrize("options", [{"create": False}, {"shared": True}])
+def test_a_missing_lock_file_is_created_only_on_request(folder, options):
+    with pytest.raises(FileNotFoundError), lock(folder, **options):
+        pass
+    assert os.listdir(folder) == []
+
+
+@pytest.mark.parametrize(
+    "prepare",
+    [
+        lambda path: path.touch(0o644),
+        lambda path: os.mkfifo(path, 0o600),
+        lambda path: (path.touch(0o600), os.link(path, path.with_name("two"))),
+    ],
+)
+def test_an_unsafe_lock_file_is_refused(tmp_path, folder, prepare):
+    prepare(tmp_path / ".lock")
+    with pytest.raises(LockError, match="unsafe"), lock(folder):
+        pass
+
+
+def replace(path):
+    path.rename(path.with_name("old"))
+    path.touch(0o600)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        replace,
+        lambda path: path.rename(path.with_name("old")),
+        lambda path: (path.unlink(), path.symlink_to("two")),
+        lambda path: path.chmod(0o640),
+        lambda path: os.link(path, path.with_name("two")),
+    ],
+)
+def test_a_lock_file_that_changes_while_held_is_reported(
+    tmp_path, folder, change
+):
+    with pytest.raises(LockError, match="changed"), lock(folder) as verify:
+        verify()
+        change(tmp_path / ".lock")
+        with pytest.raises(LockError, match="changed"):
+            verify()
+
+
+@pytest.fixture
+def at_the_lock_call(monkeypatch):
+    """Let another process act between the lock call and the next step."""
+    flock = fcntl.flock
+
+    def run(action):
+        monkeypatch.setattr(
+            fcntl, "flock", lambda *call: (flock(*call), action())
+        )
+
+    return run
+
+
+def test_a_lock_that_is_already_replaced_never_starts_the_work(
+    tmp_path, folder, at_the_lock_call
+):
+    at_the_lock_call(lambda: replace(tmp_path / ".lock"))
+    with pytest.raises(LockError, match="changed"), lock(folder):
+        pytest.fail("the block started without the lock")
+
+
+def test_a_directory_that_is_already_replaced_never_starts_the_work(
+    tmp_path, at_the_lock_call
+):
+    root = tmp_path / "root"
+    root.mkdir(0o700)
+    at_the_lock_call(lambda: replace_folder(root))
+    with (
+        pytest.raises(ValueError, match="directory_changed"),
+        io.locked_directory(root),
+    ):
+        pytest.fail("the block started without the lock")
+
+
+def replace_folder(path):
+    path.rename(path.with_name("old"))
+    path.mkdir(0o700)
+
+
+def test_a_lock_file_that_cannot_be_checked_counts_as_changed(folder):
+    with (
+        patch.object(io, "unchanged", side_effect=PermissionError),
+        pytest.raises(LockError, match="changed"),
+        lock(folder),
+    ):
+        pass
+
+
+def test_an_error_in_the_block_is_kept(tmp_path, folder):
+    with pytest.raises(KeyError), lock(folder):
+        replace(tmp_path / ".lock")
+        raise KeyError
+    with lock(folder):
+        pass
+
+
+def test_one_process_holds_a_directory(tmp_path):
+    tmp_path.chmod(0o700)
+    with (
+        io.locked_directory(tmp_path),
+        pytest.raises(BlockingIOError),
+        io.locked_directory(tmp_path),
+    ):
+        pass
+    tmp_path.chmod(0o750)
+    with (
+        pytest.raises(ValueError, match="unsafe"),
+        io.locked_directory(tmp_path),
+    ):
+        pass
 
 
 if __name__ == "__main__":

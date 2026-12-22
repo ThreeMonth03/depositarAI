@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import os
 import re
@@ -17,7 +16,6 @@ from search.operations.shared import (
     persistent_usage,
     private_io,
 )
-from search.private_files import is_private_file
 from search.serialization import strict_json
 
 MAX_BYTES = 1024 * 1024
@@ -44,11 +42,6 @@ class ProductStateError(ValueError):
     def __init__(self, code, *, legacy_state_file=None):
         super().__init__(code)
         self.legacy_state_file = legacy_state_file
-
-
-def _owned_file(info):
-    if not is_private_file(info):
-        raise ValueError("product_state_file_unsafe")
 
 
 class StateStore:
@@ -220,47 +213,44 @@ def _admit_operation(store):
         raise ProductStateError(RECOVERY_REQUIRED)
 
 
-def _verify_operation_lock(root_fd, lock_fd):
-    info = os.fstat(lock_fd)
-    _owned_file(info)
-    named = os.stat("operations.lock", dir_fd=root_fd, follow_symlinks=False)
-    if private_io.identity(info) != private_io.identity(named):
-        raise ValueError("product_state_lock_changed")
+def _open_lock(root_fd, *, create):
+    """Open the lock, or create it to mark an empty folder as product state.
+
+    `private_io.lock_file` would adopt a lock that somebody else creates or
+    replaces during these steps. Here that must stop the initialization.
+    """
+    flags = os.O_RDWR | os.O_NOFOLLOW
+    try:
+        return os.open("operations.lock", flags, dir_fd=root_fd)
+    except FileNotFoundError:
+        if not create:
+            raise
+    if os.listdir(root_fd):
+        raise ValueError("product_state_unmarked_nonempty")
+    flags |= os.O_CREAT | os.O_EXCL
+    fd = os.open("operations.lock", flags, 0o600, dir_fd=root_fd)
+    try:
+        os.fsync(root_fd)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
 
 
 @contextmanager
 def _locked_store(root, *, create):
     root_fd = private_io.open_directory(root, create=create)
-    lock_fd = None
     try:
-        try:
-            fd = os.open(
-                "operations.lock", os.O_RDWR | os.O_NOFOLLOW, dir_fd=root_fd
-            )
-        except FileNotFoundError:
-            if not create:
-                raise
-            if os.listdir(root_fd):
-                raise ValueError("product_state_unmarked_nonempty") from None
-            lock_fd = os.open(
-                "operations.lock",
-                os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                0o600,
-                dir_fd=root_fd,
-            )
-            fd = lock_fd
-            os.fsync(root_fd)
-        lock_fd = fd
-        _owned_file(os.fstat(fd))
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ProductStateError(OPERATION_BUSY) from None
-        _verify_operation_lock(root_fd, fd)
-        yield StateStore(root, root_fd)
+        with private_io.hold_lock(
+            _open_lock(root_fd, create=create),
+            root_fd,
+            "operations.lock",
+            busy=ProductStateError(OPERATION_BUSY),
+            unsafe=ValueError("product_state_file_unsafe"),
+            changed=ValueError("product_state_lock_changed"),
+        ):
+            yield StateStore(root, root_fd)
     finally:
-        if lock_fd is not None:
-            os.close(lock_fd)
         os.close(root_fd)
 
 

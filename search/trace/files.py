@@ -1,6 +1,5 @@
 """Open and remove only validated private trace-owned files."""
 
-import fcntl
 import os
 import re
 from contextlib import contextmanager
@@ -60,28 +59,22 @@ def regular(info, maximum, *, links=1, allow_empty=False):
 @contextmanager
 def locked_root(path, maximum, *, verify_names=True):
     root = private_io.open_directory(Path(path), create=True)
-    lock = None
     try:
-        lock = os.open(
+        with private_io.lock_file(
+            root,
             ".trace.lock",
-            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
-            0o600,
-            dir_fd=root,
-        )
-        info = os.fstat(lock)
-        if not is_private_file(info):
-            raise ValueError("trace_lock_unsafe")
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        private_io.verify_directory(root, path)
-        if verify_names:
-            for name in names(root, maximum + 1):
-                if name != ".trace.lock":
-                    session_id(name)
-        yield root
-        private_io.verify_directory(root, path)
+            busy=BlockingIOError("trace_lock_busy"),
+            unsafe=ValueError("trace_lock_unsafe"),
+            changed=ValueError("trace_lock_changed"),
+        ):
+            private_io.verify_directory(root, path)
+            if verify_names:
+                for name in names(root, maximum + 1):
+                    if name != ".trace.lock":
+                        session_id(name)
+            yield root
+            private_io.verify_directory(root, path)
     finally:
-        if lock is not None:
-            os.close(lock)
         os.close(root)
 
 

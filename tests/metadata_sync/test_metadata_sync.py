@@ -676,6 +676,26 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertEqual(1, len(list((self.cache / "runs").iterdir())))
         self.assertEqual(4, len(self.calls))
 
+    def test_a_replaced_lock_publishes_nothing(self):
+        self.sync()
+        pointer = self.pointer().read_bytes()
+        receipt_times = syncer._receipt_times
+
+        def check_then_replace(*arguments):
+            receipt_times(*arguments)
+            lock = self.cache / ".sync.lock"
+            lock.unlink()
+            lock.touch(0o600)
+
+        with (
+            patch.object(syncer, "_receipt_times", check_then_replace),
+            self.assertRaisesRegex(storage.SyncError, "lock changed"),
+        ):
+            self.sync()
+        self.assertEqual(pointer, self.pointer().read_bytes())
+        results = (self.cache / "runs").glob("*/result.json")
+        self.assertEqual(1, len(list(results)))
+
     def test_pointer_cannot_escape_cache_or_reference_a_quarantined_run(self):
         self.sync()
         previous = json.loads(self.pointer().read_text())

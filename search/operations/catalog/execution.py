@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import fcntl
 import os
-from contextlib import contextmanager
 
 from search.operations.catalog.policy import (
     RuntimeError as RuntimeError,
@@ -33,16 +31,6 @@ def write_record(root, name, value, *, replace=False):
         storage.write_record(descriptor, name, value, replace=replace)
     finally:
         os.close(descriptor)
-
-
-@contextmanager
-def operation_lock(context):
-    directory = private_io.open_directory(context["root"])
-    try:
-        fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
-    finally:
-        os.close(directory)
 
 
 def catalog_identity(context):

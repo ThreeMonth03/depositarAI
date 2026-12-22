@@ -21,7 +21,6 @@ for review.
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import math
 import os
@@ -46,7 +45,6 @@ from search.catalog.bundle import (
 )
 from search.operations.metadata import source, storage
 from search.operations.shared import paths, private_io
-from search.private_files import is_private_file
 
 MAX_RUNS = 128
 CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))
@@ -162,37 +160,24 @@ def locked_cache(root):
     if root in (Path("/"), Path.home(), ROOT):
         raise storage.SyncError("use a dedicated private cache directory")
     root_fd = private_io.open_directory(root)
-    lock_fd = None
-    folders = {}
     try:
-        lock_fd = os.open(
+        with private_io.lock_file(
+            root_fd,
             ".sync.lock",
-            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
-            0o600,
-            dir_fd=root_fd,
-        )
-        info = os.fstat(lock_fd)
-        if not is_private_file(info):
-            raise storage.SyncError("unsafe metadata sync lock")
-        try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise storage.SyncError(
-                "another metadata sync is running"
-            ) from None
-        if not storage.same_file(
-            info, os.stat(".sync.lock", dir_fd=root_fd, follow_symlinks=False)
-        ):
-            raise storage.SyncError(
+            busy=storage.SyncError("another metadata sync is running"),
+            unsafe=storage.SyncError("unsafe metadata sync lock"),
+            changed=storage.SyncError(
                 "metadata sync lock changed while being opened"
-            )
-        _admit_cache_layout(root_fd, folders)
-        yield root, root_fd, folders
+            ),
+        ) as verify_lock:
+            folders = {}
+            try:
+                _admit_cache_layout(root_fd, folders)
+                yield root, root_fd, folders, verify_lock
+            finally:
+                for fd in folders.values():
+                    os.close(fd)
     finally:
-        for fd in folders.values():
-            os.close(fd)
-        if lock_fd is not None:
-            os.close(lock_fd)
         os.close(root_fd)
 
 
@@ -1267,7 +1252,12 @@ def sync(
     download = _Download(min(download_deadline, deadline), retry=retry_source)
     if not isinstance(cache_root, storage.CatalogTarget):
         cache_root = storage.CatalogTarget(Path(cache_root))
-    with locked_cache(cache_root.cache_root) as (root, root_fd, folders):
+    with locked_cache(cache_root.cache_root) as (
+        root,
+        root_fd,
+        folders,
+        verify_lock,
+    ):
         run_id, run_fd = _open_run(folders["runs"])
         try:
             storage.write_record(
@@ -1328,6 +1318,7 @@ def sync(
                 profile_report,
             )
             _receipt_times(report, latest, decision_at)
+            verify_lock()
             storage.write_record(run_fd, "result.json", report)
             storage.write_record(root_fd, "latest.json", latest, replace=True)
             return report

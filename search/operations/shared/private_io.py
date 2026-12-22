@@ -9,10 +9,12 @@ Docker.
 
 from __future__ import annotations
 
+import fcntl
 import os
-from pathlib import Path
 import re
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
 
 from search.private_files import (
     identity,
@@ -22,7 +24,6 @@ from search.private_files import (
 )
 from search.serialization import canonical_json as canonical
 from search.serialization import strict_json
-
 
 RECORD_TEMP = re.compile(r"\.record-[0-9a-f]{32}")
 
@@ -275,3 +276,65 @@ def verify_directory(fd, path, *, mode=0o700):
         for field in ("st_dev", "st_ino", "st_uid", "st_mode")
     ):
         raise ValueError("private_io_directory_changed")
+
+
+@contextmanager
+def lock_file(
+    parent_fd, name, *, busy, unsafe, changed, create=True, shared=False
+):
+    """Hold a private lock file, so that one process works in its folder.
+
+    Readers can share the lock, but they never create it. Raise `busy`,
+    `unsafe` or `changed` for the caller. The yielded function checks that no
+    other file took the name of the held one. A block that succeeds ends with
+    the same check.
+    """
+    access = os.O_RDONLY if shared else os.O_RDWR
+    if create and not shared:
+        access |= os.O_CREAT
+    fd = os.open(
+        name, access | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent_fd
+    )
+    errors = {"busy": busy, "unsafe": unsafe, "changed": changed}
+    with hold_lock(fd, parent_fd, name, shared=shared, **errors) as verify:
+        yield verify
+
+
+@contextmanager
+def hold_lock(fd, parent_fd, name, *, busy, unsafe, changed, shared=False):
+    """Lock a file that the caller opened, and close it afterwards."""
+    try:
+        before = os.fstat(fd)
+        if not is_private_file(before):
+            raise unsafe
+        try:
+            mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+            fcntl.flock(fd, mode | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise busy from None
+
+        def verify():
+            try:
+                same = unchanged(before, fd, name, dir_fd=parent_fd)
+            except OSError:
+                same = False
+            if not same:
+                raise changed
+
+        verify()
+        yield verify
+        verify()
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def locked_directory(path):
+    """Hold a private directory itself, so that one process works in it."""
+    fd = open_directory(path)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        verify_directory(fd, path)
+        yield fd
+    finally:
+        os.close(fd)

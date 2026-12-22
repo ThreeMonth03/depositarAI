@@ -15,6 +15,7 @@ from search.operations.catalog import (
 )
 from search.operations.catalog.policy import RuntimeError
 from search.operations.catalog.transport import HOST, OpenSearchClient
+from search.operations.shared import private_io
 
 MIN_BUILD_SECONDS = 2400
 COMPLETION = "catalog-build.json"
@@ -71,7 +72,7 @@ def build(context, *, wall_seconds=7200, outer_deadline=None):
         or not MIN_BUILD_SECONDS <= wall_seconds <= 36000
     ):
         raise RuntimeError("catalog_vector_budget_invalid")
-    with execution.operation_lock(context):
+    with private_io.locked_directory(context["root"]):
         return _build(context, wall_seconds, outer_deadline)
 
 
