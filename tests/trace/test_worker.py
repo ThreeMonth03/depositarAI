@@ -4,6 +4,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -26,13 +27,35 @@ from .fixtures import (
 pytestmark = [pytest.mark.web, pytest.mark.web_common, pytest.mark.web_trace]
 
 
-def wait_for(predicate, *, timeout=2):
+STALL_SECONDS = 20
+
+
+def wait_for(predicate, *, timeout=STALL_SECONDS):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
             return
         time.sleep(0.005)
     raise AssertionError("trace worker deadline exceeded")
+
+
+class StalledWrite:
+    """Hold the worker inside a store call until the test releases it.
+
+    A caller that waits for the write returns only after `finished` is set.
+    """
+
+    def __init__(self, original):
+        self.original = original
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.finished = threading.Event()
+
+    def __call__(self, *args, **options):
+        self.entered.set()
+        self.release.wait(STALL_SECONDS)
+        self.finished.set()
+        return self.original(*args, **options)
 
 
 class WorkerTests(unittest.TestCase):
@@ -142,7 +165,7 @@ class WorkerTests(unittest.TestCase):
 
         def stalled(value, *, allowed):
             entered.set()
-            self.assertTrue(release.wait(2))
+            self.assertTrue(release.wait(STALL_SECONDS))
             return original(value, allowed=allowed)
 
         with patch.object(self.sink.store, "attach_overview", stalled):
@@ -150,7 +173,7 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual("queued", self.sink.enqueue_overview(overview))
             self.sink.start()
             try:
-                self.assertTrue(entered.wait(2))
+                self.assertTrue(entered.wait(STALL_SECONDS))
                 self.assertEqual("pending", self.sink.revoke(IDENTIFIER, 1))
                 self.assertEqual(
                     "revoked", self.sink.enqueue_overview(overview)
@@ -169,27 +192,19 @@ class WorkerTests(unittest.TestCase):
         self.assertFalse((self.root / IDENTIFIER).exists())
 
     def test_revoke_cancels_queue_and_fences_item_before_publication(self):
-        entered, release = threading.Event(), threading.Event()
-        original = self.sink.store.append
-
-        def stalled(value, *, allowed):
-            entered.set()
-            self.assertTrue(release.wait(2))
-            return original(value, allowed=allowed)
-
-        with patch.object(self.sink.store, "append", stalled):
+        write = StalledWrite(self.sink.store.append)
+        with patch.object(self.sink.store, "append", write):
             self.sink.enqueue(event())
             self.sink.enqueue(event(2))
             self.sink.start()
-            self.assertTrue(entered.wait(2))
-            started = time.monotonic()
+            self.assertTrue(write.entered.wait(STALL_SECONDS))
             self.assertEqual(self.sink.revoke(IDENTIFIER, 1), "pending")
-            self.assertLess(time.monotonic() - started, 0.1)
+            self.assertFalse(write.finished.is_set())
             self.assertEqual(self.sink.enqueue(event(2)), "revoked")
             self.assertEqual(
                 self.sink.status(IDENTIFIER)["deletion_status"], "pending"
             )
-            release.set()
+            write.release.set()
             wait_for(
                 lambda: (
                     self.sink.status(IDENTIFIER)["deletion_status"]
@@ -202,26 +217,23 @@ class WorkerTests(unittest.TestCase):
         )
 
     def test_already_entered_publication_keeps_pending_until_removed(self):
-        entered, release = threading.Event(), threading.Event()
         original = private_io.write_file
+        write = StalledWrite(original)
 
         def publishing(fd, name, raw, **kwargs):
-            if name == "turn-001.json":
-                entered.set()
-                self.assertTrue(release.wait(2))
-            return original(fd, name, raw, **kwargs)
+            publish = write if name == "turn-001.json" else original
+            return publish(fd, name, raw, **kwargs)
 
         with patch.object(private_io, "write_file", publishing):
             self.sink.enqueue(event())
             self.sink.start()
-            self.assertTrue(entered.wait(2))
-            started = time.monotonic()
+            self.assertTrue(write.entered.wait(STALL_SECONDS))
             self.assertEqual(self.sink.revoke(IDENTIFIER, 1), "pending")
-            self.assertLess(time.monotonic() - started, 0.1)
+            self.assertFalse(write.finished.is_set())
             self.assertEqual(
                 self.sink.status(IDENTIFIER)["deletion_status"], "pending"
             )
-            release.set()
+            write.release.set()
             wait_for(
                 lambda: (
                     self.sink.status(IDENTIFIER)["deletion_status"]
@@ -300,24 +312,16 @@ class WorkerTests(unittest.TestCase):
             self.root,
             replace(TraceLimits(), queue_items=1, shutdown_seconds=0.05),
         )
-        entered, release = threading.Event(), threading.Event()
-        original = sink.store.append
-
-        def stalled(value, *, allowed):
-            entered.set()
-            self.assertTrue(release.wait(2))
-            return original(value, allowed=allowed)
-
-        with patch.object(sink.store, "append", stalled):
+        write = StalledWrite(sink.store.append)
+        with patch.object(sink.store, "append", write):
             sink.enqueue(event())
             sink.start()
-            self.assertTrue(entered.wait(2))
+            self.assertTrue(write.entered.wait(STALL_SECONDS))
             self.assertEqual(sink.enqueue(event(2)), "queue_full")
-            started = time.monotonic()
             sink.close()
-            self.assertLess(time.monotonic() - started, 0.15)
-            release.set()
-            sink._thread.join(2)
+            self.assertFalse(write.finished.is_set())
+            write.release.set()
+            sink._thread.join(STALL_SECONDS)
         self.assertFalse(sink.store.export(IDENTIFIER)["complete"])
 
     def test_unknown_ready_and_idle_never_fake_disk_recovery(self):
@@ -334,9 +338,9 @@ class WorkerTests(unittest.TestCase):
                 self.sink.status(IDENTIFIER)["capture_status"], "unavailable"
             )
 
-    def test_stalled_seal_keeps_marker_after_bounded_close_expires(self):
-        entered, release = threading.Event(), threading.Event()
-        original = private_io.write_json
+    @contextmanager
+    def stalled_seal(self):
+        """Capture one event, then hold the worker while it seals the trace."""
         self.sink.enqueue(event())
         self.sink.start()
         wait_for(
@@ -344,51 +348,41 @@ class WorkerTests(unittest.TestCase):
                 self.sink.status(IDENTIFIER)["capture_status"] == "captured"
             )
         )
+        original = private_io.write_json
+        write = StalledWrite(original)
 
         def sealing(fd, name, value, **kwargs):
-            if name == "manifest.json" and value.get("sealed") is True:
-                entered.set()
-                self.assertTrue(release.wait(2))
-            return original(fd, name, value, **kwargs)
+            seals = name == "manifest.json" and value.get("sealed") is True
+            save = write if seals else original
+            return save(fd, name, value, **kwargs)
 
         with patch.object(private_io, "write_json", sealing):
+            yield write
+
+    def test_stalled_seal_keeps_marker_after_bounded_close_expires(self):
+        with self.stalled_seal() as write:
             closer = threading.Thread(target=lambda: self.sink.close(0.05))
             closer.start()
-            self.assertTrue(entered.wait(2))
-            closer.join(0.2)
+            self.assertTrue(write.entered.wait(STALL_SECONDS))
+            closer.join(STALL_SECONDS)
             self.assertFalse(closer.is_alive())
-            release.set()
+            self.assertFalse(write.finished.is_set())
+            write.release.set()
             self.sink._thread.join(2)
         exported = self.sink.store.export(IDENTIFIER)
         self.assertFalse(exported["complete"])
         self.assertTrue((self.root / IDENTIFIER / ".unsealed.json").exists())
 
     def test_withdraw_during_seal_returns_to_priority_deletion(self):
-        entered, release = threading.Event(), threading.Event()
-        original = private_io.write_json
-        self.sink.enqueue(event())
-        self.sink.start()
-        wait_for(
-            lambda: (
-                self.sink.status(IDENTIFIER)["capture_status"] == "captured"
-            )
-        )
-
-        def sealing(fd, name, value, **kwargs):
-            if name == "manifest.json" and value.get("sealed") is True:
-                entered.set()
-                self.assertTrue(release.wait(2))
-            return original(fd, name, value, **kwargs)
-
-        with patch.object(private_io, "write_json", sealing):
+        with self.stalled_seal() as write:
             closer = threading.Thread(target=lambda: self.sink.close(0.5))
             closer.start()
-            self.assertTrue(entered.wait(2))
+            self.assertTrue(write.entered.wait(STALL_SECONDS))
             self.assertEqual(self.sink.revoke(IDENTIFIER, 1), "pending")
             self.assertEqual(
                 self.sink.status(IDENTIFIER)["deletion_status"], "pending"
             )
-            release.set()
+            write.release.set()
             wait_for(
                 lambda: (
                     self.sink.status(IDENTIFIER)["deletion_status"]

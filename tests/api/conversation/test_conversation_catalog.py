@@ -3,7 +3,6 @@
 import asyncio
 import json
 from threading import Event
-from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -323,9 +322,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             patch.object(self.backend, "call", side_effect=check_catalog),
         ):
             try:
-                start = monotonic()
                 client = self.facet_test_client()
-                self.assertLess(monotonic() - start, 30)
                 self.assertFalse(done.is_set())
                 self.assertEqual([("ready", {}, 25)], self.backend.calls)
                 search = self.facet_search(client)

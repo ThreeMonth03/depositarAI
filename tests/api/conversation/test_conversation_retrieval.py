@@ -74,6 +74,7 @@ from tests.support.dataset_fixtures import (
     ranked_with_digests,
     report,
 )
+from tests.support.growth import cost_ratio
 
 pytestmark = pytest.mark.image
 
@@ -107,12 +108,15 @@ class ResourceVersionCueTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual(expected, cues.resource_version(query))
 
-    def test_month_version_tail_commits_to_consumed_cues(self):
-        # Both the repeated tail and the choice of page cue must commit.
-        # Check the grammar directly so the failing case returns promptly.
-        pattern = cues._MONTH_VERSION.pattern
-        self.assertIn(r"(?:\s*+(?>", pattern)
-        self.assertIn(r"please))*+", pattern)
+    def test_month_version_does_not_retry_overlapping_page_cues(self):
+        # The phrase also reads as two shorter cues. A grammar that retries
+        # both readings doubles its work with every repetition.
+        def query(repetitions):
+            return "上個月的版本" + "還有同一頁" * repetitions + "資料"
+
+        self.assertIsNone(cues.resource_version(query(12)))
+        ratio = cost_ratio(cues.resource_version, query(4), query(12))
+        self.assertLess(ratio, 10)
 
     def test_month_version_at_query_limit(self):
         prefix = "上個月的版本"
@@ -122,9 +126,7 @@ class ResourceVersionCueTests(unittest.TestCase):
                 + "呢" * (MAX_QUERY_CHARS - len(prefix) - len(ending))
                 + ending
             )
-            start = time.perf_counter()
             self.assertEqual(expected, cues.resource_version(query))
-            self.assertLess(time.perf_counter() - start, 0.05)
 
 
 class ColleagueSearchTests(unittest.TestCase):
@@ -1238,9 +1240,12 @@ class ColleagueSearchTests(unittest.TestCase):
             ("測站、水文".ljust(MAX_QUERY_CHARS, "測"), False),
         ):
             with self.subTest(query=query):
-                start = time.perf_counter()
                 self.assertEqual(expected, distance_evidence(query))
-                self.assertLess(time.perf_counter() - start, 0.05)
+
+    def test_nearby_cues_scan_a_long_clause_once(self):
+        # Four times the clause must not cost sixteen times the work.
+        ratio = cost_ratio(distance_evidence, "測" * 512, "測" * 2048)
+        self.assertLess(ratio, 8)
 
     def test_coordinate_radius_keeps_decimal_and_signed_values(self):
         for query, invalid in (

@@ -6,7 +6,6 @@ import asyncio
 import importlib
 import importlib.util
 import threading
-import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -108,29 +107,30 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_deadline_returns_without_blocking_the_event_loop(self):
-        release = threading.Event()
+        release, finished = threading.Event(), threading.Event()
 
         def adapter(_operation, _payload):
-            release.wait(5)
+            release.wait(20)
+            finished.set()
             return {"late": True}
 
-        ticks = []
+        ticks = 0
 
         async def ticker():
+            nonlocal ticks
             for _ in range(5):
-                ticks.append(time.monotonic())
+                ticks += 1
                 await asyncio.sleep(0.01)
 
-        started = time.monotonic()
         try:
             with self.assertRaises(BackendTimeout):
                 await asyncio.gather(
                     StubBackend(adapter).call("scope", {}, 0.1), ticker()
                 )
+            self.assertFalse(finished.is_set())
         finally:
             release.set()
-        self.assertLess(time.monotonic() - started, 2)
-        self.assertEqual(5, len(ticks))
+        self.assertEqual(5, ticks)
 
     def test_limit_is_unchanged(self):
         self.assertEqual(4 * 1024 * 1024, MAX_WORKER_BYTES)

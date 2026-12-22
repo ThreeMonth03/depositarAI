@@ -34,7 +34,6 @@ SHARED_SESSIONS = "tests/website_backend/test_shared_sessions.py"
 PYTEST_PROFILES = (
     ("unit", "unit"),
     ("geo-maintenance", "geo_maintenance"),
-    ("performance", "performance"),
     (
         "integration/core",
         "host_search or (integration and not "

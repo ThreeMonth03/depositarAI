@@ -8,10 +8,11 @@ import subprocess
 import sys
 import unittest
 import urllib.parse
-from time import perf_counter
+from unittest.mock import Mock, patch
 
 import pytest
 
+from search.api.retrieval import results
 from search.api.retrieval.results import (
     MAX_RETRIEVED,
     MAX_SNIPPET_CHARS,
@@ -62,11 +63,15 @@ class RetrievalResultTests(unittest.TestCase):
                 found = ValidatedSearch.from_report(
                     query, source, conditions={}, manifest_sha256="b" * 64
                 )
-                started = perf_counter()
-                snippet = found.cards()[0]["snippet"]
-                elapsed = perf_counter() - started
-                print(f"Card {kind} formatting: {elapsed * 1000:.2f} ms")
-                self.assertLess(elapsed, 0.5)
+                with patch.object(
+                    results,
+                    "_MARKDOWN_HEADING",
+                    Mock(wraps=results._MARKDOWN_HEADING),
+                ) as first_pattern:
+                    snippet = found.cards()[0]["snippet"]
+                # Every pattern works on the text the first one receives.
+                (_, formatted), _ = first_pattern.sub.call_args
+                self.assertLessEqual(len(formatted), 4 * MAX_SNIPPET_CHARS)
                 self.assertLessEqual(len(snippet), MAX_SNIPPET_CHARS)
                 self.assertTrue(snippet.endswith("…"))
 

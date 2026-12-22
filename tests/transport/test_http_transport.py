@@ -2,7 +2,6 @@
 
 import os
 import threading
-import time
 import unittest
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -174,23 +173,27 @@ class SharedHTTPTransportTests(unittest.TestCase):
                 body.close.assert_not_called()
 
 
-def write_loopback_body(wfile, body, *, drip, stop):
-    """Send the fixture body whole, or one byte at a time until stopped."""
+def write_loopback_body(wfile, body, *, drip, stop, sent):
+    """Send the fixture body whole, or one byte at a time until stopped.
+
+    Set `sent` only after the last byte.
+    """
     try:
         if drip:
             for value in body:
                 wfile.write(bytes([value]))
                 wfile.flush()
                 if stop.wait(0.04):
-                    break
+                    return
         else:
             wfile.write(body)
             wfile.flush()
+        sent.set()
     except (BrokenPipeError, ConnectionResetError):
         pass
 
 
-def loopback_handler(status, body, *, drip, location, stop, paths):
+def loopback_handler(status, body, *, drip, location, stop, sent, paths):
     """Build a GET-only handler that records each requested path."""
 
     class Handler(BaseHTTPRequestHandler):
@@ -205,7 +208,9 @@ def loopback_handler(status, body, *, drip, location, stop, paths):
             if location:
                 self.send_header("Location", location)
             self.end_headers()
-            write_loopback_body(self.wfile, body, drip=drip, stop=stop)
+            write_loopback_body(
+                self.wfile, body, drip=drip, stop=stop, sent=sent
+            )
 
         def log_message(self, *_args):
             pass
@@ -253,6 +258,7 @@ class UrllibTransportTests(unittest.TestCase):
         service.
         """
         stop = threading.Event()
+        self.body_sent = threading.Event()
         paths = []
         handler = loopback_handler(
             status,
@@ -260,6 +266,7 @@ class UrllibTransportTests(unittest.TestCase):
             drip=drip,
             location=location,
             stop=stop,
+            sent=self.body_sent,
             paths=paths,
         )
         server, shutdown = serve_loopback(handler)
@@ -301,12 +308,11 @@ class UrllibTransportTests(unittest.TestCase):
         transport, request, errors, _ = self.loopback(
             503, b"x" * 80, drip=True
         )
-        started = time.monotonic()
         with self.assertRaisesRegex(OSError, "timed out|deadline expired"):
             transport.send(request, timeout=0.25, max_bytes=1024)
         # Each byte arrives before the original timeout; renewing that timeout
-        # per read would consume the whole >3-second body and miss this bound.
-        self.assertLess(time.monotonic() - started, 1.0)
+        # per read would consume the whole body, which takes over 3 seconds.
+        self.assertFalse(self.body_sent.is_set())
         self.assertEqual(len(errors), 1)
         self.assertTrue(errors[0].closed)
 
