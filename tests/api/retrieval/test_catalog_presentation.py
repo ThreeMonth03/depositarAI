@@ -2,8 +2,6 @@ import copy
 import unittest
 from unittest.mock import patch
 
-import pytest
-
 from search.api.retrieval import metadata as presentation_metadata
 from search.api.retrieval.metadata import (
     _display_text,
@@ -15,8 +13,6 @@ from search.api.shared.catalog import catalog_display_metadata
 from search.api.shared.schemas import DISPLAY_STRING_LIMITS
 from search.catalog.metadata import STRING_LIMITS
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 def test_display_limits_match_catalog_normalization():

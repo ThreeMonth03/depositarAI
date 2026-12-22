@@ -1,7 +1,6 @@
 """Evaluate Grafana's mounted rules against synthetic filesystem readings."""
 
 import shutil
-import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.machinery import SourceFileLoader
@@ -21,12 +20,6 @@ from tests.deployment.observability.test_chart import (
     render,
     workload,
 )
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 PROMTOOL = shutil.which("promtool")
 SPEC = spec_from_loader(

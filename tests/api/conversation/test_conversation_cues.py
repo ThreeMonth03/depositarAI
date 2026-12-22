@@ -3,8 +3,6 @@
 import json
 import unittest
 
-import pytest
-
 from search.api.conversation import cues
 from search.api.conversation.check import language_cues
 from search.api.conversation.engine import ANY_TIME, waived_time
@@ -21,8 +19,6 @@ from tests.support.conversation_http import (
     TIME_WAIVERS,
     prompt_example,
 )
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ContractTests(unittest.TestCase):

@@ -10,7 +10,6 @@ import shutil
 import socket
 import ssl
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -21,10 +20,6 @@ from unittest.mock import Mock, patch
 from search.operations.catalog import transport
 
 # The production catalog-staging probe imports fixtures from this module.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.unit
 
 INDEX = "fess.20261008000000"
 PEER = "172.30.0.2"
@@ -767,7 +762,7 @@ class RealTLSContracts(unittest.TestCase):
             client.peer_certificates()
 
     def assert_slow_framing_obeys_deadline(self, prefix, suffix):
-        stopped = threading.Event()
+        stopped, sent = threading.Event(), threading.Event()
 
         def slow_response(handler):
             handler.rfile.read(int(handler.headers.get("Content-Length", "0")))
@@ -781,6 +776,7 @@ class RealTLSContracts(unittest.TestCase):
                         return
                     handler.connection.sendall(bytes((byte,)))
                 handler.connection.sendall(suffix)
+                sent.set()
             except OSError:
                 # The watchdog's expected shutdown must not print handler
                 # errors.
@@ -799,11 +795,10 @@ class RealTLSContracts(unittest.TestCase):
                     "catalog_transport_request_failed$",
                 ):
                     client.request("POST", "/" + INDEX + "/_search", {})
-                elapsed = time.monotonic() - started
+                self.assertFalse(sent.is_set())
+                self.assertGreaterEqual(time.monotonic() - started, 0.8)
             finally:
                 stopped.set()
-        self.assertGreaterEqual(elapsed, 0.8)
-        self.assertLess(elapsed, 1.8)
 
     def test_slow_drip_response_header_cannot_extend_total_deadline(self):
         self.assert_slow_framing_obeys_deadline(

@@ -8,13 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.operations.shared.paths import repository_root
 from search.secrets import read_secret
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
-
 
 KEY = "a1" * 32
 

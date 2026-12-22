@@ -11,12 +11,6 @@ from tempfile import TemporaryDirectory
 from scripts.ci.python_size import cognitive_scores
 from search.operations.shared.paths import repository_root
 
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.integration
-
 ROOT = repository_root()
 COGNITIVE = "cognitive-complexity"
 LENGTH = "module-length"

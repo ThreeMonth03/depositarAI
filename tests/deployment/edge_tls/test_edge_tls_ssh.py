@@ -22,8 +22,6 @@ import pytest
 from search.operations.deployment import edge_tls_ssh
 from search.operations.deployment.edge_tls_assets import ASSETS, LOOPBACK
 
-pytestmark = pytest.mark.integration
-
 SSHD = "/usr/sbin/sshd"
 
 

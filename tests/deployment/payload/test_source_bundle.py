@@ -19,8 +19,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from search.operations import dockerfile as dockerfile_parser
 from search.operations import image_recipes
 from search.operations.deployment import source_bundle as bundle
@@ -31,8 +29,6 @@ from tests.deployment.images.fixtures import (
     fixture_sources as fixture_sources,
 )
 from tests.deployment.images.fixtures import fixture_tree as fixture_tree
-
-pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 REVISION = "a" * 40

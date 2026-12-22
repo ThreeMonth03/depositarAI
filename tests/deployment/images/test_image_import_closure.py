@@ -14,8 +14,6 @@ from scripts.ci.source_imports import dependencies, module_context
 from search.operations import dockerfile, image_recipes
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
-
 ROOT = repository_root()
 # The website never calls the functions that import these modules.
 UNUSED_IMPORTS = {

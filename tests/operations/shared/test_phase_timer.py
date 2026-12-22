@@ -5,11 +5,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-import pytest
-
 from search.operations.shared import phase_timer
-
-pytestmark = pytest.mark.unit
 
 
 class PhaseTimerTests(unittest.TestCase):

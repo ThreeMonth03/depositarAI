@@ -10,7 +10,6 @@ import pytest
 from scripts.ci.ci_job import MANIFEST
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
 ROOT = repository_root()
 
 

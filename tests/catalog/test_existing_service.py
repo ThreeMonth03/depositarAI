@@ -5,7 +5,6 @@ import io
 import json
 import os
 import socket
-import sys
 import tarfile
 import tempfile
 import time
@@ -32,12 +31,6 @@ from tests.catalog.test_direct_writer import SHARDS, VECTOR, Index
 from tests.catalog.test_transport import Response
 from tests.support.language_fixture import language_bundle
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
-
-# This module also runs under unittest in an environment without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.image, pytest.mark.dedicated]
 
 
 class ShadowIndex(Index):

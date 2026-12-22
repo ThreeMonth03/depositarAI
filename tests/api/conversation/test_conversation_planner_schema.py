@@ -3,8 +3,6 @@
 import json
 import unittest
 
-import pytest
-
 from search.api.conversation.extract import literal_refinement
 from search.api.conversation.file_edits import FormatConflict
 from search.api.conversation.planner_models import (
@@ -20,8 +18,6 @@ from search.planning.conditions import FORMATS
 from tests.support.conversation_http import CSV_ONLY
 from tests.support.dataset_fixtures import PLAN, include
 from tests.support.dataset_fixtures import formats as format_state
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ContractTests(unittest.TestCase):

@@ -11,35 +11,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import pytest
-
 from search.operations.shared.paths import repository_root
-
-pytestmark = [pytest.mark.integration, pytest.mark.api_checkout]
-
 
 ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/python-unused.sh"
 
 
-class PythonUnusedGateWiringTests(unittest.TestCase):
-    def test_api_gate_runs_the_tool_and_its_negative_probes_in_the_test_image(
-        self,
-    ):
-        source = (ROOT / "scripts/test-search-api.sh").read_text(
-            encoding="utf-8"
-        )
-        for command in (
-            '"$test_image" bash scripts/ci/python-unused.sh',
-            '"$test_image" python -m pytest -v',
-            "pytest_selection --api-checkout",
-        ):
-            with self.subTest(command=command):
-                self.assertIn(command, source)
-        self.assertNotIn("|| true", source)
-
-
-@pytest.mark.image_dependency("Vulture is installed in the CI test image")
 @unittest.skipUnless(
     importlib.util.find_spec("vulture"),
     "Vulture is installed in the CI test image",

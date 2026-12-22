@@ -3,11 +3,7 @@ from __future__ import annotations
 import subprocess
 import unittest
 
-import pytest
-
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 

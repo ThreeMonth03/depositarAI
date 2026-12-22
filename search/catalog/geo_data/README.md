@@ -41,6 +41,9 @@ memberships lost or added by simplification.
 python -m scripts.check_area_membership snapshot.jsonl town.zip
 ```
 
+The command fails unless the snapshot has all 700 valid geometries of the
+frozen catalog and no membership is lost.
+
 For release acceptance, measure geometry work on the release snapshot
 offline and require `over_budget=0`.
 

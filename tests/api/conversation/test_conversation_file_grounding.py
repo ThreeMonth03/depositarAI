@@ -2,11 +2,8 @@
 
 import json
 import unittest
-from time import process_time
 from typing import get_args
 from unittest.mock import patch
-
-import pytest
 
 from search.api.conversation.extract import literal_refinement
 from search.api.conversation.file_grounding import (
@@ -29,8 +26,7 @@ from tests.support.conversation_regressions import (
 )
 from tests.support.dataset_fixtures import PLAN, include
 from tests.support.dataset_fixtures import formats as format_state
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
+from tests.support.growth import cost_ratio
 
 
 class ContractTests(unittest.TestCase):
@@ -56,18 +52,28 @@ class ContractTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual(names, required_together(query))
 
-    def test_format_parsing_cpu_budget(self):
-        formats = "、".join(("CSV", "PDF", "JSON", "ZIP") * 8)
-        edit = f"排除 {formats}。".ljust(512, "。")
-        mode = f"{formats} 都要。".ljust(512, "。")
+    def test_format_parsing_is_bounded(self):
+        def edit(repetitions):
+            return f"排除 {format_list(repetitions)}。"
+
+        def mode(repetitions):
+            return f"{format_list(repetitions)} 都要。"
+
+        def format_list(repetitions):
+            return "、".join(("CSV", "PDF", "JSON", "ZIP") * repetitions)
+
         expected = {"CSV", "PDF", "JSON", "ZIP"}
-        start = process_time()
-        for _ in range(20):
-            self.assertEqual(expected, stated_format_conditions(edit))
-            self.assertEqual(expected, required_together(mode))
-        self.assertLess(process_time() - start, 0.1)
-        self.assertEqual(set(), stated_format_conditions(edit + "。"))
-        self.assertEqual(frozenset(), required_together(mode + "。"))
+        for parse, query in (
+            (stated_format_conditions, edit),
+            (required_together, mode),
+        ):
+            with self.subTest(parse=parse.__name__):
+                longest = query(8).ljust(512, "。")
+                self.assertEqual(expected, parse(longest))
+                self.assertFalse(parse(longest + "。"), "over 512 characters")
+                self.assertFalse(parse(query(9)), "over 32 formats")
+                # Four times as many formats, within both limits.
+                self.assertLess(cost_ratio(parse, query(2), query(8)), 16)
 
     def test_format_vocabulary_has_one_ordered_source(self):
         self.assertTrue({"CSV", "PDF", "HEIC", "WAV", "KML"} <= set(FORMATS))

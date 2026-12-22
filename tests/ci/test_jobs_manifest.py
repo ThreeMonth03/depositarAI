@@ -14,7 +14,6 @@ from scripts.ci.ci_image_scope import WORKFLOWS
 from scripts.ci.ci_job import MANIFEST, manifest
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
 ROOT = repository_root()
 REMAINING = Path("scripts/ci/remaining-ci-image-ids.txt")
 CI_IMAGE = "${{ needs.prepare-ci-image.outputs.image }}"
@@ -53,6 +52,7 @@ SETUP_RUNS = {
 WORKFLOW_CONTROL = {
     "Record actual checkout",
     "Require checked source before product checks",
+    "Require the jobs before this check",
     "Reject cancelled workflow",
     "Select full mode outside main pushes",
     "Select affected specialist gate",
@@ -172,10 +172,10 @@ def test_manifest_covers_hosted_check_steps_in_both_directions():
 def test_migrated_core_and_k3s_checks_use_the_same_local_command():
     jobs = manifest(ROOT)
     for name in (
-        "core-unit",
-        "core-host-tests",
+        "core-host",
+        "core-host-api",
         "core-host-contracts",
-        "core-host-runtime",
+        "k3s-offline",
         "k3s-lint",
     ):
         entry = jobs[name]

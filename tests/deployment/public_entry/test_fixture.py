@@ -16,8 +16,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import pytest
-
 from search.operations.deployment.public_entry import profile
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
@@ -26,8 +24,6 @@ from tests.integration.public_entry.entry_fixture import (
 )
 from tests.support.public_entry import fixture
 from tests.support.public_entry_compose import render_public_entry
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 class Response(io.BytesIO):

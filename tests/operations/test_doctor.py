@@ -13,8 +13,6 @@ from ipaddress import IPv4Network
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from search.operations import doctor, model_integrity, model_volume, state
 from search.operations.config import (
     ModelDigests,
@@ -29,8 +27,6 @@ from search.operations.shared.source_identity import (
 )
 from tests.deployment.network_fixtures import NetworkCommands
 from tests.operations.test_config import UUIDS
-
-pytestmark = pytest.mark.unit
 
 
 class FakeRunner:

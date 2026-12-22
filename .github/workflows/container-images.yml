@@ -38,7 +38,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Validate scan policy and select deployment images
+      - name: Select deployment images
         id: inventory
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -145,7 +145,7 @@ jobs:
         if: matrix.name == 'web' || matrix.name == 'web-nginx' || matrix.name == 'reranker'
         run: bash scripts/ci/ci.sh scan-context
       - name: Collect shipped extractor JARs and report their digests
-        if: matrix.name == 'resource-extractor'
+        if: matrix.name == 'resource-extractor' && matrix.dockerfile != ''
         id: extractor-jars
         continue-on-error: true
         run: bash scripts/ci/ci.sh scan-extractor-jars
@@ -161,6 +161,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/extractor-jar-cache
           key: ${{ steps.extractor-jar-cache.outputs.cache-primary-key }}
+      - name: Test the document extractor with real containers
+        if: matrix.name == 'resource-extractor' && matrix.dockerfile != ''
+        run: bash scripts/ci/ci.sh scan-extractor-tests
       - name: Scan installed packages
         id: report
         run: bash scripts/ci/ci.sh scan

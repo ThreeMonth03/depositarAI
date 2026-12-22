@@ -23,16 +23,12 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 from zipfile import ZipFile
 
-import pytest
-
 from search.operations import cli, config, state
 from search.operations.deployment import k3s_refresh_status
 from search.operations.heartbeat import operator, runner, settings, units
 from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json, strict_json
 from tests.operations.test_config import UUIDS
-
-pytestmark = pytest.mark.unit
 
 HOST_ID = "8421812e-4ced-409d-abae-789c97d625e8"
 OFFICE_ID = "c560a26a-c71e-45fa-8f84-c455668663b1"

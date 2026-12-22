@@ -19,12 +19,6 @@ from search.operations.deployment import k3s_visibility as watchdog
 from search.operations.metadata import visibility
 from search.operations.shared.paths import repository_root
 
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
-
 IDS = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
 CATALOG = dict(zip(IDS, ("first", "second", "third"), strict=True))
 

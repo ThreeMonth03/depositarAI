@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Run the website session suite and its persistence checkpoints.
+# Run the website session tests in the built image against a real Redis.
 
 session_unittest() {
-  local project_dir=$1
-  shift
+  local project_dir=$1 class=$2
+  shift 2
   "${session_engine[@]}" run --pull never --rm --name "$session_project-test" --network "${session_project}_private" \
     --read-only --cap-drop ALL --security-opt no-new-privileges \
     --tmpfs "/tmp:rw,nosuid,nodev,noexec,size=1m,mode=1777" \
@@ -14,7 +14,8 @@ session_unittest() {
     --mount "type=bind,src=$project_dir/scripts/ci/unittest_proof.py,dst=/app/unittest_proof.py,readonly" \
     --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
     --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
-    "$@"
+    "$@" depositar-search-web:ci python -B /app/unittest_proof.py \
+    "tests.website_backend.test_shared_sessions.$class"
 }
 
 run_shared_sessions() {
@@ -28,18 +29,14 @@ run_shared_sessions() {
   store_compose=("${session_engine[@]}" compose --env-file /dev/null -f "$session_fixture/compose.json")
   python3 -B -m scripts.ci.web_sessions "$session_fixture" "$session_project"
   "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
-  session_unittest "$project_dir" depositar-search-web:ci python -B /app/unittest_proof.py shared-sessions tests.website_backend.test_shared_sessions -v
+  session_unittest "$project_dir" SharedSessionsTests
   mkdir -m 700 "$session_fixture/checkpoint"
   checkpoint_options=(
     -e DEPOSITAR_TEST_SESSION_RESTART_FILE=/checkpoint/token
     --mount "type=bind,src=$session_fixture/checkpoint,dst=/checkpoint"
   )
-  session_unittest "$project_dir" "${checkpoint_options[@]}" depositar-search-web:ci \
-    python -B /app/unittest_proof.py session-checkpoint-write \
-    tests.website_backend.test_shared_sessions.SharedSessionsTests.test_write_restart_checkpoint -v
+  session_unittest "$project_dir" RestartCheckpointWriteTests "${checkpoint_options[@]}"
   "${store_compose[@]}" restart --timeout 10 session-redis
   "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
-  session_unittest "$project_dir" "${checkpoint_options[@]}" depositar-search-web:ci \
-    python -B /app/unittest_proof.py session-checkpoint-read \
-    tests.website_backend.test_shared_sessions.SharedSessionsTests.test_read_restart_checkpoint -v
+  session_unittest "$project_dir" RestartCheckpointReadTests "${checkpoint_options[@]}"
 }

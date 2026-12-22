@@ -6,12 +6,6 @@ from zipfile import ZipFile
 
 import pytest
 
-pytestmark = [
-    pytest.mark.integration,
-    pytest.mark.dedicated,
-    pytest.mark.geo_maintenance,
-]
-
 
 @pytest.mark.parametrize(
     ("record", "shape"), [(None, object()), ({"COUNTYID": "A"}, None)]

@@ -338,6 +338,11 @@ def _inspect(prefix, reference, runner):
     return value
 
 
+def image_labels(source_sha256):
+    """Return the labels that identify an image of this recipe."""
+    return {_SOURCE_LABEL: source_sha256, _BASE_LABEL: BASE_IMAGE}
+
+
 def _image_identity(value, source_sha256):
     if type(value) is not dict or type(value.get("Config")) is not dict:
         raise ExtractorError("document_extractor_image_invalid")
@@ -347,8 +352,7 @@ def _image_identity(value, source_sha256):
         type(image_id) is not str
         or not _IMAGE_ID.fullmatch(image_id)
         or type(labels) is not dict
-        or labels.get(_SOURCE_LABEL) != source_sha256
-        or labels.get(_BASE_LABEL) != BASE_IMAGE
+        or not image_labels(source_sha256).items() <= labels.items()
     ):
         raise ExtractorError("document_extractor_image_invalid")
     return {
@@ -417,6 +421,11 @@ def build_image(source_root, *, runner=None):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(raw)
             target = "resource-extractor"
+            labels = [
+                argument
+                for name, value in image_labels(source_sha256).items()
+                for argument in ("--set", f"{target}.labels.{name}={value}")
+            ]
             result = _call(
                 prefix
                 + [
@@ -428,10 +437,7 @@ def build_image(source_root, *, runner=None):
                     str(repository_root() / "deploy/docker/bake.json"),
                     "--set",
                     f"{target}.tags={tag}",
-                    "--set",
-                    f"{target}.labels.{_SOURCE_LABEL}={source_sha256}",
-                    "--set",
-                    f"{target}.labels.{_BASE_LABEL}={BASE_IMAGE}",
+                    *labels,
                     target,
                 ],
                 cwd=context,

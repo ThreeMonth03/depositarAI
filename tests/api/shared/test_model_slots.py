@@ -6,8 +6,6 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import pytest
-
 from search.api.shared.admission import FairQueue
 from search.api.shared.backend import (
     BackendFailure,
@@ -22,8 +20,6 @@ from search.api.shared.model_slots import (
     send_model,
 )
 from search.transport.http import HTTPRequest, HTTPResponse
-
-pytestmark = pytest.mark.image
 
 ROLES = {
     "scope": "scope",

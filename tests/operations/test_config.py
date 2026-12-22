@@ -15,8 +15,6 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from search.operations import cli
 from search.operations import config as product_config
 from search.operations.config import (
@@ -28,8 +26,6 @@ from search.operations.config import (
 from search.operations.deployment import tls
 from search.operations.shared.paths import repository_root
 from search.operations.state import locked_state
-
-pytestmark = pytest.mark.unit
 
 UUIDS = tuple(
     f"GPU-00000000-0000-0000-0000-{index:012x}" for index in range(1, 5)

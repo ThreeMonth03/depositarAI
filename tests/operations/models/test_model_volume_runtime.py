@@ -21,20 +21,11 @@ from search.operations.doctor import PROBE_IMAGE
 from search.operations.shared import private_io
 from tests.operations.models.test_model_cache import ModelFixture
 
-pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
-
-@pytest.mark.docker_daemon
+@pytest.mark.docker(job="core-host-docker")
 class ModelVolumeDockerTests(ModelFixture):
     def setUp(self):
         self.require_docker_idle()
-        if (
-            os.environ.get("GITHUB_ACTIONS") != "true"
-            and os.environ.get("DEPOSITAR_TEST_MODEL_VOLUME") != "1"
-        ):
-            self.skipTest(
-                "set DEPOSITAR_TEST_MODEL_VOLUME=1 to use CPU Docker"
-            )
         super().setUp()
         self.fixture = uuid.uuid4().hex
         for role, root in self.config.model_roots().items():

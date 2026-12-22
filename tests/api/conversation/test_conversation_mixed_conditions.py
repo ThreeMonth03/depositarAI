@@ -2,16 +2,12 @@
 
 from unittest.mock import patch
 
-import pytest
-
 from search.api.retrieval.engine import RetrievalEngine
 from tests.support.conversation_http import (
     ConversationHTTPCase,
     slot_replies,
 )
 from tests.support.dataset_fixtures import include
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 TOPIC = "coastal bird surveys"
 WRONG_TOPIC = "parking permits"

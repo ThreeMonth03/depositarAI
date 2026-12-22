@@ -6,8 +6,6 @@ import json
 import unittest
 from types import SimpleNamespace
 
-import pytest
-
 from search.operations.deployment.public_entry.identity import (
     render_identity_policy,
 )
@@ -15,8 +13,6 @@ from search.operations.deployment.public_entry.quota import (
     render_counter,
     render_refund,
 )
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 def policy(**changes):

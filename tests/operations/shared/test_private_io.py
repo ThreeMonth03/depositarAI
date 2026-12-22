@@ -11,11 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.operations.shared import private_io as io
-
-pytestmark = pytest.mark.unit
 
 
 class PrivateIOTests(unittest.TestCase):

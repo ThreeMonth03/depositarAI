@@ -1,6 +1,6 @@
-"""Pull the public-entry fixture images for the website CI suite."""
+"""Pull the public-entry fixture images for one website CI job."""
 
-import os
+import sys
 
 from scripts.ci.registry import pull_images
 from search.operations.image_recipes import (
@@ -12,7 +12,7 @@ from search.operations.image_recipes import (
 from tests.support.public_entry_images import OLD_ANUBIS_IMAGE, PROBE_IMAGE
 
 
-def pull_suite_images(suite):
+def pull_job_images(job):
     images = (
         APISIX_IMAGE,
         REDIS_BASE,
@@ -20,10 +20,10 @@ def pull_suite_images(suite):
         ANUBIS_IMAGE,
         PROBE_IMAGE,
     )
-    if suite in {"all", "oss", "oss-policy", "oss-policy-anubis"}:
+    if job == "private-website-oss-policy":
         images += (OLD_ANUBIS_IMAGE,)
     return pull_images(images)
 
 
 if __name__ == "__main__":
-    raise SystemExit(pull_suite_images(os.environ["DEPOSITAR_WEB_CI_SUITE"]))
+    sys.exit(pull_job_images(sys.argv[1]))

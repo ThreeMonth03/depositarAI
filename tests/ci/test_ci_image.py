@@ -12,8 +12,6 @@ import yaml
 
 from scripts.ci import ci_image
 
-pytestmark = pytest.mark.unit
-
 
 def put(root: Path, relative: Path, text: str) -> None:
     path = root / relative
@@ -182,6 +180,7 @@ def test_ci_image_jobs_include_the_migrated_checks():
         "image-policy",
         "core-source",
         "core-host",
+        "core-host-api",
         "core-host-contracts",
         "python-coverage",
     } <= set(ci_image_jobs())
@@ -231,7 +230,8 @@ RUNTIME_TEMP = "${{ steps.source.outputs.runner_temp }}"
 
 
 @pytest.mark.parametrize(
-    "job", ["core-host", "core-host-contracts", "core-host-docker"]
+    "job",
+    ["core-host", "core-host-api", "core-host-contracts", "core-host-docker"],
 )
 def test_coverage_shards_use_the_runtime_runner_temp(job):
     # runner.temp names the host path even in a container job. A shard upload
@@ -351,7 +351,7 @@ def test_run_keeps_argument_boundaries():
 
 
 def test_container_lane_classification():
-    assert ci_image.container_lane("core-host-runtime-docker")
+    assert ci_image.container_lane("core-host-docker")
     assert not ci_image.container_lane("core-host-contracts")
     assert ci_image.container_lane("private-website-browser")
     assert ci_image.container_lane("scan-web")
@@ -394,18 +394,6 @@ def test_network_probe_mounts_have_no_nested_targets(monkeypatch, snapshot):
     targets = {Path(bind.split(",dst=")[1].split(",")[0]) for bind in binds}
     for target in targets:
         assert targets.isdisjoint(target.parents)
-
-
-@pytest.mark.skipif(
-    os.environ.get("CI_IMAGE_PROBE") != "1",
-    reason="requires the locally built CI image and lock environment",
-)
-def test_non_container_lane_has_no_network():
-    subprocess.run(
-        [ci_image.ROOT / "scripts/ci/ci-image.sh", "run", "network-probe"],
-        check=True,
-        timeout=60,
-    )
 
 
 def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):

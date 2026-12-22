@@ -32,7 +32,7 @@ case "$1" in
     actual_ids="$(image_ids)"
     diff -q - <(tail -n +7 "$directory/manifest") <<< "$actual_ids"
     case "$2" in
-      browser|oss-policy-anubis|oss-policy-common)
+      private-website-browser|private-website-oss-policy)
         tar --zstd -xf "$directory/node-modules.tar.zst" -C web ;;
       *) ;;
     esac

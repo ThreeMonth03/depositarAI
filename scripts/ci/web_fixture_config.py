@@ -39,7 +39,3 @@ def render_website(*overlays, intranet=False, **inputs):
             env={**environment, **inputs},
         )
     )
-
-
-if __name__ == "__main__":
-    print(json.dumps(render_website()))

@@ -8,11 +8,7 @@ import shlex
 import unittest
 from pathlib import Path
 
-import pytest
-
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 WEBSITE_FIXTURE = "tests/fixtures/website/compose.yaml"

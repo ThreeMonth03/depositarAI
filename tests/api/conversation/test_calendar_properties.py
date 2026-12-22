@@ -3,7 +3,6 @@
 from calendar import isleap, monthrange
 from datetime import date, timedelta
 
-import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
@@ -29,8 +28,6 @@ from search.api.conversation.extract import (
 from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.shared.dates import Interval
-
-pytestmark = pytest.mark.integration
 
 ROC_EPOCH = 1911
 JAPANESE_ERAS = {

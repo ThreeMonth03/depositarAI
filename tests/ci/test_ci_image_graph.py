@@ -12,8 +12,6 @@ import pytest
 from scripts.ci import ci_worker_budget
 from scripts.ci.ci_image_graph import Lane, image_lane, run_graph
 
-pytestmark = pytest.mark.unit
-
 
 def test_graph_fills_slots_and_waits_for_dependencies():
     lanes = {name: Lane() for name in ("one", "two", "three", "fixture")}

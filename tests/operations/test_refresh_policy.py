@@ -2,11 +2,7 @@
 
 import unittest
 
-import pytest
-
 from search.operations import refresh_policy
-
-pytestmark = pytest.mark.unit
 
 DATASET_IDS = ["first", "second", "third"]
 

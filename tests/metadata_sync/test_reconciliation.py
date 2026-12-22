@@ -8,14 +8,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-import pytest
-
 from search.catalog.build import snapshot
 from search.operations.metadata import source, sync
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.test_source import dataset, wire
-
-pytestmark = pytest.mark.unit
 
 
 class ReconciliationTests(unittest.TestCase):

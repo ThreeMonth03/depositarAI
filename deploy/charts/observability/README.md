@@ -194,7 +194,7 @@ from the repository root. It evaluates the provisioned queries against
 synthetic events in disposable loopback processes.
 
 ```sh
-python3 -B -m unittest -v tests.integration.public_entry.test_abuse_alerts
+python3 -B -m pytest tests/integration/observability/test_abuse_alerts.py
 ```
 
 The producer fixture sends records from the application sink and rendered edge
@@ -205,5 +205,5 @@ PyYAML. The dashboard fixture evaluates each query against synthetic records. Se
 observability workflow.
 
 ```sh
-python3 -B -m unittest -v tests.integration.public_entry.test_observability_pipeline
+python3 -B -m pytest tests/integration/observability/test_observability_pipeline.py
 ```

@@ -11,8 +11,6 @@ import pytest
 from search.operations.catalog import existing_service, policy, vectors
 from tests.support.language_fixture import language_bundle
 
-pytestmark = pytest.mark.unit
-
 REVISION = "a" * 40
 
 

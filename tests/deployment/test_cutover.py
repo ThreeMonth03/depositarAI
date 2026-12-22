@@ -10,16 +10,12 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
-import pytest
-
 from search.operations.deployment import (
     edge_tls_assets,
     edge_tls_cli,
     office_edge,
     office_edge_config,
 )
-
-pytestmark = pytest.mark.integration
 
 
 class VmDowntimeTests(unittest.TestCase):

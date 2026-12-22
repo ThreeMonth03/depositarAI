@@ -225,7 +225,6 @@ reason = "The checkout action writes only a fixed runner-owned directory to GITH
 ".github/workflows/dependency-security.yml self-repository 7da7708a139615110b7ceb45355e3f5a6f9f6a6cc31908826db25761456c0798" = 1
 ".github/workflows/dependency-security.yml self-repository fdbb3553b2a056ab4b653aaf8ccdc2cc40e287ca09c7b23a5c5316ea9fdd65ee" = 1
 ".github/workflows/dependency-security.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
-".github/workflows/duplication.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
 ".github/workflows/exception-review.yml self-repository 029d2b8b44faa4909a8f4c4f1137826f62a8d6880b9bb22dc02f992c8215efb1" = 1
 ".github/workflows/exception-review.yml self-repository fdbb3553b2a056ab4b653aaf8ccdc2cc40e287ca09c7b23a5c5316ea9fdd65ee" = 1
 ".github/workflows/exception-review.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1

@@ -14,9 +14,12 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-JSCPD = Path(__file__).resolve().with_name("jscpd") / (
-    "node_modules/jscpd/run-jscpd.js"
-)
+# The CI image keeps the locked packages outside the read-only checkout.
+JSCPD = (
+    Path(os.environ["CI_ENV"], "npm/jscpd")
+    if "CI_ENV" in os.environ
+    else Path(__file__).resolve().with_name("jscpd")
+) / "node_modules/jscpd/run-jscpd.js"
 MIN_TOKENS = 50
 MIN_LINES = 8
 TEST_MIN_TOKENS = 100

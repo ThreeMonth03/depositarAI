@@ -2,12 +2,8 @@
 
 import unittest
 
-import pytest
-
 from search.catalog import formats
 from tests.support.dataset_fixtures import upload
-
-pytestmark = pytest.mark.unit
 
 
 class LiteralExtensionTests(unittest.TestCase):

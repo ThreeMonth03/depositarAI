@@ -5,16 +5,12 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-import pytest
-
 from search.operations import lifecycle, refresh_policy
 from search.operations.metadata import retention, sync
 from search.operations.state import locked_state
 from tests.metadata_sync.fixtures import keyset_page
 from tests.operations.test_lifecycle import dataset
 from tests.support.product_config import product
-
-pytestmark = pytest.mark.unit
 
 
 class RefreshTests(unittest.TestCase):

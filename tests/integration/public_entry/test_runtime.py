@@ -38,7 +38,7 @@ from tests.integration.public_entry.session_fixture import (
     session_failure,
 )
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
+pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 
 
 ROOT = repository_root()
@@ -100,10 +100,6 @@ return values"""
     }
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME") == "1",
-    "real public-entry runtime requires an explicit isolated test opt-in",
-)
 class PublicEntryRuntimeFixture(unittest.TestCase):
     quota_per_guest = 1
     quota_per_network = 2

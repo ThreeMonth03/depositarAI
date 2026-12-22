@@ -9,9 +9,11 @@ from pathlib import Path
 
 from tests.support.website_ci_client import (
     arguments,
+    fail_here,
     mode,
     record,
     root,
+    start_work,
     wait_for_marker,
 )
 
@@ -24,12 +26,9 @@ if __name__ == "__main__":
     ):
         print("fixture Python build refused", file=sys.stderr)
         sys.exit(29)
-    if (
-        mode == "style-failure"
-        and "ruff" in arguments
-        and "check" in arguments
-    ):
-        sys.exit(26)
+    if arguments[:2] == ["network", "create"]:
+        start_work()
+        fail_here()
     if mode == "browser-failure" and arguments[-2:] == ["npm", "test"]:
         sys.exit(27)
     if mode == "redis-client" and arguments[0] == "--host":
@@ -72,8 +71,7 @@ if __name__ == "__main__":
             ):
                 (root / "inspect-pid").write_text(str(os.getpid()))
                 signal.pause()
-            image_cached = mode in {"cached", "redis-client", "missing-marker"}
-            sys.exit(0 if image_cached else 1)
+            sys.exit(0 if mode in {"cached", "missing-marker"} else 1)
         if mode == "registry-limit" and arguments[-1].startswith(probe):
             sys.exit(1)
         print("sha256:" + "a" * 64)

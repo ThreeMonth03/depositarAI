@@ -5,11 +5,7 @@ import socket
 import unittest
 from unittest.mock import Mock
 
-import pytest
-
 from search.operations.shared.bounded_http import AbortableConnection
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 class Connection(AbortableConnection):

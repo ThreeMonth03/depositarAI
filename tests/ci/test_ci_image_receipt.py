@@ -8,7 +8,6 @@ import pytest
 from scripts.ci import ci_image_dev
 from scripts.ci.ci_image_receipt import read_receipt, validate_receipt
 
-pytestmark = pytest.mark.unit
 TREE = "b" * 40
 
 

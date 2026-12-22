@@ -12,16 +12,12 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.operations.deployment.public_entry import profile as edge
 from search.operations.deployment.public_entry.quota import CEILINGS
 from search.operations.deployment.public_entry.redis_disk import START_GUARD
 from search.operations.shared.paths import repository_root
 from tests.support import public_entry_modes as modes
 from tests.support.public_entry_compose import render_public_entry
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
 
 class PublicEntryTests(unittest.TestCase):

@@ -11,8 +11,6 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.catalog.build import builder, identity
 from search.operations.documents import (
     batches,
@@ -24,8 +22,6 @@ from search.operations.documents import (
     source,
 )
 from search.operations.shared import private_io
-
-pytestmark = pytest.mark.unit
 
 IMAGE = {
     "image_id": "sha256:" + "a" * 64,

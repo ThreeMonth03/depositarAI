@@ -14,8 +14,6 @@ from search.operations import dockerfile, image_recipes, recipe_hash
 from search.operations.deployment import source_bundle
 from tests.deployment.images.fixtures import ROOT, blob
 
-pytestmark = pytest.mark.integration
-
 REVISION = "a" * 40
 REDIS = "deploy/docker/redis/Dockerfile"
 INSTALLER = "scripts/ci/install-os-packages.sh"

@@ -37,12 +37,6 @@ from scripts.ci.registry import PULL_TIMEOUT
 RUNNER = Path("/opt/ci-runner")
 TEMP_ROOT = Path("/var/tmp")
 COVERAGE_LANE = "python-coverage"
-PARALLEL_PYTEST = {
-    "core-unit",
-    "python-coverage-tests",
-    "core-host-tests",
-    "core-host-contracts",
-}
 LANE_DURATIONS = Path("scripts/ci/lane-durations.json")
 CI_HOME = "/tmp/home"
 CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
@@ -317,8 +311,8 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
         # Keep temporary test fixtures outside the container's home directory.
         (temporary / "home").mkdir(mode=0o700, parents=True)
         log = directory / f"{name}.log"
-        pytest_managed = name in PARALLEL_PYTEST
-        worker_env = {"CI_WORKER_BUDGET": str(budget), "PYTEST_WORKERS": "2"}
+        pytest_managed = f"pytest/{name}" in check.get("suites", ())
+        worker_env = {"CI_WORKER_BUDGET": str(budget)}
         reservation = nullcontext() if pytest_managed else worker_slot(budget)
         with log.open("w") as output, reservation:
             try:

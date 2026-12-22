@@ -11,16 +11,12 @@ import unittest
 from pathlib import Path
 from urllib.parse import unquote
 
-import pytest
-
 from scripts.ci.source_imports import (
     dependencies,
     from_import_module,
     module_context,
     source_dependencies,
 )
-
-pytestmark = pytest.mark.integration
 
 ROOT = next(
     parent

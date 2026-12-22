@@ -13,7 +13,6 @@ from scripts.ci import (
 from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
 
-pytestmark = pytest.mark.unit
 OLD = "tests/unit/test_example.py"
 NEW = "tests/ci/test_example.py"
 

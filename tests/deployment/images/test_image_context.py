@@ -11,9 +11,8 @@ import pytest
 
 from scripts.ci.image_context import check_api_context, check_product_context
 from search.operations import image_recipes, recipe_hash
+from search.operations.documents import extractor
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.unit
 
 ROOT = repository_root()
 DOCKER_FIXTURE = (
@@ -31,7 +30,9 @@ def stage_context(image: str, destination: Path) -> None:
         shutil.copyfile(ROOT / relative, target)
 
 
-def run_bake_script(tmp_path: Path, *command: str, **variables: str):
+def run_bake_script(
+    tmp_path: Path, *command: str, cwd: Path = ROOT, **variables: str
+):
     tools = tmp_path / "bin"
     tools.mkdir()
     docker = tools / "docker"
@@ -45,7 +46,7 @@ def run_bake_script(tmp_path: Path, *command: str, **variables: str):
     python.chmod(0o700)
     result = subprocess.run(
         ["bash", *command],
-        cwd=ROOT,
+        cwd=cwd,
         env={
             **os.environ,
             "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
@@ -87,14 +88,25 @@ def test_scan_build_uses_its_own_tag_and_keeps_the_image_id(
     tmp_path: Path,
 ):
     image_id = "sha256:" + "a" * 64
+    # The extractor client reads only files that the current user owns, and
+    # root owns the checkout in hosted CI.
+    checkout = tmp_path / "checkout"
+    for folder in ("deploy/docker", "scripts", "search"):
+        shutil.copytree(ROOT / folder, checkout / folder)
     run_bake_script(
         tmp_path,
         "scripts/ci/build-scan-image.sh",
+        cwd=checkout,
         IMAGE_NAME="resource-extractor",
         IMAGE_ID=image_id,
         GITHUB_SHA="b" * 40,
     )
     assert (tmp_path / "image.id").read_text() == image_id + "\n"
+    # The extractor client accepts only an image with these labels.
+    overrides = (tmp_path / "bake-overrides").read_text().splitlines()
+    labels = extractor.image_labels(extractor.source_identity(checkout))
+    for name, value in labels.items():
+        assert f"resource-extractor.labels.{name}={value}" in overrides
 
 
 def test_scan_build_records_the_recipe_in_the_image(tmp_path: Path):

@@ -9,8 +9,6 @@ import pytest
 
 from search.reranker import model
 
-pytestmark = pytest.mark.unit
-
 
 @pytest.fixture
 def dependencies(monkeypatch):

@@ -100,7 +100,10 @@ ignore_imports = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-config --strict-markers -p no:cacheprovider"
+# -m deselects the tests that start containers, unless a command names a job.
+addopts = "--strict-config --strict-markers -p no:cacheprovider -m 'not docker'"
+# pytest skips folders such as build/ by default, which would hide their tests.
+norecursedirs = []
 xfail_strict = true
 filterwarnings = [
     "error",
@@ -108,34 +111,7 @@ filterwarnings = [
     'ignore:^This process \(pid=[0-9]+\) is multi-threaded, use of fork\(\) may lead to deadlocks in the child\.$:DeprecationWarning:^search\.operations\.model_integrity$',
 ]
 markers = [
-    "unit: fast checkout tests",
-    "performance: opt-in checks with real elapsed-time thresholds",
-    "integration: checkout contracts and runtime fixtures",
-    "image: tests selected for a built image",
-    "web: website tests and fixtures",
-    "dedicated: separately provisioned or explicitly opted-in test suite",
-    "geo_maintenance: offline geo maintenance tests",
-    "duplication: fixtures that require Node and the locked jscpd detector",
-    "host_search: search tests also exercised by the checkout gate",
-    "host_runtime: host runtime CI shard",
-    "docker_daemon: requires a real Docker daemon",
-    "host_contracts: host contract CI shard",
-    "xdist_group(name): keep tests that share a fixture on one pytest worker",
-    "image_dependency(reason): dependency intentionally absent in the core host profile",
-    "api_checkout: API tests using the full checkout mount",
-    "session_schema: isolated shared-session schema checks",
-    "web_trace: website trace checkout profile",
-    "web_bootstrap: native gateway bootstrap smoke",
-    "web_common: suite shared by the website common jobs",
-    "web_contract: website configuration contracts",
-    "web_intranet: website intranet runtime fixture",
-    "oss_policy_anubis: Anubis policy shard",
-    "oss_policy_native: native public gateway policy shard",
-    "oss_policy_runtime: public-entry runtime policy shard",
-    "oss_policy_move_native: Anubis cases assigned to the native CI job",
-    "oss_policy_move_gateway: policy runtime cases assigned to Gateway A in CI",
-    "oss_gateway_a: first public gateway shard",
-    "oss_gateway_b: second public gateway shard",
+    "docker(job): starts containers; only this job in scripts/ci/jobs.toml runs it",
 ]
 
 

@@ -12,7 +12,6 @@ from scripts.ci.ci_image_dev import lane_counts
 from scripts.ci.ci_job import count_tests, run_job
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
 ROOT = repository_root()
 RUNNERS = ("pytest", "unittest", "node", "playwright")
 
@@ -20,11 +19,11 @@ RUNNERS = ("pytest", "unittest", "node", "playwright")
 def test_dispatch_runs_the_arguments_recorded_in_the_receipt(
     monkeypatch, tmp_path
 ):
-    local = {
-        "command": "make test SUITE=fixture",
+    job = {
+        "command": "make test",
         "suites": ["pytest/fixture"],
+        "local": {"command": "make test SUITE=fixture"},
     }
-    job = {"command": "make test", "local": local}
     monkeypatch.setenv("CI_INVOCATION_DIR", str(tmp_path))
     monkeypatch.setenv("SUITE", "fixture-override")
     monkeypatch.setenv("CI_ENVIRONMENT_KEY", "loaded-key")
@@ -59,10 +58,10 @@ def count_fixture(request):
 @pytest.mark.parametrize(
     ("counts", "error"),
     [
-        ("0 0 0 0", "selected zero tests"),
-        ("3 1 1 0", "executed plus skipped differs from selected"),
+        ("0 0 0", "selected zero tests"),
+        ("3 2 0", "executed plus skipped differs from selected"),
+        ("2 1 1", "skipped 1 tests"),
         (None, "missing suite"),
-        ("2 1 1 1", "skips without a reason"),
     ],
 )
 def test_bad_runner_records(count_fixture, counts, error):
@@ -71,17 +70,17 @@ def test_bad_runner_records(count_fixture, counts, error):
     assert error in errors[0]
 
 
-def test_runner_records_with_explained_skips(count_fixture):
-    totals, errors = count_fixture("4 3 1 0")
+def test_complete_runner_records(count_fixture):
+    totals, errors = count_fixture("4 4 0")
     assert list(totals.values()) == [
-        {"selected": 4, "executed": 3, "skipped": 1}
+        {"selected": 4, "executed": 4, "skipped": 0}
     ]
     assert not errors
 
 
 def test_proof_failure_keeps_counts_and_prints_a_fix(tmp_path, capsys):
     status = run_job(
-        ["bash", "-c", 'echo "CI_TEST_PROOF pytest probe 2 1 0 0"'],
+        ["bash", "-c", 'echo "CI_TEST_PROOF pytest probe 2 1 0"'],
         ["pytest/probe"],
     )
     output = capsys.readouterr()
@@ -91,7 +90,7 @@ def test_proof_failure_keeps_counts_and_prints_a_fix(tmp_path, capsys):
         "test_counts": {"pytest": {"selected": 2, "executed": 1, "skipped": 0}}
     }
     assert status == 1
-    assert "Fix: restore the declared test commands" in output.err
+    assert "Fix: run every selected test" in output.err
 
 
 def test_original_exit_status_is_preserved():
@@ -99,30 +98,27 @@ def test_original_exit_status_is_preserved():
 
 
 @pytest.mark.parametrize(
-    ("runner", "args", "counts"),
+    ("record", "args"),
     [
         (
-            "pytest",
+            "pytest probe 4 1 3",
             [
                 "pytest",
                 "-v",
                 "--ci-test-suite=probe",
                 "tests/ci/fixtures/execution_probe.py",
             ],
-            "4 1 3 1",
         ),
         (
-            "unittest",
+            "unittest tests.ci.fixtures.execution_probe 3 1 2",
             [
                 "scripts.ci.unittest_proof",
-                "probe",
                 "tests.ci.fixtures.execution_probe",
             ],
-            "3 1 2 1",
         ),
     ],
 )
-def test_python_reporters(runner, args, counts):
+def test_python_reporters(record, args):
     result = subprocess.run(
         [sys.executable, "-B", "-m", *args],
         cwd=ROOT,
@@ -131,9 +127,7 @@ def test_python_reporters(runner, args, counts):
         text=True,
         timeout=30,
     )
-    assert (
-        f"CI_TEST_PROOF {runner} probe {counts}" in result.stdout.splitlines()
-    )
+    assert f"CI_TEST_PROOF {record}" in result.stdout.splitlines()
 
 
 def test_node_reporter(tmp_path, monkeypatch):
@@ -147,7 +141,7 @@ def test_node_reporter(tmp_path, monkeypatch):
         "import { test } from 'node:test';\n"
         "test('pass', () => {});\n"
         "test('skip', { skip: 'fixture' }, () => {});\n"
-        "test.skip('missing reason', () => {});\n"
+        "test.skip('no reason', () => {});\n"
         "const signal = AbortSignal.abort();\n"
         "test('cancelled', { signal }, () => {});\n"
     )
@@ -159,4 +153,4 @@ def test_node_reporter(tmp_path, monkeypatch):
         timeout=30,
     )
     assert result.returncode == 1
-    assert "CI_TEST_PROOF node probe 4 1 2 1" in result.stdout
+    assert "CI_TEST_PROOF node probe 4 1 2" in result.stdout

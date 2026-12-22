@@ -13,8 +13,6 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.catalog import metadata
 from search.catalog.build import identity, normalize
 from search.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
@@ -31,8 +29,6 @@ from search.operations.metadata.storage import CatalogTarget
 from search.operations.shared import private_io
 from tests.metadata_sync.fixtures import keyset_page
 from tests.support.product_config import product
-
-pytestmark = pytest.mark.unit
 
 DATASET = "00000000-0000-4000-8000-000000000001"
 RESOURCE = "11111111-1111-4111-8111-111111111111"

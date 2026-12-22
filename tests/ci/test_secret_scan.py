@@ -13,12 +13,8 @@ from functools import partial
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from scripts.ci import secret_scan
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 

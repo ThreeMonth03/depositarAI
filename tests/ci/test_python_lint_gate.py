@@ -19,14 +19,7 @@ import yaml
 
 from search.operations.shared.paths import repository_root
 
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
-
 ROOT = repository_root()
-MODULE = "tests.ci.test_python_lint_gate"
 
 
 LINT = ("bash", "scripts/ci/python-lint.sh", "check")
@@ -485,18 +478,17 @@ class PythonLintWorkflowTests(unittest.TestCase):
         validate = jobs["validate"]
         self.assertIn("run: bash scripts/ci/ci.sh lint", lint)
         steps = (ROOT / "scripts/ci/lint.sh").read_text()
-        self.assertLess(steps.index(MODULE), steps.index(" ".join(LINT)))
+        self.assertIn(" ".join(LINT), steps)
         self.assertIn("needs: prepare-ci-image", lint)
         self.assertIn("scripts/ci/ci-image-env.sh", lint)
         self.assertIn("persist-credentials: false", lint)
         self.assertIn(
-            "needs: [lint, core-source, core-host, "
+            "needs: [lint, core-source, core-host, core-host-api, "
             "core-host-contracts, core-host-docker, core-api, "
             "web-static, image-policy, k3s-offline, python-coverage, "
             "prepare-ci-image]",
             validate,
         )
-        self.assertIn("      always() &&", validate)
         self.assertIn("LINT_RESULT: ${{ needs.lint.result }}", validate)
         command = 'test "$LINT_RESULT" = success'
         block = re.search(
@@ -516,8 +508,10 @@ class PythonLintWorkflowTests(unittest.TestCase):
                     env={
                         **os.environ,
                         "LINT_RESULT": outcome,
+                        "IMAGE_RESULT": "success",
                         "SOURCE_RESULT": "success",
                         "HOST_RESULT": "success",
+                        "HOST_API_RESULT": "success",
                         "HOST_CONTRACTS_RESULT": "success",
                         "HOST_DOCKER_RESULT": "success",
                         "API_RESULT": "success",
@@ -534,10 +528,10 @@ class PythonLintWorkflowTests(unittest.TestCase):
             "run: bash scripts/ci/ci.sh core-source", jobs["core-source"]
         )
         self.assertIn(
-            "run: bash scripts/ci/ci.sh core-host-tests", jobs["core-host"]
+            "run: bash scripts/ci/ci.sh core-host", jobs["core-host"]
         )
         self.assertIn(
-            "run: bash scripts/ci/ci.sh core-host-runtime",
+            "run: bash scripts/ci/ci.sh core-host-contracts",
             jobs["core-host-contracts"],
         )
         self.assertIn("run: bash scripts/ci/ci.sh core-api", jobs["core-api"])

@@ -2,11 +2,7 @@
 
 import unittest
 
-import pytest
-
 from search.planning.clock import normalize_context
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class ClockTests(unittest.TestCase):

@@ -73,17 +73,16 @@ SITE_LANES = {
 }
 CONTAINER_LANES = SITE_LANES | {
     "core-api",
-    "core-host-runtime-docker",
+    "core-host-docker",
 }
 OFFLINE_LANES = {
     "chart-config",
     "container-image-security",
     "contribution",
+    "core-host",
+    "core-host-api",
     "core-host-contracts",
-    "core-host-runtime",
-    "core-host-tests",
     "core-source",
-    "core-unit",
     "docs",
     "duplication",
     "image-policy",
@@ -500,7 +499,7 @@ def default_command(checkout: Path, lane: str) -> list[str]:
     entry = checkout / "scripts/ci/ci.sh"
     if entry.is_file():
         return ["/bin/bash", str(entry), lane]
-    if lane == "core-unit":
+    if lane == "core-host":
         return ["make", "test"]
     raise ValueError(f"no CI job entry point for {lane}; pass -- COMMAND")
 
@@ -530,9 +529,9 @@ def run_command(
 ) -> list[str]:
     container = not offline and container_lane(lane)
     temporary_at_tmp = temporary if disk_tmp else None
-    if lane == "core-unit" and temporary_at_tmp is None:
+    if lane == "core-host" and temporary_at_tmp is None:
         # The model-volume tests exercise the real disk admission for /tmp.
-        temporary_at_tmp = scratch / "core-unit-tmp"
+        temporary_at_tmp = scratch / "core-host-tmp"
         temporary_at_tmp.mkdir(mode=0o700, exist_ok=True)
     args = docker_run(
         "host" if container else "none",

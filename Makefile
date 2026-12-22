@@ -5,7 +5,8 @@ help:
 	@printf '%s\n' \
 	  'Run the PR checks in the CI image: make ci-dev' \
 	  'Run only some of them: make ci-dev LANES="lint public-diff"' \
-	  'Run the fast Python tests, without Docker: make test' \
+	  'Run the Python tests, except those that need Docker: make test' \
+	  'Run some of them: make test TESTS=tests/api' \
 	  'Format the Python files: make format' \
 	  'Build the k3s images: make images' \
 	  'Release the images that main published: make release (see docs/guide/operations.md)' \
@@ -21,8 +22,9 @@ images:
 release:
 	bash scripts/operations/k3s-release.sh $(ARGS)
 
+test: TESTS ?= tests
 test:
-	bash scripts/ci/run-pytest.sh --core-unit
+	python3 -B -m pytest -q -n auto --maxprocesses=4 --dist loadgroup $(TESTS)
 
 # Keep command-line lane names literal when GNU Make exports them.
 ci-dev: override export LANES := $(value LANES)

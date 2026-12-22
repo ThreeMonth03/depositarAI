@@ -14,7 +14,6 @@ import tomllib
 
 from scripts.ci import ci_image_dev, main_workflows, merge_pr
 
-pytestmark = pytest.mark.unit
 BASE, HEAD, REBASED, TREE, MERGE, OLD_BASE = (digit * 40 for digit in "abcdef")
 PATCH_ID, CHANGED_PATCH_ID = "1" * 40, "2" * 40
 BODY = (
@@ -24,8 +23,8 @@ BODY = (
 MANIFEST = (
     '[jobs.lint]\nworkflow = "ci"\ncontainer = false\n'
     'environment = "ci-image"\ncommand = "make lint"\n'
-    'suites = ["unittest/hosted"]\n'
-    'local = { command = "make lint", suites = ["pytest/fixture"] }'
+    'suites = ["pytest/fixture"]\n'
+    'local = { command = "make lint" }'
 )
 LOCAL_JOBS = tomllib.loads(MANIFEST)["jobs"]
 
@@ -270,7 +269,7 @@ def fake(tmp_path, monkeypatch):
             "lint": {
                 "result": "pass",
                 "test_counts": {
-                    "pytest": {"selected": 2, "executed": 1, "skipped": 1}
+                    "pytest": {"selected": 2, "executed": 2, "skipped": 0}
                 },
             },
             "network-probe": {"result": "pass"},
@@ -553,6 +552,11 @@ def test_receipt_refused(fake, capsys, field, value):
         },
         {
             "test_counts": {
+                "pytest": {"selected": 2, "executed": 1, "skipped": 1}
+            }
+        },
+        {
+            "test_counts": {
                 "unittest": {"selected": 1, "executed": 1, "skipped": 0}
             }
         },
@@ -680,7 +684,8 @@ def test_wait_checks_prefers_ready_run_to_skipped_draft(fake, monkeypatch):
     monkeypatch.setattr(merge_pr.time, "sleep", complete_ready_run)
     merge_pr.wait_checks(42, fake.info, set(), {"validate": None})
     assert ready["conclusion"] == "success"
-    assert merge_pr.latest_runs([ready, skipped], set()) == {1: ready}
+    runs = merge_pr.latest_runs([ready, skipped], set(), fake.checks[:1])
+    assert runs == {1: ready}
 
 
 def test_wait_checks_uses_passing_ready_rerun(fake):
@@ -707,7 +712,26 @@ def test_latest_runs_chooses_newest_non_skipped(fake, created_at, run_id):
         "status": "in_progress",
         "conclusion": None,
     }
-    assert merge_pr.latest_runs([newer, older], set()) == {run_id: newer}
+    runs = merge_pr.latest_runs([newer, older], set(), [fake.check(2)])
+    assert runs == {run_id: newer}
+
+
+def test_wait_checks_ignores_a_successful_run_without_required_jobs(fake):
+    """GitHub reports a skipped job without its final name."""
+    later = fake.run(2)
+    fake.info["isDraft"] = False
+    fake.pr_run_overrides = {1: fake.run(1), 2: later}
+    fake.checks = [fake.check(1), fake.check(2, "skipped") | {"name": "a||b"}]
+    merge_pr.wait_checks(42, fake.info, set(), {"validate": None})
+
+    later.update(status="in_progress", conclusion=None)
+    with pytest.raises(ValueError, match="timed out waiting"):
+        merge_pr.wait_checks(42, fake.info, set(), {"validate": None})
+
+    later.update(status="completed", conclusion="failure")
+    fake.checks.append(fake.check(2, "failure") | {"id": 3})
+    with pytest.raises(merge_pr.ChecksFailed, match="validate: failure"):
+        merge_pr.wait_checks(42, fake.info, set(), {"validate": None})
 
 
 def test_wait_checks_keeps_waiting_with_only_new_skipped_runs(fake):
@@ -716,7 +740,7 @@ def test_wait_checks_keeps_waiting_with_only_new_skipped_runs(fake):
     fake.info["isDraft"] = False
     fake.pr_run_overrides = {1: ready, 2: skipped}
     fake.checks = [fake.check(1), fake.check(2, "skipped")]
-    assert merge_pr.latest_runs([ready, skipped], {1}) == {2: skipped}
+    assert merge_pr.latest_runs([ready, skipped], {1}, []) == {2: skipped}
     with pytest.raises(ValueError, match="timed out waiting"):
         merge_pr.wait_checks(42, fake.info, {1}, {"validate": None})
 

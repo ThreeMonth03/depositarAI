@@ -38,8 +38,6 @@ from tests.support.conversation_http import (
 )
 from tests.support.dataset_fixtures import PLAN, formats, include
 
-pytestmark = pytest.mark.image
-
 
 @pytest.fixture
 def api(request):

@@ -2,8 +2,6 @@
 
 import json
 
-import pytest
-
 from search.api.conversation.engine import VALUE_FRAME
 from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.wire_types import SearchState, TurnRequest
@@ -15,8 +13,6 @@ from tests.support.conversation_http import (
 )
 from tests.support.dataset_fixtures import IDS, PLAN, include
 from tests.support.dataset_fixtures import formats as format_state
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

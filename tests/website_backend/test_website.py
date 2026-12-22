@@ -23,7 +23,6 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 import httpx
-import pytest
 
 from search import eligibility
 from search.api.conversation.app import create_app as create_api
@@ -94,8 +93,6 @@ from tests.support.web_support import (
 from tests.support.web_support import (
     plain_search,
 )
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class PublicReplyUpstream(FakeUpstream):

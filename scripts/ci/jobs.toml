@@ -6,20 +6,12 @@
 # scope defaults to the workflow's event/path selector. Matrix scopes expand
 # against the selected image inventory. needs lists offline artifact producers.
 # hosted explains checks that need services, platform actions or job data.
-# suites lists required runner/suite records. local.suites can override it.
+# suites lists the test runs that must report their counts, as runner/suite.
+# A unittest suite is the dotted name of tests that run inside an image.
 # coverage_exclusions lists exact hosted-only lines by source path and blob.
 
 [jobs.lint]
-suites = [
-  "unittest/tool-policy",
-  "unittest/dependency-versions",
-  "unittest/python-gates",
-  "unittest/shellcheck-changed",
-  "unittest/dockerfile-style",
-  "unittest/yaml-lint",
-  "unittest/lua-lint",
-  "node/office-smoke",
-]
+suites = ["node/office-smoke"]
 environment = "ci-image"
 workflow = "ci"
 job = "lint"
@@ -29,15 +21,11 @@ container = false
 profile = "lint"
 
 [jobs.embedded-programs]
-suites = ["unittest/embedded-programs"]
 environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Check retained embedded programs and baseline"
-command = '''
-python3 -B -m scripts.ci.unittest_proof embedded-programs -v tests.ci.test_programs_in_strings
-python3 -B -m scripts.ci.programs_in_strings
-'''
+command = "python3 -B -m scripts.ci.programs_in_strings"
 container = false
 profile = "typecheck"
 
@@ -63,14 +51,13 @@ container = false
 prepare = "web"
 
 [jobs.image-policy]
-suites = ["unittest/image-policy"]
 environment = "ci-image"
 workflow = "ci"
 job = "image-policy"
-step = "Validate the image policy and inventory"
-command = "bash scripts/ci/image-policy.sh"
+step = "Validate the image inventory"
+command = "python3 -B -m scripts.ci.container_scope"
 container = false
-local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" bash scripts/ci/image-policy.sh --local-comparison' }
+local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" python3 -B -m scripts.ci.container_scope --local-comparison' }
 
 [jobs.bake-policy]
 environment = "ci-image"
@@ -99,15 +86,6 @@ workflow = "ci"
 job = "image-policy"
 step = "Lint the k3s chart"
 command = "bash scripts/ci/static-check.sh k3s-lint"
-container = false
-
-[jobs.k3s-fixtures]
-suites = ["unittest/k3s-fixtures"]
-environment = "ci-image"
-workflow = "ci"
-job = "k3s-offline"
-step = "Run fixtures with networking disabled"
-command = 'K3S_STAGING_SCHEMAS="$CI_ENV/fixtures/k3s-staging-schemas" bash scripts/ci/k3s-fixtures.sh'
 container = false
 
 [jobs.catalog-summary]
@@ -148,62 +126,56 @@ container = false
 
 # The hosted workflow uses run-as-ci-user.sh for privileges and coverage
 # setup. The test commands also run directly as the local CI user.
-[jobs.core-unit]
-suites = ["pytest/core-unit"]
+[jobs.core-host]
+suites = ["pytest/core-host"]
 environment = "ci-image"
 workflow = "ci"
 job = "core-host"
-step = "Run checkout unit tests"
-command = "bash scripts/ci/run-pytest.sh --core-unit"
-container = false
-
-[jobs.geo-maintenance]
-suites = ["pytest/geo-maintenance"]
-environment = "ci-image"
-workflow = "ci"
-job = "core-host"
-step = "Run offline geo maintenance tests"
-command = "bash scripts/ci/run-pytest.sh --geo-maintenance"
+step = "Run the product tests"
+command = "bash scripts/ci/run-pytest.sh core-host"
 container = false
 profile = "typecheck"
 
-[jobs.core-host-tests]
-suites = ["pytest/host-core"]
+[jobs.core-host-api]
+suites = ["pytest/core-host-api"]
 environment = "ci-image"
 workflow = "ci"
-job = "core-host"
-step = "Run offline host tests"
-command = "bash scripts/ci/test-integration.sh core-offline"
+job = "core-host-api"
+step = "Run the search API tests"
+command = "bash scripts/ci/run-pytest.sh core-host-api"
 container = false
+profile = "typecheck"
 
 [jobs.core-host-contracts]
-suites = ["pytest/host-contracts"]
+suites = ["pytest/core-host-contracts"]
 environment = "ci-image"
 workflow = "ci"
 job = "core-host-contracts"
-step = "Run host contract tests"
-command = "bash scripts/ci/test-integration.sh contracts"
+step = "Run the CI tests"
+command = "bash scripts/ci/run-pytest.sh core-host-contracts"
 container = false
+profile = "typecheck"
 
-[jobs.core-host-runtime]
-suites = ["pytest/runtime-offline"]
+[jobs.k3s-offline]
+suites = ["pytest/k3s-offline"]
 environment = "ci-image"
 workflow = "ci"
-job = "core-host-contracts"
-step = "Run offline runtime tests"
-command = "bash scripts/ci/test-integration.sh runtime-offline"
+job = "k3s-offline"
+step = "Run the tests with networking disabled"
+command = "bash scripts/ci/run-pytest.sh k3s-offline"
 container = false
+profile = "typecheck"
 
-[jobs.core-host-runtime-docker]
-suites = ["pytest/runtime-docker"]
+[jobs.core-host-docker]
+suites = ["pytest/core-host-docker"]
 workflow = "ci"
 job = "core-host-docker"
 step = "Run Docker runtime tests"
-command = 'if [[ -n ${COVERAGE_FILE:-} ]]; then source scripts/ci/start-python-coverage.sh "$(dirname -- "$COVERAGE_FILE")"; fi; bash scripts/ci/test-integration.sh runtime-docker'
+command = 'if [[ -n ${COVERAGE_FILE:-} ]]; then source scripts/ci/start-python-coverage.sh "$(dirname -- "$COVERAGE_FILE")"; fi; bash scripts/ci/run-pytest.sh core-host-docker'
 container = true
 # These model-volume statements call Docker or marshal its requests and were
 # hit only by this shard in CI run 50604351440. Keep error paths in the gate.
-[[jobs.core-host-runtime-docker.coverage_exclusions]]
+[[jobs.core-host-docker.coverage_exclusions]]
 path = "search/operations/model_volume.py"
 blob = "764db205d8f7d89e0ce43fd51060b82823f64005"
 lines = [67, 68, 70, 71, 72, 73, 74, 75, 76, 116, 117, 118, 120, 121, 170, 171, 172, 173, 175]
@@ -216,33 +188,17 @@ container = true
 hosted = "GitHub BuildKit cache setup"
 command = "bash -e scripts/ci/setup-api-builder.sh"
 
-[jobs.api-images]
-suites = ["unittest/runtime-tls"]
-workflow = "ci"
-job = "core-api"
-step = "Verify API images"
-command = "bash -e scripts/ci/check-api-images.sh"
-container = true
-
 [jobs.core-api]
-suites = ["pytest/api-checkout", "unittest/catalog-staging", "pytest/search-image"]
+suites = [
+  "unittest/tests.deployment.edge_tls.test_runtime_tls_defaults",
+  "unittest/tests.deployment.images.test_api_start",
+  "unittest/tests.catalog.test_existing_service",
+]
 workflow = "ci"
 job = "core-api"
-step = "Run API code tests"
-command = "bash -e scripts/ci/run-core-api.sh"
+step = "Build and check the API image"
+command = "bash scripts/ci/check-api-image.sh"
 container = true
-
-[jobs.search-tests]
-suites = ["pytest/search-image"]
-covered_by = "core-api"
-container = false
-
-[jobs.search-tests.local]
-suites = ["pytest/search-image", "pytest/session-schema"]
-command = '''
-bash scripts/ci/run-pytest.sh --search-image
-bash scripts/ci/run-pytest.sh --session-schema
-'''
 
 [jobs.api-cache-export]
 workflow = "ci"
@@ -251,23 +207,6 @@ step = "Export API BuildKit layers"
 container = true
 hosted = "GitHub BuildKit cache export"
 command = "bash -e scripts/ci/export-api-cache.sh"
-
-[jobs.python-coverage-tests]
-suites = [
-  "pytest/search-and-web",
-  "pytest/api-checkout",
-  "pytest/web-contract",
-  "pytest/web-trace",
-  "unittest/k3s-fixtures",
-]
-environment = "ci-image"
-workflow = "ci"
-job = "python-coverage"
-step = "Measure CPU-only checkout tests"
-command = "bash scripts/ci/collect-python-coverage.sh"
-container = false
-scope = "pull_request"
-profile = "coverage-report"
 
 [jobs.python-coverage]
 environment = "ci-image"
@@ -279,12 +218,10 @@ container = false
 scope = "pull_request"
 profile = "coverage-report"
 needs = [
-  "core-unit",
-  "geo-maintenance",
-  "core-host-tests",
+  "core-host",
+  "core-host-api",
   "core-host-contracts",
-  "core-host-runtime",
-  "python-coverage-tests",
+  "k3s-offline",
 ]
 local = { command = "bash scripts/ci/report-python-coverage.sh --local" }
 
@@ -308,70 +245,66 @@ command = "bash -e scripts/ci/validate-core-evidence.sh"
 workflow = "ci"
 job = "private-website-fixture"
 step = "Build website fixtures and check runtime imports"
-command = "bash scripts/test-search-web.sh --suite oss-policy-common"
+command = "bash scripts/test-search-web.sh private-website-fixture"
 container = true
 scope = "website"
 
 [jobs.private-website-oss-policy-common]
 suites = [
-  "pytest/web-contract",
-  "pytest/web-common",
-  "pytest/web-trace",
-  "pytest/web-intranet",
-  "unittest/shared-sessions",
-  "unittest/session-checkpoint-write",
-  "unittest/session-checkpoint-read",
-  "pytest/web-bootstrap",
+  "pytest/private-website-oss-policy-common",
+  "unittest/tests.website_backend.test_shared_sessions.SharedSessionsTests",
+  "unittest/tests.website_backend.test_shared_sessions.RestartCheckpointWriteTests",
+  "unittest/tests.website_backend.test_shared_sessions.RestartCheckpointReadTests",
 ]
 workflow = "ci"
 job = "private-website-oss-policy-common"
-step = "Common website checks, intranet runtime, shared sessions and native bootstrap"
-command = "bash scripts/test-search-web.sh --suite oss-policy-common"
+step = "Intranet runtime, native bootstrap and shared session tests"
+command = "bash scripts/test-search-web.sh private-website-oss-policy-common"
 container = true
 scope = "website"
 
 [jobs.private-website-oss-policy]
-suites = ["pytest/web-public-entry"]
+suites = ["pytest/private-website-oss-policy"]
 workflow = "ci"
 job = "private-website-oss-policy"
 step = "OSS policy runtime tests"
-command = "bash scripts/test-search-web.sh --suite oss-policy-anubis"
+command = "bash scripts/test-search-web.sh private-website-oss-policy"
 container = true
 scope = "website"
 
 [jobs.private-website-oss-policy-native]
-suites = ["pytest/web-public-entry"]
+suites = ["pytest/private-website-oss-policy-native"]
 workflow = "ci"
 job = "private-website-oss-policy-native"
 step = "Native authorization policy checks"
-command = "bash scripts/test-search-web.sh --suite oss-policy-native"
+command = "bash scripts/test-search-web.sh private-website-oss-policy-native"
 container = true
 scope = "website"
 
 [jobs.private-website-oss-policy-runtime]
-suites = ["pytest/web-public-entry"]
+suites = ["pytest/private-website-oss-policy-runtime"]
 workflow = "ci"
 job = "private-website-oss-policy-runtime"
 step = "Public runtime policy checks"
-command = "bash scripts/test-search-web.sh --suite oss-policy-runtime"
+command = "bash scripts/test-search-web.sh private-website-oss-policy-runtime"
 container = true
 scope = "website"
 
 [jobs.private-website-oss-gateway]
-suites = ["pytest/web-public-entry"]
+suites = ["pytest/private-website-oss-gateway"]
 workflow = "ci"
 job = "private-website-oss-gateway"
 step = "OSS gateway shard A runtime tests"
-command = "bash scripts/test-search-web.sh --suite oss-gateway-a"
+command = "bash scripts/test-search-web.sh private-website-oss-gateway"
 container = true
 scope = "website"
 
 [jobs.private-website-oss-gateway-b]
-suites = ["pytest/web-public-entry"]
+suites = ["pytest/private-website-oss-gateway-b"]
 workflow = "ci"
 job = "private-website-oss-gateway-b"
 step = "Gateway integration checks, shard B"
-command = "bash scripts/test-search-web.sh --suite oss-gateway-b"
+command = "bash scripts/test-search-web.sh private-website-oss-gateway-b"
 container = true
 scope = "website"
 
@@ -380,7 +313,7 @@ suites = ["playwright/browser"]
 workflow = "ci"
 job = "private-website-browser"
 step = "Real HTTP browser tests"
-command = "bash scripts/test-search-web.sh --suite browser"
+command = "bash scripts/test-search-web.sh private-website-browser"
 container = true
 scope = "website"
 
@@ -402,13 +335,12 @@ hosted = "GitHub website job results and source evidence"
 command = "bash -e scripts/ci/validate-website-evidence.sh"
 
 [jobs.inventory]
-suites = ["unittest/inventory"]
 workflow = "container-images"
 job = "inventory"
-step = "Validate scan policy and select deployment images"
-command = "bash -e scripts/ci/select-scan-images.sh"
+step = "Select deployment images"
+command = '/usr/bin/python3 -B -m scripts.ci.container_scope >> "$GITHUB_OUTPUT"'
 container = false
-local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" bash scripts/ci/image-policy.sh --local-comparison', suites = ["unittest/image-policy"] }
+local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" python3 -B -m scripts.ci.container_scope --local-comparison' }
 
 [jobs.inventory-sarif]
 workflow = "container-images"
@@ -470,6 +402,18 @@ container = true
 scope = "extractor_image"
 hosted = "GitHub matrix image ID and JAR cache"
 command = "bash -e scripts/ci/collect-extractor-jars.sh"
+
+[jobs.scan-extractor-tests]
+suites = ["unittest/tests.integration.documents.test_extractor"]
+workflow = "container-images"
+job = "scan"
+step = "Test the document extractor with real containers"
+container = true
+scope = "extractor_image"
+command = '''
+image=$(< "$RUNNER_TEMP/image.id")
+DEPOSITAR_TEST_EXTRACTOR_IMAGE=$image python3 -B -m scripts.ci.unittest_proof tests.integration.documents.test_extractor
+'''
 
 [jobs.scan]
 workflow = "container-images"
@@ -535,17 +479,13 @@ container = false
 hosted = "GitHub SARIF upload"
 
 [jobs.contribution]
-suites = ["unittest/contribution-fixtures"]
 environment = "ci-image"
 workflow = "contribution"
 job = "description"
-step = "Test bounded validation and scan PR metadata"
-command = '''
-python3 -B -m scripts.ci.unittest_proof contribution-fixtures tests.ci.test_contribution
-bash scripts/ci/static-check.sh contribution
-'''
+step = "Check the pull request metadata"
+command = "bash scripts/ci/static-check.sh contribution"
 container = false
-local = { command = "python3 -B -m scripts.ci.unittest_proof contribution-fixtures tests.ci.test_contribution" }
+hosted = "GitHub pull request metadata"
 
 [jobs.python-audit]
 environment = "ci-image"
@@ -575,14 +515,10 @@ scope = "docs"
 profile = "docs"
 
 [jobs.duplication]
-suites = ["pytest/duplication"]
 workflow = "duplication"
 job = "jscpd"
-step = "Test the ratchet fixtures and check added lines"
-command = '''
-bash scripts/ci/run-pytest.sh --duplication
-bash scripts/ci/static-check.sh duplication
-'''
+step = "Check added lines"
+command = "bash scripts/ci/static-check.sh duplication"
 container = false
 
 [jobs.exception-review]
@@ -617,28 +553,23 @@ job = "observability-offline"
 step = "Lint the observability chart"
 command = "bash scripts/ci/static-check.sh observability-lint"
 container = false
-scope = "observability-offline"
-
-[jobs.observability-chart]
-suites = ["unittest/observability-chart"]
-environment = "ci-image"
-workflow = "observability-offline"
-job = "observability-offline"
-step = "Validate with networking disabled"
-command = '''
-command -v helm
-command -v kubeconform
-python3 -B -m scripts.ci.unittest_proof observability-chart -v tests.deployment.observability.test_chart
-'''
-container = false
-scope = "observability-offline"
 
 [jobs.observability-offline]
-suites = ["unittest/observability-pipeline"]
+suites = ["pytest/observability-offline"]
 environment = "ci-image"
 workflow = "observability-offline"
 job = "observability-offline"
-step = "Test the producer pipeline and alert queries offline"
-command = 'bash scripts/ci/observability-fixtures.sh "$CI_ENV/fixtures/observability"'
+step = "Test the chart and the alert rules with networking disabled"
+command = "bash scripts/ci/run-pytest.sh observability-offline"
 container = false
-scope = "observability-offline"
+profile = "typecheck"
+
+[jobs.observability-producers]
+suites = ["pytest/observability-producers"]
+environment = "ci-image"
+workflow = "observability-offline"
+job = "observability-offline"
+step = "Test the producer pipeline and the alert queries"
+command = "bash scripts/ci/run-pytest.sh observability-producers"
+container = false
+profile = "typecheck"

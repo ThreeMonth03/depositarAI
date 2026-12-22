@@ -8,7 +8,6 @@ import yaml
 from scripts.ci import main_alert, main_workflows
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
 WORKFLOWS = repository_root() / ".github/workflows"
 NAME = "Container image security"
 TITLE = f"Main is failing · {NAME}"

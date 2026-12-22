@@ -6,7 +6,6 @@ The web lint tests make the same check for JavaScript and TypeScript.
 import os
 import re
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,12 +13,6 @@ from shutil import which
 
 from scripts.ci.dockerfile_style import dockerfiles
 from search.operations.shared.paths import repository_root
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 RUFF = "ruff check --config ruff.toml --show-files"

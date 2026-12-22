@@ -4,8 +4,6 @@ import hashlib
 import json
 import unittest
 
-import pytest
-
 from search.api.shared.identifiers import PublicKey
 from search.model_policy import (
     OLLAMA_BASE_URL,
@@ -27,8 +25,6 @@ from search.scope import (
 )
 from search.transport.http import HTTPResponse, UrllibTransport
 from tests.support.dataset_fixtures import ClosingResponse, SequenceOpener
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 UPSTREAM_SECRET = "upstream-secret-must-not-leak"
 

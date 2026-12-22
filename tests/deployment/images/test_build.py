@@ -16,8 +16,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from search.operations.deployment import source_bundle
 from search.operations.deployment.images import build
 from search.operations.shared import private_io
@@ -26,8 +24,6 @@ from tests.deployment.images.fixtures import (
     fixture_sources as fixture_sources,
 )
 from tests.deployment.images.fixtures import fixture_tree as fixture_tree
-
-pytestmark = pytest.mark.integration
 
 REVISION = "a" * 40
 

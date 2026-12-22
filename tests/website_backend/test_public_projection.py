@@ -3,14 +3,11 @@
 import json
 import unittest
 
-import pytest
 from pydantic import ValidationError
 
 from search.operations.shared.paths import repository_root
 from search.web.public_models import PublicConditionIds, PublicConditionTools
 from search.web.public_reply import PUBLIC_RESPONSES
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 _PREVIOUS = json.loads(
     (

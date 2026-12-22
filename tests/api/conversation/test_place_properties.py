@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -16,8 +15,6 @@ from search.api.conversation.places import (
 from search.api.conversation.wire_types import TurnRequest
 from search.catalog import spatial
 from search.catalog.regions import lookup_query_place
-
-pytestmark = pytest.mark.integration
 
 AREA_CODES = tuple(sorted(spatial.areas()))
 TOWN_CODES = tuple(code for code in AREA_CODES if len(code) == 8)

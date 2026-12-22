@@ -38,10 +38,7 @@ jobs:
           package-manager-cache: false
       - name: Install the locked detector
         run: bash scripts/ci/install-npm.sh scripts/ci/jscpd
-      - name: Install checkout test dependencies
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-      - name: Test the ratchet fixtures and check added lines
+      - name: Check added lines
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh duplication

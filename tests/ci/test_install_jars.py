@@ -10,8 +10,6 @@ import pytest
 
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
-
 ROOT = repository_root()
 EXTRACTOR = ROOT / "deploy/docker/extractor"
 PAYLOAD = b"fixture jar"

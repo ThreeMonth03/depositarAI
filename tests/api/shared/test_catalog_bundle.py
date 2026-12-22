@@ -17,8 +17,6 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from search.api.shared.catalog import catalog_languages, clear, public_keys
 from search.api.shared.config import Settings
 from search.api.shared.identifiers import verified_public_keys
@@ -43,9 +41,6 @@ from search.operations.shared.paths import repository_root
 from search.planning import index_filters
 from search.planning.conditions import classify
 from search.planning.predicates import project
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
-
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
 UUID_2 = "00000000-0000-4000-8000-000000000002"
@@ -3012,6 +3007,26 @@ class AreaMembershipTests(unittest.TestCase):
         self.assertFalse(invalid)
         self.assertIn("10002110", extent["codes"])
 
+    def test_membership_command_requires_the_complete_snapshot(self):
+        from scripts import check_area_membership
+
+        for geometries, lost, status in (
+            (700, 0, 0),
+            (699, 0, 1),
+            (700, 1, 1),
+        ):
+            with (
+                self.subTest(geometries=geometries, lost=lost),
+                mock.patch.object(
+                    check_area_membership,
+                    "compare_memberships",
+                    return_value={"geometries": geometries, "lost": lost},
+                ),
+                mock.patch.object(sys, "argv", ["check", "snapshot", "towns"]),
+                mock.patch("builtins.print"),
+            ):
+                self.assertEqual(status, check_area_membership.main())
+
     def test_membership_comparison_counts_budget_fallbacks_separately(self):
         from scripts import check_area_membership
 
@@ -3063,22 +3078,6 @@ class AreaMembershipTests(unittest.TestCase):
             },
             counts,
         )
-
-    @unittest.skipUnless(
-        os.environ.get("AREA_MEMBERSHIP_SNAPSHOT")
-        and os.environ.get("AREA_MEMBERSHIP_TOWNS"),
-        "requires the offline frozen snapshot and pinned township archive",
-    )
-    def test_frozen_snapshot_memberships_cover_full_resolution(self):
-        from scripts.check_area_membership import compare_memberships
-
-        counts = compare_memberships(
-            Path(os.environ["AREA_MEMBERSHIP_SNAPSHOT"]),
-            Path(os.environ["AREA_MEMBERSHIP_TOWNS"]),
-        )
-        print(json.dumps(counts))
-        self.assertEqual(700, counts["geometries"])
-        self.assertEqual(0, counts["lost"], counts)
 
 
 if __name__ == "__main__":

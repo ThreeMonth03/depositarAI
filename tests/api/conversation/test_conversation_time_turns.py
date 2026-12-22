@@ -3,8 +3,6 @@
 import json
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation import cues
 from search.api.conversation.engine import ANY_TIME
 from search.api.conversation.planner_models import TurnPlan
@@ -23,8 +21,6 @@ from tests.support.conversation_regressions import (
 )
 from tests.support.dataset_fixtures import PLAN, include
 from tests.support.dataset_fixtures import formats as format_state
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

@@ -9,7 +9,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -17,12 +16,6 @@ from tempfile import TemporaryDirectory
 
 from search.operations.shared.paths import repository_root
 from search.secrets import read_secret
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 ROOT = repository_root()
 HANDBOOK = ROOT / "docs/guide/operations.md"

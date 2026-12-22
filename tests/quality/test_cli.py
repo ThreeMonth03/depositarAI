@@ -9,13 +9,9 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-import pytest
-
 from search.operations.evaluation import quality as cli
 from search.quality import contract
 from tests.quality.fixtures import capture, plan_for, turn
-
-pytestmark = pytest.mark.unit
 
 
 class QualityCLITests(unittest.TestCase):

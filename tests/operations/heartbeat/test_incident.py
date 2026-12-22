@@ -7,11 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import pytest
-
 from search.operations.heartbeat import incident
-
-pytestmark = pytest.mark.unit
 
 FIRST, SECOND = "2026-01-01T00:00:00Z", "2026-01-01T00:01:00Z"
 
