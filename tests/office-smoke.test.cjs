@@ -11,7 +11,7 @@ const {
   localTempBase,
   parseOptions,
   probeInteractionRoute,
-} = require("../scripts/office-smoke.cjs");
+} = require("../scripts/operations/office-smoke.cjs");
 
 const entry = new URL(`https://${randomUUID()}/`);
 

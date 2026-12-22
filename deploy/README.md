@@ -75,5 +75,5 @@ v1.28.1 and v1.29.0. Regenerate public routes when updating the website image.
 
 If the brand icon or name changes, install librsvg's `rsvg-convert` and
 DejaVu Sans. From the repository root, run
-`python3 scripts/generate_social_preview.py` and commit the regenerated
+`python3 scripts/data/generate_social_preview.py` and commit the regenerated
 `web/public/social-preview.png`.

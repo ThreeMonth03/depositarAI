@@ -138,7 +138,9 @@ class OfficeEdgeFixture:
             patch.object(public_entry_compose, "EDGE_LINK", self.link)
         )
         self._create_link()
-        script = repository_root() / "scripts/generate-edge-tls-test-certs.sh"
+        script = (
+            repository_root() / "tests/support/generate-edge-tls-test-certs.sh"
+        )
         self.certs = directory / "office-certs"
         fixture.command(
             [

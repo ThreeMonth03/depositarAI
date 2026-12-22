@@ -28,7 +28,7 @@ issue() {
     "$purpose" "$name" > "$path.ext"
   if [[ $serial == expired ]]; then
     touch ca/expired.index
-    cp -- "$script_dir/ci/fixtures/edge-tls-expired.cnf" ca/expired.cnf
+    cp -- "$script_dir/edge-tls-expired.cnf" ca/expired.cnf
     openssl ca -batch -notext -rand_serial -md sha256 \
       -config ca/expired.cnf \
       -startdate 20000101000000Z -enddate 20000102000000Z \

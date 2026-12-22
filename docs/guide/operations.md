@@ -2476,7 +2476,7 @@ bash scripts/ci/install-npm.sh web
 私有目錄。在切換、回退或恢復轉送後，傳入預期可查到資料的查詢：
 
 ```sh
-node scripts/office-smoke.cjs --config "$product_config" --output "$evidence_dir" \
+node scripts/operations/office-smoke.cjs --config "$product_config" --output "$evidence_dir" \
   '找臺灣河川水質監測資料' '找花蓮縣河川水質監測資料'
 ```
 
@@ -2789,7 +2789,7 @@ VM 的入口埠只綁私有介面並對核准的辦公室來源開放。
 `origin_dns` 為另一個 DNS 名稱，`edge_certs` 為 Git 外尚未存在的私有目錄。
 
 ```sh
-bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origin_dns"
+bash tests/support/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origin_dns"
 ```
 
 主機操作帳號使用 `origin/`（伺服器憑證及私鑰、VM client CA 公憑證）。VM

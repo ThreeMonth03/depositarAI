@@ -7,7 +7,7 @@
     }
   },
   "Build or data-source entries contain image tags, source identifiers or local development settings.": {
-    "scripts/generate-edge-tls-test-certs.sh": {
+    "tests/support/generate-edge-tls-test-certs.sh": {
       "host_port": [
         "43bb9f616570578dacd25b29819645095b18ed9a1b0933ef76e063cdda3bcbab",
         "71d61cfe13a28a80a84dfb4d6c6ae27789e103c3d396463564f91652a0c0636b",

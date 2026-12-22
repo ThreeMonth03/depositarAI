@@ -15,7 +15,7 @@ from search.catalog.spatial import areas, boundaries, regions
 WORLD_SHA256 = (
     "6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f"
 )
-ASSETS = Path(__file__).resolve().parents[1] / "web/src/assets"
+ASSETS = Path(__file__).resolve().parents[2] / "web/src/assets"
 
 
 def compact_geometry(geometry):

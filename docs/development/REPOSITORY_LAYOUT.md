@@ -51,8 +51,10 @@ depositarAI/
 │   │   ├── metadata/          公開來源、同步、快取與收據
 │   │   └── shared/            私有 IO、有界 process 與 source identity
 │   └── tests/                 搜尋、API、BFF 及 planning 測試
-├── scripts/                   薄產品 CLI、模型準備及設定檢查工具
-│   └── ci/                    可獨立執行的 CI helpers
+├── scripts/                   產品 CLI、CI 程式、主機工具及資料建置工具
+│   ├── ci/                    可獨立執行的 CI helpers
+│   ├── data/                  產生地圖、地名與社群圖片的工具
+│   └── operations/            發行與主機上的排程工具
 ├── tests/
 │   ├── unit/                  quality、operations、catalog、deployment 政策與失敗案例
 │   └── integration/           以隔離容器執行的真實 OSS 案例
