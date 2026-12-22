@@ -31,6 +31,7 @@ _DELIVERY_CODES = _RETRYABLE | {
     "tls_error",
     "http_error",
     "response_rejected",
+    "not_configured",
     "delivered",
 }
 _STATE_UNAVAILABLE = "heartbeat_state_unavailable"
@@ -57,6 +58,11 @@ class Probe:
     origin: str
     homepage: bool
     ca: str | None = None
+
+
+@dataclass(frozen=True)
+class RefreshProbe:
+    status_file: Path | None
 
 
 class HeartbeatBusy(Exception):
@@ -120,8 +126,6 @@ def _post(task):
     status = "success" if code == "ok" else "fail"
     path = url.path if status == "success" else url.path + "/fail"
     payload = {"status": status, "code": code}
-    if "checks" in task:
-        payload["checks"] = task["checks"]
     with closing(_connection(url, task["timeout"])) as conn:
         conn.request(
             "POST",
@@ -203,10 +207,10 @@ def _probe_code(worker, origin, homepage, ca, budget):
     return code if code in _PROBE_CODES else "checker_" + code
 
 
-def _deliver(worker, url, code, deadline, *, checks=None):
+def _deliver(worker, url, code, deadline):
+    if url is None:
+        return "not_configured"
     task = {"action": "ping", "url": url, "code": code}
-    if checks is not None:
-        task["checks"] = checks
     result = _call(worker, task, (deadline - monotonic()) / 2, _DELIVERY_CODES)
     if result in _RETRYABLE:
         result = _call(worker, task, deadline - monotonic(), _DELIVERY_CODES)
@@ -357,39 +361,40 @@ def _lock_state(fd):
         raise HeartbeatBusy("heartbeat_busy") from None
 
 
-def run_once(root, worker, url, probe, timeout, *, refresh_check=None):
+def run_once(root, worker, url, probe, timeout):
     """Probe and send an observation without contacting runtime controls."""
     started = monotonic()
     deadline = started + timeout * 0.9
     try:
         fd = open_state(root)
     except (OSError, ValueError):
-        delivery = _deliver(worker, url, _STATE_UNAVAILABLE, deadline)
+        code = "refresh_config" if url is None else _STATE_UNAVAILABLE
+        delivery = _deliver(worker, url, code, deadline)
         return {
-            **_save_delivery(None, _STATE_UNAVAILABLE, delivery),
+            **_save_delivery(None, code, delivery),
             "transitions": [],
         }
     try:
         _lock_state(fd)
-        budget = started + timeout * 0.5 - monotonic()
-        code = _probe_code(
-            worker, probe.origin, probe.homepage, probe.ca, budget
-        )
         transitions = []
-        # A damaged local observer cannot silence the independent ping.
-        with suppress(OSError, ValueError):
-            transitions = _observe(fd, root, code, probe.homepage)
-        checks = None
-        if refresh_check is not None:
-            refresh_code = refresh_check()
-            checks = {"frontend": code, "refresh": refresh_code}
-            if code == "ok":
-                code = refresh_code
-        delivery = _deliver(worker, url, code, deadline, checks=checks)
+        if isinstance(probe, RefreshProbe):
+            code = (
+                "refresh_config"
+                if url is None
+                else refresh_status.check(probe.status_file)
+            )
+        else:
+            budget = started + timeout * 0.5 - monotonic()
+            code = _probe_code(
+                worker, probe.origin, probe.homepage, probe.ca, budget
+            )
+            # A damaged local observer cannot silence the independent ping.
+            with suppress(OSError, ValueError):
+                transitions = _observe(fd, root, code, probe.homepage)
+        delivery = _deliver(worker, url, code, deadline)
         return {
             **_save_delivery(fd, code, delivery),
             "transitions": transitions,
-            **({"checks": checks} if checks is not None else {}),
         }
     finally:
         os.close(fd)

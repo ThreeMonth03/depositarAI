@@ -3070,32 +3070,27 @@ VM 憑證私鑰才能通過主機驗證。
 兩邊都送出各自的探測結果，失敗使用 `/fail`。Healthchecks 依各自的
 check 狀態通知故障、失聯與恢復。本機保留首次故障及恢復的狀態，各自跨排程執行保存。
 
+<!-- claude: rewrite -->
 主機心跳設定 `"refresh_check": true` 後，每次執行除了探測首頁，也讀取
 k3s 排程 refresh 的狀態紀錄。本機的故障與恢復狀態仍只依首頁探測結果。
-兩項結果一起送到 `depositar-host` 檢查：
-
-- 任一項有問題，就送到 `/fail`。
-- payload 的 `checks.frontend` 是首頁探測結果，`checks.refresh` 是 refresh
-  檢查結果。
-- payload 的 `code` 優先採用首頁探測結果。首頁正常時，才採用 refresh
-  檢查結果。
-
-Healthchecks 只在檢查狀態改變時通知。refresh 告警尚未恢復時，首頁再故障
-不會產生新通知。這段期間要從 `checks.frontend` 判讀首頁狀態。
+首頁與 refresh 結果分別送到 `depositar-host` 和 `depositar-k3s-refresh`。
+各自的 payload 使用 `code` 回報探測結果，故障時送到自己的 `/fail`。
 
 ### 建立檢查並設定秘密檔
 
-1. 在 Healthchecks.io 建立 `depositar-host` 與 `depositar-office-vm` 兩個檢查，分別設為每 **5 分鐘**
-   檢查一次、**10 分鐘**寬限。兩邊的週期必須一致，`interval_seconds` 的預設
-   300 秒對應網頁上的 5 分鐘。排程週期有變動時，一併更新網站上的週期和寬限，
+<!-- claude: rewrite -->
+1. 在 Healthchecks.io 建立 `depositar-host`、`depositar-office-vm` 與 `depositar-k3s-refresh`
+   檢查，分別設為每 **5 分鐘**檢查一次、**10 分鐘**寬限。主機與 VM 的週期必須一致，
+   refresh 檢查沿用主機週期。`interval_seconds` 的預設 300 秒對應網頁上的 5 分鐘。排程週期有變動時，一併更新網站上的週期和寬限，
    並重裝對應的 timer。維護者在該頁確認收件人與通知通道。
 2. 在主機以操作帳號建立 `~/.config/depositarai/heartbeat-urls`。先設定
    `umask 077`，以編輯器在私有目錄內建立檔案並確認模式為 **0600**，
    擁有者是執行 timer 的帳號。路徑的每一層都須是實際目錄或檔案。
-   以兩個不同檢查的 Ping URL 取代以下值。
+   <!-- claude: rewrite -->
+   以三個不同檢查的 Ping URL 取代以下值。啟用 refresh 檢查時須設定 `refresh`。
 
    ```json
-   {"host": "<host 的 Ping URL>", "office_vm": "<office_vm 的 Ping URL>"}
+   {"host": "<host 的 Ping URL>", "office_vm": "<office_vm 的 Ping URL>", "refresh": "<refresh 的 Ping URL>"}
    ```
 
    Ping URL 是可偽造心跳的憑證，保存在秘密檔內。支援精確名稱在允許清單中的
@@ -3158,15 +3153,17 @@ Healthchecks 只在檢查狀態改變時通知。refresh 告警尚未恢復時�
 目錄建好後，依序安裝並確認：
 
 1. 用[發行收尾指令](#k3s-release-transaction)安裝新版 refresh unit。
+<!-- claude: rewrite -->
 2. 依下方指令安裝主機心跳。首次排程寫出紀錄前，主機心跳會回報
-   `refresh_unavailable`。
+   `refresh_unavailable` 至 refresh 的 Healthchecks 檢查。
 3. 首次排程結束後，以主機心跳帳號確認狀態檔可讀、模式為 0640，且
    `started_at`、`ended_at` 與 `revision` 符合該次執行。
 4. 用 `doctor --heartbeat-only` 和 Healthchecks 核對投遞結果。
 
+<!-- claude: rewrite -->
 要在隔離環境演練告警，將 `refresh_status_file` 設為不存在的路徑，再執行
-`heartbeat run-host`。預期結果送到 `/fail`，`checks.refresh` 為
-`refresh_unavailable`，`checks.frontend` 另外列出首頁探測結果。
+`heartbeat run-host`。預期結果送到 refresh 的 `/fail`，`refresh.last_attempt.code` 為
+`refresh_unavailable`，`last_attempt.code` 另外列出首頁探測結果。
 
 從維護者保留的來源 checkout，以一般操作帳號執行。主機與 VM 需有 Python 3
 及可執行 user unit 的 systemd 使用者管理器。將 `office_ssh` 設為現有管理
@@ -3186,12 +3183,14 @@ python3 scripts/depositarai.py --config "$heartbeat_config" doctor --heartbeat-o
   --heartbeat-office-ssh "$office_ssh"
 ```
 
+<!-- claude: rewrite -->
 主機安裝會建立或驗證 `state_root/heartbeat` 私有狀態目錄，權限須為 0700。
+refresh 檢查首次執行會建立同樣權限的 `state_root/heartbeat-refresh`。
 VM 會收到探測程式、探測設定及自己的 Ping URL。檔案設為 0600，位於該帳號的
 `~/.config/depositarai-heartbeat-office/` 私有目錄。安裝指令只啟用
 `depositarai-heartbeat-office-vm.timer` 及其對應服務。主機的 timer 是
 `depositarai-heartbeat-host.timer`。核對兩個 timer 的下次執行時間，並在
-Healthchecks 檢查兩邊都收到心跳。若操作帳號登出後仍須監控，確認部署原有的
+Healthchecks 檢查主機、VM 與 refresh 都收到心跳。若操作帳號登出後仍須監控，確認部署原有的
 user manager 在登出後持續執行。
 
 VM 安裝和移除會核對目錄與檔案的管理標記及擁有者。遇到同名檔案衝突時，先確認
@@ -3224,8 +3223,10 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
 
 主機心跳的 refresh 檢查回報下列代碼：
 
-- `refresh_config`：已啟用 `refresh_check`，但沒有設定 `refresh_status_file`。
-  `doctor --heartbeat-only` 也會因此顯示 `configuration: incomplete`。
+<!-- claude: rewrite -->
+- `refresh_config`：已啟用 `refresh_check`，但沒有設定 `refresh_status_file`，或
+  缺少有效且獨立的 `refresh` Ping URL。沒有可用的 URL 時，結果記在本機的 refresh
+  投遞紀錄。`doctor --heartbeat-only` 也會因此顯示 `configuration: incomplete`。
 - `refresh_unavailable`：紀錄不存在、無法讀取或格式錯誤。目錄模式不是
   2750、紀錄的擁有者與目錄不同，或紀錄模式不是 0640，也回報這個代碼。
 - `refresh_failed`：上次排程以失敗結束。逾時或被訊號中止的執行，由 refresh

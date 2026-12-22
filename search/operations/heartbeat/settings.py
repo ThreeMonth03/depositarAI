@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from contextlib import suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -222,10 +223,10 @@ def read_urls(path, hosts, names=CHECKS):
         raise HeartbeatSettingsError("heartbeat_urls_missing") from None
     except (OSError, ValueError):
         raise HeartbeatSettingsError("heartbeat_urls_unsafe") from None
-    return decode_urls(raw, hosts, names)
+    return decode_urls(raw, hosts, names, optional_refresh=True)
 
 
-def decode_urls(raw, hosts, names, *, marker=None):
+def decode_urls(raw, hosts, names, *, marker=None, optional_refresh=False):
     try:
         value = strict_json(raw)
     except (ValueError, RecursionError):
@@ -234,9 +235,14 @@ def decode_urls(raw, hosts, names, *, marker=None):
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
     if marker and value.pop("managed_by", None) != marker:
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
+    refresh = value.pop("refresh", None) if optional_refresh else None
     if value.keys() != set(names):
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
     urls = {name: ping_url(value[name], hosts) for name in names}
     if len(set(urls.values())) != len(names):
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
+    with suppress(HeartbeatSettingsError):
+        url = ping_url(refresh, hosts)
+        if url not in urls.values():
+            urls["refresh"] = url
     return urls

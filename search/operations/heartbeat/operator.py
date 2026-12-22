@@ -6,15 +6,14 @@ import ssl
 import subprocess
 import sys
 from base64 import b64encode
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
-from functools import partial
 from io import BytesIO
 from pathlib import Path
 from shlex import join
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from search.operations.heartbeat import runner, settings, units
-from search.operations.shared import refresh_status
 from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json, strict_json
 
@@ -190,20 +189,28 @@ def heartbeat_report(config, target=None):
         return {"configuration": "disabled"}
     code = "ok"
     try:
-        settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
+        urls = settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
         _office_origin(config)
-        if heartbeat.refresh_check and heartbeat.refresh_status_file is None:
+        if heartbeat.refresh_check and (
+            "refresh" not in urls or heartbeat.refresh_status_file is None
+        ):
             code = "refresh_config"
     except settings.HeartbeatSettingsError as error:
         code = str(error)
-    return {
+    root = config.state_root / "heartbeat"
+    result = {
         "configuration": "ready" if code == "ok" else "incomplete",
         "code": code,
-        "host": runner.delivery_status(config.state_root / "heartbeat"),
+        "host": runner.delivery_status(root),
         "office_vm": {"state": "remote"}
         if target is None
         else _office_status(target),
     }
+    if heartbeat.refresh_check:
+        result["refresh"] = runner.delivery_status(
+            root.with_name("heartbeat-refresh")
+        )
+    return result
 
 
 def _host(action, config, config_path, heartbeat):
@@ -246,25 +253,34 @@ def _run_host(config, heartbeat):
     probe = runner.Probe(
         f"http://127.0.0.1:{LOOPBACK_PORT}", heartbeat.host_check == "frontend"
     )
-    refresh_check = (
-        partial(refresh_status.check, heartbeat.refresh_status_file)
-        if heartbeat.refresh_check
-        else None
-    )
+    root = config.state_root / "heartbeat"
+    worker = runner.host_worker()
+    timeout = heartbeat.host.timeout_seconds
     try:
-        result = runner.run_once(
-            config.state_root / "heartbeat",
-            runner.host_worker(),
-            urls["host"],
-            probe,
-            heartbeat.host.timeout_seconds,
-            refresh_check=refresh_check,
-        )
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            refresh = None
+            if heartbeat.refresh_check:
+                refresh = pool.submit(
+                    runner.run_once,
+                    root.with_name("heartbeat-refresh"),
+                    worker,
+                    urls.get("refresh"),
+                    runner.RefreshProbe(heartbeat.refresh_status_file),
+                    timeout,
+                )
+            result = runner.run_once(
+                root, worker, urls["host"], probe, timeout
+            )
+            if refresh is not None:
+                result["refresh"] = refresh.result()
     except runner.HeartbeatBusy:
         raise HeartbeatOperationError("heartbeat_busy") from None
     except (OSError, ValueError):
         raise HeartbeatOperationError("heartbeat_run_failed") from None
-    delivered = result["last_attempt"]["delivery"] == "delivered"
+    delivered = all(
+        receipt["last_attempt"]["delivery"] == "delivered"
+        for receipt in (result, result.get("refresh", result))
+    )
     return {"status": "ok" if delivered else "blocked", **result}
 
 
