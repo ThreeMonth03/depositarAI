@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from datetime import date
 
 import pytest
 
@@ -91,14 +92,14 @@ def test_exception_lifecycle_rejects_baseline_growth_after_rename(repo):
     repo.move(old, new)
     suppress(new, 1)
     repo.commit()
-    checkout = registry.Repository(repo.root)
+    run = registry.Run(registry.Repository(repo.root), date.max, base)
     source = registry.Source("eslint-bulk", location, registry.DEBT, 894)
-    (entry,) = lifecycle.baseline(checkout, source, base)
+    (entry,) = lifecycle.baseline(run, source)
     assert entry.key == f"{new} no-console"
 
     suppress(new, 2)
     with pytest.raises(ValueError, match="baseline grew"):
-        list(lifecycle.baseline(checkout, source, base))
+        list(lifecycle.baseline(run, source))
 
 
 def test_duplication_inheritance_and_touched_lines(repo, monkeypatch):

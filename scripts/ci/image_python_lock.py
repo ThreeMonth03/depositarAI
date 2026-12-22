@@ -10,8 +10,8 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -117,23 +117,19 @@ def pinned_packages(pins: list[str]) -> dict[str, str]:
     return package_index(rows)
 
 
-def review_image(image: str, row: dict, today: date, *, strict: bool):
+def reviewed_packages(image: str, row: dict) -> dict[str, str]:
     if image not in PROFILES:
         raise ValueError(f"{SOURCE}: unknown image {image}")
-    packages = pinned_packages(row["packages"])
-    entry = exception_registry.temporary(image, row, today, strict=strict)
-    return entry, packages
+    return pinned_packages(row["packages"])
 
 
-def lifecycle_entries(repo, source, today: date, strict: bool, base):
-    previous = exception_registry.previous_reviews(repo, base, source.name)
+def lifecycle_entries(run, source):
+    previous = run.previous_source(source.name).get("reviews", {})
     for image, review in source.reviews.items():
         row = {**review, "issue": source.issue}
-        entry, packages = review_image(image, row, today, strict=strict)
-        exception_registry.check_renewal(row, previous.get(image, {}))
-        yield exception_registry.Entry(
-            entry.key, entry.issue, entry.expires, len(packages)
-        )
+        packages = reviewed_packages(image, row)
+        entry = run.accept(image, row, previous.get(image))
+        yield replace(entry, count=len(packages))
 
 
 def registered_packages(registry: Path, image: str) -> dict[str, str]:
@@ -151,12 +147,9 @@ def registered_packages(registry: Path, image: str) -> dict[str, str]:
     if image not in reviews:
         return {}
     row = {**reviews[image], "issue": source["issue"]}
-    _, packages = review_image(
-        image,
-        row,
-        datetime.now(UTC).date(),
-        strict=True,
-    )
+    packages = reviewed_packages(image, row)
+    today = datetime.now(UTC).date()
+    exception_registry.temporary(image, row, today, strict=True)
     return packages
 
 

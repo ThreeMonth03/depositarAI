@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from scripts.ci import exception_lifecycle as lifecycle
-from scripts.ci.exception_registry import Repository
+from scripts.ci.exception_registry import Repository, Run
 
 MINIMUM = 80
 INCLUDED = ("search/**/*.py", "scripts/**/*.py")
@@ -93,9 +93,7 @@ def active_reviews(base, pull, today):
             entry,
             source.reviews[entry.key]["reason"],
         )
-        for entry in lifecycle.coverage_entries(
-            repo, source, today, True, base
-        )
+        for entry in lifecycle.coverage_entries(Run(repo, today, base), source)
         if entry.key.split(" ", 1)[0] == pull
     }
 
