@@ -195,7 +195,7 @@ def foreign_error(metadata):
     config.load_config = lambda *args, **kwargs: object()
 
     def fail(*args, **kwargs):
-        raise Foreign("catalog_runtime_not_healthy")
+        raise Foreign("catalog_vector_inputs_changed")
 
     doctor.run_doctor = fail
     with (

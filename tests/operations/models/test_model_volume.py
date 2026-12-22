@@ -16,10 +16,8 @@ from search.operations import (
     cli,
     model_cache,
     model_integrity,
-    model_mount,
     model_volume,
 )
-from search.operations.catalog import policy
 from search.operations.config import (
     ModelDigests,
     NativePublicEntry,
@@ -214,63 +212,6 @@ class ModelVolumeTests(ModelFixture):
             name = raised.exception.helper_name
             self.assertRegex(name, r"^depositar-model-helper-[0-9a-f]{32}$")
             self.assertEqual(f"name=^/{name}$", run.call_args.args[0][-1])
-
-    def test_catalog_admission_requires_the_exact_subpath(self):
-        name = model_volume_name(ModelDigests(*(["0" * 64] * 3)))
-        compose = {"volumes": model_mount.compose_volumes(name)}
-        approved = model_mount.compose_mount(name, "embedding", "/models")
-        expected = {"volumes": [approved]}
-        actual = {
-            "Type": "volume",
-            "Name": name,
-            "Destination": "/models",
-            "Driver": "local",
-            "RW": False,
-            "Propagation": "",
-            "Source": str(Path("/docker/volumes") / name / "_data"),
-        }
-        declared = {
-            "Type": "volume",
-            "Source": name,
-            "Target": "/models",
-            "ReadOnly": True,
-            "VolumeOptions": {
-                "NoCopy": True,
-                "Subpath": "cache/models/embedding",
-            },
-        }
-        policy._validate_mount_profile(
-            compose,
-            "ollama-embedding",
-            {"Mounts": [actual]},
-            {"Mounts": [declared]},
-            expected,
-        )
-        self._reject_catalog_mounts(compose, actual, declared, expected)
-
-    def _reject_catalog_mounts(self, compose, actual, declared, expected):
-        for mounts, changes in (
-            ([{**actual, "Name": "unrelated"}], {}),
-            ([{**actual, "RW": True}], {}),
-            ([actual, {**actual, "Destination": "/extra"}], {}),
-            (
-                [actual],
-                {
-                    "VolumeOptions": {
-                        "NoCopy": True,
-                        "Subpath": "cache/models/api",
-                    }
-                },
-            ),
-        ):
-            with self.assertRaises(policy.RuntimeError):
-                policy._validate_mount_profile(
-                    compose,
-                    "ollama-embedding",
-                    {"Mounts": mounts},
-                    {"Mounts": [{**declared, **changes}]},
-                    expected,
-                )
 
 
 class ModelVolumeSyncTests(ModelFixture):

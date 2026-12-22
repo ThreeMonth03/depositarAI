@@ -1,7 +1,6 @@
-"""Exercise model volume admission and the CPU catalog lifecycle."""
+"""Exercise model volume publishing and admission in Docker."""
 
 import hashlib
-import json
 import os
 import subprocess
 import sys
@@ -14,17 +13,12 @@ import pytest
 
 from search.operations import (
     model_integrity,
-    model_mount,
     model_volume,
     state,
-)
-from search.operations.catalog import (
-    policy,
 )
 from search.operations.config import ModelDigests, model_volume_name
 from search.operations.doctor import PROBE_IMAGE
 from search.operations.shared import private_io
-from search.operations.shared.paths import repository_root
 from tests.operations.models.test_model_cache import ModelFixture
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
@@ -107,34 +101,6 @@ class ModelVolumeDockerTests(ModelFixture):
             self.fail(f"Docker {args[0]} failed: {result.stderr}")
         return result
 
-    def _compose_service(self, mount):
-        project = "modeltest-" + self.fixture[:12]
-        plan = self.root / "compose.json"
-        plan.write_text(
-            json.dumps(
-                {
-                    "name": project,
-                    "volumes": model_mount.compose_volumes(self.volume),
-                    "services": {
-                        "modeltest": {
-                            "image": PROBE_IMAGE,
-                            "network_mode": "none",
-                            "environment": {"NVIDIA_VISIBLE_DEVICES": "void"},
-                            "user": f"{os.geteuid()}:{os.getegid()}",
-                            "cap_drop": ["ALL"],
-                            "read_only": True,
-                            "volumes": [mount],
-                            "command": ["sleep", "120"],
-                        }
-                    },
-                }
-            )
-        )
-        compose = ("compose", "--file", str(plan))
-        self.addCleanup(self.docker, *compose, "down")
-        self.docker(*compose, "up", "--detach", "--pull", "never")
-        return self.docker(*compose, "ps", "--quiet").stdout.strip()
-
     def _mutate(self, command):
         self.docker(
             "run",
@@ -155,7 +121,7 @@ class ModelVolumeDockerTests(ModelFixture):
             command,
         )
 
-    def test_sync_publish_compose_readonly_and_verify(self):
+    def test_sync_publishes_and_admits_only_its_digests(self):
         with state.locked_state(self.config, create=True):
             report = model_volume.sync(self.config)
         self.assertEqual(
@@ -176,28 +142,6 @@ class ModelVolumeDockerTests(ModelFixture):
         from search.operations.config import validate_config
 
         target = validate_config(value)
-        mount = model_mount.compose_mount(self.volume, "embedding", "/models")
-        identifier = self._compose_service(mount)
-        (row,) = json.loads(self.docker("inspect", identifier).stdout)
-        policy._validate_mount_profile(
-            {"volumes": model_mount.compose_volumes(self.volume)},
-            "ollama-embedding",
-            row,
-            row["HostConfig"],
-            {"volumes": [mount]},
-        )
-        result = self.docker(
-            "exec",
-            identifier,
-            "python",
-            "-c",
-            (
-                repository_root()
-                / "tests/integration/fixtures/model_readonly_probe.py"
-            ).read_text(encoding="utf-8"),
-            f"{self.fixture}-embedding",
-        )
-        self.assertEqual(0, result.returncode)
         amended = replace(
             target,
             model_digests=ModelDigests(

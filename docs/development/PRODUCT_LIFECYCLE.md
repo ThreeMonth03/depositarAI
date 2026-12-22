@@ -264,9 +264,8 @@ account.
 | `search/operations/metadata/source.py` | 提供 `compose_sha256` 使用的 canonical JSON，以及 catalog 驗證的嚴格解碼。 |
 | `search/operations/metadata/storage.py` | 讀寫並驗證 slot plan 和已展開的 Compose 紀錄。 |
 | `search/operations/catalog/backend.py` | 驗證掛載的來源版本，並為 k3s 建置載入 bundle。 |
-| `search/operations/catalog/vectors.py` | 固定向量 recipe 的模型、工作設定與批次參數。 |
+| `search/operations/catalog/vectors.py` | Build one index, check it, block writes and record its completion. |
 | `search/operations/catalog/writer.py` | 寫入完整文件，重跑路徑逐筆核對既有文件。 |
-| `search/operations/catalog/embedding_probe.py` | 透過 OpenSearch 命名空間的 loopback 傳送有大小限制的 embedding 請求。 |
 | `search/operations/catalog/schema.py` | 建立文字 analyzer、欄位及巢狀向量 mapping。 |
 | `search/operations/catalog/chunk_boundary.py` | 依固定 UTF-16 規則產生原生切片。 |
 | `search/operations/catalog/chunk_unicode.txt` | 固定 Java Unicode 字元屬性。 |
@@ -276,7 +275,7 @@ account.
 | `search/catalog/index_name.py` | 驗證實體索引名稱與 bundle 的綁定。 |
 | `search/operations/catalog/projection.py` | 定義寫入實體索引的欄位、mapping 與投影。 |
 | `search/operations/catalog/chunks.py` | 定義 native chunk 格式、順序、維度與設定。 |
-| `search/operations/catalog/connection.py` | 以封存的憑證與驗證過的容器連線綁定操作目標。 |
+| `search/operations/catalog/connection.py` | Read the admin password and the CA certificate. |
 | `search/operations/catalog/reuse.py` | 定義 native 內容與向量的匯出、核對及重用。 |
 | `search/operations/catalog/access.py` | 建立並驗證實體索引的查詢帳號與 ACL。 |
 | `search/planning/index_filters.py` | 定義投影進索引的時間與格式欄位。 |

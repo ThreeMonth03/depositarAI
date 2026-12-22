@@ -31,7 +31,6 @@ from search.operations.deployment import k3s_refresh as refresh
 from search.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.fixtures import host_context
 from tests.catalog.test_direct_writer import SHARDS, VECTOR, Index
-from tests.catalog.test_reuse import write_record
 from tests.catalog.test_transport import Response
 from tests.support.language_fixture import language_bundle
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
@@ -41,6 +40,10 @@ if "pytest" in sys.modules:
     import pytest
 
     pytestmark = [pytest.mark.image, pytest.mark.dedicated]
+
+
+def write_record(root, name, value):
+    execution.write_record(root, name, value, replace=True)
 
 
 class ShadowIndex(Index):
@@ -561,7 +564,7 @@ class StagingTests(unittest.TestCase):
         context = {"service": {"active": True}, "compose": {}}
         texts = ["title: example | text: chunk"] * 9
         with patch.object(UrllibTransport, "send", side_effect=self.embedding):
-            embed = writer.slot_embedding(context, {}, time.monotonic() + 200)
+            embed = writer.slot_embedding(context, time.monotonic() + 200)
             self.assertEqual(9, len(list(embed(texts))))
         _, request = self.responses
         self.assertEqual(

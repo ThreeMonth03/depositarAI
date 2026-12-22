@@ -17,7 +17,6 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 | [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |
 | [metadata/storage.py](metadata/storage.py) | Metadata/catalog private receipt IO, with the existing 4 MiB record limit and `SyncError` contract |
 | [catalog/](catalog/existing_service.py) | Build a catalog on k3s: writing documents, copying vectors, checking the index and its query account |
-| [catalog/commands.py](catalog/commands.py) | Catalog text-command runner and stdout validation; command selection and runtime authority stay with callers |
 | [deployment/](deployment/k3s_assets.py) | Images, k3s settings and refreshes, public entry and office HTTPS |
 | [images/](deployment/images/staging.py) | Product image staging, controlled builds and completed source/image evidence; shared COPY/source contracts remain in source_bundle.py |
 | [frontend/](deployment/frontend/policy.py) | CPU development website admission, trace mounts and health check |
@@ -83,7 +82,6 @@ separate subprocess contract.
 inference controllers use this client while retaining their own authority rules.
 `images.authority.read_completed_images` reads source-bound staging/build receipts;
 reading them does not prove that a deployment is running or healthy.
-`catalog.commands` owns the text-command runner and its 4 MiB UTF-8 stdout check.
 Metadata receipt IO belongs to storage; product-state schemas and image receipt
 rules retain their own domains. Use these owners directly when updating callers,
 rather than adding aliases for retired paths or test patches.

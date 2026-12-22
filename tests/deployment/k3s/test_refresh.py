@@ -1729,6 +1729,26 @@ class LegacyRecipeRefreshTests(RefreshFixture):
         self.assertEqual([], self.embedding_inputs)
         self.assertEqual({self.seed.index}, self.indexes.keys())
 
+    def assert_reuse_refused(self):
+        self.extent(EXTENT_A)
+        with self.assertRaisesRegex(
+            catalog_policy.RuntimeError,
+            "catalog_vector_reuse_evidence_invalid",
+        ):
+            self.run_window()
+        self.assert_rolled_back()
+        self.assertEqual([], self.patches)
+        self.assertEqual([], self.embedding_inputs)
+        self.assertEqual({self.seed.index}, self.indexes.keys())
+
+    def test_a_writable_index_provides_no_vectors(self):
+        self.seed.definition["settings"]["index"]["blocks.write"] = "false"
+        self.assert_reuse_refused()
+
+    def test_an_index_with_other_vectors_provides_none(self):
+        self.cfg["seed"]["vectors_sha256"] = "0" * 64
+        self.assert_reuse_refused()
+
 
 class LegacyEmbeddingRefreshTests(RefreshFixture):
     document_count = 20

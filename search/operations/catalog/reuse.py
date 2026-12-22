@@ -10,16 +10,15 @@ from __future__ import annotations
 
 import hashlib
 import os
-from pathlib import Path
 import re
 import stat
 import uuid
+from pathlib import Path
 
 from search.catalog import embedding
 from search.catalog.bundle import CatalogBundle
 from search.catalog.index_name import catalog_index
 from search.operations.catalog import (
-    backend,
     chunks,
     execution,
     projection,
@@ -29,12 +28,10 @@ from search.operations.catalog.policy import RuntimeError
 from search.operations.shared import private_io
 from search.serialization import strict_json
 
-
 MAX_ENTRY_BYTES = 2 * 1024**2
 MAX_MANIFEST_BYTES = 8 * 1024**2
 MAX_EXPORT_BYTES = 256 * 1024**2
 MAX_RECORDS = 10_000
-SLOT = re.compile(r"[0-9a-f]{12}-[0-9a-f]{12}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 RUN_ID = re.compile(r"[0-9a-f]{32}\Z")
 NATIVE_FIELDS = {"content", "content_chunk_vector", "content_chunk_status"}
@@ -263,30 +260,6 @@ def _compatible_profile(target, donor):
             if key != "OLLAMA_HOST"
         }
     )
-
-
-def _profile(context):
-    services = context["compose"]["services"]
-    if "fess-search" not in services:
-        return _direct_profile(context["compose"])
-    fess, ollama = services["fess-search"], services["ollama-embedding"]
-    return {
-        "schema_version": 1,
-        "model": LEGACY_MODEL,
-        "model_manifest_sha256": LEGACY_MANIFEST,
-        "dimensions": embedding.DIMENSIONS,
-        "native_chunk_profile": chunks.PROFILE,
-        "fess_build_arguments": fess["build"]["args"],
-        "fess_environment": fess["environment"],
-        "fess_sources": {
-            name: hashlib.sha256(
-                execution.sealed_source(context, name)
-            ).hexdigest()
-            for name in PROFILE_FILES
-        },
-        "embedding_image": ollama["image"],
-        "embedding_environment": ollama["environment"],
-    }
 
 
 def _query_proof(root, source, ready, vector_digest):
@@ -559,7 +532,7 @@ def _published(root, profile, *, exported=None, bundle=None):
 
 def _export(context, client, scan, query_ready_record):
     _require(1 <= len(context["bundle"].documents) <= MAX_RECORDS)
-    profile = _profile(context)
+    profile = _direct_profile(context["compose"])
     source = execution.catalog_identity(context)
     _query_proof(
         context["root"], source, query_ready_record, scan["vectors_sha256"]
@@ -672,51 +645,21 @@ def export(context, client, scan, query_ready_record):
         raise RuntimeError("catalog_vector_reuse_export_invalid") from None
 
 
-def _sources(context, profile):
-    catalogs = context["root"].parent
-    descriptor = private_io.open_directory(catalogs)
-    try:
-        names = os.listdir(descriptor)
-        _require(len(names) <= backend.MAX_SLOTS)
-        found = []
-        for name in sorted(names):
-            _require(SLOT.fullmatch(name) is not None)
-            if name == context["root"].name:
-                continue
-            root = catalogs / name
-            try:
-                (root / "failure.json").lstat()
-            except FileNotFoundError:
-                pass
-            else:
-                continue
-            exported = _published(root, profile)
-            if exported is not None:
-                found.append(exported)
-        private_io.verify_directory(descriptor, catalogs)
-        return found
-    finally:
-        os.close(descriptor)
-
-
 def donor_lookup(context):
     """Return vectors from a compatible donor with identical model inputs."""
-    profile = _profile(context)
+    profile = _direct_profile(context["compose"])
     bundle = context["bundle"]
-    if service := context.get("service"):
-        donor = _published(
-            Path(service["donor_root"]),
-            profile,
-            exported=Path(service["donor_cache"]),
-            bundle=bundle,
-        )
-        if donor is None or (
-            donor["manifest_sha256"] != service["donor_manifest_sha256"]
-        ):
-            raise RuntimeError("catalog_vector_reuse_evidence_invalid")
-        donors = [donor]
-    else:
-        donors = _sources(context, profile)
+    service = context["service"]
+    donor = _published(
+        Path(service["donor_root"]),
+        profile,
+        exported=Path(service["donor_cache"]),
+        bundle=bundle,
+    )
+    if donor is None or (
+        donor["manifest_sha256"] != service["donor_manifest_sha256"]
+    ):
+        raise RuntimeError("catalog_vector_reuse_evidence_invalid")
     titled = "document_template" in profile.get("request", {})
     titles = (
         {row["dataset_id"]: row["title"] for row in bundle.documents}
@@ -724,12 +667,11 @@ def donor_lookup(context):
         else {}
     )
     by_input = {}
-    for donor in donors:
-        for entry in donor["manifest"]["entries"]:
-            if entry["record_sha256"] is not None:
-                title = donor["titles"][entry["dataset_id"]] if titled else ""
-                key = (title or "none", entry["content_sha256"])
-                by_input.setdefault(key, []).append((donor["exported"], entry))
+    for entry in donor["manifest"]["entries"]:
+        if entry["record_sha256"] is not None:
+            title = donor["titles"][entry["dataset_id"]] if titled else ""
+            key = (title or "none", entry["content_sha256"])
+            by_input.setdefault(key, []).append((donor["exported"], entry))
 
     def load(identifier, content):
         original = "".join(content)

@@ -769,9 +769,9 @@ class ProductLifecycleTests(unittest.TestCase):
             *(
                 (CatalogRuntimeError(code), code)
                 for code in (
-                    "catalog_runtime_network_peers_changed",
+                    "catalog_vector_inputs_changed",
                     "catalog_direct_index_schema_mismatch",
-                    "catalog_query_runtime_changed",
+                    "catalog_vector_budget_invalid",
                     "catalog_vector_inputs_changed",
                 )
             ),
@@ -863,17 +863,17 @@ class ProductLifecycleTests(unittest.TestCase):
             ProjectionError(
                 DiagnosticString("catalog_projection_mapping_changed")
             ),
-            ValueError("catalog_runtime_not_healthy"),
-            spoofed_runtime_error("catalog_runtime_not_healthy"),
-            CatalogRuntimeSubclass("catalog_runtime_not_healthy"),
+            ValueError("catalog_vector_inputs_changed"),
+            spoofed_runtime_error("catalog_vector_inputs_changed"),
+            CatalogRuntimeSubclass("catalog_vector_inputs_changed"),
             CatalogRuntimeError(
                 "catalog_admin_private-response-not-for-output"
             ),
             CatalogRuntimeError(
-                "catalog_runtime_not_healthy", "private-value"
+                "catalog_vector_inputs_changed", "private-value"
             ),
             CatalogRuntimeError(
-                DiagnosticString("catalog_runtime_not_healthy")
+                DiagnosticString("catalog_vector_inputs_changed")
             ),
             CatalogRuntimeError(PrivateDiagnostic()),
             CatalogRuntimeError(),

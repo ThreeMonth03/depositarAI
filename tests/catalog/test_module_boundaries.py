@@ -35,42 +35,15 @@ def imported_module(node):
 
 
 def dependencies(name):
-    """Include deferred imports and member access through explicit aliases."""
-    tree = source_tree(name)
+    """Include deferred imports."""
     found = set()
-    bindings = {}
-    for node in ast.walk(tree):
+    for node in ast.walk(source_tree(name)):
         if isinstance(node, ast.Import):
             found.update(alias.name for alias in node.names)
-            for alias in node.names:
-                bindings[alias.asname or alias.name.partition(".")[0]] = (
-                    alias.name
-                    if alias.asname
-                    else alias.name.partition(".")[0]
-                )
         elif isinstance(node, ast.ImportFrom):
             module = imported_module(node)
             found.add(module)
             found.update(module + "." + alias.name for alias in node.names)
-            for alias in node.names:
-                bindings[alias.asname or alias.name] = (
-                    module + "." + alias.name
-                )
-
-    def qualified(node):
-        if isinstance(node, ast.Name):
-            return bindings.get(node.id)
-        if isinstance(node, ast.Attribute):
-            parent = qualified(node.value)
-            if parent:
-                return parent + "." + node.attr
-        return None
-
-    found.update(
-        name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute) and (name := qualified(node))
-    )
     return found
 
 
@@ -129,72 +102,17 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
             )
         )
 
-    def test_command_parser_resolves_legacy_and_canonical_aliases(self):
-        for source, expected in (
-            (
-                "from . import backend as old\nold._command(runner, argv)",
-                PACKAGE + ".backend._command",
-            ),
-            (
-                "from .backend import _runner as factory",
-                PACKAGE + ".backend._runner",
-            ),
-            (
-                "def later():\n"
-                "    import search.operations.catalog.backend as old\n"
-                "    return old._command",
-                PACKAGE + ".backend._command",
-            ),
-            (
-                "from . import commands as command_io\n"
-                "command_io.command_output(runner, argv)",
-                PACKAGE + ".commands.command_output",
-            ),
+    def test_policy_and_execution_do_not_import_orchestration(self):
+        for name, forbidden in (
+            ("execution", "search.operations.lifecycle"),
+            ("policy", "search.operations.lifecycle"),
+            ("policy", PACKAGE + ".execution"),
+            ("policy", "subprocess"),
         ):
-            with (
-                self.subTest(source=source),
-                patch(
-                    __name__ + ".source_tree", return_value=ast.parse(source)
-                ),
-            ):
-                self.assertIn(expected, dependencies("ignored"))
-
-    def test_commands_do_not_import_orchestration_or_models(self):
-        found = dependencies("commands")
-        forbidden = tuple(
-            PACKAGE + "." + name
-            for name in (
-                "backend",
-                "execution",
-                "vectors",
-            )
-        ) + (
-            "search.operations.lifecycle",
-            "search.operations.deployment",
-            "search.api",
-            "search.planning.model",
-            "search.scope",
-            "search.reranker",
-            "search.evaluation",
-            "torch",
-            "transformers",
-        )
-        for namespace in forbidden:
-            with self.subTest(namespace=namespace):
-                self.assertFalse(imports_namespace(found, namespace))
-
-    def test_execution_uses_the_shared_command_helper(self):
-        found = dependencies("execution")
-        for helper in ("_runner", "_command"):
-            self.assertNotIn(PACKAGE + ".backend." + helper, found)
-        self.assertIn(PACKAGE + ".commands.command_output", found)
-
-    def test_shared_execution_does_not_import_its_orchestrators(self):
-        self.assertFalse(
-            imports_namespace(
-                dependencies("execution"), "search.operations.lifecycle"
-            )
-        )
+            with self.subTest(module=name, forbidden=forbidden):
+                self.assertFalse(
+                    imports_namespace(dependencies(name), forbidden)
+                )
 
     def test_catalog_storage_does_not_load_metadata_sync_orchestration(self):
         for name in ("backend", "execution"):
@@ -204,22 +122,6 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
                     imports_namespace(found, "search.operations.metadata.sync")
                 )
                 self.assertIn("search.operations.metadata.storage", found)
-
-    def test_pure_result_and_resource_policy_do_not_import_execution(self):
-        forbidden = {
-            PACKAGE + ".execution",
-            "search.operations.lifecycle",
-            "subprocess",
-        }
-        for name in ("results", "policy"):
-            with self.subTest(module=name):
-                found = dependencies(name)
-                self.assertFalse(
-                    any(
-                        imports_namespace(found, namespace)
-                        for namespace in forbidden
-                    )
-                )
 
 
 if __name__ == "__main__":

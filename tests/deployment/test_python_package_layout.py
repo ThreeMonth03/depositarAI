@@ -71,9 +71,6 @@ MODULE_MOVES = {
     "search/operations/catalog_runtime_policy.py": (
         "search/operations/catalog/policy.py"
     ),
-    "search/operations/catalog_results.py": (
-        "search/operations/catalog/results.py"
-    ),
     "search/operations/metadata_source.py": (
         "search/operations/metadata/source.py"
     ),

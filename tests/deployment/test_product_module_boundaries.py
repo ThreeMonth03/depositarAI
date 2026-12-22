@@ -108,8 +108,7 @@ K3S_ENTRY_POINTS = (
     (
         "k3s storage and GPU preflight",
         ("search/operations/deployment/k3s_preflight.py",),
-        # The pinned catalog path still imports this mixed module.
-        ("search.operations.model_volume",),
+        (),
     ),
     (
         "depositarai stage-catalog --existing-service",
@@ -118,11 +117,8 @@ K3S_ENTRY_POINTS = (
     ),
 )
 
-# Mixed recipe and fixture modules still have retained users. For example,
-# the pinned catalog backend imports model_volume, so only its Docker probe
-# is deferred. Public-entry assets and the office VM have later cutovers.
+# Public-entry assets and the office VM have later cutovers.
 COMPOSE_OPERATOR_MODULES = (
-    "search.operations.catalog.volume_policy",
     "search.operations.deployment.edge_tls_config",
     "search.operations.deployment.inference",
     "search.operations.deployment.public_entry.profile",
@@ -130,35 +126,19 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.doctor",
     "search.operations.lifecycle",
     "search.operations.local_status",
+    "search.operations.model_volume",
     "search.operations.state",
 )
 
 
 # Static imports in mixed modules can describe a different command. Limit
 # exemptions to the known edges.
-# Catalog execution still supports Compose volume checks and model admission.
 # Config validation loads the legacy renderer only for a native-entry config.
 # The product launcher loads one parser for both deployment paths.
 K3S_DEFERRED_IMPORTS = {
     (
-        "search/operations/catalog/execution.py",
-        "search.operations.catalog.volume_policy",
-    ),
-    (
-        "search/operations/catalog/execution.py",
-        "search.operations.doctor",
-    ),
-    (
         "search/operations/config.py",
         "search.operations.deployment.public_entry.profile",
-    ),
-    (
-        "search/operations/model_volume.py",
-        "search.operations.deployment.inference",
-    ),
-    (
-        "search/operations/model_volume.py",
-        "search.operations.doctor",
     ),
     (
         "scripts/depositarai.py",
