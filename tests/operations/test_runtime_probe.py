@@ -9,8 +9,6 @@ from pathlib import Path
 from threading import Barrier
 from unittest.mock import Mock, patch
 
-import pytest
-
 from search.model_policy import (
     OLLAMA_BASE_URL,
     PLANNER_MODEL,
@@ -24,8 +22,6 @@ from search.operations.shared.runtime_probe import ProbeTransport, probe_models
 from search.planning.model import LocalPlanner
 from search.scope import OllamaAdapterError, OllamaScopeClassifier
 from search.transport.http import HTTPRequest, HTTPResponse
-
-pytestmark = pytest.mark.unit
 
 
 class Clock:

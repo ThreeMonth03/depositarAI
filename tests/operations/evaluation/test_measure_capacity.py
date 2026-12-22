@@ -9,11 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 from unittest.mock import patch
 
-import pytest
-
 from scripts import measure_search_capacity as capacity
-
-pytestmark = pytest.mark.integration
 
 TOKEN = "secret-session-token"
 COOKIE = "private-cookie-value"

@@ -11,11 +11,7 @@ import urllib.parse
 from email.message import Message
 from unittest.mock import Mock, patch
 
-import pytest
-
 from search.operations.metadata import source, visibility
-
-pytestmark = pytest.mark.unit
 
 ID = "00000000-0000-4000-8000-000000000001"
 

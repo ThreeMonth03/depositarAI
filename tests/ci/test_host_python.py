@@ -4,11 +4,8 @@ import ast
 from importlib.util import resolve_name
 from pathlib import Path
 
-import pytest
-
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
 ROOT = repository_root()
 ENTRY_POINTS = ("ci_image_dev", "ci_image_graph", "ci_image")
 NEWER_IMPORTS = {

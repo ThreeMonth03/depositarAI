@@ -11,11 +11,7 @@ import pytest
 from tests.integration.public_entry import test_runtime
 from tests.integration.public_entry.entry_fixture import with_redis_acl_user
 
-pytestmark = [
-    pytest.mark.web,
-    pytest.mark.oss_gateway_a,
-    pytest.mark.docker(job="private-website-oss-gateway"),
-]
+pytestmark = pytest.mark.docker(job="private-website-oss-gateway")
 
 
 FIXTURES = Path(__file__).with_name("fixtures")

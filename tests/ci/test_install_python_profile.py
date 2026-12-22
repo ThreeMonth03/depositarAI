@@ -11,8 +11,6 @@ import pytest
 
 from scripts.ci import install_python_profile as installer
 
-pytestmark = pytest.mark.integration
-
 
 def test_incompatible_interpreter_fails_before_export(tmp_path, monkeypatch):
     def unexpected_uv():

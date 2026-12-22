@@ -15,12 +15,8 @@ from threading import Event, Timer
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, Mock, patch
 
-import pytest
-
 from search.operations import doctor
 from search.operations.models import preparation as models
-
-pytestmark = pytest.mark.integration
 
 
 class BlobResponse(io.BytesIO):

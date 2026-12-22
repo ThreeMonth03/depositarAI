@@ -13,8 +13,6 @@ import pytest
 from scripts.ci.duplication import renamed_paths
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
-
 SHELL_LIMIT = 100
 SHELL_SHEBANG = re.compile(
     rb"#![ \t]*(?:(?:\S*/)?env[ \t]+(?:-S[ \t]+)?)?"

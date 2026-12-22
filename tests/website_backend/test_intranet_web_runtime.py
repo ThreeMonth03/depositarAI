@@ -15,11 +15,7 @@ import pytest
 from search.operations.shared.paths import repository_root
 from tests.integration.network_fixture import compose_networks
 
-pytestmark = [
-    pytest.mark.web,
-    pytest.mark.web_intranet,
-    pytest.mark.docker(job="private-website-oss-policy-common"),
-]
+pytestmark = pytest.mark.docker(job="private-website-oss-policy-common")
 
 
 HEALTH_SERVER = (

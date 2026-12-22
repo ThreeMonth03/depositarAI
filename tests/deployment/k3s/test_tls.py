@@ -19,8 +19,6 @@ from search.operations.deployment import (
 )
 from search.operations.shared import tls
 
-pytestmark = [pytest.mark.image, pytest.mark.api_checkout]
-
 DNS = "index.depositarai.test"
 LOOPBACK = str(IPv4Address(0x7F000001))
 

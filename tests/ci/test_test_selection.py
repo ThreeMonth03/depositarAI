@@ -9,8 +9,6 @@ import tomllib
 
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
-
 ROOT = repository_root()
 SUITES = [
     (*suite.split("/", 1), job["container"])

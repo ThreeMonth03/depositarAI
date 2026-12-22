@@ -13,14 +13,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.catalog.build.policy import BundleError
 from search.operations.metadata import storage
 from search.operations.shared import private_io
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.unit
 
 
 class MetadataStorageTests(unittest.TestCase):

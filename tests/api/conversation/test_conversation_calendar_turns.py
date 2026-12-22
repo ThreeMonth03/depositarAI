@@ -7,8 +7,6 @@ from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch as mock_patch
 
-import pytest
-
 from search.api.conversation import calendar_masking, civil_dates
 from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.public_replies import MESSAGES
@@ -23,8 +21,6 @@ from tests.support.dataset_fixtures import (
     browse_bundle,
     include,
 )
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class CalendarEngineTests(unittest.TestCase):

@@ -30,11 +30,7 @@ from tests.support.public_entry.fixture import BROWSER_HEADERS
 from tests.support.public_entry_antibot import render_antibot
 from tests.support.public_entry_images import PROBE_IMAGE
 
-pytestmark = [
-    pytest.mark.web,
-    pytest.mark.oss_policy_anubis,
-    pytest.mark.docker(job="private-website-oss-policy"),
-]
+pytestmark = pytest.mark.docker(job="private-website-oss-policy")
 
 FIXTURES = Path(__file__).with_name("fixtures")
 

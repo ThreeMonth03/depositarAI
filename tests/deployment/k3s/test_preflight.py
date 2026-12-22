@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -15,12 +14,6 @@ from unittest.mock import patch
 
 from search.operations.deployment import k3s_preflight as preflight
 from search.operations.deployment import k3s_refresh_record as refresh_record
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 NOW = 2_000_000_000
 GIB = 1024**3

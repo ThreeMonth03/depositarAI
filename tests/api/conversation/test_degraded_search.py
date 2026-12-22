@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
-import pytest
 
 from search import eligibility
 from search.api.conversation import app as conversation_app
@@ -28,8 +27,6 @@ from tests.support.dataset_fixtures import (
     formats,
     report,
 )
-
-pytestmark = pytest.mark.image
 
 # Operations served by the GPU models; a plain search must call none.
 GPU = {"scope", "conversation_plan", "rerank", "conversation_overview"}

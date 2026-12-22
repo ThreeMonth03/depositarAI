@@ -3,15 +3,11 @@
 import asyncio
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation.engine import TURN_DEADLINE_S, ConversationEngine
 from search.api.conversation.wire_types import TurnRequest
 from search.api.shared.admission import Busy
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

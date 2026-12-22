@@ -70,8 +70,6 @@ from tests.support.public_entry_images import (
     WEB_COMMAND,
 )
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
-
 HTML_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8"
 BAD_GATEWAY = b'{"error":{"code":"bad_gateway"}}'
 GATEWAY_TIMEOUT = b'{"error":{"code":"gateway_timeout"}}'
@@ -889,7 +887,6 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
                     self.fail("Anubis listener exposed on ingress")
 
 
-@pytest.mark.oss_policy_move_native
 @pytest.mark.docker(job="private-website-oss-policy-native")
 class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
     @classmethod
@@ -1188,7 +1185,6 @@ class OfficeGatewayFixture(NativePublicGatewayFixture):
         self.assertEqual(result["version"], 1)
 
 
-@pytest.mark.oss_policy_native
 @pytest.mark.docker(job="private-website-oss-policy-native")
 class NativePublicGatewayTests(OfficeGatewayFixture):
     def test_origin_requires_source_and_approved_certificate(self):
@@ -1363,8 +1359,6 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
         self.assertTrue(self.office.published_health(port))
 
 
-@pytest.mark.oss_policy_runtime
-@pytest.mark.oss_policy_move_gateway
 @pytest.mark.docker(job="private-website-oss-gateway")
 class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
     @contextmanager

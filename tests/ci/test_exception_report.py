@@ -10,7 +10,6 @@ import pytest
 
 from scripts.ci import exception_report
 
-pytestmark = pytest.mark.unit
 FIXTURES = Path(__file__).with_name("fixtures")
 ISSUES = FIXTURES / "weekly_issue.json"
 

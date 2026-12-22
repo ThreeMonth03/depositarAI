@@ -10,8 +10,6 @@ import pytest
 
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
-
 ROOT = repository_root()
 SCOPE = ("scripts", ".github", "deploy", "Makefile", "search")
 # Dotted references include unittest targets, shell snippets, and executable

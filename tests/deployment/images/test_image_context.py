@@ -14,8 +14,6 @@ from search.operations import image_recipes, recipe_hash
 from search.operations.documents import extractor
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
-
 ROOT = repository_root()
 DOCKER_FIXTURE = (
     Path(__file__).with_name("fixtures") / "context_inventory_docker.sh"

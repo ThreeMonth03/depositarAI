@@ -10,8 +10,6 @@ import unittest
 import urllib.parse
 from unittest.mock import Mock, patch
 
-import pytest
-
 from search.api.retrieval import results
 from search.api.retrieval.results import (
     MAX_RETRIEVED,
@@ -24,8 +22,6 @@ from search.catalog.metadata import STRING_LIMITS
 from search.catalog.query import normalize_query
 from search.operations.shared.paths import repository_root
 from tests.support.dataset_fixtures import IDS, formats, report, result
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class RetrievalResultTests(unittest.TestCase):

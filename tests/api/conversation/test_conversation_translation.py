@@ -33,8 +33,6 @@ from tests.support.dataset_fixtures import (
     report,
 )
 
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
-
 
 class ConversationHTTPTests(ConversationHTTPCase):
     def test_raw_translation_adapter_failure_keeps_original_query(self):

@@ -14,12 +14,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
-
 from scripts.ci import runtime_imports
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/runtime-imports.sh"

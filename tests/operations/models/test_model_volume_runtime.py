@@ -21,10 +21,7 @@ from search.operations.doctor import PROBE_IMAGE
 from search.operations.shared import private_io
 from tests.operations.models.test_model_cache import ModelFixture
 
-pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 
-
-@pytest.mark.docker_daemon
 @pytest.mark.docker(job="core-host-docker")
 class ModelVolumeDockerTests(ModelFixture):
     def setUp(self):

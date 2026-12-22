@@ -10,7 +10,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
-import pytest
 
 from search.api.conversation import app as conversation_app
 from search.api.conversation.app import create_app
@@ -24,8 +23,6 @@ from tests.support.dataset_fixtures import (
     ConversationFixture,
     ConversationHTTPFixture,
 )
-
-pytestmark = pytest.mark.image
 
 
 class ConversationBoundaryTests(unittest.TestCase):

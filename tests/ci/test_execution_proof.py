@@ -12,7 +12,6 @@ from scripts.ci.ci_image_dev import lane_counts
 from scripts.ci.ci_job import count_tests, run_job
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
 ROOT = repository_root()
 RUNNERS = ("pytest", "unittest", "node", "playwright")
 

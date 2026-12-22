@@ -14,12 +14,9 @@ import pytest
 
 from search.operations.deployment import edge_assets
 
-pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
-
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
-@pytest.mark.web_bootstrap
 @pytest.mark.docker(job="private-website-oss-policy-common")
 class NativeBootstrapTests(unittest.TestCase):
     def run_bootstrap(self, config):

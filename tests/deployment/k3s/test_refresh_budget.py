@@ -1,17 +1,10 @@
 """Model release headroom with rendered workload requests and refresh slots."""
 
-import sys
 import unittest
 
 import yaml
 
 from tests.deployment.k3s.test_chart import cpu_millicores, helm
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 ALLOCATABLE_CPU_M = 16_000
 # The measured 9,075 mCPU outside the API included 8,000 mCPU in this

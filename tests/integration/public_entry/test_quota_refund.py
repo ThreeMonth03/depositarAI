@@ -23,11 +23,7 @@ from search.operations.deployment.public_entry.quota import render_refund
 from search.operations.image_recipes import REDIS_BASE
 from search.operations.shared.paths import repository_root
 
-pytestmark = [
-    pytest.mark.web,
-    pytest.mark.oss_policy_runtime,
-    pytest.mark.docker(job="private-website-oss-policy-runtime"),
-]
+pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 
 
 ROOT = repository_root()

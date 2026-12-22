@@ -6,8 +6,6 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore, Event, get_ident
 from unittest.mock import patch
 
-import pytest
-
 from search.api.retrieval import pipeline
 from search.api.retrieval.pipeline import retrieve, retrieve_with_embedding
 from search.api.shared.backend import (
@@ -17,8 +15,6 @@ from search.api.shared.backend import (
 from search.api.shared.backend_contract import CallDeadline
 from search.api.shared.stages import capture_stages
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.image
 
 
 class PipelineTests(unittest.TestCase):

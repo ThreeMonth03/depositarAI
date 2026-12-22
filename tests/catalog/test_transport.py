@@ -10,7 +10,6 @@ import shutil
 import socket
 import ssl
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -21,10 +20,6 @@ from unittest.mock import Mock, patch
 from search.operations.catalog import transport
 
 # The production catalog-staging probe imports fixtures from this module.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.unit
 
 INDEX = "fess.20261008000000"
 PEER = "172.30.0.2"

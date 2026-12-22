@@ -6,8 +6,6 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation.calendar import calendar_text
 from search.operations.shared.paths import repository_root
 from search.quality import contract, evaluator
@@ -28,8 +26,6 @@ from tests.support.dataset_fixtures import (
     formats,
     result,
 )
-
-pytestmark = pytest.mark.unit
 
 CSV_ONLY = formats(["CSV"])
 

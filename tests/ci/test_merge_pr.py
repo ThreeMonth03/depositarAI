@@ -14,7 +14,6 @@ import tomllib
 
 from scripts.ci import ci_image_dev, main_workflows, merge_pr
 
-pytestmark = pytest.mark.unit
 BASE, HEAD, REBASED, TREE, MERGE, OLD_BASE = (digit * 40 for digit in "abcdef")
 PATCH_ID, CHANGED_PATCH_ID = "1" * 40, "2" * 40
 BODY = (

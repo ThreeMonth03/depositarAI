@@ -2,8 +2,6 @@
 
 import json
 
-import pytest
-
 from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.wire_types import SearchState
 from search.api.conversation.worker import RETRY_NOTES
@@ -16,8 +14,6 @@ from tests.support.conversation_http import (
 )
 from tests.support.dataset_fixtures import PLAN, include
 from tests.support.dataset_fixtures import formats as format_state
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

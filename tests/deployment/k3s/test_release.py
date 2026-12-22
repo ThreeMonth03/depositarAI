@@ -22,12 +22,6 @@ from search.operations.deployment import k3s_release_verify as verify
 from search.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_capacity import scheduled_pod
 
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
-
 SLOT = "0123456789abcdef"
 FORMER_SLOT = "fedcba9876543210"
 ROUTED = f"{release.API}-{SLOT}"

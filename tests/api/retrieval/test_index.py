@@ -11,8 +11,6 @@ from time import monotonic, sleep
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import Mock, patch
 
-import pytest
-
 from search import eligibility
 from search.api.retrieval import index
 from search.api.retrieval.query import retrieval_query
@@ -42,8 +40,6 @@ from tests.support.dataset_fixtures import (
 )
 from tests.support.language_fixture import language_bundle, language_report
 from tests.support.sealed_catalog_fixture import evaluate
-
-pytestmark = [pytest.mark.image, pytest.mark.host_search]
 
 INDEX = "fess.20260917120000"
 

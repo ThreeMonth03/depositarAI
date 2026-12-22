@@ -7,12 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from search.operations.shared.paths import repository_root
 from tests.deployment.images import fixtures as image_fixtures
-
-pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 

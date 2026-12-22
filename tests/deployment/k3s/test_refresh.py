@@ -41,8 +41,6 @@ from tests.catalog.test_existing_service import VECTOR, ShadowIndex
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.test_metadata_sync import dataset
 
-pytestmark = [pytest.mark.image, pytest.mark.api_checkout]
-
 SERVICE_IP = "10.91.0.10"
 POD_IP = "10.91.0.11"
 SEED_POD_IP = "192.0.2.12"

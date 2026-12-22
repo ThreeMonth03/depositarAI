@@ -15,8 +15,6 @@ import pytest
 
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.integration
-
 ROOT = repository_root()
 DRAIN_ALLOWANCE_SECONDS = 130
 # The response stays open this long after shutdown starts. A server whose

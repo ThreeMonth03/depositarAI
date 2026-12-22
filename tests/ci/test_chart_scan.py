@@ -2,7 +2,6 @@
 
 import io
 import json
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -10,12 +9,6 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from scripts.ci import chart_scan
-
-# This module also runs under unittest in an environment without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.integration
 
 TODAY = date(2026, 12, 17)
 IMAGE = "example.test/agent@sha256:" + "a" * 64

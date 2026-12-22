@@ -10,11 +10,7 @@ import pytest
 
 from tests.integration.public_entry import test_runtime as runtime_fixture
 
-pytestmark = [
-    pytest.mark.web,
-    pytest.mark.oss_gateway_a,
-    pytest.mark.docker(job="private-website-oss-gateway"),
-]
+pytestmark = pytest.mark.docker(job="private-website-oss-gateway")
 
 
 class AntibotGatewayFixture(runtime_fixture.PublicEntryRuntimeFixture):

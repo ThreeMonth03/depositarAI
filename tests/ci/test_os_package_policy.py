@@ -2,11 +2,7 @@
 
 import unittest
 
-import pytest
-
 from scripts.ci import install_policy, pin_policy
-
-pytestmark = pytest.mark.integration
 
 
 class OSPackagePolicyTests(unittest.TestCase):

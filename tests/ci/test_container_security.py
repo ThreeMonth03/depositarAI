@@ -4,11 +4,7 @@ import sys
 import unittest
 from itertools import product
 
-import pytest
-
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 SELECTED = '[{"name":"web"}]'

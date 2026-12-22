@@ -3,7 +3,6 @@
 import json
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -16,12 +15,6 @@ import yaml
 
 from search.operations.shared.paths import repository_root
 from tests.integration.public_entry.test_challenge_edge import render_plan
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 ROOT = repository_root()
 CHART = ROOT / "deploy/charts/observability"

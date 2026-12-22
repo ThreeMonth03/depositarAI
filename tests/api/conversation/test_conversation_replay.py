@@ -5,15 +5,11 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from io import StringIO
 
-import pytest
-
 from tests.support.compare_conversation import (
     _check_results,
     _expectations,
     _outcome_digest,
 )
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationReplayTests(unittest.TestCase):

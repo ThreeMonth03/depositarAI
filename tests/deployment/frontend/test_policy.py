@@ -5,11 +5,7 @@ import json
 import unittest
 from unittest.mock import Mock, call, patch
 
-import pytest
-
 from search.operations.deployment.frontend import access, policy
-
-pytestmark = pytest.mark.integration
 
 
 def composition(*, intranet=False):

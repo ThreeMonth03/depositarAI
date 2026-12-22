@@ -15,8 +15,6 @@ from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.integration
-
 TODAY = date(2026, 12, 19)
 PATH = "search/live.py"
 

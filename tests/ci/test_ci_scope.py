@@ -9,16 +9,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
 import yaml
 from yaml.nodes import ScalarNode
 
 from scripts.ci.programs_in_strings import yaml_fields
 from search.operations.shared.paths import repository_root
 from tests.support.ci_workflow import workflow_program
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
-
 
 ROOT = repository_root()
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"

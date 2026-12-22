@@ -9,11 +9,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.operations.documents import controller, extractor, source
-
-pytestmark = pytest.mark.unit
 
 IMAGE = {"image_id": "sha256:" + "a" * 64, "source_sha256": "b" * 64}
 DATASET = "00000000-0000-4000-8000-000000000001"

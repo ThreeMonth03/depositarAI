@@ -13,8 +13,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import pytest
-
 from search.api import worker
 from search.api.shared import backend_contract
 from search.api.shared.backend import (
@@ -26,8 +24,6 @@ from search.api.shared.backend import (
 from search.api.shared.stages import capture_stages
 from search.reranker import contract, model, server
 from search.reranker.server import InferenceSlot, Server
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class ContractTests(unittest.TestCase):

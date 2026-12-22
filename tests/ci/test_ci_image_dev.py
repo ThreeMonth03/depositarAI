@@ -23,7 +23,6 @@ from scripts.ci import (
 )
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
 ROOT = repository_root()
 # Start above zero and exceed the lane limit, as a host's CI slice can.
 CPUS = list(range(4, 12))

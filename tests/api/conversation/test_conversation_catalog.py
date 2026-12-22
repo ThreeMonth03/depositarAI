@@ -6,8 +6,6 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared import catalog
@@ -17,8 +15,6 @@ from tests.support.compare_conversation import _outcome_digest
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import IDS, KEY, PLAN
 from tests.support.dataset_fixtures import formats as format_state
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

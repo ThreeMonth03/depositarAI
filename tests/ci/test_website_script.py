@@ -10,12 +10,8 @@ import time
 import unittest
 from pathlib import Path
 
-import pytest
-
 from search.operations import dockerfile
 from search.operations.shared.paths import repository_root
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
 ROOT = repository_root()
 # Allow for Python startup under coverage and concurrent fixture processes.

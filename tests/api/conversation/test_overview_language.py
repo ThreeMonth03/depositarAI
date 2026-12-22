@@ -8,7 +8,6 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import httpx
-import pytest
 
 from search.api.conversation import overview
 from search.api.conversation.app import create_app as create_api
@@ -24,8 +23,6 @@ from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import IDS, KEY
 from tests.support.web_support import ORIGIN, SETTINGS
 from tests.website_backend.test_website_overview import LandUseFixture
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 DATASETS = [
     model_input(

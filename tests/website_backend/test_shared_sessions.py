@@ -3,7 +3,6 @@
 import asyncio
 import json
 import os
-import sys
 import tempfile
 import unittest
 from dataclasses import replace
@@ -73,17 +72,8 @@ from tests.support.web_support import (
     plain_search,
 )
 
-# This module also runs under unittest in an environment without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.web, pytest.mark.dedicated]
-
 
 class SessionSchemaTests(unittest.TestCase):
-    if "pytest" in sys.modules:
-        pytestmark = pytest.mark.session_schema
-
     def test_wire_and_session_field_changes_require_a_contract_version(self):
         models = (
             TurnRequest,

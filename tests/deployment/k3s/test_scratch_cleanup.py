@@ -2,7 +2,6 @@
 
 import os
 import shlex
-import sys
 import tempfile
 import time
 import unittest
@@ -14,12 +13,6 @@ from unittest.mock import patch
 
 from scripts.operations import cleanup_scratch as cleanup
 from search.operations.shared.paths import repository_root
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 SERVICE = (
     repository_root()

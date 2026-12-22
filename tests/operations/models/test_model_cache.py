@@ -11,13 +11,9 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.operations import config, model_cache, model_integrity, state
 from search.operations.config import MODEL_ROLES, ModelDigests, validate_config
 from tests.support.product_config import product
-
-pytestmark = pytest.mark.unit
 
 
 class ModelFixture(unittest.TestCase):

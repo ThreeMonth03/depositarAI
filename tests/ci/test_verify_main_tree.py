@@ -11,7 +11,6 @@ import pytest
 
 from scripts.ci import verify_main_tree
 
-pytestmark = pytest.mark.unit
 MERGE = "a" * 40
 HEAD = "b" * 40
 TREE = "c" * 40

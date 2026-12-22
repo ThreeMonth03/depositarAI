@@ -21,11 +21,7 @@ from search.operations.deployment import (
 )
 from search.operations.image_recipes import NGINX_BASE
 
-pytestmark = [
-    pytest.mark.web,
-    pytest.mark.oss_policy_runtime,
-    pytest.mark.docker(job="private-website-oss-policy-runtime"),
-]
+pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 
 ROOT = Path(__file__).resolve().parents[3]
 OFFICE_HOST = "office.example.test"

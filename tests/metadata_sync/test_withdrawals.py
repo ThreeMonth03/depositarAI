@@ -10,16 +10,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
-
 from search import eligibility
 from search.operations import cli, lifecycle, withdrawals
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.metadata import source, visibility
 from search.operations.state import locked_state, operation_receipts
 from tests.metadata_sync.fixtures import keyset_page
-
-pytestmark = pytest.mark.unit
 
 REVISION = "a" * 40
 NOW = 1796472000  # 2026-12-05T12:00:00Z

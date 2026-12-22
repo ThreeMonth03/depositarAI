@@ -10,8 +10,6 @@ import pytest
 
 from search.operations.shared.paths import repository_root
 
-pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
-
 ROOT = repository_root()
 IMAGE = "sha256:" + "a" * 64
 

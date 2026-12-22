@@ -2,11 +2,7 @@
 
 import ast
 
-import pytest
-
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.unit
 
 TEST_ROOT = repository_root() / "tests"
 CLOCKS = {"monotonic", "perf_counter", "process_time", "thread_time", "time"}

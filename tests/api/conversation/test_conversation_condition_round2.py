@@ -2,8 +2,6 @@
 
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation.planner_models import ModelTurnPlan
 from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
@@ -18,8 +16,6 @@ from tests.support.conversation_http import (
     slot_replies,
 )
 from tests.support.dataset_fixtures import IDS, KEY, include
-
-pytestmark = pytest.mark.image
 
 
 def decisions(topic, *, date, file, place):

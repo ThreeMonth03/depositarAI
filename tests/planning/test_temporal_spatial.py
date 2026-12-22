@@ -9,8 +9,6 @@ from copy import deepcopy
 from datetime import date
 from unittest.mock import patch
 
-import pytest
-
 from search.catalog import geometry_limits, spatial
 from search.planning.conditions import (
     classify,
@@ -30,8 +28,6 @@ from tests.support.dataset_fixtures import (
     resource,
     upload,
 )
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 def _merged_townships(towns):

@@ -10,8 +10,6 @@ import pytest
 
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
-
 SCRIPT = repository_root() / "scripts/operations/k3s-release.sh"
 TOOLS = Path(__file__).with_name("fixtures") / "release_tools.sh"
 REVISION = "a" * 40

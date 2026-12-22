@@ -11,15 +11,11 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.operations import cli, lifecycle, state
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.shared import persistent_usage
 from search.operations.state import locked_state, operation
 from tests.metadata_sync.fixtures import keyset_page
-
-pytestmark = pytest.mark.unit
 
 REVISION = "a" * 40
 

@@ -15,8 +15,6 @@ import pytest
 from scripts.ci import release_images
 from search.operations import image_registry, recipe_hash
 
-pytestmark = pytest.mark.unit
-
 RECIPE = "a" * 64
 IMAGE = "sha256:" + "b" * 64
 REPOSITORY = "ghcr.io/threemonth03/depositarai-web"

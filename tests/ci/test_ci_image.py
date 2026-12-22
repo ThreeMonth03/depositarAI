@@ -12,8 +12,6 @@ import yaml
 
 from scripts.ci import ci_image
 
-pytestmark = pytest.mark.unit
-
 
 def put(root: Path, relative: Path, text: str) -> None:
     path = root / relative

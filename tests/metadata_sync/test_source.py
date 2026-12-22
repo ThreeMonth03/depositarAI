@@ -15,13 +15,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
-import pytest
-
 from search.catalog import spatial
 from search.operations.metadata import source, sync
 from tests.metadata_sync.fixtures import keyset_page
-
-pytestmark = pytest.mark.unit
 
 
 def dataset(number=1, **changes):

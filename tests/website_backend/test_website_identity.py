@@ -10,8 +10,6 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.trace.contract import NOTICE_VERSION
 from search.web.app import create_app
 from search.web.identity import EdgeIdentity, Principal, client_network
@@ -20,9 +18,6 @@ from search.web.upstream import UpstreamError, WebSettings
 from tests.support.asgi_client import ASGITestClient
 from tests.support.public_entry.networks import CLIENT_NETWORKS, REFUSED
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
-
 
 KEY = "d" * 64
 ALICE, BOB = "a" * 64, "b" * 64

@@ -11,18 +11,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import pytest
-
 from search.operations.shared.paths import repository_root
-
-pytestmark = [pytest.mark.integration, pytest.mark.api_checkout]
-
 
 ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/python-unused.sh"
 
 
-@pytest.mark.image_dependency("Vulture is installed in the CI test image")
 @unittest.skipUnless(
     importlib.util.find_spec("vulture"),
     "Vulture is installed in the CI test image",

@@ -6,8 +6,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
 from search.api.conversation import cues
 from search.api.conversation.engine import (
     PLAIN_RESERVE_S,
@@ -43,8 +41,6 @@ from tests.support.dataset_fixtures import (
     include,
 )
 from tests.support.dataset_fixtures import formats as format_state
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

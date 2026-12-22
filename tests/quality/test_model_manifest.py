@@ -13,8 +13,6 @@ from search.reranker import contract
 from search.reranker import model as reranker
 from search.serialization import strict_json
 
-pytestmark = pytest.mark.unit
-
 ROOT = repository_root()
 K3S = ROOT / "deploy/k3s"
 CHART = K3S / "chart"

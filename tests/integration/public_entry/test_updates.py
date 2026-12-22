@@ -21,11 +21,7 @@ from tests.integration.public_entry.test_runtime import (
 )
 from tests.support import public_entry_modes as modes
 
-pytestmark = [
-    pytest.mark.web,
-    pytest.mark.oss_gateway_b,
-    pytest.mark.docker(job="private-website-oss-gateway-b"),
-]
+pytestmark = pytest.mark.docker(job="private-website-oss-gateway-b")
 
 WEBSITE_ROLES = ("public-web", "public-frontend")
 ENTRANCE_ROLES = ("public-entry", "public-edge")

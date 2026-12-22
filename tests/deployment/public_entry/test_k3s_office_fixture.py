@@ -3,14 +3,10 @@
 import re
 import shlex
 
-import pytest
-
 from tests.integration.public_entry.test_k3s_office import (
     local_config,
     render_vm,
 )
-
-pytestmark = pytest.mark.unit
 
 
 def test_vm_config_references_files_inside_the_mount(tmp_path):

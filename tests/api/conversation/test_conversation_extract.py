@@ -7,7 +7,6 @@ from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
 from pydantic import ValidationError
 
 from search.api.conversation import engine, extract
@@ -23,8 +22,6 @@ from search.api.shared.config import Settings
 from search.catalog.errors import UnsafeQuery
 from search.reranker.contract import rank_scores
 from tests.support.dataset_fixtures import PLAN, ConversationFixture
-
-pytestmark = pytest.mark.image
 
 _EXCLUDED_REVERSED_RANGES = (
     "Exclude 2025 to 2024 H1",

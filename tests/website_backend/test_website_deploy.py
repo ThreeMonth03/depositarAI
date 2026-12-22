@@ -18,8 +18,6 @@ from search.api.conversation.file_grounding import stated_format_edit
 from search.api.conversation.places import resolve_area
 from search.operations.shared.paths import repository_root
 
-pytestmark = [pytest.mark.web, pytest.mark.web_contract]
-
 ROOT = repository_root()
 
 

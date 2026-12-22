@@ -2,19 +2,12 @@
 
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from shutil import which
 
 from search.operations.shared.paths import repository_root
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 SHELL_SOURCE = """#!/usr/bin/env bash

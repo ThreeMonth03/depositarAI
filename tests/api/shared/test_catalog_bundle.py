@@ -17,8 +17,6 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 from search.api.shared.catalog import catalog_languages, clear, public_keys
 from search.api.shared.config import Settings
 from search.api.shared.identifiers import verified_public_keys
@@ -43,9 +41,6 @@ from search.operations.shared.paths import repository_root
 from search.planning import index_filters
 from search.planning.conditions import classify
 from search.planning.predicates import project
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
-
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
 UUID_2 = "00000000-0000-4000-8000-000000000002"

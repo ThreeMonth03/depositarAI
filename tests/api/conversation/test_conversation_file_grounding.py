@@ -5,8 +5,6 @@ import unittest
 from typing import get_args
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation.extract import literal_refinement
 from search.api.conversation.file_grounding import (
     required_together,
@@ -29,8 +27,6 @@ from tests.support.conversation_regressions import (
 from tests.support.dataset_fixtures import PLAN, include
 from tests.support.dataset_fixtures import formats as format_state
 from tests.support.growth import cost_ratio
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ContractTests(unittest.TestCase):

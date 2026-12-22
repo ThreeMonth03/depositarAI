@@ -6,8 +6,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.operations import lifecycle
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.state import (
@@ -16,8 +14,6 @@ from search.operations.state import (
     locked_state,
     operation,
 )
-
-pytestmark = pytest.mark.unit
 
 REVISION = "a" * 40
 

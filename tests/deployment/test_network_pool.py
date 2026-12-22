@@ -6,12 +6,8 @@ import unittest
 from ipaddress import IPv4Network
 from unittest.mock import patch
 
-import pytest
-
 from search.operations.shared import network_pool
 from tests.deployment.network_fixtures import NetworkCommands
-
-pytestmark = pytest.mark.integration
 
 
 class PublishingSubnetTests(unittest.TestCase):

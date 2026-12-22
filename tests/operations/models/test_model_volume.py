@@ -10,8 +10,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
-
 from search.operations import (
     cli,
     model_cache,
@@ -26,8 +24,6 @@ from search.operations.config import (
 )
 from search.operations.shared import persistent_usage, private_io
 from tests.operations.models.test_model_cache import ModelFixture
-
-pytestmark = pytest.mark.unit
 
 
 class ModelVolumeTests(ModelFixture):

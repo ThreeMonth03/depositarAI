@@ -16,7 +16,6 @@ from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
 from scripts.ci import exception_report as weekly
 
-pytestmark = pytest.mark.unit
 TODAY = date(2026, 12, 17)
 
 

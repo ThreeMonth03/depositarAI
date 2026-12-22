@@ -5,8 +5,6 @@ import unittest
 import weakref
 from datetime import date
 
-import pytest
-
 from search.api.conversation import calendar_masking, civil_dates
 from search.api.conversation.calendar import (
     calendar_text,
@@ -34,8 +32,6 @@ from search.api.conversation.civil_dates import (
 from search.api.conversation.extract import added_period, literal_refinement
 from search.api.conversation.wire_types import TurnRequest
 from search.planning.contract import checked_query
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class CalendarTextTests(unittest.TestCase):
