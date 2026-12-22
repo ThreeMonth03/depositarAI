@@ -20,7 +20,7 @@ HTTPS、可信代理及上游流量保護，並完成[驗收](#驗收與暫停)�
 ```mermaid
 flowchart LR
     Browser[公眾瀏覽器] --> TLS[既有 HTTPS 對外入口]
-    TLS --> Edge[Nginx：loopback 18084，連線與速率限制]
+    TLS --> Edge[Nginx：連線與速率限制]
     Edge --> Anubis[Anubis：瀏覽器挑戰]
     Edge --> APISIX[APISIX：訪客身分與配額]
     APISIX --> Frontend[Native gateway 公開 listener]
@@ -39,17 +39,13 @@ Redis 使用固定的 8.4.2 映像，選用其 AGPLv3 開源授權；Redis 8 同
 選項，不能把每個 Redis 版本都當作同一授權。
 參考 [Redis 授權說明](https://redis.io/legal/licenses/)。
 
-公眾只接觸 HTTPS 對外入口。獨立入口只由外層 Nginx 發布 loopback port，
-APISIX 與 Anubis 留在私有網路。外層只信任明確設定的 HTTPS 代理，並限制每個
+公眾只接觸 HTTPS 對外入口。外層只信任明確設定的 HTTPS 代理，並限制每個
 來源位址與全站的連線及請求速率。
 
-Nginx、Anubis 與 APISIX 共用 `antibot-gateway` 私有網路。Nginx 的 `public-edge`
-固定使用該網段最後一個主機位址，其他容器從前半段取得位址。APISIX 只信任這個
-固定位址送來的來源 IP。`public-web`、Redis、GPU 服務、OpenSearch、CPU Ollama 與管理介面
-都不發布主機 port。
-同主機的 native gateway 使用現役 release 的 website network 與 BFF。
-APISIX 使用固定的 Docker bridge 入口，每個 API 請求都由現役 BFF 核對入口金鑰和
-已驗證的訪客身分。公開靜態檔也須通過現役 BFF 的金鑰檢查。
+Nginx、Anubis 與 APISIX 在同一個 Pod 內，彼此以 loopback 連線。APISIX 只信任由
+loopback 送來的來源 IP。Redis、GPU 服務、OpenSearch 與管理介面都不發布主機 port。
+每個 API 請求都由現役 BFF 核對入口金鑰和已驗證的訪客身分。公開靜態檔也須通過
+現役 BFF 的金鑰檢查。
 
 正式辦公室入口採用[VM HTTPS 邊緣代理](../guide/operations.md#office-edge-tls)，
 由 k3s native gateway
@@ -192,10 +188,10 @@ Bearer 與相同 `kind:subject` owner，可在 turn 尚未結束時使用，不�
 不可用時仍可管理既有 session；每來源網段的有限請求速率、既有身分 cookie 更新與
 到期 session 回收照常運作。
 
-公眾入口提供自願擷取需要以 `trace_directory` 掛載私有紀錄目錄、
+公眾入口提供自願擷取需要以 Helm 的 `trace.directory` 設定私有紀錄目錄、
 具持久性的共用 session Redis、專用額度金鑰 `trace-allowance-key`，以及維護者
 核准的刪除聯絡信箱 `trace-deletion-contact`。檔案格式與權限見
-[私有搜尋測試紀錄設定](SEARCH_TRACES.md#native-release)。
+[私有搜尋測試紀錄設定](SEARCH_TRACES.md#公開入口額度)。
 
 公開入口缺少任一項設定時會關閉擷取選項。收到擷取請求時，若缺少設定、寫入程序
 不可用或網段已達每 24 小時一段的額度，網站會依一般流程建立搜尋對話並回報未開始擷取。

@@ -59,18 +59,11 @@ def _owned_file(info):
 class StateStore:
     """One directory FD retained while the caller holds its operation lock."""
 
-    def __init__(self, root: Path, fd: int, *, lock_fd: int | None = None):
+    def __init__(self, root: Path, fd: int):
         self.root, self.fd = root, fd
-        self._lock_fd = lock_fd
 
     def _check_directory(self):
         private_io.verify_directory(self.fd, self.root)
-
-    def verify_lock(self):
-        self._check_directory()
-        if self._lock_fd is None:
-            raise ValueError("product_state_lock_changed")
-        _verify_operation_lock(self.fd, self._lock_fd)
 
     @staticmethod
     def _name(name):
@@ -272,7 +265,7 @@ def _locked_store(root, *, create):
         except BlockingIOError:
             raise ProductStateError(OPERATION_BUSY) from None
         _verify_operation_lock(root_fd, fd)
-        yield StateStore(root, root_fd, lock_fd=fd)
+        yield StateStore(root, root_fd)
     finally:
         if lock_fd is not None:
             os.close(lock_fd)

@@ -136,11 +136,11 @@ See the [pinned Anubis request logger](https://github.com/TecharoHQ/anubis/blob/
 Restrict these logs to maintainers and designated incident responders with
 approved read access on the service hosts or log collector.
 
-Managed Docker containers use the `local` driver on both hosts with
-`max-size=10m` and `max-file=3` (30 MB per container before compression,
-plus logging overhead). Rotation is size-based. Verify both options on the
-recreated containers before enabling Compose collection. k3s active CRI log
-expiry is a cutover prerequisite tracked in #710.
+On the product host, the kubelet rotates container logs with
+`container-log-max-size=10Mi` and `container-log-max-files=3`. On the office VM,
+the edge container uses the Docker `local` driver with `max-size=10m` and
+`max-file=3`. Both limits are about 30 MB per container. Rotation is
+size-based. Verify the options after you recreate a container.
 
 Follow the [source expiry and retirement runbook](docs/guide/operations.md#source-data-expiry)
 for existing size-rotated containers, trace directories, Redis stores and

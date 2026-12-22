@@ -31,7 +31,7 @@ JSON 拒絕重複鍵、未知欄位與以字串代替數字。除上述基本配
 | `model_digests`、`model_volume` | 選用完整模型摘要。使用 volume 時，由 `model_volume` 取代三個模型根目錄，並必須提供 `model_digests`。k3s 站台不讀取這兩欄。 |
 | `session_project` | 同一 daemon 上的 session Redis 專案名，預設 `depositar-search-sessions`。見[第二套產品](../guide/operations.md#second-product-state)。 |
 | `native_public_entry` | 公眾入口設定檔的路徑。使用 native 公開入口時，產品與入口命令指向同一份設定。 |
-| `trace_directory` | 私有搜尋紀錄目錄。權限、同意與移除方式見[搜尋測試紀錄](SEARCH_TRACES.md#配置私有輸出)。 |
+| `trace_directory` | 舊站台的私有搜尋紀錄目錄。仍可保留在設定檔，但 k3s 不讀取。站台的設定見[搜尋測試紀錄](SEARCH_TRACES.md#配置私有輸出)。 |
 | `heartbeat` | 外部心跳設定。既有部署用[專用設定副本](../guide/operations.md#external-heartbeat)。 |
 | `ai_concurrency` | API 與 Ollama 併發。預設全部為 1。欄位、範圍與切換方式見[AI 搜尋併發](../guide/operations.md#ai-concurrency)。 |
 四個 GPU UUID 必須互不重疊；容器內的 GPU 編號不能替代 UUID。

@@ -63,42 +63,15 @@ BM25 和向量各保存每個查詢說法的原生候選與分數，用說法序
 
 ## 配置私有輸出
 
-### k3s
-
 依[私有搜尋測試紀錄維運程序](../guide/operations.md#k3s-search-traces)準備專用
 Retain PV/PVC、`site-notice` Secret 與獨立 node timer。預設關閉擷取，
 以合成資料驗證保存排程後再開啟。BFF 與主機 timer 共用記錄內的到期時間。
 
-### Native release
+### 紀錄預算
 
-在私有 `product.json` 加入選填的 `trace_directory`。省略欄位時預設關閉。
-下例路徑為合成範例：
+BFF 從環境變數讀取下列預算。k3s chart 使用預設值。
 
-路徑欄位請填寫實際的私有目錄。
-
-```json
-{
-  "trace_directory": "<search-traces 的私有路徑>"
-}
-```
-
-先建立一個部署帳號持有的 `0700` 目錄。使用專用目錄並與程式、產品狀態、模型、
-catalog、金鑰及備份目錄分開。native BFF 將既有目錄以可寫 bind 掛載到
-native BFF 的 trace 掛載點。私有 loopback 與公開入口都會提供同意選項，
-共用下表的預設預算、`0600` 紀錄檔、TTL 與撤回流程。
-
-開啟或移除這個掛載會變更封存的 release 設定。依
-[原始版本的 Compose 停機順序](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/guide/operations.md#gateway-outage-order)交付設定。已同意的搜尋留在當前 BFF，
-停止、切換或回退後需開始新搜尋。一般搜尋仍可透過共用 Redis 接續。
-停止 writer 後，使用下方的私有維護命令匯出或修剪紀錄。
-
-### 網站測試環境
-
-獨立前端的 trace 配置由[網站測試環境](../SEARCH_WEBSITE.md#website-fixtures)
-提供。使用專用的測試輸出目錄，避免與 API key、CA、source checkout、模型或
-catalog 重疊。附加的 trace 掛載使用固定容器路徑。
-
-| env file 選項 | 預設值 | 預算 |
+| 環境變數 | 預設值 | 預算 |
 |---|---:|---|
 | `WEB_TRACE_TTL_SECONDS` | 604800 | 七天保存期限 |
 | `WEB_TRACE_MAX_TURNS` | 20 | 每個測試 session 的 admitted attempts |
@@ -120,8 +93,8 @@ TTL 於 writer 啟動與定期維護時清除；服務停止期間仍應由私�
 以及維護者選定的刪除聯絡信箱。缺少任一條件時，公開入口關閉擷取選項。
 私有入口設定 trace 目錄即可提供擷取。
 
-原生部署的網站會唯讀掛載產品狀態目錄下的 `site-notice/`。在該目錄提供以下
-檔案，由執行 BFF 的作業系統帳號擁有，目錄權限設為 `0700`。
+站台以 `site-notice` Secret 提供下列兩個項目，並唯讀掛載給 BFF。先在私有目錄準備檔案，
+再依[私有搜尋測試紀錄維運程序](../guide/operations.md#k3s-search-traces)建立 Secret。
 
 | 檔案 | 內容 |
 | --- | --- |

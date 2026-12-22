@@ -17,7 +17,7 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 | [metadata/storage.py](metadata/storage.py) | Metadata/catalog private receipt IO, with the existing 4 MiB record limit and `SyncError` contract |
 | [catalog/](catalog/existing_service.py) | Build a catalog on k3s: writing documents, copying vectors, checking the index and its query account |
 | [deployment/](deployment/k3s_assets.py) | k3s settings and refreshes, public entry and office HTTPS |
-| [frontend/](deployment/frontend/policy.py) | CPU development website admission, trace mounts and health check |
+| [frontend/](deployment/frontend/health.py) | Website health check of the host heartbeat |
 | [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener configuration and reverse transport |
 | [edge_tls_assets.py](deployment/edge_tls_assets.py) | Shared mTLS settings for the k3s origin and office VM listener |
 | [public_entry/profile.py](deployment/public_entry/profile.py) | Validated input for the k3s public ingress assets |
@@ -85,15 +85,12 @@ File and package names follow the [naming rules](../../STYLE.md#file-and-directo
 
 Tests are split into [operations](../../tests/operations/),
 [catalog](../../tests/catalog/) and [deployment](../../tests/deployment/)
-policy/failure cases. [tests/integration/](../../tests/integration/) covers rendered
-Compose and isolated real OSS bootstrap, update and manual rollback. Use existing
-gates from [CI](../../.github/workflows/ci.yml); unit receipts alone do not prove a
+policy/failure cases. [tests/integration/](../../tests/integration/) runs the real
+OSS services in isolated containers. Use existing gates from [CI](../../.github/workflows/ci.yml); unit receipts alone do not prove a
 live deployment is healthy.
 Public-entry unit tests mirror the source domain in
 [deployment/public_entry/](../../tests/deployment/public_entry/); real OSS
 cases live in [integration/public_entry/](../../tests/integration/public_entry/).
-Standalone frontend unit tests live in
-[deployment/frontend/](../../tests/deployment/frontend/).
 
 Follow [private runtime](../../docs/development/PRIVATE_RUNTIME.md),
 [catalog reuse](../../docs/development/CATALOG_CACHE.md),

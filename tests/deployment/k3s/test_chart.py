@@ -43,7 +43,6 @@ from search.web.origin import validate_origin
 
 ROOT = repository_root()
 DEPLOY = ROOT / "deploy"
-WEBSITE_FIXTURE = ROOT / "tests/fixtures/website/compose.yaml"
 CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
@@ -1202,9 +1201,7 @@ class HelmTests(unittest.TestCase):
             with self.subTest(option=option):
                 self.assertNotEqual(0, helm("--set", option).returncode)
 
-    def test_external_office_boundary_and_legacy_website_coverage(self):
-        standalone = yaml.safe_load(WEBSITE_FIXTURE.read_text())["services"]
-        self.assertLessEqual(set(standalone), set(self.containers))
+    def test_external_office_boundary(self):
         external = DEPLOY / "edge-tls"
         for name in (
             "vm.compose.json",
@@ -1228,12 +1225,9 @@ class HelmTests(unittest.TestCase):
             "driver": "local",
             "options": {"max-size": "10m", "max-file": "3"},
         }
-        for compose in (WEBSITE_FIXTURE, DEPLOY / "edge-tls/vm.compose.json"):
-            with self.subTest(compose=compose):
-                for service in yaml.safe_load(compose.read_text())[
-                    "services"
-                ].values():
-                    self.assertEqual(service["logging"], expected)
+        office = json.loads((DEPLOY / "edge-tls/vm.compose.json").read_text())
+        for service in office["services"].values():
+            self.assertEqual(service["logging"], expected)
 
     def test_idle_expiry_is_scheduled_independently_of_writers(self):
         units = DEPLOY / "systemd"

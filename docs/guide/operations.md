@@ -1961,8 +1961,7 @@ reranker health 只能在 GPU 暖機成功後出現。記錄每張卡的 VRAM �
   `configz` 的 `containerLogMaxSize=10Mi` 與 `containerLogMaxFiles=3`。
   在隔離 namespace 以合成輸出超過 30 MiB，核對實際輪替與檔數，移除測試 Pod。
   繼續執行上節限定 namespace 的 archive 清除。閒置的現用 CRI 檔仍按大小輪替。
-- 保留復原用 Compose 的原始日誌策略與封存至 AC-5 退役。Office listener
-  的輪替另依 #714 驗收。依 [來源與應用程式保存期限](#source-data-expiry)
+- Office listener 的輪替另依 #714 驗收。依 [來源與應用程式保存期限](#source-data-expiry)
   核對 k3s Redis rewrite。啟用搜尋紀錄前，執行
   [k3s 搜尋紀錄保存檢查](#k3s-trace-retention)。
 - Collector 沿用 [#833 觀測資料保存規則](#observability-retention)。節點來源
