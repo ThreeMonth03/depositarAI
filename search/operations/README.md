@@ -4,8 +4,7 @@
 Use the [operations guide](../../docs/guide/operations.md#k3s-offline-prep)
 to prepare the k3s site and
 [stage its catalog](../../docs/guide/operations.md#k3s-catalog-bootstrap).
-The CLI also supports offline metadata and catalog work with source-bound
-receipts.
+The CLI also syncs metadata offline and keeps receipts of each run.
 
 | Source | Responsibility |
 |---|---|
@@ -17,7 +16,7 @@ receipts.
 | [metadata/](metadata/sync.py) | Public source acquisition, bounded sync and metadata cache |
 | [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |
 | [metadata/storage.py](metadata/storage.py) | Metadata/catalog private receipt IO, with the existing 4 MiB record limit and `SyncError` contract |
-| [catalog/](catalog/execution.py) | Sealed source preparation, CPU runtime, import/reconciliation, permissions, projection and vector passes |
+| [catalog/](catalog/existing_service.py) | Build a catalog on k3s: writing documents, copying vectors, checking the index and its query account |
 | [catalog/commands.py](catalog/commands.py) | Catalog text-command runner and stdout validation; command selection and runtime authority stay with callers |
 | [deployment/](deployment/k3s_assets.py) | Images, k3s settings and refreshes, public entry and office HTTPS |
 | [images/](deployment/images/staging.py) | Product image staging, controlled builds and completed source/image evidence; shared COPY/source contracts remain in source_bundle.py |

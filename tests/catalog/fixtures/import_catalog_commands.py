@@ -15,8 +15,6 @@ def main():
     for name in (
         "search.operations.catalog.backend",
         "search.operations.catalog.execution",
-        "search.operations.catalog.runtime",
-        "search.operations.catalog.volumes",
         "search.operations.catalog.vectors",
         "search.catalog",
         "search.api",

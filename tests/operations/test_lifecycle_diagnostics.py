@@ -68,7 +68,7 @@ class FailureReportTests(unittest.TestCase):
         ):
             with self.subTest(code=code):
                 report = self.run_error(
-                    "prepare-query",
+                    "status",
                     lifecycle_errors.ProductLifecycleError(code),
                 )
                 self.assertEqual(code, report["error_code"])
@@ -84,6 +84,6 @@ class FailureReportTests(unittest.TestCase):
             ValueError("product_candidate_invalid"),
         ):
             with self.subTest(error=type(error).__name__):
-                report = self.run_error("prepare-query", error)
+                report = self.run_error("status", error)
                 self.assertNotIn("error_code", report)
                 self.assertNotIn("/private/path", json.dumps(report))

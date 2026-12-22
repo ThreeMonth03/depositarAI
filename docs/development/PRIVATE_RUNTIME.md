@@ -68,27 +68,14 @@ host, then run the [preflight](../guide/operations.md#k3s-preflight). It stops i
 anything on your list uses one of the site's GPUs or storage paths. The list is a
 snapshot, so the preflight doesn't catch a workload that starts later.
 
-## Catalog 平台配置
+## Catalog services
 
-產品 CLI 封存並驗證 OpenSearch／Ollama Compose、bootstrap 與安全範本。Catalog 共用 `deploy/compose/compose.catalog.yaml`、
-`deploy/env/catalog.env.example` 及內部 `scripts/bootstrap-catalog.sh`；
-`scripts/validate_catalog_compose.py` 核對配置。Bootstrap 只由產品 CLI 以封存的
-product 配置呼叫，不提供另一個獨立啟動入口。
-OpenSearch 安全範本及分析器字典位於 `deploy/config/opensearch/`。
-真實安全素材留在私有 state，不在文件複製第二份配置。
+The Helm chart runs OpenSearch and a CPU copy of Ollama for the catalog. The
+index is on its own persistent volume. OpenSearch keeps authentication and TLS
+on at all times, including during a rebuild. Its settings and dictionaries are in
+`deploy/config/opensearch/`, and the real secrets stay outside Git.
 
-OpenSearch 索引資料使用 catalog project 專用的 Docker local volume。建立與重用時
-均核對固定身分、driver、labels、初始化收據與實際 mount；不接受任意 driver options
-或只憑同名就接管 volume。Metadata、dictionary、模型與憑證仍各自保留私有路徑。
-
-OpenSearch 保持 authentication／TLS，查詢身分與管理身分分開。
-Bootstrap 核對字典雜湊後，以唯讀掛載供文字分析器使用。
-初始化與重建期間皆須維持安全模組啟用。索引遺失時見
-[從零重建](../MODEL_STORAGE_AND_RECOVERY.md#rebuild-from-scratch)。
-
-CPU Ollama 所在的 catalog 私有網路與 OpenSearch 相同。建置器使用容器
-實際位址，並再核對模型 manifest SHA-256。兩個服務的 ports 都保留在私有網路。
-批次大小、回應大小和時間由建置器限制，續跑方式見 [Catalog 建置](VECTOR_PASSES.md)。
+If the index is lost, [rebuild it from scratch](../MODEL_STORAGE_AND_RECOVERY.md#rebuild-from-scratch).
 
 ## Who can use a catalog
 
@@ -102,12 +89,6 @@ A refresh holds an exclusive lock on its state directory from start to finish.
 It deletes an old index only after checking that visitors are routed to a
 different one. It never deletes the index that the site started with.
 
-The commands that build a catalog in local Docker containers check the
-catalog's private network instead. It must contain CPU Ollama and OpenSearch
-and nothing else. If another container is attached, the command stops. The check
-needs Docker's complete list of attached containers, so don't filter out a
-container to make it pass.
-
 ## 秘密與查詢權限
 
 The website and the Conversation API share one API key. You create it once, and
@@ -118,10 +99,12 @@ hold 64 lowercase hexadecimal digits, and only the service's own user may read
 it. A code or catalog update doesn't change the key.
 
 Catalog 查詢身分與管理身分分開：OpenSearch query role 限定一個 physical index。
-建置器持有管理憑證。查詢準備須核對正常
-搜尋與拒絕權限，並重新核對投影及資料身分，才可提供 `query-ready` authority。
-權限、密碼或投影的不確定狀態不會自動重建帳號或重送操作；處理方式見
-[產品生命週期](PRODUCT_LIFECYCLE.md)。
+建置器持有管理憑證。
+
+Before the site uses a new query account, the refresh signs in with it. It
+confirms that the account can search its own index, and that it can't write,
+change settings or use a wrong password. If a check fails, the refresh stops and
+the site keeps its current catalog.
 
 ## 解讀 readiness 與版本
 

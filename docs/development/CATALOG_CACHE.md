@@ -1,122 +1,33 @@
-# Reuse catalog data across application releases
+# Reuse catalog data
 
-`prepare-index` can reuse a completed catalog after an application, frontend or
-gateway change. It retains the original catalog plan, images, build receipts
-and query identities. New application images and release receipts still belong
-to the current clean Git commit. For command/configuration details, use the
-[product CLI reference](PRODUCT_LIFECYCLE.md); for the first deployment, start
-with the [operations guide](../guide/operations.md).
+The site builds its catalog on k3s. The [nightly refresh](../guide/operations.md#k3s-refresh-retention)
+builds each new version, and the
+[bootstrap steps](../guide/operations.md#k3s-catalog-bootstrap) rebuild it from
+empty storage. The commands that built a catalog in local Docker containers are
+gone. Git history keeps them.
 
-## Normal development flow
+## What the refresh reuses
 
-Use the same private product configuration and state root:
+A new version copies the vectors of every dataset whose title and text didn't
+change. The two versions must also use the same embedding model, document
+template and chunk settings. The refresh computes vectors for the other
+datasets, and it stops if they are more than 5% of the catalog.
 
-Set `product_config` to the product settings and `catalog_snapshot` to the saved snapshot.
+The refresh checks what it copies. It reads the whole index in use again and
+compares the vectors with the digest saved when that index was built. It also
+reads every document it writes back from the new index before it uses that index.
 
-```bash
-(
-  set -e
-  catalog_cli() {
-    python3 scripts/depositarai.py --config "$product_config" "$@"
-  }
-  catalog_cli sync --snapshot "$catalog_snapshot"
-  catalog_cli prepare-index
-  catalog_cli start-index
-  catalog_cli build-vectors
-  catalog_cli prepare-query
-)
-```
-
-With identical metadata and compatible data-producing sources, preparation
-selects an existing complete slot instead of creating one for the new app
-commit. The writer rechecks its completion receipt with
-`passes_this_invocation: 0`. Retain the candidate and catalog receipts to record
-the current application source and the original catalog revision.
-
-For k3s deployment, verify the catalog binding and application source in the
-[operations guide](../guide/operations.md#k3s-serving-identity).
-Moving development to a different source checkout preserves the original
-sealed Compose build-path metadata. Actual builds use the verified minimal
-staged sources, and startup uses immutable images with `--no-build`; the old
-checkout path is not used to build or authenticate current application code.
-
-## Reuse unchanged text after a metadata update
-
-`prepare-query` publishes a private, verified vector export. The next
-`build-vectors` compares the exact ordered chunks for each unchanged text
-under the pinned embedding profile. A verified Fess-era export is eligible
-when the source evidence and current chunk boundaries agree. The completed
-build reports `reused_documents` and `computed_documents`.
-See [catalog build budgets and recovery](VECTOR_PASSES.md).
-
-## Cache compatibility
-
-Reuse requires the full metadata bundle path, manifest digest and document
-count, plus compatible committed sources for:
-
-- OpenSearch/Ollama Compose configuration, bootstrap and image builds;
-- metadata generation, native writer and analyzer inputs;
-- embedding model identity, chunk/vector recipe, projection, filters and ACL;
-- the original private security material and rendered Compose configuration.
-
-Compatibility checks the full bytes of every input in `backend.DATA_FILES`,
-`STAGED_FILES` and `BUILD_FILES`, including the vector orchestration module.
-The fixed vector profile, imported model identity and Compose inputs remain
-bound. Source-boundary tests reject new unsealed external profile
-dependencies. Reusing a compatible catalog still requires validating its
-checkpoint and retained runtime evidence.
-
-The sealed bundle builder and shared embedding protocol live in
-`search/catalog/`. The catalog writer and runtime checks live in
-`search/operations/catalog/`. API retrieval code stays outside the data recipe, so
-a query change need not invalidate persisted data. Likewise,
-`search/planning/predicates.py` projects the condition fields and is a recipe
-input, while condition states and filters over those fields live in
-`search/planning/conditions.py`, outside the recipe. Moving the data-producing
-inputs changes their identity; no old-module forwarding or legacy hash allowlist
-makes a prior slot compatible.
-
-A changed data recipe creates a new slot. Missing original Git objects, dirty
-current source or corrupted retained evidence is an error, not a cache hit.
-Keep the original source history; the product's Git bundle includes it.
-
-Only completed retained catalogs are selected automatically. A current commit's
-partial slot can resume its own build. Automatic selection observes the slot
-limit and leaves retirement to the operator.
-
-## Catalog storage and bootstrap changes
-
-The product configuration uses schema `2` with
-`catalog_storage: "docker-volume"`. OpenSearch index data belongs to a fixed
-catalog-specific Docker local volume. Its sealed identity, local driver,
-labels, initialization receipt and actual mount must agree before startup or
-reuse. Compose references that volume as external with `nocopy: true`; an
-existing volume is not adopted by name alone.
-
-Storage and bootstrap inputs belong to the catalog recipe. A change requires a
-new catalog slot and index build. It does not itself
-change the metadata builder: an intact sealed metadata bundle remains reusable
-when its builder sources and manifest still pass validation. Keep its original
-identity and snapshot rather than downloading the same source unnecessarily.
-
-Old bind-based product state and runtime receipts are not migrated in place.
-Prepare a private state root using the current
-[configuration template](../../deploy/env/product.example.json), retain the old
-state for handoff, and follow the normal preparation flow. Do not rewrite
-`product.json`, catalog manifests or completion receipts, copy live index files,
-or attach an old volume to make it appear to be a new completed catalog.
+A change to how the catalog is built needs a new `RECIPE_VERSION`. The
+[development guide](../guide/development.md#run-tests-while-you-edit) says when to
+raise it and how to check the result.
 
 ## When metadata generation sources change
 
-`search.catalog.build` owns offline bundle generation. Its manifest binds the
-exact builder source closure, package initializers and catalog identity policy.
-The reader validates the manifest format, fixed policy and artifact integrity;
-product restore independently checks the builder digest against committed source.
-Changing these inputs changes the bundle and catalog recipe even if normalized
-documents are identical. Prepare a new catalog slot and build its index. Compatible
-exports can seed unchanged document vectors. The builder embeds the remainder.
-An application-only change outside this closure can still use the normal reuse
-flow described above.
+`search.catalog.build` builds the metadata bundle offline. The k3s refresh writes
+`RECIPE_VERSION` into the manifest and rejects a bundle from another version.
+The local `sync` command writes a digest of the builder's source files instead.
+If you change one of those files, `sync` makes a different bundle even when the
+documents are the same.
 
 A verified original JSONL/gzip snapshot can be used explicitly with `--snapshot`
 to rebuild offline. It is an input to a new bundle, not a cache hit or a new
@@ -135,61 +46,8 @@ the current schema fails closed, rather than falling back to unknown. See the
 [sync receipt contract](PRODUCT_LIFECYCLE.md) for fields and failure handling.
 
 Existing state also needs a deliberate handoff. TTL cache verifies its sealed
-bundle, and lifecycle sync automatically uses the previous staged metadata as
+bundle, and `sync` automatically uses the previous staged metadata as
 the diff baseline. That baseline is validated before either download or offline
 build. An incompatible baseline therefore stops `sync` even with `--snapshot` or
-`--force`; the CLI does not provide a baseline-reset or
-automatic migration option. Preserve the old state and running consumers, then
-plan isolated metadata/catalog preparation and the deployment handoff. Building
-a standalone bundle alone does not migrate product state or activate a release.
-
-## Runtime checks before reuse
-
-Reuse rechecks immutable images, original security/configuration, actual Docker
-runtime and complete import/vector cleanup history. `prepare-query` and release
-acceptance still scan the real index, check vectors/projection and positive and
-negative permissions. A local completion receipt alone grants no live authority.
-
-These checks fail if any other container is attached to the catalog network.
-Reuse does not stop or detach that container. It also doesn't recover uncertain
-jobs or bypass storage write failures.
-
-## Product packages and a fresh host
-
-A package may contain current application source/images and compatible catalog
-images from an earlier commit. `package.json.catalog.revision` and
-`catalog-images.json.revision` record that original commit; the package's top
-level revision records the application commit. Both image provenances and the
-original image receipt are verified without relabelling images.
-
-The tools that verify these packages are no longer on `main`. Check out the
-revision that created the package and follow
-[Product restore](PRODUCT_RESTORE.md) there. That step only verifies the package
-and restores the source. It doesn't load Docker images or install models, so keep
-the original package, including `images.tar`, and verify it again before use.
-
-Separately prepare the host, private product configuration, model directories
-and required local images, including their runtime identity checks. Once
-those prerequisites are ready and metadata is synced
-from the packaged snapshot, choose the package's original catalog revision
-when preparing its fresh slot:
-
-```bash
-python3 scripts/depositarai.py --config "$product_config" prepare-index \
-  --catalog-revision ORIGINAL_CATALOG_COMMIT
-python3 scripts/depositarai.py --config "$product_config" build-catalog-images
-python3 scripts/depositarai.py --config "$product_config" start-index
-python3 scripts/depositarai.py --config "$product_config" build-vectors
-python3 scripts/depositarai.py --config "$product_config" prepare-query
-```
-
-`build-catalog-images` seals the two service image identities. The
-OpenSearch image also supplies the isolated volume ownership probe.
-Use the [product operations guide](../guide/operations.md) for restoration
-and activation of a packaged release.
-
-## Keep development checks bounded
-
-Use [CI scope](../guide/development.md#ci-scope) to select affected checks
-and troubleshoot cache behavior. Real catalog/model acceptance is needed when data, models,
-runtime or relevant contracts change; a cache hit does not replace it.
+`--force`. The CLI has no option to reset or migrate the baseline. Keep the old
+state, and run `sync` with a new `state_root`.

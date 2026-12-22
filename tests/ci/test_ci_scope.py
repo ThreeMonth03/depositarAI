@@ -88,7 +88,6 @@ class SearchCIScopeTests(unittest.TestCase):
             self.assertIn(f"run: bash scripts/ci/ci.sh {check}", workflow)
         self.assertIn("run: bash scripts/ci/ci.sh core-api", workflow)
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertIn("product-prepare-query", makefile)
         self.assertNotRegex(
             makefile, r"(?m)^product-(?:install|update|rollback):"
         )
@@ -233,14 +232,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "format",
             "help",
             "lint",
-            "product-build-catalog-images",
-            "product-build-vectors",
             "product-doctor",
-            "product-import-index",
-            "product-prepare-index",
-            "product-prepare-query",
-            "product-reconcile-index",
-            "product-start-index",
             "product-status",
             "product-sync",
             "regenerate-lint",
