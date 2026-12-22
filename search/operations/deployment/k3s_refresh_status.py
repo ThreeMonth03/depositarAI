@@ -65,8 +65,6 @@ def _revision():
 def _keep_record(fd, name, started, invocation, *, interrupted):
     with suppress(OSError, ValueError, TypeError, KeyError, RecursionError):
         prior = refresh_status.read_record(fd, name)
-        if type(prior) is not dict:
-            return False
         if interrupted:
             return (
                 invocation is not None

@@ -222,6 +222,7 @@ class HeartbeatSettingsTests(HeartbeatFixtures):
             heartbeat.office_vm, settings.Schedule("depositar-office-vm")
         )
         self.assertEqual(heartbeat.host_check, "frontend")
+        self.assertNotIn("refresh_check", heartbeat.to_dict())
         self.assertEqual(config.validate_config(product.to_dict()), product)
         with patch.object(settings, "read_urls", side_effect=AssertionError):
             result, report = self.call_cli(

@@ -69,8 +69,9 @@ class Heartbeat:
             "host": asdict(self.host),
             "office_vm": asdict(self.office_vm),
             "host_check": self.host_check,
-            "refresh_check": self.refresh_check,
         }
+        if self.refresh_check:
+            result["refresh_check"] = True
         if self.refresh_status_file is not None:
             result["refresh_status_file"] = str(self.refresh_status_file)
         return result

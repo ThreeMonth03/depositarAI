@@ -143,6 +143,27 @@ def test_status_unavailable(status_path, problem):
     )
 
 
+@pytest.mark.usefixtures("timer")
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("revision", "z" * 40),
+        ("revision", "a" * 39),
+        ("unknown", True),
+        ("started_at", "2026-12-21T19:30:00"),
+        ("outcome", "unknown"),
+    ],
+)
+def test_reader_rejects_bad_record_fields(status_path, field, value):
+    k3s_refresh_status.write("refreshed", STARTED, ENDED)
+    record = json.loads(status_path.read_bytes())
+    record[field] = value
+    status_path.write_text(json.dumps(record), encoding="utf-8")
+    assert (
+        refresh_status.check(status_path, now=ENDED) == "refresh_unavailable"
+    )
+
+
 @pytest.mark.parametrize(
     ("service_result", "start_known"),
     [("timeout", True), ("exit-code", False)],

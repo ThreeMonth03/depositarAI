@@ -1,6 +1,7 @@
 """The scheduled refresh status record shared with the host heartbeat."""
 
 import os
+import re
 import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -27,6 +28,14 @@ ALERT_CODES = frozenset(OUTCOME_CODES.values()) | {
     "refresh_timer",
 }
 _HEALTHY_OUTCOMES = {"refreshed", "unchanged", "deferred", "skipped"}
+_FIELDS = {
+    "outcome",
+    "started_at",
+    "ended_at",
+    "revision",
+    "next_elapse",
+    "timer_state",
+}
 
 
 def daily_slot(now):
@@ -37,7 +46,7 @@ def read_record(fd, name):
     directory = os.fstat(fd)
     if stat.S_IMODE(directory.st_mode) != DIRECTORY_MODE:
         raise ValueError("refresh_status_directory_mode")
-    return strict_json(
+    record = strict_json(
         private_io.read_file(
             fd,
             name,
@@ -46,14 +55,26 @@ def read_record(fd, name):
             max_bytes=MAX_BYTES,
         )
     )
+    if (
+        type(record) is not dict
+        or record.keys() - {"invocation_id"} != _FIELDS
+    ):
+        raise ValueError("refresh_status_fields")
+    return record
 
 
 def _read(path):
     fd = private_io.open_directory_path(path.parent)
     try:
-        return read_record(fd, path.name)
+        record = read_record(fd, path.name)
     finally:
         os.close(fd)
+    revision = record["revision"]
+    if not isinstance(revision, str) or not re.fullmatch(
+        r"[0-9a-fA-F]{40}", revision
+    ):
+        raise ValueError("refresh_status_revision")
+    return record
 
 
 def _utc(value):
