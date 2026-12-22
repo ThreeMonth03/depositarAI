@@ -22,6 +22,8 @@ class ContainerSecurityTests(unittest.TestCase):
             "CHART_RESULT": "success",
             "SCAN_RESULT": "success",
             "SELECTED_IMAGES": SELECTED,
+            "RELEASE_RESULT": "skipped",
+            "RELEASE_IMAGES": "[]",
             **overrides,
         }
         return subprocess.run(
@@ -67,13 +69,16 @@ class ContainerSecurityTests(unittest.TestCase):
             ("cancelled", "[]", 1),
             ("", SELECTED, 1),
         )
-        for scan, images, status in cases:
-            with self.subTest(scan=scan, images=images):
-                result = self.run_check(
-                    SCAN_RESULT=scan, SELECTED_IMAGES=images
-                )
+        matrices = (
+            ("Image", "SCAN_RESULT", "SELECTED_IMAGES"),
+            ("Release image", "RELEASE_RESULT", "RELEASE_IMAGES"),
+        )
+        for matrix, (scan, images, status) in product(matrices, cases):
+            label, outcome, selected = matrix
+            with self.subTest(matrix=label, scan=scan, images=images):
+                result = self.run_check(**{outcome: scan, selected: images})
                 expected = (
-                    f"::error::Image matrix result is {scan}. "
+                    f"::error::{label} matrix result is {scan}. "
                     "Inspect the Trivy image jobs for details.\n"
                     if status
                     else ""

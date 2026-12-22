@@ -15,6 +15,7 @@ while (( $# )); do
       fi
       ;;
     --set)
+      echo "$2" >> "${RUNNER_TEMP:?}/bake-overrides"
       if [[ $2 == "$target.output=type=local,dest="* ]]; then
         output=${2#*,dest=}
       elif [[ $2 == "$target.tags=depositarai-scan:$target" ]]; then

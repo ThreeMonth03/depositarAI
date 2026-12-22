@@ -27,8 +27,12 @@ jobs:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
     outputs:
-      images: ${{ steps.inventory.outputs.images }}
+      images: ${{ steps.releases.outputs.images || steps.inventory.outputs.images }}
+      releases: ${{ steps.releases.outputs.releases || '[]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +45,14 @@ jobs:
           CI_HEAD_SHA: ${{ github.sha }}
           CI_FULL_MAIN: ${{ github.event_name == 'push' && needs.main-mode.outputs.mode != 'light' }}
         run: bash scripts/ci/ci.sh inventory
+      # A main push builds only the images of ours that the registry lacks.
+      - name: Find our images in the registry
+        id: releases
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SELECTED_IMAGES: ${{ steps.inventory.outputs.images }}
+        run: bash scripts/ci/ci.sh release-select
       # Empty results on main would close the alerts of unscanned images.
       - name: Prepare SARIF for skipped PR categories
         if: github.event_name == 'pull_request' && steps.inventory.outputs.skipped != '[]'
@@ -91,14 +103,15 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.inventory.outputs.images) }}
-    env:
+    env: &scan-env
       IMAGE_NAME: ${{ matrix.name }}
       IMAGE_PIN: ${{ matrix.pin }}
       DOCKERFILE: ${{ matrix.dockerfile }}
       IMAGE_PLATFORM: ${{ matrix.platform }}
+      IMAGE_RECIPE: ${{ matrix.recipe }}
       SOURCE_PATH: ${{ matrix.path }}
       SOURCE_LINE: ${{ matrix.line }}
-    steps:
+    steps: &scan-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -174,10 +187,39 @@ jobs:
         env:
           SCAN_DATE: ${{ steps.report.outputs.scan_date }}
         run: bash scripts/ci/ci.sh scan-gate
+      # This step runs only if every step above passed.
+      - name: Publish the scanned image
+        if: github.event_name == 'push' && matrix.recipe != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/ci.sh release-publish
+
+  # The same steps as scan, for the images that this job may publish.
+  release-images:
+    name: Trivy / ${{ matrix.name }}
+    needs: inventory
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.inventory.outputs.releases != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    # Runs with the same recipe take turns, so only the first writes its tag.
+    concurrency:
+      group: release-${{ matrix.name }}-${{ matrix.recipe }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.inventory.outputs.releases) }}
+    env: *scan-env
+    steps: *scan-steps
 
   container-image-security:
     name: Container image security
-    needs: [inventory, chart-config, scan]
+    needs: [inventory, chart-config, scan, release-images]
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -193,6 +235,8 @@ jobs:
           CHART_RESULT: ${{ needs.chart-config.result }}
           SCAN_RESULT: ${{ needs.scan.result }}
           SELECTED_IMAGES: ${{ needs.inventory.outputs.images }}
+          RELEASE_RESULT: ${{ needs.release-images.result }}
+          RELEASE_IMAGES: ${{ needs.inventory.outputs.releases }}
         run: bash scripts/ci/ci.sh container-image-security
 
   publish:
@@ -201,7 +245,8 @@ jobs:
     if: >-
       github.event.pull_request.draft != true &&
       !cancelled() && needs.inventory.result == 'success' &&
-      (github.event_name != 'push' || needs.inventory.outputs.images != '[]')
+      (github.event_name != 'push' || needs.inventory.outputs.images != '[]' ||
+      needs.inventory.outputs.releases != '[]')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:

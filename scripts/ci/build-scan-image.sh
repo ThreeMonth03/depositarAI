@@ -6,6 +6,13 @@ if [[ "$IMAGE_NAME" == resource-extractor ]]; then
   mkdir -p "$jar_cache"
   options+=(--allow "fs.read=$jar_cache" --set "$IMAGE_NAME.contexts.extractor-jar-cache=$jar_cache")
 fi
+if [[ -n "${IMAGE_RECIPE:-}" ]]; then
+  source_url="https://github.com/${GITHUB_REPOSITORY:?}"
+  options+=(
+    --set "$IMAGE_NAME.labels.io.depositar.ai.recipe=$IMAGE_RECIPE"
+    --set "$IMAGE_NAME.labels.org.opencontainers.image.source=$source_url"
+  )
+fi
 # On a shared Docker, the Bake tags can name images that are in use.
 SOURCE_REVISION="${GITHUB_SHA:?}" python3 -B scripts/ci/registry.py bake "$IMAGE_NAME" --load \
   --set "$IMAGE_NAME.tags=depositarai-scan:$IMAGE_NAME" \

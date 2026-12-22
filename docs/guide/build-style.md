@@ -149,6 +149,24 @@ targets from this file. Run `make images` to build and load the images that
 k3s runs. `scripts/ci/bake_policy.py` checks the file against the build
 recipes in `search/operations/image_recipes.py`.
 
+A push to `main` publishes the images that k3s runs and we build to GitHub's
+container registry, as `depositarai-IMAGE:RECIPE`. The recipe is a hash of the
+image's Dockerfile, ignore file, inputs and Bake target, computed by
+`search/operations/recipe_hash.py`. CI scans each new image and pushes that
+same image only if the scan gate passes. If the registry already has the
+recipe, a push to `main` neither builds nor scans the image again. The images
+are public, so keep private data out of build inputs.
+
+A published image keeps its operating-system packages, even when newer ones
+exist. When a scan finds a vulnerability that has a fix, raise the pin or the
+minimum version, for example in `scripts/ci/os-packages/`. That changes the
+recipe, so CI builds and publishes a new image. The scheduled scan checks a
+new build of every image, which can have newer packages than the published
+image.
+
+The recipe leaves out the value of `SOURCE_REVISION`. The revision label
+therefore names the commit that built the image, not the latest commit.
+
 `ci-image.sh build` reads its inputs from the `ci` target and then runs
 `docker build`. Bake has no option for the parent cgroup that limits the
 CPUs of this build.
