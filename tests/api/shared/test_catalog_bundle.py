@@ -33,6 +33,7 @@ from search.catalog.build import (
 from search.catalog.bundle import (
     DOCUMENTS_NAME,
     CatalogBundle,
+    _validated_document,
     file_years,
     title_coverage,
 )
@@ -2190,6 +2191,20 @@ class CatalogBundleTests(unittest.TestCase):
             policy.BundleError, "duplicate normalized dataset URL"
         ):
             builder.build_bundle(source, self.output)
+
+    def test_a_document_needs_the_link_of_its_own_dataset(self):
+        source = self.write_jsonl([_dataset(UUID_1, "one")])
+        built = builder.build_bundle(source, self.output)
+        document = self.read_jsonl(
+            Path(built["bundle_path"]) / "fess-documents.jsonl.gz"
+        )[0]
+        self.assertEqual(document, _validated_document(document))
+        for url in (document["url"] + "?", document["url"][:-3] + "two"):
+            with (
+                self.subTest(url=url),
+                self.assertRaisesRegex(BundleError, "URL is outside"),
+            ):
+                _validated_document({**document, "url": url})
 
     def test_rejects_gzip_expansion_bomb(self):
         source = self.base / "bomb.jsonl.gz"

@@ -3,8 +3,9 @@ deps."""
 
 import unittest
 from copy import deepcopy
+from urllib.parse import quote
 
-from search.catalog import resources
+from search.catalog import metadata, resources
 
 IDENTIFIER = "11111111-1111-4111-8111-111111111111"
 
@@ -62,6 +63,72 @@ class ResourceContextTests(unittest.TestCase):
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 resources.resource_url(url, IDENTIFIER)
+
+    def test_a_dataset_has_exactly_one_public_link(self):
+        for slug, path in (
+            ("water", "water"),
+            ("Data set/測試", "Data%20set%2F%E6%B8%AC%E8%A9%A6"),
+            ("a%20b", "a%2520b"),
+        ):
+            link = "https://data.depositar.io/dataset/" + path
+            self.assertEqual(link, resources.canonical_dataset_url(slug))
+            self.assertTrue(resources.is_dataset_url(link, slug))
+            self.assertFalse(resources.is_dataset_url(link, "other"))
+            for wrong in (
+                " " + link,
+                link + "?",
+                link + "#",
+                link + "/",
+                "HTTPS" + link.removeprefix("https"),
+                "https://data.depositar.io/dataset/%77" + path[1:],
+                link.replace("//", "//user@"),
+                None,
+            ):
+                with self.subTest(link=wrong):
+                    self.assertFalse(resources.is_dataset_url(wrong, slug))
+                    with self.assertRaises(ValueError):
+                        resources.resource_url(wrong, IDENTIFIER)
+
+    def test_only_plain_text_is_a_link(self):
+        class Text(str):
+            """Equal to a link, but free to behave in another way."""
+
+        link = resources.canonical_dataset_url("water")
+        self.assertFalse(resources.is_dataset_url(Text(link), "water"))
+
+    def test_the_link_of_a_file_has_a_uuid_and_a_maximum_length(self):
+        link = resources.canonical_dataset_url("water")
+        upper = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+        for identifier in ("", "file", upper, IDENTIFIER + "\n"):
+            with (
+                self.subTest(identifier=identifier),
+                self.assertRaisesRegex(ValueError, "UUID"),
+            ):
+                resources.resource_url(link, identifier)
+        # The link of the dataset fits, but not the one of the file.
+        long = resources.canonical_dataset_url("水" * 222)
+        self.assertLess(len(long), resources.MAX_URL_CHARS)
+        with self.assertRaisesRegex(ValueError, "exceeds limit"):
+            resources.resource_url(long, IDENTIFIER)
+
+    def test_an_unusable_name_has_no_public_link(self):
+        for slug in (
+            *("", " ", ".", "..", "a@b", "ｗ", "a\n", "a\u202eb"),
+            *("a" * 257, None),
+        ):
+            link = resources.DATASET_URL_PREFIX + quote(str(slug), safe="")
+            with self.subTest(slug=slug), self.assertRaises(ValueError):
+                resources.canonical_dataset_url(slug)
+            self.assertFalse(resources.is_dataset_url(link, slug))
+        package = {
+            "private": False,
+            "state": "active",
+            "type": "dataset",
+            "id": IDENTIFIER,
+            "name": "..",
+        }
+        with self.assertRaises(metadata.MetadataError):
+            metadata.package_identity(package, {})
 
     def test_contexts_are_closed_sorted_unique_json_objects(self):
         item = self.context()

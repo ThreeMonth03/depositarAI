@@ -7,7 +7,6 @@ import unicodedata
 import uuid
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Tuple
-from urllib.parse import quote
 
 from . import regions, resources
 from .policy import INFERRED_CONDITION_ROWS, InferredLanguage, derived_coverage
@@ -19,7 +18,6 @@ class MetadataError(ValueError):
 
 
 MAX_RESOURCES = 256
-DATASET_URL_PREFIX = "https://data.depositar.io/dataset/"
 
 
 STRING_LIMITS = {
@@ -510,8 +508,10 @@ def package_identity(
     )
     if "@" in slug:
         raise MetadataError("dataset slug must not contain an at-sign token")
-    dataset_url = DATASET_URL_PREFIX + quote(slug, safe="")
-    return dataset_id, slug, dataset_url
+    try:
+        return dataset_id, slug, resources.canonical_dataset_url(slug)
+    except ValueError as exc:
+        raise MetadataError("dataset slug has no public link") from exc
 
 
 _TEXT_TOKEN = re.compile(r"\S+")
