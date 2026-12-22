@@ -22,7 +22,11 @@ import pytest
 from search.operations.deployment import edge_tls_assets as edge
 from tests.integration.public_entry.entry_fixture import office_vm_service
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
+pytestmark = [
+    pytest.mark.web,
+    pytest.mark.oss_policy_anubis,
+    pytest.mark.docker(job="private-website-oss-policy-native"),
+]
 
 
 NAME = "public.example.test"
@@ -96,10 +100,6 @@ class NativeClient(HTTPSConnection):
             self.sock = self._context.wrap_socket(raw, server_hostname=NAME)
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME") == "1",
-    "set DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 to use isolated CPU Docker",
-)
 @pytest.mark.oss_policy_move_native
 class NativeFirstHopBudgetTests(unittest.TestCase):
     @classmethod

@@ -21,7 +21,11 @@ from search.operations.deployment import (
 )
 from search.operations.image_recipes import NGINX_BASE
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
+pytestmark = [
+    pytest.mark.web,
+    pytest.mark.oss_policy_runtime,
+    pytest.mark.docker(job="private-website-oss-policy-runtime"),
+]
 
 ROOT = Path(__file__).resolve().parents[3]
 OFFICE_HOST = "office.example.test"
@@ -42,11 +46,10 @@ def reserve_ports():
         return addresses
 
 
-def local_config(directory, config, module, port):
+def local_config(directory, config, port):
     return (
         config.replace("/tmp/", f"{directory}/")
         .replace("listen 8443 ", f"listen {LOOPBACK}:{port} ")
-        .replace("/usr/lib/nginx/modules/ngx_http_js_module.so", module)
         .replace("/run/edge-tls/", f"{directory}/")
         .replace("/run/secrets/local-tls/", f"{directory}/")
         .replace("/etc/nginx/", f"{directory}/")
@@ -182,27 +185,20 @@ def send_request(connection, expected=200):
 
 
 def nginx_launcher(tmp_path):
-    module = "/usr/lib/nginx/modules/ngx_http_js_module.so"
-    if os.environ.get("DEPOSITAR_TEST_NGINX_CONTAINER") == "1":
-        return [
-            "docker",
-            "run",
-            "--rm",
-            "--pull=never",
-            "--network=host",
-            "--user",
-            f"{os.getuid()}:{os.getgid()}",
-            "--volume",
-            f"{tmp_path}:{tmp_path}",
-            "--entrypoint",
-            "nginx",
-            NGINX_BASE,
-        ], module
-    binary = os.environ.get("DEPOSITAR_TEST_NGINX")
-    module = os.environ.get("DEPOSITAR_TEST_NJS_MODULE")
-    if not (binary and module):
-        pytest.skip("Set DEPOSITAR_TEST_NGINX and DEPOSITAR_TEST_NJS_MODULE")
-    return [binary], module
+    return [
+        "docker",
+        "run",
+        "--rm",
+        "--pull=never",
+        "--network=host",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+        "--volume",
+        f"{tmp_path}:{tmp_path}",
+        "--entrypoint",
+        "nginx",
+        NGINX_BASE,
+    ]
 
 
 def issue_certificates(certs):
@@ -226,7 +222,7 @@ def issue_certificates(certs):
 
 
 def test_k3s_office_preserves_client_address(tmp_path):
-    launcher, module = nginx_launcher(tmp_path)
+    launcher = nginx_launcher(tmp_path)
     vm_port, origin_port, edge_port, hop_port, gateway_port = reserve_ports()
     certs = tmp_path / "tls"
     issue_certificates(certs)
@@ -256,7 +252,7 @@ def test_k3s_office_preserves_client_address(tmp_path):
                 running_proxy(
                     launcher,
                     directory,
-                    local_config(directory, config, module, port),
+                    local_config(directory, config, port),
                     port,
                 )
             )

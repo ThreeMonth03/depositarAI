@@ -21,24 +21,12 @@ export default class TestProof implements Reporter {
   onEnd() {
     let executed = 0;
     let skipped = 0;
-    let reasonless = 0;
-    for (const [test, result] of this.results) {
-      if (result.status === "skipped") {
-        skipped++;
-        if (
-          !test.annotations.some(
-            ({ type, description }) =>
-              (type === "skip" || type === "fixme") && description?.trim(),
-          )
-        ) {
-          reasonless++;
-        }
-      } else if (result.status !== "interrupted") {
-        executed++;
-      }
+    for (const { status } of this.results.values()) {
+      if (status === "skipped") skipped++;
+      else if (status !== "interrupted") executed++;
     }
     console.log(
-      `\nCI_TEST_PROOF playwright browser ${this.selected} ${executed} ${skipped} ${reasonless}`,
+      `\nCI_TEST_PROOF playwright browser ${this.selected} ${executed} ${skipped}`,
     );
   }
 }

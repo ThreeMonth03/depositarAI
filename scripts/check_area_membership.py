@@ -6,6 +6,9 @@ from pathlib import Path
 
 from search.catalog import spatial
 
+# The number of valid geometries in the frozen catalog snapshot.
+GEOMETRIES = 700
+
 
 def _full_boundary_memberships(town_archive):
     from shapely import STRtree
@@ -63,7 +66,7 @@ def main():
     args = parser.parse_args()
     counts = compare_memberships(args.snapshot, args.town_archive)
     print(json.dumps(counts))
-    return int(not counts["geometries"] or counts["lost"] != 0)
+    return int(counts["geometries"] != GEOMETRIES or counts["lost"] != 0)
 
 
 if __name__ == "__main__":

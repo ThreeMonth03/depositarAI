@@ -1,36 +1,15 @@
 #!/usr/bin/env bash
+# Run one website job from scripts/ci/jobs.toml. private-website-fixture builds
+# the images that every other job tests, so run it first.
 set -euo pipefail
-usage='Usage: test-search-web.sh [--suite {all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-gateway|oss-gateway-a|oss-gateway-b|browser}]'
-suite=all
-if [[ "$#" != 0 ]]; then
-  if [[ "$#" != 2 || "$1" != --suite ]]; then
-    echo "$usage" >&2
-    exit 64
-  fi
-  suite="$2"
+job=${1:-}
+if [[ $# != 1 || $job != private-website-@(fixture|browser|oss-*) ]]; then
+  echo 'Usage: test-search-web.sh private-website-{fixture|browser|oss-policy-common|...}' >&2
+  exit 64
 fi
-case "$suite" in
-  all|oss|oss-policy|oss-policy-common|oss-policy-anubis|oss-policy-native|oss-policy-runtime|oss-gateway|oss-gateway-a|oss-gateway-b|browser) ;;
-  *)
-    echo "$usage" >&2
-    exit 64
-    ;;
-esac
-printf 'CI_SUITE suite=%s\n' "$suite"
-case "$suite" in
-  oss-policy-anubis)
-    public_entry='oss_policy_anubis and not (oss_policy_native or oss_policy_runtime)' ;;
-  oss-policy-native) public_entry=oss_policy_native ;;
-  oss-policy-runtime) public_entry=oss_policy_runtime ;;
-  oss-policy) public_entry='oss_policy_anubis or oss_policy_runtime' ;;
-  oss-gateway-a) public_entry=oss_gateway_a ;;
-  oss-gateway-b) public_entry=oss_gateway_b ;;
-  oss-gateway) public_entry='oss_gateway_a or oss_gateway_b' ;;
-  *) public_entry='' ;;
-esac
+printf 'CI_SUITE suite=%s\n' "$job"
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
-source scripts/ci/run-pytest.sh
 source scripts/ci/web-browser.sh
 source scripts/ci/web-sessions.sh
 ci_name="depositar-web-ci-$$"
@@ -40,36 +19,7 @@ browser_baseline=''
 session_fixture=''
 session_engine=()
 store_compose=()
-phase_name=contracts
-run_common=1
-if [[ "$suite" == oss-policy-@(anubis|native|runtime) ]]; then
-  run_common=0
-  phase_name=public-entry-images
-fi
-fixture_mode=${CI_WEB_FIXTURE_MODE:-local}
-build_fixture=$run_common
-case "$fixture_mode" in
-  local) ;;
-  produce)
-    [[ "$suite" == oss-policy-common ]]
-    build_fixture=1
-    run_common=0
-    phase_name=python-images
-    ;;
-  consume)
-    build_fixture=0
-    if [[ "$suite" != oss-policy-common ]]; then run_common=0; fi
-    phase_name=fixture-load
-    case "$suite" in
-      oss-policy-anubis) public_entry="$public_entry and not oss_policy_move_native" ;;
-      oss-policy-native) public_entry="$public_entry or oss_policy_move_native" ;;
-      oss-policy-runtime) public_entry="$public_entry and not oss_policy_move_gateway" ;;
-      oss-gateway-a) public_entry="$public_entry or oss_policy_move_gateway" ;;
-      *) ;;
-    esac
-    ;;
-  *) echo 'Invalid website fixture mode.' >&2; exit 64 ;;
-esac
+phase_name=setup
 phase_started=$SECONDS
 ci_started=$SECONDS
 begin_phase() {
@@ -113,82 +63,30 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-browser_image='mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe'
-if [[ "$fixture_mode" == consume ]]; then
-  if [[ "$suite" == browser ]]; then
-    python3 -B scripts/ci/registry.py background-pull "$browser_image" &
-    browser_pull_pid=$!
-  fi
-  bash scripts/ci/web-fixture.sh load "$suite"
-  case "$suite" in
-    oss-policy-common) begin_phase contracts ;;
-    browser) ;;
-    *) begin_phase public-entry-images ;;
-  esac
-fi
-if (( run_common )); then
-  pytest_selection --web-contract
-  python3 -m pytest -v --durations=25 "${pytest_args[@]}"
-  python3 -m scripts.ci.web_fixture_config | python3 -m scripts.validate_search_web
+
+build_images() {
   begin_phase python-images
-fi
-if (( build_fixture )); then
   IMAGE_TAG=ci python3 -B scripts/ci/registry.py bake api-tests --load
   IMAGE_TAG=ci python3 -B scripts/ci/registry.py bake conversation-api --load
   bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
-fi
-if (( run_common )); then
-  begin_phase python-unit
-  pytest_selection --web-common
-  docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
-    --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
-    --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
-    --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
-    --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
-    --mount "type=bind,src=$project_dir/search/operations/shared/paths.py,dst=/app/search/operations/shared/paths.py,readonly" \
-    --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
-    --mount "type=bind,src=$project_dir/conftest.py,dst=/app/conftest.py,readonly" \
-    --mount "type=bind,src=$project_dir/pyproject.toml,dst=/app/pyproject.toml,readonly" \
-    depositar-search-api:ci python -m pytest -v --durations=25 "${pytest_args[@]}"
-  pytest_selection --web-trace
-  docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /repo \
-    --mount "type=bind,src=$project_dir,dst=/repo,readonly" \
-    depositar-search-api:ci python -m pytest -v --durations=25 "${pytest_args[@]}"
-  begin_phase python-style
-  for action in check format; do
-    options=(--config ruff.toml --no-cache)
-    if [[ "$action" == format ]]; then options+=(--check); fi
-    docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
-      --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \
-      --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
-      --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
-      depositar-search-api:ci ruff "$action" "${options[@]}" search/web search/trace search/api/conversation/app.py \
-        search/api/conversation/{catalog_edits,choice_grounding,condition_edits,file_edits,file_grounding,planner_models,planner_schema,public_replies,turn_replies,wire_types}.py search/api/conversation/engine.py search/api/conversation/worker.py \
-        search/api/conversation/commit.py search/api/conversation/check \
-        search/api/conversation/notices.py \
-        search/api/conversation/{calendar,calendar_cache,calendar_eras,calendar_masking,calendar_ranges,civil_dates}.py \
-        search/api/conversation/time.py tests/api/conversation/test_conversation_time.py \
-        search/operations/deployment/frontend/access.py \
-        tests/api/conversation/test_conversation_{calendar_commit,calendar_text,calendar_turns,catalog,choices,condition_edits,cues,file_grounding}.py \
-        tests/support/{conversation_http,web_fixture}.py tests/website_backend/{test_website,test_website_identity}.py \
-        tests/api/conversation/test_conversation_{http_endpoints,overview_handoff,places,planner,planner_schema,replay,time_turns,topic_turns,translation,turn_replies}.py
-  done
-  for action in check format; do
-    options=(--config ruff.toml --no-cache)
-    if [[ "$action" == format ]]; then options+=(--check); fi
-    docker run --rm --network none --user "$(id -u):$(id -g)" --workdir /app \
-      --mount "type=bind,src=$project_dir/ruff.toml,dst=/app/ruff.toml,readonly" \
-      --mount "type=bind,src=$project_dir/scripts,dst=/app/scripts,readonly" \
-      --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
-      depositar-search-api:ci ruff "$action" "${options[@]}" scripts/validate_search_web.py scripts/ci/web_fixture_config.py \
-        tests/website_backend/test_website_deploy.py tests/website_backend/test_intranet_web_runtime.py
-  done
   begin_phase npm
-fi
-if [[ "$fixture_mode" == produce ]]; then begin_phase npm; fi
-node_base=$(python3 -B -m search.operations.dockerfile deploy/docker/web-nginx/Dockerfile node-base)
-node_image="mirror.gcr.io/library/$node_base"
-if (( build_fixture || run_common )) || [[ "$suite" == browser && -n "${CI_WEB_VISUAL_BASE:-}" ]]; then
+  prepare_npm
+  local gid
+  gid=$(id -g)
+  docker run --rm --pull never --user "$UID:$gid" -e npm_config_cache=/tmp/npm \
+    --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
+    --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
+    --mount "type=bind,src=$project_dir/scripts/ci/install-npm.sh,dst=/install-npm.sh,readonly" \
+    "$node_image" bash /install-npm.sh /web --prefer-offline
+  begin_phase web-image
+  SOURCE_REVISION="$(git rev-parse HEAD)"
+  export SOURCE_REVISION
+  IMAGE_TAG=ci python3 -B scripts/ci/registry.py bake web --load
+  IMAGE_TAG=ci python3 -B scripts/ci/registry.py bake web-nginx --load
+  bash scripts/ci/runtime-imports.sh depositar-search-web:ci web
+}
+prepare_npm() {
+  node_image="mirror.gcr.io/library/$(python3 -B -m search.operations.dockerfile deploy/docker/web-nginx/Dockerfile node-base)"
   npm_cache_dir="${CI_NPM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depositar-ai/npm}"
   [[ "$npm_cache_dir" == /* && "$npm_cache_dir" != *,* && \
     "$npm_cache_dir" != *$'\n'* && "$npm_cache_dir" != *$'\r'* ]] || {
@@ -197,93 +95,40 @@ if (( build_fixture || run_common )) || [[ "$suite" == browser && -n "${CI_WEB_V
   }
   mkdir -p -- "$npm_cache_dir"
   python3 -B scripts/ci/registry.py pull "$node_image"
-fi
-if (( build_fixture )); then
-  docker run --rm --pull never --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm \
-    --mount "type=bind,src=$npm_cache_dir,dst=/tmp/npm" \
-    --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
-    --mount "type=bind,src=$project_dir/scripts/ci/install-npm.sh,dst=/install-npm.sh,readonly" \
-    "$node_image" bash /install-npm.sh /web --prefer-offline
-fi
-if (( run_common )); then
-  docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
-    --mount "type=bind,src=$project_dir,dst=/repo,readonly" --workdir /repo/web "$node_image" \
-    npm run format:check
-  docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
-    --mount "type=bind,src=$project_dir,dst=/repo,readonly" --workdir /repo/web "$node_image" \
-    npm run lint
-  bash scripts/ci/check-browser-contract.sh "$project_dir" "$node_image"
-fi
-if (( build_fixture )); then
-  begin_phase web-image
-  ci_source_revision="$(git rev-parse HEAD)"
-  SOURCE_REVISION="$ci_source_revision" IMAGE_TAG=ci \
-    python3 -B scripts/ci/registry.py bake web --load
-  SOURCE_REVISION="$ci_source_revision" IMAGE_TAG=ci \
-    python3 -B scripts/ci/registry.py bake web-nginx --load
-  bash scripts/ci/runtime-imports.sh depositar-search-web:ci web
-fi
-if [[ "$fixture_mode" == produce ]]; then
+}
+
+if [[ "$job" == private-website-fixture ]]; then
+  build_images
   exit 0
 fi
-if [[ "$suite" == all || "$suite" == oss || "$suite" == oss-policy || "$suite" == oss-policy-common ]]; then
-  begin_phase intranet-entry-runtime
-  pytest_selection --web-intranet
-  DEPOSITAR_TEST_INTRANET_WEB_RUNTIME=1 \
-    python3 -m pytest -v --durations=25 "${pytest_args[@]}"
-fi
-if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ]]; then
-  # Start the bounded image check and download while other fixtures run.
+browser_image='mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe'
+if [[ "$job" == @(private-website-browser|private-website-oss-policy) ]]; then
+  # Start the bounded image check and download while the other steps run.
   python3 -B scripts/ci/registry.py background-pull "$browser_image" &
   browser_pull_pid=$!
 fi
-if [[ "$suite" != browser && "$suite" != oss-policy-common ]]; then
-  # Exercise actual OSS authentication/counters with a disposable HTTPS identity
-  # provider and a deterministic CPU upstream. No production service or GPU is used.
-  if (( run_common )); then
+if [[ -n "${CI_WEB_FIXTURE_ATTEMPT:-}" ]]; then
+  bash scripts/ci/web-fixture.sh load "$job"
+fi
+case "$job" in
+  private-website-browser)
+    if [[ -n "${CI_WEB_VISUAL_BASE:-}" ]]; then prepare_npm; fi
+    run_browser_fixture "$ci_name" "$project_dir" "$browser_image" "${node_image:-}" "${npm_cache_dir:-}"
+    ;;
+  private-website-oss-policy-common)
+    begin_phase shared-sessions
+    run_shared_sessions "$project_dir"
+    begin_phase intranet-and-bootstrap
+    gateway_image=$(docker image inspect --format '{{.Id}}' depositar-search-web-nginx:ci)
+    DEPOSITAR_TEST_GATEWAY_IMAGE="$gateway_image" bash scripts/ci/run-pytest.sh "$job"
+    ;;
+  *)
+    # Exercise actual OSS authentication/counters with a disposable HTTPS identity
+    # provider and a deterministic CPU upstream. No production service or GPU is used.
     begin_phase public-entry-images
-  fi
-  if [[ "${DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY:-}" == never ]]; then
-    if [[ -z "$browser_pull_pid" ]]; then
-      python3 -B scripts/ci/registry.py background-pull "$browser_image" &
-      browser_pull_pid=$!
-    fi
-  fi
-  DEPOSITAR_WEB_CI_SUITE="$suite" python3 -B -m scripts.ci.web_images
-  if [[ "${DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY:-}" == never ]]; then
-    wait_for_browser_image
-  fi
-  begin_phase public-entry-runtime
-  pytest_selection --web-public-entry "$public_entry"
-  DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" \
-  DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 \
-  DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 DEPOSITAR_TEST_NGINX_CONTAINER=1 \
-    python3 -m pytest -v --durations=25 "${pytest_args[@]}"
-fi
-if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||
-      ( "$suite" == oss-policy-common && "$fixture_mode" == consume ) ]]; then
-  begin_phase shared-sessions
-  run_shared_sessions "$project_dir"
-  begin_phase gateway-bootstrap
-  bootstrap_image_id="$(docker image inspect --format '{{.Id}}' depositar-search-web-nginx:ci)"
-  pytest_selection --web-bootstrap
-  DEPOSITAR_TEST_GATEWAY_IMAGE="$bootstrap_image_id" \
-    python3 -B -m pytest -v --durations=25 "${pytest_args[@]}"
-fi
-if [[ "$suite" == all || "$suite" == browser ]]; then
-  run_browser_fixture "$ci_name" "$project_dir" "$browser_image" "$fixture_mode" "$node_image" "${npm_cache_dir:-}"
-fi
-case "$suite" in
-  all) echo 'Website unit/contract, build, OSS, native bootstrap and real HTTP browser checks passed.' ;;
-  oss) echo 'Website unit/contract, build and OSS runtime checks passed.' ;;
-  oss-policy) echo 'Website unit/contract, build and OSS policy runtime checks passed.' ;;
-  oss-policy-common) echo 'Website common checks and intranet runtime checks passed.' ;;
-  oss-policy-anubis) echo 'OSS Anubis policy runtime checks passed.' ;;
-  oss-policy-native) echo 'OSS native public gateway runtime checks passed.' ;;
-  oss-policy-runtime) echo 'OSS public-entry policy runtime checks passed.' ;;
-  oss-gateway) echo 'Website unit/contract, build and OSS gateway runtime checks passed.' ;;
-  oss-gateway-a) echo 'Website common checks and OSS gateway shard A runtime checks passed.' ;;
-  oss-gateway-b) echo 'Website common checks and OSS gateway shard B runtime checks passed.' ;;
-  browser) echo 'Website unit/contract, build, native bootstrap and real HTTP browser checks passed.' ;;
-  *) ;;
+    python3 -B -m scripts.ci.web_images "$job"
+    if [[ -n "$browser_pull_pid" ]]; then wait_for_browser_image; fi
+    begin_phase public-entry-runtime
+    DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" bash scripts/ci/run-pytest.sh "$job"
+    ;;
 esac

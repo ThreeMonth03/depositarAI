@@ -176,33 +176,6 @@ def container_run_steps():
                     )
 
 
-class TestInventoryTests(unittest.TestCase):
-    def test_every_test_module_is_named_by_a_ci_command(self) -> None:
-        # Collecting the whole tree measures nothing, so the child skips the
-        # coverage tracer that the covered lanes pass to every subprocess.
-        env = {
-            key: value
-            for key, value in os.environ.items()
-            if key not in {"COVERAGE_PROCESS_CONFIG", "COVERAGE_PROCESS_START"}
-        }
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "pytest",
-                "--collect-only",
-                "-q",
-                "--check-test-tiers",
-            ],
-            cwd=ROOT,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        self.assertEqual(0, result.returncode, result.stderr + result.stdout)
-
-
 def pull_request_workflows():
     for path in sorted(WORKFLOWS.iterdir()):
         if path.suffix not in {".yml", ".yaml"}:
@@ -641,36 +614,24 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 self.assertEqual(condition, definition["if"])
 
     def test_scoped_required_checks_finish_successfully_when_unaffected(self):
-        for workflow, job, selector in (
-            ("docs", "build", "docs"),
-            (
-                "observability-offline",
-                "observability-offline",
-                "observability-offline",
-            ),
-        ):
-            with self.subTest(workflow=workflow):
-                steps = workflow_job_steps(workflow)[job]
-                index = next(
-                    i
-                    for i, step in enumerate(steps)
-                    if step.get("id") == "scope"
-                )
-                self.assertNotIn("if", steps[index])
-                self.assertEqual(
-                    f"python3 scripts/ci/changed-scope.py {selector}"
-                    ' >> "$GITHUB_OUTPUT"',
-                    steps[index]["run"],
-                )
-                for step in steps[index + 1 : -1]:
-                    self.assertEqual(
-                        "steps.scope.outputs.run != 'false'", step.get("if")
-                    )
-                report = steps[-1]
-                self.assertEqual(
-                    "steps.scope.outputs.run == 'false'", report.get("if")
-                )
-                self.assertTrue(report["run"].startswith("echo "))
+        steps = workflow_job_steps("docs")["build"]
+        index = next(
+            i for i, step in enumerate(steps) if step.get("id") == "scope"
+        )
+        self.assertNotIn("if", steps[index])
+        self.assertEqual(
+            'python3 scripts/ci/changed-scope.py docs >> "$GITHUB_OUTPUT"',
+            steps[index]["run"],
+        )
+        for step in steps[index + 1 : -1]:
+            self.assertEqual(
+                "steps.scope.outputs.run != 'false'", step.get("if")
+            )
+        report = steps[-1]
+        self.assertEqual(
+            "steps.scope.outputs.run == 'false'", report.get("if")
+        )
+        self.assertTrue(report["run"].startswith("echo "))
 
     def test_image_matrix_only_runs_when_images_are_selected(self) -> None:
         scan = workflow_jobs("container-images")["scan"]
@@ -681,6 +642,19 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         self.assertFalse(scan["strategy"]["fail-fast"])
         self.assertFalse(scan.get("continue-on-error", False))
+
+    def test_steps_that_read_a_built_image_run_only_after_a_build(self):
+        # A scheduled run scans published images and builds nothing for them.
+        conditions = {
+            step["name"]: step.get("if", "").split(" && ")
+            for step in workflow_jobs("container-images")["scan"]["steps"]
+            if "image.id" in workflow_program(step.get("run", ""))
+        }
+        self.assertIn("Build the shipped runtime image", conditions)
+        self.assertLess(1, len(conditions))
+        for name, condition in conditions.items():
+            with self.subTest(step=name):
+                self.assertIn("matrix.dockerfile != ''", condition)
 
     def test_container_image_security_requires_the_selected_scans(self):
         workflow = ROOT / ".github/workflows/container-images.yml"
@@ -1054,6 +1028,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         for job in (
             "core-api",
             "core-host",
+            "core-host-api",
             "core-host-contracts",
             "private-website-fixture",
             "private-website-browser",
@@ -1069,23 +1044,19 @@ class WorkflowSyntaxTests(unittest.TestCase):
     def test_hosted_ci_image_product_tests_run_as_ci(self) -> None:
         jobs = workflow_job_steps("ci")
         coverage_steps = (
-            ("core-host", "core-unit", "python-coverage"),
-            ("core-host", "core-host-tests", "python-coverage"),
-            ("core-host-contracts", "core-host-contracts", "python-coverage"),
-            ("core-host-contracts", "core-host-runtime", "python-coverage"),
-            (
-                "python-coverage",
-                "python-coverage-tests",
-                "python-coverage-checkout",
-            ),
+            ("core-host", ""),
+            ("core-host-api", ""),
+            ("core-host-contracts", ""),
+            ("k3s-offline", "python3 -B -m scripts.ci.offline "),
         )
-        for job, check, shard in coverage_steps:
-            with self.subTest(check=check):
+        for job, wrapper in coverage_steps:
+            with self.subTest(job=job):
                 step = next(
-                    step for step in jobs[job] if step.get("id") == check
+                    step for step in jobs[job] if step.get("id") == job
                 )
                 self.assertEqual(
-                    f"bash scripts/ci/run-as-ci-user.sh {shard} {{0}}",
+                    f"{wrapper}bash scripts/ci/run-as-ci-user.sh "
+                    "python-coverage {0}",
                     step["shell"],
                 )
 
@@ -1193,8 +1164,8 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
             owner,
             "node-base",
         ]
-        self.assertIn(f"node_base=$(python3 {' '.join(lookup)})", web)
-        self.assertIn('node_image="mirror.gcr.io/library/$node_base"', web)
+        command = f"$(python3 {' '.join(lookup)})"
+        self.assertIn(f'node_image="mirror.gcr.io/library/{command}"', web)
         resolved = subprocess.check_output(
             [sys.executable, *lookup], cwd=ROOT, text=True, timeout=10
         )
@@ -1215,7 +1186,7 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         for job, gate in (
             (
                 ci["core-host-docker"],
-                "bash scripts/ci/test-integration.sh runtime-docker",
+                "bash scripts/ci/run-pytest.sh core-host-docker",
             ),
             *(
                 (
@@ -1419,7 +1390,6 @@ class WebsiteAggregateTests(unittest.TestCase):
 
     def test_website_suites_use_the_same_run_fixture_artifact(self):
         producer = self.jobs["private-website-fixture"]
-        self.assertIn("CI_WEB_FIXTURE_MODE: produce", producer)
         self.assertIn("name: ${{ steps.images.outputs.artifact }}", producer)
         self.assertIn(
             "run: bash scripts/ci/ci.sh website-fixture-export", producer
@@ -1447,16 +1417,7 @@ class WebsiteAggregateTests(unittest.TestCase):
                 self.assertEqual(
                     website["env"]["CI_WEB_FIXTURE_ATTEMPT"], attempt
                 )
-                self.assertEqual(
-                    website["env"]["CI_WEB_FIXTURE_MODE"], "consume"
-                )
                 self.assertLess(steps.index(download), steps.index(website))
-
-    def test_anubis_fixture_gets_locked_browser_dependencies(self):
-        block = self.jobs["private-website-oss-policy"]
-        self.assertIn(
-            "DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY: never", block
-        )
 
     def test_affected_and_unaffected_cases_have_distinct_reports(
         self,
@@ -1751,23 +1712,25 @@ class WebsiteAggregateTests(unittest.TestCase):
 CORE_JOBS = (
     ("core-source", "SOURCE"),
     ("core-host", "HOST"),
+    ("core-host-api", "HOST_API"),
     ("core-host-contracts", "HOST_CONTRACTS"),
     ("core-api", "API"),
 )
 
 
 CORE_PHASES = (
+    ("core-host", "core-host", "bash scripts/ci/run-pytest.sh core-host"),
     (
-        "core-host",
-        "core-host-tests",
-        "bash scripts/ci/test-integration.sh core-offline",
+        "core-host-api",
+        "core-host-api",
+        "bash scripts/ci/run-pytest.sh core-host-api",
     ),
     (
         "core-host-contracts",
-        "core-host-runtime",
-        "bash scripts/ci/test-integration.sh runtime-offline",
+        "core-host-contracts",
+        "bash scripts/ci/run-pytest.sh core-host-contracts",
     ),
-    ("core-api", "check", "bash scripts/test-search-api.sh"),
+    ("core-api", "check", "bash scripts/ci/check-api-image.sh"),
 )
 
 STATIC_GATE_JOBS = (
@@ -1835,7 +1798,7 @@ class CoreAggregateTests(unittest.TestCase):
     ):
         validate = self.jobs["validate"]
         self.assertIn(
-            "needs: [lint, core-source, core-host, "
+            "needs: [lint, core-source, core-host, core-host-api, "
             "core-host-contracts, core-host-docker, core-api, "
             "web-static, image-policy, k3s-offline, python-coverage, "
             "prepare-ci-image]",
@@ -1903,12 +1866,6 @@ class CoreAggregateTests(unittest.TestCase):
             self.assertLess(
                 job["steps"].index(proof), job["steps"].index(check)
             )
-        api = self.jobs["core-api"]
-        self.assertIn("API_IMAGE_IDS: ${{ steps.images.outputs.ids }}", api)
-        self.assertLess(
-            api.index("run: bash scripts/ci/ci.sh api-images"),
-            api.index("run: bash scripts/ci/ci.sh core-api"),
-        )
         for block in (self.results, self.identity):
             self.assertEqual(
                 0, self.execute(block, self.environment()).returncode

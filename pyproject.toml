@@ -100,7 +100,10 @@ ignore_imports = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-config --strict-markers -p no:cacheprovider"
+# -m deselects the tests that start containers, unless a command names a job.
+addopts = "--strict-config --strict-markers -p no:cacheprovider -m 'not docker'"
+# pytest skips folders such as build/ by default, which would hide their tests.
+norecursedirs = []
 xfail_strict = true
 filterwarnings = [
     "error",
@@ -108,6 +111,7 @@ filterwarnings = [
     'ignore:^This process \(pid=[0-9]+\) is multi-threaded, use of fork\(\) may lead to deadlocks in the child\.$:DeprecationWarning:^search\.operations\.model_integrity$',
 ]
 markers = [
+    "docker(job): starts containers; only this job in scripts/ci/jobs.toml runs it",
     "unit: fast checkout tests",
     "integration: checkout contracts and runtime fixtures",
     "image: tests selected for a built image",

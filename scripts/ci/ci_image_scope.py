@@ -115,7 +115,6 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
         "pull_request": event == "pull_request",
         "website": "private-website" in scoped_jobs,
         "docs": "docs" in scoped_jobs,
-        "observability-offline": "observability-offline" in scoped_jobs,
         "skipped_images": bool(skipped) and event == "pull_request",
     }
     return {

@@ -7,12 +7,12 @@ a stand-in plays Anubis's verdict. No Redis, Anubis, website or GPU is used.
 """
 
 import json
-import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+import pytest
 
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
@@ -21,12 +21,11 @@ from search.operations.deployment.public_entry.profile import (
 from search.operations.shared.paths import repository_root
 from tests.support.public_entry_compose import render_public_entry
 
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
-
+pytestmark = [
+    pytest.mark.web,
+    pytest.mark.oss_policy_runtime,
+    pytest.mark.docker(job="private-website-oss-policy-runtime"),
+]
 
 ROOT = repository_root()
 SOURCE = "/source/tests/integration/public_entry"
@@ -187,10 +186,6 @@ def render_fixture():
     return edge, routes
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME") == "1",
-    "explicit isolated Docker opt-in required",
-)
 class ChallengeEdgeRuntimeTests(unittest.TestCase):
     def test_guest_identity_needs_a_verified_pass_and_a_trusted_network(self):
         edge, routes = render_fixture()

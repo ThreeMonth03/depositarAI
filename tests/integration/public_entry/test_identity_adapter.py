@@ -1,7 +1,6 @@
 """Opt-in pinned OpenResty adapter checks without networks, Redis or a GPU."""
 
 import json
-import os
 import subprocess
 import unittest
 
@@ -14,16 +13,16 @@ from search.operations.deployment.public_entry.profile import (
 from search.operations.shared.paths import repository_root
 from tests.support.public_entry.networks import CLIENT_NETWORKS
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
+pytestmark = [
+    pytest.mark.web,
+    pytest.mark.oss_policy_runtime,
+    pytest.mark.docker(job="private-website-oss-policy-runtime"),
+]
 
 
 ROOT = repository_root()
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME") == "1",
-    "explicit isolated Docker opt-in required",
-)
 class IdentityAdapterRuntimeTests(unittest.TestCase):
     def test_real_lua_identity_and_bounded_quota_response(self):
         audit_dicts = "\n".join(

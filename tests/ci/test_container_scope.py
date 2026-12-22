@@ -64,6 +64,15 @@ class ScopeTests(unittest.TestCase):
             ("deploy/docker/opensearch/.dockerignore", {"opensearch-search"}),
             ("deploy/docker/extractor/log4j2.xml", {"resource-extractor"}),
             (
+                "tests/integration/documents/test_extractor.py",
+                {"resource-extractor"},
+            ),
+            # The extractor client imports this shared module.
+            (
+                "search/operations/shared/bounded_process.py",
+                {"resource-extractor"},
+            ),
+            (
                 str(container_inventory.OBSERVABILITY),
                 {
                     "observability-alloy",

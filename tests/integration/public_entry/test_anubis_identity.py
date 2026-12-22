@@ -251,6 +251,7 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
             raise AssertionError("isolated Anubis networks remain")
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class RealAnubisIdentityTests(AnubisRuntimeFixture):
     @classmethod
     def configure_website(cls, root, services):
@@ -297,7 +298,7 @@ class RealAnubisIdentityTests(AnubisRuntimeFixture):
             self.assertNotIn("client_ip", event)
         self.assertNotIn('"event":"abuse_block_started"', lines.stdout)
         if shutil.which("alloy") and shutil.which("loki"):
-            from tests.integration.public_entry.test_abuse_alerts import (
+            from tests.integration.observability.test_abuse_alerts import (
                 AbuseAlertFixture,
             )
 
@@ -630,6 +631,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
                 return response.status, json.load(response)
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class NativePublicTraceTests(NativePublicGatewayFixture):
     @classmethod
     def configure_release_bffs(cls, root, services, base):
@@ -737,6 +739,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         return json.loads(path.read_text(encoding="utf-8"))
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class NativePublicKeepaliveTests(NativePublicGatewayFixture):
     publish_entry = True
 
@@ -887,6 +890,7 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
 
 
 @pytest.mark.oss_policy_move_native
+@pytest.mark.docker(job="private-website-oss-policy-native")
 class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
     @classmethod
     def profile_overrides(cls, root):
@@ -1185,6 +1189,7 @@ class OfficeGatewayFixture(NativePublicGatewayFixture):
 
 
 @pytest.mark.oss_policy_native
+@pytest.mark.docker(job="private-website-oss-policy-native")
 class NativePublicGatewayTests(OfficeGatewayFixture):
     def test_origin_requires_source_and_approved_certificate(self):
         vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()
@@ -1360,6 +1365,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
 
 @pytest.mark.oss_policy_runtime
 @pytest.mark.oss_policy_move_gateway
+@pytest.mark.docker(job="private-website-oss-gateway")
 class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
     @contextmanager
     def monitor_office_edge(self):
@@ -1797,6 +1803,7 @@ class OfficeAuditFixture(OfficeGatewayFixture):
         self.assertFalse(logs.stdout or logs.stderr, "Anubis emitted logs")
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class OfficeAnubisLoggingMutationTests(OfficeAuditFixture):
     @classmethod
     def configure_website(cls, root, services):
@@ -1812,6 +1819,7 @@ class OfficeAnubisLoggingMutationTests(OfficeAuditFixture):
         self.assertIn('"msg":"challenge failed"', logs.stderr)
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class OfficeAbuseTests(OfficeAuditFixture):
     @classmethod
     def profile_overrides(cls, root):
@@ -1975,6 +1983,7 @@ class OfficeAbuseTests(OfficeAuditFixture):
         )
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class OfficeRollbackAuditTests(OfficeAuditFixture):
     @classmethod
     def configure_release_bffs(cls, root, services, base):

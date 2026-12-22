@@ -24,8 +24,8 @@ BODY = (
 MANIFEST = (
     '[jobs.lint]\nworkflow = "ci"\ncontainer = false\n'
     'environment = "ci-image"\ncommand = "make lint"\n'
-    'suites = ["unittest/hosted"]\n'
-    'local = { command = "make lint", suites = ["pytest/fixture"] }'
+    'suites = ["pytest/fixture"]\n'
+    'local = { command = "make lint" }'
 )
 LOCAL_JOBS = tomllib.loads(MANIFEST)["jobs"]
 
@@ -270,7 +270,7 @@ def fake(tmp_path, monkeypatch):
             "lint": {
                 "result": "pass",
                 "test_counts": {
-                    "pytest": {"selected": 2, "executed": 1, "skipped": 1}
+                    "pytest": {"selected": 2, "executed": 2, "skipped": 0}
                 },
             },
             "network-probe": {"result": "pass"},
@@ -549,6 +549,11 @@ def test_receipt_refused(fake, capsys, field, value):
         {
             "test_counts": {
                 "pytest": {"selected": 2, "executed": 1, "skipped": 0}
+            }
+        },
+        {
+            "test_counts": {
+                "pytest": {"selected": 2, "executed": 1, "skipped": 1}
             }
         },
         {

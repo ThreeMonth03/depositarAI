@@ -45,33 +45,21 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
-      - name: Select affected specialist gate
-        id: scope
-        env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/changed-scope.py observability-offline >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
-        if: steps.scope.outputs.run != 'false'
         with:
           environment-key: ${{ needs.prepare-ci-image.outputs.environment_key }}
       - name: Lint the observability chart
         id: observability-lint
-        if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/ci.sh observability-lint
-      - name: Validate with networking disabled
-        id: observability-chart
-        shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh {0}
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/ci.sh observability-chart
-      - name: Test the producer pipeline and alert queries offline
+      - name: Test the chart and the alert rules with networking disabled
         id: observability-offline
-        shell: bash scripts/ci/run-as-ci-user.sh {0}
-        if: steps.scope.outputs.run != 'false'
+        shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh {0}
         run: bash scripts/ci/ci.sh observability-offline
-      - name: Report unaffected gate
-        if: steps.scope.outputs.run == 'false'
-        run: echo 'No observability input changed.'
+      # Loki and Alloy listen on the loopback address.
+      - name: Test the producer pipeline and the alert queries
+        id: observability-producers
+        shell: bash scripts/ci/run-as-ci-user.sh {0}
+        run: bash scripts/ci/ci.sh observability-producers
 
   prepare-ci-image:
     needs: main-mode

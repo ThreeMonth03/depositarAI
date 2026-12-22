@@ -133,7 +133,7 @@ jobs:
       - *restore-ci-env
       - *provision-ci-env
       - *save-ci-env
-      - name: Validate the image policy and inventory
+      - name: Validate the image inventory
         id: image-policy
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -148,21 +148,6 @@ jobs:
       - name: Lint the k3s chart
         id: k3s-lint
         run: bash scripts/ci/ci.sh k3s-lint
-
-  k3s-offline:
-    needs: prepare-ci-image
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    permissions: *ci-image-read
-    container: *ci-image
-    steps:
-      - *checkout-ci-image-source
-      - *restore-ci-env
-      - *provision-ci-env
-      - name: Run fixtures with networking disabled
-        id: k3s-fixtures
-        shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh {0}
-        run: bash scripts/ci/ci.sh k3s-fixtures
 
   core-source:
     if: github.event.pull_request.draft != true
@@ -229,7 +214,7 @@ jobs:
     outputs:
       source_sha: *source_sha
       source_tree: *source_tree
-      gate_outcome: ${{ steps.core-host-tests.outcome }}
+      gate_outcome: ${{ steps.core-host.outcome }}
     steps:
       - *checkout-ci-image-source
       - *restore-ci-env
@@ -254,25 +239,15 @@ jobs:
           printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
           printf 'runner_temp=%s\n' "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
           printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Run checkout unit tests
-        id: core-unit
+      - name: Run the product tests
+        id: core-host
         shell: &core-image-shell bash scripts/ci/run-as-ci-user.sh python-coverage {0}
         # In a container job, runner.temp is the host path, and the runner maps
         # only a leading host prefix of each value. Use the runtime RUNNER_TEMP
         # that the source step records.
         env: &core-coverage
           COVERAGE_FILE: ${{ github.event_name == 'pull_request' && format('{0}/python-coverage/coverage', steps.source.outputs.runner_temp) || '' }}
-        run: bash scripts/ci/ci.sh core-unit
-      - name: Run offline geo maintenance tests
-        id: geo-maintenance
-        shell: *core-image-shell
-        env: *core-coverage
-        run: bash scripts/ci/ci.sh geo-maintenance
-      - name: Run offline host tests
-        id: core-host-tests
-        shell: *core-image-shell
-        env: *core-coverage
-        run: bash scripts/ci/ci.sh core-host-tests
+        run: bash scripts/ci/ci.sh core-host
       - &upload-python-coverage
         name: Upload Python coverage data
         if: github.event_name == 'pull_request'
@@ -287,6 +262,29 @@ jobs:
           overwrite: true
           retention-days: 7
 
+  core-host-api:
+    needs: *source-and-image
+    runs-on: ubuntu-24.04
+    permissions: *ci-image-read
+    container: *ci-image
+    timeout-minutes: 15
+    outputs:
+      source_sha: *source_sha
+      source_tree: *source_tree
+      gate_outcome: ${{ steps.core-host-api.outcome }}
+    steps:
+      - *checkout-ci-image-source
+      - *restore-ci-env
+      - *provision-ci-env
+      - *save-ci-env
+      - *require-core-source
+      - name: Run the search API tests
+        id: core-host-api
+        shell: *core-image-shell
+        env: *core-coverage
+        run: bash scripts/ci/ci.sh core-host-api
+      - *upload-python-coverage
+
   core-host-contracts:
     needs: *source-and-image
     runs-on: ubuntu-24.04
@@ -296,23 +294,36 @@ jobs:
     outputs:
       source_sha: *source_sha
       source_tree: *source_tree
-      gate_outcome: ${{ steps.core-host-runtime.outcome }}
+      gate_outcome: ${{ steps.core-host-contracts.outcome }}
     steps:
       - *checkout-ci-image-source
       - *restore-ci-env
       - *provision-ci-env
       - *save-ci-env
       - *require-core-source
-      - name: Run host contract tests
+      - name: Run the CI tests
         id: core-host-contracts
         shell: *core-image-shell
         env: *core-coverage
         run: bash scripts/ci/ci.sh core-host-contracts
-      - name: Run offline runtime tests
-        id: core-host-runtime
-        shell: *core-image-shell
+      - *upload-python-coverage
+
+  k3s-offline:
+    needs: *source-and-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions: *ci-image-read
+    container: *ci-image
+    steps:
+      - *checkout-ci-image-source
+      - *restore-ci-env
+      - *provision-ci-env
+      - *require-core-source
+      - name: Run the tests with networking disabled
+        id: k3s-offline
+        shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh python-coverage {0}
         env: *core-coverage
-        run: bash scripts/ci/ci.sh core-host-runtime
+        run: bash scripts/ci/ci.sh k3s-offline
       - *upload-python-coverage
 
   core-host-docker:
@@ -336,9 +347,9 @@ jobs:
         # Load the action from the exact source checkout under a read-only token.
         uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
       - name: Run Docker runtime tests
-        id: core-host-runtime-docker
+        id: core-host-docker
         env: *core-coverage
-        run: bash scripts/ci/ci.sh core-host-runtime-docker
+        run: bash scripts/ci/ci.sh core-host-docker
       - *upload-python-coverage
 
   core-api:
@@ -372,16 +383,11 @@ jobs:
         timeout-minutes: 2
         continue-on-error: true
         run: bash scripts/ci/ci.sh api-builder
-      - name: Verify API images
-        id: images
+      - name: Build and check the API image
+        id: check
         env:
           CI_API_BUILDER: ${{ steps.api-builder.outputs.name }}
           CI_API_LAYER_CACHE: ${{ runner.temp }}/depositar-api-layer-cache
-        run: bash scripts/ci/ci.sh api-images
-      - name: Run API code tests
-        id: check
-        env:
-          API_IMAGE_IDS: ${{ steps.images.outputs.ids }}
         run: bash scripts/ci/ci.sh core-api
       - name: Export API BuildKit layers
         id: api-cache-export
@@ -403,7 +409,7 @@ jobs:
 
   python-coverage:
     if: github.event_name == 'pull_request'
-    needs: [core-host, core-host-contracts, core-host-docker, prepare-ci-image]
+    needs: [core-host, core-host-api, core-host-contracts, core-host-docker, k3s-offline, prepare-ci-image]
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
     container: *ci-image
@@ -412,16 +418,11 @@ jobs:
       - *checkout-ci-image-source
       - *restore-ci-env
       - *provision-ci-env
-      - name: Download host coverage data
+      - name: Download the coverage data of each test job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: python-coverage-*
           path: ${{ runner.temp }}/python-coverage-shards
-      - name: Measure CPU-only checkout tests
-        id: python-coverage-tests
-        # Product tests refuse root; the container starts as root.
-        shell: bash scripts/ci/run-as-ci-user.sh python-coverage-checkout {0}
-        run: bash scripts/ci/ci.sh python-coverage-tests
       - name: Publish total and changed-line coverage
         id: python-coverage
         env:
@@ -441,7 +442,7 @@ jobs:
   validate:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'validate (draft)' || 'validate' }}
-    needs: [lint, core-source, core-host, core-host-contracts, core-host-docker, core-api, web-static, image-policy, k3s-offline, python-coverage, prepare-ci-image]
+    needs: [lint, core-source, core-host, core-host-api, core-host-contracts, core-host-docker, core-api, web-static, image-policy, k3s-offline, python-coverage, prepare-ci-image]
     if: >-
       always() && github.event.pull_request.draft != true &&
       (github.event_name != 'push' || needs.prepare-ci-image.result != 'skipped')
@@ -458,6 +459,7 @@ jobs:
           LINT_RESULT: ${{ needs.lint.result }}
           SOURCE_RESULT: ${{ needs.core-source.result }}
           HOST_RESULT: ${{ needs.core-host.result }}
+          HOST_API_RESULT: ${{ needs.core-host-api.result }}
           HOST_CONTRACTS_RESULT: ${{ needs.core-host-contracts.result }}
           HOST_DOCKER_RESULT: ${{ needs.core-host-docker.result }}
           API_RESULT: ${{ needs.core-api.result }}
@@ -471,6 +473,7 @@ jobs:
           test "$LINT_RESULT" = success
           test "$SOURCE_RESULT" = success
           test "$HOST_RESULT" = success
+          test "$HOST_API_RESULT" = success
           test "$HOST_CONTRACTS_RESULT" = success
           test "$HOST_DOCKER_RESULT" = success
           test "$API_RESULT" = success
@@ -490,10 +493,13 @@ jobs:
           SOURCE_SOURCE_SHA: ${{ needs.core-source.outputs.source_sha }}
           SOURCE_SOURCE_TREE: ${{ needs.core-source.outputs.source_tree }}
           HOST_GATE_OUTCOME: ${{ needs.core-host.outputs.gate_outcome }}
+          HOST_API_GATE_OUTCOME: ${{ needs.core-host-api.outputs.gate_outcome }}
           HOST_CONTRACTS_GATE_OUTCOME: ${{ needs.core-host-contracts.outputs.gate_outcome }}
           HOST_SOURCE_SHA: ${{ needs.core-host.outputs.source_sha }}
+          HOST_API_SOURCE_SHA: ${{ needs.core-host-api.outputs.source_sha }}
           HOST_CONTRACTS_SOURCE_SHA: ${{ needs.core-host-contracts.outputs.source_sha }}
           HOST_SOURCE_TREE: ${{ needs.core-host.outputs.source_tree }}
+          HOST_API_SOURCE_TREE: ${{ needs.core-host-api.outputs.source_tree }}
           HOST_CONTRACTS_SOURCE_TREE: ${{ needs.core-host-contracts.outputs.source_tree }}
           API_GATE_OUTCOME: ${{ needs.core-api.outputs.gate_outcome }}
           API_SOURCE_SHA: ${{ needs.core-api.outputs.source_sha }}
@@ -556,7 +562,6 @@ jobs:
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
-          CI_WEB_FIXTURE_MODE: produce
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
         run: bash scripts/ci/ci.sh private-website-fixture
       - name: Export website fixtures
@@ -619,11 +624,10 @@ jobs:
         if: steps.scope.outputs.run != 'false'
         # Load the action from the exact source checkout under a read-only token.
         uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-      - name: Common website checks, intranet runtime, shared sessions and native bootstrap
+      - name: Intranet runtime, native bootstrap and shared session tests
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
-          CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: bash scripts/ci/ci.sh private-website-oss-policy-common
       - *report-unaffected-website
@@ -667,8 +671,6 @@ jobs:
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
-          DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY: never
-          CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: bash scripts/ci/ci.sh private-website-oss-policy
       - *report-unaffected-website
@@ -693,7 +695,6 @@ jobs:
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
-          CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: bash scripts/ci/ci.sh private-website-oss-policy-native
       - *report-unaffected-website
@@ -718,7 +719,6 @@ jobs:
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
-          CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: bash scripts/ci/ci.sh private-website-oss-policy-runtime
       - *report-unaffected-website
@@ -743,7 +743,6 @@ jobs:
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
-          CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: bash scripts/ci/ci.sh private-website-oss-gateway
       - *report-unaffected-website
@@ -768,7 +767,6 @@ jobs:
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
-          CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: bash scripts/ci/ci.sh private-website-oss-gateway-b
       - *report-unaffected-website
@@ -799,7 +797,6 @@ jobs:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
           CI_WEB_VISUAL_BASE: ${{ github.event.pull_request.base.sha }}
           CI_WEB_BROWSER_WORKERS: '4'
-          CI_WEB_FIXTURE_MODE: consume
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: bash scripts/ci/ci.sh private-website-browser
       - name: Upload fixture screenshot comparisons

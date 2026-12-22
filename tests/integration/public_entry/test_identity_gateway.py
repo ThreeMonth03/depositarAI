@@ -10,7 +10,11 @@ import pytest
 
 from tests.integration.public_entry import test_runtime as runtime_fixture
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_b]
+pytestmark = [
+    pytest.mark.web,
+    pytest.mark.oss_gateway_b,
+    pytest.mark.docker(job="private-website-oss-gateway-b"),
+]
 
 
 # Only synthetic credentials in the disposable probe container are accessed.

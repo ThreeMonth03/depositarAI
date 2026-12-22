@@ -30,15 +30,15 @@ from tests.support.public_entry.fixture import BROWSER_HEADERS
 from tests.support.public_entry_antibot import render_antibot
 from tests.support.public_entry_images import PROBE_IMAGE
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
+pytestmark = [
+    pytest.mark.web,
+    pytest.mark.oss_policy_anubis,
+    pytest.mark.docker(job="private-website-oss-policy"),
+]
 
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_ANTIBOT_RUNTIME") == "1",
-    "real Anubis acceptance requires explicit isolated CPU test opt-in",
-)
 class AntibotRuntimeTests(unittest.TestCase):
     def command(self, *argv, timeout=45):
         result = subprocess.run(
@@ -92,9 +92,7 @@ class AntibotRuntimeTests(unittest.TestCase):
         )
 
     def check_browser_assets(self):
-        image = os.environ.get("DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE")
-        if not image:
-            return
+        image = os.environ["DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE"]
         web = runtime_fixture.ROOT / "web"
         script = Path(__file__).with_name("anubis_assets.cjs").read_text()
         container = self.project + "-browser"
@@ -106,9 +104,7 @@ class AntibotRuntimeTests(unittest.TestCase):
                 "--name",
                 container,
                 "--pull",
-                os.getenv(
-                    "DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY", "missing"
-                ),
+                "never",
                 "--network",
                 f"{self.project}_{NETWORK}",
                 "--user",

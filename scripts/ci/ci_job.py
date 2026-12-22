@@ -23,8 +23,8 @@ MANIFEST = Path("scripts/ci/jobs.toml")
 TEST_RUNNERS = ("pytest", "unittest", "node", "playwright")
 COUNT_FIELDS = ("selected", "executed", "skipped")
 PROOF = re.compile(
-    rf"CI_TEST_PROOF ({'|'.join(TEST_RUNNERS)}) ([a-z0-9-]+)"
-    r" (\d+) (\d+) (\d+) (\d+)"
+    rf"CI_TEST_PROOF ({'|'.join(TEST_RUNNERS)}) ([\w.-]+)"
+    r" (\d+) (\d+) (\d+)"
 )
 
 
@@ -55,13 +55,13 @@ def prepare_environment(job: dict, *, local: bool) -> None:
 
 
 def count_errors(key: str, counts: list[int]) -> Iterable[str]:
-    selected, executed, skipped, reasonless = counts
+    selected, executed, skipped = counts
     if not selected:
         yield f"{key} selected zero tests"
     if executed + skipped != selected:
         yield f"{key} executed plus skipped differs from selected"
-    if reasonless:
-        yield f"{key} reported {reasonless} skips without a reason"
+    if skipped:
+        yield f"{key} skipped {skipped} tests"
 
 
 def count_tests(
@@ -87,7 +87,7 @@ def count_tests(
         values = list(map(int, counts))
         errors.extend(count_errors(key, values))
         total = totals.setdefault(runner, dict.fromkeys(COUNT_FIELDS, 0))
-        for field, count in zip(total, values[:3], strict=True):
+        for field, count in zip(total, values, strict=True):
             total[field] += count
     errors.extend(f"missing suite {key}" for key in sorted(set(suites) - seen))
     return totals, errors
@@ -116,8 +116,8 @@ def run_job(argv: list[str], suites: list[str]) -> int:
         print(f"test execution proof: {error}", file=sys.stderr)
     if errors:
         print(
-            "Fix: restore the declared test commands and their proof options, "
-            "check test selection, and give every skip a reason.",
+            "Fix: run every selected test. Give a skipped test what it needs, "
+            "or delete it. Restore a missing test command.",
             file=sys.stderr,
         )
     return status or int(bool(errors))
@@ -128,7 +128,7 @@ def invocation(job: dict, *, local: bool) -> dict:
     entry = job.get("local", job) if local else job
     return {
         "command": entry.get("command"),
-        "suites": entry.get("suites", job.get("suites", [])),
+        "suites": job.get("suites", []),
     }
 
 

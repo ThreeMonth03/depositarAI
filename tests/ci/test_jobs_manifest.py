@@ -172,10 +172,10 @@ def test_manifest_covers_hosted_check_steps_in_both_directions():
 def test_migrated_core_and_k3s_checks_use_the_same_local_command():
     jobs = manifest(ROOT)
     for name in (
-        "core-unit",
-        "core-host-tests",
+        "core-host",
+        "core-host-api",
         "core-host-contracts",
-        "core-host-runtime",
+        "k3s-offline",
         "k3s-lint",
     ):
         entry = jobs[name]

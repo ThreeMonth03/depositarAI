@@ -1,16 +1,17 @@
 """Simulate the website CI python client in shell tests."""
 
 import os
-import signal
 import sys
 import time
+from pathlib import Path
 
 from tests.support.website_ci_client import (
     arguments,
+    fail_here,
+    job,
     mode,
     record,
-    root,
-    suite,
+    start_work,
     wait_for_marker,
 )
 
@@ -25,62 +26,52 @@ def arm_pull_budget(collect):
     return collect_with_fixture_budget
 
 
+def background_pull():
+    from scripts.ci import registry
+
+    assert registry.PULL_TIMEOUT == 180
+    if mode == "cached":
+        # Expire a hung inspect before the outer shell test times out.
+        registry.PULL_TIMEOUT = 5
+    else:
+        # Start the fixture deadline after the fake pull has started.
+        registry._collect = arm_pull_budget(registry._collect)
+    sys.exit(registry._background_pull(arguments[3:]))
+
+
+def pull_job_images():
+    from scripts.ci import registry, web_images
+
+    if job == "private-website-oss-policy":
+        start_work()
+        fail_here()
+    registry._Budget.sleep = lambda self, delay: None
+    sys.exit(web_images.pull_job_images(arguments[-1]))
+
+
+def prepare_sessions():
+    from scripts.ci import registry
+    from scripts.ci.web_sessions import prepare
+
+    registry._Budget.sleep = lambda self, delay: None
+    prepare(Path(arguments[3]), arguments[4])
+
+
 if __name__ == "__main__":
     record("python")
-    if arguments[:3] == [
-        "-B",
-        "scripts/ci/registry.py",
-        "background-pull",
-    ] and mode in {"cached", "timeout", "stubborn-timeout"}:
-        from scripts.ci import registry
-
-        assert registry.PULL_TIMEOUT == 180
-        if mode == "cached":
-            # Expire a hung inspect before the outer shell test times out.
-            registry.PULL_TIMEOUT = 5
-        else:
-            # Start the fixture deadline after the fake pull has started.
-            registry._collect = arm_pull_budget(registry._collect)
-        sys.exit(registry._background_pull(arguments[3:]))
-    if arguments[:2] == ["-B", "scripts/ci/registry.py"]:
-        os.execv(sys.executable, [sys.executable, *arguments])
-    if arguments == ["-B", "-m", "scripts.ci.web_images"]:
-        from scripts.ci import registry
-        from scripts.ci.web_images import pull_suite_images
-
-        registry._Budget.sleep = lambda self, delay: None
-        sys.exit(pull_suite_images(os.environ["DEPOSITAR_WEB_CI_SUITE"]))
+    module = arguments[2] if arguments[:2] == ["-B", "-m"] else ""
+    registry_action = arguments[:2] == ["-B", "scripts/ci/registry.py"]
     if (
-        arguments[:3] == ["-B", "-m", "scripts.ci.web_sessions"]
-        and mode == "redis-client"
+        registry_action
+        and arguments[2] == "background-pull"
+        and mode in {"cached", "timeout", "stubborn-timeout"}
     ):
-        from pathlib import Path
-
-        from scripts.ci import registry
-
-        registry._Budget.sleep = lambda self, delay: None
-        from scripts.ci.web_sessions import prepare
-
-        prepare(Path(arguments[3]), arguments[4])
-        sys.exit(0)
-    if mode == "contract-failure" and "web_contract" in arguments:
-        sys.exit(17)
-    is_oss = any(item.startswith("oss_") for item in arguments)
-    is_bootstrap = "web_bootstrap" in arguments
-    if is_oss or (suite == "browser" and is_bootstrap):
-        (root / "work-started").touch()
-        if suite in {"all", "browser"} and mode not in {
-            "cached",
-            "redis-client",
-        }:
-            wait_for_marker("pull-pid")
-        if mode == "early-failure":
-            sys.exit(19)
-        signals = {"signal-term": signal.SIGTERM, "signal-int": signal.SIGINT}
-        if mode in signals:
-            os.kill(os.getppid(), signals[mode])
-            sys.exit(0)
-    if arguments == ["-"] or arguments[:1] == [
-        "scripts/validate_search_web.py"
-    ]:
-        sys.stdin.read()
+        background_pull()
+    if registry_action or module == "search.operations.dockerfile":
+        os.execv(sys.executable, [sys.executable, *arguments])
+    if module == "scripts.ci.web_images":
+        pull_job_images()
+    if module == "scripts.ci.web_sessions" and mode == "redis-client":
+        prepare_sessions()
+    if module == "pytest":
+        fail_here()

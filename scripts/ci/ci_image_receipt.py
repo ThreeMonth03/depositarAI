@@ -88,7 +88,8 @@ def validate_lane_counts(name: str, result: str, counts: object) -> None:
         not counts
         or any(
             not values["selected"]
-            or values["selected"] != values["executed"] + values["skipped"]
+            or values["selected"] != values["executed"]
+            or values["skipped"]
             for values in counts.values()
         )
     ):
@@ -102,7 +103,7 @@ def validate_test_counts(lanes: dict, local_jobs: dict | None) -> None:
         if local_jobs is None or lane["result"] != "pass":
             continue
         job = local_jobs.get(name, {})
-        suites = job.get("local", job).get("suites", job.get("suites", []))
+        suites = job.get("suites", [])
         runners = {suite.split("/", 1)[0] for suite in suites}
         if lane.get("test_counts", {}).keys() != runners:
             raise ValueError(

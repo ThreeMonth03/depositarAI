@@ -17,7 +17,7 @@ from tests.deployment.observability.test_chart import (
     render,
     workload,
 )
-from tests.integration.public_entry.test_image_filesystem_alerts import (
+from tests.deployment.observability.test_image_filesystem_alerts import (
     PROMTOOL,
 )
 

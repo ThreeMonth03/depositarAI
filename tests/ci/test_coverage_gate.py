@@ -155,7 +155,12 @@ def test_local_report_combines_bound_shards_and_returns_gate_status(tmp_path):
     script = repository_root() / "scripts/ci/report-python-coverage.sh"
     shards = [
         tmp_path / f"local-{lane}"
-        for lane in ("core-unit", "core-host-tests", "python-coverage-tests")
+        for lane in (
+            "core-host",
+            "core-host-api",
+            "core-host-contracts",
+            "k3s-offline",
+        )
     ]
     for shard in shards:
         shard.mkdir(parents=True, exist_ok=True)

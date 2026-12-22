@@ -1,0 +1,202 @@
+"""Check that a test's folder and marker decide which CI job runs it."""
+
+import os
+import subprocess
+from collections import Counter
+
+import pytest
+import tomllib
+
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.unit
+
+ROOT = repository_root()
+SUITES = [
+    (*suite.split("/", 1), job["container"])
+    for job in tomllib.loads(
+        (ROOT / "scripts/ci/jobs.toml").read_text(encoding="utf-8")
+    )["jobs"].values()
+    for suite in job.get("suites", ())
+]
+FOLDER_JOBS = [
+    name for kind, name, docker in SUITES if kind == "pytest" and not docker
+]
+DOCKER_JOBS = [
+    name for kind, name, docker in SUITES if kind == "pytest" and docker
+]
+IN_IMAGE = {name for kind, name, _ in SUITES if kind == "unittest"}
+PASSING = "def test_probe(): pass\n"
+DOCKER = "\n".join(("import pytest", "@pytest.mark.docker({})", PASSING))
+# No file below is registered anywhere. A folder named build is no exception.
+FILES = {
+    "tests/test_top.py": ("core-host", PASSING),
+    "tests/new_area/build/test_build.py": ("core-host", PASSING),
+    "tests/deployment/test_deployment.py": ("core-host", PASSING),
+    "tests/api/new_area/test_api.py": ("core-host-api", PASSING),
+    "tests/ci/test_ci.py": ("core-host-contracts", PASSING),
+    "tests/deployment/k3s/test_k3s.py": ("k3s-offline", PASSING),
+    "tests/deployment/observability/test_charts.py": (
+        "observability-offline",
+        PASSING,
+    ),
+    "tests/integration/observability/test_producers.py": (
+        "observability-producers",
+        PASSING,
+    ),
+    **{
+        f"tests/deployment/k3s/test_docker_{number}.py": (
+            job,
+            DOCKER.format(f"job={job!r}"),
+        )
+        for number, job in enumerate(DOCKER_JOBS)
+    },
+    # jobs.toml names this module as a unittest suite of the API image.
+    "tests/catalog/test_existing_service.py": (None, PASSING),
+}
+
+
+@pytest.fixture
+def checkout(tmp_path):
+    copied = ("conftest.py", "pyproject.toml", "scripts/ci/jobs.toml")
+    for relative in (*copied, "scripts/ci/run-pytest.sh"):
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / relative).read_bytes())
+    return tmp_path
+
+
+def write_test(root, relative, source=PASSING):
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source)
+
+
+def run(root, job, options="", workers="0"):
+    environment = {
+        **os.environ,
+        "PYTEST_ADDOPTS": options,
+        "PYTEST_WORKERS": workers,
+    }
+    for name in ("CI_WORKER_BUDGET", "COVERAGE_FILE"):
+        environment.pop(name, None)
+    return subprocess.run(
+        ["bash", "scripts/ci/run-pytest.sh", job],
+        cwd=root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def selected_files(root, job):
+    result = run(root, job, "--collect-only")
+    assert result.returncode == 0, result.stdout + result.stderr
+    return [
+        line.split("::")[0]
+        for line in result.stdout.splitlines()
+        if "::" in line
+    ]
+
+
+@pytest.mark.parametrize("job", [*FOLDER_JOBS, *DOCKER_JOBS])
+def test_new_file_runs_in_exactly_one_job(checkout, job):
+    for relative, (_, source) in FILES.items():
+        write_test(checkout, relative, source)
+    assert sorted(selected_files(checkout, job)) == sorted(
+        path for path, (owner, _) in FILES.items() if owner == job
+    )
+
+
+def test_every_test_file_belongs_to_one_job(checkout):
+    files = {
+        str(path.relative_to(ROOT))
+        for path in (ROOT / "tests").rglob("test_*.py")
+    }
+    for relative in files:
+        write_test(checkout, relative)
+        write_test(checkout, f"{relative.rpartition('/')[0]}/__init__.py", "")
+    selected = Counter()
+    for job in FOLDER_JOBS:
+        selected.update(selected_files(checkout, job))
+    in_image = {f"{name.replace('.', '/')}.py" for name in IN_IMAGE} & files
+    assert selected == Counter(files - in_image)
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (DOCKER.format(""), "docker marker jobs [None]"),
+        (DOCKER.format("job='core-hots'"), "docker marker jobs ['core-hots']"),
+        # These jobs exist, but they never select the marker.
+        *(
+            (DOCKER.format(f"job={job!r}"), f"docker marker jobs [{job!r}]")
+            for job in FOLDER_JOBS
+        ),
+        (
+            DOCKER.format("job='core-host-docker'")
+            + "pytestmark = pytest.mark.docker(job='core-host-docker')\n",
+            "docker marker jobs ['core-host-docker', 'core-host-docker']",
+        ),
+        ("def probe(): pass\n", "No collected tests from"),
+        (
+            "import pytest\npytest.skip('probe', allow_module_level=True)\n",
+            "No collected tests from",
+        ),
+    ],
+    ids=[
+        "no job",
+        "unknown job",
+        *FOLDER_JOBS,
+        "two markers",
+        "no tests",
+        "skipped module",
+    ],
+)
+def test_test_that_no_job_would_run_is_rejected(checkout, source, message):
+    write_test(checkout, "tests/test_top.py")
+    write_test(checkout, "tests/new_area/test_bad.py", source)
+    result = run(checkout, "core-host")
+    assert result.returncode == pytest.ExitCode.INTERRUPTED
+    assert message in result.stdout
+    assert "tests/new_area/test_bad.py" in result.stdout
+
+
+@pytest.mark.parametrize("workers", ["0", "2"])
+@pytest.mark.parametrize(
+    ("options", "conftest", "message"),
+    [
+        ("--deselect=tests/area/test_lost.py", "", "This job must also run"),
+        ("-k top", "", "This job must also run"),
+        ("", "collect_ignore = ['test_lost.py']\n", "No collected tests from"),
+    ],
+    ids=["deselected", "keyword", "ignored"],
+)
+def test_job_that_leaves_out_a_whole_file_fails(
+    checkout, options, conftest, message, workers
+):
+    write_test(checkout, "tests/test_top.py")
+    write_test(checkout, "tests/area/test_lost.py")
+    write_test(checkout, "tests/area/conftest.py", conftest)
+    result = run(checkout, "core-host", options, workers)
+    assert result.returncode in {
+        pytest.ExitCode.INTERRUPTED,
+        pytest.ExitCode.TESTS_FAILED,  # xdist still runs the other tests.
+    }
+    assert f"{message} tests/area/test_lost.py" in result.stdout
+
+
+@pytest.mark.parametrize("workers", ["0", "2"])
+def test_proof_counts_a_skip_during_collection(checkout, workers):
+    source = f"""import pytest
+def pytest_generate_tests(metafunc):
+    if metafunc.cls:
+        pytest.skip("probe")
+{PASSING}class TestSkipped:
+    def test_lost(self): pass
+"""
+    write_test(checkout, "tests/test_top.py", source)
+    result = run(checkout, "core-host", workers=workers)
+    assert "CI_TEST_PROOF pytest core-host 1 1 1\n" in result.stdout

@@ -68,27 +68,7 @@ def checkout(tmp_path):
     [
         ("docs/guide/example.md", False, [], {"docs"}),
         ("web/src/App.tsx", True, ["scan-web"], set()),
-        (
-            "tests/integration/public_entry/test_product_health_alerts.py",
-            True,
-            [],
-            {
-                "observability-lint",
-                "observability-chart",
-                "observability-offline",
-            },
-        ),
-        (
-            "dependencies/uv.lock",
-            True,
-            ["scan-conversation-api"],
-            {
-                "docs",
-                "observability-offline",
-                "observability-chart",
-                "observability-lint",
-            },
-        ),
+        ("dependencies/uv.lock", True, ["scan-conversation-api"], {"docs"}),
     ],
 )
 def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
@@ -116,8 +96,8 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
     scope = ci_image_scope.scope(root, base, head, "pull_request")
     local, outcomes = ci_image_dev.plan(scope)
     assert (
-        local["core-unit"]["command"]
-        == "bash scripts/ci/run-pytest.sh --core-unit"
+        local["core-host"]["command"]
+        == "bash scripts/ci/run-pytest.sh core-host"
     )
     browser = outcomes["private-website-browser"]
     assert (browser["result"] == "hosted") is website
@@ -127,27 +107,20 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         if name in {"scan-web", "scan-conversation-api"}
         and row["result"] == "hosted"
     } == set(scans)
-    filtered = {
-        "docs",
-        "observability-offline",
-        "observability-chart",
-        "observability-lint",
-    }
-    assert local.keys() & filtered == extra
+    assert local.keys() & {"docs"} == extra
     assert {
         "network-probe",
         "core-source",
         "lint",
         "web-static",
-        "core-unit",
-        "geo-maintenance",
-        "core-host-tests",
+        "core-host",
+        "core-host-api",
         "core-host-contracts",
-        "core-host-runtime",
-        "search-tests",
+        "k3s-offline",
+        "observability-lint",
+        "observability-offline",
     } <= local.keys()
-    assert outcomes["core-host-runtime-docker"]["result"] == "hosted"
-    for stage in ("api-images", "core-api"):
+    for stage in ("core-host-docker", "core-api"):
         assert outcomes[stage]["result"] == "hosted"
         assert stage not in local
 
@@ -168,28 +141,17 @@ def scope_paths():
 
 
 @pytest.mark.parametrize(
-    ("workflow", "event", "path", "expected"),
+    ("event", "path", "expected"),
     [
-        ("docs", "pull_request", "README.md", "false"),
-        ("docs", "pull_request", "docs/guide/new.md", "true"),
-        ("docs", "push", "README.md", "false"),
-        ("docs", "push", "docs/guide/new.md", "true"),
-        ("docs", "push", "scripts/ci/nested/install-new.sh", "false"),
-        ("docs", "push", "scripts/ci/install-new.sh", "true"),
-        ("observability-offline", "pull_request", "README.md", "false"),
-        (
-            "observability-offline",
-            "pull_request",
-            "search/http/new.py",
-            "true",
-        ),
-        ("observability-offline", "workflow_dispatch", "README.md", "true"),
+        ("pull_request", "README.md", "false"),
+        ("pull_request", "docs/guide/new.md", "true"),
+        ("push", "README.md", "false"),
+        ("push", "docs/guide/new.md", "true"),
+        ("push", "scripts/ci/nested/install-new.sh", "false"),
+        ("push", "scripts/ci/install-new.sh", "true"),
     ],
 )
-def test_workflow_scope_step(
-    checkout, scope_paths, workflow, event, path, expected
-):
-    job = "build" if workflow == "docs" else workflow
+def test_docs_scope_step(checkout, scope_paths, event, path, expected):
     root, _ = checkout
     for location in scope_paths:
         destination = root / location
@@ -204,9 +166,9 @@ def test_workflow_scope_step(
     head = commit(root)
 
     definition = yaml.safe_load(
-        (root / ci_image_scope.WORKFLOWS / f"{workflow}.yml").read_text()
+        (root / ci_image_scope.WORKFLOWS / "docs.yml").read_text()
     )
-    steps = definition["jobs"][job]["steps"]
+    steps = definition["jobs"]["build"]["steps"]
     scope = next(step for step in steps if step.get("id") == "scope")
     output = root / "workflow-output"
     subprocess.run(
@@ -258,7 +220,7 @@ def test_nightly_selects_full_inventory_without_source_changes(checkout):
     assert outcomes["private-website-browser"]["result"] == "hosted"
     assert outcomes["python-audit"]["result"] == "hosted"
     assert outcomes["verify-main-tree"]["result"] == "skipped"
-    assert {"lint", "core-unit", "observability-offline"} <= local.keys()
+    assert {"lint", "core-host", "observability-offline"} <= local.keys()
 
 
 def test_divergent_main_push_selects_full_graph(checkout, monkeypatch):
@@ -267,7 +229,7 @@ def test_divergent_main_push_selects_full_graph(checkout, monkeypatch):
     local, outcomes = ci_image_dev.plan(
         ci_image_scope.scope(root, base, base, "push")
     )
-    assert {"lint", "core-unit", "observability-offline"} <= local.keys()
+    assert {"lint", "core-host", "observability-offline"} <= local.keys()
     assert outcomes["verify-main-tree"]["result"] == "hosted"
     assert outcomes["python-audit"]["result"] == "hosted"
     assert outcomes["private-website-browser"]["result"] == "hosted"
@@ -331,7 +293,7 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     ("lanes", "message"),
     [
         ("lint bogus", "unknown lane 'bogus'"),
-        ("api-images", "hosted-only lane 'api-images'"),
+        ("core-api", "hosted-only lane 'core-api'"),
         ("validate", "hosted-only lane 'validate'"),
         ("python-coverage", "lane 'python-coverage' requires: core-"),
         (
@@ -462,20 +424,20 @@ def test_observability_lane_runs_shared_suite_with_frozen_assets():
     ]
 
 
-def test_core_unit_lane_uses_make_with_local_scratch(checkout):
+def test_core_host_lane_uses_local_scratch(checkout):
     root, _ = checkout
     jobs = ci_job.manifest(root)
-    command = ci_image_dev.lane_command(root, "core-unit", jobs["core-unit"])
-    assert command == ["bash", "scripts/ci/ci.sh", "--local", "core-unit"]
-    assert not ci_image.container_lane("core-unit")
+    command = ci_image_dev.lane_command(root, "core-host", jobs["core-host"])
+    assert command == ["bash", "scripts/ci/ci.sh", "--local", "core-host"]
+    assert not ci_image.container_lane("core-host")
     scratch = root / "scratch"
     scratch.mkdir()
     args = ci_image_dev.container_command(
-        root, root / "env", scratch, "image", "core-unit", command
+        root, root / "env", scratch, "image", "core-host", command
     )
     assert f"--cgroup-parent={ci_image.CI_SLICE}" in args
     assert "--cpuset-cpus" not in args
-    assert f"type=bind,src={scratch / 'core-unit-tmp'},dst=/tmp" in args
+    assert f"type=bind,src={scratch / 'core-host-tmp'},dst=/tmp" in args
 
 
 @pytest.mark.parametrize("requested", [[], ["lint", "public-diff"]])
@@ -590,7 +552,7 @@ def test_ready_lanes_start_by_duration_and_manifest_order(
 
 
 @pytest.mark.parametrize(
-    "failed_lane", [None, "python-coverage", "core-host-runtime"]
+    "failed_lane", [None, "python-coverage", "k3s-offline"]
 )
 def test_local_gate_receipt_waits_for_measured_lanes(
     tmp_path, monkeypatch, failed_lane
@@ -599,12 +561,10 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     jobs = ci_job.manifest(ROOT)
     producers = jobs[coverage]["needs"]
     assert set(producers) == {
-        "core-unit",
-        "geo-maintenance",
-        "core-host-tests",
+        "core-host",
+        "core-host-api",
         "core-host-contracts",
-        "core-host-runtime",
-        "python-coverage-tests",
+        "k3s-offline",
     }
     selected = {
         name: {**jobs[name], "selected": True}
@@ -629,11 +589,9 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     def command(_checkout, _env, scratch, _image, name, argv, **options):
         env = options["extra_env"]
         assert env["BASE_SHA"] == revision["base"]
-        if name in ci_image_dev.PARALLEL_PYTEST:
-            assert env["PYTEST_WORKERS"] == "2"
+        if name in producers:
             assert env["CI_WORKER_BUDGET"] == str(scratch / "workers")
         else:
-            assert "PYTEST_WORKERS" not in env
             assert "CI_WORKER_BUDGET" not in env
         if name in producers:
             file = Path(env["COVERAGE_FILE"])

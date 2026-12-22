@@ -13,7 +13,12 @@ from pathlib import Path
 from time import monotonic
 
 MAX_LANES = 4
-CORE_TEST_LANES = {"core-api", "core-host", "core-host-contracts"}
+CORE_TEST_LANES = {
+    "core-api",
+    "core-host",
+    "core-host-api",
+    "core-host-contracts",
+}
 HEAVY_LANES = CORE_TEST_LANES | {
     "private-website-browser",
     "private-website-fixture",

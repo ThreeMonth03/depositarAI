@@ -44,7 +44,7 @@ ROLE_MODULES = {
     "reranker": ("search.reranker.server",),
 }
 CI_GATES = {
-    "scripts/ci/verify-api-images.sh": (('"$runtime_image"', "conversation"),),
+    "scripts/ci/check-api-image.sh": (('"$image"', "conversation"),),
     "scripts/test-search-web.sh": (
         ("depositar-search-conversation:ci", "conversation"),
         ("depositar-search-web:ci", "web"),

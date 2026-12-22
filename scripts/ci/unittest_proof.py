@@ -1,62 +1,35 @@
-"""Run a named unittest suite and report its selection and results."""
+"""Run unittest suites in an image without pytest and report the results."""
 
 import sys
 import unittest
-from collections import Counter
 from pathlib import Path
-from typing import ClassVar
-
-
-def cases(suite):
-    for test in suite:
-        if isinstance(test, unittest.TestSuite):
-            yield from cases(test)
-        else:
-            yield test
 
 
 class ProofRunner(unittest.TextTestRunner):
     """Measure the loaded suite before unittest consumes it."""
 
-    suite: ClassVar[str]
-
-    def run(self, test):
+    def run_suite(self, name):
+        test = unittest.defaultTestLoader.loadTestsFromName(name)
         selected = test.countTestCases()
-        scopes = Counter()
-        case_ids = set()
-        for case in cases(test):
-            scopes[case.__class__.__module__] += 1
-            scopes[case.id().rsplit(".", 1)[0]] += 1
-            case_ids.add(case.id())
-        result = super().run(test)
-        executed = result.testsRun
-        skipped = reasonless = 0
-        for case, reason in result.skipped:
-            if case.id() in case_ids:
-                skipped += 1
-                executed -= 1
-            else:
-                # A skipped setup fixture suppresses all cases in its scope.
-                fixture, _, scope = case.id().partition(" (")
-                if fixture in {"setUpClass", "setUpModule"}:
-                    skipped += scopes[scope.removesuffix(")")]
-            reasonless += int(
-                not isinstance(reason, str) or not reason.strip()
-            )
+        result = self.run(test)
+        # A skipped setUpClass or setUpModule leaves its tests unexecuted
+        # without counting them, so the totals then differ and CI fails.
+        skipped = len(result.skipped)
+        executed = max(0, result.testsRun - skipped)
         print(
-            f"\nCI_TEST_PROOF unittest {self.suite} {selected} "
-            f"{executed} {skipped} {reasonless}",
+            f"\nCI_TEST_PROOF unittest {name} {selected} {executed} {skipped}",
             flush=True,
         )
-        return result
+        return result.wasSuccessful()
 
 
-def main():
+def main(names):
     # Match python -m unittest's import path for direct container entry.
     sys.path.insert(0, str(Path.cwd()))
-    ProofRunner.suite = sys.argv.pop(1)
-    unittest.main(module=None, testRunner=ProofRunner)
+    runner = ProofRunner(verbosity=2)
+    results = [runner.run_suite(name) for name in names]
+    return int(not all(results))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main(sys.argv[1:]))

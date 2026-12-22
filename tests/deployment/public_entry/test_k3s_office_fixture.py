@@ -16,9 +16,7 @@ pytestmark = pytest.mark.unit
 def test_vm_config_references_files_inside_the_mount(tmp_path):
     vm_dir = tmp_path.resolve() / "tls" / "vm"
     vm_dir.mkdir(parents=True)
-    config = local_config(
-        vm_dir, render_vm(vm_dir, 29443), "ngx_http_js_module.so", 18443
-    )
+    config = local_config(vm_dir, render_vm(vm_dir, 29443), 18443)
 
     directives = re.findall(
         r"^\s*(?:js_import|include)\s+([^;]+);", config, re.M

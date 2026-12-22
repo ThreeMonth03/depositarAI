@@ -668,7 +668,7 @@
         "9b6badf179343ea4634057043e3d1b4a509ed81d83d3edbcefbc0bf1d86d3c1d"
       ]
     },
-    "tests/integration/public_entry/test_abuse_alerts.py": {
+    "tests/integration/observability/test_abuse_alerts.py": {
       "host_port": [
         "3d17f44894f99f011ef05f5fa7655c402b200e019624e6d3b05164356102efb6",
         "57e7c1fc2e328c522340ca8b40f71a81f5a0b9e001a89afe1b1155284e44848f"

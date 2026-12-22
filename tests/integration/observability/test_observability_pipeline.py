@@ -30,7 +30,7 @@ from tests.deployment.observability.test_chart import (
     command,
     render,
 )
-from tests.integration.public_entry.test_abuse_alerts import (
+from tests.integration.observability.test_abuse_alerts import (
     ALLOY,
     LOKI,
     SECOND,

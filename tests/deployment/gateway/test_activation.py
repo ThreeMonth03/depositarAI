@@ -1,4 +1,4 @@
-"""Smoke-test the exact local Nginx bootstrap asset when opted in."""
+"""Smoke-test the exact local Nginx bootstrap asset."""
 
 import json
 import os
@@ -19,12 +19,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_GATEWAY_IMAGE"),
-    "native bootstrap smoke requires an explicit existing immutable "
-    "Nginx image",
-)
 @pytest.mark.web_bootstrap
+@pytest.mark.docker(job="private-website-oss-policy-common")
 class NativeBootstrapTests(unittest.TestCase):
     def run_bootstrap(self, config):
         """No pulls, models, bridge networks, published ports, or live

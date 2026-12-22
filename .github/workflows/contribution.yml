@@ -58,7 +58,7 @@ jobs:
             "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA?per_page=100" \
             | jq -sc -f scripts/ci/dependabot-commits.jq \
             > "$RUNNER_TEMP/dependabot-commits.json"
-      - name: Test bounded validation and scan PR metadata
+      - name: Check the pull request metadata
         id: contribution
         env:
           DEPENDABOT_COMMITS_PATH: ${{ runner.temp }}/dependabot-commits.json

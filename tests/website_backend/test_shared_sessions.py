@@ -649,10 +649,7 @@ class PublicTraceStoreTests(unittest.IsolatedAsyncioTestCase):
                 )
 
 
-@unittest.skipUnless(
-    os.getenv("DEPOSITAR_TEST_SESSION_REDIS_HOST"), "requires disposable Redis"
-)
-class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
+class SharedSessionsFixture(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.store_class = RedisSessions
         directory = tempfile.TemporaryDirectory()
@@ -707,6 +704,59 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.store_a.clear, token, None, bool)
         return token
 
+    @staticmethod
+    def bearer(token):
+        return {"Authorization": "Bearer " + token}
+
+    async def turn(
+        self,
+        client,
+        token,
+        version,
+        query="河川水質",
+        *,
+        attempt=None,
+        protected=False,
+    ):
+        headers = self.bearer(token)
+        if attempt is not None:
+            prefix = "v2:" if protected else ""
+            headers["X-Search-Turn"] = f"{prefix}{version}:{attempt}"
+        return await client.post(
+            "/api/turn",
+            json={"query": query, "version": version},
+            headers=headers,
+        )
+
+    async def reconcile(self, token, version=0, attempt="a" * 32):
+        headers = {
+            **self.bearer(token),
+            "X-Search-Turn": f"{version}:{attempt}",
+        }
+        return await self.b.get("/api/session", headers=headers)
+
+    async def edit(self, client, token, edit, attempt, version=1):
+        return await client.post(
+            "/api/turn",
+            json={"version": version, "edit": edit},
+            headers={
+                **self.bearer(token),
+                "X-Search-Turn": f"{version}:{attempt}",
+            },
+        )
+
+    def assert_committed_without_reply(self, response, version=1):
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            response.json(), {"status": "committed", "version": version}
+        )
+
+    def problem(self, response, status, code):
+        self.assertEqual(response.status_code, status, response.text)
+        self.assertEqual(response.json()["error"]["code"], code)
+
+
+class SharedSessionsTests(SharedSessionsFixture):
     async def test_public_trace_allowance_is_atomic_across_releases(self):
         network = "2001:db8:ce00::/48"
         store = self.store_a
@@ -772,57 +822,6 @@ class SharedSessionsTests(unittest.IsolatedAsyncioTestCase):
         second = await self.turn(client, token, 1)
         self.assertEqual(second.status_code, 200, second.text)
         self.assertFalse(second.json()["trace"]["enabled"])
-
-    @staticmethod
-    def bearer(token):
-        return {"Authorization": "Bearer " + token}
-
-    async def turn(
-        self,
-        client,
-        token,
-        version,
-        query="河川水質",
-        *,
-        attempt=None,
-        protected=False,
-    ):
-        headers = self.bearer(token)
-        if attempt is not None:
-            prefix = "v2:" if protected else ""
-            headers["X-Search-Turn"] = f"{prefix}{version}:{attempt}"
-        return await client.post(
-            "/api/turn",
-            json={"query": query, "version": version},
-            headers=headers,
-        )
-
-    async def reconcile(self, token, version=0, attempt="a" * 32):
-        headers = {
-            **self.bearer(token),
-            "X-Search-Turn": f"{version}:{attempt}",
-        }
-        return await self.b.get("/api/session", headers=headers)
-
-    async def edit(self, client, token, edit, attempt, version=1):
-        return await client.post(
-            "/api/turn",
-            json={"version": version, "edit": edit},
-            headers={
-                **self.bearer(token),
-                "X-Search-Turn": f"{version}:{attempt}",
-            },
-        )
-
-    def assert_committed_without_reply(self, response, version=1):
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(
-            response.json(), {"status": "committed", "version": version}
-        )
-
-    def problem(self, response, status, code):
-        self.assertEqual(response.status_code, status, response.text)
-        self.assertEqual(response.json()["error"]["code"], code)
 
     async def test_condition_id_survives_switch_using_the_committed_version(
         self,
@@ -1964,10 +1963,9 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
         self.assertEqual(cleared.status_code, 200, cleared.text)
         self.assertIsNone(await self.store_a.redis.get(key))
 
-    @unittest.skipUnless(
-        os.getenv("DEPOSITAR_TEST_SESSION_RESTART_FILE"),
-        "requires the container restart fixture",
-    )
+
+# web-sessions.sh restarts Redis between the next two classes.
+class RestartCheckpointWriteTests(SharedSessionsFixture):
     async def test_write_restart_checkpoint(self):
         self.upstream_a.retrieval_text = RetrievalText(
             query="河川水質", query_en=["river water quality"]
@@ -1990,10 +1988,8 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
         checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
         checkpoint.write_text(json.dumps({"token": token, "key": scope.key}))
 
-    @unittest.skipUnless(
-        os.getenv("DEPOSITAR_TEST_SESSION_RESTART_FILE"),
-        "requires the container restart fixture",
-    )
+
+class RestartCheckpointReadTests(SharedSessionsFixture):
     async def test_read_restart_checkpoint(self):
         checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
         data = json.loads(checkpoint.read_text())

@@ -14,7 +14,7 @@ from search.operations.documents import extractor
 from search.operations.shared.paths import repository_root
 from search.serialization import strict_json
 
-# This module is also imported under unittest without pytest.
+# CI runs this module with unittest, in a job without pytest.
 if "pytest" in sys.modules:
     import pytest
 
@@ -108,14 +108,19 @@ def csv_fixture(columns, values, encoding="utf-8"):
     return text.encode(encoding)
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_DOCUMENT_EXTRACTOR_RUNTIME") == "1",
-    "explicit sole-owner CPU Docker window required",
-)
 class ExtractorRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.image = extractor.build_image(ROOT)
+        # CI passes the ID of the image that the same job scans.
+        image_id = os.environ.get("DEPOSITAR_TEST_EXTRACTOR_IMAGE")
+        if image_id is None:
+            cls.image = extractor.build_image(ROOT)
+        else:
+            cls.image = {
+                "image_id": image_id,
+                "source_sha256": extractor.source_identity(ROOT),
+                "base_image": extractor.BASE_IMAGE,
+            }
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="extractor-fixture-")
