@@ -42,8 +42,6 @@ class Snippet:
     path: str
     line: int
     kind: str
-    language: str
-    code: str
 
     @property
     def location(self) -> str:
@@ -114,9 +112,9 @@ def python_strings(path: str, source: str) -> Iterator[Snippet]:
         if program_length(code) <= PROGRAM_LINES:
             continue
         if python_program(code):
-            yield Snippet(path, node.lineno, "python-string", "python", code)
+            yield Snippet(path, node.lineno, "python-string")
         elif SHELL_MARKERS.search(code):
-            yield Snippet(path, node.lineno, "shell-string", "bash", code)
+            yield Snippet(path, node.lineno, "shell-string")
 
 
 def heredoc_end(lines: list[str], start: int, word: str, tabs: bool) -> int:
@@ -125,14 +123,6 @@ def heredoc_end(lines: list[str], start: int, word: str, tabs: bool) -> int:
         if (line.lstrip("\t") if tabs else line) == word:
             return index
     return -1
-
-
-def heredoc_language(command: str, word: str, code: str) -> str:
-    if re.search(r"\bpython(?:3(?:\.\d+)?)?\b", command) or word == "PY":
-        return "python"
-    if re.search(r"\b(?:ba)?sh\b", command) or SHELL_MARKERS.search(code):
-        return "bash"
-    return "data"
 
 
 def shell_heredocs(path: str, source: str) -> Iterator[Snippet]:
@@ -156,8 +146,7 @@ def shell_heredocs(path: str, source: str) -> Iterator[Snippet]:
             body = lines[start:end]
             code = "\n".join(row.lstrip("\t") if tabs else row for row in body)
             if program_length(code) > PROGRAM_LINES:
-                language = heredoc_language(line[: match.start()], word, code)
-                yield Snippet(path, start + 1, "heredoc", language, code)
+                yield Snippet(path, start + 1, "heredoc")
             start = end + 1
 
 
@@ -171,34 +160,23 @@ def mapping(node: Node | None) -> dict[str, Node]:
     return {}
 
 
-def default_shell(fields: dict[str, Node]) -> Node | None:
-    return mapping(mapping(fields.get("defaults")).get("run")).get("shell")
-
-
 def yaml_fields(
-    node: Node | None,
-    position: tuple[str | int, ...] = (),
-    ancestors: frozenset[Node] = frozenset(),
-) -> Iterator[tuple[tuple[str | int, ...], ScalarNode, Node, MappingNode]]:
-    # Count reused aliases at each position while avoiding recursive aliases.
+    node: Node | None, ancestors: frozenset[Node] = frozenset()
+) -> Iterator[tuple[ScalarNode, Node]]:
+    # Count each use of an alias, but do not follow recursive aliases.
     if node in ancestors:
         return
     if isinstance(node, MappingNode):
         ancestors |= {node}
         for key, value in node.value:
             if isinstance(key, ScalarNode):
-                yield position, key, value, node
-                yield from yaml_fields(
-                    value, (*position, key.value), ancestors
-                )
+                yield key, value
             else:
-                yield from yaml_fields(key, position, ancestors)
-                yield from yaml_fields(value, position, ancestors)
+                yield from yaml_fields(key, ancestors)
+            yield from yaml_fields(value, ancestors)
     elif isinstance(node, SequenceNode):
-        for index, value in enumerate(node.value):
-            yield from yaml_fields(
-                value, (*position, index), ancestors | {node}
-            )
+        for value in node.value:
+            yield from yaml_fields(value, ancestors | {node})
 
 
 def github_run_limit(path: str, root: Node) -> int | None:
@@ -217,18 +195,10 @@ def github_run_limit(path: str, root: Node) -> int | None:
     return None
 
 
-def workflow_shell(root: Node, position: tuple[str | int, ...]) -> Node | None:
-    workflow = mapping(root)
-    if len(position) >= 2 and position[0] == "jobs":
-        job = mapping(mapping(workflow.get("jobs")).get(str(position[1])))
-        return default_shell(job) or default_shell(workflow)
-    return default_shell(workflow)
-
-
 def github_runs(
     path: str, root: Node, limit: int | None
-) -> Iterator[tuple[ScalarNode, str]]:
-    for position, key, value, parent in yaml_fields(root):
+) -> Iterator[ScalarNode]:
+    for key, value in yaml_fields(root):
         if key.value != "run":
             continue
         if limit is None:
@@ -237,24 +207,15 @@ def github_runs(
                 "run key in unrecognised GitHub YAML."
             )
         # A mapping under defaults.run holds settings, not a command.
-        if not isinstance(value, ScalarNode):
-            continue
-        shell = mapping(parent).get("shell")
-        if shell is None and limit == WORKFLOW_LINES:
-            shell = workflow_shell(root, position)
-        name = (
-            shell.value.split(maxsplit=1)
-            if isinstance(shell, ScalarNode)
-            else []
-        )
-        yield value, name[0] if name else "bash"
+        if isinstance(value, ScalarNode):
+            yield value
 
 
 def github_blocks(path: str, source: str) -> Iterator[Snippet]:
     lines = source.splitlines()
     for root in yaml.compose_all(source, Loader=yaml.SafeLoader):
         limit = github_run_limit(path, root)
-        for node, shell in github_runs(path, root, limit):
+        for node in github_runs(path, root, limit):
             first = node.start_mark.line
             last = node.end_mark.line
             if node.style in {"|", ">"}:
@@ -263,9 +224,7 @@ def github_blocks(path: str, source: str) -> Iterator[Snippet]:
             else:
                 length = max(last - first + 1, len(node.value.splitlines()))
             if limit is not None and length > limit:
-                yield Snippet(
-                    path, first + 1, "workflow-run", shell, node.value
-                )
+                yield Snippet(path, first + 1, "workflow-run")
 
 
 def is_github_yaml(path: str) -> bool:

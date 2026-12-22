@@ -39,7 +39,6 @@ ROLE_MODULES = {
         "search.operations.shared.private_io",
         "search.secrets",
     ),
-    "reranker": ("search.reranker.server",),
 }
 CI_GATES = {
     "scripts/ci/check-api-image.sh": (('"$image"', "conversation"),),
@@ -148,9 +147,7 @@ class RuntimeImportGateTests(unittest.TestCase):
                     self.option(options, "--tmpfs"),
                 )
                 self.assertEqual(
-                    "/opt/conda/bin/python"
-                    if role == "reranker"
-                    else "/usr/local/bin/python",
+                    "/usr/local/bin/python",
                     self.option(options, "--entrypoint"),
                 )
                 forbidden = {
@@ -193,6 +190,7 @@ class RuntimeImportGateTests(unittest.TestCase):
             (IMAGE, "conversation", "extra"),
             (IMAGE, "unknown"),
             (IMAGE, "api"),
+            (IMAGE, "reranker"),
             (IMAGE, "filtered"),
             (IMAGE, "API"),
             ("", "conversation"),

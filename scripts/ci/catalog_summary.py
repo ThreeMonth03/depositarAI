@@ -77,7 +77,7 @@ def changed_recipe_paths(base, head):
     )
 
 
-def version_record(raw, *, allow_legacy=False):
+def version_record(raw):
     fields = {}
     for node in ast.parse(raw).body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
@@ -87,8 +87,6 @@ def version_record(raw, *, allow_legacy=False):
                 "SAMPLE_SHA256",
             }:
                 fields[target.id] = ast.literal_eval(node.value)
-    if not fields and allow_legacy:
-        return 0, None
     version, digest = fields.get("RECIPE_VERSION"), fields.get("SAMPLE_SHA256")
     if type(version) is not int or version < 1:
         raise ValueError("catalog recipe version must be a positive integer")
@@ -100,11 +98,7 @@ def version_record(raw, *, allow_legacy=False):
 
 
 def _committed_record(commit):
-    if git("ls-tree", "--name-only", commit, "--", IDENTITY):
-        return version_record(
-            git("show", f"{commit}:{IDENTITY}"), allow_legacy=True
-        )
-    return 0, None
+    return version_record(git("show", f"{commit}:{IDENTITY}"))
 
 
 def _opensearch_image_inputs(commit):
@@ -139,7 +133,7 @@ def check_recipe(base, head, sample_digest):
         raise ValueError("invalid CI commit")
     if git("rev-parse", "HEAD").strip().decode("ascii") != head:
         raise ValueError("catalog recipe check requires the head checkout")
-    current = version_record(git("show", f"{head}:{IDENTITY}"))
+    current = _committed_record(head)
     previous = _committed_record(base)
     if current[0] < previous[0]:
         raise ValueError("catalog recipe version went backwards")

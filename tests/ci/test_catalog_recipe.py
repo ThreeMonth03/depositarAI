@@ -267,19 +267,6 @@ def test_bumped_recipe_rejects_stale_fingerprint(recipe_repo, monkeypatch):
         check_recipe(head, base, lambda: SAMPLE_SHA256)
 
 
-def test_gate_accepts_upgrade_from_legacy(recipe_repo, monkeypatch):
-    root, versioned = recipe_repo
-    monkeypatch.chdir(root)
-    identity = root / IDENTITY
-    identity.write_text("# Legacy recipe identity\n", encoding="utf-8")
-    legacy = _commit(root, "Legacy base")
-    _git(root, "switch", "--detach", versioned)
-    assert check_recipe(legacy, versioned, lambda: SAMPLE_SHA256) == (
-        RECIPE_VERSION,
-        SAMPLE_SHA256,
-    )
-
-
 @pytest.mark.parametrize(
     "rollback_base", [ROLLBACK_BASE, VERSIONED_ROLLBACK_BASE]
 )

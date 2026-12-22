@@ -5,7 +5,6 @@
 # hosted explains checks that need services, platform actions or job data.
 # suites lists the test runs that must report their counts, as runner/suite.
 # A unittest suite is the dotted name of tests that run inside an image.
-# coverage_exclusions lists exact hosted-only lines by source path and blob.
 
 [jobs.lint]
 suites = ["node/office-smoke"]

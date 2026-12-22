@@ -26,9 +26,6 @@ register_fixtures() {
   if [[ -n ${GITHUB_ENV:-} ]]; then
     printf 'K3S_STAGING_SCHEMAS=%s\nOBSERVABILITY_FIXTURE_MMDB=%s/country.mmdb\n' \
       "$schema_dir" "$fixture_bin" >> "$GITHUB_ENV"
-    if [[ -n ${CI_ENVIRONMENT_KEY:-} ]]; then
-      printf 'CI_ENVIRONMENT_KEY=%s\n' "$CI_ENVIRONMENT_KEY" >> "$GITHUB_ENV"
-    fi
   fi
 }
 

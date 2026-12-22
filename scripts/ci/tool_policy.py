@@ -137,7 +137,7 @@ def manifest_runtime_errors(pins):
             yield f"{MANIFEST}: {key} must be X.Y.Z"
 
 
-def runtime_inputs(step, versions_available, *, allow_literal):
+def runtime_inputs(step, versions_available):
     inputs = step.get("with", {})
     for tool in VERSIONS:
         key = f"{tool}-version"
@@ -145,22 +145,14 @@ def runtime_inputs(step, versions_available, *, allow_literal):
         setup = step.get("uses", "").startswith(f"actions/setup-{tool}@")
         if not setup and key not in inputs:
             continue
-        value = inputs.get(key)
-        if versions_available and value == expression:
-            continue
-        if allow_literal:
-            if not exact_version(value):
-                yield f"{key} must be X.Y.Z or use a manifest step output"
-        else:
+        if not versions_available or inputs.get(key) != expression:
             yield f"{key} must use {expression} from the manifest step"
 
 
-def workflow_runtime_errors(steps, *, allow_literal=False):
+def workflow_runtime_errors(steps):
     versions_available = False
     for step in steps:
-        yield from runtime_inputs(
-            step, versions_available, allow_literal=allow_literal
-        )
+        yield from runtime_inputs(step, versions_available)
         if step.get("id") == "ci-tools":
             versions_available = (
                 step.get("run", "").strip() == VERSION_STEP

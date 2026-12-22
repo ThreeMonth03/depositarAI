@@ -360,7 +360,7 @@ def test_network_probe_mounts_have_no_nested_targets(monkeypatch, snapshot):
         assert targets.isdisjoint(target.parents)
 
 
-def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):
+def test_provisioning_publishes_a_frozen_environment(tmp_path, monkeypatch):
     environment_inputs(tmp_path)
     monkeypatch.setattr(
         ci_image, "docker_run", lambda _network, **_options: ["docker"]
@@ -377,13 +377,16 @@ def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):
     monkeypatch.setattr(ci_image.subprocess, "run", install)
     cache = tmp_path / "cache"
     identity = "sha256:" + "1" * 64
-    destination = ci_image.bootstrap(tmp_path, cache, identity)
+    provisioned = ci_image.provisioned_environment
+    with provisioned(tmp_path, cache, identity) as destination:
+        pass
     assert (destination / "inventory.json").read_text() == "{}"
     assert destination.stat().st_mode & 0o222 == 0
     assert not list(cache.glob(".build-*"))
 
     monkeypatch.setattr(ci_image.subprocess, "run", None)
-    assert ci_image.bootstrap(tmp_path, cache, identity) == destination
+    with provisioned(tmp_path, cache, identity) as reused:
+        assert reused == destination
     # Let pytest unlink the inventory when it cleans up the temporary path.
     destination.chmod(0o755)
 

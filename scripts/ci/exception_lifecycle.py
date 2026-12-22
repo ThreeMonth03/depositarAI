@@ -29,7 +29,6 @@ from scripts.ci import (
 from scripts.ci.duplication import renamed_paths
 from scripts.ci.exception_debt import (
     debt_keys,
-    enrolls_eslint,
     exact,
     require,
 )
@@ -338,21 +337,7 @@ def baseline(
         )
         for path, key, count in debt_keys(source.name, blob):
             previous[moved.get(path, path), key] += count
-        added = current - previous
-        require(
-            not added
-            or (
-                source.name == "eslint-bulk"
-                and enrolls_eslint(eslint_config(repo, base), added)
-            ),
-            "baseline grew; fix the new debt",
-        )
-
-
-def eslint_config(repo: Repository, base: str) -> str:
-    """Return the blob ID at the base, or nothing if the file is missing."""
-    entry = repo.git("ls-tree", base, "--", "web/eslint.config.js").decode()
-    return entry.split()[2] if entry else ""
+        require(not current - previous, "baseline grew; fix the new debt")
 
 
 def check_debt_target(

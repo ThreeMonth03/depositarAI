@@ -983,6 +983,10 @@ class WorkflowSyntaxTests(unittest.TestCase):
         paths = ("staged.sh", "Dockerfile", "removed.py", "data.py", "app.py")
         for path in paths:
             (root / path).write_bytes(b"base\n")
+        identity = root / "search/catalog/build/identity.py"
+        identity.parent.mkdir(parents=True)
+        record = f'RECIPE_VERSION = {{}}\nSAMPLE_SHA256 = "{"a" * 64}"\n'
+        identity.write_text(record.format(1))
         git("add", ".")
         git("commit", "--quiet", "-m", "Base")
         base = git("rev-parse", "HEAD")
@@ -993,11 +997,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             'DATA_FILES = ("data.py",)\n'
         )
         (root / "removed.py").unlink()
-        identity = root / "search/catalog/build/identity.py"
-        identity.parent.mkdir(parents=True)
-        identity.write_text(
-            f'RECIPE_VERSION = 1\nSAMPLE_SHA256 = "{"a" * 64}"\n'
-        )
+        identity.write_text(record.format(2))
         dictionary = "deploy/config/opensearch/dictionary/en/new.txt"
         (root / dictionary).parent.mkdir(parents=True)
         (root / dictionary).touch()
@@ -1029,7 +1029,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             return summary.read_text()
 
         report = run_summary()
-        self.assertIn("K3s catalog recipe version (0 → 1).", report)
+        self.assertIn("K3s catalog recipe version (1 → 2).", report)
         self.assertEqual(
             ["Dockerfile", dictionary, "removed.py", "staged.sh"],
             re.findall(r"(?m)^- `([^`]+)`$", report),

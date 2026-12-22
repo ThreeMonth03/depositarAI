@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
@@ -31,7 +30,6 @@ from scripts.ci.ci_image import (
     tag,
 )
 from scripts.ci.ci_image_graph import Lane, image_lane, run_graph
-from scripts.ci.ci_invocation import read_invocation
 from scripts.ci.ci_test_counts import COUNTS_PREFIX
 from scripts.ci.ci_worker_budget import worker_slot
 from scripts.ci.registry import PULL_TIMEOUT
@@ -374,8 +372,6 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                         profile=check.get("profile"),
                         extra_env={
                             **env,
-                            "CI_INVOCATION_DIR": str(temporary),
-                            "CI_ENVIRONMENT_KEY": environment.name,
                             **(worker_env if pytest_managed else {}),
                             **coverage_environment(name, producers, report),
                             **docker_env,
@@ -388,10 +384,8 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(error, file=output)
                 status = 1
-            invocation = read_invocation(temporary, check.get("id", name))
         return {
             "result": "pass" if status == 0 else "fail",
-            **invocation,
             "exit_code": status,
             "log": log.name,
             **lane_counts(log),
@@ -527,22 +521,18 @@ def run_dev(source: Path, base: str, event: str, lanes: str = "") -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", default=os.environ.get("CI_DEV_BASE", ""))
-    parser.add_argument(
-        "--event",
-        choices=("pull_request", "push", "workflow_dispatch"),
-        default=os.environ.get("CI_DEV_EVENT", "pull_request"),
-    )
-    args = parser.parse_args()
     stop_on_signals()
     try:
         source = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
         return run_dev(
-            source, args.base, args.event, os.environ.get("LANES", "")
+            source,
+            os.environ.get("CI_DEV_BASE", ""),
+            os.environ.get("CI_DEV_EVENT", "pull_request"),
+            os.environ.get("LANES", ""),
         )
     except LaneSelectionError as error:
-        parser.error(str(error))
+        print(f"ci-image.sh dev: {error}", file=sys.stderr)
+        return 2
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"ci-image.sh dev: {error}", file=sys.stderr)
         return 1

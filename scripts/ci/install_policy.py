@@ -450,7 +450,7 @@ def command_blocks(path: str, source: str, *, argv_tools=ARGV_TOOLS):
     elif programs_in_strings.is_github_yaml(path):
         for root in yaml.compose_all(source):
             limit = programs_in_strings.github_run_limit(path, root)
-            for node, _ in programs_in_strings.github_runs(path, root, limit):
+            for node in programs_in_strings.github_runs(path, root, limit):
                 yield node.value, node.start_mark.line + 1
     elif file.suffix == ".md":
         for match in FENCE.finditer(source):

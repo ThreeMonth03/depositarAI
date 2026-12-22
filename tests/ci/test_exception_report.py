@@ -2,23 +2,20 @@
 
 import json
 import subprocess
-import sys
 from datetime import date
 from pathlib import Path
 
 import pytest
 
 from scripts.ci import exception_report
+from scripts.ci.exception_lifecycle import collect
+from scripts.ci.exception_registry import Repository
 
 FIXTURES = Path(__file__).with_name("fixtures")
 ISSUES = FIXTURES / "weekly_issue.json"
 
 
-@pytest.fixture
-def review_command(tmp_path, monkeypatch):
-    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
-    checkout = tmp_path / "checkout"
-    checkout.mkdir()
+def test_weekly_review_reports_due_and_closed_issues(tmp_path, monkeypatch):
     files = {
         "scripts/ci/exception-registry.toml": (
             FIXTURES / "weekly_registry.toml"
@@ -28,61 +25,38 @@ def review_command(tmp_path, monkeypatch):
         "scripts/ci/jscpd/package-lock.json": '{"packages": {}}',
     }
     for name, contents in files.items():
-        path = checkout / name
+        path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(contents)
-    subprocess.run(
-        ["git", "init", "--quiet"], cwd=checkout, check=True, timeout=10
+    for command in (["init", "--quiet"], ["add", "--", *files]):
+        subprocess.run(["git", *command], cwd=tmp_path, check=True, timeout=10)
+    today = date(2026, 12, 17)
+    values, errors = collect(Repository(tmp_path), today, strict=False)
+    assert errors == []
+
+    recorded = json.loads(ISSUES.read_text())
+    published = []
+
+    def github(*args, payload=None):
+        if payload:
+            published.append((args, payload["body"]))
+            return {"number": 77}
+        return recorded["tracking"][args[0].rsplit("/", 1)[1]]
+
+    monkeypatch.setattr(
+        exception_report, "github_pages", lambda _: recorded["issue_pages"]
     )
-    subprocess.run(
-        ["git", "add", "--", *files], cwd=checkout, check=True, timeout=10
-    )
-    return [
-        sys.executable,
-        "-B",
-        "-m",
-        "scripts.ci.exception_report",
-        "--fixture-root",
-        str(checkout),
-        "--date",
-        "2026-12-17",
-        "--fixture",
-    ]
-
-
-def run_fixture(command, issues):
-    return subprocess.run(
-        [*command, str(issues)],
-        cwd=exception_report.ROOT,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-
-
-def test_weekly_dry_run_reports_due_and_closed_issues(review_command):
-    result = run_fixture(review_command, ISSUES)
-    assert result.returncode == 0, result.stderr
-    due, _, closed = result.stdout.partition("## Closed tracking Issues")
+    monkeypatch.setattr(exception_report, "github", github)
+    exception_report.publish(values, today, "o/r")
+    ((args, body),) = published
+    assert args == ("--method", "PATCH", "repos/o/r/issues/77")
+    due, _, closed = body.partition("## Closed tracking Issues")
     assert "## Expired or due within 14 days" in due
     assert "2026-12-31 · `python-version-forks` due (1.0, 2.0) (#11)" in due
     assert "closed (1.0, 2.0)" not in due
     assert "1 tracked entries in closed #10" in closed
     assert "  - closed (1.0, 2.0)" in closed
     assert "due (1.0, 2.0)" not in closed
-
-
-def test_weekly_dry_run_requires_recorded_tracking_issues(
-    review_command, tmp_path
-):
-    fixture = json.loads(ISSUES.read_text())
-    del fixture["tracking"]["10"]
-    incomplete = tmp_path / "incomplete-issues.json"
-    incomplete.write_text(json.dumps(fixture))
-    result = run_fixture(review_command, incomplete)
-    assert result.returncode == 1
-    assert not result.stdout
-    assert result.stderr == "Add recorded tracking Issues to --fixture: #10\n"
 
 
 def test_publish_finds_rolling_issue_on_second_page(monkeypatch, capsys):

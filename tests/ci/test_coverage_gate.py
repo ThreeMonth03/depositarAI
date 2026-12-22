@@ -6,7 +6,6 @@ import subprocess
 from datetime import date
 from io import StringIO
 from pathlib import Path
-from xml.etree import ElementTree
 
 import pytest
 
@@ -212,82 +211,3 @@ def test_local_report_combines_bound_shards_and_returns_gate_status(tmp_path):
     (tmp_path / "calls").unlink()
     assert subprocess.run(args, env=env, check=False).returncode == 1
     assert not (tmp_path / "calls").exists()
-
-
-def test_local_gate_omits_uncovered_lines_bound_to_docker_lane(
-    monkeypatch, tmp_path, capsys
-):
-    monkeypatch.chdir(tmp_path)
-    Path("scripts/ci").mkdir(parents=True)
-    Path("scripts/ci/live.py").touch()
-    monkeypatch.setattr(
-        gate,
-        "manifest",
-        lambda _: {
-            "docker": {
-                "container": True,
-                "coverage_exclusions": [
-                    {
-                        "path": "search/model.py",
-                        "blob": "same",
-                        "lines": [1, 2],
-                    },
-                    {"path": "search/stale.py", "blob": "stale", "lines": [1]},
-                ],
-            },
-            "offline": {
-                "container": False,
-                "coverage_exclusions": [
-                    {"path": "search/other.py", "blob": "same", "lines": [1]}
-                ],
-            },
-        },
-    )
-    monkeypatch.setattr(
-        gate.subprocess, "check_output", lambda *_, **_options: "same\n"
-    )
-    Path("search").mkdir()
-    cobertura = ElementTree.Element("coverage")
-    ElementTree.SubElement(cobertura, "class", filename="search/model.py")
-    for name in ("model", "stale", "other"):
-        path = Path(f"search/{name}.py")
-        path.touch()
-        source = ElementTree.SubElement(cobertura, "class", filename=str(path))
-        lines = ElementTree.SubElement(source, "lines")
-        for number, hits in [(1, "0"), (2, "1"), (3, "0")]:
-            ElementTree.SubElement(
-                lines, "line", number=str(number), hits=hits
-            )
-    xml = tmp_path / "cobertura.xml"
-    ElementTree.ElementTree(cobertura).write(xml)
-
-    def diff_report(directory, base, output, *, minimum):
-        assert directory == tmp_path
-        assert base == "base"
-        assert minimum == 80
-        assert output == "changed.json"
-        files = {
-            source.attrib["filename"]: [
-                line.attrib["number"] for line in source.iterfind("lines/line")
-            ]
-            for source in ElementTree.parse(xml).iterfind("class")
-        }
-        assert files == {
-            "search/model.py": ["2", "3"],
-            "search/stale.py": ["1", "2", "3"],
-            "search/other.py": ["1", "2", "3"],
-        }
-        return 1, {"total_num_lines": 8, "total_num_violations": 5}
-
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
-    monkeypatch.setattr(
-        gate.sys,
-        "argv",
-        ["gate", str(tmp_path), "base", "61", "--local"],
-    )
-    monkeypatch.setattr(gate, "active_reviews", lambda *_: {})
-    monkeypatch.setattr(gate, "diff_report", diff_report)
-    assert gate.main() == 1
-    output = capsys.readouterr().out
-    assert "Hosted-only lines excluded in `search/model.py`" in output
-    assert "Changed-line coverage: **37.50%**" in output

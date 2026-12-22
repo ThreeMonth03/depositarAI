@@ -8,10 +8,8 @@ import sys
 from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
-from xml.etree import ElementTree
 
 from scripts.ci import exception_lifecycle as lifecycle
-from scripts.ci.ci_job import manifest
 from scripts.ci.exception_registry import Repository
 
 MINIMUM = 80
@@ -139,48 +137,6 @@ def gate(directory, base, total, pull, today, summary):
     return status
 
 
-def hosted_only_lines(checkout):
-    for job in manifest(checkout).values():
-        if not job["container"]:
-            continue
-        for entry in job.get("coverage_exclusions", ()):
-            path = entry["path"]
-            if not (checkout / path).is_file():
-                continue
-            blob = subprocess.check_output(
-                ["git", "hash-object", "--", path], cwd=checkout, text=True
-            ).strip()
-            if blob == entry["blob"]:
-                yield path, set(entry["lines"])
-
-
-def omit_hosted_lines(cobertura, exclusions, summary):
-    if not exclusions:
-        return
-    report = ElementTree.parse(cobertura)
-    omitted = set()
-    for source in report.iterfind(".//class"):
-        path = source.attrib["filename"]
-        numbers = exclusions.get(path)
-        if not numbers:
-            continue
-        lines = source.find("lines")
-        if lines is None:
-            continue
-        for line in list(lines):
-            if (
-                line.get("hits") == "0"
-                and int(line.attrib["number"]) in numbers
-            ):
-                lines.remove(line)
-                omitted.add(path)
-    if omitted:
-        report.write(cobertura, encoding="utf-8")
-        for path in sorted(omitted):
-            summary.write(f"- Hosted-only lines excluded in `{path}`\n")
-        summary.write("\n")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -196,12 +152,6 @@ def main():
                 summary = stack.enter_context(
                     Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a")
                 )
-            if args.local:
-                omit_hosted_lines(
-                    args.directory / "cobertura.xml",
-                    dict(hosted_only_lines(Path.cwd())),
-                    summary,
-                )
             return gate(
                 args.directory,
                 args.base,
@@ -214,7 +164,6 @@ def main():
         ValueError,
         TypeError,
         OSError,
-        ElementTree.ParseError,
         subprocess.SubprocessError,
     ) as error:
         print(f"Python coverage: {error}", file=sys.stderr)

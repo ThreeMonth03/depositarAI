@@ -6,12 +6,10 @@ import re
 import subprocess
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from unittest.mock import Mock, patch
 
 import pytest
 import tomllib
 
-from scripts.ci import exception_debt
 from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
 from scripts.ci import exception_report as weekly
@@ -31,33 +29,6 @@ def test_repository_exception_lifecycle():
         base=base,
     )
     assert not errors, "\n".join(errors)
-
-
-def test_eslint_baseline_grows_only_from_the_previous_config():
-    path = "web/eslint-suppressions.json"
-    source = registry.Source("eslint-bulk", path, registry.DEBT, 913)
-    entry = {"complexity": {"count": 1}}
-    outside, inside = "../scripts/smoke.cjs", "src/page.ts"
-
-    def check(config, current, previous):
-        repo = Mock(spec=registry.Repository, root=registry.ROOT)
-        repo.paths = {"scripts/smoke.cjs", "web/src/page.ts"}
-        repo.read.return_value = json.dumps(current).encode()
-        repo.git.side_effect = [json.dumps(previous).encode(), config]
-        with patch.object(lifecycle, "renamed_paths", return_value={}):
-            return list(lifecycle.baseline(repo, source, "base"))
-
-    line = "100644 blob {}\tweb/eslint.config.js\n"
-    before = line.format(exception_debt.ESLINT_BEFORE_ENROLLMENT).encode()
-    assert check(before, {outside: entry}, {})
-    assert not check(before, {}, {inside: entry})
-    for config, current in (
-        (line.format("merged-config").encode(), {outside: entry}),
-        (b"", {outside: entry}),
-        (before, {inside: entry}),
-    ):
-        with pytest.raises(ValueError, match="baseline grew"):
-            check(config, current, {})
 
 
 def test_ruff_suppressions_still_match():

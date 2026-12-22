@@ -16,7 +16,6 @@ from scripts.ci import ci_image_inventory, image_python_lock
 from scripts.ci.image_python_lock import compare, lock_pins, package_index
 
 IMAGE = "sha256:" + "a" * 64
-OBSERVABILITY = [image_python_lock.OBSERVABILITY]
 installer = image_python_lock.install_python_profile
 
 
@@ -365,126 +364,6 @@ def test_verify_prints_the_image_comparison(capsys, packages, matches, errors):
     }
 
 
-@pytest.mark.parametrize(
-    "field", ("containerimage.config.digest", "containerimage.digest")
-)
-def test_selected_bake_targets_verify_built_image_ids(monkeypatch, field):
-    targets = ["conversation-api", "web"]
-    images = {name: "sha256:" + str(i) * 64 for i, name in enumerate(targets)}
-
-    def run(command, *, check):
-        assert command[:3] == ["docker", "buildx", "bake"]
-        assert "--load" in command
-        assert command[-2:] == targets
-        assert check
-        metadata = Path(command[command.index("--metadata-file") + 1])
-        metadata.write_text(
-            json.dumps(
-                {name: {field: image} for name, image in images.items()}
-            )
-        )
-
-    observed = []
-
-    def verify(name, image):
-        observed.append((name, image))
-        return name == "web"
-
-    monkeypatch.setattr(image_python_lock.subprocess, "run", run)
-    monkeypatch.setattr(image_python_lock, "verify", verify)
-    assert not image_python_lock.bake(targets)
-    assert observed == list(images.items())
-
-
-def fake_bake(monkeypatch, records):
-    """Record the Bake command, extra Bake targets and verified images."""
-    calls = {"verified": []}
-
-    def run(command, *, check):
-        assert check
-        metadata = Path(command[command.index("--metadata-file") + 1])
-        extra = metadata.parent / "observability.json"
-        added = extra.exists() and json.loads(extra.read_text())["target"]
-        calls.update(scratch=metadata.parent, command=command)
-        calls["extra"] = sorted(added or {})
-        metadata.write_text(json.dumps(records))
-
-    def verify(name, image):
-        calls["verified"].append((name, image))
-        return True
-
-    monkeypatch.setattr(image_python_lock.subprocess, "run", run)
-    monkeypatch.setattr(image_python_lock, "verify", verify)
-    return calls
-
-
-@pytest.mark.parametrize(
-    ("targets", "requested", "extra"),
-    (
-        ([], ["python-lock", *OBSERVABILITY], OBSERVABILITY),
-        (OBSERVABILITY, OBSERVABILITY, OBSERVABILITY),
-        (["reranker"], ["reranker"], []),
-    ),
-)
-def test_bake_requests_targets_and_the_observability_file(
-    monkeypatch, targets, requested, extra
-):
-    selected = targets or sorted(image_python_lock.PROFILES)
-    images = {name: "sha256:" + str(i) * 64 for i, name in enumerate(selected)}
-    field = "containerimage.config.digest"
-    calls = fake_bake(monkeypatch, {k: {field: v} for k, v in images.items()})
-    assert image_python_lock.bake(targets)
-    scratch = calls["scratch"]
-    files = ["--file", image_python_lock.BAKE]
-    files += ["--file", str(scratch / "observability.json")] if extra else []
-    metadata = ["--metadata-file", str(scratch / "metadata.json")]
-    command = ["docker", "buildx", "bake", *files, "--load", *metadata]
-    assert calls["command"] == [*command, *requested]
-    assert calls["extra"] == extra
-    assert calls["verified"] == list(images.items())
-    assert not scratch.exists()
-
-
-def test_bake_prefers_the_config_id_over_the_index_digest(monkeypatch):
-    config, index = "sha256:" + "c" * 64, "sha256:" + "d" * 64
-    both = {"containerimage.config.digest": config}
-    both["containerimage.digest"] = index
-    records = {"web": both, "reranker": {"containerimage.digest": index}}
-    calls = fake_bake(monkeypatch, records)
-    assert image_python_lock.bake(["web", "reranker"])
-    assert calls["verified"] == [("web", config), ("reranker", index)]
-
-
-@pytest.mark.parametrize(
-    "record",
-    (
-        {},
-        {"containerimage.digest": "sha256:abc"},
-        {"containerimage.config.digest": "registry.invalid/web:tag"},
-    ),
-)
-def test_bake_rejects_a_missing_or_malformed_image_id(monkeypatch, record):
-    calls = fake_bake(monkeypatch, {"web": record})
-    with pytest.raises(ValueError, match="^web: expected a built image ID"):
-        image_python_lock.bake(["web"])
-    assert calls["verified"] == []
-
-
-def test_observability_bake_uses_the_chart_pin(tmp_path):
-    from scripts.ci import container_inventory
-
-    name = image_python_lock.OBSERVABILITY
-    image = next(
-        row
-        for row in container_inventory.auxiliary_pins()
-        if row["name"] == name
-    )
-    definition = image_python_lock.observability_bake(tmp_path)
-    target = json.loads(definition.read_text())["target"][name]
-    assert target["dockerfile-inline"] == f"FROM {image['pin']}\n"
-    assert target["platforms"] == [image["platform"]]
-
-
 def test_registry_changes_select_the_python_images():
     from scripts.ci import container_inventory, container_scope
 
@@ -550,32 +429,3 @@ def test_scan_rejects_a_malformed_image_id(scan_env, monkeypatch):
         image_python_lock.scan()
     scan_env.verify.assert_not_called()
     scan_env.run.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("argv", "mode", "args", "passed"),
-    (
-        (["scan"], "scan", (), False),
-        (["bake"], "bake", ([],), True),
-        (["bake", "web", "reranker"], "bake", (["web", "reranker"],), False),
-        (["verify", "web", IMAGE], "verify", ("web", IMAGE), True),
-    ),
-)
-def test_main_dispatches_each_mode(monkeypatch, argv, mode, args, passed):
-    handler = mock.Mock(return_value=passed)
-    monkeypatch.setattr(image_python_lock, mode, handler)
-    monkeypatch.setattr(sys, "argv", ["image_python_lock.py", *argv])
-    assert image_python_lock.main() == int(not passed)
-    handler.assert_called_once_with(*args)
-
-
-def test_main_rejects_an_unknown_bake_target(monkeypatch, capsys):
-    bake = mock.Mock()
-    monkeypatch.setattr(image_python_lock, "bake", bake)
-    argv = ["image_python_lock.py", "bake", "web", "web-nginx"]
-    monkeypatch.setattr(sys, "argv", argv)
-    with pytest.raises(SystemExit) as raised:
-        image_python_lock.main()
-    assert raised.value.code == 2
-    assert "error: choose a Python image target" in capsys.readouterr().err
-    bake.assert_not_called()

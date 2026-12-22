@@ -29,13 +29,10 @@ PIN_LITERAL = re.compile(
 FINAL_USER = re.compile(r"[1-9][0-9]*(?::[0-9]+)?")
 
 
-def dockerfiles(repo, *tree):
-    command = (
-        ("ls-tree", "-r", "--name-only", "-z", *tree)
-        if tree
-        else ("ls-files", "-z")
-    )
-    paths = {Path(path) for path in git(repo, *command).split("\0") if path}
+def dockerfiles(repo):
+    paths = {
+        Path(path) for path in git(repo, "ls-files", "-z").split("\0") if path
+    }
     return sorted(path for path in paths if is_dockerfile(path))
 
 
@@ -163,15 +160,7 @@ def read_baseline(data):
 
 def inherited(repo, ref):
     base = git(repo, "merge-base", "--", ref, "HEAD").strip()
-    if git(repo, "ls-tree", base, "--", BASELINE):
-        return read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
-    # First adoption can only record findings already present on the base.
-    sources = (
-        (path, git(repo, "show", f"{base}:{path}"))
-        for path in dockerfiles(repo, base)
-        if DOCKER_ROOT in path.parents
-    )
-    return Counter(key for key, _ in scan(repo, sources))
+    return read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
 
 
 def ratchet(findings, listed, previous):

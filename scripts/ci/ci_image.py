@@ -107,18 +107,16 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         description="Build and use the pinned Linux amd64 CI environment.",
         epilog=(
             "Run checks with make ci-dev. "
-            "CI_IMAGE_CHECKOUT selects the source checkout. "
             "CI_IMAGE_CACHE selects the lock cache "
             "(default: a private directory under /var/tmp)."
         ),
     )
     children = parser.add_subparsers(dest="action", required=True)
     children.add_parser("keys", help="print CI image and cache keys")
-    children.add_parser("tag", help="print the content-derived image tag")
-    children.add_parser("build", help="build the image if its tag is absent")
     children.add_parser(
-        "env", help="build or reuse the frozen lock environment"
+        "tag", help="print the image tag, which remote runners pull"
     )
+    children.add_parser("build", help="build the image if its tag is absent")
     return parser.parse_args(argv)
 
 
@@ -250,7 +248,7 @@ def git_mounts(checkout: Path) -> list[str]:
         Path(path).resolve() for path in git_dirs
     )
     if checkout != top_level:
-        raise ValueError("CI_IMAGE_CHECKOUT must be the Git checkout root")
+        raise ValueError("expected the root of a Git checkout")
     args = []
     if not common_dir.is_relative_to(checkout):
         args += mount(common_dir, common_dir, readonly=True)
@@ -283,8 +281,7 @@ def complete(destination: Path) -> bool:
 
 
 def download_cache(cache: Path) -> Path:
-    location = os.environ.get("CI_IMAGE_DOWNLOAD_CACHE")
-    path = Path(location).resolve() if location else cache / "downloads"
+    path = cache / "downloads"
     for directory in ("pip", "npm", "uv"):
         (path / directory).mkdir(parents=True, exist_ok=True)
     return path
@@ -437,16 +434,6 @@ def provisioned_environment(
             return
 
 
-def bootstrap(
-    checkout: Path, cache: Path, identity: str, *, verify_hosted: bool = False
-) -> Path:
-    with provisioned_environment(
-        checkout, cache, identity, verify_hosted=verify_hosted
-    ) as destination:
-        ci_cache.evict(destination)
-        return destination
-
-
 def python_group(lane: str) -> str:
     return {
         "docs": "docs",
@@ -548,17 +535,8 @@ def main(argv: list[str]) -> int:
         if opts.action == "keys":
             print(f"image_key={image_key(ROOT)}")
             print(f"environment_key={environment_key(ROOT)}")
-            return 0
-        if opts.action == "tag":
-            print(image_tag)
-            return 0
-        if opts.action == "build":
-            print(build(image_tag))
-            return 0
-        identity = require_image(image_tag)
-        checkout = Path(os.environ.get("CI_IMAGE_CHECKOUT", ROOT)).resolve()
-        cache = cache_dir()
-        print(bootstrap(checkout, cache, identity))
+        else:
+            print(image_tag if opts.action == "tag" else build(image_tag))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"ci-image.sh: {error}", file=sys.stderr)
         return 1

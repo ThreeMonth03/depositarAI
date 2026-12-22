@@ -276,9 +276,13 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     else:
         (root / "untracked").touch()
     result = subprocess.run(
-        [str(ROOT / "scripts/ci/ci-image.sh"), "dev", "--base", base],
+        [str(ROOT / "scripts/ci/ci-image.sh"), "dev"],
         cwd=root,
-        env={**os.environ, "CI_DEV_SLOT_DIR": str(root.parent / "slots")},
+        env={
+            **os.environ,
+            "CI_DEV_BASE": base,
+            "CI_DEV_SLOT_DIR": str(root.parent / "slots"),
+        },
         text=True,
         capture_output=True,
         check=False,
@@ -748,7 +752,6 @@ def test_ci_dev_rejects_unknown_publication_state(
 
 
 def test_ci_dev_reports_a_pull_timeout(monkeypatch, capsys):
-    monkeypatch.setattr(ci_image_dev.sys, "argv", ["ci-dev"])
     monkeypatch.setattr(ci_image_dev, "git", lambda *_: str(ROOT))
     timeout = subprocess.TimeoutExpired(
         ["docker", "pull"], ci_image_dev.PULL_TIMEOUT
@@ -757,52 +760,3 @@ def test_ci_dev_reports_a_pull_timeout(monkeypatch, capsys):
 
     assert ci_image_dev.main() == 1
     assert "timed out" in capsys.readouterr().err
-
-
-def test_local_receipt_uses_recorded_dispatch_evidence(tmp_path, monkeypatch):
-    name = "duplication"
-    job = ci_job.manifest(ROOT)[name]
-    monkeypatch.setattr(
-        ci_image_dev,
-        "select",
-        lambda *_: {
-            "checks": {name: {**job, "selected": True}},
-            "accounts": {},
-            "cpu_affinity": CPUS,
-        },
-    )
-    monkeypatch.setattr(ci_image_dev, "check_account_mounts", lambda *_: [])
-    directory = tmp_path / "output"
-    directory.mkdir()
-    report = {"base": "base", "commit": "head", "event": "pull_request"}
-    invocation = {
-        "argv": ["bash", "-c", "fixture"],
-        "environment_key": "environment",
-    }
-
-    def command(_checkout, _env, _scratch, _image, check_id, argv, **options):
-        if check_id == name:
-            env = options["extra_env"]
-            assert env["CI_ENVIRONMENT_KEY"] == invocation["environment_key"]
-            evidence = Path(env["CI_INVOCATION_DIR"]) / f"{name}.json"
-            evidence.write_text(json.dumps(invocation))
-        return argv
-
-    monkeypatch.setattr(ci_image_dev, "container_command", command)
-    monkeypatch.setattr(
-        ci_image_dev.subprocess,
-        "run",
-        lambda argv, **_: subprocess.CompletedProcess(argv, 0),
-    )
-    assert (
-        ci_image_dev.run_lanes(
-            ROOT,
-            tmp_path / "environment",
-            tmp_path / "scratch",
-            "image",
-            report,
-            directory,
-        )
-        == 0
-    )
-    assert report["lanes"][name]["invocation"] == invocation

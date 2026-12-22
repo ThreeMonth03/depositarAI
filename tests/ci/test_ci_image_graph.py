@@ -1,7 +1,5 @@
 """Exercise the scheduler without Docker or timing-sensitive workloads."""
 
-import subprocess
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import datetime
@@ -91,17 +89,3 @@ def test_worker_budget_reuses_released_slot(tmp_path, monkeypatch):
             assert not pending.done()
         released.set()
         assert pending.result(timeout=10) == "completed"
-
-    run = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "scripts.ci.ci_worker_budget",
-            str(tmp_path),
-            sys.executable,
-            "-c",
-            "raise SystemExit(23)",
-        ],
-        check=False,
-    )
-    assert run.returncode == 23

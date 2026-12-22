@@ -98,12 +98,11 @@ def gate(report, allowlist, today):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
-    parser.add_argument("--date", type=date.fromisoformat)
     options = parser.parse_args()
     return gate(
         json.loads(options.report.read_text()),
         exceptions(ALLOWLIST),
-        options.date or datetime.now(UTC).date(),
+        datetime.now(UTC).date(),
     )
 
 

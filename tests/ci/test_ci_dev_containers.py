@@ -1,6 +1,5 @@
 """Check how `make ci-dev` runs the checks that need Docker."""
 
-import json
 import re
 import unittest
 from pathlib import Path
@@ -97,9 +96,8 @@ def run_lanes(checks, tmp_path, monkeypatch):
     def container_command(source, *arguments, socket, extra_env, **_options):
         lane = arguments[3]
         started[lane] = (source, socket, extra_env)
-        directory = Path(extra_env["CI_INVOCATION_DIR"])
-        name = checks.get(lane, {}).get("id", lane)
-        (directory / f"{name}.json").write_text(json.dumps({"argv": [name]}))
+        if lane in checks:
+            assert arguments[4][-1] == checks[lane].get("id", lane)
         if socket:
             # Later lanes read these. Never truncate what they may be reading.
             with Path(extra_env["GITHUB_OUTPUT"]).open("a") as output:
@@ -148,9 +146,8 @@ def test_the_variable_runs_every_docker_check(checks, run_lanes, monkeypatch):
     status, lanes, started = run_lanes()
     assert status == 0
     assert started.keys() == {"network-probe", *checks}
-    for name, check in checks.items():
+    for name in checks:
         assert lanes[name]["result"] == "pass", name
-        assert lanes[name]["invocation"]["argv"] == [check.get("id", name)]
         assert (started[name][1] is None) is (name == "lint")
     source = {name: row[0] for name, row in started.items()}
     assert source["core-api"] != source["lint"]
