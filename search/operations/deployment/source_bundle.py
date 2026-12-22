@@ -1,9 +1,9 @@
 """Closed committed-source contexts for the four reviewed product images.
 
-The planner seals reviewed Dockerfiles and their committed build inputs.
-Exact deny-all inventories supply the web, browser and reranker paths. The
-API recipe pins its pattern-based ignore and lists its inputs. Recipes check
-COPY and ADD sources and resolve pinned bases from the committed Dockerfile.
+The planner seals reviewed Dockerfiles and their committed build inputs. Each
+image's deny-all ignore file selects its inputs from the revision's Git tree.
+Recipes check COPY and ADD sources and resolve pinned bases from the committed
+Dockerfile.
 
 ``source_sha256`` is SHA256 of ``private_io.canonical(service_source_map)``.
 The
@@ -17,7 +17,6 @@ actual immutable IDs before using an image proof in a client lease.
 from __future__ import annotations
 
 import ast
-import fnmatch
 import hashlib
 import os
 import re
@@ -63,6 +62,11 @@ class _HistoricalPlan(dict):
         self.recipes = recipes
 
 
+def _paths(prefix, names):
+    """Expand the input lists of recipes that named every file."""
+    return frozenset(prefix + name for name in names.split())
+
+
 def _recipe_value(node, definitions):
     """Read the declarative recipe expressions without importing old code."""
     match node:
@@ -73,9 +77,7 @@ def _recipe_value(node, definitions):
                 right, definitions
             )
         case ast.Call(func=ast.Name(id="_paths"), args=args, keywords=[]):
-            return image_recipes._paths(
-                *(ast.literal_eval(arg) for arg in args)
-            )
+            return _paths(*(ast.literal_eval(arg) for arg in args))
         case ast.Tuple(elts=items):
             return tuple(_recipe_value(item, definitions) for item in items)
         case ast.Set(elts=items):
@@ -131,9 +133,11 @@ def _path(value):
         raise SourceBundleError("source_bundle_path_invalid")
 
 
-def _reviewed_recipes(recipes=None, *, read_source=None):
+def _reviewed_recipes(recipes=None, *, read_source=None, tracked=None):
     try:
-        return image_recipes.reviewed_recipes(recipes, read_source=read_source)
+        return image_recipes.reviewed_recipes(
+            recipes, read_source=read_source, tracked=tracked
+        )
     except image_recipes.ImageRecipeError as error:
         raise SourceBundleError("source_bundle_" + str(error)) from None
     except (KeyError, OSError):
@@ -142,15 +146,7 @@ def _reviewed_recipes(recipes=None, *, read_source=None):
         ) from None
 
 
-def _matches(path, pattern):
-    # Docker's reviewed rules here are single-directory globs. fnmatch alone
-    # would incorrectly admit descendants because its '*' also matches '/'.
-    return path.count("/") == pattern.count("/") and fnmatch.fnmatchcase(
-        path, pattern
-    )
-
-
-def _closure(tracked_tree, recipes):
+def _check_tree(tracked_tree):
     if (
         type(tracked_tree) is not dict
         or not 1 <= len(tracked_tree) <= MAX_TRACKED_FILES
@@ -169,18 +165,15 @@ def _closure(tracked_tree, recipes):
             or REVISION.fullmatch(entry["object"]) is None
         ):
             raise SourceBundleError("source_bundle_tree_invalid")
+
+
+def _closure(tracked_tree, recipes):
     selected = set()
     for recipe in recipes.values():
         selected.update(recipe["inputs"])
         selected.update(
             {recipe["dockerfile"], recipe["dockerfile"] + ".dockerignore"}
         )
-        for path in tracked_tree:
-            if (
-                any(_matches(path, pattern) for pattern in recipe["patterns"])
-                and path not in recipe["inputs"]
-            ):
-                raise SourceBundleError("source_bundle_unreviewed_copy_input")
     if not 1 <= len(selected) <= MAX_SOURCE_FILES or not selected <= set(
         tracked_tree
     ):
@@ -295,8 +288,11 @@ def plan_source_bundle(
     _revision(revision)
     if type(committed_sources) is not dict:
         raise SourceBundleError("source_bundle_committed_closure_invalid")
+    _check_tree(tracked_tree)
     recipes = _reviewed_recipes(
-        recipes, read_source=lambda path: _recipe_blob(committed_sources[path])
+        recipes,
+        read_source=lambda path: _recipe_blob(committed_sources[path]),
+        tracked=tracked_tree,
     )
     return _plan_bundle(revision, tracked_tree, committed_sources, recipes)
 
@@ -715,6 +711,7 @@ def _committed_sources(git, revision, *, operator_revision=None):
         if merge_base != revision.encode("ascii") + b"\n":
             raise SourceBundleError("source_bundle_revision_not_ancestor")
     tree = git.tree(revision)
+    _check_tree(tree)
     recipes = (
         image_recipes.RECIPES
         if revision == checkout
@@ -735,7 +732,7 @@ def _committed_sources(git, revision, *, operator_revision=None):
         recipe_sources[path] = raw
         return raw
 
-    recipes = _reviewed_recipes(recipes, read_source=read_recipe)
+    recipes = _reviewed_recipes(recipes, read_source=read_recipe, tracked=tree)
     sources, total = {}, 0
     for path in _closure(tree, recipes):
         raw = (

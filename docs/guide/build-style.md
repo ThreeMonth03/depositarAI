@@ -175,15 +175,32 @@ base-image update because the edits change the catalog backend and document
 extractor identities, respectively, and fix Redis when its data volume
 ownership changes.
 
-For the four sealed runtime recipes in `search/operations/image_recipes.py`,
-the structural check compares the ordered external stage aliases and image
+The conversation API, web, reranker and web-nginx images are sealed: a release
+builds them from a private copy of their committed inputs. Each image's
+`Dockerfile.dockerignore` owns its file set, and
+`search/operations/image_recipes.py` applies the rules to the tracked files.
+After the leading `**`, a rule admits one named file or every file of one type
+in one directory, such as `!search/web/*.py`. A rule without `!` leaves a file
+out again. Only the exclusion of test files, such as `**/test_*.py`, covers
+every directory. The last matching rule decides, as in Docker.
+
+- A new module in a package admitted by pattern needs no edit.
+- A new package, file type or top-level file stays out until a rule admits it.
+- The web image borrows modules from API, catalog and operator packages. Its
+  ignore file names each one because the rest of those packages needs
+  dependencies that the web image lacks. Add the module there when web code
+  starts to import it. `tests/deployment/images/test_image_import_closure.py`
+  fails when a shipped file imports a module that its image lacks, including
+  an import inside a function.
+- A rule that admits nothing fails, so remove it with its last file.
+
+The structural check also compares the ordered external stage aliases and image
 repositories with the recipe and uses `search/operations/dockerfile.py` to
-check `COPY` and `ADD` sources against the declared inputs. For example, a
+check `COPY` and `ADD` sources against the image's files. For example, a
 tag or digest bump for the web image's `web-python-base` keeps its stage
-identity, while adding an undeclared file or changing the base repository
+identity, while copying a missing file or changing the base repository
 fails. `tests/deployment/payload/test_source_bundle.py` exercises those cases.
-The API still byte-pins its pattern-based ignore file, and the frozen
-catalog recipe inputs keep their separate byte pins.
+The frozen catalog recipe inputs keep their separate byte pins.
 
 The Python image lock check compares distributions on the isolated import path
 of the interpreter used by the service or probe. Trivy inventories the whole

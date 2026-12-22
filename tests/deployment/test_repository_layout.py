@@ -209,13 +209,6 @@ class RepositoryLayoutTests(unittest.TestCase):
                     self.assertNotIn(
                         "models", Path(pattern.removeprefix("!")).parts
                     )
-                    if (
-                        dockerfile.parent.name == "api"
-                        and pattern == "!search/"
-                    ):
-                        # The API checks this root via its file-set test.
-                        self.assertEqual(1, index)
-                        continue
                     if pattern.endswith("/"):
                         self.assertLess(index + 1, len(patterns), pattern)
                         self.assertEqual(

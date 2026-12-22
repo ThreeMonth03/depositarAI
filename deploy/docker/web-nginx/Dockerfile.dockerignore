@@ -1,5 +1,7 @@
 **
-# The build context and committed-source inventory.
+# This file owns the browser image's file set
+# (search/operations/image_recipes.py). Vite publishes web/public unchanged,
+# so each public file is named.
 !web/package.json
 !web/package-lock.json
 !web/index.html
@@ -9,52 +11,30 @@
 !web/public/404.html
 !web/public/social-preview.png
 !web/public/.well-known/security.txt
-!web/src/api/endpoints.ts
-!web/src/api/errors.ts
-!web/src/api/http.ts
-!web/src/api/turn.ts
-!web/src/generated/public-types.ts
-!web/src/generated/public-validators.d.mts
-!web/src/generated/public-validators.mjs
-!web/src/bootstrap.ts
-!web/src/env.d.ts
-!web/src/locale-en.ts
-!web/src/locale-zh-tw.ts
-!web/src/locale.ts
-!web/src/map-area.ts
-!web/src/condition-tools.tsx
-!web/src/main.tsx
-!web/src/map-canvas.tsx
-!web/src/map-search.tsx
-!web/src/search-access.tsx
-!web/src/search-feedback.tsx
-!web/src/search-help.tsx
-!web/src/search-progress.tsx
-!web/src/search-results.tsx
-!web/src/site-chrome.tsx
-!web/src/trace-choice.tsx
-!web/src/map.css
-!web/src/styles.css
-!web/src/search/session.ts
-!web/src/search/export.ts
-!web/src/search/notices.ts
-!web/src/search/summary.ts
-!web/src/search/verification.ts
-!web/src/privacy/page.tsx
-!web/src/privacy/policy.ts
-!web/src/privacy/observability.json
-!web/src/assets/search-symbol.svg
-!web/src/assets/search-symbol-dark.svg
-!web/src/assets/basemap.json.gz
-!web/src/assets/map-areas.json
-!deploy/config/web-nginx/nginx.conf
-!deploy/config/web-nginx/http.conf
-!deploy/config/web-nginx/website.conf
-!deploy/config/web-nginx/website-private.conf
-!deploy/config/web-nginx/website-server.conf
-!deploy/config/web-nginx/website-static.conf
-!deploy/config/web-nginx/public-website.conf
-!deploy/config/web-nginx/intranet-allow.conf
+
+# The website sources. Vite bundles only what the entry page imports.
+!web/src/*.css
+!web/src/*.ts
+!web/src/*.tsx
+!web/src/api/*.ts
+!web/src/assets/*.json
+!web/src/assets/*.json.gz
+!web/src/assets/*.svg
+!web/src/generated/*.mjs
+!web/src/generated/*.mts
+!web/src/generated/*.ts
+!web/src/privacy/*.json
+!web/src/privacy/*.ts
+!web/src/privacy/*.tsx
+!web/src/search/*.ts
+# No page uses this logo.
+web/src/assets/search-logo.svg
+
+!deploy/config/web-nginx/*.conf
 !scripts/ci/install-os-packages.sh
 !scripts/ci/os-packages/alpine.packages
 !scripts/ci/install-npm.sh
+
+# Test files stay out of every directory.
+**/*.spec.*
+**/*.test.*

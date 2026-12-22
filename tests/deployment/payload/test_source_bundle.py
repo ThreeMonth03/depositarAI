@@ -10,6 +10,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -36,6 +37,9 @@ pytestmark = pytest.mark.integration
 ROOT = repository_root()
 REVISION = "a" * 40
 IMAGE = "sha256:" + "b" * 64
+LISTED_RECIPES = Path(__file__).with_name("fixtures") / (
+    "listed_image_recipes.py"
+)
 
 
 class SourceBundlePlanTests(unittest.TestCase):
@@ -131,9 +135,7 @@ class SourceBundlePlanTests(unittest.TestCase):
             self.assertEqual(b"", result.stdout)
 
     def test_web_nginx_context_includes_all_website_sources(self):
-        dockerfile = image_recipes.RECIPES["web-nginx"]["dockerfile"]
-        ignore = ROOT / (dockerfile + ".dockerignore")
-        included = image_recipes.inventory_paths(ignore.read_bytes())
+        included = image_recipes.reviewed_recipes()["web-nginx"]["inputs"]
         tracked = subprocess.check_output(
             ["git", "ls-files", "-z", "--", "web/src/"],
             cwd=ROOT,
@@ -155,11 +157,6 @@ class SourceBundlePlanTests(unittest.TestCase):
             [],
             sorted(sources - included),
             "Website sources missing from context",
-        )
-        self.assertEqual(
-            [],
-            sorted(path for path in included if not (ROOT / path).is_file()),
-            "Context allowlist names missing files",
         )
 
     def test_reviewed_real_source_is_complete_without_working_tree_extras(
@@ -429,40 +426,94 @@ class SourceBundlePlanTests(unittest.TestCase):
                     ):
                         self.plan()
 
-    def test_only_the_pattern_based_ignore_requires_a_byte_pin(self):
-        path = "deploy/docker/api/Dockerfile.dockerignore"
-        self.sources[path] += b"# changed\n"
-        self.tree[path]["object"] = blob(self.sources[path])
-        with self.assertRaisesRegex(
-            bundle.SourceBundleError, "recipe_unreviewed"
-        ):
-            self.plan()
-        self.sources = fixture_sources()
-        self.tree = fixture_tree(self.sources)
-        path = "deploy/docker/web/Dockerfile.dockerignore"
-        self.sources[path] += b"# changed\n"
-        self.tree[path]["object"] = blob(self.sources[path])
-        self.plan()
+    def add_source(self, path):
+        self.sources[path] = b"added: " + path.encode()
+        self.tree.update(fixture_tree({path: self.sources[path]}))
 
-    def test_new_admitted_copy_inputs_are_rejected_not_silently_omitted(self):
-        for path in (
-            "search/api/private.py",
-            "search/api/shared/new.py",
-            "search/transport/new.py",
-            "search/planning/new.py",
-            "search/reranker/new.py",
+    def test_a_module_in_a_shipped_package_needs_no_recipe_edit(self):
+        cases = {
+            "search/api/conversation/check/new.py": {"conversation-api"},
+            "search/api/shared/new.py": {"conversation-api"},
+            "search/http/new.py": {"conversation-api", "web"},
+            "search/reranker/new.py": {"conversation-api", "reranker"},
+            "search/web/new.py": {"web"},
+            "web/src/search/new.ts": {"web-nginx"},
+        }
+        for path in cases:
+            self.add_source(path)
+        services = self.plan()["services"]
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(
+                    expected,
+                    {
+                        name
+                        for name, service in services.items()
+                        if path in service["source_map"]
+                    },
+                )
+
+    def test_files_outside_the_named_packages_stay_out_of_every_image(self):
+        before = self.plan()
+        paths = (
+            ".env.private",
+            "search/api/README.md",
+            "search/api/new_package/module.py",
+            "search/catalog/build/new.py",
+            "search/catalog/geometry_budget.py",
+            "search/evaluation/new.py",
+            "search/operations/new.py",
+            "search/operations/shared/new.py",
+            "scripts/ci/new.py",
+            "tests/api/test_new.py",
+            "web/public/private.txt",
+            "web/src/new_package/page.ts",
+            "web/tests/new.ts",
+        )
+        self.tree.update(fixture_tree(dict.fromkeys(paths, b"unlisted")))
+        self.assertEqual(before, self.plan())
+
+    def test_test_files_stay_out_of_admitted_directories(self):
+        tracked = image_recipes.tracked_files()
+        recipes = image_recipes.reviewed_recipes()
+        added = [
+            pattern.rpartition("/")[0] + "/" + name
+            for recipe in recipes.values()
+            for pattern in recipe["patterns"]
+            for name in ("test_new.py", "page.test.ts", "page.spec.tsx")
+        ]
+        self.assertIn("search/web/test_new.py", added)
+        self.assertEqual(
+            recipes, image_recipes.reviewed_recipes(tracked=tracked + added)
+        )
+
+    def test_no_image_ships_a_test_file(self):
+        test_name = re.compile(
+            r"(?:^|/)(?:tests?|__tests__|fixtures)/|(?:^|/)(?:test_|conftest)"
+            r"|\.(?:test|spec)\."
+        )
+        for name, recipe in image_recipes.reviewed_recipes().items():
+            with self.subTest(image=name):
+                self.assertEqual(
+                    [], sorted(filter(test_name.search, recipe["inputs"]))
+                )
+
+    def test_a_deleted_module_leaves_the_image_and_a_deleted_name_fails(self):
+        for path, named in (
+            ("search/web/trace.py", False),
+            ("search/api/conversation/cues.py", True),
         ):
             with self.subTest(path=path):
-                tree = copy.deepcopy(self.tree)
-                tree[path] = {
-                    "mode": "100644",
-                    "type": "blob",
-                    "object": "c" * 40,
-                }
-                with self.assertRaisesRegex(
-                    bundle.SourceBundleError, "unreviewed_copy_input"
-                ):
-                    bundle.plan_source_bundle(REVISION, tree, self.sources)
+                sources, tree = dict(self.sources), dict(self.tree)
+                del sources[path], tree[path]
+                if named:
+                    with self.assertRaisesRegex(
+                        bundle.SourceBundleError, "copy_closure_incomplete"
+                    ):
+                        bundle.plan_source_bundle(REVISION, tree, sources)
+                    continue
+                plan = bundle.plan_source_bundle(REVISION, tree, sources)
+                self.assertNotIn(path, plan["files"])
 
     def test_ignored_nested_files_are_not_implicitly_admitted_by_star(self):
         self.tree["search/api/unused/private.py"] = {
@@ -472,20 +523,75 @@ class SourceBundlePlanTests(unittest.TestCase):
         }
         self.assertNotIn("search/api/unused/private.py", self.plan()["files"])
 
-    def test_unlisted_browser_and_web_inputs_stay_out_of_sealed_sources(self):
-        paths = (
-            "web/src/private.ts",
-            "web/src/search/private.ts",
-            "search/web/new.py",
-        )
-        self.tree.update(fixture_tree(dict.fromkeys(paths, b"unlisted")))
-        self.assertTrue(self.plan()["files"].keys().isdisjoint(paths))
+    def test_context_rules_reject_broad_or_ambiguous_patterns(self):
+        for raw in (
+            b"!web/index.html\n",
+            b"**\n",
+            b"**\n!web/index.html\n!web/index.html\n",
+            "**\n!web/\u9801.html\n".encode(),
+            *(
+                b"**\n" + rule + b"\n"
+                for rule in (
+                    b"!*",
+                    b"!*.py",
+                    b"!web/*",
+                    b"!web/**",
+                    b"!web/**/*.ts",
+                    b"!web/*/main.ts",
+                    b"!web/ma*.ts",
+                    b"!web/src/",
+                    b"!web/src/?.ts",
+                    b"!web/../out",
+                    b"!web/..",
+                    b"!../out.ts",
+                    b"!web//secret",
+                    b"!/web/index.html",
+                    b"! web/index.html",
+                    b"!!web/index.html",
+                    b"!**/test_*.py",
+                    b"**/*.py",
+                    b"**/index.html",
+                    b"web/**/test_*.py",
+                )
+            ),
+        ):
+            with (
+                self.subTest(raw=raw),
+                self.assertRaisesRegex(
+                    image_recipes.ImageRecipeError, "inventory_invalid"
+                ),
+            ):
+                image_recipes._context_rules(raw)
 
-    def test_context_inventory_rejects_nonliteral_rules(self):
-        for rule in ("!web/*.ts", "!web/src/", "!web/../out", "!web//secret"):
-            with self.subTest(rule=rule):
-                with self.assertRaises(image_recipes.ImageRecipeError):
-                    image_recipes.inventory_paths(f"**\n{rule}\n".encode())
+    def test_the_last_matching_context_rule_decides(self):
+        tracked = (
+            *("a/one.py", "a/two.py", "a/b/three.py", "a/note.md"),
+            *("a/test_one.py", "a/b/test_three.py"),
+        )
+        for rules, expected in (
+            ("!a/*.py", {"a/one.py", "a/two.py", "a/test_one.py"}),
+            ("!a/*.py\na/two.py", {"a/one.py", "a/test_one.py"}),
+            ("a/two.py\n!a/*.py", {"a/one.py", "a/two.py", "a/test_one.py"}),
+            (
+                "!a/*.py\n!a/b/*.py\n**/test_*.py",
+                {"a/one.py", "a/two.py", "a/b/three.py"},
+            ),
+            (
+                "!a/*.py\n**/test_*.py\n!a/test_one.py",
+                {"a/one.py", "a/two.py", "a/test_one.py"},
+            ),
+        ):
+            with self.subTest(rules=rules):
+                parsed = image_recipes._context_rules(
+                    f"**\n{rules}\n".encode()
+                )
+                self.assertEqual(
+                    expected, image_recipes._context_files(parsed, tracked)
+                )
+        with self.assertRaisesRegex(
+            image_recipes.ImageRecipeError, "copy_closure_incomplete"
+        ):
+            image_recipes._context_files([(True, "gone/*.py")], tracked)
 
     def test_committed_closure_rejects_extra_and_missing_raw_bytes(self):
         for change in ("extra", "missing"):
@@ -904,6 +1010,82 @@ class SourceBundleStageTests(unittest.TestCase):
                         self.repo, revision, operator_revision=operator
                     ),
                 )
+
+    def write_listed_recipes(self, location=image_recipes.RECIPE_PATH):
+        """Write a revision that listed every input, and return its sets."""
+        expected = {
+            name: recipe["inputs"]
+            for name, recipe in image_recipes.reviewed_recipes().items()
+        }
+        modules = {"search/listed/__init__.py", "search/listed/app.py"}
+        expected["conversation-api"] = modules | {
+            "dependencies/pyproject.toml",
+            "dependencies/uv.lock",
+            "scripts/ci/install-os-packages.sh",
+            "scripts/ci/install_python_profile.py",
+            "scripts/ci/os-packages/bookworm.packages",
+        }
+        files = dict.fromkeys(modules, "listed = True\n")
+        files[location] = LISTED_RECIPES.read_text()
+        for name, inputs in expected.items():
+            ignore = image_recipes.RECIPES[name]["dockerfile"]
+            files[ignore + ".dockerignore"] = "**\n" + "".join(
+                f"!{path}\n" for path in sorted(inputs)
+            )
+        files["deploy/docker/api/Dockerfile.dockerignore"] = (
+            "**\n!search/listed/*.py\n"
+        )
+        for name, text in files.items():
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        return expected
+
+    def historical_plan(self):
+        """Commit the files, then plan them from a newer checkout."""
+        self.git("add", ".")
+        self.commit()
+        revision = self.git("rev-parse", "HEAD").strip()
+        (self.repo / "README").write_text(f"After {revision}\n")
+        self.git("add", ".")
+        self.commit()
+        return bundle.committed_source_plan(
+            self.repo,
+            revision,
+            operator_revision=self.git("rev-parse", "HEAD").strip(),
+        )
+
+    def test_recipes_that_listed_every_input_stay_readable(self):
+        for location in (
+            "search/operations/deployment/source_bundle.py",
+            image_recipes.RECIPE_PATH,
+        ):
+            with self.subTest(location=location):
+                expected = self.write_listed_recipes(location)
+                services = self.historical_plan()["services"]
+                self.assertEqual(
+                    {name: sorted(paths) for name, paths in expected.items()},
+                    {
+                        name: service["copy_inputs"]
+                        for name, service in services.items()
+                    },
+                )
+
+    def test_listed_recipes_keep_their_own_input_checks(self):
+        ignore = "deploy/docker/api/Dockerfile.dockerignore"
+        for path, diagnostic in (
+            ("search/listed/unlisted.py", "unreviewed_copy_input"),
+            (ignore, "recipe_unreviewed"),
+        ):
+            with self.subTest(path=path):
+                self.write_listed_recipes()
+                with (self.repo / path).open("a") as file:
+                    file.write("# changed\n")
+                with self.assertRaisesRegex(
+                    bundle.SourceBundleError, diagnostic
+                ):
+                    self.historical_plan()
+                self.git("rm", "--quiet", path)
 
     def test_historical_recipe_rejects_dictionary_unpacking(self):
         path = self.repo / image_recipes.RECIPE_PATH

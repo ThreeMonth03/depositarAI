@@ -62,7 +62,7 @@ def check_api_context(root: Path) -> None:
     imports = api_import_files()
     if missing := imports - context:
         raise SystemExit(f"API context missing imports: {sorted(missing)}")
-    expected = image_recipes.RECIPES["conversation-api"]["inputs"]
+    expected = image_recipes.reviewed_recipes()["conversation-api"]["inputs"]
     if context != expected:
         raise SystemExit(
             f"API context differs: missing={sorted(expected - context)}, "
@@ -76,9 +76,7 @@ def check_api_context(root: Path) -> None:
 
 def check_product_context(name: str, root: Path) -> None:
     """Compare a BuildKit context export with its committed inventory."""
-    recipe = image_recipes.RECIPES[name]
-    ignore = ROOT / (recipe["dockerfile"] + ".dockerignore")
-    expected = image_recipes.inventory_paths(ignore.read_bytes())
+    expected = image_recipes.reviewed_recipes()[name]["inputs"]
     files = {
         path.relative_to(root).as_posix(): path
         for path in root.rglob("*")
