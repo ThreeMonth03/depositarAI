@@ -3,7 +3,8 @@
 import asyncio
 import unittest
 from threading import Event
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -13,7 +14,13 @@ from search.api.shared.backend import (
     BackendTimeout,
     LocalBackend,
 )
-from search.api.shared.model_slots import held_model, model_caller, send_model
+from search.api.shared.backend_contract import CallDeadline
+from search.api.shared.model_slots import (
+    ModelSlots,
+    held_model,
+    model_caller,
+    send_model,
+)
 from search.transport.http import HTTPRequest, HTTPResponse
 
 pytestmark = pytest.mark.image
@@ -325,6 +332,31 @@ class ModelSlotsTests(unittest.IsolatedAsyncioTestCase):
             {(caller, role) for caller, role, _, _ in records},
         )
         self.assertTrue(all(q >= 0 and s >= 0 for _, _, q, s in records))
+
+    async def test_overlapping_turns_get_five_more_seconds_to_drain(self):
+        request = HTTPRequest("POST", "http://scope.test/", (), b"{}")
+        reply = HTTPResponse(200, (), b'{"done":true}', request.url)
+        for turns, seconds in ((1, 3), (2, 8)):
+            transport = Mock()
+            transport.return_value.send.return_value = reply
+            with (
+                self.subTest(turns=turns),
+                patch.multiple(
+                    "search.api.shared.model_slots",
+                    UrllibTransport=transport,
+                    time=SimpleNamespace(monotonic=lambda: 100.0),
+                ),
+            ):
+                ModelSlots(turns=turns).exchange(
+                    "scope",
+                    request,
+                    timeout=3,
+                    max_bytes=4096,
+                    deadline=CallDeadline(0, expires=float("inf")),
+                )
+                transport.return_value.send.assert_called_once_with(
+                    request, timeout=seconds, max_bytes=4096
+                )
 
     async def test_an_adapter_cannot_wait_for_a_second_model_while_holding_one(
         self,
