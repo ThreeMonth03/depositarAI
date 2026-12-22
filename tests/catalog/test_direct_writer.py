@@ -184,7 +184,7 @@ class WriterTests(unittest.TestCase):
 
         def read_routed(*_args):
             clock.monotonic.return_value += 200
-            return Mock()
+            return Mock(), 0
 
         def write_documents(*_args, deadline, **_kwargs):
             self.assertEqual(2200, deadline - clock.monotonic())

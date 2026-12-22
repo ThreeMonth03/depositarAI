@@ -392,7 +392,7 @@ def test_newer_embedding_payload_loads_but_cannot_reuse_vectors(
     bundle = CatalogBundle.load(path, expected_manifest_sha256=digest)
     assert bundle.embedding_identity is UnsupportedEmbeddingIdentity.PAYLOAD
     client = Mock()
-    donor = reuse.routed_lookup(
+    donor, _ = reuse.routed_lookup(
         client, bundle, {"bundle_path": path, "manifest": digest}, current
     )
     assert all(

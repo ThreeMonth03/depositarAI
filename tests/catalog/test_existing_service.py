@@ -433,7 +433,7 @@ class StagingTests(unittest.TestCase):
             (inputs["bundle"], stage["manifest_sha256"]),
             sync.call_args.kwargs["baseline"],
         )
-        donor = reuse.routed_lookup(
+        donor, _ = reuse.routed_lookup(
             self.index,
             bundle,
             dict(seed, slot="seed"),
