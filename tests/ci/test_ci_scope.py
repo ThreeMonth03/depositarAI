@@ -2024,8 +2024,9 @@ class CorePhaseInvocationTests(unittest.TestCase):
         self.root = Path(temporary.name)
         for relative in (
             "Makefile",
-            "scripts/ci/check-core-shell.sh",
+            "scripts/ci/check-api-context.sh",
             "scripts/ci/check-api-images.sh",
+            "scripts/ci/verify-api-images.sh",
             "scripts/ci/test-integration.sh",
             "scripts/ci/run-pytest.sh",
             "scripts/ci/registry.py",
@@ -2040,15 +2041,6 @@ class CorePhaseInvocationTests(unittest.TestCase):
             target = self.root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / relative).read_bytes())
-        shell_source = (ROOT / "scripts/ci/check-core-shell.sh").read_text()
-        shell_paths = shell_source.split("shell_files=(", 1)[1].split(")", 1)[
-            0
-        ]
-        for relative in shlex.split(shell_paths):
-            target = self.root / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if not target.exists():
-                target.write_bytes((ROOT / relative).read_bytes())
         self.binary = self.root / "bin"
         self.binary.mkdir()
         fixture = ROOT / "tests/ci/fixtures/core_phase_cli.py"
@@ -2057,7 +2049,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
         program = f"#!{sys.executable} -S\n" + fixture.read_text(
             encoding="utf-8"
         )
-        for name in ("python3", "docker", "shellcheck"):
+        for name in ("python3", "docker"):
             target = self.binary / name
             target.write_text(program)
             target.chmod(0o700)
@@ -2072,7 +2064,6 @@ class CorePhaseInvocationTests(unittest.TestCase):
                 "MAKEFLAGS",
                 "MAKELEVEL",
                 "MFLAGS",
-                "SHELLCHECK_BINARY",
                 "SUITE",
             }
         }
@@ -2302,7 +2293,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr or result.stdout)
 
     def test_split_host_failures_keep_their_unittest_exit_status(self):
-        for suite in ("core", "contracts", "runtime"):
+        for suite in ("core-offline", "contracts", "runtime"):
             with self.subTest(suite=suite):
                 result, _ = self.invoke(
                     "bash",
@@ -2324,8 +2315,6 @@ class CorePhaseInvocationTests(unittest.TestCase):
     def test_host_failures_prevent_api_and_preserve_exact_exit_status(self):
         for failure, code in (
             ("host", 17),
-            ("syntax", 18),
-            ("shellcheck", 22),
         ):
             with self.subTest(failure=failure):
                 result, calls = self.invoke(

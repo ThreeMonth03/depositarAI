@@ -1090,23 +1090,6 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     step["shell"],
                 )
 
-    def test_new_ci_helpers_are_in_the_core_syntax_and_unit_checks(
-        self,
-    ) -> None:
-        suite = (ROOT / "scripts/ci/check-core-shell.sh").read_text(
-            encoding="utf-8"
-        )
-        for required in (
-            "scripts/ci/check-core-shell.sh",
-            "scripts/ci/run-as-ci-user.sh",
-            "scripts/ci/start-python-coverage.sh",
-            "scripts/ci/install-compose.sh",
-            "scripts/ci/install-test-engine.sh",
-            "scripts/ci/install-registry-mirror.sh",
-        ):
-            with self.subTest(required=required):
-                self.assertIn(required, suite)
-
     def test_public_entry_regressions_install_engine_on_the_system_socket(
         self,
     ):

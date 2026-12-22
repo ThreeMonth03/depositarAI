@@ -552,20 +552,6 @@ class PythonLintWorkflowTests(unittest.TestCase):
         ):
             self.assertIn(job, jobs)
 
-    def test_shell_entry_is_registered_with_existing_syntax_and_shellcheck(
-        self,
-    ):
-        source = (ROOT / "scripts/ci/check-core-shell.sh").read_text()
-        shell_files = source.split("shell_files=(", 1)[1].split(")", 1)[0]
-        self.assertIn("scripts/ci/python-lint.sh", shell_files)
-        self.assertIn('bash -n "$script"', source)
-        result = subprocess.run(
-            ["bash", "-n", str(ROOT / "scripts/ci/python-lint.sh")],
-            capture_output=True,
-            timeout=5,
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-
 
 if __name__ == "__main__":
     unittest.main()

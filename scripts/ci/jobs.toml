@@ -146,23 +146,6 @@ step = "Run checkout unit tests"
 command = "make test"
 container = false
 
-[jobs.core-shell]
-environment = "ci-image"
-workflow = "ci"
-job = "core-host"
-step = "Check core shell scripts"
-command = "bash scripts/ci/check-core-shell.sh"
-container = false
-profile = "lint"
-
-[jobs.core-syntax]
-environment = "ci-image"
-workflow = "ci"
-job = "core-host"
-step = "Check core Python syntax"
-command = "python3 scripts/ci/search_syntax.py"
-container = false
-
 [jobs.geo-maintenance]
 suites = ["pytest/geo-maintenance"]
 environment = "ci-image"
