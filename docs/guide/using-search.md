@@ -74,14 +74,14 @@ excludes that dataset.
 
 A follow-up can change one part of the format filter, such as allowing PDF as
 an alternative or clearing exclusions. Other conditions stay in effect. If
-you include and exclude the same format, the site asks for clarification
-before changing any conditions.
+one message includes and excludes the same format, the site applies neither
+and says so in a notice.
 
 The condition bar uses **or** between alternative formats and **and** between
-conditions that must hold together. A request for PDFs from 2023 or CSVs from
-2024 searches for PDF or CSV over 2023–2024. Other pairings can appear in the
-results. Select one of the suggested year-and-format pairs to search only for
-that combination.
+conditions that must hold together. A search holds one period, so it cannot
+pair each year with its own format. A request for PDFs from 2023 or CSVs from
+2024 applies neither pair, and a notice names them. Search for one pair at a
+time.
 
 Use the toolbar to filter by **Publisher**, **Data type**, or **Language**.
 Counts reflect the results shown for that turn. Open **Publisher** to search
@@ -112,9 +112,8 @@ inclusion from exclusion.
 
 Include the leading dot, or use the equivalent of "file extension" directly
 before the extension name. For example, "副檔名不要 zip、rar" (exclude the
-file extensions zip and rar) also works. When the extension is ambiguous,
-the site asks you to clarify. Requests such as "CSV only" still refer to
-formats. If the filename appears only in a URL parameter or the resource
+file extensions zip and rar) also works. Requests such as "CSV only" still
+refer to formats. If the filename appears only in a URL parameter or the resource
 is an unrecognized web page, the card may flag the extension as unconfirmed.
 
 ## Coverage periods
@@ -124,20 +123,17 @@ and last-update dates are separate metadata.
 
 - Use Gregorian or explicit Republic of China (ROC) years. For example,
   "民國 111 年" (ROC year 111) corresponds to 2022.
-- If you give the endpoints in reverse order, the site asks you to confirm
-  the corrected order before searching or changing the current conditions.
-  Reply "Yes" to accept it, or enter another range.
+- If you give the endpoints in reverse order, the site puts them in order,
+  searches, and says so in a notice.
 - A search can use one continuous period. If you already set 2010–2015 and
-  ask to add 2020, the site asks whether you mean 2020 alone or the full
-  2010–2020 range. The original condition stays until you reply.
-- A request for "2000–2010, except 2009" keeps the continuous range. The site
-  warns that datasets covering 2009 can still appear.
-- "Recent" by itself may need a follow-up. Give a period such as "the past year"
-  or explicit endpoints. When the query already specifies a period such as
-  "the past ten years", the site can use it. "Recently" in background about
-  your own work does not set a coverage filter. Reply "Any time" if you
-  want to keep the topic without a time restriction. Results keep their normal
-  relevance order.
+  ask to add 2020, the period stays 2010–2015 and a notice names 2020. Ask for
+  "2010 to 2020" or "change the year to 2020" instead.
+- A request for "2000–2010, except 2009" keeps the continuous range. A notice
+  names 2009, because datasets covering it can still appear.
+- "Recent" by itself sets no period, and a notice says so. Give a period such
+  as "the past year" or explicit endpoints. When the query already specifies a
+  period such as "the past ten years", the site uses it. "Recently" in
+  background about your own work does not set a coverage filter.
 - Relative dates such as "last year" use the search's reference date and time
   zone. Check the date in the conditions section under **Help**.
 - Lunar dates remain in the search text without calendar conversion or a date
@@ -274,21 +270,21 @@ that the list is temporarily unavailable while the results remain readable.
 Starting a new search, session expiry, or a change of identity clears the
 list on the page. Manage previously downloaded copies on your device.
 
-## Troubleshoot empty results and requests for clarification
+## Troubleshoot empty results and unused conditions
 
 If there are no results, try a wider year range, remove a format restriction,
-or use a more general topic. Answer questions about missing dates or topics
-in the same search.
+or use a more general topic.
 
-A `clarify` reply asks you to supply or change a condition. A `reject` reply
-means the request falls outside dataset search. Both leave the current
-conditions and results in place.
+When the site cannot use a condition, it still searches and names that
+condition in a notice. You can set most of them in the condition bar. The site
+asks a question only when it cannot tell which data you want. A request
+outside dataset search is refused. Both leave the current conditions and
+results in place.
 
 | Request | What to do |
 | --- | --- |
 | A vague period such as "recent" | Give a concrete period such as the past year, or allow any time. |
-| Endpoints in reverse order | Confirm the corrected range or enter another range. |
-| An extra year beside an existing range | Confirm one continuous range or search only for the new year. |
+| An extra year beside an existing range | Ask for one continuous range or for the new year alone. |
 | A last-updated date | Use a coverage period if it matches your intent. |
 | A numerical answer, comparison, or file calculation | Describe the data that would answer your question. Open **About these results** for details and use the source files for calculations. |
 | Location exclusions, language requests, or preferences in a query | Review **Not applied** under **About these results**. Supported conditions, such as CSV, still apply. |

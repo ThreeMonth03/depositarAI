@@ -1,15 +1,16 @@
 # Relative dates
 
-The model identifies the relative period in the user's wording. The code
-validates the phrase and computes absolute dates. See
-`search/api/conversation/time.py` and the conversation engine for
-implementation and the [private API](API.md) for the clock contract.
+The code finds a relative period in the user's wording and computes its
+dates. The model only says what the phrase does in the message. See
+[time.py](../search/api/conversation/time.py) for the phrases,
+[conversation planning](development/CONVERSATION_PLANNING.md) for the turn,
+and the [private API](API.md) for the clock contract.
 
 ```text
 找最近三年水質資料 (Find water quality data from the past three years)
-  → The model selects a phrase from the input and returns rolling / year / 3
-  → The code validates the text, kind, unit, count, and reference time
-  → Compute the absolute interval, then retrieve, filter, and rank
+  → The code reads 最近三年 as rolling / year / 3 and computes the interval
+  → The model answers that condition 1 is a wanted period
+  → Retrieve, filter, and rank with that interval
 ```
 
 ## Date conventions
@@ -30,22 +31,17 @@ actual dates so users can confirm them.
 
 The sole time reference is the validated `context.reference_time` and IANA
 `timezone`. The BFF supplies the current UTC time for each turn. With no
-clock, the engine asks for clarification.
+clock, the period is not applied and a notice names it.
 
-The phrase must come from the current input. The engine rejects a mismatch
-such as returning 2 for `三` (three), the wrong unit or kind, a compound
-period, or an incomplete quote. The generation schema restricts the model
-to phrases detected in the current turn. The engine validates the result.
-
-The engine leaves unsupported qualifiers intact. For example, it cannot
-approximate `最近三年半` (the past three and a half years) by discarding the
-fraction. The grammar supports a fixed set of expressions, and unfamiliar
-wording may be misinterpreted.
+The period comes from the current input, never from the model's reply. The
+code does not approximate a phrase that it cannot compute: `最近三年半` (the
+past three and a half years) sets no dates and gets a notice. The grammar
+supports a fixed set of expressions, and unfamiliar wording may be
+misinterpreted.
 
 The session stores the resolved absolute dates. A follow-up that only changes
 the format to CSV keeps the previous dates, even across a new year. A new
-explicit request for `去年` (last year) resolves it again. A relative phrase
-in an old pending question cannot override a new topic.
+explicit request for `去年` (last year) resolves it again.
 [Lunar dates use text search](SEARCH_LUNAR_TEXT_SEARCH.md).
 
 When changing these rules, use `tests/api/conversation/test_conversation_time.py` and

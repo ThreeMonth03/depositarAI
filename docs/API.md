@@ -67,7 +67,7 @@ session sidecars carrying `place_source`, losing their saved area and extended
 conditions.
 
 The integer `conversation_contract_version` in `/v1/version` is currently
-`20` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
+`22` and identifies the current `TurnRequest` and `TurnResponse`. Version 11
 added `degraded`. Version 12 added `source` to card `temporal_coverage`.
 Format, publisher, data type, and language use the `{mode, include, exclude}`
 groups below. Dataset cards must include `temporal_coverage`,
@@ -80,10 +80,8 @@ inferred value, the card uses `inferred_language` (`zho` or `eng`) and the
 website adds “推測：” (Inferred). When language is unknown, both fields are
 omitted.
 
-A BFF using contract 18 can preserve the user's original answer as
-`submitted_query` when it resolves a choice. Degraded search uses that
-original text. On success, it commits a new search state with empty
-conditions.
+Since contract 18, a degraded search uses the original text. On success, it
+commits a new search state with empty conditions.
 
 Contract 19 adds optional `state.place_source` for map and typed areas.
 Contract 20 adds the `conflicting_format` and `conflicting_extension` notice
@@ -91,6 +89,9 @@ label categories.
 Contract 21 lets the website ask the API for each card's publisher ID, which it
 uses to limit how many sources one publisher gives an AI overview. The ID never
 reaches the browser.
+Contract 22 removes the pending question, the displayed choices, and the
+paired period and format searches. The API reads every turn from its own text,
+the committed state, and the displayed datasets.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results
@@ -113,22 +114,6 @@ wire change must update this version, the BFF image label
 Version checks read diagnostics only. Verify live search and follow-ups
 separately.
 
-A newer BFF requests optional `plan.clarification` with
-`X-Depositar-Clarification: 1`. If the header is absent or the API is older,
-the response uses the base v14 fields. The BFF stores validated clarification
-choices to resolve the next reply by name or position. It checks the saved
-order and converts an answer to an ordinal only when it can recover the
-choice from the original wording. It sends both the ordinal and original
-text to the API.
-
-Planning can resume for simple choices between two topics, format choices
-with an explicit topic, and format replacements for an existing topic.
-The API plans with the topic in the original wording and the chosen
-condition, then checks the applied result before retrieval. Other explicit
-answers go to the planner with their original text and pending question.
-If an ordinal cannot be resolved, the service asks the user to restate the
-condition. Older APIs also ask for a restatement when they receive an ordinal.
-
 ## Turn request
 
 In the following example, the query means “River water quality observations,
@@ -138,7 +123,6 @@ CSV only.”
 {
   "query": "河川水質觀測資料，只要 CSV",
   "state": {"topic": "", "time": null, "formats": null, "unapplied_time": null},
-  "pending": null,
   "context": {"reference_time": "2026-10-16T08:00:00+00:00", "timezone": "Asia/Taipei"},
   "top_k": 5
 }
@@ -148,7 +132,6 @@ CSV only.”
 |---|---|
 | `query` | Required. One question of 1–512 characters, subject to control character and query validation. |
 | `state` | Structured conditions returned by the previous turn. Omit on the first turn. |
-| `pending` | Previous input awaiting clarification, up to 512 characters, or null. The trusted backend stores it. |
 | `context` | Offset-aware RFC3339 time and an IANA time zone for this turn. Relative dates require a trusted reference time. |
 | `top_k` | Maximum cards to return, as an integer from 1 to 20. Defaults to 5. |
 
@@ -260,9 +243,8 @@ presence nor absence can be confirmed. See
 with format and time conditions using AND. Cards list `extensions` separately
 in `condition_parts`.
 
-The model can copy extensions only from the current or pending input.
-Use a leading dot, as in `.abc123`, or a list of bare extensions immediately
-after a word such as “副檔名” (file extension) or “extension”. Only whitespace,
+The API reads extensions only from the current input. Use a leading dot, as
+in `.abc123`, or a list of bare extensions immediately after a word such as “副檔名” (file extension) or “extension”. Only whitespace,
 colons, equals signs, and these words may appear before the first value:
 “是” (is), “為” (is), “不是” (is not), “要” (include), “不要” (exclude),
 “只要” (only), or “is”. Separate multiple values by commas, ideographic
@@ -322,12 +304,10 @@ lower-ranked cards. Older saved responses can omit this field.
 
 The website sends `condition_tools` in live and recovered search replies with
 condition IDs for the current turn, selectable formats, per-group format
-and catalog field value limits, available years, and per-group search
-`choices` with each `id` and `label`. The browser uses `POST /api/turn` with
-the current `version` and one `edit`. Remove with
+and catalog field value limits, and available years. The browser uses
+`POST /api/turn` with the current `version` and one `edit`. Remove with
 `{"op":"remove","id":"…"}`, update with `{"op":"update","id":"…","value":{…}}`,
-or add with `{"op":"add","value":{…}}`. For a per-group search, use
-`{"op":"choose","id":"…"}` to apply that choice's time and format together.
+or add with `{"op":"add","value":{…}}`.
 “載入更多結果” (Load more results) uses `{"op":"repeat"}` and outer
 `top_k: 20`. It reuses the committed search text and all conditions, skips
 the planning model, and counts toward the search quota.
@@ -360,9 +340,7 @@ resubmit the original attempt.
 
 The trusted BFF sends `edit`, `state`, `context`, and `top_k` to
 `POST /v1/turn`. For removal, it resolves the ID to a server-side `group`.
-For updates to an ID-checked group, it sends only the values. For a per-group
-search, the BFF looks up the turn's `choice` and sends the validated
-`{time, format}`.
+For updates to an ID-checked group, it sends only the values.
 
 The API revalidates and applies the typed edit directly. Edits use the same
 queue, quota, and retry rules as search and commit state only after
@@ -426,11 +404,10 @@ kept, cleared, or replaced. Exclusion wording can precede or follow the
 value, as in “不要 CSV 格式” (exclude CSV format) and “CSV 格式的不要” (leave
 out CSV-formatted results).
 
-A clarification appears only when a non-search request lacks a necessary
-object or the user explicitly asks to choose before searching. Choices
-must be grounded in the original wording. Pending clarification input
-saved by older versions can still be used. Convert relative dates using
-the current turn's reference clock and skip periods that cannot be resolved.
+The API asks a question only when the message, the committed search, and the
+displayed datasets do not say what data the user wants, or which displayed
+dataset a question is about. Convert relative dates using the current turn's
+reference clock and skip periods that cannot be resolved.
 
 Questions about numbers, comparisons, or calculations search for the data
 topic and show “這裡不直接回答數值或比較；以下是可能含有相關數據的資料集。”
@@ -521,11 +498,9 @@ refinement may use the committed start. If neither exists, the start is
 open. The end date is inclusive.
 
 A turn applies one flat set of conditions. “2023 年的 PDF 或 2024 年的 CSV”
-(PDFs for 2023 or CSVs for 2024) searches 2023–2024 for records listing PDF
-or CSV. `condition_warning` explains that other combinations can appear.
-When each branch has a confirmed Gregorian period and format, the API
-returns separate search options in `condition_choices`. The BFF binds them
-to that session and turn. The browser selects one by its ID from the header.
+(PDFs for 2023 or CSVs for 2024) pairs each period with a format, which one
+set cannot express. The API applies none of the four and names them in a
+notice.
 
 “最近” (recently) without a range is skipped with a notice. If the same
 sentence also gives a period ending today, such as “近十年” (the past ten
@@ -535,7 +510,7 @@ the speaker's circumstances.
 | `status` | Caller behavior |
 |---|---|
 | `ok` | Show `search.cards` and applied conditions. Zero cards can be a successful result. |
-| `clarification_required` | Show the question and keep the pending input for clarification. |
+| `clarification_required` | Show the question. The next turn is read like any other, with the returned conditions. |
 | `rejected` | Show the reason and retain the returned conditions. |
 | `unavailable` | The turn could not finish, HTTP 503. Leave committed state intact. |
 | `degraded` | The queue could not accept the turn (`reason` is `none`) or no usable plan was available (`plan_unavailable`). Run plain search with the original text using only text and vector retrieval. `applied_conditions`, `relevant_count`, and `plan` are `null`. Returned `state` uses the original text as the new topic and clears prior conditions. The website displays `message` verbatim to list the dropped fields and direct the user to the condition bar. |
@@ -664,7 +639,7 @@ browser.
 
 | Field | Contents |
 |---|---|
-| `plan` | The validated plan behind the reply, with relative times converted to dates. On success, applying it to the request state produces the response state. If retrieval fails after application, the reply still includes it and keeps the original state. For conflicting formats it reports the plan that could not be applied. When the model chooses rejection or clarification, it reports that decision. The value is `null` when rules end the turn or it fails before a model proposal, rules turn the model's plan into a clarification, or an error prevents application. Examples of rule-driven clarification include refining without a topic, a relative date that cannot be resolved or conflicts with an explicit date, and no remaining topic after lunar text is removed. The capture records these plans as unavailable. An `ok` turn always has a new-search or refinement plan. When rules adjust a model plan, return the adjusted version. Examples include clearing time after “不限時間” (no time limit), removing an excluded place from the topic, and changing an explicit requirement for all formats to `all`. `topic_zh` is the translation described above and is used only for retrieval and ranking in that turn. It does not enter state. In older captures, a missing `topic_zh` is treated as `null`. |
+| `plan` | The edits between the request state and the response state, with relative times converted to dates. Applying it to the request state produces the response state. A question about a displayed dataset has the action `ask_about_identified_record` and the dataset's rank instead. The value is `null` when the turn changed nothing, for example after a refusal, a clarification, or a planner failure. An `ok` search always has a new-search or refinement plan. Older captures can hold refusals, clarifications, and fields that have since been removed. |
 | `search.rerank_scores` | Reranker scores in card order, or `null` if there are no scores. With scores, `relevant_count` is the number of cards that reach the threshold. |
 
 Each card's `temporal_coverage` comes from the same sealed catalog. It
