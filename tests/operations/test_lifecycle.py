@@ -670,109 +670,6 @@ class ProductLifecycleTests(unittest.TestCase):
         with self.assertRaises(SystemExit), patch("sys.stderr"):
             cli.parser().parse_args(["--config", "/config.json", "install"])
 
-    def test_prepare_secrets_reuses_private_key_without_metadata(self):
-        from search.operations.deployment import credentials
-
-        with patch.object(
-            credentials, "require_clean_revision", return_value=REVISION
-        ):
-            first = lifecycle.prepare_secrets(self.config)
-            original = (
-                self.config.state_root / "secrets/api_key"
-            ).read_bytes()
-            second = lifecycle.prepare_secrets(self.config)
-        self.assertFalse(first["api_key_reused"])
-        self.assertTrue(second["api_key_reused"])
-        self.assertEqual(
-            original, (self.config.state_root / "secrets/api_key").read_bytes()
-        )
-        state = lifecycle.status(self.config)
-        self.assertIsNone(state["candidate"])
-        self.assertEqual(2, len(state["operations"]))
-        self.assertTrue(
-            all(
-                row["operation"] == "prepare-secrets"
-                and row["status"] == "staged"
-                for row in state["operations"]
-            )
-        )
-
-    def test_prepare_secrets_retains_product_lock_and_started_receipt(self):
-        from search.operations.deployment import credentials
-
-        def prepare(config, store, revision, **options):
-            self.assertIs(config, self.config)
-            self.assertEqual(REVISION, revision)
-            self.assertEqual(
-                {"repo_root": lifecycle.ROOT, "runner": None}, options
-            )
-            with self.assertRaisesRegex(ValueError, "busy"):
-                with locked_state(config):
-                    self.fail("secret creation did not retain product lock")
-            self.assertEqual(
-                "started",
-                json.loads(next(store.root.glob("op-*.json")).read_text())[
-                    "status"
-                ],
-            )
-            return {"status": "secrets-ready", "active_changed": False}
-
-        with patch.object(credentials, "prepare_api_key", side_effect=prepare):
-            self.assertEqual(
-                "secrets-ready",
-                lifecycle.prepare_secrets(self.config)["status"],
-            )
-
-    def test_prepare_secrets_failure_keeps_private_intent_and_failed_operation(
-        self,
-    ):
-        from search.operations.deployment import credentials
-
-        with (
-            patch.object(
-                credentials, "require_clean_revision", return_value=REVISION
-            ),
-            patch.object(credentials.secrets, "token_hex", return_value="bad"),
-            self.assertRaises(credentials.CredentialError),
-        ):
-            lifecycle.prepare_secrets(self.config)
-        value = lifecycle.status(self.config)
-        self.assertEqual("failed", value["operations"][0]["status"])
-        self.assertEqual(
-            {credentials.STARTED},
-            set(os.listdir(self.config.state_root / "secrets")),
-        )
-
-    def test_success_history_blocks_key_regeneration_after_anchor_loss(
-        self,
-    ):
-        from search.operations.deployment import credentials
-
-        with patch.object(
-            credentials, "require_clean_revision", return_value=REVISION
-        ):
-            lifecycle.prepare_secrets(self.config)
-            saved = self.root / "saved-secrets"
-            (self.config.state_root / "secrets").rename(saved)
-            (self.config.state_root / credentials.ANCHOR).unlink()
-            with (
-                patch.object(credentials.secrets, "token_hex") as generate,
-                self.assertRaisesRegex(
-                    credentials.CredentialError, "recovery_required"
-                ),
-            ):
-                lifecycle.prepare_secrets(self.config)
-            generate.assert_not_called()
-        self.assertTrue((saved / credentials.KEY).exists())
-        self.assertFalse((self.config.state_root / "secrets").exists())
-        self.assertEqual(
-            {"staged", "failed"},
-            {
-                row["status"]
-                for row in lifecycle.status(self.config)["operations"]
-            },
-        )
-
     def test_query_preparation_requires_bound_candidate_and_product_lock(self):
         from search.operations.catalog import query
 
@@ -895,7 +792,6 @@ class ProductLifecycleTests(unittest.TestCase):
 
     def test_new_cli_commands_dispatch_without_exposing_public_install(self):
         for command, action in (
-            ("prepare-secrets", "prepare_secrets"),
             ("build-catalog-images", "build_catalog_images"),
             ("prepare-query", "prepare_query"),
         ):

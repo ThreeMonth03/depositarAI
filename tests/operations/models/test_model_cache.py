@@ -15,7 +15,7 @@ import pytest
 
 from search.operations import config, model_cache, model_integrity, state
 from search.operations.config import MODEL_ROLES, ModelDigests, validate_config
-from tests.deployment.test_composition import product
+from tests.support.product_config import product
 
 pytestmark = pytest.mark.unit
 

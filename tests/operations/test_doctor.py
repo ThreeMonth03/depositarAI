@@ -372,7 +372,7 @@ class ProductDoctorTests(unittest.TestCase):
             self.config.reranker_model_root, False
         )
 
-    def test_network_pool_capacity_warns_with_sanitized_counts(self):
+    def test_only_a_full_network_pool_warns_with_sanitized_counts(self):
         self.runner.pool.defaults = [{"Base": "172.30.0.0/16", "Size": 20}]
         self.runner.pool.add("private-network-name", "172.30.0.0/16")
         self.runner.pool.add("private-product-bridge", "10.254.0.0/28")
@@ -388,13 +388,16 @@ class ProductDoctorTests(unittest.TestCase):
             },
             report["network_pools"],
         )
-        for name in ("docker_default_network_pool", "product_network_pool"):
+        for name, status, code in (
+            (
+                "docker_default_network_pool",
+                "warning",
+                "network_pool_low_capacity",
+            ),
+            ("product_network_pool", "ok", "ok"),
+        ):
             self.assertIn(
-                {
-                    "name": name,
-                    "status": "warning",
-                    "code": "network_pool_low_capacity",
-                },
+                {"name": name, "status": status, "code": code},
                 report["checks"],
             )
         self.assertNotIn("private-network-name", json.dumps(report))
@@ -480,22 +483,6 @@ class ProductDoctorTests(unittest.TestCase):
         self.assertIn(
             "docs/guide/operations.md#state-storage-trust", warning["message"]
         )
-
-    def test_network_pool_warns_when_first_install_is_one_bridge_short(self):
-        self.runner.pool.defaults = [{"Base": "172.30.0.0/17", "Size": 20}]
-        self.runner.pool.add("used-first", "172.30.0.0/19")
-        for remaining, status in ((6, "ok"), (5, "warning")):
-            with self.subTest(remaining=remaining):
-                report = self.run_doctor()
-                self.assertEqual(
-                    remaining,
-                    report["network_pools"]["docker_default"]["remaining"],
-                )
-                checks = {check["name"]: check for check in report["checks"]}
-                self.assertEqual(
-                    status, checks["docker_default_network_pool"]["status"]
-                )
-                self.runner.pool.add("used-next", "172.30.32.0/20")
 
     def test_root_is_rejected_before_any_command(self):
         result = doctor.run_doctor(self.config, runner=self.runner, uid=0)

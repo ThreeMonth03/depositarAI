@@ -55,20 +55,3 @@ class AIConcurrency:
             for field, value in vars(self).items()
             if value != getattr(defaults, field)
         }
-
-    def api_environment(self):
-        return {
-            env: str(value)
-            for env, value in (
-                (TURN_SLOTS_ENV, self.max_inflight_turns),
-                ("SEARCH_API_SCOPE_SLOTS", self.scope_slots),
-                ("SEARCH_API_ANSWER_SLOTS", self.answer_slots),
-            )
-            if value != 1
-        }
-
-    def ollama_parallel(self, service):
-        return {
-            "scope-model": self.scope_ollama_parallel,
-            "answer-model": self.answer_ollama_parallel,
-        }[service]

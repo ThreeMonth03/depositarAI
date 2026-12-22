@@ -5,7 +5,6 @@ from urllib.parse import urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import (
-    composition,
     edge_assets,
     edge_tls_config,
     tls,
@@ -28,6 +27,8 @@ from search.operations.shared.container_logging import logging_config
 from search.web.origin import NATIVE_PUBLIC_VERSION
 from tests.support import public_entry_modes as modes
 from tests.support.public_entry_antibot import render_antibot
+
+GATEWAY_INGRESS = "depositar-ai-gateway_ingress"
 
 
 def _mount(source, target, *, read_only=True):
@@ -75,16 +76,12 @@ def _attach_native_gateway(config, compose):
     network = native_gateway_network(config.native_gateway_subnet)
     compose["networks"]["native-gateway"] = {
         "external": True,
-        "name": composition.GATEWAY_INGRESS,
+        "name": GATEWAY_INGRESS,
     }
     entry = compose["services"]["public-entry"]
     entry["networks"] = {
         **{name: {} for name in entry["networks"]},
         "native-gateway": {"ipv4_address": str(network[3])},
-    }
-    entry["labels"] = {
-        composition.NATIVE_PUBLIC_LABEL: composition.NATIVE_ENTRY_VERSION,
-        composition.NATIVE_PUBLIC_ORIGIN_LABEL: config.public_origin,
     }
     entry["volumes"].extend(
         _mount(config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}")

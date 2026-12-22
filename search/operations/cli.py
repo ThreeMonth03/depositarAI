@@ -552,13 +552,6 @@ def parser():
     )
     _tls_inventory_options(status)
     commands.add_parser(
-        "prepare-secrets",
-        help=(
-            "create/reverify product-owned API key; never emit or "
-            "rotate its bytes"
-        ),
-    )
-    commands.add_parser(
         "check-visibility",
         help=(
             "withdraw catalogued datasets that the public source no longer "
@@ -797,7 +790,6 @@ def _runtime_report(options):
         )
     actions = {
         "check-visibility": lifecycle.check_visibility,
-        "prepare-secrets": lifecycle.prepare_secrets,
         "build-catalog-images": lifecycle.build_catalog_images,
         "prepare-query": lifecycle.prepare_query,
         "prepare-index": lifecycle.prepare_index,

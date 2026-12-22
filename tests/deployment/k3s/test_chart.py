@@ -1,4 +1,4 @@
-"""Offline Helm render, strict Kubernetes validation and Compose parity."""
+"""Offline Helm render and strict Kubernetes validation."""
 
 import json
 import os
@@ -300,66 +300,6 @@ def private_plans(test):
     return config
 
 
-def plan_services(config):
-    from search.operations.deployment import composition
-    from tests.deployment.test_composition import (
-        INFERENCE_SOURCE,
-        REVISION,
-        catalog,
-        product,
-    )
-    from tests.support.public_entry_compose import render_public_entry
-    from tests.support.session_store_compose import render_sessions
-
-    product_config = product()
-    catalog_plan = catalog(product_config)
-    render = composition.render_composition(
-        product_config,
-        catalog_plan,
-        composition.QueryBindingPaths.for_catalog(
-            product_config, catalog_plan
-        ),
-        REVISION,
-        uid=1000,
-        gid=1000,
-        inference_source_sha256=INFERENCE_SOURCE,
-    )
-    with patch.object(tls, "certificate_serial", return_value="AA"):
-        entry = render_public_entry(config)
-    catalog_services = yaml.safe_load(
-        (DEPLOY / "compose/compose.catalog.yaml").read_text()
-    )["services"]
-    env = dict(
-        line.split("=", 1)
-        for line in (DEPLOY / "env/catalog.env.example")
-        .read_text()
-        .splitlines()
-        if line.startswith("SEARCH_")
-    )
-    for role, key in {
-        "opensearch-search": "SEARCH_OPENSEARCH_IMAGE",
-        "ollama-embedding": "SEARCH_OLLAMA_IMAGE",
-    }.items():
-        original = catalog_services[role]
-        if not original["image"].startswith("${" + key + ":"):
-            raise AssertionError("catalog compose changed its image input")
-        original["image"] = env[key]
-    sessions = render_sessions(
-        product_config.state_root / "sessions",
-        1000,
-        1000,
-        project=product_config.session_project,
-    )
-    return {
-        **render["inference"]["services"],
-        **render["release"]["services"],
-        **render["gateway"]["services"],
-        **catalog_services,
-        **sessions["services"],
-        **entry["compose"]["services"],
-    }
-
-
 def cluster_policy():
     return k3s_assets.K3sEntryPolicy(
         k3s_assets.ORIGIN,
@@ -607,10 +547,8 @@ class AssetsTests(unittest.TestCase):
         )
         forbidden = (
             "search.operations.config",
-            "search.operations.deployment.composition",
             "search.operations.deployment.public_entry.modes",
             "search.operations.deployment.public_entry.profile",
-            "search.operations.deployment.session_store",
         )
         program = (
             "import sys\n"
@@ -628,6 +566,207 @@ class AssetsTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(0, result.returncode, result.stderr)
+
+
+# These containers run another container's image.
+SHARED_IMAGES = {
+    "answer-model": "scope-model",
+    "ollama-embedding": "filtered-embedding",
+    "quota-redis": "session-redis",
+}
+CONTAINER_GPUS = {"scope-model": 1, "answer-model": 2, "reranker": 1}
+
+
+def files(directory, *names):
+    """Mount each named entry of one volume under the same file name."""
+    return {f"{directory}/{name}": name for name in names}
+
+
+# Each table maps what a mount reads from to its paths and their subPath.
+# Every other container can write only to /tmp.
+WRITABLE_MOUNTS = {
+    "public-entry": {
+        "memory apisix-conf": {"/usr/local/apisix/conf": None},
+        "memory apisix-logs": {"/usr/local/apisix/logs": None},
+    },
+    "opensearch-search": {
+        "memory opensearch-native": {"/run/opensearch-native": None},
+        "memory opensearch-logs": {"/usr/share/opensearch/logs": None},
+        "template data-index": {"/usr/share/opensearch/data": None},
+    },
+    "session-redis": {"template data-sessions": {"/data": None}},
+    "quota-redis": {"template data-quota": {"/data": None}},
+}
+CONTAINER_MOUNTS = {
+    "web": {
+        "memory private-files": files(
+            "/run/secrets",
+            "api_key",
+            "public_edge_key",
+            "session_redis_password",
+        ),
+        "config test-notice": {"/run/site-notice": None},
+    },
+    "conversation-api": {
+        "claim test-catalog-bundle": {"/catalog/sha256-" + "b" * 64: None},
+        "config test-eligibility": {"/run/eligibility": None},
+        "memory private-files": {
+            **files("/run/index", "binding.json"),
+            **files("/run/secrets", "api_key", "index_query_password"),
+        },
+        "secret test-catalog-tls": files("/run/index", "root-ca.pem"),
+    },
+    "scope-model": {"claim test-model-cache": {"/models": "api"}},
+    "answer-model": {"claim test-model-cache": {"/models": "api"}},
+    "reranker": {"claim test-model-cache": {"/model": "reranker"}},
+    "filtered-embedding": {"claim test-model-cache": {"/models": "embedding"}},
+    "ollama-embedding": {"claim test-model-cache": {"/models": "embedding"}},
+    "opensearch-search": {
+        "claim test-catalog-dictionary": {
+            "/usr/share/opensearch/config/dictionary": None
+        },
+        "config test-catalog-settings": {
+            **files("/usr/share/opensearch/config", "opensearch.yml"),
+            **files(
+                "/usr/share/opensearch/config/opensearch-security",
+                "roles.yml",
+                "roles_mapping.yml",
+            ),
+        },
+        "secret test-catalog-tls": {
+            **files(
+                "/usr/share/opensearch/config",
+                "node-key.pem",
+                "node.pem",
+                "root-ca.pem",
+            ),
+            **files(
+                "/usr/share/opensearch/config/opensearch-security",
+                "internal_users.yml",
+            ),
+        },
+    },
+    "web-nginx": {
+        "config test-gateway-settings": {"/etc/nginx/k3s": None},
+        "secret test-gateway-tls": {"/run/secrets/local-tls": None},
+    },
+    "session-redis": {
+        "config test-sessions-settings": {"/run/session-store": None},
+        "secret test-sessions-credentials": files(
+            "/run/secrets", "session_redis_password"
+        ),
+    },
+    "quota-redis": {
+        "config test-entry-settings": {
+            **files("/etc/depositar", "redis-start.sh"),
+            **files("/etc/redis", "redis.conf"),
+        },
+        "secret test-entry-credentials": files(
+            "/run/secrets", "redis-password"
+        ),
+    },
+    "public-edge": {
+        "config test-entry-mode": {
+            "/etc/depositar-public-entry-mode/current": None
+        },
+        "config test-entry-settings": {
+            **files(
+                "/etc/nginx",
+                "abuse.js",
+                "antibot-errors.conf",
+                "antibot-request.js",
+            ),
+            "/etc/nginx/nginx.conf": "antibot-nginx.conf",
+        },
+        "secret test-entry-tls": files(
+            "/run/secrets/local-tls",
+            "ca.pem",
+            "public-edge.key",
+            "public-edge.pem",
+        ),
+    },
+    "public-entry": {
+        "config test-entry-mode": {
+            "/etc/depositar-public-entry-mode/current": None
+        },
+        "config test-entry-settings": {
+            **files("/etc/depositar", "apisix-start.sh"),
+            **files("/usr/local/apisix/conf", "apisix.yaml", "config.yaml"),
+            **files(
+                "/usr/local/apisix/apisix/plugins",
+                "depositar-abuse.lua",
+                "depositar-quota-refund.lua",
+                "depositar-quota-response.lua",
+            ),
+            **files(
+                "/usr/local/apisix/deps/share/lua/5.1",
+                "depositar_identity.lua",
+            ),
+        },
+        "secret test-entry-credentials": files(
+            "/run/secrets",
+            "edge-key",
+            "guest-session-secret",
+            "redis-password",
+        ),
+        "secret test-entry-tls": files(
+            "/run/secrets/local-tls",
+            "ca.pem",
+            "public-entry.key",
+            "public-entry.pem",
+        ),
+    },
+    "antibot": {
+        "config test-entry-settings": {
+            "/etc/anubis/policy.yaml": "antibot-policy.yaml"
+        },
+        "secret test-entry-credentials": files(
+            "/run/secrets", "antibot-signing-key"
+        ),
+    },
+}
+# An init container copies these into the private-files volume.
+PRIVATE_FILES = {
+    "web": {
+        "secret test-query-credentials": files("/projected", "api_key"),
+        "secret test-sessions-credentials": files(
+            "/projected", "session_redis_password"
+        ),
+        "secret test-entry-credentials": {
+            "/projected/public_edge_key": "edge-key"
+        },
+    },
+    "conversation-api": {
+        "config test-query-binding": files("/projected", "binding.json"),
+        "secret test-query-credentials": files(
+            "/projected", "api_key", "index_query_password"
+        ),
+    },
+}
+
+
+def volume_source(pod, name):
+    """Describe the object that one of the Pod's volumes reads from."""
+    volume = next((v for v in pod["volumes"] if v["name"] == name), None)
+    if volume is None:
+        return "template " + name
+    if "persistentVolumeClaim" in volume:
+        return "claim " + volume["persistentVolumeClaim"]["claimName"]
+    if "configMap" in volume:
+        return "config " + volume["configMap"]["name"]
+    if "secret" in volume:
+        return "secret " + volume["secret"]["secretName"]
+    return volume["emptyDir"]["medium"].lower() + " " + name
+
+
+def mounts_by_source(pod, container):
+    """Return the container's read-only and writable mounts."""
+    read_only, writable = {}, {}
+    for mount in container["volumeMounts"]:
+        mounts = read_only if mount.get("readOnly") else writable
+        paths = mounts.setdefault(volume_source(pod, mount["name"]), {})
+        paths[mount["mountPath"]] = mount.get("subPath")
+    return read_only, writable
 
 
 class HelmTests(unittest.TestCase):
@@ -910,38 +1049,24 @@ class HelmTests(unittest.TestCase):
                     f"incompatible with Kubernetes v{version}", result.stderr
                 )
 
-    def test_services_images_devices_and_mounts_match_compose(self):
-        compose = plan_services(private_plans(self))
-        self.assertEqual(set(compose), set(self.containers))
-        fixture = yaml.safe_load(FIXTURE.read_text())
-        built_image_keys = {
-            "scope-model": "scope-model",
-            "answer-model": "scope-model",
-            "filtered-embedding": "filtered-embedding",
-            "ollama-embedding": "filtered-embedding",
-            "session-redis": "session-redis",
-            "quota-redis": "session-redis",
-            "public-edge": "public-edge",
+    def test_services_use_the_expected_images_devices_and_mounts(self):
+        from search.operations.deployment.public_entry.profile import (
+            APISIX_IMAGE,
+        )
+        from search.operations.image_recipes import ANUBIS_IMAGE
+
+        images = {
+            **yaml.safe_load(FIXTURE.read_text())["images"],
+            "public-entry": APISIX_IMAGE,
+            "antibot": ANUBIS_IMAGE,
         }
+        self.assertEqual(set(CONTAINER_MOUNTS), set(self.containers))
         for role, (pod, container) in self.containers.items():
             with self.subTest(role=role):
-                original = compose[role]
-                image = original["image"]
-                if role in built_image_keys:
-                    image = fixture["images"][built_image_keys[role]]
-                elif role in fixture["images"]:
-                    override = fixture["images"][role]
-                    self.assertEqual(
-                        image.rsplit(":", 1)[0], override.split("@")[0]
-                    )
-                    image = override
+                image = images[SHARED_IMAGES.get(role, role)]
                 self.assertEqual(image, container["image"])
                 self.assertEqual("Never", container["imagePullPolicy"])
-                reservations = original.get("deploy", {}).get("resources", {})
-                devices = reservations.get("reservations", {}).get(
-                    "devices", []
-                )
-                count = sum(len(device["device_ids"]) for device in devices)
+                count = CONTAINER_GPUS.get(role, 0)
                 for key in ("requests", "limits"):
                     resources = container["resources"][key]
                     self.assertEqual(count, resources.get("nvidia.com/gpu", 0))
@@ -951,56 +1076,54 @@ class HelmTests(unittest.TestCase):
                     container["securityContext"]["readOnlyRootFilesystem"]
                 )
                 self.assertIn("readinessProbe", container)
-                self._assert_mounts(role, original, container)
+                self._assert_mounts(role, pod, container)
 
-    def test_inference_model_store_bootstrap_matches_compose(self):
-        compose = plan_services(private_plans(self))
+    def _assert_mounts(self, role, pod, container):
+        read_only, writable = mounts_by_source(pod, container)
+        self.assertEqual(CONTAINER_MOUNTS[role], read_only)
+        self.assertEqual(
+            {
+                f"memory tmp-{role}": {"/tmp": None},
+                **WRITABLE_MOUNTS.get(role, {}),
+            },
+            writable,
+        )
+
+    def test_private_files_come_from_the_expected_objects(self):
+        self.assertEqual(
+            {
+                name: (
+                    mounts,
+                    {"memory private-files": {"/private-files": None}},
+                )
+                for name, mounts in PRIVATE_FILES.items()
+            },
+            {
+                name: mounts_by_source(pod, container)
+                for name, pod in self.pods.items()
+                for container in pod.get("initContainers", [])
+            },
+        )
+
+    def test_inference_model_store_bootstrap(self):
+        """Ollama keeps its writable store beside the read-only models."""
         for role in ("scope-model", "answer-model"):
             with self.subTest(role=role):
                 _, container = self.containers[role]
-                service = compose[role]
-                self.assertEqual(service["entrypoint"], container["command"])
-                self.assertEqual(service["command"], container["args"])
+                self.assertEqual(["/bin/sh", "-ec"], container["command"])
+                self.assertEqual(
+                    [
+                        "mkdir -p /tmp/ollama-models && "
+                        "ln -snf /models/blobs /models/manifests "
+                        "/tmp/ollama-models && exec ollama serve"
+                    ],
+                    container["args"],
+                )
                 env = {
                     item["name"]: item["value"] for item in container["env"]
                 }
-                for name in ("OLLAMA_MODELS", "OLLAMA_NOPRUNE"):
-                    self.assertEqual(service["environment"][name], env[name])
-
-    def _assert_mounts(self, role, compose, container):
-        original = {
-            mount["target"]: mount.get("read_only", False)
-            for mount in compose["volumes"]
-        }
-        chart = {
-            mount["mountPath"]: mount.get("readOnly", False)
-            for mount in container["volumeMounts"]
-        }
-        if role == "web":
-            original["/run/secrets/public_edge_key"] = True
-            original[str(site_notice.PROJECTED_MOUNT)] = original.pop(
-                str(site_notice.MOUNT)
-            )
-        if role == "web-nginx":
-            del original["/etc/nginx/routes"]
-            original.update(
-                {"/etc/nginx/k3s": True, "/run/secrets/local-tls": True}
-            )
-        if role == "session-redis":
-            del original["/run/session-store/start.sh"]
-            del original["/run/session-store/redis.conf"]
-            original["/run/session-store"] = True
-        if role in {"public-edge", "public-entry"}:
-            original["/etc/depositar-public-entry-mode/current"] = True
-        for path, read_only in original.items():
-            if (
-                path.startswith("/run/secrets/local-tls/")
-                and "/run/secrets/local-tls" in chart
-            ):
-                path = "/run/secrets/local-tls"
-            with self.subTest(mount=path):
-                self.assertIn(path, chart)
-                self.assertEqual(read_only, chart[path])
+                self.assertEqual("/tmp/ollama-models", env["OLLAMA_MODELS"])
+                self.assertEqual("1", env["OLLAMA_NOPRUNE"])
 
     def test_release_bindings_match_product_settings(self):
         pod, web = self.containers["web"]
@@ -1090,8 +1213,12 @@ class HelmTests(unittest.TestCase):
             )
             self.assertNotIn("edge", self.containers)
 
-    def test_each_managed_service_has_local_rotation(self):
-        services = plan_services(private_plans(self))
+    def test_container_logs_have_size_and_file_limits(self):
+        host = yaml.safe_load((DEPLOY / "k3s/host/phase2.yaml").read_text())
+        self.assertLessEqual(
+            {"container-log-max-size=10Mi", "container-log-max-files=3"},
+            set(host["kubelet-arg"]),
+        )
         expected = {
             "driver": "local",
             "options": {"max-size": "10m", "max-file": "3"},
@@ -1102,9 +1229,6 @@ class HelmTests(unittest.TestCase):
                     "services"
                 ].values():
                     self.assertEqual(service["logging"], expected)
-        for role, service in services.items():
-            with self.subTest(role=role):
-                self.assertEqual(service["logging"], expected)
 
     def test_idle_expiry_is_scheduled_independently_of_writers(self):
         units = DEPLOY / "systemd"
@@ -2208,21 +2332,37 @@ class CutoverChartTests(unittest.TestCase):
             }
 
         default = render(AIConcurrency())
-        for capacity in (
-            AIConcurrency(max_inflight_turns=2),
-            AIConcurrency(2, answer_slots=2, answer_ollama_parallel=2),
-            AIConcurrency(4, 2, 2, 2, 2),
+        two_runners = {"OLLAMA_NUM_PARALLEL": "2"}
+        for capacity, expected in (
+            (
+                AIConcurrency(max_inflight_turns=2),
+                {"conversation-api": {"SEARCH_API_TURN_SLOTS": "2"}},
+            ),
+            (
+                AIConcurrency(2, answer_slots=2, answer_ollama_parallel=2),
+                {
+                    "conversation-api": {
+                        "SEARCH_API_TURN_SLOTS": "2",
+                        "SEARCH_API_ANSWER_SLOTS": "2",
+                    },
+                    "answer-model": two_runners,
+                },
+            ),
+            (
+                AIConcurrency(4, 2, 2, 2, 2),
+                {
+                    "conversation-api": {
+                        "SEARCH_API_TURN_SLOTS": "4",
+                        "SEARCH_API_SCOPE_SLOTS": "2",
+                        "SEARCH_API_ANSWER_SLOTS": "2",
+                    },
+                    "scope-model": two_runners,
+                    "answer-model": two_runners,
+                },
+            ),
         ):
             with self.subTest(capacity=capacity):
                 changed = render(capacity)
-                expected = {
-                    "conversation-api": capacity.api_environment(),
-                    **{
-                        role: {"OLLAMA_NUM_PARALLEL": str(parallel)}
-                        for role in ("scope-model", "answer-model")
-                        if (parallel := capacity.ollama_parallel(role)) > 1
-                    },
-                }
                 for role, env in expected.items():
                     spec = changed["Deployment", role]["spec"]["template"]
                     (container,) = spec["spec"]["containers"]

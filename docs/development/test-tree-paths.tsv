@@ -232,9 +232,7 @@ tests/unit/deployment/fixtures/source_artifact_scanner.py	tests/deployment/fixtu
 tests/unit/deployment/frontend/__init__.py	tests/deployment/frontend/__init__.py
 tests/unit/deployment/frontend/fixtures/frontend_docker.py	tests/deployment/frontend/fixtures/frontend_docker.py
 tests/unit/deployment/frontend/fixtures/frontend_git.py	tests/deployment/frontend/fixtures/frontend_git.py
-tests/unit/deployment/frontend/fixtures/observe_cron_receipt.py	tests/deployment/frontend/fixtures/observe_cron_receipt.py
 tests/unit/deployment/frontend/test_access.py	tests/deployment/frontend/test_access.py
-tests/unit/deployment/frontend/test_alert.py	tests/deployment/frontend/test_alert.py
 tests/unit/deployment/frontend/test_policy.py	tests/deployment/frontend/test_policy.py
 tests/unit/deployment/frontend/test_traces.py	tests/deployment/frontend/test_traces.py
 tests/unit/deployment/gateway/fixtures/nginx_bootstrap.sh	tests/deployment/gateway/fixtures/nginx_bootstrap.sh
@@ -278,7 +276,6 @@ tests/unit/deployment/public_entry/test_antibot.py	tests/deployment/public_entry
 tests/unit/deployment/public_entry/test_fixture.py	tests/deployment/public_entry/test_fixture.py
 tests/unit/deployment/public_entry/test_identity_adapter.py	tests/deployment/public_entry/test_identity_adapter.py
 tests/unit/deployment/public_entry/test_k3s_office_fixture.py	tests/deployment/public_entry/test_k3s_office_fixture.py
-tests/unit/deployment/public_entry/test_preflight.py	tests/deployment/public_entry/test_preflight.py
 tests/unit/deployment/public_entry/test_profile.py	tests/deployment/public_entry/test_profile.py
 tests/unit/deployment/public_entry/test_profile_validation.py	tests/deployment/public_entry/test_profile_validation.py
 tests/unit/deployment/test_chart_scan.py	tests/ci/test_chart_scan.py
@@ -287,12 +284,10 @@ tests/unit/deployment/test_ci_engine_install.py	tests/ci/test_ci_engine_install.
 tests/unit/deployment/test_ci_gitleaks_install.py	tests/ci/test_ci_gitleaks_install.py
 tests/unit/deployment/test_ci_registry.py	tests/ci/test_ci_registry.py
 tests/unit/deployment/test_ci_workflows.py	tests/ci/test_ci_workflows.py
-tests/unit/deployment/test_composition.py	tests/deployment/test_composition.py
 tests/unit/deployment/test_container_scan.py	tests/ci/test_container_scan.py
 tests/unit/deployment/test_container_scope.py	tests/ci/test_container_scope.py
 tests/unit/deployment/test_container_security.py	tests/ci/test_container_security.py
 tests/unit/deployment/test_contribution.py	tests/ci/test_contribution.py
-tests/unit/deployment/test_credentials.py	tests/deployment/test_credentials.py
 tests/unit/deployment/test_cutover.py	tests/deployment/test_cutover.py
 tests/unit/deployment/test_dockerfile_policy.py	tests/deployment/images/test_dockerfile_policy.py
 tests/unit/deployment/test_edge_tls.py	tests/deployment/edge_tls/test_edge_tls.py

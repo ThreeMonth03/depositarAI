@@ -29,8 +29,8 @@ from search.operations.documents import (
 from search.operations.metadata import sync as metadata_sync
 from search.operations.metadata.storage import CatalogTarget
 from search.operations.shared import private_io
-from tests.deployment.test_composition import product
 from tests.metadata_sync.fixtures import keyset_page
+from tests.support.product_config import product
 
 pytestmark = pytest.mark.unit
 

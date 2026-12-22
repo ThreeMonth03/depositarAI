@@ -801,6 +801,34 @@ OpenSearch Pod UID，`KNOWN_ID`、`SEALED_BUNDLE`、`SHADOW_CA_FILE` 分別取�
 驗收輸入。`SHADOW_ADMIN_FILE` 使用已通過 staging authinfo 的 shadow admin
 密碼，`API_KEY_FILE` 是本次 BFF 與 API 共用的產品 API key。以本機 Pod IP
 連線，沿用固定 TLS 名稱 `opensearch-search` 及同一 CA。
+
+If the Secret that holds the site's API key already exists, don't create a new
+key; restore the existing one to `API_KEY_FILE`.
+
+<a id="k3s-api-key"></a>
+
+If the site has no API key yet, create one before you start. Use a directory that
+only you can open, and run this block from the same checkout as the commands
+below. It writes the key to a temporary file and checks it. Then it moves the key
+to `API_KEY_FILE`, but only if nothing has that name yet.
+
+~~~bash
+(
+  set -euo pipefail
+  new_key=$(mktemp "$API_KEY_FILE.new.XXXXXX")
+  trap 'rm -f -- "$new_key"' EXIT
+  openssl rand -hex -out "$new_key" 32
+  python3 -B -c 'import pathlib, sys; from search.secrets import read_secret
+read_secret(pathlib.Path(sys.argv[1]))' "$new_key"
+  ln -T -- "$new_key" "$API_KEY_FILE"
+)
+~~~
+
+If the step is cut off, delete any leftover `.new.` file. Then run the block again
+if `API_KEY_FILE` doesn't exist.
+
+Keep this file. Release checks and catalog refreshes read the same key.
+
 `QUERY_ROOT` 使用絕對路徑且由操作帳號持有，目錄模式 0700。重跑保留同一目錄。
 指令從審核過的 staging source 執行，以下用 Bash 並停用 xtrace。
 
@@ -816,7 +844,7 @@ peer=$(kubectl -n "$ns" get pod opensearch-search-0 -o json |
 mkdir -p -m 0700 "$QUERY_ROOT"
 flock -n "$QUERY_ROOT/provision.lock" python3 -B - "$peer" "$STAGE_RESULT" \
   "$SEALED_BUNDLE" "$SHADOW_CA_FILE" "$SHADOW_ADMIN_FILE" "$QUERY_ROOT" \
-  "$KNOWN_ID" <<'PY' | tee "$QUERY_ROOT/access-proof.json"
+  "$KNOWN_ID" "$API_KEY_FILE" <<'PY' | tee "$QUERY_ROOT/access-proof.json"
 import json
 from pathlib import Path
 import sys
@@ -827,7 +855,8 @@ from search.operations.catalog import access, projection
 from search.operations.catalog.transport import OpenSearchClient
 from search.secrets import read_secret
 
-peer, receipt, directory, ca, admin, root, known_id = sys.argv[1:]
+peer, receipt, directory, ca, admin, root, known_id, api_key = sys.argv[1:]
+read_secret(Path(api_key))
 stage = json.loads(Path(receipt).read_text())
 bundle = CatalogBundle.load(
     Path(directory), expected_manifest_sha256=stage["manifest_sha256"]
@@ -1916,7 +1945,7 @@ Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
 `ip` 指令可讀取 IPv4 路由。容量計算與配置共用現有 Docker 網路及主機路由，
 略過預設路由，並依 Docker 的規則去除重疊的預設池。設定了 native 公開入口時，
 容量計算與新建 bridge 的配置都會保留其固定 ingress 網段，首次啟動前就已扣除。
-剩餘段數低於 `doctor` 的門檻（目前為六段）時，會出現 `network_pool_low_capacity` 警告。
+位址池沒有剩餘網段時，會出現 `network_pool_low_capacity` 警告。
 新建 bridge 時，固定網段重疊或名稱已被占用會回報 `network_subnet_conflict`，
 可選網段耗盡會回報 `network_pool_exhausted`。設定與 Docker 預設池有重疊時回報
 `network_pool_invalid`。無法盤點 Docker 網路或主機路由時回報 `network_pool_inventory_failed`，

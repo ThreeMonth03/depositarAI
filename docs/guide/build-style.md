@@ -221,7 +221,7 @@ to `scripts/ci/python-lint.sh format`.
 | Tests | `test`, `test-integration`, `test-image`, `verify-api-images`, `test-api`, `test-web` |
 | Static checks | `static`, `static-lint`, `static-types`, `static-public-diff`, `static-contribution`, `static-contribution-fixtures`, `static-source`, `static-duplication`, `static-web`, `static-docs` |
 | Static deployment checks | `static-k3s-lint`, `static-k3s-fixtures`, `static-observability-lint`, `static-observability-fixtures`, `static-image-policy`, `static-chart-config`, `static-chart-scan`, `static-chart-policy` |
-| Product status and inputs | `product-doctor`, `product-status`, `product-sync`, `product-prepare-secrets`, `product-prepare-index`, `product-start-index`, `product-build-vectors`, `product-prepare-query` |
+| Product status and inputs | `product-doctor`, `product-status`, `product-sync`, `product-prepare-index`, `product-start-index`, `product-build-vectors`, `product-prepare-query` |
 | Product images and operations | `product-build-catalog-images` |
 
 ### CI runner and operator CLI

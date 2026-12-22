@@ -13,13 +13,11 @@ from urllib.parse import SplitResult, urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import (
-    composition,
     edge_assets,
     edge_tls_config,
     tls,
 )
 from search.operations.shared import (
-    namespace,
     network_pool,
     private_io,
 )
@@ -101,7 +99,6 @@ OPERATOR_CODES = frozenset(
         "public_entry_oidc_retired",
         "public_entry_access_mode_retired",
         "public_entry_staging_capacity",
-        "public_entry_notice_unverified",
     }
 )
 LIMIT_BOUNDS = {
@@ -231,28 +228,6 @@ class PublicEntryConfig:
 def _require(condition, code):
     if not condition:
         raise PublicEntryError("public_entry_" + code)
-
-
-def standalone_notice_mount(key_source):
-    """Use the product state root from the private backend's key binding."""
-    key = Path(key_source)
-    _require(
-        key.is_absolute()
-        and ".." not in key.parts
-        and len(key.parts) >= 4
-        and key.parts[-2:] == ("secrets", "api_key"),
-        "notice_unverified",
-    )
-    return composition.notice_mount(key.parents[1])
-
-
-def verify_notice_directory(source, *, create=False):
-    directory = Path(source)
-    try:
-        namespace.check_directory(directory.parent, private=True)
-        os.close(private_io.open_directory(directory, create=create))
-    except (OSError, ValueError):
-        raise PublicEntryError("public_entry_notice_unverified") from None
 
 
 def _path(raw, repo_root, *, inspect=True):

@@ -129,7 +129,6 @@ K3S_ENTRY_POINTS = (
 # is deferred. Public-entry assets and the office VM have later cutovers.
 COMPOSE_OPERATOR_MODULES = (
     "search.operations.catalog.volume_policy",
-    "search.operations.deployment.composition",
     "search.operations.deployment.edge_tls_config",
     "search.operations.deployment.inference",
     "search.operations.deployment.inference_runtime",
@@ -139,7 +138,6 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.deployment.public_entry.profile",
     "search.operations.deployment.public_entry.updates",
     "search.operations.deployment.runtime_docker",
-    "search.operations.deployment.session_store",
     "search.operations.doctor",
     "search.operations.lifecycle",
     "search.operations.local_status",

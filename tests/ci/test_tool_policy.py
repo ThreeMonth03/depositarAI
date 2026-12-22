@@ -430,13 +430,6 @@ class ToolPolicyTests(unittest.TestCase):
         with_body = source.replace('"/dev/null",', '"-",')
         self.assertTrue(list(install_policy.scan(path, with_body)))
 
-    def test_native_gateway_probe_discards_the_body(self):
-        path = "tests/integration/public_entry/preflight.py"
-        source = (repository_root() / path).read_text()
-        self.assertEqual(list(install_policy.scan(path, source)), [])
-        with_body = source.replace('"/dev/null",', '"-",')
-        self.assertTrue(list(install_policy.scan(path, with_body)))
-
     def test_only_the_registered_document_fetch_is_data(self):
         path = "search/operations/documents/source.py"
         source = (repository_root() / path).read_text()

@@ -18,9 +18,9 @@ assets and proxies website API calls. [`search/web/`](../search/web/) contains
 the Django BFF. Its `web` workload manages the website API and search
 sessions.
 
-Start with the [product.json example](env/product.example.json).
-[composition.py](../search/operations/deployment/composition.py) generates the
-product Compose definitions by component.
+The [k3s chart](k3s/chart/) runs the site. The commands that sync metadata and
+build a catalog read their settings from a product.json file. Start from the
+[example](env/product.example.json).
 
 | Component | Image recipe | Compose and configuration | Operator code |
 |---|---|---|---|
@@ -28,7 +28,7 @@ product Compose definitions by component.
 | `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | [k3s chart](k3s/chart/) and [website test fixtures](../tests/fixtures/website/) | [validate_search_web.py](../scripts/validate_search_web.py) validates the website fixture |
 | `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) | [k3s chart](k3s/chart/) | [Nginx configuration](config/web-nginx/) |
 | Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | [k3s workload](k3s/chart/workloads.yaml) | [Model volume preparation](../search/operations/model_volume.py) |
-| Ollama model service | Pinned upstream image | Generated inference Compose and [catalog Compose](compose/compose.catalog.yaml), with [model manifests](models/ollama/) | [composition.py](../search/operations/deployment/composition.py), [catalog/backend.py](../search/operations/catalog/backend.py) |
+| Ollama model service | Pinned upstream image | [k3s workloads](k3s/chart/workloads.yaml) and [catalog Compose](compose/compose.catalog.yaml), with [model manifests](models/ollama/) | [catalog/backend.py](../search/operations/catalog/backend.py) |
 | OpenSearch and CPU Ollama | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [Catalog Compose](compose/compose.catalog.yaml), [OpenSearch configuration](config/opensearch/) | [Catalog bootstrap](../scripts/bootstrap-catalog.sh) |
 | Document extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | One-off container job with job arguments and [logging configuration](docker/extractor/log4j2.xml) | [documents/extractor.py](../search/operations/documents/extractor.py) builds and runs extraction |
 | Website session Redis | [Redis Dockerfile](docker/redis/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) | [Redis settings](config/session-redis/) |

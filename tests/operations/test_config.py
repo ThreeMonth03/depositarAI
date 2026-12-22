@@ -347,15 +347,11 @@ class ProductConfigTests(unittest.TestCase):
             str(loaded.native_public_entry.ingress_subnet), "10.253.250.64/28"
         )
         self.assertEqual(loaded.to_dict(), self.value)
-        self.assertEqual(
-            set(loaded.trace_protected_inputs),
-            {self.path, entry, entry_state, tls_root}
-            | {
-                Path(value)
-                for key, value in config.items()
-                if key.endswith("_file")
-            },
-        )
+        inside = traces / "product.json"
+        inside.write_bytes(self.path.read_bytes())
+        inside.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "trace_directory_overlaps"):
+            load_config(inside, repo_root=self.repo)
         for directory in (
             entry_config_root,
             key_root,

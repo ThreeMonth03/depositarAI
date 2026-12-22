@@ -261,16 +261,6 @@ def _read_migration(store):
     return record
 
 
-def migrated_credential_binding(store, marker):
-    """Keep the original credential receipt authority through relocation."""
-    record = _read_migration(store)
-    if record is None:
-        return marker["configuration_sha256"]
-    if record["current"] != marker:
-        raise ModelIntegrityError("product_model_migration_record_invalid")
-    return record["previous"]["configuration_sha256"]
-
-
 def _receipt_active_changed(value):
     """Only a finished activation or switch sets the pointer; a finished
     gateway stop may have removed it. Every other receipt leaves it

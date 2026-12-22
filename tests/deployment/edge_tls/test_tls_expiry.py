@@ -18,7 +18,7 @@ import pytest
 
 from search.operations import cli, config, doctor, state
 from search.operations.deployment import tls, tls_expiry
-from tests.deployment.test_composition import product
+from tests.support.product_config import product
 
 pytestmark = pytest.mark.integration
 

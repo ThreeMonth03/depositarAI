@@ -24,14 +24,9 @@ INSTALLERS = {
     "scripts/ci/install-os-packages.sh": {"apt", "apk"},
     "scripts/ci/install_python_profile.py": {"pip"},
 }
-# Bind probes with generated arguments to their reviewed source. The gateway
-# config contains one URL and two headers. The antibot probe passes the
-# authority as one Host header argument.
+# Bind probes with generated arguments to their reviewed source. The antibot
+# probe passes the authority as one Host header argument.
 REVIEWED_PYTHON_PROBES = {
-    "tests/integration/public_entry/preflight.py": (
-        "curl",
-        "c7c25a55ea8d33a64548d264ec0237338b3d5fb4f930e69662ce0f5ab4798a02",
-    ),
     "tests/support/public_entry_antibot.py": (
         "wget",
         "c5bd0266cad9a47dd0c8bb5aa9d8fbc444e02e946bd453faa3b65383938327da",

@@ -76,7 +76,7 @@ class ScopeTests(unittest.TestCase):
             (str(container_inventory.GPU_PLUGIN), {"gpu-device-plugin"}),
             ("deploy/edge-tls/vm.compose.json", {"office-vm-edge"}),
             (
-                "search/operations/deployment/session_store.py",
+                "search/operations/deployment/redis_session_assets.py",
                 set(),
             ),
         )

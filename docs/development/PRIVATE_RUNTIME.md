@@ -13,10 +13,9 @@ catalog，也讓資料準備不直接改動使用者入口。這頁說明元件�
 | Inference | GPU：scope 一張、planner 兩張、reranker 一張 | 用途檢查、搜尋條件規劃與候選排序；相同推論配方可跨網站版本沿用既有模型服務 |
 | Release 與 gateway | CPU：網站／session BFF、conversation API、query embedding、Nginx | 私有 release 提供查詢；獨立 singleton gateway 管理使用者入口 |
 
-Catalog、inference 與候選 release 均不發布 host ports。正常產品入口由 gateway
-綁定 IPv4 loopback 的 18083 埠；CPU release 不另啟一套 GPU 模型。服務的 CPU、RAM、PIDs、
-mount 與 network 限制來自配置及 Compose，啟動和重用時仍核對實際 Docker 狀態。
-這些資源上限不代表實測用量或可承載流量。
+The Helm chart sets the CPU, memory, mounts and network access of every
+container. Its Ingress sends outside traffic to the public edge only. The limits
+don't describe measured use or how much traffic the site can handle.
 
 ## 查詢資料流
 
@@ -50,10 +49,6 @@ LLM 負責用途檢查與結構化搜尋條件，搜尋結果來自索引及排�
 投影、條件與 ACL，以及原有配置及安全素材；規則見[Catalog cache](CATALOG_CACHE.md)。
 重用仍核對 immutable images、實際索引 inventory、vectors、投影及查詢權限。
 完成收據不能單獨授權目前的 runtime，資料相容也不會略過失敗的安全檢查。
-
-Compose renderer 只產生配置 plan，不讀憑證、不 build 或啟動服務。
-Plan 中的 image tags 不構成 immutable image proof；實際服務須核對 committed
-source、固定 image IDs，以及對應的 container、network 與完成收據。
 
 ## GPU assignment
 
@@ -115,10 +110,12 @@ container to make it pass.
 
 ## 秘密與查詢權限
 
-產品 API key 由產品自己的私有狀態管理，在 product lock 下建立或核對，API 與
-web 透過唯讀檔案 mount 使用。Key 及其私有驗證 digest 不輸出到終端或操作報告；
-更新應用程式來源或 metadata 不自動 rotate key。產品根目錄的身分與完成收據
-也會阻止 key 目錄遺失後靜默再生；未知或部分狀態須保留並交由操作人員處理。
+The website and the Conversation API share one API key. You create it once, and
+Kubernetes stores it in the Secret that `inputs.queryCredentials` names. See
+[Read-only catalog query binding](../guide/operations.md#k3s-query-binding) for
+the commands. Both services check the file whenever they read the key. It must
+hold 64 lowercase hexadecimal digits, and only the service's own user may read
+it. A code or catalog update doesn't change the key.
 
 Catalog 查詢身分與管理身分分開：OpenSearch query role 限定一個 physical index。
 建置器持有管理憑證。查詢準備須核對正常
