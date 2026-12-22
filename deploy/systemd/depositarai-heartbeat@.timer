@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the %i check of depositarAI every five minutes
+
+[Timer]
+OnActiveSec=5s
+OnUnitActiveSec=5min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

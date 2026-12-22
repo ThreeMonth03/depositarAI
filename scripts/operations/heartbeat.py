@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Report the website or the nightly refresh to Healthchecks.
+
+A systemd user timer runs this every five minutes: ``website`` on the office
+VM and ``refresh`` on the site host. It needs only the standard library.
+"""
+
+import json
+import os
+import re
+import signal
+import ssl
+import sys
+from http.client import HTTPException, HTTPSConnection, IncompleteRead
+from pathlib import Path
+from urllib.parse import urlsplit
+
+TIMEOUT = 10
+# systemd stops the run after two minutes, so both steps must fit in that.
+CHECK_SECONDS, REPORT_SECONDS = 60, 30
+MAX_BYTES = 4 * 1024 * 1024
+PING_URL = re.compile(
+    r"https://hc-ping\.com/"
+    r"([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[A-Za-z0-9_-]{22}/[a-z0-9_-]+)"
+)
+ASSET = re.compile(rb'(?:src|href)="(/assets/[A-Za-z0-9_-]+\.(js|css))"')
+ASSET_TYPES = {
+    b"css": {"text/css"},
+    b"js": {"application/javascript", "text/javascript"},
+}
+
+
+class StalledError(Exception):
+    """A step ran out of time. Socket code would swallow an OSError."""
+
+
+def stop(*_):
+    raise StalledError
+
+
+def fetch(url, method="GET", body=None, ca=None):
+    """Return the status, media type and body. Redirects are not followed."""
+    target = urlsplit(url)
+    connection = HTTPSConnection(
+        target.hostname,
+        target.port,
+        timeout=TIMEOUT,
+        context=ssl.create_default_context(cafile=ca),
+    )
+    try:
+        connection.request(method, target.path or "/", body)
+        response = connection.getresponse()
+        media_type = response.headers.get_content_type()
+        content = response.read(MAX_BYTES)
+        # Bytes are left if the body is too long or was cut off.
+        if response.length or response.read(1):
+            raise IncompleteRead(content)
+        return response.status, media_type, content
+    finally:
+        connection.close()
+
+
+def check_website():
+    """Read the health endpoint, the home page and its scripts and styles."""
+    site = os.environ["HEARTBEAT_SITE"]
+    ca = os.environ.get("HEARTBEAT_CA") or None
+    status, _, body = fetch(site + "/healthz", ca=ca)
+    if status != 200 or json.loads(body) != {"status": "ok"}:
+        return "health_failed"
+    status, _, page = fetch(site, ca=ca)
+    assets = set(ASSET.findall(page))
+    if status != 200 or b'<div id="root"></div>' not in page:
+        return "homepage_failed"
+    if {kind for _, kind in assets} != ASSET_TYPES.keys():
+        return "homepage_failed"
+    for path, kind in sorted(assets):
+        status, media_type, body = fetch(site + path.decode(), ca=ca)
+        if status != 200 or media_type not in ASSET_TYPES[kind] or not body:
+            return "asset_failed"
+    return "ok"
+
+
+def check_refresh():
+    """Read the result that the last scheduled refresh left on this host."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from search.operations.deployment import k3s_refresh_status
+
+    return k3s_refresh_status.check()
+
+
+CHECKS = {"refresh": check_refresh, "website": check_website}
+FAILURES = (
+    AttributeError,
+    HTTPException,
+    ImportError,
+    LookupError,
+    OSError,
+    RecursionError,
+    StalledError,
+    ValueError,
+)
+
+
+def ping_url():
+    """Read the secret address from a file that only its owner can read."""
+    path = Path(os.environ["HEARTBEAT_URL_FILE"])
+    if path.stat().st_mode & 0o077:
+        raise PermissionError
+    url = path.read_text(encoding="utf-8").strip()
+    if not PING_URL.fullmatch(url):
+        raise ValueError
+    return url
+
+
+def attempt(action, seconds):
+    """Name the error only: its message can hold the secret ping URL."""
+    signal.alarm(seconds)
+    try:
+        return action()
+    except FAILURES as error:
+        return type(error).__name__
+    finally:
+        signal.alarm(0)
+
+
+def report(code):
+    """Send the result. Healthchecks answers OK only for a check it knows."""
+    url = ping_url() + ("" if code == "ok" else "/fail")
+    status, _, reply = fetch(url, "POST", json.dumps({"code": code}))
+    return "delivered" if (status, reply) == (200, b"OK") else "rejected"
+
+
+def main():
+    """Exit with 0 only if the check passed and its report arrived."""
+    (name,) = sys.argv[1:]
+    signal.signal(signal.SIGALRM, stop)
+    code = attempt(CHECKS[name], CHECK_SECONDS)
+    delivery = attempt(lambda: report(code), REPORT_SECONDS)
+    print(json.dumps({"check": name, "code": code, "delivery": delivery}))
+    return int((code, delivery) != ("ok", "delivered"))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

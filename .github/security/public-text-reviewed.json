@@ -655,11 +655,6 @@
         "ed7442c274ea0e57ff94d60c1e71885eb1046bee4b20536d3d15d3571f85594c"
       ]
     },
-    "tests/operations/heartbeat/test_heartbeat.py": {
-      "host_port": [
-        "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157"
-      ]
-    },
     "tests/operations/models/test_runtime_model_policy.py": {
       "host_port": [
         "b8f2d63c7a720f94493a631c4e644a85483a3450b6e48cc6127382a2123f798e"

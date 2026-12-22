@@ -103,16 +103,6 @@ def _state_error_policy(_owner):
     return state.ProductStateError, state.ERROR_CODES
 
 
-def _heartbeat_error_policy(owner):
-    if owner == "search.operations.heartbeat.settings":
-        from search.operations.heartbeat import settings
-
-        return settings.HeartbeatSettingsError, settings.ERROR_CODES
-    from search.operations.heartbeat import operator
-
-    return operator.HeartbeatOperationError, operator.ERROR_CODES
-
-
 def _public_entry_error_policy(_owner):
     from search.operations.deployment.public_entry import profile
 
@@ -152,8 +142,6 @@ _ERROR_POLICIES = {
     "search.operations.catalog.access": (None, _catalog_error_policy),
     "search.operations.catalog.projection": (None, _catalog_error_policy),
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
-    "search.operations.heartbeat.settings": (None, _heartbeat_error_policy),
-    "search.operations.heartbeat.operator": (None, _heartbeat_error_policy),
     "search.operations.state": (None, _state_error_policy),
     "search.operations.deployment.public_entry.profile": (
         None,
@@ -230,30 +218,6 @@ def _profile_selection(arguments):
     )
 
 
-def _heartbeat_parser(commands):
-    parser = commands.add_parser(
-        "heartbeat", help="manage external heartbeats"
-    )
-    actions = parser.add_subparsers(dest="heartbeat_action", required=True)
-    status = actions.add_parser(
-        "status", help="check the settings, the refresh and the office receipt"
-    )
-    status.add_argument(
-        "--ssh-target", help="read the office receipt over this SSH target"
-    )
-    for action in ("run-host", "install-host", "disable-host", "remove-host"):
-        actions.add_parser(action)
-    for action in (
-        "install-office-vm",
-        "disable-office-vm",
-        "remove-office-vm",
-    ):
-        office = actions.add_parser(action)
-        office.add_argument("--ssh-target", required=True)
-        if action == "install-office-vm":
-            office.add_argument("--office-ca", type=Path)
-
-
 def _index_tls_parser(commands):
     # Defined here so CLI startup does not import the deployment package.
     parser = commands.add_parser(
@@ -301,7 +265,6 @@ def parser():
         help="operator-owned 0600 product JSON; required for runtime commands",
     )
     commands = result.add_subparsers(dest="command", required=True)
-    _heartbeat_parser(commands)
     _notice_parser(commands)
     _index_tls_parser(commands)
     profiles = commands.add_parser(
@@ -452,34 +415,7 @@ def _profile_report(options):
     return batches.status(options.state_root, options.expected_plan_sha256)
 
 
-def _heartbeat_report(options):
-    from search.operations.heartbeat import configuration, operator
-
-    if options.heartbeat_action == "status":
-        heartbeat = operator.heartbeat_report(
-            configuration.load(options.config), options.ssh_target
-        )
-        status = (
-            "blocked" if heartbeat["configuration"] == "incomplete" else "ok"
-        )
-        return {"schema_version": 1, "status": status, "heartbeat": heartbeat}
-    if options.heartbeat_action == "run-host":
-        return operator.command(
-            configuration.load(options.config, inspect_office=False),
-            options,
-        )
-
-    from search.operations.config import load_config
-
-    return operator.command(
-        load_config(options.config, repo_root=ROOT),
-        options,
-    )
-
-
 def _command_report(options):
-    if options.command == "heartbeat":
-        return _heartbeat_report(options)
     if options.command == "profile-resources":
         return _profile_report(options)
     return _sync_report(options)
