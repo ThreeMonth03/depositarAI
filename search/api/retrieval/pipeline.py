@@ -237,15 +237,3 @@ def _fuse_recall(client, queries, conditions, lexical, vector, top_k):
     if trace is not None:
         trace.fused(fused)
     return fused, found
-
-
-def retrieve(client, queries, conditions, vectors, top_k):
-    """Fuse required keyword and precomputed vector recall."""
-    return _fuse_recall(
-        client,
-        queries,
-        conditions,
-        _lexical_recall(client, queries, conditions),
-        _vector_recall(client, queries, conditions, vectors),
-        top_k,
-    )

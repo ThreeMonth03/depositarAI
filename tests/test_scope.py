@@ -17,7 +17,6 @@ from search.model_policy import (
 from search.scope import (
     _SCOPE_RECONSIDERATION_PROMPT,
     _SCOPE_SYSTEM_PROMPT,
-    SCOPE_SYSTEM_PROMPT_SHA256,
     OllamaAdapterError,
     OllamaInputError,
     OllamaScopeClassifier,
@@ -212,10 +211,6 @@ class ScopeAdapterTests(unittest.TestCase):
         )
         self.assertEqual(
             "dea6ce9be8f7375f52de1e8f4e859d92e3f13f128dc8eb50606612ba26c6601a",
-            SCOPE_SYSTEM_PROMPT_SHA256,
-        )
-        self.assertEqual(
-            SCOPE_SYSTEM_PROMPT_SHA256,
             hashlib.sha256(_SCOPE_SYSTEM_PROMPT.encode()).hexdigest(),
         )
         self.assertEqual(

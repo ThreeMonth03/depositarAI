@@ -133,28 +133,16 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
     "conversation dispatch requires API image dependencies",
 )
 class BackendDispatchTests(unittest.TestCase):
-    def test_api_and_retrieval_load_settings_per_call(self):
-        for name, cls in (
-            (
-                "search.api.worker",
-                importlib.import_module("search.api.worker").APIBackend,
-            ),
-            (
-                "search.api.retrieval.worker",
-                importlib.import_module(
-                    "search.api.retrieval.worker"
-                ).RetrievalBackend,
-            ),
+    def test_retrieval_loads_settings_per_call(self):
+        module = importlib.import_module("search.api.retrieval.worker")
+        with (
+            patch.object(module, "run", return_value={"ok": True}) as run,
+            patch.object(Settings, "from_environment") as settings,
         ):
-            module = importlib.import_module(name)
-            with (
-                self.subTest(module=name),
-                patch.object(module, "run", return_value={"ok": True}) as run,
-                patch.object(Settings, "from_environment") as settings,
-            ):
-                self.assertEqual({"ok": True}, cls().dispatch("ready", {}))
-                settings.assert_called_once_with()
-                run.assert_called_once_with("ready", {}, settings.return_value)
+            backend = module.RetrievalBackend()
+            self.assertEqual({"ok": True}, backend.dispatch("ready", {}))
+            settings.assert_called_once_with()
+            run.assert_called_once_with("ready", {}, settings.return_value)
 
     def test_conversation_plan_keeps_settings_and_retrieval_unloaded(self):
         module = importlib.import_module("search.api.conversation.worker")

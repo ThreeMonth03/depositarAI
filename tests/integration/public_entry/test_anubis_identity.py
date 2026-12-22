@@ -34,7 +34,6 @@ from search.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
 from search.operations.shared import private_io
 from search.web.origin import OPERATOR_PREFIX
 from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
-from search.web.site_notice import DIRECTORY as NOTICE_DIRECTORY
 from search.web.site_notice import MOUNT as NOTICE_MOUNT
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry import test_runtime as runtime_fixture
@@ -654,7 +653,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         )
         web["volumes"].append(web_sessions.password_mount(root))
 
-        fd = private_io.open_directory(root / NOTICE_DIRECTORY, create=True)
+        fd = private_io.open_directory(root / "site-notice", create=True)
         try:
             private_io.write_file(
                 fd, ALLOWANCE_KEY_FILE, b"e" * 64, max_bytes=64
@@ -667,9 +666,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
             )
         finally:
             os.close(fd)
-        web["volumes"].append(
-            _mount(root / NOTICE_DIRECTORY, str(NOTICE_MOUNT))
-        )
+        web["volumes"].append(_mount(root / "site-notice", str(NOTICE_MOUNT)))
 
     def test_both_listeners_capture_consented_turns(self):
         self.check_public_capture()

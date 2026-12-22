@@ -1100,9 +1100,7 @@ def create_app(settings=None, upstream=None, sessions=None, trace_sink=None):
             version = _access_version(request)
             access = request.scope["state"]["access"]
             notice = await asyncio.to_thread(
-                public_notice,
-                settings.notice_root,
-                projected_root=settings.projected_notice_root,
+                public_notice, settings.projected_notice_root
             )
             return Response(
                 {
