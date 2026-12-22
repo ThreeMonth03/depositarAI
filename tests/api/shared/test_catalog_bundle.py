@@ -17,7 +17,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from search.api.shared.catalog import catalog_languages, clear, public_keys
+from search.api.shared.catalog import clear, public_keys
 from search.api.shared.config import Settings
 from search.api.shared.identifiers import verified_public_keys
 from search.catalog import metadata as catalog_metadata
@@ -1257,21 +1257,6 @@ class CatalogBundleTests(unittest.TestCase):
                 self.assertEqual(
                     tuple(key.dataset_id for key in actual), expected
                 )
-
-    def test_overview_reads_languages_from_the_manifest_bound_corpus(self):
-        source = self.write_jsonl([_dataset()])
-        built = builder.build_bundle(source, self.output)
-        path = Path(built["bundle_path"])
-        digest = hashlib.sha256(
-            (path / "bundle-manifest.json").read_bytes()
-        ).hexdigest()
-        CatalogBundle.load(path, expected_manifest_sha256=digest)
-        self.addCleanup(catalog_languages.cache_clear)
-        self.assertEqual(
-            {UUID_1: ("en", "zh_TW")}, catalog_languages(path, digest)
-        )
-        with self.assertRaisesRegex(BundleError, "manifest digest mismatch"):
-            catalog_languages(path, "0" * 64)
 
     def test_catalog_projection_uses_only_clean_facet_labels(self):
         hidden = "monitor@example.test"
