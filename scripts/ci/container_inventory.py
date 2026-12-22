@@ -7,6 +7,7 @@ from pathlib import Path
 import yaml
 
 from search.operations import dockerfile, image_recipes
+from search.operations.recipe_hash import published_recipes
 
 CHART = Path("deploy/k3s/chart/workloads.yaml")
 OBSERVABILITY = Path("deploy/charts/observability/values.yaml")
@@ -92,6 +93,9 @@ def inventory():
         if "image" not in workload and "imageKey" not in workload
     }:
         raise ValueError("Chart workloads and built image recipes differ")
+    # CI publishes the images that have a recipe hash.
+    for name, recipe in published_recipes().items():
+        builds[name]["recipe"] = recipe
 
     images = {
         pin: pinned(name, pin, CHART, "  image:")
