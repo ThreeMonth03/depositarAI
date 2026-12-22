@@ -469,6 +469,12 @@ def test_core_host_lane_uses_local_scratch(checkout):
     assert "--cpuset-cpus" not in args
     assert f"type=bind,src={scratch},dst=/tmp" in args
     assert args[args.index("--network") + 1] == "none"
+    # The variables that GitHub sets for every step. Tests detect a hosted run
+    # by GITHUB_ACTIONS.
+    values = dict(item.split("=", 1) for item in args if "=" in item)
+    names = ("CI", "GITHUB_ACTIONS", "GITHUB_WORKSPACE", "RUNNER_TEMP", "HOME")
+    expected = ["true", None, str(root), str(scratch), ci_image_dev.CI_HOME]
+    assert [values.get(name) for name in names] == expected
 
 
 @pytest.mark.parametrize("requested", [[], ["lint", "public-diff"]])
