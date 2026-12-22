@@ -26,6 +26,8 @@ from search.catalog.bundle import CatalogBundle
 from search.operations.catalog import (
     access,
     chunks,
+    projection,
+    reuse,
     transport,
     vectors,
     writer,
@@ -35,6 +37,7 @@ from search.operations.deployment import k3s_preflight
 from search.operations.deployment import k3s_refresh as refresh
 from search.operations.metadata import storage, sync
 from search.operations.shared.paths import repository_root
+from search.serialization import canonical_json
 from search.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
 from tests.catalog.test_existing_service import VECTOR, ShadowIndex
@@ -1746,6 +1749,58 @@ class LegacyRecipeRefreshTests(RefreshFixture):
     def test_an_index_with_other_vectors_provides_none(self):
         self.cfg["seed"]["vectors_sha256"] = "0" * 64
         self.assert_reuse_refused()
+
+
+class LargeRecord(bytes):
+    """A stored vector record that reports a size of 20 MiB."""
+
+    def __len__(self):
+        return 20 * 1024**2
+
+
+class VectorReuseLimitTests(RefreshFixture):
+    document_count = 20
+
+    def setUp(self):
+        super().setUp()
+        # Each document gets its own numbers, also whole ones. Reading them
+        # back in another form would change the digest.
+        for number, document in enumerate(self.seed.documents.values(), 1):
+            vector = [number, 0.1 * number, -1e-7] + [0.0] * 765
+            document["content_chunk_vector"] = [{"vector": vector}]
+        proof = projection.verify_vectors(
+            self.seed, self.bundle, self.seed.index
+        )
+        self.cfg["seed"]["vectors_sha256"] = proof["vectors_sha256"]
+        store = SimpleNamespace(
+            canonical=lambda value: LargeRecord(canonical_json(value))
+        )
+        self.use_patch(reuse, "private_io", store)
+
+    def vectors(self, index):
+        return {
+            key: json.dumps(document["content_chunk_vector"])
+            for key, document in index.documents.items()
+        }
+
+    def test_a_catalog_above_256_mib_reuses_every_vector(self):
+        result = self.run_window()
+        self.assertEqual(
+            (20, 0), (result["reused_documents"], result["over_reuse_limit"])
+        )
+        self.assertEqual([], self.embedding_inputs)
+        active = self.state()["active"]
+        index = self.indexes[refresh.release_index(active)]
+        self.assertEqual(self.vectors(self.seed), self.vectors(index))
+
+    def test_result_counts_the_datasets_above_the_limit(self):
+        with patch.object(reuse, "MAX_EXPORT_BYTES", 19 * 20 * 1024**2):
+            result = self.run_window()
+        self.assertEqual("refreshed", result["status"])
+        self.assertEqual(
+            (19, 1), (result["reused_documents"], result["over_reuse_limit"])
+        )
+        self.assertEqual(1, len(self.embedding_inputs))
 
 
 class LegacyEmbeddingRefreshTests(RefreshFixture):

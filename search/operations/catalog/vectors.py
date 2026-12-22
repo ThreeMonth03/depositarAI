@@ -91,7 +91,7 @@ def _build(context, seconds, outer_deadline):
     index = identity["index"]
     active = service.get("active")
     peer = service["index_peer"] if active else HOST
-    donor = _donor(context, peer, ca, admin, deadline, bootstrap)
+    donor, over_limit = _donor(context, peer, ca, admin, deadline, bootstrap)
     misses = _admit(bundle, donor, service, bootstrap)
 
     def client():
@@ -121,6 +121,7 @@ def _build(context, seconds, outer_deadline):
     completion = {
         **result,
         "cache_misses": misses,
+        "over_reuse_limit": over_limit,
         "known_id_hit": True,
         "write_block": True,
         **identity,
@@ -170,7 +171,7 @@ def _donor(context, peer, ca, admin, deadline, bootstrap):
     if bundle.embedding_identity not in (None, current):
         raise RuntimeError("catalog_vector_inputs_changed")
     if bootstrap:
-        return lambda *_: None
+        return (lambda *_: None), 0
     return reuse.routed_lookup(
         OpenSearchClient(peer, ca, admin, deadline=deadline),
         bundle,

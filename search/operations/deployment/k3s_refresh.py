@@ -393,7 +393,8 @@ def stage(cluster, cfg, active, candidate, bundle, work):
         and result["known_id_hit"] is True
     )
     candidate["vectors_sha256"] = result["vectors_sha256"]
-    candidate["reused_documents"] = result["reused_documents"]
+    for key in ("reused_documents", "over_reuse_limit"):
+        candidate[key] = result[key]
     check(cluster.peer("opensearch-search") == peer)
     client = admin(cluster, cfg, peer)
     proof = access.provision_access(
@@ -738,6 +739,7 @@ def prepare_catalog(cluster, cfg, state, save, revision, schedule, progress):
         "diff": counts,
         "bundle_id": candidate["bundle_id"],
         "reused_documents": candidate["reused_documents"],
+        "over_reuse_limit": candidate["over_reuse_limit"],
     }
 
 
