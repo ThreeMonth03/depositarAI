@@ -1,7 +1,7 @@
 """Record each scheduled refresh for the host heartbeat to check.
 
 The refresh and the heartbeat run under different accounts. The record holds
-only a status and a time, so every local account may read it. Its directory
+only a status and two times, so every local account may read it. Its directory
 belongs to the refresh account, which is the only one that can write there.
 """
 
@@ -12,12 +12,19 @@ from pathlib import Path
 from search.serialization import canonical_json, strict_json
 
 STATUS_FILE = Path("/var/lib/depositarai-refresh-status/last-run.json")
-HEALTHY = {"refreshed", "unchanged", "deferred", "skipped"}
+SUCCEEDED = {"refreshed", "unchanged"}
+# These nights keep yesterday's catalog, and the next run catches up.
+QUIET = {"deferred", "skipped"}
 # A scheduled start that hits one of these did no work that night.
 NEVER_STARTED = {"outside_start_window", "product_operation_busy"}
 # A run may end between 19:30 and 20:48 UTC, so two records in a row are at
 # most 25 h 18 min apart. A stopped timer or a killed run leaves a gap.
 RUN_LIMIT = timedelta(hours=26)
+# One quiet night puts two successes at most 49 h 18 min apart. A second
+# quiet night in a row passes this limit.
+SUCCESS_LIMIT = timedelta(hours=50)
+# Stands in for a success time that the record does not have.
+NEVER = "1970-01-01T00:00:00+00:00"
 _INVALID = (OSError, ValueError, TypeError, KeyError, RecursionError)
 
 
@@ -34,13 +41,20 @@ def _previous():
 
 
 def _publish(result):
-    now = datetime.now(timezone.utc)
-    if result.get("reason") == "already_started" and str(
-        _previous().get("ended_at")
-    ).startswith(now.date().isoformat()):
+    now = datetime.now(timezone.utc).isoformat()
+    previous = _previous()
+    recorded_today = str(previous.get("ended_at"))[:10] == now[:10]
+    if result.get("reason") == "already_started" and recorded_today:
         # Keep the outcome of the run that did tonight's work.
         return
-    status = {"status": result["status"], "ended_at": now.isoformat()}
+    success = previous.get("last_success_at")
+    if result["status"] in SUCCEEDED:
+        success = now
+    status = {
+        "status": result["status"],
+        "ended_at": now,
+        "last_success_at": success,
+    }
     temporary = STATUS_FILE.with_suffix(".tmp")
     temporary.write_bytes(canonical_json(status))
     temporary.chmod(0o644)
@@ -69,10 +83,15 @@ def check():
     try:
         status = _read()
         ended = datetime.fromisoformat(status["ended_at"])
-        if ended > now:
+        success = datetime.fromisoformat(
+            status.get("last_success_at") or NEVER
+        )
+        if not success <= ended <= now:
             return "refresh_unavailable"
-        if status["status"] not in HEALTHY:
+        if status["status"] not in SUCCEEDED | QUIET:
             return "refresh_failed"
-        return "refresh_overdue" if now - ended > RUN_LIMIT else "ok"
+        if now - ended > RUN_LIMIT:
+            return "refresh_overdue"
+        return "refresh_stale" if now - success > SUCCESS_LIMIT else "ok"
     except _INVALID:
         return "refresh_unavailable"

@@ -12,6 +12,7 @@ pytestmark = pytest.mark.unit
 START = datetime(2026, 12, 21, 19, 30, tzinfo=timezone.utc)
 RUN = timedelta(minutes=70)
 DAY = timedelta(days=1)
+DUPLICATE = {"status": "skipped", "reason": "already_started"}
 
 
 class Site:
@@ -35,13 +36,15 @@ class Site:
 
         self.monkeypatch.setattr(k3s_refresh_status, "datetime", Clock)
 
-    def refresh(self, result, *, night=0, options=("--scheduled",)):
+    def refresh(
+        self, result, *, night=0, length=RUN, options=("--scheduled",)
+    ):
         def run(*_args, **_options):
             if isinstance(result, Exception):
                 raise result
             return dict(result)
 
-        self.set_time(START + night * DAY + RUN)
+        self.set_time(START + night * DAY + length)
         self.monkeypatch.setattr(k3s_refresh, "run", run)
         return k3s_refresh.main([str(self.config), *options])
 
@@ -140,17 +143,70 @@ def test_record_is_readable_by_other_accounts_and_holds_no_details(site):
     assert json.loads(site.status_file.read_bytes()) == {
         "status": "refreshed",
         "ended_at": (START + RUN).isoformat(),
+        "last_success_at": (START + RUN).isoformat(),
     }
     assert list(site.status_file.parent.iterdir()) == [site.status_file]
 
 
 def test_duplicate_start_keeps_a_failure_from_the_same_night(site):
-    duplicate = {"status": "skipped", "reason": "already_started"}
-    site.refresh(ValueError("blocked"))
-    assert site.refresh(duplicate) == 0
-    assert site.check() == "refresh_failed"
-    site.refresh(duplicate, night=1)
+    site.refresh({"status": "refreshed"})
+    site.refresh(ValueError("blocked"), night=1)
+    assert site.refresh(DUPLICATE, night=1) == 0
+    assert site.check(night=1) == "refresh_failed"
+
+
+@pytest.mark.parametrize("quiet", [{"status": "deferred"}, DUPLICATE])
+def test_second_quiet_night_in_a_row_alerts(site, quiet):
+    site.refresh({"status": "refreshed"})
+    assert site.refresh(quiet, night=1) == 0
     assert site.check(night=1) == "ok"
+    site.refresh(quiet, night=2)
+    assert site.check(night=2, hour=23) == "refresh_stale"
+    site.refresh({"status": "unchanged"}, night=3)
+    assert site.check(night=3) == "ok"
+
+
+def test_longest_gaps_between_healthy_runs_stay_quiet(site):
+    site.refresh({"status": "unchanged"}, length=timedelta(minutes=1))
+    assert site.check(night=1, hour=20, minute=48) == "ok"
+    site.refresh({"status": "deferred"}, night=1)
+    assert site.check(night=2, hour=20, minute=48) == "ok"
+
+
+def test_failed_night_does_not_count_as_a_success(site):
+    site.refresh({"status": "refreshed"})
+    site.refresh(ValueError("blocked"), night=1)
+    site.refresh({"status": "deferred"}, night=2)
+    assert site.check(night=2, hour=23) == "refresh_stale"
+
+
+@pytest.mark.parametrize("old_status", ["refreshed", "deferred"])
+def test_old_record_without_a_success_time_alerts_until_one_succeeds(
+    site, old_status
+):
+    ended = (START + RUN).isoformat()
+    record = {"status": old_status, "ended_at": ended}
+    site.status_file.write_text(json.dumps(record), encoding="utf-8")
+    assert site.check() == "refresh_stale"
+    site.refresh({"status": "deferred"}, night=1)
+    assert site.check(night=1) == "refresh_stale"
+    site.refresh({"status": "refreshed"}, night=2)
+    assert site.check(night=2) == "ok"
+    site.refresh({"status": "deferred"}, night=3)
+    assert site.check(night=3) == "ok"
+
+
+@pytest.mark.parametrize("value", [5, "soon", "2027-01-01T00:00:00+00:00"])
+def test_bad_success_time_alerts_until_one_succeeds(site, value):
+    site.refresh({"status": "refreshed"})
+    record = json.loads(site.status_file.read_bytes())
+    record["last_success_at"] = value
+    site.status_file.write_text(json.dumps(record), encoding="utf-8")
+    assert site.check() == "refresh_unavailable"
+    site.refresh({"status": "deferred"}, night=1)
+    assert site.check(night=1) == "refresh_unavailable"
+    site.refresh({"status": "refreshed"}, night=2)
+    assert site.check(night=2) == "ok"
 
 
 def test_failed_write_keeps_the_refresh_result_and_still_alerts(site, capsys):

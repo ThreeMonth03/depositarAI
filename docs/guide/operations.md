@@ -1775,6 +1775,8 @@ and require its mount before starting the refresh service.
   會重試失敗的縮減並清除舊 standby。成功切換後，原現役 refresh slot
   維持暖機，直到下次清除。重複延後時，檢查
   journal 的 `stage` 及來源、建索引或冷啟耗時，再確認現役健康。
+  One deferred night stays quiet. Two in a row raise the
+  [nightly refresh alert](#refresh-alert).
   The journal's `capacity` field records free CPU, memory and GPU and the
   candidate's requests. When the scheduler capacity read fails, refresh exits
   with status `scheduler_capacity_unavailable` and the exception class, before
@@ -3203,6 +3205,7 @@ that file on every run and reports to the refresh check.
 | --- | --- | --- |
 | `refresh_failed` | The last scheduled run failed, was paused for review, started outside 19:30–19:32 UTC, or found the refresh lock in use. | Read `reason` and `stage` in the log. If the timer fired at the wrong time, reinstall it. |
 | `refresh_overdue` | No scheduled run has finished in the last 26 hours. The timer is off or on the wrong schedule, or the run was killed. | Check the timer first, then look for a timeout in the log. |
+| `refresh_stale` | No refresh has succeeded in the last 50 hours. One deferred or skipped night is normal and stays quiet. This code means two in a row, or a status file with no recorded success. | Read `reason` and `stage` in the log for each night. `prepare_deadline` means the preparation ran out of time, `promotion_window_missed` means it was ready too late to switch, and `scheduler_capacity` means the node had no room for the new copy. |
 | `refresh_unavailable` | The status file is missing, unreadable or damaged. | Look for `k3s_refresh_status_write_failed` in the log. Check that the directory exists and belongs to the refresh account. |
 
 Check the file, the timer and the log as the refresh account:
@@ -3212,6 +3215,8 @@ cat /var/lib/depositarai-refresh-status/last-run.json
 systemctl --user list-timers --all depositarai-k3s-refresh.timer
 journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 ```
+
+In the file, `last_success_at` is the end of the last run that worked.
 
 **Fix it.**
 
