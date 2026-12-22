@@ -25,9 +25,12 @@ ROLES = {
 }
 
 # The wording around a mention may rule out every other role.
+_BOUND_ROLES = {"topic", "remove", "include"}
 _CUE_ROLES = {
-    "from": {"topic", "remove", "include"},
-    "until": {"topic", "remove", "include"},
+    "from": _BOUND_ROLES,
+    "until": _BOUND_ROLES,
+    "start": _BOUND_ROLES,
+    "end": _BOUND_ROLES,
     "exclude": {"exclude", "remove"},
     "remove": {"remove"},
     "topic": {"topic"},

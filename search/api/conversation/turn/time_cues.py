@@ -146,7 +146,9 @@ def near_time_bound(query, mention):
     )
 
 
-Guard = Literal["title", "excluded", "ambiguous", "start", "end"]
+Guard = Literal[
+    "topic", "exclude", "ambiguous", "from", "until", "start", "end"
+]
 
 
 def time_guard(query, mention) -> Guard | None:
@@ -159,15 +161,15 @@ def time_guard(query, mention) -> Guard | None:
         and match[0][1:-1].strip() != mention.text
         for match in QUOTED_TITLE.finditer(query)
     ):
-        return "title"
+        return "topic"
     if _excluded_date(query, mention):
-        return "excluded"
+        return "exclude"
     if _COMPOUND_PERIOD_PREFIX.search(before) or _COMPOUND_PERIOD_SUFFIX.match(
         after
     ):
         return "ambiguous"
     if bound := coverage_bound(before, after):
-        return "end" if bound[0] else "start"
+        return "until" if bound[0] else "from"
     clause = (
         DATE_CLAUSE.split(before)[-1]
         + mention.text

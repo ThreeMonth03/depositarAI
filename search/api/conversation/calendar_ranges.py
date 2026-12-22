@@ -53,7 +53,8 @@ _RANGE_EXCLUSION_PREFIX = re.compile(
     r"\b(?:exclud(?:e|es|ing)|except|omit(?:ting)?|skip(?:ping)?|without|"
     r"ignor(?:e|ing)|never|nothing(?!\s+(?:but|before|after)\b)|"
     r"(?:leave|leaving|filter|filtering|rule)\s+out|remove|drop|avoid|outside|"
-    r"(?:do not|don['’]t|not(?!\s+(?:before|after)\b))(?!\s+only\b))\b"
+    r"(?:do not|don['’]t|not(?!\s+(?:before|after|later|earlier)\b))"
+    r"(?!\s+only\b))\b"
     r"|排除|剔除|略[過过]|跳[過过]|排掉|避[開开]|不要(?!只)|不[計计]|"
     r"不(?:含|包括|包含|納入|收錄|列入|需要|用|必)|[無无毋][需須须]"
     r"|扣[掉除]|忽略|[沒没]有?要(?!求)"
@@ -118,15 +119,19 @@ def stated_range_parts(query):
 
 
 OPEN_TIME_PREFIX = re.compile(
-    r"(?:從|从|自|(?P<upper>截至|截止[至於于]|早[於于]|不晚[於于])|晚[於于])\s*"
-    r"|(?P<lower>不早[於于]|\b(?:after|since|no\s+earlier\s+than|not\s+before)\b)\s*"
+    r"(?:從|从|自|(?P<upper>截至|截止[至於于]|早[於于]|"
+    r"不[能可要得]?晚[於于])|晚[於于])\s*"
+    r"|(?P<lower>不[能可要得]?早[於于]|\b(?:after|since|not?\s+earlier\s+than|"
+    r"(?:not|nothing)\s+before|(?:start|beginn)ing\s+(?:in|on|from))\b)\s*"
     r"|\b(?:(?P<earlier>before|as\s+of|(?P<inclusive_upper>"
-    r"until|up\s+to|no\s+later\s+than|not\s+after))|from|starting(?: on)?)\s+",
+    r"until|up\s+to|not?\s+later\s+than|(?:not|nothing)\s+after))"
+    r"|from|starting(?: on)?)\s+",
     re.I,
 )
 OPEN_BOUND_SUFFIX = (
-    r"\s*(?:(?P<year_bound>"
-    r"(?P<upper>以前|之前|[為为]止|\b(?:or|and)\s+(?:earlier|before)\b)"
+    r"\s*(?:[(（]含[^()（）]{0,4}[)）]\s*)?(?:(?P<year_bound>"
+    r"(?P<upper>以前|之前|底?[為为]止|底?止(?=的|\W|$)"
+    r"|\b(?:or|and)\s+(?:earlier|before)\b)"
     r"|以[後后]|之[後后]|\b(?:or|and)\s+(?:later|after)\b)"
     r"|(?P<earlier>前)|"
     r"至今|迄今|起|開始|开始|[後后]|\bonwards?\b)的?"
@@ -145,7 +150,8 @@ def open_bound_parts(before, after):
 
 
 _COVERAGE_UPPER = re.compile(
-    r"\b(?:on or before|through)\s*$|截止\s*$",
+    r"\b(?:on or before|through|ending\s+(?:in|on)"
+    r"|(?:through|until|by|up\s+to)\s+the\s+end\s+of|up\s+to\s+and\s+including)\s*$|(?:截止|直|最晚)[到至]?\s*$",
     re.I,
 )
 

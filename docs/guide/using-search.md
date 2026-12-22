@@ -128,6 +128,9 @@ and last-update dates are separate metadata.
 - A search can use one continuous period. If you already set 2010–2015 and
   ask to add 2020, the period stays 2010–2015 and a notice names 2020. Ask for
   "2010 to 2020" or "change the year to 2020" instead.
+- "Until 2015" or "since 2020" sets one end and keeps the other. If the period
+  in force lies beyond the new end, as with 2018–2020 and "until 2015", the
+  other end becomes open.
 - A request for "2000–2010, except 2009" keeps the continuous range. A notice
   names 2009, because datasets covering it can still appear.
 - "Recent" by itself sets no period, and a notice says so. Give a period such

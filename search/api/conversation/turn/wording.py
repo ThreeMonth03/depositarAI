@@ -374,7 +374,7 @@ def era_forms(query, years):
 def bound_noun(before, after):
     """Read which end of the period the wording names, if any."""
     if match := _BOUND_BEFORE.search(before) or _BOUND_AFTER.match(after):
-        return "from" if match["start"] else "until"
+        return "start" if match["start"] else "end"
     return None
 
 

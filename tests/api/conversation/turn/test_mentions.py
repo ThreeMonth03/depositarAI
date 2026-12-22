@@ -101,11 +101,11 @@ def read(query, context=CLOCK):
         ("2007-09 的蛙類", ("2007-09", ("2007-09", "2007-09"), "")),
         ("1990年代的地圖", ("1990年代", ("1990", "1999"), "")),
         ("90年代的地圖", ("90年代", (), "")),
-        ("change the end to 2012", ("2012", ("2012", "2012"), "until")),
-        ("結束年份改成 2012", ("2012", ("2012", "2012"), "until")),
-        ("開始年份改成 2006", ("2006", ("2006", "2006"), "from")),
-        ("結束年是2012", ("2012", ("2012", "2012"), "until")),
-        ("make 2006 the start", ("2006", ("2006", "2006"), "from")),
+        ("change the end to 2012", ("2012", ("2012", "2012"), "end")),
+        ("結束年份改成 2012", ("2012", ("2012", "2012"), "end")),
+        ("開始年份改成 2006", ("2006", ("2006", "2006"), "start")),
+        ("結束年是2012", ("2012", ("2012", "2012"), "end")),
+        ("make 2006 the start", ("2006", ("2006", "2006"), "start")),
         ("the end of 2012", ("2012", ("2012", "2012"), "")),
         ("取消 2012 年的時間限制", ("2012 年", ("2012", "2012"), "remove")),
         ("2016年以後的潮間帶", ("2016年", ("2016", "2016"), "from")),
@@ -673,6 +673,32 @@ def test_a_format_that_nothing_rejects_cannot_be_excluded(query, cues):
     for item in mentions:
         refusable = item.cue in {"exclude", "unclear_refusal"}
         assert ("exclude" in allowed_roles(item, SearchState())) == refusable
+
+
+@pytest.mark.parametrize(
+    ("query", "cue"),
+    [
+        ("雨量，截止到 2015 年", "until"),
+        ("直到 2015 年的雨量", "until"),
+        ("最晚到 2015 年的雨量", "until"),
+        ("不能晚於 2015 年", "until"),
+        ("到 2015 年底為止", "until"),
+        ("至 2015 年止的雨量", "until"),
+        ("2015 年（含）以前的雨量", "until"),
+        ("2015 年(含當年)以後的雨量", "from"),
+        ("2015 年止痛藥用量", ""),
+        ("rainfall until the end of 2015", "until"),
+        ("rainfall up to and including 2015", "until"),
+        ("rainfall, not later than 2015", "until"),
+        ("rainfall, nothing after 2015", "until"),
+        ("rainfall, nothing before 2015", "from"),
+        ("rainfall starting in 2015", "from"),
+        ("rainfall ending in 2015", "until"),
+    ],
+)
+def test_reads_an_open_end(query, cue):
+    first, *_ = read(query)
+    assert first[2:] == (("2015", "2015"), cue)
 
 
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])

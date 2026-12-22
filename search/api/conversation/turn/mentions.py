@@ -87,6 +87,9 @@ Cue = Literal[
     "",
     "from",
     "until",
+    # Names one end of the period, so the other end stays.
+    "start",
+    "end",
     "unclear_bound",
     # A word beside a file value may reject it, but no rule reads it.
     "unclear_refusal",
@@ -462,22 +465,18 @@ def _same_clause(text, span):
     )
 
 
-_TIME_CUES: dict[str | None, Cue] = {
-    "start": "from",
-    "end": "until",
-    "title": "topic",
-    "excluded": "exclude",
-}
-
-
 def _time_cue(text, item, around, guard, singles) -> Cue:
     """Read the wording around one period; a range has both its bounds."""
     if lifts_value(" ".join(around)):
         return "remove"
-    if not singles and guard not in {"title", "excluded"}:
+    if guard in {"topic", "exclude"}:
+        return "" if catalog_date_clause(*around) else guard
+    if guard == "ambiguous" or not singles:
         return ""
-    if guard in {None, "start", "end"} and (bound := bound_noun(*around)):
-        return bound
+    if bound := bound_noun(*around):
+        # 從 2022 年開始 is an open period, not only a new start.
+        opens = (guard, bound) in {("from", "start"), ("until", "end")}
+        return guard if opens else bound
     if guard is None:
         single = len(set(item.values)) == 1
         if (
@@ -488,9 +487,7 @@ def _time_cue(text, item, around, guard, singles) -> Cue:
         ):
             return "unclear_bound"
         return "whole" if replaces_period(around[0].strip()) else ""
-    if catalog_date_clause(*around):
-        return ""
-    return _TIME_CUES.get(guard, "")
+    return "" if catalog_date_clause(*around) else guard
 
 
 def _files(text, operands):

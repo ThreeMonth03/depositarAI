@@ -26,7 +26,12 @@ from ..notices import (
 from ..places import _nearest_as_nearby, resolve_area, supported_anchor
 from ..public_replies import MESSAGES
 from ..wire_types import PLACE_FIELDS, LunarTime, SearchState
-from .mentions import Mention, names_place, numbered, read_mentions
+from .mentions import (
+    Mention,
+    names_place,
+    numbered,
+    read_mentions,
+)
 from .roles import SEARCH_KINDS, allowed_roles, holds
 from .wording import YEARLESS
 
@@ -276,6 +281,16 @@ def _settled_roles(slots, roles, state, topic):
     return settled
 
 
+# What the planner's "include" means beside such wording.
+_WRITTEN_ROLES = {
+    "nearby": "near",
+    "from": "from",
+    "start": "from",
+    "until": "until",
+    "end": "until",
+}
+
+
 def _settled_role(mention, role, state):
     """Return a role that can be applied, completed by a written bound."""
     if mention.cue == "keep":
@@ -288,8 +303,7 @@ def _settled_role(mention, role, state):
         return None
     if not (mention.values or mention.cue == "lunar" or names_place(mention)):
         return None
-    written = {"nearby": "near", "from": "from", "until": "until"}
-    return written.get(mention.cue, role) if role == "include" else role
+    return _WRITTEN_ROLES.get(mention.cue, role) if role == "include" else role
 
 
 def _edit_time(state, edits):
@@ -313,10 +327,17 @@ def _with_ends(interval, edits):
         raise ValueError("one end of the period has two dates")
     if not edits:
         return interval
-    return Interval(
-        start=next(iter(starts), getattr(interval, "start", None)),
-        end=next(iter(ends), getattr(interval, "end", None)),
-    )
+    start, end = next(iter(starts), None), next(iter(ends), None)
+    try:
+        return Interval(
+            start=start or getattr(interval, "start", None),
+            end=end or getattr(interval, "end", None),
+        )
+    except ValueError:
+        if any(mention.cue not in {"from", "until"} for mention, _ in edits):
+            raise
+        # "Until 2015" replaces a period that starts in 2018.
+        return Interval(start=start, end=end)
 
 
 def _check_limits(edits):

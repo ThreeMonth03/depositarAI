@@ -1773,8 +1773,8 @@ class WebHTTPTests(unittest.TestCase):
         start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
         for version, (period, *roles) in enumerate(
             (
-                (f"{start}起，至 {end}止", "include", "until"),
-                (f"{start}起、到 {end}止", "include", "until"),
+                (f"{start}起，至 {end}止", "include", "include"),
+                (f"{start}起、到 {end}止", "include", "include"),
                 (f"從 {start}，到 {end}", "from", "until"),
                 (f"自 {start}、至 {end}", "from", "until"),
                 (f"從 {start}開始，到 {end}為止", "include", "include"),
