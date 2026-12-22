@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 import pytest
 
 from scripts.ci import release_images
-from search.operations import recipe_hash
+from search.operations import image_registry, recipe_hash
 
 pytestmark = pytest.mark.unit
 
@@ -36,6 +36,7 @@ class FakeRegistry:
         self.missing = MISSING
         self.pushed = None
         self.changes = []
+        self.logins = []
 
     def open(self, request, *, timeout):
         assert timeout
@@ -46,7 +47,7 @@ class FakeRegistry:
         if refusal := self.refusals.get(kind):
             self.refuse(request, *refusal)
         if kind == "token":
-            assert request.get_header("Authorization").startswith("Basic ")
+            self.logins.append(request.get_header("Authorization"))
             return io.BytesIO(b'{"token": "pull-token"}')
         assert request.get_header("Authorization") == "Bearer pull-token"
         name = "ghcr.io/" + path.split("/", 1)[1].split(f"/{kind}/")[0]
@@ -103,7 +104,7 @@ class FakeRegistry:
 @pytest.fixture
 def fake(monkeypatch, tmp_path):
     registry = FakeRegistry()
-    monkeypatch.setattr(release_images, "urlopen", registry.open)
+    monkeypatch.setattr(image_registry, "urlopen", registry.open)
     monkeypatch.setattr(release_images.subprocess, "run", registry.docker)
     monkeypatch.setattr(release_images.registry, "push_image", registry.push)
     monkeypatch.setenv("GITHUB_ACTOR", "actor")
@@ -120,6 +121,13 @@ def fake(monkeypatch, tmp_path):
 def test_the_scanned_image_is_pushed_under_its_recipe(fake):
     assert release_images.publish("web", RECIPE) == 0
     assert fake.changes == [("tag", IMAGE, TAG), ("push", TAG)]
+
+
+def test_only_ci_signs_in_to_look_up_an_image(fake):
+    digest = fake.store(TAG)
+    assert release_images.published("web", RECIPE) == digest
+    assert image_registry.published("web", RECIPE) == digest
+    assert fake.logins == ["Basic YWN0b3I6am9iLXRva2Vu", None]
 
 
 def test_an_existing_tag_is_not_written_again(fake):
@@ -172,7 +180,7 @@ def test_the_registry_can_say_that_a_tag_is_missing(fake, answer):
 )
 def test_no_other_answer_counts_as_missing(fake, answer):
     fake.missing = answer
-    with pytest.raises(release_images.RegistryError, match=str(answer[0])):
+    with pytest.raises(image_registry.RegistryError, match=str(answer[0])):
         release_images.publish("web", RECIPE)
     assert fake.changes == []
 
@@ -188,7 +196,7 @@ def test_a_tag_without_a_single_image_is_not_missing(fake):
 def test_only_the_manifest_request_can_find_a_tag_missing(fake, kind):
     fake.store(TAG)
     fake.refusals[kind] = MISSING
-    with pytest.raises(release_images.RegistryError, match="manifest unknown"):
+    with pytest.raises(image_registry.RegistryError, match="manifest unknown"):
         release_images.publish("web", RECIPE)
     assert fake.changes == []
 
@@ -218,26 +226,48 @@ def test_a_failed_push_fails_the_job(monkeypatch):
     assert release_images.publish("web", RECIPE) == 1
 
 
+SOURCE = {"path": "Dockerfile", "line": 1, "platform": "linux/amd64"}
+BUILD = {**SOURCE, "dockerfile": "Dockerfile"}
+WEB = {"name": "web", "recipe": RECIPE, **BUILD}
+API = {"name": "conversation-api", "recipe": RECIPE, **BUILD}
+BASE = {"name": "reranker-base", **BUILD}
+GRAFANA = {"name": "grafana", "pin": "grafana@" + IMAGE, **SOURCE}
+
+
+def selected(event, images, monkeypatch, tmp_path):
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    monkeypatch.setenv("SELECTED_IMAGES", json.dumps(images))
+    assert release_images.main("select") == 0
+    rows = [line.split("=", 1) for line in output.read_text().splitlines()]
+    return {name: json.loads(value) for name, value in rows}
+
+
 def test_a_main_push_selects_only_the_images_the_registry_lacks(
     fake, monkeypatch, tmp_path
 ):
-    web = {"name": "web", "recipe": RECIPE}
-    api = {"name": "conversation-api", "recipe": RECIPE}
-    base = {"name": "reranker-base", "dockerfile": "Dockerfile"}
-    grafana = {"name": "grafana", "pin": "grafana@" + IMAGE}
     monkeypatch.setattr(
         release_images.container_inventory,
         "inventory",
-        lambda: [web, api, base, grafana],
+        lambda: [WEB, API, BASE, GRAFANA],
     )
     fake.store(TAG)
-    output = tmp_path / "output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    monkeypatch.setenv("SELECTED_IMAGES", json.dumps([web, base, grafana]))
+    images = [WEB, BASE, GRAFANA]
+    assert selected("push", images, monkeypatch, tmp_path) == {
+        "images": [BASE, GRAFANA],
+        "releases": [API],
+    }
 
-    assert release_images.main("select") == 0
-    values = dict(
-        line.split("=", 1) for line in output.read_text().splitlines()
-    )
-    assert json.loads(values["images"]) == [base, grafana]
-    assert json.loads(values["releases"]) == [api]
+
+def test_a_scheduled_run_scans_the_published_images(
+    fake, monkeypatch, tmp_path
+):
+    digest = fake.store(TAG)
+    images = [WEB, API, BASE, GRAFANA]
+    # Without a Dockerfile in its row, the scan job builds nothing.
+    published = {"name": "web", "pin": f"{TAG}@{digest}", **SOURCE}
+    assert selected("schedule", images, monkeypatch, tmp_path) == {
+        "images": [published, API, BASE, GRAFANA],
+        "releases": [],
+    }

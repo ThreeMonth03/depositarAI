@@ -46,9 +46,10 @@ jobs:
           CI_FULL_MAIN: ${{ github.event_name == 'push' && needs.main-mode.outputs.mode != 'light' }}
         run: bash scripts/ci/ci.sh inventory
       # A main push builds only the images of ours that the registry lacks.
+      # A scheduled run scans the published ones instead of a new build.
       - name: Find our images in the registry
         id: releases
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SELECTED_IMAGES: ${{ steps.inventory.outputs.images }}

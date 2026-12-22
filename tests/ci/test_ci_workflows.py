@@ -447,7 +447,9 @@ class WorkflowSyntaxTests(unittest.TestCase):
             "'Changed image inventory' || 'inventory'",
             jobs["inventory"]["name"],
         )
-        self.assertEqual("github.event_name == 'push'", inventory[2]["if"])
+        self.assertEqual(
+            "github.event_name != 'pull_request'", inventory[2]["if"]
+        )
         for step in inventory[3:]:
             self.assertTrue(
                 step["if"].startswith("github.event_name == 'pull_request'")
