@@ -22,14 +22,12 @@ from search.operations import cli
 from search.operations.catalog import (
     chunks,
     execution,
-    projection,
     reuse,
     transport,
     writer,
 )
 from search.operations.deployment import k3s_refresh as refresh
 from search.transport.http import HTTPResponse, UrllibTransport
-from tests.catalog.fixtures import host_context
 from tests.catalog.test_direct_writer import SHARDS, VECTOR, Index
 from tests.catalog.test_transport import Response
 from tests.support.language_fixture import language_bundle
@@ -40,10 +38,6 @@ if "pytest" in sys.modules:
     import pytest
 
     pytestmark = [pytest.mark.image, pytest.mark.dedicated]
-
-
-def write_record(root, name, value):
-    execution.write_record(root, name, value, replace=True)
 
 
 class ShadowIndex(Index):
@@ -103,7 +97,7 @@ class Wire:
 
 
 class StagingTests(unittest.TestCase):
-    def prepare(self, fixture, *, omit_first=False, bootstrap=False):
+    def prepare(self, fixture):
         self.addCleanup(fixture.close)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -121,8 +115,6 @@ class StagingTests(unittest.TestCase):
                 archive, "w", pax_headers={"comment": revision}
             ) as stream:
                 stream.add(self.source / "source.txt", arcname="source.txt")
-        slot = root / f"{bundle.bundle_id[:12]}-{revision[:12]}"
-        cache = root / "vector-cache"
         state = root / "work"
         state.mkdir(mode=0o700)
         inputs = {
@@ -155,103 +147,15 @@ class StagingTests(unittest.TestCase):
             },
             "ca": str(root / "ca"),
             "password": str(root / "password"),
+            "bootstrap": True,
+            "embedding_cpu": 2,
         }
         Path(inputs["ca"]).write_text("fixture CA")
         Path(inputs["password"]).write_text("a" * 64 + "\n")
         self.input_path = root / "inputs.json"
         self.responses = []
         self.index = ShadowIndex(bundle)
-        if bootstrap:
-            inputs.update(bootstrap=True, embedding_cpu=2)
-        else:
-            slot.mkdir(mode=0o700)
-            inputs.update(donor_root=str(slot), donor_cache=str(cache))
-            self.export_donor(bundle, slot, cache, inputs, omit_first)
         self.input_path.write_text(json.dumps(inputs))
-
-    def export_donor(self, bundle, slot, cache, inputs, omit_first):
-        index = Index(bundle)
-        recipe = "f" * 64
-        scan = writer.write_documents(
-            lambda: index,
-            bundle,
-            recipe=recipe,
-            intent_root=slot / "intents",
-            donor=lambda *_args: None,
-            embed=lambda texts: [VECTOR for _ in texts],
-            limit=len(bundle.documents),
-            deadline=time.monotonic() + 600,
-        )
-        context = host_context(
-            slot, bundle, bundle.manifest_sha256, len(bundle.documents)
-        )
-        compose = inputs["embedding"]
-        context["compose"] = compose
-        context["plan"].update(
-            revision=inputs["revision"],
-            bundle_path=inputs["bundle"],
-            compose_sha256=execution.digest_record(compose),
-        )
-        write_record(slot, "plan.json", context["plan"])
-        write_record(slot, "compose.json", compose)
-        write_record(
-            slot,
-            "catalog-build.json",
-            {
-                "profile": reuse._direct_profile(compose),
-                "recipe_sha256": recipe,
-                "vectors_sha256": scan["vectors_sha256"],
-            },
-        )
-        ready = self.query_evidence(context, scan, recipe)
-        reuse.export(
-            context,
-            index,
-            projection.verify_vectors(index, bundle, scan["index"]),
-            ready,
-        )
-        (slot / "vector-cache").rename(cache)
-        if omit_first:
-            self.omit_record(cache)
-        inputs["donor_manifest_sha256"] = hashlib.sha256(
-            (cache / "manifest.json").read_bytes()
-        ).hexdigest()
-
-    def query_evidence(self, context, scan, recipe):
-        root = context["root"] / "query-operations"
-        run_id = "1" * 32
-        (root / run_id).mkdir(mode=0o700, parents=True)
-        root.chmod(0o700)
-        identity = {
-            **execution.catalog_identity(context),
-            "vectors_sha256": scan["vectors_sha256"],
-            "recipe_sha256": recipe,
-        }
-        started = {"identity": identity, "run_id": run_id}
-        complete = {
-            "started_sha256": execution.digest_record(started),
-            "reports": {
-                "projection": {"vectors_sha256": scan["vectors_sha256"]}
-            },
-        }
-        write_record(root, "identity.json", identity)
-        write_record(root / run_id, "started.json", started)
-        write_record(root / run_id, "complete.json", complete)
-        return {
-            **started,
-            "complete_sha256": execution.digest_record(complete),
-        }
-
-    def omit_record(self, cache):
-        manifest, _ = reuse._read(cache / "manifest.json", mode=0o400)
-        record = cache / (manifest["entries"][0]["record_sha256"] + ".json")
-        manifest["record_bytes"] -= record.stat().st_size
-        manifest["entries"][0]["record_sha256"] = None
-        manifest["cached_count"] -= 1
-        manifest["skipped_size_limit_count"] += 1
-        record.unlink()
-        (cache / "manifest.json").unlink()
-        reuse._write(cache / "manifest.json", manifest, immutable=True)
 
     def embedding(self, request, **_options):
         self.responses.append(request)
@@ -271,7 +175,9 @@ class StagingTests(unittest.TestCase):
             }
         return HTTPResponse(200, (), json.dumps(value).encode(), request.url)
 
-    def invoke(self):
+    def invoke(self, *dns):
+        absent = [[object()], socket.gaierror(socket.EAI_NONAME, "absent")]
+
         def connection(peer, *, context, timeout):
             self.assertEqual(transport.HOST, peer)
             self.assertTrue(context.check_hostname)
@@ -280,6 +186,7 @@ class StagingTests(unittest.TestCase):
 
         out, err = io.StringIO(), io.StringIO()
         with (
+            patch.object(socket, "getaddrinfo", side_effect=dns or absent),
             patch.object(cli, "ROOT", self.source),
             patch.object(transport.ssl, "SSLContext"),
             patch.object(
@@ -305,13 +212,13 @@ class StagingTests(unittest.TestCase):
         result, report = self.invoke()
         self.assertEqual(0, result, report)
         self.assertEqual(
-            (8, 8, 8, 0),
+            (8, 8, 8, 8),
             tuple(
                 report[key]
                 for key in (
                     "document_count",
                     "vector_chunk_count",
-                    "reused_documents",
+                    "computed_documents",
                     "cache_misses",
                 )
             ),
@@ -319,7 +226,7 @@ class StagingTests(unittest.TestCase):
         self.assertTrue(report["known_id_hit"])
         self.assertTrue(report["write_block"])
         self.assertEqual(
-            ["/api/tags"],
+            ["/api/tags", "/api/embed"],
             [
                 request.url.removeprefix("http://127.0.0.1:11434")
                 for request in self.responses
@@ -336,32 +243,41 @@ class StagingTests(unittest.TestCase):
             )
         )
 
-    def test_one_miss_in_website_fixture_refuses_before_contacting_services(
-        self,
-    ):
-        self.prepare(language_bundle(), omit_first=True)
-        result, report = self.invoke()
-        self.assertEqual(1, result, report)
-        self.assertEqual(
-            "catalog_shadow_cache_miss_limit", report["error_code"]
-        )
-        self.assertEqual([], self.index.calls + self.responses)
-
-    def test_missing_donor_is_refused_before_contacting_services(self):
+    def test_a_job_without_bootstrap_is_refused(self):
         self.prepare(language_bundle())
         inputs = json.loads(self.input_path.read_bytes())
-        (Path(inputs["donor_cache"]) / "manifest.json").unlink()
-        result, report = self.invoke()
-        self.assertEqual(1, result, report)
-        self.assertEqual(
-            "catalog_vector_reuse_evidence_invalid", report["error_code"]
-        )
+        for value in (False, None):
+            with self.subTest(bootstrap=value):
+                self.input_path.write_text(
+                    json.dumps({**inputs, "bootstrap": value})
+                )
+                result, report = self.invoke()
+                self.assertEqual(1, result, report)
+                self.assertEqual(
+                    "catalog_shadow_bootstrap_options_invalid",
+                    report["error_code"],
+                )
         self.assertEqual([], self.index.calls + self.responses)
 
+    def test_bootstrap_embeds_long_documents_in_small_batches(self):
+        row = _record(0, "staging-0")
+        row["notes"] = "雨" * 8000
+        self.prepare(SealedCatalogFixture([row]))
+        result, report = self.invoke()
+        self.assertEqual(0, result, report)
+        payloads = [
+            json.loads(request.body)
+            for request in self.responses
+            if request.url.endswith("/api/embed")
+        ]
+        self.assertEqual([8, 3], [len(body["input"]) for body in payloads])
+        self.assertEqual(
+            [2, 2], [body["options"]["num_thread"] for body in payloads]
+        )
+
     def test_bootstrap_routed_refusal_and_separate_override(self):
-        self.prepare(language_bundle(), bootstrap=True)
-        with patch.object(socket, "getaddrinfo", return_value=[object()]):
-            result, report = self.invoke()
+        self.prepare(language_bundle())
+        result, report = self.invoke([object()], [object()])
         self.assertEqual(1, result, report)
         self.assertEqual(
             "catalog_shadow_routed_catalog_exists", report["error_code"]
@@ -370,16 +286,15 @@ class StagingTests(unittest.TestCase):
         inputs = json.loads(self.input_path.read_bytes())
         inputs["allow_routed_bootstrap"] = True
         self.input_path.write_text(json.dumps(inputs))
-        with patch.object(socket, "getaddrinfo", return_value=[object()]):
-            result, report = self.invoke()
+        unused = AssertionError("the override must skip the DNS check")
+        result, report = self.invoke(unused)
         self.assertEqual(0, result, report)
         self.assertEqual(8, report["computed_documents"])
 
     def test_bootstrap_refuses_when_route_dns_is_unavailable(self):
-        self.prepare(language_bundle(), bootstrap=True)
-        dns = [[object()], socket.gaierror(socket.EAI_AGAIN, "unavailable")]
-        with patch.object(socket, "getaddrinfo", side_effect=dns):
-            result, report = self.invoke()
+        self.prepare(language_bundle())
+        unavailable = socket.gaierror(socket.EAI_AGAIN, "unavailable")
+        result, report = self.invoke([object()], unavailable)
         self.assertEqual(1, result, report)
         self.assertEqual(
             "catalog_shadow_routing_unverified", report["error_code"]
@@ -388,10 +303,8 @@ class StagingTests(unittest.TestCase):
 
     def test_empty_bootstrap_produces_a_seed_accepted_by_refresh(self):
         fixture = language_bundle()
-        self.prepare(fixture, bootstrap=True)
-        dns = [[object()], socket.gaierror(socket.EAI_NONAME, "absent")]
-        with patch.object(socket, "getaddrinfo", side_effect=dns):
-            result, stage = self.invoke()
+        self.prepare(fixture)
+        result, stage = self.invoke()
         self.assertEqual(0, result, stage)
         self.assertEqual("vectors-complete", stage["status"])
         self.assertEqual(8, stage["computed_documents"])
@@ -537,28 +450,6 @@ class StagingTests(unittest.TestCase):
                 donor(row["dataset_id"], chunks.split(row["content"]))
             )
 
-    def test_exactly_five_percent_uses_the_cpu_embedding_path(self):
-        rows = [_record(i, f"staging-{i}") for i in range(20)]
-        rows[0]["notes"] = "雨" * 8000
-        self.prepare(SealedCatalogFixture(rows), omit_first=True)
-        # Tune the writer after pinning the donor built with the same profile.
-        inputs = json.loads(self.input_path.read_bytes())
-        inputs["embedding_cpu"] = 2
-        self.input_path.write_text(json.dumps(inputs))
-        result, report = self.invoke()
-        self.assertEqual(0, result, report)
-        self.assertEqual(19, report["reused_documents"])
-        self.assertEqual(1, report["computed_documents"])
-        payloads = [
-            json.loads(request.body)
-            for request in self.responses
-            if request.url.endswith("/api/embed")
-        ]
-        self.assertEqual([8, 3], [len(body["input"]) for body in payloads])
-        self.assertEqual(
-            [2, 2], [body["options"]["num_thread"] for body in payloads]
-        )
-
     def test_routed_writer_keeps_default_embedding_request(self):
         self.responses = []
         context = {"service": {"active": True}, "compose": {}}
@@ -575,7 +466,7 @@ class StagingTests(unittest.TestCase):
     def test_same_work_volume_excludes_a_second_writer(self):
         self.prepare(language_bundle())
         state = Path(json.loads(self.input_path.read_bytes())["state"])
-        with execution.operation_lock({"service": True, "root": state}):
+        with execution.operation_lock({"root": state}):
             result, report = self.invoke()
         self.assertEqual(1, result, report)
         self.assertEqual("BlockingIOError", report["error_type"])

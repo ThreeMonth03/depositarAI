@@ -1515,31 +1515,8 @@ class CatalogStagingChartTests(unittest.TestCase):
             cache / "manifests", (scratch / "manifests").resolve()
         )
 
-    def test_bootstrap_uses_the_same_job_without_donor_mounts(self):
-        rendered = self.render(
-            "--set",
-            "catalogStaging.bootstrap=true,catalogStaging.donorSlot=,"
-            "catalogStaging.donorManifest=,catalogStaging.evidenceClaim=,"
-            "catalogStaging.vectorCacheClaim=",
-        )
-        self.assertEqual(0, rendered.returncode, rendered.stderr)
-        docs = list(yaml.safe_load_all(rendered.stdout))
-        (job,) = [doc for doc in docs if doc["kind"] == "Job"]
-        (settings,) = [doc for doc in docs if doc["kind"] == "ConfigMap"]
-        inputs = json.loads(settings["data"]["inputs.json"])
-        pod = job["spec"]["template"]["spec"]
-        self.assertTrue(inputs["bootstrap"])
-        self.assertFalse(inputs["allow_routed_bootstrap"])
-        self.assertFalse(any(key.startswith("donor_") for key in inputs))
-        self.assertEqual("stage-catalog", pod["containers"][0]["args"][0])
-        self.assertEqual("ollama-embedding", pod["initContainers"][0]["name"])
-        for name in ("evidence", "vector-cache"):
-            self.assertNotIn(name, {v["name"] for v in pod["volumes"]})
-        self.assert_network(docs, job["spec"])
-
     def test_live_embedding_is_only_available_in_an_isolated_bootstrap(self):
         flags = (
-            "catalogStaging.bootstrap=true,"
             "catalogStaging.allowRoutedBootstrap=true,"
             "catalogStaging.useLiveEmbedding=true"
         )
@@ -1637,7 +1614,7 @@ class CatalogStagingChartTests(unittest.TestCase):
     def assert_mounts(self, pod, cli):
         volumes = {volume["name"]: volume for volume in pod["volumes"]}
         mounts = {mount["name"]: mount for mount in cli["volumeMounts"]}
-        for name in ("source", "evidence", "catalog-bundle", "vector-cache"):
+        for name in ("source", "catalog-bundle"):
             self.assertTrue(volumes[name]["persistentVolumeClaim"]["readOnly"])
             self.assertTrue(mounts[name]["readOnly"])
         self.assertFalse(volumes["work"]["persistentVolumeClaim"]["readOnly"])
@@ -1697,6 +1674,8 @@ class CatalogStagingChartTests(unittest.TestCase):
         self.assertTrue(settings["immutable"])
         inputs = json.loads(settings["data"]["inputs.json"])
         self.assertEqual(embedding_cpu, inputs["embedding_cpu"])
+        self.assertIs(True, inputs["bootstrap"])
+        self.assertIs(False, inputs["allow_routed_bootstrap"])
         for resource in ("requests", "limits"):
             self.assertEqual(
                 str(embedding_cpu), embed["resources"][resource]["cpu"]
@@ -1745,8 +1724,8 @@ class CatalogStagingChartTests(unittest.TestCase):
         for flag in (
             "indexOnly=false",
             "route.enabled=true",
-            "catalogStaging.vectorCacheClaim=test-catalog-work",
-            "catalogStaging.donorManifest=invalid",
+            "catalogStaging.sourceClaim=test-catalog-work",
+            "catalogStaging.workClaim=data-index-opensearch-search-0",
         ):
             with self.subTest(flag=flag):
                 result = self.render("--set", flag)

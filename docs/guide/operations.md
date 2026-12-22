@@ -560,10 +560,9 @@ release、catalog manifest 和具認證的 readiness 後再繼續。
 
    在新的 `depositarai-shadow` release 設定
    `cpuOnly=true`、`indexOnly=true`、`catalogStaging.enabled=true`、
-   `catalogStaging.bootstrap=true`、`route.enabled=false`、`storage.index=32Gi`。
+   `route.enabled=false`、`storage.index=32Gi`。
    保持 `allowRoutedBootstrap` 和 `useLiveEmbedding` 為 false。原 staging Job
-   以自己的 Ollama sidecar 使用 pinned embedding model 計算每個 chunk，
-   不需 donor 或 vector-cache 卷。以 Helm 安裝暫停的 Job，OpenSearch Ready、
+   以自己的 Ollama sidecar 使用 pinned embedding model 計算每個 chunk。以 Helm 安裝暫停的 Job，OpenSearch Ready、
    目標 PVC 及 [TLS 與 admin 驗證](#k3s-bootstrap-admin)通過後才解除暫停。
    接受 `vectors-complete`、正確的文件數與 chunk 數、全數 computed、known-ID
    hit 和已讀回的 write block。
@@ -699,7 +698,7 @@ GPU、部署和排程原位。第一次執行先停在已安裝的 suspended Job
       -f deploy/k3s/values-shadow-cpu.yaml -f "$REHEARSAL_VALUES" \
       -f "$BOOTSTRAP_RECORD/catalog-values.json" \
       --set indexOnly=true,route.enabled=false,storage.index=32Gi \
-      --set catalogStaging.enabled=true,catalogStaging.bootstrap=true \
+      --set catalogStaging.enabled=true \
       --set catalogStaging.allowRoutedBootstrap=true,catalogStaging.useLiveEmbedding=true \
       --set catalogStaging.embeddingCPU=2,catalogStaging.wallSeconds=36000 "$@"
   }

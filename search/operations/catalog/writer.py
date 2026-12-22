@@ -287,7 +287,7 @@ def slot_embedding(context, deadline):
         )
 
     manifest = embedding.catalog_manifest(context["compose"])
-    if "donor_manifest_sha256" in service or service.get("bootstrap") is True:
+    if service.get("bootstrap") is True:
         # Previously rendered staging Jobs give the sidecar one CPU.
         num_thread = service.get("embedding_cpu", 1)
         _require(

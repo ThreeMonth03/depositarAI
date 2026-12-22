@@ -142,7 +142,7 @@ def _bootstrap(service):
         type(enabled) is not bool
         or type(override) is not bool
         or (override and not enabled)
-        or (enabled and service.get("active") is not None)
+        or enabled is not (service.get("active") is None)
     ):
         raise RuntimeError("catalog_shadow_bootstrap_options_invalid")
     if not enabled or override:
@@ -171,14 +171,12 @@ def _donor(context, peer, ca, admin, deadline, bootstrap):
         raise RuntimeError("catalog_vector_inputs_changed")
     if bootstrap:
         return lambda *_: None
-    if active := context["service"].get("active"):
-        return reuse.routed_lookup(
-            OpenSearchClient(peer, ca, admin, deadline=deadline),
-            bundle,
-            active,
-            current,
-        )
-    return reuse.donor_lookup(context)
+    return reuse.routed_lookup(
+        OpenSearchClient(peer, ca, admin, deadline=deadline),
+        bundle,
+        context["service"]["active"],
+        current,
+    )
 
 
 def _admit(bundle, donor, service, bootstrap):
@@ -186,7 +184,7 @@ def _admit(bundle, donor, service, bootstrap):
         raise RuntimeError("catalog_shadow_baseline_mismatch")
     if bootstrap:
         return len(bundle.documents)
-    # Pinned, content-addressed donor records cannot turn hits into misses.
+    # The routed vectors are in memory, so a hit here stays a hit.
     misses = sum(
         donor(row["dataset_id"], chunks.split(row["content"])) is None
         for row in bundle.documents

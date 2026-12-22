@@ -1,11 +1,10 @@
 {{- define "shadow.check" -}}
 {{- $stage := .Values.catalogStaging -}}
-{{- $bootstrap := and $stage.enabled (kindIs "bool" $stage.bootstrap) $stage.bootstrap -}}
 {{- $isolated := regexMatch "^depositarai-bootstrap-[a-z0-9]{1,16}$" .Release.Namespace -}}
-{{- if or (not (kindIs "bool" .Values.prepared)) (not .Values.prepared) (not (or (eq .Release.Namespace "depositarai-shadow") (and $bootstrap $isolated))) -}}
+{{- if or (not (kindIs "bool" .Values.prepared)) (not .Values.prepared) (not (or (eq .Release.Namespace "depositarai-shadow") (and $stage.enabled $isolated))) -}}
 {{- fail "the prepared release requires its dedicated shadow namespace" -}}
 {{- end -}}
-{{- if and $bootstrap (not $isolated) (lookup "v1" "Service" .Release.Namespace "conversation-api") -}}
+{{- if and $stage.enabled (not $isolated) (lookup "v1" "Service" .Release.Namespace "conversation-api") -}}
 {{- fail "the recovery namespace already has an API Service; use an isolated bootstrap namespace" -}}
 {{- end -}}
 {{- if not (kindIs "bool" .Values.cpuOnly) -}}

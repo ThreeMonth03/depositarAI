@@ -27,7 +27,6 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_vector_completion_evidence_missing",
         "catalog_vector_inputs_changed",
         "catalog_vector_reuse_evidence_invalid",
-        "catalog_vector_reuse_export_invalid",
     }
 )
 _CATALOG_ACCESS_CODES = frozenset(

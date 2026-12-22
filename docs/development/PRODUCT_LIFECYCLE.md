@@ -261,8 +261,8 @@ account.
 | `search/catalog/formats.py` | 產生資源格式證據與投影使用的格式條件。 |
 | `search/catalog/resources.py` | 定義公開資源 context 與 provenance。 |
 | `search/operations/shared/private_io.py` | 提供投影與收據的 canonical JSON，以及嚴格的私有資料讀寫。 |
-| `search/operations/metadata/source.py` | 提供 `compose_sha256` 使用的 canonical JSON，以及 catalog 驗證的嚴格解碼。 |
-| `search/operations/metadata/storage.py` | 讀寫並驗證 slot plan 和已展開的 Compose 紀錄。 |
+| `search/operations/metadata/source.py` | Decode the JSON input of the bootstrap Job strictly. |
+| `search/operations/metadata/storage.py` | Read, check and write the build's completion record. |
 | `search/operations/catalog/backend.py` | 驗證掛載的來源版本，並為 k3s 建置載入 bundle。 |
 | `search/operations/catalog/vectors.py` | Build one index, check it, block writes and record its completion. |
 | `search/operations/catalog/writer.py` | 寫入完整文件，重跑路徑逐筆核對既有文件。 |
@@ -276,7 +276,7 @@ account.
 | `search/operations/catalog/projection.py` | 定義寫入實體索引的欄位、mapping 與投影。 |
 | `search/operations/catalog/chunks.py` | 定義 native chunk 格式、順序、維度與設定。 |
 | `search/operations/catalog/connection.py` | Read the admin password and the CA certificate. |
-| `search/operations/catalog/reuse.py` | 定義 native 內容與向量的匯出、核對及重用。 |
+| `search/operations/catalog/reuse.py` | Copy vectors for unchanged documents from the index in use. |
 | `search/operations/catalog/access.py` | 建立並驗證實體索引的查詢帳號與 ACL。 |
 | `search/planning/index_filters.py` | 定義投影進索引的時間與格式欄位。 |
 | `search/planning/predicates.py` | 定義投影條件所用的 metadata 謂詞。 |

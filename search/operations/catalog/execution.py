@@ -47,7 +47,7 @@ def operation_lock(context):
 
 def catalog_identity(context):
     plan = context["plan"]
-    identity = {
+    return {
         "schema_version": 1,
         "project": plan["project"],
         "revision": plan["revision"],
@@ -55,9 +55,3 @@ def catalog_identity(context):
         "manifest_sha256": plan["manifest_sha256"],
         "active_changed": False,
     }
-    if "service" not in context:
-        identity.update(
-            compose_sha256=plan["compose_sha256"],
-            security_material_sha256=plan["security_material_sha256"],
-        )
-    return identity

@@ -177,7 +177,7 @@ class WriterTests(unittest.TestCase):
         context = {
             "root": self.intents.parent,
             "bundle": self.bundle,
-            "service": {},
+            "service": {"bootstrap": True, "allow_routed_bootstrap": True},
         }
         clock = Mock()
         clock.monotonic.return_value = 1000
@@ -463,47 +463,6 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mget_source_invalid"):
             list(writer._existing(client, "index", ["id"]))
 
-    def test_legacy_donor_requires_the_pinned_release_and_document_request(
-        self,
-    ):
-        profile = reuse._direct_profile(
-            {
-                "services": {
-                    "ollama-embedding": {
-                        "image": "ollama",
-                        "environment": {
-                            "DEPOSITAR_EMBEDDING_MODEL": reuse.LEGACY_MODEL
-                        },
-                    }
-                },
-            }
-        )
-        option = "-Dfess.system.content_chunker.embedding.ollama."
-        legacy = {
-            **profile,
-            "schema_version": 1,
-            "fess_sources": reuse.LEGACY_SOURCES,
-            "fess_build_arguments": reuse.LEGACY_BUILD_ARGUMENTS,
-            "fess_environment": {
-                "FESS_PLUGINS": "",
-                "FESS_JAVA_OPTS": " ".join(
-                    option + setting
-                    for setting in (
-                        "document.prefix=",
-                        "query.prefix=",
-                        "model=" + reuse.LEGACY_MODEL,
-                        "api.url=http://127.0.0.1:11434",
-                    )
-                ),
-            },
-        }
-        self.assertTrue(reuse._compatible_profile(profile, legacy))
-        self.assertFalse(
-            reuse._compatible_profile(
-                profile, {**legacy, "fess_build_arguments": {}}
-            )
-        )
-
     def test_exact_names_bind_bundle_and_legacy_names_remain_readable(self):
         bundle = "a" * 64
         self.assertTrue(valid_catalog_index(catalog_index(bundle), bundle))
@@ -635,7 +594,6 @@ class ContractTests(unittest.TestCase):
         )
         client.embedding_transport = object()
         for expected, mismatched in ((a, c1), (c1, a)):
-            self.assertFalse(reuse._compatible_profile(expected, mismatched))
             manifest = expected["model_manifest_sha256"]
             tags = {
                 "models": [
