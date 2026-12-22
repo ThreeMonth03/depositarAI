@@ -152,27 +152,23 @@ def hosted_only(check: dict) -> bool:
 
 
 def requested_lanes(checkout: Path, value: str) -> list[str]:
-    names = value.split()
+    names = list(dict.fromkeys(value.split()))
     if not names:
         return names
-    python = os.environ.get("CI_DEV_MANIFEST_PYTHON", sys.executable)
-    argv = [python, "-B", str(ROOT / "scripts/ci/ci_job.py"), "--manifest"]
+    # A full run supports Python 3.9, which cannot import the TOML reader.
+    reader = ROOT / "scripts/ci/ci_job.py"
+    argv = [sys.executable, "-B", str(reader), "--manifest"]
     jobs = json.loads(subprocess.check_output(argv, cwd=checkout, text=True))
     local = {name for name, check in jobs.items() if not hosted_only(check)}
-    seen: set[str] = set()
     for name in names:
         if name not in local:
             kind = "hosted-only" if name in jobs else "unknown"
             error = f"{kind} lane {name!r}"
             break
-        if name in seen:
-            error = f"duplicate lane {name!r}"
-            break
         missing = set(jobs[name].get("needs", ())).difference(names)
         if missing:
             error = f"lane {name!r} requires: {' '.join(sorted(missing))}"
             break
-        seen.add(name)
     else:
         return names
     raise LaneSelectionError(
@@ -183,12 +179,15 @@ def requested_lanes(checkout: Path, value: str) -> list[str]:
 def plan(
     selection: dict, requested: list[str] | None = None
 ) -> tuple[dict, dict]:
+    checks = selection["checks"]
     local = {"network-probe": {}}
-    results = {}
-    for name, check in selection["checks"].items():
-        if requested and name not in requested:
-            continue
-        if not requested and not check["selected"]:
+    results: dict[str, dict] = {}
+    if requested:
+        # A requested name without a check fails here instead of being skipped.
+        local.update((name, checks[name]) for name in requested)
+        return local, results
+    for name, check in checks.items():
+        if not check["selected"]:
             results[name] = skipped("workflow, event or scope filter")
         elif hosted_only(check):
             reason = check.get("hosted", "requires Docker")

@@ -12,10 +12,6 @@ if [[ "$suite" == core-offline || "$suite" == contracts ]]; then
   workers=${PYTEST_WORKERS:-}
   if [[ -z "$workers" ]]; then
     workers=$(nproc)
-    if [[ -n "${CI_DEV_EVENT:-}" ]]; then
-      # The two suites share the local CI CPU slice.
-      workers=$(((workers + 1) / 2))
-    fi
   fi
   parallel=(-n "$workers" --maxprocesses=4 --dist loadgroup -q)
 fi

@@ -76,18 +76,18 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     done
     exit 0
   fi
+  selection=${1:-}
   if pytest_selection "${1:-}"; then
-    selection=$1
     shift
     set -- "${pytest_args[@]}" "$@"
-    if [[ ${PYTEST_WORKERS:-} == 2 && -n ${CI_WORKER_BUDGET:-} ]]; then
-      case "$selection" in
-        --core-unit|--search-and-web) set -- "$@" -n 2 --dist loadgroup ;;
-      esac
-    fi
   fi
 
   if [[ -n ${CI_WORKER_BUDGET:-} ]]; then
+    case "$selection" in
+      --core-unit|--search-and-web)
+        set -- "$@" -n "${PYTEST_WORKERS:?}" --dist loadgroup
+        ;;
+    esac
     set -- "$@" --ci-worker-budget="$CI_WORKER_BUDGET"
     unset CI_WORKER_BUDGET PYTEST_WORKERS
   fi

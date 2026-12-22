@@ -329,7 +329,6 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     ("lanes", "message"),
     [
         ("lint bogus", "unknown lane 'bogus'"),
-        ("lint lint", "duplicate lane 'lint'"),
         ("api-images", "hosted-only lane 'api-images'"),
         ("validate", "hosted-only lane 'validate'"),
         ("python-coverage", "lane 'python-coverage' requires: core-"),
@@ -348,6 +347,13 @@ def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
     docker = bin_dir / "docker"
     docker.write_text("#!/bin/sh\ntouch .git/docker-called\nexit 1\n")
     docker.chmod(0o700)
+    if lanes == "lint bogus":
+        # Stand in for a host whose python3 predates the TOML reader.
+        (bin_dir / "python3").write_text("#!/bin/sh\nexit 1\n")
+        newer = bin_dir / "python3.14"
+        newer.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        for executable in (bin_dir / "python3", newer):
+            executable.chmod(0o700)
     result = subprocess.run(
         ["make", "-f", str(ROOT / "Makefile"), "ci-dev", f"LANES={lanes}"],
         cwd=root,
@@ -374,6 +380,14 @@ def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
         for name, row in jobs.items()
         if not row["container"] and "hosted" not in row
     }
+
+
+def test_requested_lanes_run_once_and_cannot_disappear():
+    names = ci_image_dev.requested_lanes(ROOT, " lint  public-diff lint ")
+    assert names == ["lint", "public-diff"]
+    checks = {"lint": {"container": False}}
+    with pytest.raises(KeyError, match="public-diff"):
+        ci_image_dev.plan({"checks": checks}, names)
 
 
 @pytest.mark.parametrize("allow_failures", [False, True])

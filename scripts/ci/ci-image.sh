@@ -12,18 +12,20 @@ if [[ ${1:-} == dev ]]; then
       ;;
   esac
 
+  python=python3
   if [[ ${LANES:-} =~ [^[:space:]] ]]; then
-    manifest_python=
+    # Checking lane names reads the TOML job manifest.
+    python=
     for candidate in python3 python3.14 python3.13 python3.12 python3.11; do
-      "$candidate" -Ic 'import tomllib' 2>/dev/null || continue
-      manifest_python=$candidate
-      break
+      if "$candidate" -Ic 'import tomllib' 2>/dev/null; then
+        python=$candidate
+        break
+      fi
     done
-    if [[ -z $manifest_python ]]; then
+    if [[ -z $python ]]; then
       printf '%s\n' 'ci-dev: LANES requires Python 3.11 or newer' >&2
       exit 2
     fi
-    export CI_DEV_MANIFEST_PYTHON=$manifest_python
   fi
 
   # Share the slots across worktrees on this host, including with a networked home.
@@ -45,7 +47,7 @@ if [[ ${1:-} == dev ]]; then
         printf 'pid=%s worktree=%q\n' "$$" "$runner_root" >"$slot_file"
         # The controller retains the descriptor across exec. Keep the lock file
         # in place so the kernel can release the same lock when the run exits.
-        PYTHONPATH="$runner_root" exec python3 -B "$runner_root/scripts/ci/ci_image_dev.py" "$@"
+        PYTHONPATH="$runner_root" exec "$python" -B "$runner_root/scripts/ci/ci_image_dev.py" "$@"
       else
         status=$?
       fi
