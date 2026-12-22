@@ -13,6 +13,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from search.operations.deployment import k3s_release as release
@@ -432,6 +433,10 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.unit_dir = self.root / "systemd/user"
+        self.status_dir = self.root / "refresh-status"
+        self.status_dir.mkdir()
+        self.status_dir.chmod(0o2750)
+        self.group = SimpleNamespace(gr_gid=self.status_dir.stat().st_gid)
         self.config = self.root / "refresh config.json"
         seed = {"revision": REVISION}
         self.config.write_text(
@@ -477,6 +482,10 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 {"XDG_CONFIG_HOME": str(self.root), "XDG_RUNTIME_DIR": ""},
             ),
             patch.object(units, "datetime") as clock,
+            patch.object(
+                units.refresh_status, "PATH", self.status_dir / "last-run.json"
+            ),
+            patch.object(units.grp, "getgrnam", return_value=self.group),
             patch.object(
                 release.source_identity,
                 "require_clean_revision",
@@ -609,6 +618,26 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assertIn(f'"{self.config}" --scheduled\n', installed)
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "installed")
+
+    def test_preflight_and_install_refuse_bad_status_directory(self):
+        for mode in ("--check-refresh-units", "--refresh-units"):
+            with self.subTest(mode=mode):
+                self.status_dir.rmdir()
+                self.assert_bad_status_directory(mode, "must exist")
+                self.status_dir.mkdir()
+                self.assert_bad_status_directory(mode, "mode 2750")
+                self.status_dir.chmod(0o2750)
+                self.group.gr_gid += 1
+                self.assert_bad_status_directory(mode, "group mismatch")
+                self.group.gr_gid -= 1
+
+    def assert_bad_status_directory(self, mode, reason):
+        code, out, err, ctl = self.run_units(mode)
+        self.assertEqual(1, code)
+        self.assertEqual([], out)
+        self.assertIn(reason, err)
+        ctl.assert_not_called()
+        self.assertFalse(self.unit_dir.exists())
 
     def test_matching_units_are_unchanged_and_timer_is_restored(self):
         self.write_installed(*self.rendered.values())

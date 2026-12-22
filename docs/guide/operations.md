@@ -972,7 +972,8 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    確認 refresh service 已結束，再取得站台 lease 和同一 refresh root 的
    目錄鎖，持有到發行收尾完成。以 refresh 帳號在目標 checkout 執行下列函式：
    `REFRESH_PYTHON` 和 `REFRESH_CONFIG` 設為 refresh service 所用 Python 與
-   設定檔的絕對路徑，第三個參數傳入設定中的 `root`。函式先比對已安裝的
+   設定檔的絕對路徑，第三個參數傳入設定中的 `root`。函式先驗證
+   [refresh 狀態目錄](#external-heartbeat)，目錄不符時在執行 Helm 前停止。接著比對已安裝的
    service 和 timer，內容不同的 unit 列在 `refresh_unit_drift`，附上不同的
    `OnCalendar`、`TimeoutStartSec`、`WorkingDirectory` 或 `ExecStart` 及
    `bytes`。這項比對只回報差異，不修改 unit，也不中止發行。
@@ -1081,7 +1082,8 @@ k3s_release() (
 Helm 升級成功後，發行指令會把 refresh 紀錄的 `.active.revision` 改成目標
 revision。接著趁 timer 仍停用，在目標 checkout 執行下列收尾指令。指令先確認
 checkout 沒有未提交修改，且 revision 等於紀錄值；還沒有紀錄時，改比對設定中
-seed 的 `revision`。確認連得上 user manager 後，才替換內容不同的 unit，並執行
+seed 的 `revision`。再次核對 refresh 狀態目錄及確認連得上 user manager 後，
+才替換內容不同的 unit，並執行
 `systemctl --user daemon-reload`。重新載入後，指令核對 unit 來自剛安裝的檔案、
 沒有 drop-in，且 `ExecStart`、`WorkingDirectory`、`TimeoutStartSec` 和
 `OnCalendar` 都與 checkout 相同，再以 `systemctl --user enable --no-reload --now`
@@ -3136,13 +3138,16 @@ k3s 排程 refresh 的狀態紀錄。本機的故障與恢復狀態仍只依首�
    groupadd -f depositarai-refresh-status && usermod -aG depositarai-refresh-status "$heartbeat_user"
    ```
 
-2. 將 `refresh_group` 設為該群組，再建立目錄：
+2. <!-- claude: rewrite -->
+   將 `refresh_group` 設為該群組，再執行一次目錄建立指令。沿用其他群組時，
+   將 refresh 設定檔的 `status_group` 設為該群組名稱。預設為 `depositarai-refresh-status`。
 
    ```sh
    install -d -m 2750 -o "$refresh_user" -g "$refresh_group" /var/lib/depositarai-refresh-status
    ```
 
-   目錄的擁有者須是 refresh 帳號，模式須正好是 2750。refresh 寫入的紀錄
+   <!-- claude: rewrite -->
+   目錄的擁有者須是 refresh 帳號，群組須符合 `status_group`，模式須正好是 2750。refresh 寫入的紀錄
    模式為 0640，並繼承目錄的群組。
 3. 確認主機心跳的 systemd user manager 已取得新群組。user manager 須在
    加入群組後啟動，才會帶有新群組。

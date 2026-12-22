@@ -738,15 +738,19 @@ def _release_refresh_units(mode, python, config):
     rendered = k3s_release_units.render_units(checkout, python, config)
     _require(python.is_file() and os.access(python, os.X_OK), "refresh Python")
     binding = strict_json(config.read_bytes())
+    group = binding.get("status_group", k3s_release_units.STATUS_GROUP)
     directory = k3s_release_units.user_unit_directory()
     if mode == "--check-refresh-units":
+        k3s_release_units.verify_status_directory(group)
         drift = k3s_release_units.unit_drift(directory, rendered)
         print(json.dumps({"refresh_unit_drift": drift}))
         return
     revision = source_identity.require_clean_revision(checkout)
     active = _refresh_active(binding["root"], seed=binding["seed"])
     _require(active["revision"] == revision, "refresh binding revision")
-    status, next_elapse = k3s_release_units.install_units(directory, rendered)
+    status, next_elapse = k3s_release_units.install_units(
+        directory, rendered, group
+    )
     print(f"refresh_units={status}")
     _print_receipt(
         refresh_source_revision=revision,

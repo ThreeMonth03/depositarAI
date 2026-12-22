@@ -1,5 +1,6 @@
 """Reconcile the refresh account's systemd units with the release checkout."""
 
+import grp
 import json
 import os
 import re
@@ -14,10 +15,12 @@ from search.operations.deployment.k3s_release_commands import (
     _require,
     _run,
 )
+from search.operations.shared import private_io, refresh_status
 from search.serialization import strict_json
 
 SERVICE = "depositarai-k3s-refresh.service"
 TIMER = "depositarai-k3s-refresh.timer"
+STATUS_GROUP = "depositarai-refresh-status"
 _SYSTEMD = "org.freedesktop.systemd1"
 UNIT_FIELDS = {
     SERVICE: ("Service", ("TimeoutStartSec", "WorkingDirectory", "ExecStart")),
@@ -217,8 +220,30 @@ def _next_elapse():
     return next_elapse
 
 
-def install_units(unit_dir, rendered):
+def verify_status_directory(group):
+    """Require the provisioned status directory before release or enable."""
+    try:
+        gid = grp.getgrnam(group).gr_gid
+        fd = private_io.open_directory(
+            refresh_status.PATH.parent, mode=refresh_status.DIRECTORY_MODE
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ReleaseError(
+            "refresh status directory must exist with mode 2750, "
+            "refresh owner and configured status_group"
+        ) from None
+    try:
+        _require(
+            os.fstat(fd).st_gid == gid,
+            "refresh status directory group mismatch",
+        )
+    finally:
+        os.close(fd)
+
+
+def install_units(unit_dir, rendered, status_group):
     """Check the manager, publish changes and verify the effective schedule."""
+    verify_status_directory(status_group)
     drift = unit_drift(unit_dir, rendered)
     _systemctl("show-environment")
     if drift:
