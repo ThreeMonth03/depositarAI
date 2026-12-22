@@ -64,6 +64,13 @@ def apply_roles(
     if kind not in SEARCH_KINDS:
         return _applied(state, slots, roles, {})
     topic = unicodedata.normalize("NFKC", topic or "")
+    # PDF 不限時間 is not a longer name that begins with PDF.
+    waived = [
+        mention
+        for key, mention in slots.items()
+        if mention.cue in {"any", "keep"} and roles.get(key) != "topic"
+    ]
+    topic = _without_conditions(topic, waived, (), state.topic)
     settled = _settled_roles(slots, roles, state, topic)
     named = [key for key, role in settled.items() if role == "topic"]
     subject = _without_conditions(

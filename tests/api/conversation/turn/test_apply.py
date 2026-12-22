@@ -404,6 +404,14 @@ def test_a_place_beside_the_subject_in_force_leaves_the_topic(topic, expected):
     assert applied.state.place == f"prefer:{YILAN}"
 
 
+def test_a_copied_waiver_does_not_turn_a_format_into_a_name():
+    query = "朱鷺 CSV 不限時間"
+    applied = run(query, ["include", "remove"], query, "new_search")
+    assert conditions(applied.state) == {"formats": "CSV"}
+    assert applied.state.topic == "朱鷺"
+    assert applied.placed == {"1": "state", "2": "state"}
+
+
 def test_topic_role_keeps_an_unquoted_title_whole():
     title = "2006年植被圖"
     query = f"2006年的資料，圖名是{title}"
@@ -707,11 +715,11 @@ def check_kept(applied, slots, number, before):
 def separate_ends(slots, roles, placed):
     """Whether two dates without a cue are the ends, in either order."""
     ends = [
-        roles[number]
+        roles.get(number)
         for number, mention in slots.items()
         if placed[number] == "state"
         and mention.field == "time"
-        and roles[number] in {"from", "until"}
+        and roles.get(number) in {"from", "until"}
     ]
     return sorted(ends) == ["from", "until"]
 
