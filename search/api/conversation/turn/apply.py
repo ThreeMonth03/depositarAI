@@ -3,10 +3,12 @@
 import re
 import unicodedata
 from dataclasses import dataclass, replace
+from datetime import date
 from functools import partial
 from typing import Literal
 
 from search.catalog.query import MAX_QUERY_CHARS
+from search.planning.predicates import date_bounds
 
 from ...retrieval.schemas import (
     CatalogCondition,
@@ -43,9 +45,11 @@ _EXCEPT = re.compile(
     re.I,
 )
 _OUTSIDE = re.compile(r"^\s*[以之]外(?:的)?")
-# "order" sorts the results without limiting them. "text" looks for a place
-# in the topic, because no filter can hold it, and names it in a notice too.
-Placement = Literal["state", "topic", "text", "order", "notice"]
+# "order" sorts the results without limiting them. A notice names two more:
+# "text" looks for a place in the topic, because no filter can hold it, and
+# "ended" ends the limit to a value that the search cannot exclude.
+Placement = Literal["state", "topic", "text", "ended", "order", "notice"]
+_NOT_EXCLUDED = {"time", "place"}
 # The topic keeps the phrase, even when its role is not applied.
 _NAMED_ROLES = {"topic", "unsure"}
 _KEPT_NAMES = {
@@ -101,6 +105,10 @@ def apply_roles(
     if draft is None:
         return _applied(state, slots, roles, {}, MESSAGES["missing_topic"])
     kept = _placements(draft, slots, settled, applied + edited, loose)
+    for key in edited:
+        field = slots[key].field
+        if roles[key] == "exclude" and field in _NOT_EXCLUDED:
+            kept[key] = "state" if getattr(draft, field) else "ended"
     return _applied(draft, slots, roles, kept)
 
 
@@ -177,7 +185,7 @@ def _applied(state, slots, roles, kept, *notices):
     left = {
         key: mention
         for key, mention in slots.items()
-        if kept.get(key, "text") == "text"
+        if kept.get(key, "notice") in {"text", "ended", "notice"}
     }
     omitted, places = [], []
     for key, mention in left.items():
@@ -254,6 +262,7 @@ def _with_conditions(state, slots, settled):
             for key, role in settled.items()
             if slots[key].field == field and role not in _NAMED_ROLES
         }
+        chosen = _without_superseded(chosen)
         edits = [edit for edit in chosen.values() if edit[1] != "keep"]
         if not edits:
             continue
@@ -266,6 +275,20 @@ def _with_conditions(state, slots, settled):
             state = edited
             applied.extend(chosen)
     return state, applied
+
+
+def _without_superseded(chosen):
+    """Leave out what a later "only" takes back: 也要 CSV，不，只要 XLSX."""
+    current = {}
+    for key, (mention, role) in chosen.items():
+        if role == "only":
+            current = {
+                earlier: edit
+                for earlier, edit in current.items()
+                if edit[1] not in {"also", "include"}
+            }
+        current[key] = mention, role
+    return current
 
 
 def _still_holds(state, mention, role):
@@ -313,8 +336,8 @@ def _settled_role(mention, role, state):
         return None
     if role == "topic" or mention.cue == "any":
         return role
-    if role == "exclude" and mention.field in {"time", "place"}:
-        return None
+    if role == "exclude" and mention.field in _NOT_EXCLUDED:
+        return "remove" if holds(state, mention) else None
     if not (mention.values or mention.cue == "lunar" or names_place(mention)):
         return None
     return _WRITTEN_ROLES.get(mention.cue, role) if role == "include" else role
@@ -335,14 +358,19 @@ def _edit_time(state, edits):
 
 def _with_ends(interval, edits):
     """Set the ends that the turn names and keep the other one."""
-    starts = {mention.values[0] for mention, role in edits if role != "until"}
-    ends = {mention.values[1] for mention, role in edits if role != "from"}
-    if len(starts) > 1 or len(ends) > 1:
-        raise ValueError("one end of the period has two dates")
     if not edits:
         return interval
+    starts = {mention.values[0] for mention, role in edits if role == "from"}
+    ends = {mention.values[1] for mention, role in edits if role == "until"}
+    whole = [mention.values for mention, role in edits if role == "include"]
     if interval and any(mention.cue == "added" for mention, _ in edits):
-        raise ValueError("the search holds one period")
+        whole.append((interval.start, interval.end))
+    if whole:
+        start, end = _joined_periods(whole)
+        starts.add(start)
+        ends.add(end)
+    if len(starts) > 1 or len(ends) > 1:
+        raise ValueError("one end of the period has two dates")
     start, end = next(iter(starts), None), next(iter(ends), None)
     try:
         return Interval(
@@ -354,6 +382,28 @@ def _with_ends(interval, edits):
             raise
         # "Until 2015" replaces a period that starts in 2018.
         return Interval(start=start, end=end)
+
+
+def _joined_periods(periods):
+    """Join 2019 and 2020, because no year lies between them.
+
+    :raises ValueError: when the search would also cover other dates.
+    """
+
+    def days(period):
+        start, end = period
+        return (
+            date_bounds(start)[0] if start else 0,
+            date_bounds(end)[1] if end else date.max.toordinal(),
+        )
+
+    first, *others = sorted(periods, key=days)
+    for period in others:
+        if days(period)[0] > days(first)[1] + 1:
+            raise ValueError("the search holds one period")
+        last = max(first, period, key=lambda item: days(item)[1])
+        first = first[0], last[1]
+    return first
 
 
 def _check_limits(edits):

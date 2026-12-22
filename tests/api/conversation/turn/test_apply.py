@@ -135,7 +135,10 @@ def test_first_search_commits_expressible_roles(query, roles, expected, topic):
         ("改成 CSV", ["only"], {"formats": "CSV-PDF"}),
         ("CSV 或 JSON", ["only"] * 2, {"formats": "CSV|JSON-PDF"}),
         ("同時有 CSV 和 JSON", ["only"] * 2, {"formats": "CSV&JSON-PDF"}),
-        ("不用 KML 了", ["remove"], {"formats": "-PDF"}),
+        # The PDF files must go, although the search asked for them.
+        ("不用 KML 了", ["exclude"], {"formats": "-PDF-KML"}),
+        ("排除 KML", ["exclude"], {"formats": "-PDF-KML"}),
+        ("without KML", ["exclude"], {"formats": "-PDF-KML"}),
         ("不要 KML", ["exclude"], {"formats": "-PDF-KML"}),
         ("PDF can stay too", ["also"], {"formats": "KML|PDF"}),
         ("any format will do", ["remove"], {"formats": None}),
@@ -143,7 +146,7 @@ def test_first_search_commits_expressible_roles(query, roles, expected, topic):
         ("改看花蓮", ["include"], {"place": f"prefer:{HUALIEN}"}),
         (
             "不要宜蘭，改看花蓮",
-            ["remove"] + ["include"],
+            ["exclude", "include"],
             {"place": f"prefer:{HUALIEN}"},
         ),
         ("不限地區", ["remove"], {"place": None}),
@@ -256,7 +259,8 @@ def test_other_roles_keep_the_search_and_name_the_condition(
 def test_excluded_places_share_a_notice_that_explains_the_limit():
     roles = ["exclude", "exclude", "include"]
     applied = run("不要花蓮，不要宜蘭，SPSS 檔", roles, state=IBIS)
-    assert applied.state == SearchState.model_validate(IBIS)
+    ended = {**IBIS, "place": None}
+    assert applied.state == SearchState.model_validate(ended)
     omitted, excluded = applied.notices
     assert omitted == "未套用的條件：SPSS。"
     assert excluded.startswith("未套用的條件：排除 花蓮、排除 宜蘭。目前不")
@@ -852,19 +856,24 @@ def fulfilled(state, mention, role):
 
 
 def time_fulfilled(state, mention, role):
-    if role == "remove":
+    if role in {"remove", "exclude"}:
         return state.time is None or not ends_match(state, mention, (0, 1))
     if role == "end":
         return any(ends_match(state, mention, (side,)) for side in (0, 1))
     side = {"from": (0,), "until": (1,)}
-    sides = side.get(role) or side.get(mention.cue) or (0, 1)
-    return ends_match(state, mention, sides)
+    if sides := side.get(role) or side.get(mention.cue):
+        return ends_match(state, mention, sides)
+    first, last = mention.values
+    return (state.time.start is None or state.time.start <= first) and (
+        state.time.end is None or last <= state.time.end
+    )
 
 
 def place_fulfilled(state, mention, role):
     area = (state.place or "").partition(":")[2]
     keys = [key.partition(":")[2] for key in mention.values]
-    return area not in keys if role == "remove" else [area] == keys
+    ends = role in {"remove", "exclude"}
+    return area not in keys if ends else [area] == keys
 
 
 def file_fulfilled(state, mention, role):
@@ -906,6 +915,8 @@ def check_place(place, mention, state):
         assert mention.text in state.topic
     if place == "text":
         assert state.place is None
+    if place == "ended":
+        assert getattr(state, mention.field) is None
 
 
 @EXAMPLES
@@ -916,7 +927,9 @@ def test_every_mention_has_exactly_one_place(turn):
     slots = {str(n): mention for n, mention in enumerate(mentions, 1)}
     assert applied.placed.keys() == slots.keys()
     left_out = [
-        m for n, m in slots.items() if applied.placed[n] in {"notice", "text"}
+        mention
+        for number, mention in slots.items()
+        if applied.placed[number] in {"notice", "text", "ended"}
     ]
     named = "".join(applied.notices).casefold()
     assert all(mention.text.casefold() in named for mention in left_out)
@@ -947,7 +960,7 @@ def test_state_follows_from_the_placed_mentions_alone(turn):
     edited = {
         mention.field: mention.cue
         for mention, place in zip(mentions, applied.placed.values())
-        if place in {"state", "text"}
+        if place in {"state", "text", "ended"}
     }
     ended = kind == "new_search" or "all" in edited
     base = SearchState() if ended else state
@@ -1044,3 +1057,65 @@ def test_the_subject_loses_the_area_that_ends(topic, area, left):
 def test_a_named_place_stays_in_the_subject():
     area = f"county:{HUALIEN}"
     assert without_area("花蓮 潮間帶", area, ("花蓮",)) == "花蓮 潮間帶"
+
+
+@pytest.mark.parametrize(
+    ("query", "roles", "years"),
+    [
+        ("再加上 2010 年", ["include"], "2004/2010"),
+        ("再加上 2001 到 2003 年", ["include"], "2001/2009"),
+        ("also add 2008 to 2012", ["include"], "2004/2012"),
+        ("再加上 2010 年 3 月", ["include"], None),
+        ("也加上 2011 年", ["include"], None),
+        ("add 2001 as well", ["include"], None),
+        (
+            "2019 年的 CSV 或 2020 年的 csv",
+            ["include", "only"] * 2,
+            "2019/2020",
+        ),
+        ("2018、2019 和 2020 年", ["include"] * 3, "2018/2020"),
+        ("2020 or 2019", ["include"] * 2, "2019/2020"),
+        ("2020 年 12 月或 2021 年", ["include"] * 2, "2020-12/2021"),
+        ("2018 或 2020 年", ["include"] * 2, None),
+        ("2018 and 2021", ["include"] * 2, None),
+    ],
+)
+def test_periods_join_when_no_other_date_lies_between(query, roles, years):
+    applied = run(query, roles, state=IBIS)
+    start, end = (years or "2004/2009").split("/")
+    assert applied.state.time.start == start
+    assert applied.state.time.end == end
+    assert bool(applied.notices) == (years is None)
+
+
+@pytest.mark.parametrize(
+    ("query", "roles", "formats", "left"),
+    [
+        ("也要 CSV。改一下，只要 XLSX", ["also", "only"], "XLSX-PDF", "CSV"),
+        ("加上 JSON，算了，只要 CSV", ["also", "only"], "CSV-PDF", "JSON"),
+        ("add CSV. No, only JSON", ["also", "only"], "JSON-PDF", "CSV"),
+        ("只要 CSV。JSON 也可以", ["only", "also"], "CSV|JSON-PDF", None),
+    ],
+)
+def test_the_last_restriction_replaces_the_earlier_formats(
+    query, roles, formats, left
+):
+    applied = run(query, roles, state=IBIS)
+    assert conditions(applied.state)["formats"] == formats
+    assert omitted_labels(applied.notices) == ([left] if left else [])
+
+
+@pytest.mark.parametrize(
+    ("query", "field"),
+    [
+        ("排除宜蘭", "place"),
+        ("not Yilan", "place"),
+        ("不要 2004 到 2009 年", "time"),
+        ("exclude 2004-2009", "time"),
+    ],
+)
+def test_an_excluded_limit_ends_and_the_person_is_told(query, field):
+    applied = run(query, ["exclude"], state=IBIS)
+    assert getattr(applied.state, field) is None
+    assert applied.placed == {"1": "ended"}
+    assert applied.notices

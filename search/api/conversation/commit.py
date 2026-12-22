@@ -131,11 +131,15 @@ def turn_notices(
         if place == "state"
     ]
     notices = [*applied.notices, *_unread_clauses(query, mentions)]
+    state = applied.state
     if previous.has_search and ("all", "any") in {
         (mention.field, mention.cue) for mention in kept
     }:
-        notices.append(clear_all_notice(previous))
-    state = applied.state
+        notices.append(clear_all_notice(previous, state))
+    elif state.topic == previous.topic and any(
+        mention.field == "time" and mention.cue != "any" for mention in kept
+    ):
+        notices.append(_opened_end_notice(previous.time, state.time))
     if state.unapplied_time and state.unapplied_time != (
         previous.unapplied_time
     ):
@@ -168,17 +172,38 @@ def _unread_clauses(query, mentions):
         yield condition_notices.other_clause_notice(clauses)
 
 
-def clear_all_notice(previous: SearchState) -> str:
-    cleared = [
+def clear_all_notice(previous: SearchState, state: SearchState) -> str:
+    """Name the conditions that ended, and not those that the user kept."""
+    held = [
         (field, label)
         for field, label in _CONDITION_LABELS
         if getattr(previous, field)
     ]
+    cleared = [item for item in held if not getattr(state, item[0])]
+    if held and not cleared:
+        return ""
     removed = "、".join(label for _, label in cleared)
     return coded(
         "conditions_cleared",
         f"已清除的條件：{removed}。" if removed else "目前沒有已套用的條件。",
         labels=[{"kind": "category", "value": field} for field, _ in cleared],
+    )
+
+
+def _opened_end_notice(previous, period):
+    """Say that "until 2015" ended a period that started in 2018."""
+    if not (previous and period):
+        return ""
+    if previous.start and not period.start:
+        label = condition_notices.period_label(previous.start, None)
+    elif previous.end and not period.end:
+        label = condition_notices.period_label(None, previous.end)
+    else:
+        return ""
+    return coded(
+        "conditions_cleared",
+        f"已清除的條件：{label}。",
+        labels=list(condition_notices.omission_labels([label])),
     )
 
 

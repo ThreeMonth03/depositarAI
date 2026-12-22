@@ -31,7 +31,8 @@ _CUE_ROLES = {
     "until": _BOUND_ROLES,
     "start": _BOUND_ROLES,
     "end": _BOUND_ROLES,
-    "exclude": {"exclude", "remove"},
+    # Lifting a limit on PDF would let in the PDF files that the user rejects.
+    "exclude": {"exclude"},
     "remove": {"remove"},
     "topic": {"topic"},
     "optional": {"topic"},
@@ -85,8 +86,5 @@ def holds(state, mention: Mention) -> bool:
             == date_bounds(mention.values[side])[side]
             for side, bound in enumerate((condition.start, condition.end))
         )
-    held = set(condition.include)
-    if mention.cue != "exclude":
-        # "No PDF" cannot lift an exclusion of PDF.
-        held.update(condition.exclude)
+    held = {*condition.include, *condition.exclude}
     return not held.isdisjoint(mention.values)
