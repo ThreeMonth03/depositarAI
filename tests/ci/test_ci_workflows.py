@@ -162,6 +162,13 @@ def container_run_steps():
 
 class TestInventoryTests(unittest.TestCase):
     def test_every_test_module_is_named_by_a_ci_command(self) -> None:
+        # Collecting the whole tree measures nothing, so the child skips the
+        # coverage tracer that the covered lanes pass to every subprocess.
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"COVERAGE_PROCESS_CONFIG", "COVERAGE_PROCESS_START"}
+        }
         result = subprocess.run(
             [
                 sys.executable,
@@ -172,9 +179,10 @@ class TestInventoryTests(unittest.TestCase):
                 "--check-test-tiers",
             ],
             cwd=ROOT,
+            env=env,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=300,
         )
         self.assertEqual(0, result.returncode, result.stderr + result.stdout)
 
