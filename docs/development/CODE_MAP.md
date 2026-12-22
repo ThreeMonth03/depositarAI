@@ -65,6 +65,18 @@ See the [browser HTTP contract](../SEARCH_WEBSITE.md#browser-http-contract).
 | [search/api/conversation/calendar_masking.py](../../search/api/conversation/calendar_masking.py) | Offset-preserving title and quantity masking. |
 | [search/api/conversation/calendar_cache.py](../../search/api/conversation/calendar_cache.py) | Lifecycle of the per-turn parser cache. |
 
+Issue #1109 may replace the planner proposal and its checks with the
+`turn` package. Live turns do not use it yet.
+
+| Source | What to look for |
+| --- | --- |
+| [search/api/conversation/turn/mentions.py](../../search/api/conversation/turn/mentions.py) | `read_mentions` finds each written condition and its stored value. |
+| [search/api/conversation/turn/wording.py](../../search/api/conversation/turn/wording.py) | Condition wording that the shared readers of live turns do not cover. |
+| [search/api/conversation/turn/roles.py](../../search/api/conversation/turn/roles.py) | The turn kinds, and the roles that one mention may take. |
+| [search/api/conversation/turn/ask.py](../../search/api/conversation/turn/ask.py) | The prompt, the constrained reply, and its reader. |
+| [search/api/conversation/turn/apply.py](../../search/api/conversation/turn/apply.py) | `apply_roles` commits roles and names every unused condition. |
+| [search/operations/evaluation/turn_roles.py](../../search/operations/evaluation/turn_roles.py) | Replay of recorded turns through this path, with rotated enums. |
+
 See the [conversation planning stages](CONVERSATION_PLANNING.md).
 
 ### Conversation tests

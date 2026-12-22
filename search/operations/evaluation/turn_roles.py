@@ -1,0 +1,132 @@
+"""Replay recorded turns through the numbered-mention planner path.
+
+Each input line is a JSON object with a query and optional id, state, context
+and shown records. Other keys, such as expected results, are not read.
+"""
+
+import argparse
+import json
+import sys
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import asdict
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+from pydantic import Field
+
+from search.api.conversation.extract import committed_year
+from search.api.conversation.turn.apply import apply_roles
+from search.api.conversation.turn.ask import (
+    Order,
+    Reply,
+    Values,
+    ask,
+    read_reply,
+)
+from search.api.conversation.turn.mentions import read_mentions
+from search.api.conversation.wire_types import SearchState, ShownRecord
+from search.api.retrieval.schemas import QueryContext
+from search.api.shared.model_transport import ModelTransport
+from search.api.shared.schemas import StrictModel
+from search.planning.contract import checked_query
+from search.planning.model import LocalPlanner
+from search.serialization import strict_json
+
+
+class RecordedTurn(StrictModel):
+    id: str | int | None = None
+    query: str = Field(min_length=1, max_length=512)
+    state: SearchState = Field(default_factory=SearchState)
+    context: QueryContext | None = None
+    shown: list[ShownRecord] = Field(default_factory=list, max_length=20)
+
+
+def rotated(places: int, values: Values) -> Values:
+    """Move every enum value forward by the same number of places."""
+    start = places % len(values)
+    return (*values[start:], *values[:start])
+
+
+def replay(
+    planner: LocalPlanner, turn: RecordedTurn, order: Order
+) -> dict[str, Any]:
+    """Run one turn and account for everything the planner returned."""
+    query = checked_query(turn.query)
+    context = turn.context.model_dump() if turn.context else None
+    year = committed_year(turn.state.time)
+    mentions = read_mentions(query, context, year)
+    shown = {record.rank: record.title for record in turn.shown}
+    result = ask(planner, query, turn.state, mentions, shown, order)
+    raw = result["visible_output"]
+    error, reply = None, Reply()
+    if result["status"] != "ok":
+        error = "planner_incomplete"
+    else:
+        try:
+            reply = read_reply(raw, query, turn.state, mentions, shown)
+        except ValueError:
+            error = "planner_invalid_output"
+    applied = apply_roles(
+        turn.state, mentions, reply.roles, reply.topic, reply.kind
+    )
+    return {
+        "id": turn.id,
+        "query": query,
+        "error": error,
+        **asdict(reply),
+        "mentions": {
+            key: {**asdict(mention), "placed": placement}
+            for (key, placement), mention in zip(
+                applied.placed.items(), mentions, strict=True
+            )
+        },
+        "state": applied.state.model_dump(),
+        "notices": [str(notice) for notice in applied.notices],
+        "raw": raw,
+        "model_ms": result["model_http_ms"],
+    }
+
+
+def read_turns(lines: Iterable[str]) -> Iterator[RecordedTurn]:
+    for line in lines:
+        if line.strip():
+            row = strict_json(line.encode())
+            known = RecordedTurn.model_fields.keys() & row.keys()
+            yield RecordedTurn.model_validate({key: row[key] for key in known})
+
+
+def main(
+    argv: Sequence[str] | None = None, planner: LocalPlanner | None = None
+) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("turns", type=Path, help="JSONL file of turns")
+    parser.add_argument("output", type=Path, help="new JSONL file")
+    parser.add_argument(
+        "--rotate-enums",
+        type=int,
+        default=0,
+        metavar="N",
+        help="start every enum at its Nth value to measure position bias",
+    )
+    args = parser.parse_args(argv)
+    turns = list(read_turns(args.turns.read_text("utf-8").split("\n")))
+    planner = planner or LocalPlanner(ModelTransport("answer", keep_alive=-1))
+    order = partial(rotated, args.rotate_enums)
+    failed = 0
+    # Without a clock, 去年 and other relative periods only reach a notice.
+    clockless = [turn.context for turn in turns].count(None)
+    with args.output.open("x", encoding="utf-8") as output:
+        for turn in turns:
+            row = replay(planner, turn, order)
+            failed += row["error"] is not None
+            print(json.dumps(row, ensure_ascii=False), file=output, flush=True)
+    print(
+        f"turns={len(turns)} unreadable={failed} without_clock={clockless}",
+        file=sys.stderr,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

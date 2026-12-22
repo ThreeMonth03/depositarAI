@@ -453,7 +453,7 @@ def query_clauses(query):
     )
 
 
-def committed_year(time):
+def committed_year(time: Interval | None) -> str | None:
     if time and time.start and time.end and time.start[:4] == time.end[:4]:
         return time.start[:4]
     return None
