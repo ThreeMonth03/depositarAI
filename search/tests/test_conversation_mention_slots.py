@@ -9,6 +9,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from search.api.conversation.check import files, format_members
 from search.api.conversation.extract import read
 from search.api.conversation.mention_edits import (
     SlotEdits,
@@ -23,6 +24,7 @@ from search.api.conversation.mention_slots import (
     Mention,
     checked_roles,
 )
+from search.api.conversation.notices import stated_condition_labels
 from search.api.conversation.planner_schema import slotted_plan_schema
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.conversation.worker import plan
@@ -527,6 +529,328 @@ def test_withdrawal_wins_when_the_filter_exists(api, field):
     )
     assert value["state"]["formats"] is None
     assert not disclosed(value)
+
+
+_ZH_TW_TIDE = "找 2007 到 2013 年的潮位資料，只要 PNG", "潮位資料"
+_ZH_CN_TIDE = "找 2007 到 2013 年的潮位数据，只要 PNG", "潮位数据"
+_EN_TIDE = (
+    "Find tide gauge records from 2007 to 2013, only PNG",
+    "Tide gauge records",
+)
+
+
+@pytest.mark.parametrize(
+    ("initial", "followup", "role"),
+    [
+        (_ZH_TW_TIDE, "請撤銷只收 PNG 的規定", "include_only"),
+        (_ZH_TW_TIDE, "PNG 的檔案格式限制請拿掉", "include_add"),
+        (_ZH_TW_TIDE, "PNG 也行，各種檔案格式都可接受", "optional"),
+        (_ZH_CN_TIDE, "撤掉仅限 PNG 的要求", "include_only"),
+        (_ZH_CN_TIDE, "PNG 的文件格式限制请解除", "include_add"),
+        (_ZH_CN_TIDE, "PNG 也行，其他文件格式也能接受", "include_add"),
+        (_EN_TIDE, "Please lift the restriction to PNG", "include_add"),
+        (
+            _EN_TIDE,
+            "The PNG file format restriction can be lifted",
+            "include_only",
+        ),
+        (
+            _EN_TIDE,
+            "PNG is okay but any other file format works too",
+            "include_add",
+        ),
+    ],
+    ids=[
+        f"{language}-{cue}"
+        for language in ("zh-tw", "zh-cn", "en")
+        for cue in ("leading-verb", "trailing-verb", "widening")
+    ],
+)
+def test_format_withdrawal_preserves_committed_coverage(
+    api, initial, followup, role
+):
+    query, topic = initial
+    first = typed_turn(
+        api, query, {}, ["start", "end", "include_only"], topic=topic
+    )
+    assert first["status"] == "ok", first
+    previous = first["state"]
+    assert previous["formats"]["include"] == ["PNG"]
+    assert previous["time"] == {"start": "2007", "end": "2013"}
+
+    api.backend.calls.clear()
+    second = typed_turn(
+        api,
+        followup,
+        previous,
+        [role],
+        action="refine",
+        topic=None,
+        decisions={
+            "format": {
+                "operation": "clear",
+                "source": "turn",
+                "text": followup,
+            },
+            "time": {
+                "operation": "keep",
+                "source": "previous",
+                "text": "time",
+            },
+        },
+    )
+    assert second["status"] == "ok", second
+    assert second["state"]["topic"] == topic
+    assert second["state"]["time"] == previous["time"]
+    assert second["state"]["formats"] is None
+    assert not disclosed(second)
+
+
+def test_later_withdrawal_wins_over_first_occurrence_of_format(api):
+    query = "PNG is fine, but drop the PNG requirement and exclude SVG"
+    time = {"start": "2007", "end": "2013"}
+    result = typed_turn(
+        api,
+        query,
+        {
+            "topic": "Tide gauge records",
+            "time": time,
+            "formats": {"include": ["PNG"], "exclude": ["ZIP"]},
+        },
+        ["include_only", "exclude"],
+        action="refine",
+        topic=None,
+        decisions={
+            "format": {"operation": "relax", "source": "turn", "text": query}
+        },
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] == time
+    assert result["state"]["formats"] == {
+        "mode": "any",
+        "include": [],
+        "exclude": ["ZIP", "SVG"],
+    }
+    assert not disclosed(result)
+
+
+@pytest.mark.parametrize(
+    ("query", "name"),
+    [
+        ("Find clear PNG photos of coral reefs", "PNG"),
+        ("Show trade CSV files", "CSV"),
+        ("找清除 PNG 雜訊的影像資料", "PNG"),
+        ("找清除 PNG 噪声的图像数据", "PNG"),
+    ],
+)
+def test_format_topic_words_allow_new_inclusion(api, query, name):
+    result = typed_turn(api, query, {}, ["include_only"], topic="Dataset")
+    assert result["status"] == "ok", result
+    assert result["state"]["formats"] == {
+        "mode": "any",
+        "include": [name],
+        "exclude": [],
+    }
+    assert result["notices"] == []
+
+
+@pytest.mark.parametrize(
+    ("query", "name", "operation", "omitted"),
+    [
+        ("Show trade CSV files", "CSV", None, False),
+        ("Show clear PNG scans", "PNG", None, False),
+        ("也顯示清除 PNG 影像雜訊的資料", "PNG", None, False),
+        ("Lift the PNG restriction", "PNG", "keep", True),
+        ("Clear the PNG restriction", "PNG", "keep", True),
+        ("解除 PNG 格式限制", "PNG", "set", True),
+        ("清除 PNG 格式限制", "PNG", "set", True),
+        (
+            "Drop the PNG restriction. Actually no, only PNG",
+            "PNG",
+            "clear",
+            False,
+        ),
+        ("取消 PNG 限制，還是只要 PNG", "PNG", "relax", False),
+    ],
+)
+def test_format_withdrawal_requires_cue_and_planner_agreement(
+    api, query, name, operation, omitted
+):
+    decision = {"operation": operation, "source": "turn", "text": query}
+    result = typed_turn(
+        api,
+        query,
+        {"topic": "Tide gauge", "formats": {"include": [name]}},
+        ["include_only"],
+        action="refine",
+        topic=None,
+        decisions={"format": decision} if operation else None,
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["formats"]["include"] == [name]
+    assert disclosed(result) == (
+        [f"remove_included_format {name}"] if omitted else []
+    )
+
+
+@pytest.mark.parametrize("consumer", ["files", "format_members", "notices"])
+@pytest.mark.parametrize(
+    "query", ["Show clear PNG scans", "顯示清除 PNG 雜訊的檔案"]
+)
+def test_shared_format_cues_keep_catalogue_topic_words(consumer, query):
+    if consumer == "files":
+        plan = SimpleNamespace(formats="keep", topic=None)
+        assert files.reconcile_formats(query, plan, None) == (None, ["PNG"])
+    elif consumer == "format_members":
+        assert format_members.turn_reading(query, None) == (
+            {"PNG"},
+            set(),
+            set(),
+        )
+    else:
+        state = SearchState(
+            topic="Tide gauge", formats=FormatCondition(include=["PNG"])
+        )
+        assert stated_condition_labels(query, state, None, ()) == []
+
+
+def test_withdrawal_beyond_slot_limit_is_not_a_missing_inclusion(api):
+    clause = "PNG 的檔案格式限制請拿掉"
+    query = ", ".join(map(str, range(2001, 2014))) + "。" + clause
+    time = {"start": "2000", "end": "2013"}
+    result = typed_turn(
+        api,
+        query,
+        {"topic": "潮位資料", "time": time, "formats": {"include": ["PNG"]}},
+        ["not_time"] * 12,
+        action="refine",
+        topic=None,
+        decisions={
+            "format": {"operation": "clear", "source": "turn", "text": clause}
+        },
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] == time
+    assert result["state"]["formats"] is None
+    assert not disclosed(result)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Please lift the spreadsheet restriction",
+        "取消試算表格式限制",
+    ],
+)
+def test_format_withdrawal_of_unsaved_alias_member_is_a_noop(api, query):
+    result = typed_turn(
+        api,
+        query,
+        {"topic": "Tide gauge", "formats": {"include": ["CSV"]}},
+        ["include_add"],
+        action="refine",
+        topic=None,
+    )
+    assert result["state"]["formats"] is None
+    assert result["notices"] == []
+
+
+@pytest.mark.parametrize(
+    ("query", "operation", "widens"),
+    [
+        ("Any other file format is fine too", "clear", True),
+        ("其他文件格式也可以", "relax", True),
+        ("Show clear scans", "clear", False),
+        ("也顯示清除影像雜訊的資料", "relax", False),
+    ],
+)
+def test_unnamed_format_widening_needs_its_own_clause(
+    api, query, operation, widens
+):
+    time = {"start": "2007", "end": "2013"}
+    previous = {
+        "topic": "Tide gauge",
+        "time": time,
+        "formats": {"include": ["PNG"]},
+    }
+    result = typed_turn(
+        api,
+        query,
+        previous,
+        [],
+        action="refine",
+        topic=None,
+        decisions={
+            "format": {"operation": operation, "source": "turn", "text": query}
+        },
+    )
+    assert result["state"]["time"] == time
+    formats = result["state"]["formats"]
+    assert (formats["include"] if formats else []) == (
+        [] if widens else ["PNG"]
+    )
+    if widens:
+        assert result["notices"] == []
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Lift the PNG restriction for 2007 or use PDF for 2013",
+        "解除 PNG 的限制於 2007 年，或用 PDF 查 2013 年",
+    ],
+)
+def test_paired_condition_limit_cannot_restore_a_canceled_format(api, query):
+    time = {"start": "2007", "end": "2013"}
+    result = typed_turn(
+        api,
+        query,
+        {
+            "topic": "Tide gauge records",
+            "time": time,
+            "formats": {"include": ["PNG"]},
+        },
+        ["include_add", "start", "include_add", "end"],
+        action="refine",
+        topic=None,
+        decisions={
+            "format": {"operation": "relax", "source": "turn", "text": query}
+        },
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] == time
+    assert result["state"]["formats"] is None
+    assert result["notices"] == []
+    assert [choice["format"] for choice in result["condition_choices"]] == [
+        "PDF"
+    ]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "2004 CSV tree surveys and 2007 PDF tree surveys, drop ZIP",
+        "2004 年 CSV 樹木調查和 2007 年 PDF 樹木調查，取消 ZIP 限制",
+    ],
+)
+def test_unrelated_withdrawal_preserves_paired_choices(api, query):
+    result = typed_turn(
+        api,
+        query,
+        {"topic": "Tree surveys", "formats": {"exclude": ["ZIP"]}},
+        ["single", "include_only", "single", "include_only", "withdraw"],
+        action="refine",
+        topic=None,
+    )
+    assert result["state"]["time"] == {"start": "2004", "end": "2007"}
+    assert result["state"]["formats"] == {
+        "mode": "any",
+        "include": ["CSV", "PDF"],
+        "exclude": [],
+    }
+    assert [c["format"] for c in result["condition_choices"]] == ["CSV", "PDF"]
+    assert result["condition_warning"]
+    assert result["notices"] == []
 
 
 @pytest.mark.parametrize(

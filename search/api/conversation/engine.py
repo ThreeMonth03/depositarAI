@@ -1446,7 +1446,7 @@ def _check_plan(
     if isinstance(plan, TurnResponse):
         return plan
     slots = inputs.slots
-    if limits.formats:
+    if limits.formats and not (slots and limits.withdrawals):
         return limits.apply(plan, request.state), []
     if slots is None and cross_field_alternatives(request.query):
         plan = plan.model_copy(
@@ -2187,7 +2187,7 @@ async def _plan(
             repaired=preplanned is not None and preplanned[4],
             scope_search=scope_search,
         )
-        slots = _proposal_slots(text, output, limits)
+        slots = _proposal_slots(text, output, limits, request.state.formats)
         if slots is None:
             output = action_check.recover_retained_switch(
                 output, request, scope_search, clauses
@@ -2278,16 +2278,11 @@ async def _plan(
     )
 
 
-def _proposal_slots(text, output, limits):
+def _proposal_slots(text, output, limits, previous_formats):
     try:
-        slots = SlotEdits.from_proposal(text, output)
+        return SlotEdits.from_proposal(text, output, previous_formats, limits)
     except ValueError as error:
         raise UnreadablePlan("planner_invalid_output") from error
-    return (
-        replace(slots, coverage_envelope=True)
-        if slots and limits.time
-        else slots
-    )
 
 
 def _checked_proposal(
@@ -3163,7 +3158,10 @@ class ConversationEngine:
             timing = {"queue": round((start - arrived) * 1000, 3)}
             stage = "plain_search" if queue_busy else "scope"
             limits = (
-                _condition_limits(places.without_distance(request.query))
+                _condition_limits(
+                    places.without_distance(request.query),
+                    request.state.formats,
+                )
                 if isinstance(request, TurnRequest) and not queue_busy
                 else ConditionLimits()
             )

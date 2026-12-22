@@ -15,6 +15,7 @@ from ..file_edits import (
     format_word_values,
 )
 from ..file_grounding import (
+    _FORMAT_SCOPE,
     EXTENSION_LIST,
     FORMAT_WORD,
     LIST_SEPARATOR,
@@ -23,6 +24,7 @@ from ..file_grounding import (
     extension_filter_operand,
     file_evidence_text,
     format_evidence,
+    group_commands,
     literal_format_patch,
     names_extension,
     split_clauses,
@@ -39,27 +41,44 @@ _NEGATIVE = (
     r"排除(?:清[單单])?(?:[換换改][成為为])?|除外|除了|不含|不要(?!只)|"
     r"不包括|不需要|不用|不必|不收|別(?:給我|用|要)|[无無]需|去掉|略[過过]"
 )
-_WITHDRAW_VERBS = r"withdraw|remove|undo|lift"
-_WITHDRAW_CHINESE = r"撤[回銷销掉]|移除|拿掉|取消|解除"
+_WITHDRAW_VERBS = r"withdraw|remove|undo|lift|cancel|rescind"
+_WITHDRAW_CHINESE = r"撤[回銷销掉]|移除|拿掉|取消|解除|(?P<chinese_clear>清除)"
+_RESTRICTION_EN = (
+    r"restrictions?|limits?|requirements?|rules?|constraints?|"
+    r"filters?|exclusions?"
+)
+_RESTRICTION_ZH = r"限制|限定|[篩筛][選选]|[條条]件|要求|[規规]定|排除"
 
 _WITHDRAW = (
-    rf"\b(?:(?:do not|don[’']t)\s+exclude|drop|discard|{_WITHDRAW_VERBS}|"
+    r"\b(?:(?:do not|don[’']t)\s+exclude|stop\s+excluding|drop|discard|"
+    rf"{_WITHDRAW_VERBS}|"
     r"forget(?:\s+about)?|no longer need|no need to exclude|instead\s+of|"
-    rf"in\s+place\s+of|trade)\b|(?:{_WITHDRAW_CHINESE})(?:\s*排除)?|"
+    rf"in\s+place\s+of)\b|(?:{_WITHDRAW_CHINESE})"
+    r"(?:\s*(?:排除|只(?:收|要|限)|[僅仅]限))?|"
     r"不(?:要|用|必)\s*排除|免排除|別再限制[為为]|[刪删](?:除|掉)"
 )
 _LEAD = re.compile(
-    rf"(?:(?P<negative>{_NEGATIVE})|(?P<withdraw>{_WITHDRAW}))"
-    r"\s*(?:(?:the|my|any|all|of|against|on|for|files?|extensions?|"
-    r"suffixes?|exclusion|restriction)\s+|(?:對|对|副[檔档]名)\s*)*$",
+    rf"(?:(?P<negative>{_NEGATIVE})|(?P<withdraw>{_WITHDRAW})|"
+    r"(?P<ambiguous>\b(?:trade|clear)\b))"
+    r"\s*(?:(?:the|my|any|all|of|against|on|for|to|only|files?|formats?|"
+    rf"extensions?|suffixes?|exclusion|{_RESTRICTION_EN})\s+|"
+    rf"(?:對|对|副[檔档]名|格式|{_RESTRICTION_ZH})\s*)*$",
     re.I,
 )
 _TAIL = re.compile(
-    r"^\s*(?:(?:files?|format|suffix|extension|filters?)\s+|[檔档]案?|文[檔档]|"
-    r"格式|副[檔档]名)*\s*(?:[（(]\s*|[;；]\s*這個請)?(?:(?P<withdraw>(?:先|就)?不(?:用|要|必)\s*排除|"
-    r"\b(?:removed|dropped|withdrawn|(?:\w+\s+)*?come\s+off|"
-    r"no\s+longer\s+(?:needed|required|wanted))\b|(?:[從从](?:接[受纳納]|允[許许]|包含)的副[檔档]名)?(?:(?:的)?(?:[篩筛][選选]|"
-    r"限制|[條条]件)\s*)?(?:取消|移除|拿掉|撤回|撤掉|不要了|不用了))|"
+    r"^\s*(?:(?:files?|formats?|suffix|extension|filters?)\s+|"
+    r"[檔档]案?|文[件檔档]|格式|副[檔档]名)*\s*"
+    r"(?:[（(]\s*|[;；]\s*這個請)?"
+    r"(?:(?P<withdraw>\bfilters?\s+anymore\b|(?:先|就)?不(?:用|要|必)\s*排除|"
+    rf"(?:(?:-only\s+)?(?:{_RESTRICTION_EN})\s+)?"
+    r"(?:(?:can|should|must)\s+be\s+|(?:is|are)\s+)?"
+    rf"\b(?:please\s+(?:{_WITHDRAW_VERBS}|drop|clear)|"
+    r"removed|dropped|withdrawn|lifted|cancel(?:l)?ed|cleared|"
+    r"(?:\w+\s+)*?come\s+off|no\s+longer\s+(?:needed|required|wanted))\b|"
+    r"(?:[從从](?:接[受纳納]|允[許许]|包含)的副[檔档]名)?"
+    rf"(?:的\s*)?(?:(?:[檔档]案|文件)?格式\s*)?"
+    rf"(?:[篩筛][選选]|{_RESTRICTION_ZH})?\s*(?:[請请]\s*)?"
+    rf"(?:{_WITHDRAW_CHINESE}|不要了|不用了))|"
     r"(?P<negative>\b(?:(?:is|are|to\s+be)\s+)?"
     r"(?:not\s+(?:needed|required|wanted|included|necessary)|excluded|"
     r"unnecessary|left\s+out|omitted|out)\b|(?:isn|aren)[’']t\s+(?:needed|"
@@ -75,12 +94,63 @@ _OUTSIDE = re.compile(r"\s*[以之]外")
 _NEGATION = re.compile(_NEGATIVE, re.I)
 _EXCEPTION = re.compile(r"\s*(?:except|other\s+than|rather\s+than|除了)", re.I)
 _PLURAL_TAIL = re.compile(r"都|\b(?:are|both)\b", re.I)
+_RESTRICTION = re.compile(
+    rf"\b(?:{_RESTRICTION_EN})\b|{_RESTRICTION_ZH}", re.I
+)
+_RESTRICTION_TAIL = re.compile(
+    rf"^\s*(?:-only\s+|(?:files?\s+)?formats?\s+|的\s*|(?:文件|[檔档]案)?格式\s*)*"
+    rf"(?:\b(?:{_RESTRICTION_EN})\b|{_RESTRICTION_ZH})",
+    re.I,
+)
+_COMMAND = re.compile(
+    r"(?:^|[,.!?;，。！？；]|\b(?:and|but|then)\b|但(?:是)?|[並并]且|然[後后])"
+    r"\s*(?:(?:from the (?:accepted|allowed|included) formats?\s+|"
+    r"[從从]?(?:可接受|允[許许]|包含)的格式[裡里中]\s*))?"
+    r"\s*(?:(?:please|just|now|(?:can|could|would) you)\s+|"
+    r"[請请幫帮先把]\s*)*$",
+    re.I,
+)
+_DIRECT_END = re.compile(
+    r"^\s*(?:(?:files?|formats?|[檔档]案|文件|格式)\s*)?"
+    r"(?:$|[,.!?;，。！？；]|\b(?:and|but|or)\b|但|或|[吧了])",
+    re.I,
+)
+_RESTATES = re.compile(
+    r"(?:\b(?:only|just|use|keep|retain|include|want)\s+(?:the\s+)?|"
+    r"(?:[只僅仅](?:要|用|限|收)?|保留|[維维]持|改[要用]|使用)\s*)$",
+    re.I,
+)
 _OPTIONAL = re.compile(
     r"(?:\bwhether\s+or\s+not|\bregardless\s+of(?:\s+whether)?|"
     r"\bno\s+matter\s+(?:if|whether)|不[論论管]|無論|无论)"
     r"(?:\s*(?:there\s+(?:is|are)|an?|the|any|有沒有|有没有))*\s*$",
     re.I,
 )
+_WIDEN_FORMATS = re.compile(
+    r"(?:^|(?:\b(?:but|or|and)\b|但(?:是)?|或(?:者|是)?|[並并]且)\s*)"
+    r"(?:(?:任何|各[種种]|其他|其它|[別别]的)\s*(?:[檔档]案|文件|[資资]料)?格式"
+    r"\s*(?:都|也|皆|均)?\s*(?:可以|可接受|能接受|行|可)"
+    rf"|(?:any(?:\s+other)?|other)\s+{_FORMAT_SCOPE}\s+"
+    r"(?:(?:is|are)\s+(?:fine|ok(?:ay)?|acceptable)|will\s+(?:do|work)|works?)"
+    r"(?:\s+(?:too|as well))?)$",
+    re.I,
+)
+
+
+def widening_format_members(query):
+    """Return named formats widened by the last such clause, if present."""
+    clauses = list(split_clauses(file_evidence_text(query, "formats")))[::2]
+    for index in reversed(range(len(clauses))):
+        if _WIDEN_FORMATS.search(clauses[index].strip()):
+            return stated_formats(
+                " ".join(clauses[: index + 1])
+            ) - stated_formats(" ".join(clauses[index + 1 :]))
+        if (
+            group_commands((clauses[index],), "formats").get("include")
+            == "keep"
+        ):
+            break
+    return None
 
 
 def _tokens(text, field):
@@ -135,9 +205,15 @@ def slot_conflict_polarity(before, after):
     ):
         return None
     cue = _member_cue(after, lead, has_next=False)
-    if cue:
-        return "withdraw" if cue.lastgroup == "withdraw" else "exclude"
-    return None
+    if cue is None:
+        return None
+    if cue.lastgroup == "negative":
+        return "exclude"
+    if (
+        cue.lastgroup == "ambiguous" or cue["chinese_clear"]
+    ) and not _scoped_withdrawal(cue, after):
+        return None
+    return "withdraw"
 
 
 def file_polarities(query, field):
@@ -145,18 +221,41 @@ def file_polarities(query, field):
     text = file_evidence_text(query, field)
     tokens = sorted(_tokens(text, field))
     negative, withdrawn = set(), set()
-    for index, cue in _token_cues(text, tokens):
-        group = negative if cue.lastgroup == "negative" else withdrawn
-        group.update(tokens[index][1])
-    withdrawn.update(
-        value
-        for index, _, after in _token_contexts(text, tokens)
-        if index + 1 < len(tokens) and _REPLACED_MEMBER.fullmatch(after)
-        for value in tokens[index][1]
-    )
+    cues = dict(_token_cues(text, tokens))
+    for index, before, after in _token_contexts(text, tokens):
+        values = tokens[index][1]
+        cue = cues.get(index)
+        if cue and cue.lastgroup == "negative":
+            negative.update(values)
+            withdrawn.difference_update(values)
+        elif (cue and _scoped_withdrawal(cue, after)) or (
+            index + 1 < len(tokens) and _REPLACED_MEMBER.fullmatch(after)
+        ):
+            withdrawn.update(values)
+            negative.difference_update(values)
+        elif _RESTATES.search(before) or _KEEP_TAIL.match(after):
+            withdrawn.difference_update(values)
+            negative.difference_update(values)
     if field == "extensions":
         negative.update(_suffix_exclusions(text, tokens))
     return negative, withdrawn
+
+
+def _scoped_withdrawal(cue, after):
+    if _RESTRICTION.search(cue[0]) or _RESTRICTION_TAIL.match(after):
+        return True
+    if cue.lastgroup == "ambiguous":
+        return False
+    if cue.re is _TAIL:
+        return bool(
+            re.match(r"\s*(?:$|[,.;!?，。；！？)])", cue.string[cue.end() :])
+        )
+    if re.match(r"(?:instead|in place|no (?:longer|need))\b", cue[0], re.I):
+        return True
+    return bool(
+        _COMMAND.search(cue.string, 0, cue.start())
+        and (_DIRECT_END.match(after) or _LIST.fullmatch(after))
+    )
 
 
 def _suffix_exclusions(text, tokens):
