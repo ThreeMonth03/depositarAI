@@ -83,8 +83,9 @@ run_browser_fixture() {
 
 remove_browser_containers() {
   local ci_name=$1
-  if [[ "$browser_fixture_started" == 1 ]]; then
-    docker rm --force "$ci_name-gpu" "$ci_name-web" "$ci_name-nginx" >/dev/null 2>&1 || true
-    docker network rm "$ci_name" >/dev/null 2>&1 || true
+  if [[ "$browser_fixture_started" == 1 ]] &&
+    ! { docker rm --force "$ci_name-gpu" "$ci_name-web" "$ci_name-nginx" &&
+      docker network rm --force "$ci_name"; } >/dev/null; then
+    ((status |= 1)) # The caller's cleanup exits with this value.
   fi
 }

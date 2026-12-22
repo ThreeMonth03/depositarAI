@@ -119,9 +119,8 @@ Each check is called a lane. These are the ones you will use most.
 | `k3s-offline` | Python tests of the Kubernetes chart and tools |
 
 `scripts/ci/jobs.toml` defines all of them. If a name is wrong, the command
-prints every lane it can run and stops before it starts Docker. Some lanes
-read the results of other lanes. If you leave those out, the command names
-the ones to add.
+prints every lane it can run and stops before it starts Docker. It also runs
+the lanes that a named lane needs.
 
 When a lane fails, open its log. The command prints the path of a
 `receipt.json` file when it starts, and `<lane>.log` is in the same directory.
@@ -141,7 +140,7 @@ digest. If you change a file that defines the image, such as
 
 The first run after a dependency change downloads the locked packages into a
 private cache under `/var/tmp`. Set `CI_IMAGE_CACHE` to use another directory
-on a local disk. The checks themselves run without network access.
+on a local disk. Checks that do not need Docker run without network access.
 
 The receipt records the commit, the environment, the result of each lane, and
 the checks left to hosted CI. It is advisory because workers share the same
@@ -155,10 +154,28 @@ A host can limit CI with a systemd slice named `depositarai-ci.slice`. All
 runs use the CPUs that the slice allows. Each run keeps at most one check or
 test worker busy per CPU.
 
-Only hosted CI runs the checks that build, scan or start other containers, and
-the checks that need GitHub. They start when the coordinator marks the draft
-ready. If a live-site test blocks container starts, wait for it to finish. You
-can also run `make ci-dev` on the lab machine when it is free from training.
+Hosted CI runs every check when the coordinator marks the draft ready. That
+includes the checks that a local run leaves out: vulnerability scans, checks
+that need GitHub, and checks that need Docker.
+
+### Checks that need Docker
+
+Some checks build images or start containers, such as the API and website
+tests. By default `make ci-dev` leaves them to hosted CI and lists their
+names. To run them too, set `CI_DEV_DOCKER`:
+
+```sh
+CI_DEV_DOCKER=1 make ci-dev
+CI_DEV_DOCKER=1 make ci-dev LANES=core-api
+```
+
+Set it only for commits that you trust, because these checks can control the
+whole machine through Docker. Never set it on the machine that runs the site.
+
+A second run waits, because the checks share image names. They remove the
+containers that they test, and leave the images and a BuildKit container with
+the build cache, so that the next run is faster. If you stop a run early, other
+containers can stay too. `docker ps --all` lists them.
 
 ### What runs after a merge
 

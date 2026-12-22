@@ -147,7 +147,6 @@ jobs:
       - name: Collect shipped extractor JARs and report their digests
         if: matrix.name == 'resource-extractor' && matrix.dockerfile != ''
         id: extractor-jars
-        continue-on-error: true
         run: bash scripts/ci/ci.sh scan-extractor-jars
       - name: Save extractor JARs
         if: >-

@@ -12,7 +12,7 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
 source scripts/ci/web-browser.sh
 source scripts/ci/web-sessions.sh
-ci_name="depositar-web-ci-$$"
+ci_name="depositar-web-ci-$SRANDOM" # Containers can repeat a process ID.
 browser_fixture_started=0
 browser_pull_pid=''
 browser_baseline=''

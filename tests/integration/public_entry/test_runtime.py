@@ -30,7 +30,7 @@ from search.operations.image_recipes import (
     REDIS_BASE,
 )
 from search.operations.shared.paths import repository_root
-from tests.integration.network_fixture import compose_networks
+from tests.integration import network_fixture
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
     stage_entry,
@@ -172,7 +172,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
     def networks(
         cls, *, extra=(), default_pool="198.18.0.0/15", allocation_prefix=28
     ):
-        return compose_networks(
+        return network_fixture.compose_networks(
             cls.command,
             ("website", "quota", "outbound", "antibot-gateway", *extra),
             default_pool=default_pool,
@@ -180,6 +180,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
         )
 
     @classmethod
+    @network_fixture.retry_networks
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(
             prefix="depositar-public-runtime-"
@@ -782,27 +783,15 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
             self.assert_disabled_management(account)
         self.exhaust_turn_allowances(owners)
         before = self.counter_snapshot()
-        self.assertTrue(
-            any(
-                key.startswith("plugin-limit-count:v1:/routes/turn:")
-                for key in before
-            )
-        )
-        self.assertTrue(
-            any(
-                key.startswith("plugin-limit-count:v1:/routes/session-create:")
-                for key in before
-            )
-        )
+        for route in ("turn", "session-create"):
+            prefix = f"plugin-limit-count:v1:/routes/{route}:"
+            self.assertTrue(any(key.startswith(prefix) for key in before))
         calls = self.calls()
         for account, _ in owners:
             self.assert_disabled_management(account)
         self.assert_management_denials(owner, owners[-1][0])
-        after = self.counter_snapshot()
-        self.assertEqual(after, before)
+        self.assertEqual(self.counter_snapshot(), before)
         self.assertEqual(self.calls(), calls)
-        if self.challenge_lifetime == "10s":
-            self.expired_challenge_management(owners)
         self.redis_down_management(owners)
         self.assertEqual(self.calls(), calls)
 

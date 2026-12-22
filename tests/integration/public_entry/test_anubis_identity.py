@@ -35,6 +35,7 @@ from search.operations.shared import private_io
 from search.web.origin import OPERATOR_PREFIX
 from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
 from search.web.site_notice import MOUNT as NOTICE_MOUNT
+from tests.integration.network_fixture import retry_networks
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry.entry_fixture import (
@@ -191,6 +192,7 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
         )
 
     @classmethod
+    @retry_networks
     def setUpClass(cls):
         if os.geteuid() == 0:
             raise AssertionError("isolated Anubis test requires non-root")

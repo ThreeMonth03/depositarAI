@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'echo "::warning::The API images build without the BuildKit cache."; exit 0' ERR
 # shellcheck source=scripts/ci/tools.env
 source scripts/ci/tools.env
 image=$buildkit_image

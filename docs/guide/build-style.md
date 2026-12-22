@@ -350,12 +350,13 @@ host, so it needs Python 3.11 or newer there.
 Without `LANES`, `scripts/ci/ci_image_scope.py` selects checks using the
 workflow event and changed paths. For example, a handbook page change selects
 `docs`. With `LANES`, the named checks run even if the changed paths would
-skip them. `scripts/ci/ci_image_dev.py` runs the selected lanes without
-network access or a Docker socket and with a read-only locked environment.
-The receipt also lists skipped and hosted lanes. A run with `LANES` records
-`partial: true`, and `scripts/ci/ci_image_receipt.py` rejects that receipt
-where a full run is required. `tests/ci/test_ci_image_dev.py` verifies scope,
-lane selection, hosted deferrals and the clean-checkout requirement.
+skip them. `scripts/ci/ci_image_dev.py` runs the selected lanes with a
+read-only locked environment. Only checks marked `container` get network
+access and a Docker socket. The receipt also lists skipped and hosted lanes. A
+run with `LANES` records `partial: true`, and `scripts/ci/ci_image_receipt.py`
+rejects that receipt where a full run is required.
+`tests/ci/test_ci_image_dev.py` verifies scope, lane selection, hosted
+deferrals and the clean-checkout requirement.
 
 Test lanes declare required `runner/suite` entries in
 `scripts/ci/jobs.toml`. The launcher prints their selected, executed, and
@@ -368,14 +369,17 @@ After a successful bootstrap or run, the local CI cache evicts the least
 recently used unlocked environments to keep `CI_IMAGE_CACHE_KEEP` entries
 (default 8), always retaining the environment in use.
 
-Hosted CI runs the checks that require Docker or hosted services. For
-example, `core-api`, `private-website-browser` and `scan`
-need a Docker engine for builds, container-backed tests, or scans.
-`python-audit` needs the live advisory service. `dependency-review`,
-`contribution` and `publish` need GitHub facilities or event data.
-`scripts/ci/jobs.toml` records those dependencies with `container` and
-`hosted` fields. The hosted workflow or its manifest entry remains the
-check of record for those jobs.
+A `hosted` field in `scripts/ci/jobs.toml` keeps a check out of local runs and
+gives the reason. For example, `scan` needs the vulnerability database,
+`python-audit` needs the live advisory service, and `contribution` and
+`publish` need GitHub.
+
+A `container` check builds images or starts containers. It runs locally only
+[with `CI_DEV_DOCKER=1`](development.md#checks-that-need-docker), and the
+merge always waits for its hosted run. A local run uses the same `command`,
+with the tools in the CI image, and reads the `env` of the hosted step from its
+workflow file. If a step uses a new `${{ ... }}` expression, a test fails until
+you add its local value to `scripts/ci/ci_dev_containers.py`.
 
 The optional [pre-commit hooks](development.md#format-code) `ruff-check` and
 `ruff-format` in `.pre-commit-config.yaml` call `scripts/ci/python-lint.sh`,

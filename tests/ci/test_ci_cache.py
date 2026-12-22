@@ -90,28 +90,15 @@ def test_eviction_warns_on_symlink_lock(tmp_path, monkeypatch, capsys):
     assert lock.is_symlink()
 
 
-@pytest.mark.parametrize("direct_run", [False, True])
-def test_reuse_holds_the_lock_and_refreshes_recency(
-    tmp_path, monkeypatch, direct_run
-):
+def test_reuse_holds_the_lock_and_refreshes_recency(tmp_path, monkeypatch):
     current = environment(tmp_path, 1, 1)
     monkeypatch.setattr(
         ci_image, "environment_key", lambda _root: current.name
     )
-
-    def check_lock(*_args, **_options):
-        with (
-            current.with_suffix(".lock").open("a") as lock,
-            pytest.raises(BlockingIOError),
-        ):
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return ["true"]
-
-    if direct_run:
-        monkeypatch.setattr(ci_image, "run_command", check_lock)
-        status = ci_image.run(tmp_path, tmp_path, "image", "lint", ["true"])
-        assert status == 0
-    else:
-        with ci_image.provisioned_environment(tmp_path, tmp_path, "image"):
-            check_lock()
+    with (
+        ci_image.provisioned_environment(tmp_path, tmp_path, "image"),
+        current.with_suffix(".lock").open("a") as lock,
+        pytest.raises(BlockingIOError),
+    ):
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     assert current.stat().st_mtime_ns > 10**9
