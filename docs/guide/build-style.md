@@ -389,11 +389,10 @@ a lane type if any of its evaluated jobs of that type fails.
 Hosted CI-image steps that run product tests use `run-as-ci-user.sh` to
 switch to the image’s `ci` user. The runner owns `RUNNER_TEMP` and creates
 later step scripts there. The wrapper grants `ci` ownership of the
-individual coverage directories, so later root steps can read shards and
-write and upload receipts through the shared mount. It also adds the
-checkout and its `.git` directory to the container's system Git
-`safe.directory` list, so local clones of the checkout work even when a
-test sets its own `HOME`. CI-image jobs mount an anonymous volume at
+individual coverage directories, so later root steps can read shards
+through the shared mount. It also adds the checkout and its `.git`
+directory to the container's system Git `safe.directory` list, so local
+clones of the checkout work even when a test sets its own `HOME`. CI-image jobs mount an anonymous volume at
 `/tmp`, like the disk-backed `/tmp` of `make ci-dev`, because the product's
 local-storage checks reject the container's overlay root.
 

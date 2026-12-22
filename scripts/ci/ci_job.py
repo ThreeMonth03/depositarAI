@@ -150,7 +150,7 @@ def run(args: argparse.Namespace) -> int:
     print(f"{args.id}: {command}", flush=True)
     suites = selected["suites"]
     argv = shell_argv(command, local=args.local)
-    if args.local or job.get("environment") == "ci-image":
+    if args.local:
         record_invocation(args.id, argv, suites)
     if suites:
         return run_job(argv, suites)

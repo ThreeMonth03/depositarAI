@@ -20,9 +20,6 @@ jobs:
       contents: read
       packages: read
       issues: write
-    env:
-      CI_IMAGE_DIGEST: ${{ needs.prepare-ci-image.outputs.digest }}
-      CI_ENVIRONMENT_KEY: ${{ needs.prepare-ci-image.outputs.environment_key }}
     timeout-minutes: 10
     container:
       image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
@@ -31,8 +28,7 @@ jobs:
         password: ${{ github.token }}
       options: --user 0
     steps:
-      - id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -43,9 +39,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/ci.sh exception-review
-      - uses: ./.github/actions/ci-image-receipt # zizmor: ignore[self-repository]
-        if: "!cancelled() && steps.checkout.outcome == 'success'"
-        with: {step-results: '${{ toJSON(steps) }}'}
 
   prepare-ci-image:
     if: github.event.pull_request.draft != true

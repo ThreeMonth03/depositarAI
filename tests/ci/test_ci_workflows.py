@@ -597,8 +597,6 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     ' >> "$GITHUB_OUTPUT"',
                     steps[index]["run"],
                 )
-                if workflow == "observability-offline":
-                    steps = steps[:-1]  # Receipt upload follows the gate.
                 for step in steps[index + 1 : -1]:
                     self.assertEqual(
                         "steps.scope.outputs.run != 'false'", step.get("if")
@@ -812,7 +810,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
             "value=$((1 + 2))\n",
             "bash scripts/ci/ci.sh validate\n",
             "echo 'No source change.'\n",
-            "python3 -B -m scripts.ci.ci_image_receipt\n",
+            "python3 -B -m scripts.ci.ci_image_dev\n",
         ):
             with self.subTest(script=script):
                 self.assertEqual([], bash_only_syntax(script))

@@ -23,8 +23,6 @@ for name in "${@:1:$#-1}"; do
 done
 step=${!#}
 
-# The receipt writer reads dispatcher records after the step exits.
-install -d -o ci -g ci -- /opt/ci-runtime/ci-invocations
 scratch=$(mktemp -d /tmp/ci-user.XXXXXX)
 install -d -o ci -g ci -- "$scratch/home"
 chown --no-dereference ci:ci -- "$scratch" "$GITHUB_WORKSPACE"

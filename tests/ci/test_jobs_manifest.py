@@ -24,7 +24,6 @@ CALL = re.compile(r"bash scripts/ci/ci\.sh ([a-z][a-z0-9-]*)")
 SETUP_ACTIONS = {
     "./.github/actions/checkout-tests",
     "./.github/actions/ci-image-env",
-    "./.github/actions/ci-image-receipt",
     "actions/cache/restore",
     "actions/cache/save",
     "actions/checkout",
@@ -40,7 +39,6 @@ SETUP_RUNS = {
     "Resolve CI image digest",
     "Provision or link the lock environment",
     "Mark checkout safe for the container user",
-    "Write CI receipt",
     "ci-tools",
     "Install verified Helm and Trivy",
     "Install and self-test the verified secret scanner",
@@ -163,40 +161,6 @@ def check_manifest(workflows, jobs):
 
 def test_manifest_covers_hosted_check_steps_in_both_directions():
     check_manifest(ROOT / WORKFLOWS, manifest(ROOT))
-
-
-def guarded_events(definition):
-    condition = definition.get("if", "")
-    condition = condition.removeprefix("${{").removesuffix("}}").strip()
-    condition = condition.removeprefix("always() && ")
-    condition = condition.removeprefix(
-        "github.event.pull_request.draft != true && "
-    )
-    if condition in (
-        "",
-        "github.event.pull_request.draft != true",
-        "(github.event_name != 'push' || "
-        "needs.prepare-ci-image.result != 'skipped')",
-        "always() && !cancelled()",
-        "!cancelled()",
-        "steps.scope.outputs.run != 'false'",
-    ):
-        return None
-    match = re.fullmatch(r"github\.event_name == '([a-z_]+)'", condition)
-    assert match, f"unsupported hosted condition {condition!r}"
-    return {match[1]}
-
-
-def test_ci_image_hosted_events_match_workflow_conditions():
-    definitions = dict(workflow_jobs(ROOT / WORKFLOWS))
-    for name, entry in manifest(ROOT).items():
-        if entry.get("environment") != "ci-image":
-            continue
-        job = definitions[entry["workflow"], entry["job"]]
-        step = next(step for step in job["steps"] if step.get("id") == name)
-        guards = list(filter(None, map(guarded_events, (job, step))))
-        expected = sorted(set.intersection(*guards)) if guards else None
-        assert entry.get("hosted_events") == expected, name
 
 
 def test_migrated_core_and_k3s_checks_use_the_same_local_command():

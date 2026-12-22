@@ -18,7 +18,6 @@ from scripts.ci import (
     ci_image,
     ci_image_dev,
     ci_image_graph,
-    ci_image_receipt,
     ci_image_scope,
     ci_job,
 )
@@ -528,53 +527,6 @@ def test_dev_dispatch_preserves_container_and_slot_settings(
         assert argv[argv.index("image-id") + 1 :][:3] == ["nice", "-n", "19"]
     for argv in commands[1:]:
         assert argv[-4:-1] == ["bash", "scripts/ci/ci.sh", "--local"]
-
-
-def test_hosted_receipt_includes_failed_and_unreached_checks(tmp_path):
-    jobs = ci_job.manifest(ROOT)
-    results = ci_image_receipt.job_results(
-        jobs,
-        "ci",
-        "lint",
-        {
-            "lint": {"outcome": "success"},
-            "embedded-programs": {"outcome": "failure"},
-        },
-        tmp_path,
-    )
-    assert {name: lane["result"] for name, lane in results.items()} == {
-        "lint": "pass",
-        "embedded-programs": "fail",
-        "python-types": "skipped",
-    }
-    assert all("invocation" not in lane for lane in results.values())
-
-
-@pytest.mark.parametrize(
-    ("event", "pr_outcome", "source_outcome", "passed"),
-    [
-        ("push", "skipped", "success", True),
-        ("workflow_dispatch", "skipped", "success", True),
-        ("pull_request", "success", "success", True),
-        ("pull_request", "skipped", "success", False),
-        ("push", "skipped", "failure", False),
-    ],
-)
-def test_source_receipt_accounts_for_pr_only_checks(
-    tmp_path, event, pr_outcome, source_outcome, passed
-):
-    jobs = ci_job.manifest(ROOT)
-    steps = {
-        "catalog-summary": {"outcome": pr_outcome},
-        "catalog-recipe": {"outcome": pr_outcome},
-        "public-diff": {"outcome": pr_outcome},
-        "core-source": {"outcome": source_outcome},
-    }
-    lanes = ci_image_receipt.job_results(
-        jobs, "ci", "core-source", steps, tmp_path
-    )
-    assert lanes.keys() == steps.keys()
-    assert ci_image_receipt.job_passed(jobs, lanes, event) is passed
 
 
 def test_ready_lanes_start_by_duration_and_manifest_order(
