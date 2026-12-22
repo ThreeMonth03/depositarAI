@@ -3,7 +3,15 @@
 import re
 
 from .. import cues, extract, place_names, places
-from ..time import resolve_relative
+from ..choice_grounding import (
+    NUMBER_WORD,
+    is_result_reference,
+    qualifier_edit,
+    question_switch_operand,
+    unresolved_reference,
+)
+from ..file_grounding import carries_formats, carries_time, clears_files
+from ..time import relative_literals, resolve_relative
 
 _REQUEST_FILLER = re.compile(
     r"^(?:(?:the|these|those|same|all)\b\s*|(?:這些|那些|相同的|同樣的)\s*|的\s*)+"
@@ -116,6 +124,63 @@ def has_resolved_scope(plan, request, text):
     except (ValueError, OverflowError):
         return False
     return True
+
+
+_RESULT_QUESTION = re.compile(
+    r"^(?:這|这|那)(?:個|个|些|筆|笔)|^(?:它|前者|後者|后者)$"
+    r"|\b(?:it|them|those|these|results?|how many|how much|which|who)\b"
+    r"|多少|幾筆|几笔|哪[個个筆笔]|[結结]果",
+    re.I,
+)
+
+
+_RESULT_ATTRIBUTE = re.compile(
+    r"(?:(?:the|its|their)\s+)?(?:earlier|later|newer|older|other|more|less|"
+    r"licen[cs]es?|publishers?|formats?|first|second|third|fourth|fifth|"
+    r"[0-9]+(?:st|nd|rd|th))"
+    rf"|(?:更早|較早|较早|更晚|較晚|较晚|更[新舊旧]|其他|其它|更多|"
+    rf"授[權权]|[許许]可(?:[證证])?|[發发][布佈][者方]|出版[商者]|格式|"
+    rf"第\s*{NUMBER_WORD}(?:[個个筆笔份項项])?)的?",
+    re.I,
+)
+
+
+def question_switch_target(request):
+    """Require a new searchable subject in an anchored follow-up question."""
+    target = question_switch_operand(request.query)
+    if not request.state.has_search or not target:
+        return None
+    target = cues._normalized(target)
+    for phrase in relative_literals(target):
+        target = target.replace(phrase, " ")
+    clauses = extract.query_clauses(target)
+    residual = comparison_subject(
+        " ".join(
+            clause
+            for clause in clauses
+            if not (
+                carries_time(clause)
+                or carries_formats(clause)
+                or clears_files(clause)
+            )
+        )
+    )
+    if (
+        unresolved_reference(residual)
+        or _RESULT_ATTRIBUTE.fullmatch(residual)
+        or is_result_reference(residual)
+        or qualifier_edit("改為" + residual, None)
+        or _RESULT_QUESTION.search(residual)
+        or places.filter_operand(target)
+        or places.ambiguous_area_operand(target)
+    ):
+        return None
+    subject = clean_subject(residual)
+    if subject.casefold() != request.state.topic.casefold() and (
+        cues.searchable_clue(subject)
+    ):
+        return subject
+    return None
 
 
 def clarified_switch(reply, request, calendar, clauses, literal_plan):

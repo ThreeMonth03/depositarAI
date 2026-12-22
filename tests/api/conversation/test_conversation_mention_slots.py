@@ -323,9 +323,9 @@ def api(request):
     return case
 
 
-def typed_turn(api, query, state, roles, **reply):
+def typed_turn(api, query, state, roles, *, pending=None, **reply):
     api.use_model_output(mention_roles=role_map(*roles), **reply)
-    result = api.send(query=query, state=state).json()
+    result = api.send(query=query, state=state, pending=pending).json()
     assert any(
         operation == "conversation_plan"
         for operation, _, _ in api.backend.calls

@@ -249,7 +249,8 @@ class SlotEdits:
             roles = {}
             for value in mention.values:
                 role, group = edits.get(value, (slot.role, None))
-                roles.setdefault(role, []).append(value)
+                effective = _grounded_member_role(role, slot.role)
+                roles.setdefault(effective, []).append(value)
                 if group:
                     withdrawals.append((mention.field, value, group))
             entries.extend(
@@ -296,6 +297,12 @@ class SlotEdits:
             overflow=tuple(overflow),
             format_withdrawals=frozenset(withdrawn),
         )
+
+
+def _grounded_member_role(role, proposed):
+    if role == "include_add" and proposed in _INCLUDE:
+        return proposed
+    return role
 
 
 def _permitted_withdrawals(previous, saved, output):
@@ -352,7 +359,11 @@ def apply_file_roles(previous, entries, condition, withdrawals=None):
         () if replace_include or not previous else previous.include
     )
     exclude = dict.fromkeys(previous.exclude if previous else ())
-    withdrawals = withdrawals or {}
+    exclusion_only = {
+        value
+        for value, group in (withdrawals or {}).items()
+        if group == "exclude"
+    }
     for values, role in entries:
         if role in _INCLUDE:
             include.update(dict.fromkeys(values))
@@ -361,7 +372,8 @@ def apply_file_roles(previous, entries, condition, withdrawals=None):
             _remove(include, values)
             exclude.update(dict.fromkeys(values))
         elif role == "withdraw":
-            _remove_withdrawn_files(include, exclude, values, withdrawals)
+            _remove(include, set(values) - exclusion_only)
+            _remove(exclude, values)
     if not (include or exclude):
         return None
     return condition(
@@ -374,15 +386,6 @@ def apply_file_roles(previous, entries, condition, withdrawals=None):
 def _remove(group, values):
     for value in values:
         group.pop(value, None)
-
-
-def _remove_withdrawn_files(include, exclude, values, groups):
-    for value in values:
-        group = groups.get(value)
-        if group != "exclude":
-            include.pop(value, None)
-        if group != "include":
-            exclude.pop(value, None)
 
 
 def apply_time_roles(previous, entries):
@@ -563,7 +566,7 @@ def _checked_file_mode(group, field, query):
 
 def _file_member_roles(slots, field, entries, blocked, previous):
     query = slots.query
-    optional = optional_members(query, field)
+    optional = optional_members(query, field, final_edits=True)
     subjects = format_subjects(query) if field == "formats" else ()
     required = (
         set((required_format_edit(query) or {}).get("values", ()))
@@ -966,7 +969,7 @@ def _file_satisfied(mention, role, condition, withdrawals=None):
     withdrawals = withdrawals or {}
     return all(
         (value not in include or withdrawals.get(value) == "exclude")
-        and (value not in exclude or withdrawals.get(value) == "include")
+        and value not in exclude
         for value in values
     )
 

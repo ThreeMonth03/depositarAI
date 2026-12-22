@@ -14,6 +14,7 @@ from ...shared.stages import (
     stage_status,
 )
 from .. import cues, extract, places
+from ..calendar import closed_range_edit
 from ..choice_grounding import (
     is_result_reference,
     names_result_subject,
@@ -38,6 +39,52 @@ from . import evidence as decision_evidence
 from . import language as language_check
 from . import place as place_check
 from . import topic as topic_check
+
+
+def switches_topic(request, clauses=None):
+    return (
+        not isinstance(request, ChoiceTurn)
+        and bool(request.state.has_search or request.pending)
+        and closed_range_edit(request.query, None) is None
+        and (
+            clauses.topic_switch is not None
+            if clauses is not None
+            else cues.switches_topic(request.query, request.state.topic or "")
+        )
+    )
+
+
+def ground_question_switch(output, request, *, scope_search):
+    if (
+        not scope_search
+        or isinstance(request, ChoiceTurn)
+        or not isinstance(output, dict)
+        or output.get("error")
+    ):
+        return output
+    action, reason = output.get("action"), output.get("reason")
+    topic = output.get("topic")
+    if not (
+        action == "clarify"
+        and reason == "missing_topic"
+        or action in {"new_search", "refine"}
+        and reason not in {"off_topic", "unsafe"}
+        and (not topic or topic == request.state.topic)
+    ):
+        return output
+    if not (target := topic_check.question_switch_target(request)):
+        return output
+    validate_proposal(output)
+    decisions = output.get("decisions")
+    return {
+        **output,
+        "action": "new_search",
+        "reason": "none",
+        "clarification": None,
+        "topic": target,
+        "topic_zh": None,
+        "decisions": {**decisions, "subject": None} if decisions else None,
+    }
 
 
 def recover_retained_switch(output, request, scope_search, clauses):

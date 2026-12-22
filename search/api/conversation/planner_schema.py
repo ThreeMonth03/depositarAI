@@ -167,6 +167,8 @@ def _mention_role_enum(mention, files):
         files.get(mention.field, {}).get(value, (None, None))[0]
         for value in mention.values
     }
+    if roles == {"include_add"}:
+        return ["include_add", "include_only"]
     if len(roles) == 1 and None not in roles:
         return list(roles)
     return list(mention.roles)

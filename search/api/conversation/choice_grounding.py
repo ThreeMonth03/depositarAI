@@ -253,7 +253,8 @@ def _ordered_options(text, options):
 _SWITCH_SEARCH = r"(?:find|(?:search|look) for|show(?: me)?)"
 _TOPIC_SWITCH = re.compile(
     rf"^(?:(?:(?:不要[這这][個个]了|先不(?:找|查|看)[^,，、。]+了)\s*[,，、。]\s*)?"
-    rf"(?:(?:那)?[請请]?\s*)(?:改[找查搜看]|[換换]找)\s*"
+    rf"(?:(?:那)?[請请]?\s*)(?:改(?:[為为](?:查[詢询]|搜[尋寻索]|查)"
+    rf"|成查|[找查搜看])|[換换]找)\s*"
     rf"|(?:please\s+)?(?:switch (?:over )?to|(?:search|look) instead for"
     rf"|instead,?\s+{_SWITCH_SEARCH})\s+)",
     re.I,
@@ -331,6 +332,20 @@ _INDEPENDENT = re.compile(
     r"^另(?:外|行)?查\s*",
     re.I,
 )
+
+
+_SWITCH_QUESTION = re.compile(
+    r"(?:那[麼么]?+\s*(?P<zh>.+?)\s*呢|(?:what|how) about\s+(?P<en>.+?))"
+    r"[?？]?",
+    re.I,
+)
+
+
+def question_switch_operand(query):
+    """Read a complete follow-up question with a possible new subject."""
+    if match := _SWITCH_QUESTION.fullmatch(query.strip()):
+        return (match["zh"] or match["en"]).strip()
+    return None
 
 
 def switch_operand(query):

@@ -27,6 +27,10 @@ FORMAT_FULL_NAMES = {
     "COMPRESSED QGIS PROJECT": "QGZ",
     "QGIS 壓縮專案": "QGZ",
     "QGIS 压缩项目": "QGZ",
+    "壓縮的 QGIS 專案": "QGZ",
+    "压缩的 QGIS 项目": "QGZ",
+    "QGIS 的壓縮專案": "QGZ",
+    "QGIS 的压缩项目": "QGZ",
     "MATLAB MAT FILE": "MAT",
     "MATLAB MAT 檔": "MAT",
     "MATLAB MAT 文件": "MAT",
@@ -80,8 +84,9 @@ FORMAT_SPECIFIER = re.compile(
 )
 _FORMAT_NAME_SPACING = re.compile(r"[-\s]+")
 FORMAT_WAIVER = (
-    r"lift format restrictions|(?:[檔档]案(?:格式)?|文件格式)\s*"
-    r"(?:[隨随]意|不拘)"
+    r"lift format restrictions|(?:[檔档]案(?:格式)?|文件格式|格式)\s*"
+    r"(?:[隨随]意|不拘)|什[麼么]格式都行|不限格式|any formats? works?"
+    r"|(?:file )?format doesn[’']t matter"
 )
 
 

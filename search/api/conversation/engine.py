@@ -48,7 +48,6 @@ from . import notices as condition_notices
 from .calendar import (
     calendar_text,
     closed_date_range,
-    closed_range_edit,
     corrected_pending,
     corrected_range_notice,
     uncertain_date_text,
@@ -76,6 +75,7 @@ from .check.file_polarity import (
     unnamed_file_negation,
     without_format_subjects,
 )
+from .check.format_members import ground_condition_only
 from .choice_grounding import resume_choice, unresolved_reference
 from .civil_dates import (
     CalendarText,
@@ -194,6 +194,7 @@ class PlanningInputs:
     calendar: CalendarText
     evidence: extract.TextEvidence
     slots: SlotEdits | None = None
+    question_switch: bool = False
 
     @cached_property
     def planner_text(self) -> extract.TextEvidence:
@@ -671,21 +672,8 @@ def _initial_condition_notices(request, reason, plan=None):
     ]
 
 
-def _switches_topic(request, clauses=None):
-    return (
-        not isinstance(request, ChoiceTurn)
-        and bool(request.state.has_search or request.pending)
-        and closed_range_edit(request.query, None) is None
-        and (
-            clauses.topic_switch is not None
-            if clauses is not None
-            else cues.switches_topic(request.query, request.state.topic or "")
-        )
-    )
-
-
 def _planner_context(request, calendar, clauses):
-    if _switches_topic(request, clauses):
+    if action_check.switches_topic(request, clauses):
         return {"pending": None}
     return {"pending": corrected_pending(request.pending, calendar)}
 
@@ -1161,7 +1149,7 @@ def _resumable(request: TurnRequest):
     """
     pending = request.pending
     if pending and (
-        _switches_topic(request)
+        action_check.switches_topic(request)
         or unresolved_reference(pending)
         or cues.read(pending).result_contents
     ):
@@ -1867,6 +1855,8 @@ async def _prepare_decided_plan(
         return plan
     text = inputs.evidence
     if not _read_value(text.clauses).titled_lookup:
+        if grounded := ground_condition_only(plan, request, text):
+            return grounded
         plan = files_check.condition_only_plan(plan, request)
     if plan.browse and not request.state.topic:
         return _apply_grounded_subject_and_place(plan, inputs.request)
@@ -1875,14 +1865,15 @@ async def _prepare_decided_plan(
             plan, request, text, _read_value(text.clauses)
         )
         plan = _keep_decided_operands(plan, legacy)
-    plan = _apply_grounded_subject_and_place(plan, inputs.request)
     clauses = _read_value(text.clauses)
+    plan = _apply_grounded_subject_and_place(plan, inputs.request)
     plan = await action_check.ground_search_action(
         plan,
         request,
         text,
         translate,
-        _switches_topic(request, clauses),
+        inputs.question_switch
+        or action_check.switches_topic(request, clauses),
         settings=settings,
     )
     if request.state.browse:
@@ -1899,7 +1890,7 @@ def _check_search_request(request, plan):
         isinstance(plan, TurnPlan)
         and isinstance(request, TurnRequest)
         and not isinstance(request, ChoiceTurn)
-        and bool(request.state.topic or _switches_topic(request))
+        and bool(request.state.topic or action_check.switches_topic(request))
         and plan.action == "new_search"
     )
     if switch_topic:
@@ -2188,6 +2179,11 @@ async def _plan(
             scope_search=scope_search,
         )
         slots = _proposal_slots(text, output, limits, request.state.formats)
+        grounded = action_check.ground_question_switch(
+            output, request, scope_search=scope_search
+        )
+        question_switch = grounded is not output
+        output = grounded
         if slots is None:
             output = action_check.recover_retained_switch(
                 output, request, scope_search, clauses
@@ -2197,7 +2193,7 @@ async def _plan(
             )
             if recovered:
                 return replace(recovered, evidence=evidence, raw_plan=raw_plan)
-        inputs = replace(inputs, slots=slots)
+        inputs = replace(inputs, slots=slots, question_switch=question_switch)
         plan, clue_notices = _checked_proposal(
             output,
             request,
@@ -2356,7 +2352,7 @@ def _search_instead(request, calendar, reason, response, *, notice=None):
         subjects, operands = _legacy_pending_clauses(request, operands)
     topic = extract.join_fallback_topic(subjects)
     if state.has_search:
-        if not (state.browse or _switches_topic(request)):
+        if not (state.browse or action_check.switches_topic(request)):
             topic = ""
         if reason == "reversed_time" and not calendar.assumed_range:
             calendar = replace(calendar, reason="ambiguous_time")

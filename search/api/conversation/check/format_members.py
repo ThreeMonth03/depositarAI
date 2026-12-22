@@ -433,6 +433,13 @@ _FILE_ONLY_WRAPPER = re.compile(
 def ground_condition_only(plan, request, text):
     if not request.state.has_search or request.pending:
         return None
+    subject = plan.decisions.subject if plan.decisions else None
+    if (
+        plan.action == "refine"
+        and not plan.topic
+        and (subject is None or subject.operation == "keep")
+    ):
+        return None
     values = explicit_only_formats(text.original_query)
     if not values or len(values) > MAX_FORMAT_VALUES:
         return None

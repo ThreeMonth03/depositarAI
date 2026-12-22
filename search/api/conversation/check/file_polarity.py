@@ -119,7 +119,7 @@ _DIRECT_END = re.compile(
 )
 _RESTATES = re.compile(
     r"(?:\b(?:only|just|use|keep|retain|include|want)\s+(?:the\s+)?|"
-    r"(?:[只僅仅](?:要|用|限|收)?|保留|[維维]持|改[要用]|使用)\s*)$",
+    r"(?:[只僅仅](?:要|用|限|收)?|保留|[維维]持|改[要用]|使用|包含)\s*)$",
     re.I,
 )
 _OPTIONAL = re.compile(
@@ -222,8 +222,17 @@ _TEXT_EXCLUDE = re.compile(
     r"^(?:exclude\b|without\b|don[’']t\s+use\b|排除|不含|不要|不[選选])",
     re.I,
 )
-_INCLUDE_WITHDRAWAL = re.compile(r"^lift\s+the\s+$|^取消\s*$", re.I)
+_ANY_WITHDRAWAL = re.compile(r"^lift\s+the\s+$|^取消\s*$", re.I)
 _EXCLUDE_WITHDRAWAL = re.compile(r"^stop\s+excluding\b|^撤[銷销]\s*$", re.I)
+_UNCERTAIN_FILE = re.compile(
+    r"(?:要不要|不要(?:排除|限制))\s*$"
+    r"|\b(?:with or without|can[’']t do without|not only)\s+$",
+    re.I,
+)
+_REPEATED_INCLUDE = re.compile(
+    r"\b(?:use|include|only)\s+(?:the\s+)?$|(?:使用|包含|只要|[僅仅]限)\s*$",
+    re.I,
+)
 _EXPLICIT_ONLY = re.compile(
     rf"only\s+{_FORMAT_LIST}|{_FORMAT_LIST}\s+only"
     rf"|(?:只要|[僅仅]限)\s*{_FORMAT_LIST}\s*的?",
@@ -240,10 +249,10 @@ def explicit_only_formats(query):
 
 
 def _named_withdrawal(cue, after):
-    if _INCLUDE_WITHDRAWAL.match(cue) and re.match(
+    if _ANY_WITHDRAWAL.match(cue) and re.match(
         r"\s*(?:restriction\b|格式限制)", after, re.I
     ):
-        return "include"
+        return "both"
     if _EXCLUDE_WITHDRAWAL.match(cue) and (
         cue.casefold().startswith("stop")
         or re.match(r"\s*(?:的\s*)?排除", after)
@@ -255,9 +264,7 @@ def _named_withdrawal(cue, after):
 def grounded_file_roles(query, field, *, pending=False):
     """Read only explicit, scoped edits for both the schema and Check."""
     _, _, edits = _read_file_polarities(query, field)
-    protected = optional_members(query, field)
-    if field == "formats":
-        protected.update(format_subjects(query))
+    protected = format_subjects(query) if field == "formats" else ()
     roles = {
         value: role
         for value, role in edits.items()
@@ -296,11 +303,27 @@ def _read_file_polarities(query, field):
         elif polarity == "keep":
             withdrawn.difference_update(values)
             negative.difference_update(values)
-        if cue or polarity:
-            edits.update(dict.fromkeys(values, role))
+        for value in values:
+            if _UNCERTAIN_FILE.search(before) or _OPTIONAL.search(before):
+                edits[value] = None
+            elif cue or polarity:
+                edits[value] = _latest_file_role(
+                    role, before, edits.get(value)
+                )
     if field == "extensions":
         negative.update(_suffix_exclusions(text, tokens))
     return negative, withdrawn, edits
+
+
+def _latest_file_role(role, before, earlier):
+    if (
+        role is None
+        and earlier
+        and (match := _REPEATED_INCLUDE.search(before))
+    ):
+        only = match[0].strip().lower() in {"only", "只要", "僅限", "仅限"}
+        return ("include_only" if only else "include_add", None)
+    return role
 
 
 def _file_polarity_event(cue, before, after, *, has_next):
@@ -409,10 +432,10 @@ _SUFFIX_PREFERENCE = re.compile(
 )
 
 
-def optional_members(query, field):
+def optional_members(query, field, *, final_edits=False):
     """Read optional or preferred operands without making them requirements."""
     text = file_evidence_text(query, field)
-    return {
+    members = {
         value
         for (start, _), values in _tokens(text, field)
         if _OPTIONAL.search(text, 0, start)
@@ -420,6 +443,9 @@ def optional_members(query, field):
         and _SUFFIX_PREFERENCE.search(text, 0, start)
         for value in values
     }
+    if final_edits and members:
+        members.difference_update(grounded_file_roles(query, field))
+    return members
 
 
 def _negated_complement(before, after):
