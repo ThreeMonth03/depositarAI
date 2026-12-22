@@ -46,7 +46,7 @@ _LEAD = re.compile(
     rf"(?:(?P<withdraw>{_WITHDRAW})|(?P<negative>{_NEGATIVE})|"
     r"(?P<ambiguous>\b(?:trade|clear)\b))"
     r"\s*(?:(?:the|my|any|all|of|against|on|for|to|only|files?|formats?|"
-    rf"extensions?|suffixes?|exclusion|{_RESTRICTION_EN})\s+|"
+    rf"extensions?|suffixes?|{_RESTRICTION_EN})\s+|"
     rf"(?:對|对|副[檔档]名|格式|{_RESTRICTION_ZH})\s*)*$",
     re.I,
 )

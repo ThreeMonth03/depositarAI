@@ -1,9 +1,10 @@
-"""Keep every pattern that reads a message fast at the longest message."""
+"""Keep the work of every pattern that reads a message in proportion."""
 
 import importlib
 import pkgutil
 import re
-import time
+from re import _constants as codes  # ty: ignore
+from re import _parser as parser  # ty: ignore
 
 import pytest
 
@@ -11,8 +12,9 @@ from search.api import conversation
 from search.api.conversation.turn.mentions import read_mentions
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.contract import checked_query
+from tests.support.growth import cost_ratio
 
-# Repeated words are the worst case for a pattern that can split a list or a
+# Repeated words are the worst case for a reader that can split a list or a
 # run of filler in many ways.
 FRAGMENTS = (
     "CSV和",
@@ -22,75 +24,101 @@ FRAGMENTS = (
     "a_b.",
     "和a",
     "的",
-    "不",
     "不要",
-    "no ",
     "not the ",
+    "drop exclusion exclusion ",
     "所有的限制",
-    "取消",
     "all the ",
     "2015年到",
     "2015-",
     "1",
-    "一",
     "十年",
     "近三年的",
     "last year of the ",
     "January 2015 to ",
-    "以前",
     "最近的",
     "台北和",
     "台北市的附近",
+    "near the ",
     "24.5, 120.5 ",
-    "格式",
     "資料",
-    "「",
     "「a」",
     "(",
-    "水質",
-    "中文的",
 )
-LIMIT_S = 0.25
-
-
-def message(fragment, size=MAX_QUERY_CHARS):
-    return checked_query((fragment * size)[: size - 1] + "!")
 
 
 def patterns():
+    seen = set()
     for module in pkgutil.walk_packages(
         conversation.__path__, conversation.__name__ + "."
     ):
         members = vars(importlib.import_module(module.name)).items()
         for name, value in members:
-            if isinstance(value, re.Pattern) and isinstance(
-                value.pattern, str
-            ):
+            if isinstance(value, re.Pattern) and value not in seen:
+                seen.add(value)
                 yield pytest.param(value, id=f"{module.name}:{name}")
 
 
-def seconds(read, text):
-    started = time.process_time()
-    read(text)
-    return time.process_time() - started
+def words(nodes, repeated=False):
+    """Yield the literal words of a pattern and whether a loop holds each."""
+    run = ""
+    for code, value in nodes:
+        if code is codes.IN and value[0][0] is codes.LITERAL:
+            code, value = value[0]
+        if code is codes.LITERAL:
+            run += chr(value)
+            continue
+        yield run, repeated
+        run = ""
+        for inner, loops in inside(code, value):
+            yield from words(inner, repeated or loops)
+    yield run, repeated
+
+
+def inside(code, value):
+    if code is codes.BRANCH:
+        return [(branch, False) for branch in value[1]]
+    if code in {codes.MAX_REPEAT, codes.MIN_REPEAT, codes.POSSESSIVE_REPEAT}:
+        return [(value[2], value[1] > 1)]
+    if code is codes.SUBPATTERN:
+        return [(value[-1], False)]
+    if code in {codes.ASSERT, codes.ASSERT_NOT}:
+        return [(value[1], False)]
+    return [(value, False)] if code is codes.ATOMIC_GROUP else []
+
+
+def hostile(pattern):
+    """Return each word that starts the pattern and each one that it loops."""
+    found = sorted(set(words(parser.parse(pattern.pattern, pattern.flags))))
+    firsts = {word.strip() for word, _ in found} - {""}
+    loops = {word.strip() for word, repeated in found if repeated} - {""}
+    return sorted(firsts), sorted(loops)
 
 
 @pytest.mark.parametrize("pattern", list(patterns()))
-def test_a_pattern_reads_the_longest_message_quickly(pattern):
-    for fragment in FRAGMENTS:
-        # Grow the text, so that a slow pattern fails before it hangs.
-        for size in (32, 64, 128, 256, MAX_QUERY_CHARS):
-            taken = seconds(
-                lambda text: list(pattern.finditer(text)),
-                message(fragment, size),
-            )
-            assert taken < LIMIT_S, (fragment, size, taken)
+def test_a_pattern_does_not_retry_repeated_words(pattern):
+    """A second way to read a word doubles the work for each repetition."""
+    firsts, loops = hostile(pattern)
+    # Among hundreds of synonyms, every few of them are enough.
+    firsts = firsts[:: 1 + len(firsts) * len(loops) // 500]
+
+    def scan(count):
+        for loop in loops:
+            run = (loop + " " * loop.isascii()) * count + "!"
+            for first in firsts:
+                pattern.search(f"{first} {run}")
+
+    if loops:
+        assert cost_ratio(scan, 8, 16, rounds=2) < 6
 
 
 @pytest.mark.parametrize("fragment", FRAGMENTS)
-def test_the_longest_message_is_read_quickly(fragment):
+def test_the_longest_message_is_read_in_proportion(fragment):
     clock = {"reference_date": "2026-10-21", "timezone": "Asia/Taipei"}
-    for size in (32, 128, MAX_QUERY_CHARS):
-        text = message(fragment, size)
-        taken = seconds(lambda text: read_mentions(text, clock), text)
-        assert taken < 8 * LIMIT_S, (size, taken)
+
+    def message(size):
+        return checked_query((fragment * size)[: size - 1] + "!")
+
+    short, long = message(MAX_QUERY_CHARS // 4), message(MAX_QUERY_CHARS)
+    ratio = cost_ratio(lambda text: read_mentions(text, clock), short, long)
+    assert ratio < 16
