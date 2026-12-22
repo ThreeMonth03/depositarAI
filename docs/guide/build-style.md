@@ -123,16 +123,14 @@ curl --disable --fail --silent --show-error --max-time 10 --max-filesize 1048576
 The extractor verifies each JAR against its own lock. Shared tool-installer
 edits leave the extractor recipe identity unchanged.
 
-`scripts/ci/remaining-install-sites.json` records inherited sites by path,
-command, fingerprint, count and planned removal phase. It is now empty. The
-document source download is not an install: the policy classifies it as a
-data fetch, matching its fixed curl arguments and the reviewed Python runner
-that validates the response and stores it in the document cache.
+The `lint` job rejects every install or download command outside the shared
+installers, and every version literal outside its owner file. There is no list
+of exceptions. The document source download is not an install: the policy
+classifies it as a data fetch, matching its fixed curl arguments and the
+reviewed Python runner that validates the response and stores it in the
+document cache.
 The hosted handbook uses `scripts/ci/docs-env.sh` to install the locked
 `docs` profile.
-When you remove a retained command, run
-`python3 -m scripts.ci.install_policy --prune` from the repository root.
-The check rejects growth and stale entries.
 
 ## Images
 
@@ -148,7 +146,7 @@ Context and target come from the build recipe.
 | Template | Current rule | 目前規則 |
 | --- | --- | --- |
 | Base image | Put the tag and digest in a literal `FROM … AS name-base`. Later stages refer to that alias, as the API's `runtime` stage refers to `python-base`. | 在字面 `FROM … AS name-base` 指令中指定標籤與摘要。後續階段引用該別名，例如 API 的 `runtime` 使用 `python-base`。 |
-| Installer | Use the shared installer when the image already integrates it. The CI image calls `install-ci-image-tools.sh`, which invokes the verified standalone tool installers. The remaining image install commands are tracked in `remaining-install-sites.json`. | 映像已接入共用安裝程式時，請沿用該入口。CI 映像呼叫 `install-ci-image-tools.sh`，再由它呼叫會驗證下載檔的獨立工具安裝程式。其餘映像安裝指令記錄於 `remaining-install-sites.json`。 |
+| Installer | Use the shared installer when the image already integrates it. The CI image calls `install-ci-image-tools.sh`, which invokes the verified standalone tool installers. `lint` rejects any other direct install command. | 映像已接入共用安裝程式時，請沿用該入口。CI 映像呼叫 `install-ci-image-tools.sh`，再由它呼叫會驗證下載檔的獨立工具安裝程式。`lint` 不接受其他直接安裝的指令。 |
 | Runtime user | Set a numeric non-root `USER` in the shipped stage or inherit it from an earlier stage. For example, the API ends with `USER 1000:1000`. | 在交付階段設定非 root 的數字 `USER`，或從先前階段繼承。例如 API 以 `USER 1000:1000` 結尾。 |
 | Labels | Keep the existing labels for the image's role. The API, web, web-nginx and reranker use `org.opencontainers.image.revision=$SOURCE_REVISION`. The CI image uses `org.opencontainers.image.source`. Preserve each role's existing `io.depositar.ai.*.version` contract labels. | 保留各映像角色現有的標籤。API、web、web-nginx 與 reranker 使用 `org.opencontainers.image.revision=$SOURCE_REVISION`。CI 映像使用 `org.opencontainers.image.source`。各角色現有的 `io.depositar.ai.*.version` 契約標籤也須保留。 |
 
@@ -175,15 +173,32 @@ base-image update because the edits change the catalog backend and document
 extractor identities, respectively, and fix Redis when its data volume
 ownership changes.
 
-For the four sealed runtime recipes in `search/operations/image_recipes.py`,
-the structural check compares the ordered external stage aliases and image
+The conversation API, web, reranker and web-nginx images are sealed: a release
+builds them from a private copy of their committed inputs. Each image's
+`Dockerfile.dockerignore` owns its file set, and
+`search/operations/image_recipes.py` applies the rules to the tracked files.
+After the leading `**`, a rule admits one named file or every file of one type
+in one directory, such as `!search/web/*.py`. A rule without `!` leaves a file
+out again. Only the exclusion of test files, such as `**/test_*.py`, covers
+every directory. The last matching rule decides, as in Docker.
+
+- A new module in a package admitted by pattern needs no edit.
+- A new package, file type or top-level file stays out until a rule admits it.
+- The web image borrows modules from API, catalog and operator packages. Its
+  ignore file names each one because the rest of those packages needs
+  dependencies that the web image lacks. Add the module there when web code
+  starts to import it. `tests/deployment/images/test_image_import_closure.py`
+  fails when a shipped file imports a module that its image lacks, including
+  an import inside a function.
+- A rule that admits nothing fails, so remove it with its last file.
+
+The structural check also compares the ordered external stage aliases and image
 repositories with the recipe and uses `search/operations/dockerfile.py` to
-check `COPY` and `ADD` sources against the declared inputs. For example, a
+check `COPY` and `ADD` sources against the image's files. For example, a
 tag or digest bump for the web image's `web-python-base` keeps its stage
-identity, while adding an undeclared file or changing the base repository
+identity, while copying a missing file or changing the base repository
 fails. `tests/deployment/payload/test_source_bundle.py` exercises those cases.
-The API still byte-pins its pattern-based ignore file, and the frozen
-catalog recipe inputs keep their separate byte pins.
+The frozen catalog recipe inputs keep their separate byte pins.
 
 The Python image lock check compares distributions on the isolated import path
 of the interpreter used by the service or probe. Trivy inventories the whole
@@ -276,12 +291,8 @@ and composite-action steps at five lines, with a separate 15-line limit
 for workflow YAML. The manifest test still requires one line for shell
 check steps. Dockerfile `RUN` heredocs use the separate Dockerfile test.
 
-`scripts/ci/programs-in-strings.json` records retained snippets by path,
-kind, fingerprint and count, plus existing lint findings. Prune occurrences
-and findings as they disappear. The check compares both against the base
-and runs static checks on retained snippets.
-`tests/ci/test_programs_in_strings.py` exercises the detectors and
-the shrink-only baseline.
+The check accepts no exceptions. `scripts/ci/programs-in-strings.md`
+describes what it detects.
 
 ## Local and hosted CI
 
@@ -445,9 +456,10 @@ eligible line from its combined coverage.
 ### Python size and changed-line checks
 
 The `lint` lane runs these checks. Use `make ci-dev LANES=lint` to run them
-locally. The comparison base is the point where your branch left
-`origin/main` locally and the PR base SHA on GitHub. To reproduce a specific
-comparison, set `CI_DEV_BASE` to its commit.
+locally. They compare your branch with the point where it left `origin/main`
+locally, with the PR base SHA for a pull request, and with the previous tip for
+a push to `main`. To reproduce a specific comparison, set `CI_DEV_BASE` to its
+commit.
 
 - Complexipy limits cognitive complexity to 15 per Python function.
   Extract an independent decision into a helper or use guard clauses to
@@ -477,9 +489,13 @@ comparison, set `CI_DEV_BASE` to its commit.
   selection and rule exclusions live in
   `scripts/ci/ruff-changed.toml`.
 
-The cognitive-complexity and module-length baselines record inherited
-scores and line counts. Lower the recorded value when an entry shrinks
-and remove it once it meets the limit. CI rejects new or growing debt.
+The cognitive-complexity, module-length and signature checks compare the files
+that changed since the merge base, following Git renames. A function or module
+over its limit may keep or reduce its size. It fails if it grows, even when
+another one shrinks, and a new or renamed function over the limit fails. A
+missing merge base also fails. A clean checkout of `main` compared with itself
+has no changes to judge, so the checks print the number of files compared and
+pass.
 
 ## Adding something new
 

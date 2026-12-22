@@ -13,7 +13,6 @@ from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from fnmatch import fnmatchcase
 from io import BytesIO
-from pathlib import Path
 
 import tomllib
 import yaml
@@ -23,12 +22,9 @@ from scripts.ci import (
     chart_scan,
     container_scan,
     dependency_versions,
-    duplication,
     image_python_lock,
-    programs_in_strings,
     public_text,
     python_audit,
-    python_size,
 )
 from scripts.ci.duplication import renamed_paths
 from scripts.ci.exception_debt import debt_keys, exact, require
@@ -61,7 +57,6 @@ INLINE = re.compile(
     r"yamllint\s+disable(?:-line)?|nosec|pragma:\s*no cover)\b(.*)"
 )
 CHART_PROFILES = re.compile(r"^(?:k3s|observability) ([a-z0-9-]+)\b", re.M)
-SHELL_LIMIT = 100
 TIMED_SOURCES = {
     "ci-platform",
     "container",
@@ -221,32 +216,6 @@ def platform_entries(
         check_renewal(row, previous.get(key, {}))
 
 
-def embedded_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    base: str | None,
-    strict: bool,
-) -> Iterator[Entry]:
-    review = source_review(repo, source, today, base, strict)
-    listed = programs_in_strings.read_baseline(repo.read(source.path))
-    inherited = (
-        programs_in_strings.inherited(repo.root, base, listed)
-        if base
-        else listed
-    )
-    snippets = list(programs_in_strings.inventory(repo.root))
-    errors = programs_in_strings.ratchet(snippets, listed, inherited)
-    require(not errors, "\n".join(errors))
-    for key, entry in listed.items():
-        yield Entry(
-            f"{key.path} {key.kind} {key.sha256}",
-            review.issue,
-            review.expires,
-            entry.count,
-        )
-
-
 def zizmor_entries(
     repo: Repository, source: Source, rows, review: Entry
 ) -> Iterator[Entry]:
@@ -325,8 +294,7 @@ def baseline(
         require(type(count) is int and count > 0, "provide a positive count")
         check_debt_target(repo, source.name, path, key)
         current[path, key] += count
-        visible_count = 1 if key == "shell ceiling" else count
-        yield Entry(f"{path} {key}".strip(), source.issue, count=visible_count)
+        yield Entry(f"{path} {key}".strip(), source.issue, count=count)
     if base:
         previous = Counter()
         moved = renamed_paths(repo.root, base)
@@ -336,31 +304,15 @@ def baseline(
         )
         for path, key, count in debt_keys(source.name, blob):
             previous[moved.get(path, path), key] += count
-        added = current - previous
-        if added:
-            require(
-                source.name == "jscpd"
-                and duplication.is_expansion_base(repo.root, base)
-                and all(
-                    duplication.is_expanded_scope(Path(path))
-                    for path, _ in added
-                ),
-                "baseline grew; fix the new debt",
-            )
+        require(current <= previous, "baseline grew; fix the new debt")
 
 
 def check_debt_target(
     repo: Repository, name: str, path: str, key: str
 ) -> None:
     if path:
-        selector = path.removeprefix(".github/") if name == "jscpd" else path
-        exact(selector)
+        exact(path)
         require(path in repo.paths, f"stale baseline path {path}; remove it")
-    if name == "layout" and key == "shell ceiling":
-        require(
-            len(repo.read(path).splitlines()) > SHELL_LIMIT,
-            f"stale shell ceiling for {path}; remove it",
-        )
     if name == "import-linter":
         require(
             key in imports(repo.text(path)),
@@ -748,29 +700,12 @@ def verify_scope(repo: Repository, name: str, key: str) -> None:
 
 
 def debt_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    base: str | None,
-    strict: bool,
+    repo: Repository, source: Source, base: str | None
 ) -> Iterator[Entry]:
-    if source.name in python_size.GATES:
-        return size_entries(repo, source)
-    if source.name == "embedded-programs":
-        return embedded_entries(repo, source, today, base, strict)
     if source.name == "dockerfile-style":
         # The lint lane also checks live findings and first-time adoption.
         return baseline(repo, source, None)
     return baseline(repo, source, base)
-
-
-def size_entries(repo: Repository, source: Source) -> Iterator[Entry]:
-    gate = python_size.GATES[source.name]
-    entries = python_size.read_baseline(repo.read(source.path), gate)
-    for path, rows in entries.items():
-        check_debt_target(repo, source.name, path, "")
-        for name in rows:
-            yield Entry(f"{path} {name}", source.issue)
 
 
 def entries_for(
@@ -808,7 +743,7 @@ def entries_for(
     if name == "gitleaks":
         return gitleaks_entries(repo, source)
     if source.kind == DEBT:
-        return debt_entries(repo, source, today, base, strict)
+        return debt_entries(repo, source, base)
     require(
         name
         in {
@@ -854,8 +789,6 @@ def load_sources(repo: Repository) -> list[Source]:
                 row.path == dependency_versions.PYTHON_LOCK,
                 "use the repository Python dependency lock",
             )
-        if row.name == "embedded-programs":
-            require(row.kind == DEBT, "classify embedded programs as debt")
         if row.kind == POLICY and row.name not in {"noqa", "eslint-disable"}:
             require(reason(row.reason), f"{row.name}: add a policy reason")
         if row.path != ".":

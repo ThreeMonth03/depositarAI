@@ -1,39 +1,38 @@
 **
-# Limit the context to API sources. Docker reads this recipe separately.
-!search/
+# This file owns the API image's file set (search/operations/image_recipes.py).
+# A pattern ships every file of one type in one directory, so a new module in
+# a listed package needs no edit and a new package stays out until listed.
+!search/*.py
+!search/api/*.py
+!search/api/conversation/*.py
+!search/api/conversation/check/*.py
+!search/api/conversation/execute/*.py
+!search/api/conversation/overview/*.py
+!search/api/retrieval/*.py
+!search/api/shared/*.py
+!search/catalog/*.py
+!search/catalog/geo_data/*.b85
+!search/catalog/geo_data/*.json
+!search/catalog/region_data/*.tsv
+!search/http/*.py
+!search/planning/*.py
+!search/reranker/*.py
+!search/transport/*.py
 
-# Local files, test fixtures and evaluation data.
-**/.*
-**/__pycache__
-**/*.py[cod]
-**/*.md
-**/tests
-**/test_*.py
-**/fixtures
-**/testdata
-**/eval
-**/evaluation
-search/data
-search/models
-search/secrets
-
-!dependencies/pyproject.toml
-!dependencies/uv.lock
-
-# Build tools, release diagnostics and code owned by other images.
-search/catalog/build
+# This module needs the catalog build package, which stays out of the image.
 search/catalog/geometry_budget.py
-search/quality
-search/trace
-search/web
 
 # The release readiness probe and its package initializers.
-search/operations/**
 !search/operations/__init__.py
-!search/operations/shared/
-search/operations/shared/**
 !search/operations/shared/__init__.py
 !search/operations/shared/runtime_probe.py
+
+# Build inputs.
+!dependencies/pyproject.toml
+!dependencies/uv.lock
 !scripts/ci/install-os-packages.sh
-!scripts/ci/os-packages/bookworm.packages
 !scripts/ci/install_python_profile.py
+!scripts/ci/os-packages/bookworm.packages
+
+# Test files stay out of every directory.
+**/test_*.py

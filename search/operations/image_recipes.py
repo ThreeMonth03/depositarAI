@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
+from collections import defaultdict
 from typing import NamedTuple
 
 from search.operations import dockerfile
@@ -19,6 +23,13 @@ APISIX_IMAGE = (
 ANUBIS_IMAGE = (
     "ghcr.io/techarohq/anubis:v1.29.0@sha256:"
     "cb7de96564da9b3f9de363af9f931ac7cb4cbc02243befc58387e31745b96e27"
+)
+# One named file, or "*.type" for the files of one type in one directory. Only
+# the exclusion of test files covers every directory.
+CONTEXT_RULE = re.compile(
+    r"!?(?:(?!\.\.?/)[.a-zA-Z0-9_-]+/)+"
+    r"(?:(?!\.\.?$)[.a-zA-Z0-9_-]+|\*(?:\.[a-zA-Z0-9_-]+)+)"
+    r"|\*\*/(?:test_\*\.py|\*\.(?:spec|test)\.\*)"
 )
 
 
@@ -35,139 +46,19 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
-def _paths(prefix, names):
-    return frozenset(prefix + name for name in names.split())
-
-
-COMMON = _paths(
-    "search/",
-    "__init__.py serialization.py secrets.py transport/__init__.py "
-    "transport/http.py transport/version.py transport/concurrency.py "
-    "model_policy.py scope.py eligibility.py",
-)
-HTTP = _paths(
-    "search/http/",
-    "__init__.py abuse.py app_events.py application.py body.py responses.py "
-    "settings.py views.py",
-)
-CATALOG_QUERY = _paths(
-    "search/catalog/",
-    "__init__.py errors.py formats.py policy.py query.py resources.py",
-)
-CATALOG_RETRIEVAL = _paths(
-    "search/catalog/",
-    "bundle.py codec.py embedding.py geometry_limits.py index_name.py "
-    "metadata.py regions.py spatial.py",
-)
-AREA_TABLES = _paths(
-    "search/catalog/geo_data/",
-    "areas.json regions.json boundaries-0.json.gz.b85",
-)
-API = (
-    _paths(
-        "search/api/",
-        "__init__.py worker.py",
-    )
-    | _paths(
-        "search/api/conversation/",
-        "__init__.py app.py calendar.py calendar_cache.py calendar_eras.py "
-        "calendar_masking.py calendar_ranges.py catalog_answers.py "
-        "catalog_edits.py choice_grounding.py civil_dates.py commit.py "
-        "condition_edits.py condition_limits.py cues.py decisions.py "
-        "disclosure.py engine.py "
-        "english_regions.py "
-        "extract.py file_edits.py file_grounding.py mention_edits.py "
-        "mention_read.py mention_slots.py notice_codes.py "
-        "notices.py periods.py place_names.py places.py planner_models.py "
-        "planner_schema.py "
-        "propose.py public_replies.py rules.py territory_names.py "
-        "time.py translation.py turn_replies.py wire_types.py worker.py",
-    )
-    | _paths(
-        "search/api/conversation/check/",
-        "__init__.py action.py evidence.py file_polarity.py files.py "
-        "format_members.py language.py language_cues.py place.py "
-        "time.py time_cues.py topic.py",
-    )
-    | _paths(
-        "search/api/conversation/execute/",
-        "__init__.py resources.py search.py shown_record.py",
-    )
-    | _paths(
-        "search/api/conversation/overview/",
-        "__init__.py evidence.py reply.py sentences.py",
-    )
-    | _paths(
-        "search/api/retrieval/",
-        "__init__.py engine.py index.py metadata.py pipeline.py query.py "
-        "ranking.py results.py schemas.py worker.py",
-    )
-    | _paths(
-        "search/api/shared/",
-        "__init__.py admission.py backend.py backend_contract.py catalog.py "
-        "catalog_limits.py config.py dates.py "
-        "identifiers.py middleware.py model_slots.py model_transport.py "
-        "peers.py readiness.py schemas.py stages.py stage_contract.py",
-    )
-)
-PLANNING = _paths(
-    "search/planning/",
-    "__init__.py clock.py conditions.py contract.py index_filters.py model.py "
-    "predicates.py",
-)
-RERANKER_PY = _paths(
-    "search/reranker/", "__init__.py contract.py model.py server.py"
-)
-API_PATTERNS = (
-    "search/http/*.py",
-    "search/transport/*.py",
-    "search/api/*.py",
-    "search/api/conversation/*.py",
-    "search/api/conversation/check/*.py",
-    "search/api/conversation/execute/*.py",
-    "search/api/conversation/overview/*.py",
-    "search/api/retrieval/*.py",
-    "search/api/shared/*.py",
-    "search/planning/*.py",
-    "search/reranker/*.py",
-)
-
 OS_INSTALLER = "scripts/ci/install-os-packages.sh"
 OS_PACKAGE_DIR = "scripts/ci/os-packages/"
 
 
-# The reviewed closure includes the COPY inputs and pinned bases.
+# Each Dockerfile's ignore file owns the image's file set. It admits whole
+# packages with one pattern per file type and other files by name.
 RECIPES = {
     "conversation-api": {
         "dockerfile": "deploy/docker/api/Dockerfile",
-        # The API ignore has broad patterns; its exact semantics are reviewed.
-        "dockerignore_sha256": "f5d824f0a34e7ff194d37d9c44ac41cc"
-        "93d9f9de8540524f816ad019b45c10d0",
         "base_stages": (
             ("uv-base", "ghcr.io/astral-sh/uv"),
             ("python-base", "python"),
         ),
-        "inputs": COMMON
-        | HTTP
-        | CATALOG_QUERY
-        | CATALOG_RETRIEVAL
-        | AREA_TABLES
-        | {"search/catalog/region_data/places.tsv"}
-        | API
-        | PLANNING
-        | RERANKER_PY
-        | {
-            "dependencies/pyproject.toml",
-            "dependencies/uv.lock",
-            "scripts/ci/install_python_profile.py",
-            "search/operations/__init__.py",
-            "search/operations/shared/__init__.py",
-            "search/operations/shared/runtime_probe.py",
-            "search/request_policy.py",
-            OS_INSTALLER,
-            "scripts/ci/os-packages/bookworm.packages",
-        },
-        "patterns": API_PATTERNS,
     },
     "web": {
         "dockerfile": "deploy/docker/web/Dockerfile",
@@ -267,37 +158,79 @@ class ImageRecipeError(ValueError):
     """A reviewed build context inventory could not be resolved."""
 
 
-def inventory_paths(raw):
-    """Read a deny-all inventory containing only literal file exceptions."""
+def tracked_files():
+    """List the checkout's Git index, which leaves out untracked files."""
     try:
-        patterns = [
+        listing = subprocess.run(
+            ["git", "-C", str(dockerfile.ROOT), "ls-files", "-z"],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        raise ImageRecipeError("tree_unavailable") from None
+    return os.fsdecode(listing).split("\0")[:-1]
+
+
+def _context_rules(raw):
+    """Read a deny-all ignore file as ordered (admitted, pattern) rules.
+
+    A rule names one file, or every file of one type in one directory. New
+    packages therefore stay out of an image until its ignore file names them.
+    """
+    try:
+        lines = [
             line
             for line in raw.decode("ascii").split("\n")
             if line and not line.startswith("#")
         ]
     except (AttributeError, UnicodeError):
         raise ImageRecipeError("inventory_invalid") from None
-    if not patterns or patterns[0] != "**":
+    if (
+        lines[:1] != ["**"]
+        or len(lines) == 1
+        or len(set(lines)) != len(lines)
+        or not all(CONTEXT_RULE.fullmatch(line) for line in lines[1:])
+    ):
         raise ImageRecipeError("inventory_invalid")
-    paths = set()
-    for pattern in patterns[1:]:
-        if (
-            re.fullmatch(r"!(?:[.a-zA-Z0-9_-]+/)+[.a-zA-Z0-9_-]+", pattern)
-            is None
-        ):
-            raise ImageRecipeError("inventory_invalid")
-        path = pattern[1:]
-        if len(path) > 255 or any(
-            part in {".", ".."} for part in path.split("/")
-        ):
-            raise ImageRecipeError("path_invalid")
-        paths.add(path)
-    if not paths or len(paths) != len(patterns) - 1:
-        raise ImageRecipeError("inventory_invalid")
-    return frozenset(paths)
+    return [
+        (line.startswith("!"), line.removeprefix("!")) for line in lines[1:]
+    ]
 
 
-def _resolve_recipe(recipe, read_source):
+def _context_files(rules, tracked):
+    """Apply the rules in order; the last match decides, as in Docker."""
+    names = defaultdict(list)
+    for path in tracked:
+        directory, _, name = path.rpartition("/")
+        names[directory].append(name)
+    selected = set()
+    for admitted, pattern in rules:
+        directory, _, name = pattern.rpartition("/")
+        directories = names if directory == "**" else (directory,)
+        matched = {
+            parent + "/" + candidate
+            for parent in directories
+            for candidate in fnmatch.filter(names[parent], name)
+        }
+        if admitted and not matched:
+            raise ImageRecipeError("copy_closure_incomplete")
+        selected = selected | matched if admitted else selected - matched
+    return frozenset(selected)
+
+
+def _check_listed_inputs(recipe, tracked):
+    """Refuse a file that an old recipe's patterns admit but it omits."""
+    for path in tracked:
+        if path not in recipe["inputs"] and any(
+            path.count("/") == pattern.count("/")
+            and fnmatch.fnmatchcase(path, pattern)
+            for pattern in recipe["patterns"]
+        ):
+            raise ImageRecipeError("unreviewed_copy_input")
+
+
+def _resolve_recipe(recipe, read_source, tracked):
     path = recipe["dockerfile"]
     ignore = path + ".dockerignore"
     raw = read_source(path)
@@ -306,18 +239,25 @@ def _resolve_recipe(recipe, read_source):
         path: hashlib.sha256(raw).hexdigest(),
         ignore: hashlib.sha256(raw_ignore).hexdigest(),
     }
-    # Honor the Dockerfile byte pins in historical recipe revisions.
+    # Honor the byte pins and input lists in historical recipe revisions.
     for file, key in (
         (path, "dockerfile_sha256"),
         (ignore, "dockerignore_sha256"),
     ):
         if key in recipe and digests[file] != recipe[key]:
             raise ImageRecipeError("recipe_unreviewed")
-    if "inputs" not in recipe:
+    if "inputs" in recipe:
+        _check_listed_inputs(recipe, tracked)
+    else:
+        rules = _context_rules(raw_ignore)
         recipe = {
             **recipe,
-            "inputs": inventory_paths(raw_ignore),
-            "patterns": (),
+            "inputs": _context_files(rules, tracked),
+            "patterns": tuple(
+                pattern
+                for admitted, pattern in rules
+                if admitted and "*" in pattern
+            ),
         }
     if "base_stages" in recipe:
         recipe = {**recipe, "bases": _reviewed_bases(raw, recipe)}
@@ -344,14 +284,20 @@ def _checkout_source(path):
     return (dockerfile.ROOT / path).read_bytes()
 
 
-def reviewed_recipes(recipes=None, *, read_source=None):
-    """Resolve recipe inputs and verify the Dockerfile against its policy."""
+def reviewed_recipes(recipes=None, *, read_source=None, tracked=None):
+    """Resolve recipe inputs and verify the Dockerfile against its policy.
+
+    The checkout supplies the sources and tracked paths by default. A caller
+    planning another revision passes both from that revision's Git tree.
+    """
     if recipes is None:
         recipes = RECIPES
     if read_source is None:
         read_source = _checkout_source
+    if tracked is None:
+        tracked = tracked_files()
     return {
-        name: _resolve_recipe(recipe, read_source)
+        name: _resolve_recipe(recipe, read_source, tracked)
         for name, recipe in recipes.items()
     }
 

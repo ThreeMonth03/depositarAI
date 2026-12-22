@@ -34,24 +34,6 @@ kind = "confirmed false positive"
 issue = 913
 
 [[source]]
-name = "layout"
-path = "tests/ci/scripts_layout.toml"
-kind = "debt baseline"
-issue = 838
-
-[[source]]
-name = "jscpd"
-path = "scripts/ci/jscpd/baseline.json"
-kind = "debt baseline"
-issue = 838
-
-[[source]]
-name = "typecheck"
-path = ".basedpyright/baseline.json"
-kind = "debt baseline"
-issue = 894
-
-[[source]]
 name = "eslint-bulk"
 path = "web/eslint-suppressions.json"
 kind = "debt baseline"
@@ -222,17 +204,6 @@ name = "python-audit"
 path = "scripts/ci/python-audit-allowlist.json"
 kind = "temporary risk acceptance"
 issue = 956
-
-[[source]]
-name = "embedded-programs"
-path = "scripts/ci/programs-in-strings.json"
-kind = "debt baseline"
-issue = 913
-[source.review]
-owner = "ThreeMonth03"
-reviewed = "2026-12-18"
-expires = "2027-01-17"
-reason = "Review the inherited snippets on a fixed schedule while the shrink-only ratchet remains in force."
 
 [[source]]
 name = "zizmor: ignore"
@@ -420,15 +391,3 @@ kind = "temporary risk acceptance"
 issue = 913
 # Review keys bind one PR number and source path to the exact Git blob.
 [source.reviews]
-
-[[source]]
-name = "cognitive-complexity"
-path = "scripts/ci/cognitive-complexity-baseline.json"
-kind = "debt baseline"
-issue = 913
-
-[[source]]
-name = "module-length"
-path = "scripts/ci/module-length-baseline.json"
-kind = "debt baseline"
-issue = 913

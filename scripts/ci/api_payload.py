@@ -19,11 +19,11 @@ def collect():
 
 
 def verify():
-    from search.operations.image_recipes import RECIPES
+    from search.operations.image_recipes import reviewed_recipes
 
     expected = {
         "/app/" + path
-        for path in RECIPES["conversation-api"]["inputs"]
+        for path in reviewed_recipes()["conversation-api"]["inputs"]
         if path.startswith("search/")
     } | {"/tmp/api.lock"}
     actual = set(json.load(sys.stdin))

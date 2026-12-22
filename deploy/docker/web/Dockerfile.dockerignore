@@ -1,16 +1,12 @@
 **
-!dependencies/pyproject.toml
-!dependencies/uv.lock
-# The build context and committed-source inventory.
+# This file owns the web image's file set (search/operations/image_recipes.py).
+# The image owns these packages and ships every module in them.
+!search/http/*.py
+!search/web/*.py
+
+# The other packages belong to the API, the catalog or operators. The web image
+# borrows only the modules it imports; list a new one here when it needs it.
 !search/__init__.py
-!search/http/__init__.py
-!search/http/abuse.py
-!search/http/app_events.py
-!search/http/application.py
-!search/http/body.py
-!search/http/responses.py
-!search/http/settings.py
-!search/http/views.py
 !search/serialization.py
 !search/secrets.py
 !search/transport/__init__.py
@@ -76,20 +72,13 @@
 !search/trace/files.py
 !search/trace/store.py
 !search/trace/worker.py
-!search/web/__init__.py
-!search/web/app.py
-!search/web/site_notice.py
-!search/web/trace.py
-!search/web/turn.py
-!search/web/identity.py
-!search/web/interactions.py
-!search/web/sessions.py
-!search/web/redis_sessions.py
-!search/web/session_limits.py
-!search/web/upstream.py
-!search/web/origin.py
-!search/web/public_reply.py
-!search/web/public_models.py
+
+# Build inputs.
 !scripts/ci/install-os-packages.sh
 !scripts/ci/os-packages/bookworm.packages
 !scripts/ci/install_python_profile.py
+!dependencies/pyproject.toml
+!dependencies/uv.lock
+
+# Test files stay out of every directory.
+**/test_*.py

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from scripts.ci.python_functions import Definition, functions
 from scripts.ci.python_size import (
-    ROOTS,
+    changed_sources,
     comparison_base,
     git,
     python_paths,
@@ -21,30 +21,6 @@ from scripts.ci.python_size import (
 
 RULE = "PLR0913"
 MAX_ARGS = 7
-
-
-def changed_sources(repo: Path, base: str) -> dict[str, str]:
-    """Map changed Python paths to their base paths, following Git renames."""
-    diff = git(
-        repo,
-        "diff",
-        "--no-ext-diff",
-        "--name-status",
-        "--find-renames",
-        "--diff-filter=AMRT",
-        "-z",
-        base,
-        "--",
-        *ROOTS,
-    )
-    fields = iter(os.fsdecode(diff).split("\0")[:-1])
-    sources = {}
-    for status in fields:
-        before = next(fields)
-        after = next(fields) if status.startswith("R") else before
-        if after.endswith(".py"):
-            sources[after] = before
-    return sources
 
 
 def argument_count(node: Definition) -> int:

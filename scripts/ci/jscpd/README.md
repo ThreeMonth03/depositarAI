@@ -21,19 +21,11 @@ names and line ranges for new occurrences that overlap added lines in
 
 To run the check, commit your work and run `make ci-dev LANES=duplication`.
 
-`baseline.json` records the reviewed count of occurrences for each path and
-SHA-256 of the matched text after trimming line edges and dropping blank lines.
-Existing occurrences can move down or up as unrelated lines change. A pasted
-occurrence matching a listed block still fails, including within the same file.
-The scope expansion seeds entries for clones already present in the merge base
-under the legacy scanner. Once the expanded scanner is on the base branch, CI
-rejects new entries and count increases in every scope.
-
-After you remove a clone, drop its entry from the baseline and commit the diff.
-Pruning changes a file in your checkout, so it runs on your machine with
-Node 24 and Python 3.12 or newer.
-
-```sh
-bash scripts/ci/install-npm.sh scripts/ci/jscpd
-python3 -I -S -B scripts/ci/duplication.py --base origin/main --prune
-```
+The check scans the merge base too and compares the number of occurrences for
+each path and SHA-256 of the matched text, after trimming line edges and
+dropping blank lines. An occurrence that the merge base already has can move
+down or up as unrelated lines change, and it follows its file through a Git
+rename. A pasted occurrence fails even when it matches an inherited block in
+the same file, and removing one clone makes no room for another. A missing
+merge base fails. On a clean checkout of `main` compared with itself, no line
+is added and nothing can fail.

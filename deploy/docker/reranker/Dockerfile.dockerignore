@@ -6,11 +6,11 @@
 !search/__init__.py
 !search/serialization.py
 !search/secrets.py
-!search/reranker/__init__.py
-!search/reranker/contract.py
-!search/reranker/model.py
-!search/reranker/server.py
+!search/reranker/*.py
 !search/catalog/__init__.py
 !search/catalog/resources.py
 !scripts/ci/install-os-packages.sh
 !scripts/ci/os-packages/noble.packages
+
+# Test files stay out of every directory.
+**/test_*.py

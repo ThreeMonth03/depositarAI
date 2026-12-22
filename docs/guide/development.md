@@ -260,17 +260,12 @@ whole tree. Start it from a clean commit, with the web packages installed.
 files in each commit, using the active environment. It finds simple mistakes
 early and does not replace the `lint` lane.
 
-The `python-types` lane checks `search/` and `scripts/` with Basedpyright. It
-fails on new errors, and on fixed errors that are still in the baseline. After
-you fix a recorded error, update the baseline and commit the deletions:
+The `python-types` lane checks `search/` and `scripts/` with Basedpyright. Any
+error fails, and so does a stored baseline, because it would hide errors.
 
-```sh
-basedpyright --threads 1 --baselinemode=auto \
-  --pythonpath "$(command -v python3)"
-```
-
-To shrink the baseline of the `duplication` lane, follow the
-[copy-paste ratchet guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/jscpd/README.md).
+The `duplication` lane fails when your branch adds copied code. For what it
+scans, see the
+[copy-paste guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/jscpd/README.md).
 
 ### Run tests while you edit
 
@@ -577,10 +572,7 @@ updates to Transformers, Tokenizers and Hugging Face Hub together.
 Use the shared npm installer for both Node lock scopes, and
 `scripts/ci/install-common.sh` for verified standalone tool downloads.
 The `lint` lane checks for direct install and download commands in tracked
-source and shell examples. Each entry in
-`scripts/ci/remaining-install-sites.json` records the file, command,
-fingerprint, occurrence count and #1019 removal phase. Delete its entry or
-decrease its count when you remove a retained command.
+source and shell examples, and accepts none outside the shared installers.
 
 Run the Python vulnerability gate locally with Python 3.13 on Linux x86-64:
 

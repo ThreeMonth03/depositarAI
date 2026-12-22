@@ -1,14 +1,11 @@
 """Check version literals at package and tool consumption sites."""
 
 import json
-import os
 import re
-from collections import Counter
 from pathlib import Path
 
 from scripts.ci import dependency_versions, install_policy
 
-BASELINE = Path("scripts/ci/remaining-pin-literals.json")
 TOOLS = "scripts/ci/tools.env"
 OS_PACKAGE_DIR = "scripts/ci/os-packages/"
 OS_PACKAGE_LISTS = {
@@ -148,7 +145,6 @@ def scan(path, source):
     file = Path(path)
     if path in {
         TOOLS,
-        str(BASELINE),
         *dependency_versions.NPM_LOCKS,
         *OS_PACKAGE_LISTS,
     }:
@@ -181,55 +177,14 @@ def inventory(repo):
             for kind, pin, line in scan(
                 path, file.read_text(errors="replace")
             ):
-                yield (path, kind, pin), line
+                yield path, line, kind, pin
 
 
-def base_counts(repo, ref, listed):
-    if install_policy.git(repo, "ls-tree", ref, "--", str(BASELINE)):
-        return read_baseline(
-            install_policy.git(repo, "show", f"{ref}:{BASELINE}")
+def pin_errors(pins):
+    for path, lineno, kind, pin in pins:
+        yield (
+            f"{path}:{lineno}: {kind} literal {pin} belongs in {OWNERS[kind]}"
         )
-    # On first adoption, every exception must have existed in the base tree.
-    result = Counter()
-    for path in sorted({path for path, _, _ in listed}):
-        if install_policy.git(repo, "ls-tree", ref, "--", path):
-            source = install_policy.git(repo, "show", f"{ref}:{path}")
-            result.update(
-                (path, kind, pin) for kind, pin, _ in scan(path, source)
-            )
-    return result
-
-
-def read_baseline(source):
-    counts = Counter()
-    for path, kind, pin, count in json.loads(source):
-        key = (path, kind, pin)
-        if (
-            kind not in OWNERS
-            or not pin
-            or type(count) is not int
-            or count < 1
-            or key in counts
-        ):
-            raise ValueError(f"{BASELINE}: invalid pin entry for {path}")
-        counts[key] = count
-    return counts
-
-
-def ratchet(sites, listed, previous):
-    observed = Counter()
-    for key, lineno in sites:
-        path, kind, pin = key
-        observed[key] += 1
-        if observed[key] > listed[key]:
-            yield (
-                f"{path}:{lineno}: {kind} literal {pin} "
-                f"belongs in {OWNERS[kind]}"
-            )
-    for path, kind, pin in sorted(listed - observed):
-        yield f"{path}: remove stale {kind} literal {pin} from {BASELINE}"
-    for path, kind, pin in sorted(listed - previous):
-        yield f"{path}: {kind} literal {pin} grew shrink-only {BASELINE}"
 
 
 def os_profile_errors(path, profile, lines):
@@ -273,11 +228,4 @@ def os_list_errors(path, source):
 def repository_errors(repo):
     for path in OS_PACKAGE_LISTS:
         yield from os_list_errors(path, (repo / path).read_text())
-    listed = read_baseline((repo / BASELINE).read_text())
-    requested = os.getenv("BASE_SHA") or "origin/main"
-    base = install_policy.git(
-        repo, "merge-base", "--", requested, "HEAD"
-    ).strip()
-    yield from ratchet(
-        inventory(repo), listed, base_counts(repo, base, listed)
-    )
+    yield from pin_errors(inventory(repo))

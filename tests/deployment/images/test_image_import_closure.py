@@ -1,5 +1,6 @@
 """Check product image imports against their admitted checkout files."""
 
+import ast
 import json
 import shutil
 import subprocess
@@ -9,22 +10,55 @@ from pathlib import Path
 
 import pytest
 
+from scripts.ci.source_imports import dependencies, module_context
 from search.operations import dockerfile, image_recipes
 from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
 
 ROOT = repository_root()
-PYTHON_IMAGES = ("conversation-api", "web", "reranker")
+# The website never calls the functions that import these modules.
+UNUSED_IMPORTS = {
+    "web": {
+        ("search/api/retrieval/metadata.py", "search.catalog.bundle"),
+        ("search/catalog/spatial.py", "search.catalog.regions"),
+    }
+}
 
 
-def _entry_module(recipe_path: str) -> str:
-    source = (ROOT / recipe_path).read_text(encoding="utf-8")
-    (arguments,) = (
+def _shipped_files() -> dict[str, list[str]]:
+    """List the repository files in every image that ships Python."""
+    recipes = image_recipes.reviewed_recipes()
+    images = {}
+    for name, build in image_recipes.BUILD_RECIPES.items():
+        inputs = recipes[name]["inputs"] if name in recipes else build.inputs
+        # Scripts and dependency files are used only at build time.
+        shipped = [
+            path
+            for path in inputs
+            if not path.startswith(("scripts/", "dependencies/"))
+        ]
+        if any(path.endswith(".py") for path in shipped):
+            images[name] = shipped
+    return images
+
+
+PYTHON_IMAGES = _shipped_files()
+
+
+def _entry_module(image: str) -> str:
+    recipe = image_recipes.BUILD_RECIPES[image]
+    source = (ROOT / recipe.dockerfile).read_text(encoding="utf-8")
+    commands = [
         json.loads(line.arguments)
         for line in dockerfile.instructions(source)
         if line.command in {"CMD", "ENTRYPOINT"}
-    )
+    ]
+    if not commands:
+        # OpenSearch keeps its base command and ships one health check.
+        (script,) = (p for p in PYTHON_IMAGES[image] if p.endswith(".py"))
+        return module_context(script)[0]
+    (arguments,) = commands
     module, *args = arguments[arguments.index("-m") + 1 :]
     if module == "uvicorn":
         return args[0].partition(":")[0]
@@ -32,30 +66,40 @@ def _entry_module(recipe_path: str) -> str:
 
 
 def _stage_image(image: str, staged: Path) -> str:
-    recipes = image_recipes.reviewed_recipes(
-        {image: image_recipes.RECIPES[image]}
-    )
-    recipe = recipes[image]
-    # The runtime layers copy search/; other inputs are used at build time.
-    for relative in recipe["inputs"]:
-        if relative.startswith("search/"):
-            target = staged / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / relative, target)
-    return _entry_module(recipe["dockerfile"])
+    for relative in PYTHON_IMAGES[image]:
+        target = staged / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / relative, target)
+    return _entry_module(image)
 
 
-def _module_name(path: Path) -> str:
-    parts = path.with_suffix("").parts
-    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+def _absent_imports(staged: Path) -> set[tuple[str, str]]:
+    """Pair each file with the repository modules that its image lacks.
+
+    Deferred imports count because importing a module does not run them.
+    """
+    files = [path.relative_to(staged) for path in staged.rglob("*.py")]
+    absent = {
+        module_context(path)[0]
+        for path in image_recipes.tracked_files()
+        if path.endswith(".py")
+    } - {module_context(path)[0] for path in files}
+    return {
+        (path.as_posix(), module)
+        for path in files
+        for module in absent
+        & dependencies(
+            ast.parse((staged / path).read_bytes()), module_context(path)[1]
+        )
+    }
 
 
 def _import_image(
     staged: Path, entry: str
 ) -> subprocess.CompletedProcess[str]:
     modules = {
-        _module_name(path.relative_to(staged))
-        for path in (staged / "search").rglob("*.py")
+        module_context(path.relative_to(staged))[0]
+        for path in staged.rglob("*.py")
     }
     # Skip site startup so editable installs cannot add checkout import hooks.
     return subprocess.run(
@@ -85,11 +129,48 @@ def _import_image(
     )
 
 
+def test_the_import_and_lock_checks_cover_the_same_images():
+    bake = json.loads((ROOT / "deploy/docker/bake.json").read_text())
+    assert PYTHON_IMAGES.keys() == {*bake["group"]["python-lock"]["targets"]}
+
+
 @pytest.mark.parametrize("image", PYTHON_IMAGES)
 def test_image_imports(image: str, tmp_path: Path):
     entry = _stage_image(image, tmp_path)
     result = _import_image(tmp_path, entry)
     assert result.returncode == 0, f"{image} import failed\n{result.stderr}"
+
+
+@pytest.mark.parametrize("image", PYTHON_IMAGES)
+def test_image_ships_every_module_its_source_imports(
+    image: str, tmp_path: Path
+):
+    _stage_image(image, tmp_path)
+    assert _absent_imports(tmp_path) == UNUSED_IMPORTS.get(image, set())
+
+
+@pytest.mark.parametrize("image", PYTHON_IMAGES)
+@pytest.mark.parametrize(
+    "statement",
+    (
+        "import search.catalog.bundle_reader",
+        "from search.catalog import bundle_reader",
+        "from search.catalog.bundle_reader import read",
+    ),
+)
+def test_deferred_import_of_an_absent_module_is_reported(
+    image: str, statement: str, tmp_path: Path, monkeypatch
+):
+    entry = _stage_image(image, tmp_path).replace(".", "/") + ".py"
+    with (tmp_path / entry).open("a", encoding="utf-8") as source:
+        source.write(f"\n\ndef deferred():\n    {statement}\n")
+    tracked = image_recipes.tracked_files()
+    monkeypatch.setattr(
+        image_recipes,
+        "tracked_files",
+        lambda: [*tracked, "search/catalog/bundle_reader.py"],
+    )
+    assert (entry, "search.catalog.bundle_reader") in _absent_imports(tmp_path)
 
 
 def test_web_import_reports_missing_module(tmp_path: Path):
