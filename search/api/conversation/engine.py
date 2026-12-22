@@ -2280,20 +2280,9 @@ async def _plan(
 
 def _proposal_slots(text, output, limits, previous_formats):
     try:
-        slots = SlotEdits.from_proposal(text, output, previous_formats)
+        return SlotEdits.from_proposal(text, output, previous_formats, limits)
     except ValueError as error:
         raise UnreadablePlan("planner_invalid_output") from error
-    return (
-        replace(
-            slots,
-            coverage_envelope=True,
-            paired_formats=frozenset(
-                choice.format for choice in limits.choices
-            ),
-        )
-        if slots and limits.time
-        else slots
-    )
 
 
 def _checked_proposal(

@@ -64,7 +64,7 @@ class SlotEdits:
     paired_formats: frozenset[str] = frozenset()
 
     @classmethod
-    def from_proposal(cls, text, output, previous_formats):
+    def from_proposal(cls, text, output, previous_formats, limits):
         if isinstance(output, dict) and (
             output.get("mention_signature") or output.get("mention_roles")
         ):
@@ -73,11 +73,20 @@ class SlotEdits:
             ):
                 raise ValueError("worker and engine mentions differ")
             if text.mentions or output.get("mention_roles"):
-                return cls.read(
+                slots = cls.read(
                     text.original_query,
                     text.mentions,
                     output.get("mention_roles"),
                 ).with_format_withdrawals(previous_formats, output)
+                if limits.time:
+                    return replace(
+                        slots,
+                        coverage_envelope=True,
+                        paired_formats=frozenset(
+                            c.format for c in limits.choices
+                        ),
+                    )
+                return slots
         return None
 
     @classmethod
