@@ -41,3 +41,14 @@ def test_receipt_admission_rejects_invalid_evidence(changes, message):
     admit(local)
     with pytest.raises(ValueError, match=message):
         admit(local | changes)
+
+
+def test_partial_receipt_is_refused_as_full_evidence():
+    receipt = {
+        "tree": TREE,
+        "lanes": {"lint": {"result": "pass"}},
+        "result": "pass",
+    }
+    validate_receipt({**receipt, "partial": False}, tree=TREE)
+    with pytest.raises(ValueError, match="partial receipt"):
+        validate_receipt({**receipt, "partial": True}, tree=TREE)

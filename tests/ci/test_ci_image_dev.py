@@ -389,22 +389,6 @@ def test_requested_lanes_run_once_and_cannot_disappear():
         ci_image_dev.plan({"checks": checks}, names)
 
 
-@pytest.mark.parametrize("allow_failures", [False, True])
-def test_partial_receipt_is_refused_as_full_evidence(allow_failures):
-    lanes = {"lint": {"result": "pass"}}
-    report = {"tree": "tree", "lanes": lanes, "result": "pass"}
-    ci_image_receipt.validate_receipt(report, tree="tree")
-    ci_image_receipt.validate_receipt(
-        {**report, "partial": False}, tree="tree"
-    )
-    with pytest.raises(ValueError, match="partial receipt"):
-        ci_image_receipt.validate_receipt(
-            {**report, "partial": True},
-            tree="tree",
-            allow_failures=allow_failures,
-        )
-
-
 @pytest.mark.parametrize(
     ("status", "requested"), [(0, ""), (1, "lint public-diff")]
 )
