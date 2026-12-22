@@ -887,6 +887,26 @@ def test_relative_periods_have_no_value_without_a_clock():
                 ("formats", "CSV", (), ""),
             ],
         ),
+        # One search can hold both formats, but not one period for each.
+        (
+            "the 2016 CSV and the 2017 XLSX",
+            [
+                ("time", "2016", (), "unclear_bound"),
+                ("formats", "CSV", ("CSV",), ""),
+                ("time", "2017", (), "unclear_bound"),
+                ("formats", "XLSX", ("XLSX",), ""),
+            ],
+        ),
+        # These years and formats combine freely.
+        (
+            "2016 年或 2017 年的 KML 或 CSV",
+            [
+                ("time", "2016 年", ("2016", "2016"), "unclear_bound"),
+                ("time", "2017 年", ("2017", "2017"), "unclear_bound"),
+                ("formats", "KML", ("KML",), ""),
+                ("formats", "CSV", ("CSV",), ""),
+            ],
+        ),
     ],
 )
 def test_reads_file_values_and_their_wording(query, expected):

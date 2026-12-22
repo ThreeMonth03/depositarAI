@@ -4,6 +4,7 @@ The planner sees them only by number. A mention without values names
 something that the committed state cannot hold.
 """
 
+import dataclasses
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -30,7 +31,7 @@ from ..civil_dates import (
 )
 from ..condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from ..file_grounding import (
-    cross_field_alternatives,
+    paired_fields,
     required_together,
     split_clauses,
 )
@@ -141,6 +142,8 @@ class Mention:
     # Two endpoints, file values, or the area keys that the name may mean.
     values: tuple[str, ...] = ()
     cue: Cue = ""
+    # The values of one list, as in "CSV or PDF", have the same number.
+    run: int = dataclasses.field(default=0, compare=False)
 
 
 class _Found(NamedTuple):
@@ -199,20 +202,26 @@ def read_mentions(
     query = checked_query(query)
     text, origin = _with_civil_dates(query, context, year)
     found = _found(text, context)
-    if cross_field_alternatives(text):
-        # 2015 CSV or 2018 PDF: one state cannot pair dates with formats.
+    if paired := paired_fields(text):
         found = [
-            item if item.field == "place" else item._replace(values=())
+            item._replace(values=()) if item.field in paired else item
             for item in found
         ]
+    found = sorted(found)
+    joined = [
+        first.field == last.field
+        and separates_values(text[first.span[1] : last.span[0]])
+        for first, last in pairwise(found)
+    ]
     return tuple(
         Mention(
             item.field,
             query[origin[item.span[0]] : origin[item.span[1] - 1] + 1],
             item.values,
             item.cue,
+            run=joined[:index].count(False),
         )
-        for item in sorted(found)
+        for index, item in enumerate(found)
     )
 
 

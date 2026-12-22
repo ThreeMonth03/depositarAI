@@ -67,6 +67,7 @@ _SHORT_FORMAT_WORDS = _format_tokens(
     (*_FORMAT_NAMES, "JPG", "TIF", "HTM", "YML", "SHAPEFILE", "MARKDOWN")
 )
 _OR = re.compile(r"或(?:者是?|是)?(?![許许])|[還还]是|\bor\b", re.IGNORECASE)
+_AND = re.compile(r"[和與与及跟]|\band\b", re.IGNORECASE)
 _DOTTED_SUFFIX = r"\.[a-z0-9]+(?:\.[a-z0-9]+)*"
 _STANDALONE_SUFFIX = re.compile(rf"(?<![a-z0-9.]){_DOTTED_SUFFIX}")
 _SUFFIX_EXCLUDE = (
@@ -142,11 +143,6 @@ def _bounded_format_text(text):
 
 def stated_formats(text: str) -> set[str]:
     """Read recognized format words, with their canonical spelling."""
-    stated, _ = _format_evidence(text)
-    return stated
-
-
-def _format_evidence(text: str) -> tuple[set[str], set[str]]:
     text = _EXTENSION_LIST.sub(" ", _file_format_text(text).casefold())
     # An adjacent member specifies the family, as in "XLSX spreadsheet".
     # Parentheses around one term can also mark this relationship.
@@ -155,7 +151,6 @@ def _format_evidence(text: str) -> tuple[set[str], set[str]]:
         for match in _FORMAT_WORD.finditer(text)
     ]
     narrowed = set()
-    alternatives = set()
     for index, ((first, left), (second, right)) in enumerate(
         zip(mentions, mentions[1:], strict=False)
     ):
@@ -166,17 +161,14 @@ def _format_evidence(text: str) -> tuple[set[str], set[str]]:
             continue
         if specifies_spreadsheet(left, right):
             narrowed.add(index)
-            alternatives.update(left - right)
         if specifies_spreadsheet(right, left):
             narrowed.add(index + 1)
-            alternatives.update(right - left)
-    stated = {
+    return {
         value
         for index, (_, values) in enumerate(mentions)
         if index not in narrowed
         for value in values
     }
-    return stated, alternatives - stated
 
 
 def _stated_branch_times(text):
@@ -206,28 +198,27 @@ def _stated_branch_file_values(text):
     return frozenset(values)
 
 
-def cross_field_alternatives(text):
-    """Detect alternatives with explicit differences in both dimensions."""
-    branches = _OR.split(unicodedata.normalize("NFKC", text))
-    if len(branches) < 2:
-        return False
-    return (
-        len(
-            {
-                times
-                for part in branches
-                if (times := _stated_branch_times(part))
-            }
-        )
-        > 1
-        and len(
-            {
-                values
-                for part in branches
-                if (values := _stated_branch_file_values(part))
-            }
-        )
-        > 1
+def paired_fields(text):
+    """Name the fields that one search cannot combine as written.
+
+    In "2015 CSV and 2018 PDF" each format has its own period, and the
+    search can only hold both formats. With "or", as in "2015 CSV or 2018
+    without PDF", the formats exclude each other too.
+    """
+    if _has_pairs(_OR.split(text)):
+        return {"time", "formats", "extensions"}
+    return {"time"} if _has_pairs(_AND.split(text)) else set()
+
+
+def _has_pairs(branches):
+    """Whether two branches differ in their dates and in their files."""
+    branches = [
+        (_stated_branch_times(part), _stated_branch_file_values(part))
+        for part in branches
+    ]
+    pairs = [(times, files) for times, files in branches if times and files]
+    return bool(pairs) and all(
+        len(set(values)) > 1 for values in zip(*pairs, strict=True)
     )
 
 

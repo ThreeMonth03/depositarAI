@@ -913,7 +913,7 @@ class WebHTTPTests(unittest.TestCase):
             self.assert_edit_error(add, "invalid_condition_edit", **fields)
         for value in (
             {"group": "time", "start_year": "2024", "end_year": 2024},
-            {"group": "time", "start_year": 1899, "end_year": None},
+            {"group": "time", "start_year": 1699, "end_year": None},
             {"group": "formats_exclude", "values": ["WEBP"]},
             {"group": "formats_exclude", "values": ["CSV"]},
             {"group": "extensions_exclude", "values": ["rar"]},
@@ -1113,9 +1113,7 @@ class WebHTTPTests(unittest.TestCase):
                     query=other, version=1, search_anyway=token
                 )
                 self.assertEqual(422, refused.status_code, refused.text)
-        self.assertEqual(
-            ["scope", "conversation_plan"], [op for op, _, _ in backend.calls]
-        )
+        self.assertEqual(["scope"], [op for op, _, _ in backend.calls])
 
         forced = self.turn(query=query, version=1, search_anyway=token)
         self.assertEqual(200, forced.status_code, forced.text)
@@ -1680,7 +1678,8 @@ class WebHTTPTests(unittest.TestCase):
             ("2023 年 3 月到 5 月", ("2023-03-01", "2023-05-31")),
             ("去年", previous_year),
             ("近三年", ("2023-09-18", "2026-09-18")),
-            ("2020、2021 年", None),
+            ("2020、2021 年", ("2020-01-01", "2021-12-31")),
+            ("2019、2021 年", None),
             ("第一季", ("2021-01-01", "2021-03-31")),
             ("2023 年", ("2023-01-01", "2023-12-31")),
             ("2023 年第一季", ("2023-01-01", "2023-03-31")),
@@ -1728,7 +1727,7 @@ class WebHTTPTests(unittest.TestCase):
                 f"找 {start}起，至 {end}止，以及 2025 年的河川水質資料",
                 None,
             ),
-            ("找 2022 年、2023 年的河川水質資料", None),
+            ("找 2022 年、2023 年的河川水質資料", full_range),
             (f"找 {start}起至 {end}止的河川水質資料", full_range),
             (f"找從 {start} 到 {end}的河川水質資料", full_range),
             (f"找自 {start} 至 {end}的河川水質資料", full_range),

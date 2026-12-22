@@ -109,7 +109,7 @@ def apply_roles(
     kept = _placements(draft, slots, settled, applied + edited, loose)
     for key in edited:
         field = slots[key].field
-        if roles[key] == "exclude" and field in _NOT_EXCLUDED:
+        if roles.get(key) == "exclude" and field in _NOT_EXCLUDED:
             kept[key] = "state" if getattr(draft, field) else "ended"
     return _applied(draft, slots, roles, kept)
 
@@ -282,14 +282,17 @@ def _with_conditions(state, slots, settled):
 
 
 def _without_superseded(chosen):
-    """Leave out what a later "only" takes back: 也要 CSV，不，只要 XLSX."""
+    """Leave out what a later "only" takes back: 也要 CSV，不，只要 XLSX.
+
+    The roles in one list, as in 改成 CSV 和 XLSX, do not contradict.
+    """
     current = {}
     for key, (mention, role) in chosen.items():
         if role == "only":
             current = {
-                earlier: edit
-                for earlier, edit in current.items()
-                if edit[1] not in {"also", "include"}
+                earlier: (other, given)
+                for earlier, (other, given) in current.items()
+                if given not in {"also", "include"} or other.run == mention.run
             }
         current[key] = mention, role
     return current
@@ -360,15 +363,23 @@ def _edit_time(state, edits):
     return {"time": interval, "unapplied_time": None}
 
 
+# Such a date can stand beside another one, as in 2019 或 2020 年.
+_BESIDE = {"added", "unclear_bound"}
+
+
 def _with_ends(interval, edits):
     """Set the ends that the turn names and keep the other one."""
     if not edits:
         return interval
     starts = {mention.values[0] for mention, role in edits if role == "from"}
     ends = {mention.values[1] for mention, role in edits if role == "until"}
-    whole = [mention.values for mention, role in edits if role == "include"]
+    named = [mention for mention, role in edits if role == "include"]
+    whole = {mention.values for mention in named}
+    if len(whole) > 1 and not {item.cue for item in named} <= _BESIDE:
+        # 近十年，限定 2015 到 2024 年 narrows the first period.
+        raise ValueError("one period does not join the other")
     if interval and any(mention.cue == "added" for mention, _ in edits):
-        whole.append((interval.start, interval.end))
+        whole.add((interval.start, interval.end))
     if whole:
         start, end = _joined_periods(whole)
         starts.add(start)

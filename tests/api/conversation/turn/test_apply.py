@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 
 import pytest
 from hypothesis import given, settings
@@ -729,6 +730,11 @@ EXAMPLES = settings(max_examples=400, derandomize=True, deadline=None)
 @st.composite
 def turns(draw):
     mentions, state = draw(MENTIONS), draw(STATES)
+    if draw(st.booleans()):
+        # Otherwise all of them stand in one list.
+        mentions = tuple(
+            replace(item, run=number) for number, item in enumerate(mentions)
+        )
     roles = {}
     for number, mention in enumerate(mentions, 1):
         roles_offered = allowed_roles(mention, state)
@@ -1090,6 +1096,9 @@ def test_a_named_place_stays_in_the_subject():
         ("2020 年 12 月或 2021 年", ["include"] * 2, "2020-12/2021"),
         ("2018 或 2020 年", ["include"] * 2, None),
         ("2018 and 2021", ["include"] * 2, None),
+        # The second period narrows the first one.
+        ("近十年，限定 2016 到 2020 年", ["include"] * 2, None),
+        ("the last 10 years, limited to 2016-2020", ["include"] * 2, None),
     ],
 )
 def test_periods_join_when_no_other_date_lies_between(query, roles, years):
@@ -1107,6 +1116,14 @@ def test_periods_join_when_no_other_date_lies_between(query, roles, years):
         ("加上 JSON，算了，只要 CSV", ["also", "only"], "CSV-PDF", "JSON"),
         ("add CSV. No, only JSON", ["also", "only"], "JSON-PDF", "CSV"),
         ("只要 CSV。JSON 也可以", ["only", "also"], "CSV|JSON-PDF", None),
+        # One list has one restriction.
+        ("改成 CSV 和 XLSX", ["also", "only"], "CSV|XLSX-PDF", None),
+        (
+            "JSON, CSV or XLSX",
+            ["also", "also", "only"],
+            ("JSON|CSV|XLSX-PDF"),
+            None,
+        ),
     ],
 )
 def test_the_last_restriction_replaces_the_earlier_formats(

@@ -385,7 +385,7 @@ def browse_search(settings, request, state, request_id, context):
 
 
 def selected_search(settings, bundle, identifiers, state, request_id, context):
-    """Render only eligible catalog rows in the user-selected side order."""
+    """Render only eligible catalog rows in the given order."""
     parsed = public_conditions(state.model_dump())
     conditions = executable_conditions(parsed)
     area_ids = (
