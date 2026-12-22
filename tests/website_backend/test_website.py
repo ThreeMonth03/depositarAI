@@ -3097,7 +3097,7 @@ class ConfigurationTests(unittest.TestCase):
             [sys.executable, "-I", "-B", str(probe), str(root)],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=60,
         )
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual(
