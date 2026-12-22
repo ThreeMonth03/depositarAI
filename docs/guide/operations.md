@@ -3188,8 +3188,9 @@ VM 安裝和移除會核對目錄與檔案的管理標記及擁有者。遇到�
    把 `heartbeat_config` 裡 `host` 的 `name` 改成 `depositar-k3s-refresh`。
 2. 重跑 `heartbeat install-host`。timer 名稱不變，會直接換成新版。
    若出現 `heartbeat_urls_invalid`，先檢查秘密檔的格式，以及是否缺少 `refresh`。
-3. 確認 `depositar-k3s-refresh` 收到新的回報，再到 Healthchecks 刪除 `depositar-host`。
-4. 新版會忽略秘密檔的 `host` 和設定檔的 `host_check`。舊版仍需要 `host`，
+3. 等 `depositar-k3s-refresh` 顯示正常，再到 Healthchecks 刪除 `depositar-host`。
+   之後就算退回舊版，主機也不再回報網站狀態，但 VM 仍會照常檢查網站。
+4. 新版會忽略秘密檔的 `host` 和設定檔的 `host_check`。舊版少了 `host` 就無法執行，
    確定不會退回舊版後再刪除。主機的 `state_root/heartbeat/` 也不再使用，可以一併刪除。
 
 ### 停用、移除與輪替
