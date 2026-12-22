@@ -18,7 +18,6 @@ def main():
     for name in (
         "search.operations.deployment.inference",
         "search.operations.deployment.inference_runtime",
-        "search.operations.deployment.gpu",
         "search.operations.doctor",
         "search.reranker.model",
         "search.operations.models.preparation",

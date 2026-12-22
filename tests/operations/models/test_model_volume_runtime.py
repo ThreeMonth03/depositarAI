@@ -32,7 +32,6 @@ from search.operations.catalog import (
     writer,
 )
 from search.operations.config import ModelDigests, model_volume_name
-from search.operations.deployment.gpu import collect, snapshot
 from search.operations.doctor import PROBE_IMAGE
 from search.operations.models.preparation import embedding_manifest_paths
 from search.operations.shared import private_io
@@ -436,17 +435,6 @@ class ModelVolumeDockerTests(ModelFixture):
             row,
             row["HostConfig"],
             {"volumes": [mount]},
-        )
-        projected = json.loads(
-            self.docker(
-                "inspect", "--format", collect.INSPECT_FORMAT, identifier
-            ).stdout
-        )
-        spec, terminal = projected["HostConfig"]["VolumeMounts"]
-        self.assertIsNone(terminal)
-        (actual,) = projected["Mounts"]
-        snapshot._check_volume_subpath(
-            actual, spec, (self.volume, "/models", "cache/models/embedding")
         )
         result = self.docker(
             "exec",

@@ -46,7 +46,7 @@ HTTP 介面直接匯入 `search.transport.http`，配置直接匯入
 - Retrieval 對 OpenSearch 執行相同條件的文字與向量查詢，再使用 RRF
   合併候選。索引寫入、清冊校驗與文件向量工作留在 catalog 準備流程。
 - CLI／lifecycle → operations domain → shared primitives。共用 Docker client 與
-  完成映像 reader 不反向依賴 inference、控制器或 GPU ownership。
+  完成映像 reader 不反向依賴 inference 或控制器。
 - CLI 在選定命令後載入對應 domain；help／參數解析不載入產品配置或部署
   控制器。測試直接匯入 `search.operations.cli`。
 - Planning、transport、serialization 與 key reader 不依賴 app factory、operator

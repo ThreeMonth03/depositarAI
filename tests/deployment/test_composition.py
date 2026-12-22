@@ -24,7 +24,6 @@ from search.operations.deployment.composition import (
     QueryBindingPaths,
     render_composition,
 )
-from search.operations.deployment.gpu import snapshot as gpu_snapshot
 from search.transport.concurrency import AIConcurrency
 
 pytestmark = pytest.mark.integration
@@ -756,15 +755,6 @@ class CompositionTests(unittest.TestCase):
                     self.assertIs(mount["read_only"], True)
                     self.assertIs(mount["bind"]["create_host_path"], False)
                     self.assertNotIn("docker.sock", mount["source"])
-
-    def test_every_mount_target_passes_the_gpu_ownership_check(self):
-        # The GPU ownership check inspects every container on the host and
-        # refuses unknown /run targets; a new release mount must pass it.
-        for plane in ("inference", "release", "gateway"):
-            for name, service in self.render()[plane]["services"].items():
-                for mount in service["volumes"]:
-                    with self.subTest(service=name, target=mount["target"]):
-                        gpu_snapshot._path(mount["target"], target=True)
 
     def test_gateway_route_is_operator_owned_directory_and_unique_fixed_alias(
         self,

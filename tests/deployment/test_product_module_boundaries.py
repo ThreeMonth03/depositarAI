@@ -319,34 +319,6 @@ class CodeMapTests(unittest.TestCase):
 
 
 class ProductModuleBoundaryTests(unittest.TestCase):
-    def test_gpu_contract_and_snapshot_exclude_host_collection(self):
-        directory = ROOT / "search/operations/deployment/gpu"
-        forbidden = (
-            "subprocess",
-            "selectors",
-            "signal",
-            "search.operations.deployment.gpu.collect",
-            "search.operations.deployment.images",
-            "search.operations.deployment.inference",
-            "search.operations.catalog",
-        )
-        for name in ("contract", "snapshot"):
-            with self.subTest(module=name):
-                found = source_dependencies(directory / (name + ".py"))
-                self.assertEqual([], forbidden_dependencies(found, forbidden))
-        self.assertEqual(
-            [],
-            forbidden_dependencies(
-                source_dependencies(directory / "contract.py"),
-                ("search.operations.deployment.gpu.snapshot",),
-            ),
-        )
-        initializer = ast.parse((directory / "__init__.py").read_text())
-        self.assertEqual(len(initializer.body), 1)
-        self.assertIsInstance(initializer.body[0], ast.Expr)
-        self.assertIsInstance(initializer.body[0].value, ast.Constant)
-        self.assertIsInstance(initializer.body[0].value.value, str)
-
     def test_import_parser_resolves_package_and_module_contexts(self):
         for relative, expected in (
             (
@@ -737,7 +709,6 @@ class RuntimeDockerBoundaryTests(unittest.TestCase):
     ):
         forbidden = (
             "search.operations.deployment.inference",
-            "search.operations.deployment.gpu",
             "search.operations.lifecycle",
             "search.operations.doctor",
             "search.operations.models.preparation",
@@ -824,13 +795,7 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
         self,
     ):
         package = "search.operations.deployment"
-        forbidden = tuple(
-            package + "." + name
-            for name in (
-                "inference",
-                "gpu",
-            )
-        ) + (
+        forbidden = tuple(package + "." + name for name in ("inference",)) + (
             "search.operations.lifecycle",
             "search.operations.doctor",
             "search.operations.models.preparation",

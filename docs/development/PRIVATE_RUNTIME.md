@@ -55,27 +55,23 @@ Compose renderer 只產生配置 plan，不讀憑證、不 build 或啟動服務
 Plan 中的 image tags 不構成 immutable image proof；實際服務須核對 committed
 source、固定 image IDs，以及對應的 container、network 與完成收據。
 
-## GPU 資源與 runtime 身分
+## GPU assignment
 
-四張 GPU 以互不重疊的實體 UUID 指定：scope 一張、planner 兩張、reranker 一張。
-主機 GPU index 與容器內重新編號都不是穩定的資源身分。
+The site uses four GPUs: one for the scope model, two for the search planner and
+one for the reranker. The NVIDIA device plugin offers only the cards whose UUIDs
+you list in the `depositarai-gpu-handoff` ConfigMap. Identify a card by its UUID,
+because its index number can change after a restart.
 
-推論部署依固定模型、reranker 完整來源與 GPU 執行配方識別。只改網站時，可重用
-已完成的 schema 2 推論紀錄，保留原 image ID、建置 revision 與封存素材；舊 schema 1
-runtime 須安排明確交接，不自動接管或改寫收據。詳見[應用映像與推論](PRODUCT_LIFECYCLE.md#應用映像與推論)。
+Kubernetes gives each card to one Pod at a time. An admission policy rejects a
+Pod that asks for a GPU or for direct access to the host. The only exceptions are
+the three model Pods and Pods in the device plugin's namespace, on the node you
+approved. The manifests are in [deploy/k3s/gpu](../../deploy/k3s/gpu/).
 
-Ownership 檢查盤點所有 running containers，包括尚未執行推論的 GPU claims，
-並核對 host compute PID。允許共用的既有服務須先證明 exact container ID、
-image ID、role 與 GPU UUID；容器名稱或 image tag 不能代替這份證明。
-
-這項檢查遇到未知或不符狀態即拒絕，但只是有界的狀態快照，不是排他資源
-reservation。它不能阻止其他管理員在檢查後啟動工作或修改 runtime；模型已存在、
-容器 healthy 與 ownership 通過，也不能各自證明 GPU residency 或推論效能。
-
-驗證程式也會核對容器掛載的 Docker local volume。呼叫端要先提供每個 volume 的名稱、
-驅動程式、建立時間與掛載點；程式再確認這些資料和容器的實際掛載一致，而且清單裡沒有
-多餘的項目。只要有一項不符就拒絕。它不會連線到 Docker，也不檢查 volume 裡的檔案。
-過去負責收集這些資料的工具，已隨 Docker 部署一起移除。
+Kubernetes can't see a process that uses a GPU outside the cluster. Before you
+copy data or move GPUs, list what is running in Kubernetes, in Docker and on the
+host, then run the [preflight](../guide/operations.md#k3s-preflight). It stops if
+anything on your list uses one of the site's GPUs or storage paths. The list is a
+snapshot, so the preflight doesn't catch a workload that starts later.
 
 ## Catalog 平台配置
 

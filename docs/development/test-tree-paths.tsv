@@ -239,11 +239,6 @@ tests/unit/deployment/frontend/test_policy.py	tests/deployment/frontend/test_pol
 tests/unit/deployment/frontend/test_traces.py	tests/deployment/frontend/test_traces.py
 tests/unit/deployment/gateway/fixtures/nginx_bootstrap.sh	tests/deployment/gateway/fixtures/nginx_bootstrap.sh
 tests/unit/deployment/gateway/test_activation.py	tests/deployment/gateway/test_activation.py
-tests/unit/deployment/gpu/__init__.py	tests/deployment/gpu/__init__.py
-tests/unit/deployment/gpu/fixtures.py	tests/deployment/gpu/fixtures.py
-tests/unit/deployment/gpu/test_collect.py	tests/deployment/gpu/test_collect.py
-tests/unit/deployment/gpu/test_snapshot.py	tests/deployment/gpu/test_snapshot.py
-tests/unit/deployment/gpu/test_volumes.py	tests/deployment/gpu/test_volumes.py
 tests/unit/deployment/images/__init__.py	tests/deployment/images/__init__.py
 tests/unit/deployment/images/fixtures.py	tests/deployment/images/fixtures.py
 tests/unit/deployment/images/test_authority.py	tests/deployment/images/test_authority.py
