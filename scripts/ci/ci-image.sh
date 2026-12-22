@@ -70,8 +70,4 @@ if [[ ${1:-} == publish ]]; then
   shift
   exec bash "$(dirname -- "${BASH_SOURCE[0]}")/ci-image-publish.sh" "$@"
 fi
-if [[ ${1:-} == graph ]]; then
-  shift
-  exec python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/ci_image_graph.py" "$@"
-fi
 exec python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/ci_image.py" "$@"

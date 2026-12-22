@@ -412,7 +412,7 @@ def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
 def test_observability_lane_runs_shared_suite_with_frozen_assets():
     jobs = ci_job.manifest(ROOT)
     command = ci_image_dev.lane_command(
-        ROOT, "observability-offline", jobs["observability-offline"]
+        "observability-offline", jobs["observability-offline"]
     )
     assert command == [
         "bash",
@@ -425,16 +425,23 @@ def test_observability_lane_runs_shared_suite_with_frozen_assets():
 def test_core_host_lane_uses_local_scratch(checkout):
     root, _ = checkout
     jobs = ci_job.manifest(root)
-    command = ci_image_dev.lane_command(root, "core-host", jobs["core-host"])
+    command = ci_image_dev.lane_command("core-host", jobs["core-host"])
     assert command == ["bash", "scripts/ci/ci.sh", "--local", "core-host"]
-    assert not ci_image.container_lane("core-host")
     scratch = root / "scratch"
     scratch.mkdir()
     args = ci_image_dev.container_command(
-        root, root / "env", scratch, "image", "core-host", command
+        root,
+        root / "env",
+        scratch,
+        "image",
+        "core-host",
+        command,
+        temporary=scratch,
     )
     assert f"--cgroup-parent={ci_image.CI_SLICE}" in args
     assert "--cpuset-cpus" not in args
+    assert f"type=bind,src={scratch},dst=/tmp" in args
+    assert args[args.index("--network") + 1] == "none"
 
 
 @pytest.mark.parametrize("requested", [[], ["lint", "public-diff"]])

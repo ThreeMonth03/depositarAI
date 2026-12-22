@@ -18,9 +18,9 @@ from scripts.ci import ci_cache
 from scripts.ci.ci_image import (
     IMAGE_ID,
     LOCKS,
+    NETWORK_PROBE,
     ROOT,
     cache_dir,
-    default_command,
     environment_key,
     mount,
     provisioned_environment,
@@ -107,7 +107,6 @@ def container_command(
         identity,
         lane,
         command,
-        offline=True,
         **options,
     )
     image_index = argv.index(identity)
@@ -220,9 +219,9 @@ def lane_graph(checkout: Path, local: dict) -> dict[str, Lane]:
     }
 
 
-def lane_command(checkout: Path, lane: str, check: dict) -> list[str]:
+def lane_command(lane: str, check: dict) -> list[str]:
     if lane == "network-probe":
-        return default_command(checkout, lane)
+        return NETWORK_PROBE
     return ["bash", "scripts/ci/ci.sh", "--local", check.get("id", lane)]
 
 
@@ -316,7 +315,7 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
         reservation = nullcontext() if pytest_managed else worker_slot(budget)
         with log.open("w") as output, reservation:
             try:
-                command = lane_command(checkout, name, check)
+                command = lane_command(name, check)
                 status = subprocess.run(
                     container_command(
                         checkout,
@@ -326,7 +325,6 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                         name,
                         command,
                         temporary=temporary,
-                        disk_tmp=True,
                         profile=check.get("profile"),
                         extra_env={
                             **env,

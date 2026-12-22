@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from graphlib import TopologicalSorter
-from pathlib import Path
 from time import monotonic
 
 MAX_LANES = 4
@@ -114,59 +110,3 @@ def run_graph(lanes, run_lane, complete):
                 del running[name]
                 complete(name, future.result())
                 finished.add(name)
-
-
-def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print(
-            "usage: ci-image.sh graph PLAN.json RECEIPT.json", file=sys.stderr
-        )
-        return 2
-    try:
-        return run_plan(Path(argv[0]), Path(argv[1]))
-    except (OSError, ValueError, TypeError, KeyError) as error:
-        print(f"ci-image.sh graph: {error}", file=sys.stderr)
-        return 1
-
-
-def run_plan(plan: Path, receipt: Path) -> int:
-    """Run a JSON lane plan through the image and save each completion."""
-    jobs = json.loads(plan.read_text())
-    if not isinstance(jobs, dict) or not jobs:
-        raise ValueError("expected a nonempty object keyed by lane name")
-    lanes = {
-        name: image_lane(
-            name,
-            tuple(job.get("needs", [])),
-            builds_image=job.get("builds_image", name.startswith("scan-")),
-        )
-        for name, job in jobs.items()
-    }
-    outcomes = {}
-    cli = Path(__file__).with_name("ci-image.sh")
-
-    def run_lane(name):
-        if any(outcomes[dep]["exit_code"] != 0 for dep in lanes[name].needs):
-            return {"result": "SKIPPED", "exit_code": None}
-        command = jobs[name].get("command", [])
-        argv = [str(cli), "run", name]
-        if command:
-            argv.extend(["--", *command])
-        status = subprocess.run(argv, check=False).returncode
-        return {
-            "result": "PASS" if status == 0 else "FAIL",
-            "exit_code": status,
-        }
-
-    def complete(name, outcome):
-        outcomes[name] = outcome
-        pending = receipt.with_suffix(receipt.suffix + ".pending")
-        pending.write_text(json.dumps(outcomes, indent=2) + "\n")
-        pending.replace(receipt)
-
-    run_graph(lanes, run_lane, complete)
-    return int(any(row["result"] == "FAIL" for row in outcomes.values()))
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

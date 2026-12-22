@@ -13,7 +13,7 @@ import stat
 import subprocess
 import sys
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -58,46 +58,8 @@ ENVIRONMENT_INPUTS = (
     Path("scripts/ci/fetch-observability-fixtures.sh"),
     Path("scripts/ci/install-common.sh"),
 )
-SITE_LANES = {
-    f"private-website-{suffix}"
-    for suffix in (
-        "fixture",
-        "oss-policy-common",
-        "oss-policy",
-        "oss-policy-native",
-        "oss-policy-runtime",
-        "oss-gateway",
-        "oss-gateway-b",
-        "browser",
-    )
-}
-CONTAINER_LANES = SITE_LANES | {"core-api"}
-OFFLINE_LANES = {
-    "chart-config",
-    "container-image-security",
-    "contribution",
-    "core-host",
-    "core-host-api",
-    "core-host-contracts",
-    "core-source",
-    "docs",
-    "duplication",
-    "image-policy",
-    "inventory",
-    "k3s-lint",
-    "k3s-offline",
-    "lint",
-    "network-probe",
-    "observability-offline",
-    "private-website",
-    "publish",
-    "python-audit",
-    "python-coverage",
-    "validate",
-    "web-static",
-}
 NETWORK_PROBE_TARGET = "/opt/ci-image-probe.py"
-SCAN_LANE = re.compile(r"scan-[a-z0-9]+(?:-[a-z0-9]+)*")
+NETWORK_PROBE = ["python3", "-I", "-B", NETWORK_PROBE_TARGET]
 IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
 
 
@@ -125,22 +87,15 @@ def tag(root: Path) -> str:
     return "depositarai-ci:" + image_key(root)
 
 
-def container_lane(lane: str) -> bool:
-    return lane in CONTAINER_LANES or bool(SCAN_LANE.fullmatch(lane))
-
-
 def arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="ci-image.sh",
         description="Build and use the pinned Linux amd64 CI environment.",
         epilog=(
+            "Run checks with make ci-dev. "
             "CI_IMAGE_CHECKOUT selects the source checkout. "
             "CI_IMAGE_CACHE selects the lock cache "
-            "(default: a private directory under /var/tmp). "
-            "CI_IMAGE_RUNNER_DIR selects bind-mounted scratch for check files "
-            "and paths passed to the Docker daemon. "
-            "CI_IMAGE_TMPDIR selects a separate short bind path for TMPDIR. "
-            "CI_IMAGE_DISK_TMP=1 also mounts it at /tmp."
+            "(default: a private directory under /var/tmp)."
         ),
     )
     children = parser.add_subparsers(dest="action", required=True)
@@ -150,26 +105,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
     children.add_parser(
         "env", help="build or reuse the frozen lock environment"
     )
-    runner = children.add_parser("run", help="run a check in the frozen image")
-    runner.add_argument("lane")
-    prefix, separator, command = split_command(argv)
-    opts = parser.parse_args(prefix)
-    if separator and (opts.action != "run" or not command):
-        parser.error("-- COMMAND is available only with run")
-    opts.command = command
-    if opts.action == "run":
-        if opts.lane not in OFFLINE_LANES and not container_lane(opts.lane):
-            runner.error(f"unknown lane {opts.lane!r}")
-        if opts.lane == "network-probe" and opts.command:
-            runner.error("network-probe takes no command")
-    return opts
-
-
-def split_command(argv: list[str]) -> tuple[list[str], bool, list[str]]:
-    if "--" not in argv:
-        return argv, False, []
-    separator = argv.index("--")
-    return argv[:separator], True, argv[separator + 1 :]
+    return parser.parse_args(argv)
 
 
 def image_id(image_tag: str) -> str | None:
@@ -490,17 +426,6 @@ def bootstrap(
         return destination
 
 
-def default_command(checkout: Path, lane: str) -> list[str]:
-    if lane == "network-probe":
-        return ["python3", "-I", "-B", NETWORK_PROBE_TARGET]
-    entry = checkout / "scripts/ci/ci.sh"
-    if entry.is_file():
-        return ["/bin/bash", str(entry), lane]
-    if lane == "core-host":
-        return ["make", "test"]
-    raise ValueError(f"no CI job entry point for {lane}; pass -- COMMAND")
-
-
 def python_group(lane: str) -> str:
     return {
         "docs": "docs",
@@ -519,22 +444,19 @@ def run_command(
     command: list[str],
     temporary: Path | None = None,
     *,
-    disk_tmp: bool = False,
-    offline: bool = False,
+    socket: Path | None = None,
     profile: str | None = None,
     extra_env: dict[str, str] | None = None,
 ) -> list[str]:
-    container = not offline and container_lane(lane)
     args = docker_run(
-        "host" if container else "none",
-        socket=SOCKET if container else None,
-        temporary_at_tmp=temporary if disk_tmp else None,
+        "host" if socket else "none",
+        socket=socket,
+        temporary_at_tmp=temporary,
     )
     args += checkout_mount(checkout, readonly=False, scratch=scratch)
     args += mount(destination, ENVIRONMENT, readonly=True)
     args += mount(scratch, scratch)
-    temporary = temporary or scratch
-    if not temporary.is_relative_to(scratch):
+    if temporary and scratch not in temporary.parents:
         args += mount(temporary, temporary)
     if lane == "network-probe":
         script = ROOT / "scripts/ci/ci_image_probe.py"
@@ -550,7 +472,7 @@ def run_command(
         "CI_ENV": str(ENVIRONMENT),
         "CI_VENV": f"{ENVIRONMENT}/{profile or python_group(lane)}",
         "RUNNER_TEMP": str(scratch),
-        "TMPDIR": str(temporary),
+        "TMPDIR": str(temporary or scratch),
         "GITHUB_WORKSPACE": str(checkout),
         "GITLEAKS_BINARY": "/usr/local/bin/gitleaks",
         **(extra_env or {}),
@@ -571,56 +493,6 @@ def run_command(
         "--",
         *command,
     ]
-
-
-def run(
-    checkout: Path, cache: Path, identity: str, lane: str, command: list[str]
-) -> int:
-    if not command:
-        command = default_command(checkout, lane)
-    destination = cache / environment_key(checkout)
-    if not cache.is_dir():
-        raise ValueError("lock environment is absent; run ci-image.sh env")
-    temp_request = os.environ.get("CI_IMAGE_TMPDIR")
-    temporary = (
-        Path(temp_request).resolve(strict=True) if temp_request else None
-    )
-    if temporary is not None and not temporary.is_dir():
-        raise ValueError("CI_IMAGE_TMPDIR must be a directory")
-    disk_tmp = os.environ.get("CI_IMAGE_DISK_TMP") == "1"
-    if disk_tmp and temporary is None:
-        raise ValueError("CI_IMAGE_DISK_TMP requires CI_IMAGE_TMPDIR")
-    requested = os.environ.get("CI_IMAGE_RUNNER_DIR")
-    with ExitStack() as resources:
-        resources.enter_context(
-            ci_cache.file_lock(destination.with_suffix(".lock"), fcntl.LOCK_SH)
-        )
-        if not complete(destination):
-            raise ValueError("lock environment is absent; run ci-image.sh env")
-        scratch = Path(
-            requested
-            or resources.enter_context(
-                TemporaryDirectory(prefix="run-", dir=cache)
-            )
-        ).resolve(strict=True)
-        if not scratch.is_dir():
-            raise ValueError("CI_IMAGE_RUNNER_DIR must be a directory")
-        resources.callback(ci_cache.mark_used, destination)
-        status = subprocess.call(
-            run_command(
-                checkout,
-                destination,
-                scratch,
-                identity,
-                lane,
-                command,
-                temporary,
-                disk_tmp=disk_tmp,
-            )
-        )
-        if status == 0:
-            ci_cache.evict(destination)
-        return status
 
 
 def cache_dir() -> Path:
@@ -660,13 +532,11 @@ def main(argv: list[str]) -> int:
         identity = require_image(image_tag)
         checkout = Path(os.environ.get("CI_IMAGE_CHECKOUT", ROOT)).resolve()
         cache = cache_dir()
-        if opts.action == "env":
-            print(bootstrap(checkout, cache, identity))
-            return 0
-        return run(checkout, cache, identity, opts.lane, opts.command)
+        print(bootstrap(checkout, cache, identity))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"ci-image.sh: {error}", file=sys.stderr)
         return 1
+    return 0
 
 
 if __name__ == "__main__":

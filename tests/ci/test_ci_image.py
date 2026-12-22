@@ -329,34 +329,13 @@ def test_workflow_registry_step(tmp_path, pull, may_push, expected):
         [],
         ["unknown"],
         ["tag", "extra"],
-        ["env", "--", "extra"],
-        ["run"],
-        ["run", "private-website-typo"],
-        ["run", "scan-../redis"],
-        ["run", "lint", "make"],
-        ["run", "lint", "--"],
-        ["run", "network-probe", "--", "true"],
+        ["run", "lint"],
     ],
 )
 def test_invalid_arguments(argv):
     with pytest.raises(SystemExit) as error:
         ci_image.arguments(argv)
     assert error.value.code == 2
-
-
-def test_run_keeps_argument_boundaries():
-    args = ci_image.arguments(["run", "lint", "--", "echo", "a b", "--"])
-    assert args.lane == "lint"
-    assert args.command == ["echo", "a b", "--"]
-
-
-def test_container_lane_classification():
-    assert ci_image.container_lane("core-api")
-    assert not ci_image.container_lane("core-host-contracts")
-    assert ci_image.container_lane("private-website-browser")
-    assert ci_image.container_lane("scan-web")
-    assert not ci_image.container_lane("private-website")
-    assert not ci_image.container_lane("network-probe")
 
 
 @pytest.mark.parametrize("snapshot", [True, False])
@@ -372,18 +351,14 @@ def test_network_probe_mounts_have_no_nested_targets(monkeypatch, snapshot):
         "check_output",
         lambda *_args, **_options: f"{git_dir}\n{git_dir}\n{checkout}\n",
     )
-    lane = "network-probe"
-    command = ci_image.default_command(checkout, lane)
     argv = ci_image.run_command(
         checkout,
         Path("/environment"),
         scratch,
         "image",
-        lane,
-        command,
+        "network-probe",
+        ci_image.NETWORK_PROBE,
         temporary=temporary,
-        disk_tmp=True,
-        offline=True,
     )
     binds = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--mount"]
     source = runner / "scripts/ci/ci_image_probe.py"
@@ -421,28 +396,6 @@ def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):
     assert ci_image.bootstrap(tmp_path, cache, identity) == destination
     # Let pytest unlink the inventory when it cleans up the temporary path.
     destination.chmod(0o755)
-
-
-def test_short_temp_path_is_bound_at_same_location(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        ci_image, "docker_run", lambda _network, **_options: []
-    )
-    monkeypatch.setattr(
-        ci_image, "checkout_mount", lambda _checkout, **_options: []
-    )
-    scratch, temporary = tmp_path / "receipts", tmp_path / "t"
-    argv = ci_image.run_command(
-        tmp_path,
-        tmp_path / "env",
-        scratch,
-        "image",
-        "lint",
-        ["true"],
-        temporary,
-    )
-    assert f"type=bind,src={temporary},dst={temporary}" in argv
-    assert f"RUNNER_TEMP={scratch}" in argv
-    assert f"TMPDIR={temporary}" in argv
 
 
 def test_disk_tmp_replaces_the_tmpfs(tmp_path):
