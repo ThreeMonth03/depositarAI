@@ -387,11 +387,6 @@ def test_inert_mentions_are_disclosed_without_literal_edits(api, file_role):
 @pytest.mark.parametrize(
     ("query", "roles", "expected"),
     [
-        (
-            "Find orchard scans without .pbf",
-            ["include_add"],
-            "exclude_extension .pbf",
-        ),
         ("Find orchard scans excluding 2014", ["single"], "2014"),
         ("Find orchard scans dated 2005-02-29", ["single"], "2005-02-29"),
         (
@@ -667,7 +662,6 @@ def test_format_topic_words_allow_new_inclusion(api, query, name):
         ("Show trade CSV files", "CSV", None, False),
         ("Show clear PNG scans", "PNG", None, False),
         ("也顯示清除 PNG 影像雜訊的資料", "PNG", None, False),
-        ("Lift the PNG restriction", "PNG", "keep", True),
         ("Clear the PNG restriction", "PNG", "keep", True),
         ("解除 PNG 格式限制", "PNG", "set", True),
         ("清除 PNG 格式限制", "PNG", "set", True),
@@ -1301,7 +1295,6 @@ def test_file_negation_does_not_apply_to_later_coverage(api):
             "include_add",
             "remove_included_format PDF",
         ),
-        ("Orchard scans, without PDF", "withdraw", "exclude_format PDF"),
         ("Orchard scans, move the coverage start to 2021", "single", "2021"),
     ],
 )

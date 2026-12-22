@@ -23,6 +23,7 @@ from .calendar_ranges import (
 from .check.file_polarity import (
     file_polarities,
     format_subjects,
+    grounded_file_roles,
     optional_members,
     slot_conflict_polarity,
     suffix_operation,
@@ -103,6 +104,7 @@ class SlotEdits:
     coverage_envelope: bool = False
     format_withdrawals: frozenset[str] = frozenset()
     paired_formats: frozenset[str] = frozenset()
+    scoped_withdrawals: tuple[tuple[str, str, str], ...] = ()
 
     @classmethod
     def from_proposal(cls, text, output, previous_formats, limits):
@@ -118,7 +120,8 @@ class SlotEdits:
                     text.original_query,
                     text.mentions,
                     output.get("mention_roles"),
-                ).with_format_withdrawals(previous_formats, output)
+                ).with_file_roles(pending=bool(text.pending))
+                slots = slots.with_format_withdrawals(previous_formats, output)
                 slots = slots.with_grounded_time_roles()
                 if limits.time:
                     return replace(
@@ -168,7 +171,10 @@ class SlotEdits:
             ):
                 return True
             return _file_satisfied(
-                mention, role, getattr(state, mention.field)
+                mention,
+                role,
+                getattr(state, mention.field),
+                self.withdrawal_groups(mention.field),
             )
         if role in _TIME_EDITS:
             return _time_satisfied(
@@ -221,6 +227,40 @@ class SlotEdits:
                 (mention, _ground_time_role(query, mention, slot, endpoints))
                 for mention, slot in self.entries
             ),
+        )
+
+    def withdrawal_groups(self, field):
+        return {
+            value: group
+            for target, value, group in self.scoped_withdrawals
+            if target == field
+        }
+
+    def with_file_roles(self, *, pending):
+        fields = {
+            field: grounded_file_roles(self.query, field, pending=pending)
+            for field in self.fields - {"time"}
+        }
+        entries, withdrawals = [], []
+        for mention, slot in self.entries:
+            if not (edits := fields.get(mention.field)) or not mention.values:
+                entries.append((mention, slot))
+                continue
+            roles = {}
+            for value in mention.values:
+                role, group = edits.get(value, (slot.role, None))
+                roles.setdefault(role, []).append(value)
+                if group:
+                    withdrawals.append((mention.field, value, group))
+            entries.extend(
+                (
+                    replace(mention, values=tuple(values)),
+                    MentionRole(role=role),
+                )
+                for role, values in roles.items()
+            )
+        return replace(
+            self, entries=tuple(entries), scoped_withdrawals=tuple(withdrawals)
         )
 
     def with_format_withdrawals(self, previous, output):
@@ -305,13 +345,14 @@ def _topic_accounts_for(mention, topic):
     return bool(re.search(prefix + re.escape(text) + suffix, topic))
 
 
-def apply_file_roles(previous, entries, condition):
+def apply_file_roles(previous, entries, condition, withdrawals=None):
     """Replace inclusions once, then apply member edits in written order."""
     replace_include = any(role == "include_only" for _, role in entries)
     include = dict.fromkeys(
         () if replace_include or not previous else previous.include
     )
     exclude = dict.fromkeys(previous.exclude if previous else ())
+    withdrawals = withdrawals or {}
     for values, role in entries:
         if role in _INCLUDE:
             include.update(dict.fromkeys(values))
@@ -320,8 +361,7 @@ def apply_file_roles(previous, entries, condition):
             _remove(include, values)
             exclude.update(dict.fromkeys(values))
         elif role == "withdraw":
-            _remove(include, values)
-            _remove(exclude, values)
+            _remove_withdrawn_files(include, exclude, values, withdrawals)
     if not (include or exclude):
         return None
     return condition(
@@ -334,6 +374,15 @@ def apply_file_roles(previous, entries, condition):
 def _remove(group, values):
     for value in values:
         group.pop(value, None)
+
+
+def _remove_withdrawn_files(include, exclude, values, groups):
+    for value in values:
+        group = groups.get(value)
+        if group != "exclude":
+            include.pop(value, None)
+        if group != "include":
+            exclude.pop(value, None)
 
 
 def apply_time_roles(previous, entries):
@@ -480,7 +529,9 @@ def _checked_files(state, slots, field, entries):
         slots, field, entries, blocked, previous
     )
     try:
-        group = apply_file_roles(previous, edits, kind)
+        group = apply_file_roles(
+            previous, edits, kind, slots.withdrawal_groups(field)
+        )
         return _checked_file_mode(group, field, query), missed
     except ValidationError:
         missed.extend(
@@ -521,8 +572,11 @@ def _file_member_roles(slots, field, entries, blocked, previous):
     )
     edits, missed = [], []
     withdrawn = file_polarities(query, field)[1] if field == "formats" else ()
+    grounded_withdrawals = slots.format_withdrawals | (
+        slots.withdrawal_groups(field).keys()
+    )
     for mention, role in entries:
-        if role == "withdraw" and slots.format_withdrawals.issuperset(
+        if role == "withdraw" and grounded_withdrawals.issuperset(
             mention.values
         ):
             edits.append((mention.values, role))
@@ -901,7 +955,7 @@ def _missing_bare_extensions(query, mention, current):
         yield "." + value
 
 
-def _file_satisfied(mention, role, condition):
+def _file_satisfied(mention, role, condition, withdrawals=None):
     include = set(getattr(condition, "include", ()))
     exclude = set(getattr(condition, "exclude", ()))
     values = set(mention.values)
@@ -909,7 +963,12 @@ def _file_satisfied(mention, role, condition):
         return values <= include
     if role == "exclude":
         return values <= exclude
-    return not values.intersection(include | exclude)
+    withdrawals = withdrawals or {}
+    return all(
+        (value not in include or withdrawals.get(value) == "exclude")
+        and (value not in exclude or withdrawals.get(value) == "include")
+        for value in values
+    )
 
 
 def _time_satisfied(mention, role, state, coverage_envelope):

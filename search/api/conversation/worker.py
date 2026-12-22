@@ -772,6 +772,8 @@ def plan(payload):
         _planner_user_message(request, excluded_state, mentions),
         slotted_plan_schema(
             mentions,
+            query=request.mention_query or request.query,
+            pending=bool(request.pending),
             allow_refine=bool(request.state.topic),
             relative_only=bool(relative),
             relative_texts=relative,

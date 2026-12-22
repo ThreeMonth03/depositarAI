@@ -38,6 +38,7 @@ from ..file_grounding import (
 )
 from ..time import time_only
 from .file_polarity import (
+    explicit_only_formats,
     file_polarities,
     format_subjects,
     formats_excepted_from_negation,
@@ -427,6 +428,40 @@ _FILE_ONLY_WRAPPER = re.compile(
     r"|只(?:提供|給|给|要)下載格式[為为].+?(?:的)?[資资]料[。？?]?",
     re.I,
 )
+
+
+def ground_condition_only(plan, request, text):
+    if not request.state.has_search or request.pending:
+        return None
+    values = explicit_only_formats(text.original_query)
+    if not values or len(values) > MAX_FORMAT_VALUES:
+        return None
+    # The complete wrapper also covers wording the generic filter reader
+    # leaves unclassified, such as a final 的 after a format name.
+    if not extract.read_planning_value(
+        text.filter_only
+    ) and file_request_residual(text.original_query) not in {"", "的"}:
+        return None
+    decisions = plan.decisions
+    if decisions:
+        decisions = decisions.model_copy(
+            update={"subject": None, "format": None}
+        )
+    return plan.model_copy(
+        update={
+            "action": "refine",
+            "topic": None,
+            "topic_zh": None,
+            "browse": False,
+            "decisions": decisions,
+            "formats": FormatEdit(
+                include=IncludeEdit.model_validate(
+                    {"mode": "any", "values": sorted(values)}
+                ),
+                exclude="keep",
+            ),
+        }
+    )
 
 
 def condition_only_plan(plan, request, fallback_topic, open_subject):

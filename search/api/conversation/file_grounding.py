@@ -20,6 +20,7 @@ from .file_edits import (
     FORMAT_ALIASES,
     FORMAT_FULL_NAMES,
     FORMAT_SPECIFIER,
+    FORMAT_WAIVER,
     MAX_FORMAT_VALUES,
     NEGATIVE_OPERATION,
     REPLACEMENT,
@@ -673,12 +674,12 @@ _GROUP_COMMANDS = {
 _ANY_FILE = {
     field: re.compile(
         rf"(?:(?:任何|各[種种])\s*{scope}\s*(?:都|也)?可(?:以)?|"
-        rf"\bany\s+{scope}\s*(?:will do|is fine)?)",
+        rf"\bany\s+{scope}\s*(?:will do|is fine)?{waiver})",
         re.I,
     )
-    for field, scope in (
-        ("formats", _FORMAT_SCOPE),
-        ("extensions", _EXTENSION_WORD),
+    for field, scope, waiver in (
+        ("formats", _FORMAT_SCOPE, "|" + FORMAT_WAIVER),
+        ("extensions", _EXTENSION_WORD, ""),
     )
 }
 
@@ -797,12 +798,10 @@ def clears_files(query):
     if not text:
         return False
     clause = text.strip(" .!?。")
-    if re.fullmatch(r"[檔档]案(?:格式)?\s*(?:[隨随]意|不拘)", clause):
-        return True
-    if any(pattern.fullmatch(clause) for pattern in _ANY_FILE.values()):
-        return True
-    target = _group_target(clause)
-    return bool(target and target[0] in _ANY_FILE and target[2] == "clear")
+    return len(list(_split_clauses(clause))) == 1 and any(
+        "clear" in _group_commands((clause,), field).values()
+        for field in _ANY_FILE
+    )
 
 
 def _mentions_extension_values(query):

@@ -21,6 +21,15 @@ FORMAT_FULL_NAMES = {
     "JUPYTER NOTEBOOK": "IPYNB",
     "JUPYTER 筆記本": "IPYNB",
     "JUPYTER 笔记本": "IPYNB",
+    "SPSS SYSTEM FILE": "SAV",
+    "SPSS 系統檔": "SAV",
+    "SPSS 系统文件": "SAV",
+    "COMPRESSED QGIS PROJECT": "QGZ",
+    "QGIS 壓縮專案": "QGZ",
+    "QGIS 压缩项目": "QGZ",
+    "MATLAB MAT FILE": "MAT",
+    "MATLAB MAT 檔": "MAT",
+    "MATLAB MAT 文件": "MAT",
     "NETCDF": "NC",
     "NETWORK COMMON DATA FORM": "NC",
     "PORTABLE DOCUMENT FORMAT": "PDF",
@@ -70,6 +79,10 @@ FORMAT_SPECIFIER = re.compile(
     re.I,
 )
 _FORMAT_NAME_SPACING = re.compile(r"[-\s]+")
+FORMAT_WAIVER = (
+    r"lift format restrictions|(?:[檔档]案(?:格式)?|文件格式)\s*"
+    r"(?:[隨随]意|不拘)"
+)
 
 
 def format_word_values(word: str) -> tuple[str, ...]:

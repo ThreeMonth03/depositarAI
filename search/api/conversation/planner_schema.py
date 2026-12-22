@@ -3,6 +3,7 @@
 import copy
 
 from .calendar_eras import fiscal_year_offset
+from .check.file_polarity import grounded_file_roles
 from .decisions import STATE_FIELD_IDS, decision_schema_definitions
 from .mention_slots import numbered_mentions
 from .planner_models import CatalogTurnPlan, ModelTurnPlan
@@ -103,11 +104,11 @@ def model_plan_schema(
     return _plan_schema(definitions, branches, search_repair)
 
 
-def slotted_plan_schema(mentions, **options):
+def slotted_plan_schema(mentions, *, query="", pending=False, **options):
     schema = model_plan_schema(**options)
     if not mentions:
         return schema
-    schema["$defs"]["MentionRoles"] = _mention_schema(mentions)
+    schema["$defs"]["MentionRoles"] = _mention_schema(mentions, query, pending)
     for branch in schema["anyOf"]:
         _slot_condition_fields(branch, mentions, options.get("relative_only"))
         branch["properties"]["mention_roles"] = {
@@ -134,8 +135,12 @@ def _slot_condition_fields(branch, mentions, relative_only):
         }
 
 
-def _mention_schema(mentions):
+def _mention_schema(mentions, query, pending):
     slots = numbered_mentions(mentions)
+    files = {
+        field: grounded_file_roles(query, field, pending=pending)
+        for field in {mention.field for mention in mentions} - {"time"}
+    }
     return {
         "type": "object",
         "additionalProperties": False,
@@ -146,12 +151,25 @@ def _mention_schema(mentions):
                 "additionalProperties": False,
                 "required": ["role"],
                 "properties": {
-                    "role": {"type": "string", "enum": list(mention.roles)}
+                    "role": {
+                        "type": "string",
+                        "enum": _mention_role_enum(mention, files),
+                    }
                 },
             }
             for key, mention in slots.items()
         },
     }
+
+
+def _mention_role_enum(mention, files):
+    roles = {
+        files.get(mention.field, {}).get(value, (None, None))[0]
+        for value in mention.values
+    }
+    if len(roles) == 1 and None not in roles:
+        return list(roles)
+    return list(mention.roles)
 
 
 def _plan_schema(definitions, branches, search_repair):

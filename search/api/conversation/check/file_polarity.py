@@ -15,11 +15,13 @@ from ..file_edits import (
     format_word_values,
 )
 from ..file_grounding import (
+    _FORMAT_LIST,
     _FORMAT_SCOPE,
     EXTENSION_LIST,
     FORMAT_WORD,
     LIST_SEPARATOR,
     STANDALONE_SUFFIX,
+    _bounded_format_text,
     _file_exclusion_evidence,
     extension_filter_operand,
     file_evidence_text,
@@ -216,29 +218,103 @@ def slot_conflict_polarity(before, after):
     return "withdraw"
 
 
+_TEXT_EXCLUDE = re.compile(
+    r"^(?:exclude\b|without\b|don[’']t\s+use\b|排除|不含|不要|不[選选])",
+    re.I,
+)
+_INCLUDE_WITHDRAWAL = re.compile(r"^lift\s+the\s+$|^取消\s*$", re.I)
+_EXCLUDE_WITHDRAWAL = re.compile(r"^stop\s+excluding\b|^撤[銷销]\s*$", re.I)
+_EXPLICIT_ONLY = re.compile(
+    rf"only\s+{_FORMAT_LIST}|{_FORMAT_LIST}\s+only"
+    rf"|(?:只要|[僅仅]限)\s*{_FORMAT_LIST}\s*的?",
+    re.I,
+)
+
+
+def explicit_only_formats(query):
+    """Read a complete only-format wrapper, leaving any subject untouched."""
+    text = _bounded_format_text(query)
+    if text and _EXPLICIT_ONLY.fullmatch(text.strip(" .!?。")):
+        return stated_formats(text)
+    return set()
+
+
+def _named_withdrawal(cue, after):
+    if _INCLUDE_WITHDRAWAL.match(cue) and re.match(
+        r"\s*(?:restriction\b|格式限制)", after, re.I
+    ):
+        return "include"
+    if _EXCLUDE_WITHDRAWAL.match(cue) and (
+        cue.casefold().startswith("stop")
+        or re.match(r"\s*(?:的\s*)?排除", after)
+    ):
+        return "exclude"
+    return None
+
+
+def grounded_file_roles(query, field, *, pending=False):
+    """Read only explicit, scoped edits for both the schema and Check."""
+    _, _, edits = _read_file_polarities(query, field)
+    protected = optional_members(query, field)
+    if field == "formats":
+        protected.update(format_subjects(query))
+    roles = {
+        value: role
+        for value, role in edits.items()
+        if role is not None and value not in protected
+    }
+    if field == "formats" and not pending:
+        roles.update(
+            dict.fromkeys(explicit_only_formats(query), ("include_only", None))
+        )
+    return roles
+
+
 def file_polarities(query, field):
     """Return names scoped by exclusion or withdrawal cues."""
+    negative, withdrawn, _ = _read_file_polarities(query, field)
+    return negative, withdrawn
+
+
+def _read_file_polarities(query, field):
     text = file_evidence_text(query, field)
     tokens = sorted(_tokens(text, field))
-    negative, withdrawn = set(), set()
+    negative, withdrawn, edits = set(), set(), {}
     cues = dict(_token_cues(text, tokens))
     for index, before, after in _token_contexts(text, tokens):
         values = tokens[index][1]
         cue = cues.get(index)
-        if cue and cue.lastgroup == "negative":
+        polarity, role = _file_polarity_event(
+            cue, before, after, has_next=index + 1 < len(tokens)
+        )
+        if polarity == "exclude":
             negative.update(values)
             withdrawn.difference_update(values)
-        elif (cue and _scoped_withdrawal(cue, after)) or (
-            index + 1 < len(tokens) and _REPLACED_MEMBER.fullmatch(after)
-        ):
+        elif polarity == "withdraw":
             withdrawn.update(values)
             negative.difference_update(values)
-        elif _RESTATES.search(before) or _KEEP_TAIL.match(after):
+        elif polarity == "keep":
             withdrawn.difference_update(values)
             negative.difference_update(values)
+        if cue or polarity:
+            edits.update(dict.fromkeys(values, role))
     if field == "extensions":
         negative.update(_suffix_exclusions(text, tokens))
-    return negative, withdrawn
+    return negative, withdrawn, edits
+
+
+def _file_polarity_event(cue, before, after, *, has_next):
+    if cue and cue.lastgroup == "negative":
+        explicit = _TEXT_EXCLUDE.match(cue[0].strip())
+        return "exclude", ("exclude", None) if explicit else None
+    if (cue and _scoped_withdrawal(cue, after)) or (
+        has_next and _REPLACED_MEMBER.fullmatch(after)
+    ):
+        group = _named_withdrawal(cue[0], after) if cue else None
+        return "withdraw", ("withdraw", group) if group else None
+    if _RESTATES.search(before) or _KEEP_TAIL.match(after):
+        return "keep", None
+    return None, None
 
 
 def _scoped_withdrawal(cue, after):
