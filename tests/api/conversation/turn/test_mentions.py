@@ -560,6 +560,11 @@ def test_an_exclusion_stays_at_its_own_place():
         ("place", "New Taipei City", (f"county:{NEW_TAIPEI}",), ""),
     ]
     assert read("不要新北市板橋區的公廁")[0][3] == "exclude"
+    for query in (
+        "stops in Taipei, not Taipei City Government reports",
+        "台北的站牌，不要台北市政府發布的",
+    ):
+        assert read(query)[0][3] == ""
     # The name also stands before the exclusion.
     assert [item[3] for item in read("花蓮或宜蘭的公廁，不要花蓮")] == [
         "exclude",
@@ -895,6 +900,25 @@ def test_relative_periods_have_no_value_without_a_clock():
                 ("formats", "CSV", ("CSV",), ""),
                 ("time", "2017", (), "unclear_bound"),
                 ("formats", "XLSX", ("XLSX",), ""),
+            ],
+        ),
+        # A lower and an upper bound are one period for both formats.
+        (
+            "since 2016 as CSV and KML until 2019",
+            [
+                ("time", "2016", ("2016", "2016"), "from"),
+                ("formats", "CSV", ("CSV",), ""),
+                ("formats", "KML", ("KML",), ""),
+                ("time", "2019", ("2019", "2019"), "until"),
+            ],
+        ),
+        (
+            "2016 年以後的 CSV 和 2019 年以前的 KML",
+            [
+                ("time", "2016 年", ("2016", "2016"), "from"),
+                ("formats", "CSV", ("CSV",), ""),
+                ("time", "2019 年", ("2019", "2019"), "until"),
+                ("formats", "KML", ("KML",), ""),
             ],
         ),
         # These years and formats combine freely.

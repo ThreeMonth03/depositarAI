@@ -16,7 +16,6 @@ SEARCH = {
 READINGS = (
     {"kind": "refine"},
     {"kind": "new_search"},
-    {"kind": "clarify"},
     {"error": "planner_incomplete"},
     BackendTimeout("synthetic"),
 )
@@ -167,15 +166,46 @@ class ConditionMessageTests(ConversationHTTPCase):
                 self.assertEqual(before, value["state"])
                 self.assertIn("2016", "".join(value["notices"]))
 
-    def test_a_clarification_leaves_the_search_untouched(self):
-        before = SearchState.model_validate(SEARCH).model_dump()
-        self.backend.plan = {"kind": "clarify"}
-        for query in ("嗯嗯那個", "hmm, not sure", "隨便，2016 或別的都好"):
+    def test_a_change_without_a_subject_edits_the_search_in_force(self):
+        for query in (
+            "Could you pull up the 2016 ones?",
+            "I'd rather look into 2016",
+            "麻煩調閱 2016 年的部分",
+        ):
             with self.subTest(query):
+                self.backend.plan = {
+                    "kind": "new_search",
+                    "roles": {"1": "include"},
+                }
                 status, _, value = self.outcome(query)
-                self.assertEqual("clarification_required", status)
-                self.assertIsNone(value["search"])
-                self.assertEqual(before, value["state"])
+                self.assertEqual("ok", status, value)
+                self.assertEqual("河川水位", value["state"]["topic"])
+                self.assertEqual("2016", value["state"]["time"]["start"])
+                self.assertEqual(SEARCH["formats"], value["state"]["formats"])
+
+    def test_a_clarification_or_refusal_leaves_the_search_untouched(self):
+        before = SearchState.model_validate(SEARCH).model_dump()
+        for query, role in (
+            ("嗯嗯那個", None),
+            ("hmm, not sure", None),
+            ("隨便，2016 或別的都好", "include"),
+            ("2016 年呢", "include"),
+            ("PDF?", "only"),
+            ("不要 CSV", "exclude"),
+        ):
+            for kind, expected in (
+                ("clarify", "clarification_required"),
+                ("unsafe", "rejected"),
+            ):
+                with self.subTest(query, kind=kind):
+                    self.backend.plan = {
+                        "kind": kind,
+                        "roles": {"1": role} if role else {},
+                    }
+                    status, _, value = self.outcome(query)
+                    self.assertEqual(expected, status)
+                    self.assertIsNone(value["search"])
+                    self.assertEqual(before, value["state"])
 
     def test_the_second_reply_is_used(self):
         replies = iter(

@@ -15,15 +15,17 @@ HERON = {
 }
 
 
-def cleared(query, roles, state=None):
+def cleared(query, roles, state=None, topic=None):
     """Return the ended conditions that the reply names."""
     previous = SearchState.model_validate(state or HERON)
     mentions = read_mentions(query)
     numbers = {str(n): role for n, role in enumerate(roles, 1)}
-    applied = apply_roles(previous, mentions, numbers, None, "refine")
+    applied = apply_roles(previous, mentions, numbers, topic, "refine")
     return [
         label["value"]
-        for notice in turn_notices(query, previous, mentions, applied)
+        for notice in turn_notices(
+            query, previous, mentions, applied, "refine"
+        )
         for item in notice.items
         if item.get("code") == "conditions_cleared"
         for label in item["params"]["labels"]
@@ -46,6 +48,8 @@ def cleared(query, roles, state=None):
 )
 def test_the_person_hears_which_end_of_the_period_ended(query, ended):
     assert cleared(query, ["include"]) == ended
+    # A more precise subject changes nothing about that.
+    assert cleared(query, ["include"], topic="夜鷺巢位") == ended
 
 
 @pytest.mark.parametrize(

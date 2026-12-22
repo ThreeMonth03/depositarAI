@@ -38,9 +38,7 @@ _PART_AFTER = re.compile(
     re.I,
 )
 # A clause with its own subject or a refusal is no part of the topic.
-_NO_PART = re.compile(
-    r"[我你不沒没無无別别]|\b(?:i|you|no|not|without)\b", re.I
-)
+_NO_PART = re.compile(r"[我你不沒没別别]|\b(?:i|you|no|not|without)\b", re.I)
 _JSON_TYPES = {
     "object": dict,
     "string": str,

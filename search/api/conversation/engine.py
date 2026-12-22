@@ -51,7 +51,7 @@ from .turn.mentions import (
     only_conditions,
     read_mentions,
 )
-from .turn.roles import plain_roles
+from .turn.roles import SEARCH_KINDS, plain_roles
 from .turn_replies import TurnResponse
 
 LOGGER = logging.getLogger(__name__)
@@ -366,10 +366,9 @@ class ConversationEngine:
             catalog_answers.shown_records, self.settings, request
         )
         try:
-            if edits_only:
-                reply = await self._edit_reply(turn, state, mentions, records)
-            else:
-                reply = await self._propose(turn, state, mentions, records)
+            reply = await self._reply(
+                turn, state, mentions, records, edits_only
+            )
         except PlanUnavailableError:
             if doubted:
                 return _rejected(turn, verdict.decision)
@@ -382,15 +381,14 @@ class ConversationEngine:
             return _rejected(turn, reply.kind)
         return self._commit(turn, state, mentions, reply)
 
-    async def _edit_reply(self, turn, state, mentions, records) -> Reply:
-        """Read a message that has only conditions as an edit of the search.
-
-        Such an edit does not depend on the planner.
-        """
+    async def _reply(
+        self, turn, state, mentions, records, edits_only
+    ) -> Reply:
+        """Ask the planner. An edit that is only conditions can do without."""
         try:
             reply = await self._propose(turn, state, mentions, records)
         except PlanUnavailableError as error:
-            if not state.has_search:
+            if not (edits_only and state.has_search):
                 raise
             LOGGER.warning(
                 "conversation_unplanned request_id=%s cause=%s",
@@ -399,10 +397,7 @@ class ConversationEngine:
             )
             roles = plain_roles(mentions[:MAX_MENTIONS], state)
             return Reply("refine", roles=roles)
-        if reply.kind in {"record_question", "unsafe"} or _names_topic(reply):
-            return reply
-        kind = "refine" if state.has_search else reply.kind
-        return replace(reply, kind=kind, topic=None)
+        return _as_edit(reply, state, edits_only)
 
     def _read(self, turn, state):
         request = turn.request
@@ -502,7 +497,7 @@ class ConversationEngine:
         return CommittedTurn(
             plan,
             applied.state,
-            turn_notices(request.query, state, mentions, applied),
+            turn_notices(request.query, state, mentions, applied, reply.kind),
             omitted,
             latest_first="order" in applied.placed.values(),
             translate=translate,
@@ -529,6 +524,18 @@ def _missing_topic(turn, applied: Applied):
         MESSAGES["missing_topic"],
         reason="missing_topic",
         notices=list(applied.notices),
+    )
+
+
+def _as_edit(reply, state, edits_only):
+    """Read a search without a subject as an edit of the one in force."""
+    if reply.kind not in SEARCH_KINDS or _names_topic(reply):
+        return reply
+    topic = None if edits_only else reply.topic
+    changes = edits_only or {*reply.roles.values()} - {"unsure"}
+    refines = topic is None and state.has_search and changes
+    return replace(
+        reply, kind="refine" if refines else reply.kind, topic=topic
     )
 
 

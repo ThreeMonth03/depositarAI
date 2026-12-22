@@ -471,7 +471,7 @@ years), that period applies.
 
 | `status` | Caller behavior |
 |---|---|
-| `ok` | Show `search.cards` and applied conditions. Zero cards can be a successful result. |
+| `ok` | Show `search.cards` and applied conditions. Zero cards can be a successful result. An answer about a shown dataset has no `search`: show `message` and `catalog_sources` instead. |
 | `clarification_required` | Show the question. The next turn is read like any other, with the returned conditions. |
 | `rejected` | Show the reason and retain the returned conditions. |
 | `unavailable` | The turn could not finish, HTTP 503. Leave committed state intact. |

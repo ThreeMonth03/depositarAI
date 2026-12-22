@@ -123,6 +123,7 @@ def turn_notices(
     previous: SearchState,
     mentions: tuple[Mention, ...],
     applied: Applied,
+    kind: str,
 ) -> list[str]:
     """Name what the search left out and how it read the rest."""
     kept = [
@@ -136,7 +137,7 @@ def turn_notices(
         (mention.field, mention.cue) for mention in kept
     }:
         notices.append(clear_all_notice(previous, state))
-    elif state.topic == previous.topic and any(
+    elif kind == "refine" and any(
         mention.field == "time" and mention.cue != "any" for mention in kept
     ):
         notices.append(_opened_end_notice(previous.time, state.time))

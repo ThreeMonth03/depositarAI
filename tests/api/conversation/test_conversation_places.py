@@ -88,7 +88,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual(normalize_query(topic), payload["query"])
         self.assertEqual({}, payload["conditions"])
         self.assertEqual(
-            ["未套用的條件：排除 2020 年。", excluded_place(place)],
+            ["未套用的條件：排除 2020 年以前。", excluded_place(place)],
             result.notices,
         )
 

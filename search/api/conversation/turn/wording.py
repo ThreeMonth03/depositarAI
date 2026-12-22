@@ -24,6 +24,7 @@ from ..file_grounding import (
     FORMAT_WORD,
     omitted_file_formats,
 )
+from ..places import _ADJACENT
 from ..time import _E, _N
 from .operands import Operand
 
@@ -524,6 +525,14 @@ def language_values(query):
 def latest_words(query):
     """Find the words that ask for the newest data first."""
     return (match.span() for match in _LATEST.finditer(query))
+
+
+# Near something that is no place name: 安平周邊, around that site's area.
+NEAR_OTHER = re.compile(
+    rf"(?<=\w)(?:{_ADJACENT})|\b(?:near|around)\s+(?=(?:the|that|this)\b)"
+    rf"\w+(?P<other>(?:\s+(?!(?:{_CONNECTING.pattern})(?!['’]))[\w'’-]+)+)",
+    re.I,
+)
 
 
 def is_connecting(text):

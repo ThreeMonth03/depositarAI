@@ -1081,6 +1081,11 @@ def test_the_subject_loses_the_area_that_ends(topic, area, left):
         ("淡水河附近有什麼", "附近"),
         ("bicycle routes near the second dataset", "near the second dataset"),
         ("trails near the river", "near the river"),
+        ("trails near the river, only in spring", "near the river"),
+        ("Bicycle routes around the second site's area", "second site's"),
+        ("schools around that dataset’s area", "around that dataset’s"),
+        ("第二筆周邊的步道", "周邊"),
+        ("安平周邊有什麼", "周邊"),
     ],
 )
 def test_near_something_else_is_not_near_the_area_in_force(query, phrase):
@@ -1109,6 +1114,29 @@ def test_near_nothing_named_is_near_the_area_in_force(query):
         result = near(query, kind, topic)
         assert result.state.place == f"near:{YILAN}"
         assert result.notices == ()
+
+
+@pytest.mark.parametrize(
+    ("query", "phrase"),
+    [
+        ("不要 2020 年以前的", "排除 2020 年以前"),
+        ("2020 年以後的不要", "排除 2020 年以後"),
+        ("exclude data before 2020", "排除 before 2020"),
+        ("skip 2020 and later", "排除 2020 and later"),
+        ("不要 2020 年的", "排除 2020 年。"),
+    ],
+)
+def test_a_notice_names_the_whole_excluded_period(query, phrase):
+    mentions = read_mentions(query, CLOCK, None)
+    state = SearchState(topic="dune")
+    result = apply_roles(state, mentions, {"1": "exclude"}, None, "refine")
+    assert result.state == state
+    assert phrase in "".join(result.notices)
+
+
+@pytest.mark.parametrize("query", ["周邊商品", "想看周邊商品", "nearly done"])
+def test_a_word_for_near_without_a_place_is_no_condition(query):
+    assert read_mentions(query, CLOCK, None) == ()
 
 
 def near(query, kind, topic):

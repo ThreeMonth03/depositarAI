@@ -20,7 +20,7 @@ from .. import cues, places
 from ..calendar import calendar_text
 from ..calendar_cache import parser_cache
 from ..calendar_masking import DATE_CLAUSE, catalog_date_clause, without_titles
-from ..calendar_ranges import excludes_period
+from ..calendar_ranges import excludes_period, open_bound_parts
 from ..civil_dates import (
     _COMPACT_MONTH_RANGE,
     _RELATIVE_PREFIX,
@@ -66,6 +66,7 @@ from .wording import (
     BACK_LINK,
     COUNT_FROM_DATE,
     INFORMAL_REGION,
+    NEAR_OTHER,
     OF_THAT_YEAR,
     OPEN_SYMBOL,
     PERIOD,
@@ -208,7 +209,7 @@ def read_mentions(
     query = checked_query(query)
     text, origin = _with_civil_dates(query, context, year)
     found = _found(text, context)
-    if paired := paired_fields(text):
+    if (paired := paired_fields(text)) and not _is_one_period(found):
         found = [
             item._replace(values=()) if item.field in paired else item
             for item in found
@@ -231,6 +232,14 @@ def read_mentions(
     )
 
 
+def _is_one_period(found):
+    """Whether two dates are its ends: from 2018 in CSV and PDF until 2020."""
+    cues = {item.cue for item in found if item.field == "time"}
+    return not cues.isdisjoint({"until", "end"}) and not cues.isdisjoint(
+        {"from", "start", "unclear_bound"}
+    )
+
+
 def _found(text, context):
     operands = written_operands(text)
     unquoted = cues._without_quoted_text(text)
@@ -244,7 +253,7 @@ def _found(text, context):
     found = [*times, *_files(text, files)]
     found = [item for item in found if item.values or _unread([item], kept)]
     found += _unread(_other_conditions(unquoted), found)
-    named = _unread(_named_places(text, unquoted), found)
+    named = _unread(_named_places(text, unquoted), [*found, *kept])
     lifted = lifted_fields(unquoted, [item.span for item in named])
     found += named
     for span, field in lifted:
@@ -515,11 +524,21 @@ def _time(text, item, singles=0):
     guard = time_guard(text, item)
     cue = _time_cue(text, item, around, guard, singles)
     known = {int(value[:4]) in _YEARS for value in item.values} == {True}
+    if cue == "exclude":
+        item = replace(item, span=_with_bound_words(text, item.span))
     if singles and guard == "ambiguous" or not known:
         return _Found(item.span, "time", cue=cue)
     # The state holds coverage, not a date of publication or update.
     values = () if catalog_date_clause(*around) else item.values
     return _Found(item.span, "time", values, cue)
+
+
+def _with_bound_words(text, span):
+    """Take 以前 into the phrase: 不要 2020 年以前的 does not reject 2020."""
+    start, end = span
+    before, after = open_bound_parts(text[:start], text[end:])
+    bound = after[0].rstrip(" 的") if after else ""
+    return (before.start() if before else start), end + len(bound)
 
 
 def _same_clause(text, span):
@@ -690,15 +709,19 @@ def _place_cue(text, span, end, nearby) -> Cue:
 
 
 def _is_excluded(text, name):
-    """Whether an exclusion holds this name, and not only a part of it.
+    """Whether an exclusion holds the place, and not only a part of a name.
 
-    To exclude Taipei does not exclude New Taipei City.
+    "Taipei, not New Taipei City" and "Taipei, not Taipei City Government
+    data" both keep Taipei.
     """
+    words = places._place_words(text)
     return any(
         match["x"] and match.start("x") <= found.start() < match.end("x")
         for pattern, _ in cues._PLACE_EXCLUSIONS
         for match in pattern.finditer(text)
-        for found in re.finditer(re.escape(name), text)
+        for found in re.finditer(
+            re.escape(name), words if name in words else text
+        )
     )
 
 
@@ -711,14 +734,21 @@ def _distances(text, named, area, omission):
         return
     # A named place already carries an adjacency cue such as 附近.
     spatial = [m for m in spatial if not named or _MEASURED.search(m[0])]
-    if omission and not (named or spatial):
-        spatial = [
-            match
-            for pattern in (places._RELATIVE_LOCATION, places._EN_NEAR)
-            if (match := pattern.search(text))
-        ][:1]
+    if not (named or spatial):
+        spatial = _unnamed_neighbours(text, omission)
     for match in spatial:
         yield _Found(_phrase(match), "place", cue=_distance_cue(text, match))
+
+
+def _unnamed_neighbours(text, omission):
+    """Find "near there" or 安平周邊. 周邊商品 is near no place."""
+    patterns = (places._RELATIVE_LOCATION, places._EN_NEAR)
+    for pattern in patterns if omission else ():
+        if match := pattern.search(text):
+            return [match]
+    match = NEAR_OTHER.search(text)
+    beside = match and _distance_cue(text, match) == "beside"
+    return [match] if beside else []
 
 
 def _distance_cue(text, match) -> Cue:
@@ -728,9 +758,12 @@ def _distance_cue(text, match) -> Cue:
     """
     if _MEASURED.search(match[0]):
         return ""
-    before = _BEFORE_NEAR.search(text[: match.start()])
-    other = match[1] if match.re is places._EN_NEAR else before["other"]
-    return "nearby" if is_connecting(other) else "beside"
+    other = match[1] if match.re in {places._EN_NEAR, NEAR_OTHER} else None
+    if other is None and (
+        before := _BEFORE_NEAR.search(text[: match.start()])
+    ):
+        other = before["other"]
+    return "nearby" if is_connecting(other or "") else "beside"
 
 
 def _phrase(match):
