@@ -145,6 +145,17 @@ than five lines in files. For example, `deploy/docker/api/Dockerfile`
 starts with the pinned frontend and ends with the `production` stage.
 Context and target come from the build recipe.
 
+Run `make images` to build and load the k3s targets from
+`deploy/docker/bake.json`. The API checks, website fixtures and on-demand
+extractor build select their own targets from the same file.
+
+A manual **Container image security** workflow run retains the OCI layouts
+that Trivy scanned and publishes a receipt after the chart and image gates
+pass. The receipt records the checkout SHA, Bake file digest, run attempt
+and Linux amd64 manifests. Built images identify their OCI artifacts.
+Registry-pinned images identify their reviewed pin and resolved manifest.
+Rerun all jobs for a new complete release receipt.
+
 | Template | Current rule | 目前規則 |
 | --- | --- | --- |
 | Base image | Put the tag and digest in a literal `FROM … AS name-base`. Later stages refer to that alias, as the API's `runtime` stage refers to `python-base`. | 在字面 `FROM … AS name-base` 指令中指定標籤與摘要。後續階段引用該別名，例如 API 的 `runtime` 使用 `python-base`。 |

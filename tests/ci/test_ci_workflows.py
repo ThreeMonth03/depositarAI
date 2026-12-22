@@ -716,7 +716,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertTrue(retain_skipped["with"]["path"].endswith(".sarif"))
 
         scan = jobs["scan"]["steps"]
-        prepare, retain, raw, gate = scan[-4:]
+        prepare, retain, raw, gate, oci, receipt = scan[-6:]
         self.assertIn("container_scan sarif", workflow_program(prepare["run"]))
         self.assertTrue(
             retain["with"]["name"].startswith("container-sarif-image-")
@@ -725,6 +725,13 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertTrue(raw["with"]["name"].startswith("container-scan-"))
         self.assertIn("container_scan gate", workflow_program(gate["run"]))
         self.assertNotIn("continue-on-error", gate)
+        self.assertTrue(oci["with"]["name"].startswith("release-oci-"))
+        self.assertTrue(receipt["with"]["name"].startswith("release-digest-"))
+        aggregate = jobs["release-image-receipt"]
+        self.assertEqual("container-image-security", aggregate["needs"])
+        self.assertEqual(
+            "github.event_name == 'workflow_dispatch'", aggregate["if"]
+        )
 
     def test_weekly_exception_review_only_runs_the_repository_report(self):
         source = (WORKFLOWS / "exception-review.yml").read_text(

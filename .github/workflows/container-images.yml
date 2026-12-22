@@ -95,9 +95,6 @@ jobs:
     env:
       IMAGE_NAME: ${{ matrix.name }}
       IMAGE_PIN: ${{ matrix.pin }}
-      DOCKERFILE: ${{ matrix.dockerfile }}
-      BUILD_CONTEXT: ${{ matrix.context }}
-      BUILD_TARGET: ${{ matrix.target }}
       IMAGE_PLATFORM: ${{ matrix.platform }}
       SOURCE_PATH: ${{ matrix.path }}
       SOURCE_LINE: ${{ matrix.line }}
@@ -115,6 +112,8 @@ jobs:
           fi
       - name: Install verified Trivy
         run: bash scripts/ci/install-trivy.sh "$RUNNER_TEMP"
+      - name: Set up the verified image builder
+        run: bash scripts/ci/ci.sh scan-builder
       - name: Restore extractor JARs
         if: matrix.name == 'resource-extractor'
         id: extractor-jar-cache
@@ -177,6 +176,49 @@ jobs:
         env:
           SCAN_DATE: ${{ steps.report.outputs.scan_date }}
         run: bash scripts/ci/ci.sh scan-gate
+
+      - name: Retain the scanned release OCI layout
+        if: github.event_name == 'workflow_dispatch' && matrix.dockerfile != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-oci-${{ github.run_attempt }}-${{ matrix.name }}
+          path: ${{ runner.temp }}/release-images/oci/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain the successful digest scan record
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-digest-${{ github.run_attempt }}-${{ matrix.name }}
+          path: ${{ runner.temp }}/release-images/${{ matrix.name }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  release-image-receipt:
+    name: Release image receipt
+    needs: container-image-security
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-digest-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/release-digests
+          merge-multiple: true
+      - name: Assemble the source-bound scan receipt
+        run: bash scripts/ci/ci.sh release-image-receipt
+      - name: Retain the release scan receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-image-receipt-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/release-receipt.json
+          if-no-files-found: error
+          retention-days: 7
 
   container-image-security:
     name: Container image security

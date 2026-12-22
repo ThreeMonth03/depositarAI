@@ -278,9 +278,9 @@ def check_environments(jobs, definitions, remaining, previous):
         assert entry.get("environment") == expected, (
             f"{name}: environment drift"
         )
-    # Platform publishing jobs and the CI image proof run on the host.
+    # Platform publishing jobs and source-bound receipts run on the host.
     infrastructure = hosted_publishers(jobs, definitions, eligible)
-    infrastructure.add("verify-main-tree")
+    infrastructure.update({"verify-main-tree", "release-image-receipt"})
     pending = eligible - migrated - infrastructure
     assert remaining == pending, "update remaining CI image IDs"
     assert remaining <= previous, "remaining CI image IDs must only shrink"

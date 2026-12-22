@@ -458,6 +458,15 @@ container = false
 needs = ["chart-config"]
 local = { command = 'make static-chart-policy STATIC_CHART_DIR="$RUNNER_TEMP/chart-scan"' }
 
+[jobs.scan-builder]
+workflow = "container-images"
+job = "scan"
+step = "Set up the verified image builder"
+container = true
+scope = "images"
+hosted = "GitHub matrix build inputs"
+command = "bash scripts/ci/setup-api-builder.sh"
+
 [jobs.scan-build]
 workflow = "container-images"
 job = "scan"
@@ -517,6 +526,15 @@ step = "Require the chart and selected image scans"
 command = "/usr/bin/python3 -B scripts/ci/container_security.py"
 container = false
 hosted = "GitHub image scan job results"
+
+[jobs.release-image-receipt]
+workflow = "container-images"
+job = "release-image-receipt"
+step = "Assemble the source-bound scan receipt"
+command = 'python3 -B -m scripts.ci.release_oci receipt "$RUNNER_TEMP/release-digests" > "$RUNNER_TEMP/release-receipt.json"'
+container = false
+scope = "workflow_dispatch"
+hosted = "Successful release image scan artifacts"
 
 [jobs.partition-container-sarif]
 workflow = "container-images"
