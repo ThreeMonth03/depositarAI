@@ -2,13 +2,6 @@ name: Verify main push mode
 
 on:
   workflow_call:
-    inputs:
-      divergence-set:
-        required: true
-        type: boolean
-      verify-tree:
-        type: boolean
-        default: false
     outputs:
       mode:
         value: ${{ jobs.verify-main-tree.outputs.mode }}
@@ -22,7 +15,6 @@ jobs:
     permissions:
       actions: read
       contents: read
-      statuses: read
       pull-requests: read
     outputs:
       mode: ${{ steps.verify.outputs.mode || steps.fallback.outputs.mode }}
@@ -41,7 +33,5 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           CI_BASE_SHA: ${{ github.event.before }}
-          CI_DIVERGENCE_SET: ${{ inputs.divergence-set }}
-          CI_VERIFY_MAIN_TREE: ${{ inputs.verify-tree }}
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/ci.sh verify-main-tree

@@ -2,9 +2,9 @@
 
 import io
 import json
-import os
 import subprocess
-from urllib.parse import urlencode
+from unittest.mock import Mock
+from urllib.parse import quote, urlencode
 
 import pytest
 
@@ -23,28 +23,58 @@ MERGED = "2026-12-20T02:58:02Z"
 LATER = "2026-12-20T03:00:00Z"
 QUERY = urlencode({"head_sha": HEAD, "event": "pull_request", "per_page": 100})
 PRS = f"commits/{MERGE}/pulls?per_page=100"
-RUNS = f"actions/workflows/ci.yml/runs?{QUERY}"
-JOBS = "actions/runs/42/attempts/1/jobs?per_page=100"
-OLDER_JOBS = "actions/runs/41/attempts/1/jobs?per_page=100"
+BRANCH_PRS = "pulls?head=owner:ci%2Ftopic&state=all&per_page=100"
+EVENTS = "issues/1085/events?per_page=100"
+RUNS = f"actions/runs?{QUERY}"
+PUSHED = f"git/commits/{MERGE}"
+HEAD_COMMIT = f"git/commits/{HEAD}"
 MERGE_REF = f"git/commits/{TESTED}"
 COMPARE = f"compare/{BASE}...{MERGE}?per_page=1"
 LOG = f"T ##[group]Run bash scripts/ci/ci.sh\nT   EXPECTED_SHA: {TESTED}\n"
+CORE = ("validate", "private-website")
+# The jobs that a light push run skips in the other workflows.
+OTHER_GATES = {
+    43: ("container-images", "Container image security"),
+    44: ("dependency-security", "Python lock audit"),
+    45: ("observability-offline", "observability-offline"),
+}
 
 
-def gate_jobs(first_id, **fields):
-    names = ("validate", "private-website")
+def jobs_path(run):
+    return f"actions/runs/{run}/attempts/1/jobs?per_page=100"
+
+
+JOBS, OLDER_JOBS = jobs_path(42), jobs_path(41)
+
+
+def gate_jobs(first_id, names=CORE, **fields):
     return [
         {
             "id": first_id + offset,
             "name": name,
             "head_sha": HEAD,
-            "status": "completed",
             "conclusion": "success",
-            "completed_at": COMPLETED,
         }
         | fields
         for offset, name in enumerate(names)
     ]
+
+
+def ready_run(run_id, workflow):
+    return {
+        "id": run_id,
+        "path": f".github/workflows/{workflow}.yml",
+        "event": "pull_request",
+        "head_sha": HEAD,
+        "head_branch": "ci/topic",
+        "head_repository": {"id": 7},
+        "created_at": STARTED,
+        "run_started_at": STARTED,
+        "updated_at": COMPLETED,
+        "conclusion": "success",
+        "pull_requests": [],
+        "run_attempt": 1,
+    }
 
 
 @pytest.fixture
@@ -54,36 +84,38 @@ def github():
             {
                 "number": 1085,
                 "base": {"ref": "main"},
-                "head": {"sha": HEAD, "ref": "ci/topic", "repo": {"id": 7}},
+                "head": {
+                    "sha": HEAD,
+                    "ref": "ci/topic",
+                    "repo": {"id": 7, "owner": {"login": "owner"}},
+                },
                 "merge_commit_sha": MERGE,
                 "merged_at": MERGED,
             }
         ],
+        BRANCH_PRS: [{"number": 1085}],
+        EVENTS: [{"event": "labeled"}, {"event": "merged"}],
         RUNS: [
-            {
-                "id": 42,
-                "event": "pull_request",
-                "head_sha": HEAD,
-                "head_branch": "ci/topic",
-                "head_repository": {"id": 7},
-                "created_at": STARTED,
-                "pull_requests": [],
-                "run_attempt": 1,
-            }
+            ready_run(42, "ci"),
+            *(ready_run(run, name) for run, (name, _) in OTHER_GATES.items()),
         ],
         JOBS: gate_jobs(420),
+        **{
+            jobs_path(run): gate_jobs(run * 10, (job,))
+            for run, (_, job) in OTHER_GATES.items()
+        },
+        PUSHED: {"tree": {"sha": TREE}, "parents": [{"sha": BASE}]},
+        HEAD_COMMIT: {"tree": {"sha": TREE}},
         MERGE_REF: {
             "tree": {"sha": TREE},
             "parents": [{"sha": BASE}, {"sha": HEAD}],
         },
-        # A head-tree comparison would accept the tested-tree mismatch.
-        f"git/commits/{HEAD}": {"tree": {"sha": TREE}},
         COMPARE: {"status": "ahead"},
         "logs": {420: LOG},
     }
 
 
-def verify(github, tree=TREE, sleep=None):
+def verify(github, sleep=None):
     def request(path, *, key=None):
         result = github[path]
         if key is not None:
@@ -94,7 +126,7 @@ def verify(github, tree=TREE, sleep=None):
         request,
         github["logs"].__getitem__,
         MERGE,
-        tree,
+        BASE,
         sleep or (lambda _seconds: pytest.fail("unexpected retry")),
     )
 
@@ -109,22 +141,23 @@ def verify(github, tree=TREE, sleep=None):
     ids=["never-draft", "dependabot", "revert"],
 )
 def test_never_draft_prs_use_latest_gates(github, capsys, ref, login):
-    # No timeline fixture: a ready_for_review event is not required.
-    github[PRS][0]["head"]["ref"] = github[RUNS][0]["head_branch"] = ref
+    # The events fixture has no ready_for_review. It is not required.
+    github[PRS][0]["head"]["ref"] = ref
+    for run in github[RUNS]:
+        run["head_branch"] = ref
+    github[
+        f"pulls?head=owner:{quote(ref, safe='')}&state=all&per_page=100"
+    ] = [{"number": 1085}]
     github[PRS][0]["user"] = {"login": login}
     verify(github)
     assert f"head {HEAD} (validate job 420)" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("target", ["main", "tested"])
-def test_tree_mismatch_fails(github, target):
-    tree = TREE
-    if target == "main":
-        tree = OTHER
-    else:
-        github[MERGE_REF]["tree"]["sha"] = OTHER
-    with pytest.raises(ValueError, match="tree CI tested"):
-        verify(github, tree)
+@pytest.mark.parametrize("commit", [PUSHED, HEAD_COMMIT, MERGE_REF])
+def test_tree_mismatch_fails(github, commit):
+    github[commit]["tree"]["sha"] = OTHER
+    with pytest.raises(ValueError, match="main tree differs"):
+        verify(github)
 
 
 def add_pr(github):
@@ -138,15 +171,19 @@ def two_records(github):
 @pytest.mark.parametrize(
     "change",
     [
+        lambda g: g[PUSHED].update(parents=[{"sha": OTHER}]),
+        lambda g: g[PUSHED]["parents"].append({"sha": HEAD}),
         lambda g: g[PRS][0].update(merge_commit_sha=OTHER),
         lambda g: g[PRS][0].update(base={"ref": "release"}),
         lambda g: g[PRS][0].update(merged_at=None),
         add_pr,
+        lambda g: g[RUNS][0].update(path=".github/workflows/copy.yml"),
         lambda g: g[RUNS][0].update(event="push"),
         lambda g: g[RUNS][0].update(head_sha=OTHER),
         lambda g: g[RUNS][0].update(head_branch="other"),
         lambda g: g[RUNS][0].update(head_repository={"id": 8}),
-        lambda g: g[RUNS][0].update(created_at=LATER),
+        lambda g: g[BRANCH_PRS].append({"number": 1086}),
+        lambda g: g[BRANCH_PRS].clear(),
         lambda g: g[RUNS][0].update(
             pull_requests=[{"number": 999, "base": {"ref": "main"}}]
         ),
@@ -157,8 +194,10 @@ def two_records(github):
         lambda g: g[JOBS][1].update(conclusion="failure"),
         lambda g: g[JOBS].pop(),
         lambda g: g[JOBS][0].update(head_sha=OTHER),
-        lambda g: g[JOBS][1].update(completed_at=LATER),
-        lambda g: g[JOBS][0].update(status="in_progress", completed_at=None),
+        lambda g: g[RUNS][0].update(updated_at=LATER),
+        lambda g: g[RUNS][0].update(run_started_at=LATER),
+        lambda g: g[RUNS][0].update(conclusion=None),
+        lambda g: g[RUNS][0].update(conclusion="cancelled"),
         lambda g: g["logs"].update({420: LOG.replace("EXPECTED", "OTHER")}),
         two_records,
         lambda g: g[MERGE_REF].update(parents=[{"sha": BASE}]),
@@ -172,25 +211,90 @@ def test_unverified_evidence_fails(github, change):
         verify(github, sleep=lambda _seconds: None)
 
 
-@pytest.mark.parametrize("latest", ["success", "failure"])
-def test_latest_completed_run_decides(github, latest):
+@pytest.mark.parametrize("run", OTHER_GATES)
+@pytest.mark.parametrize("evidence", ["failed", "skipped", "missing"])
+def test_every_skipped_workflow_needs_a_passing_ready_run(
+    github, run, evidence
+):
+    if evidence == "missing":
+        github[RUNS] = [row for row in github[RUNS] if row["id"] != run]
+    else:
+        github[jobs_path(run)][0]["conclusion"] = evidence
+    with pytest.raises(ValueError, match=f"{OTHER_GATES[run][0]}.yml run"):
+        verify(github)
+
+
+@pytest.mark.parametrize("gates", ["skipped", "renamed", "missing"])
+def test_newest_run_without_gates_hides_an_older_pass(github, gates):
+    # A successful run does not prove that its gates executed.
+    github[RUNS].append(ready_run(46, "ci") | {"run_started_at": COMPLETED})
+    jobs = gate_jobs(460, conclusion="skipped")
+    if gates == "renamed":
+        for job in jobs:
+            job["name"] += " (draft)"
+    github[jobs_path(46)] = [] if gates == "missing" else jobs
+    with pytest.raises(ValueError, match="newest ci.yml run did not pass its"):
+        verify(github)
+
+
+def test_rebased_head_uses_its_own_hosted_run(github):
+    # The merge helper pushed HEAD after rebasing the approved commit.
+    approved = [
+        row | {"id": row["id"] + 100, "head_sha": OTHER}
+        for row in github[RUNS]
+    ]
+    rebased = github[RUNS]
+    github[RUNS] = approved + rebased
+    verify(github)
+    github[RUNS] = approved
+    with pytest.raises(ValueError, match="no ci.yml run"):
+        verify(github)
+
+
+@pytest.mark.parametrize("latest", ["success", "failure", None])
+def test_only_the_newest_run_decides(github, latest):
     earlier = "failure" if latest == "success" else "success"
-    github[RUNS].append(github[RUNS][0] | {"id": 41, "created_at": STARTED})
-    github[RUNS][0]["created_at"] = "2026-12-20T02:40:00Z"
+    github[RUNS].append(ready_run(41, "ci") | {"conclusion": earlier})
+    github[RUNS][0].update(
+        run_started_at="2026-12-20T02:40:00Z", conclusion=latest
+    )
     github[OLDER_JOBS] = gate_jobs(410, conclusion=earlier)
     github["logs"][410] = LOG
-    github[JOBS][0]["conclusion"] = latest
     if latest == "success":
         verify(github)
     else:
-        with pytest.raises(ValueError, match="latest ready CI gates failed"):
+        with pytest.raises(ValueError, match="newest ci.yml run did not pass"):
             verify(github)
 
 
-def test_later_rerun_preserves_premerge_evidence(github):
+def test_failed_rerun_hides_a_later_created_pass(github):
+    # Run 41 failed again after run 42 passed, but keeps its creation date.
+    github[RUNS].append(
+        ready_run(41, "ci")
+        | {
+            "created_at": "2026-12-20T02:00:00Z",
+            "run_started_at": "2026-12-20T02:40:00Z",
+            "run_attempt": 2,
+            "conclusion": "failure",
+        }
+    )
+    with pytest.raises(ValueError, match="newest ci.yml run did not pass"):
+        verify(github)
+
+
+@pytest.mark.parametrize(
+    "event", ["base_ref_changed", "automatic_base_change_succeeded"]
+)
+def test_changed_base_branch_fails(github, event):
+    github[EVENTS].append({"event": event})
+    with pytest.raises(ValueError, match="PR #1085 changed its base branch"):
+        verify(github)
+
+
+def test_latest_attempt_replaces_an_earlier_failure(github):
     github[RUNS][0]["run_attempt"] = 2
-    rerun = gate_jobs(430, conclusion="failure", completed_at=LATER)
-    github["actions/runs/42/attempts/2/jobs?per_page=100"] = rerun
+    github["actions/runs/42/attempts/2/jobs?per_page=100"] = github[JOBS]
+    github[JOBS] = gate_jobs(430, conclusion="failure")
     verify(github)
 
 
@@ -273,207 +377,37 @@ def test_job_log_keeps_token_off_redirects(monkeypatch):
     assert not request.headers
 
 
-@pytest.fixture
-def push_checkout(monkeypatch, tmp_path):
-    def git(*args):
-        return subprocess.check_output(
-            ["git", *args], cwd=tmp_path, text=True, timeout=10
-        ).strip()
-
-    for name in tuple(os.environ):
-        if name.startswith("GIT_"):
-            monkeypatch.delenv(name)
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    git("init", "--quiet", "--template=")
-    git(
-        "-c",
-        "user.name=CI fixture",
-        "-c",
-        "user.email=ci@example.test",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "Fixture push",
-    )
-    commit, tree = git("rev-parse", "HEAD", "HEAD^{tree}").splitlines()
+@pytest.mark.parametrize(
+    ("missing", "error", "mode"),
+    [
+        (None, None, "light"),
+        (None, ValueError("tree differs"), "full"),
+        (None, OSError("log unavailable"), "full"),
+        (None, subprocess.TimeoutExpired("gh", 30), "full"),
+        ("GITHUB_SHA", None, "full"),
+        ("CI_BASE_SHA", None, "full"),
+    ],
+)
+def test_main_selects_light_only_after_verification(
+    monkeypatch, tmp_path, capsys, missing, error, mode
+):
     output = tmp_path / "github-output"
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GITHUB_SHA", commit)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    for name in ("CI_BASE_SHA", "CI_DIVERGENCE_SET", "CI_VERIFY_MAIN_TREE"):
-        monkeypatch.delenv(name, raising=False)
-    return commit, tree, output
-
-
-def stub_verify_tree(monkeypatch, verify_tree=None):
-    calls = []
-    monkeypatch.setattr(
-        verify_main_tree,
-        "verify_tree",
-        verify_tree or (lambda *args: calls.append(args)),
-    )
-    return calls
-
-
-def test_main_verifies_checked_out_push_commit(monkeypatch, push_checkout):
-    expected_commit, expected_tree, output = push_checkout
-    calls = stub_verify_tree(monkeypatch)
-    assert verify_main_tree.main() == 0
-    ((request, read_log, commit, tree),) = calls
-    assert (request.args, read_log.args, commit, tree) == (
-        ("o/r",),
-        ("o/r",),
-        expected_commit,
-        expected_tree,
-    )
-    assert output.read_text(encoding="utf-8") == "mode=full\n"
-
-
-def fail_tree(*_args):
-    raise ValueError("tree differs")
-
-
-@pytest.mark.parametrize(
-    ("matches_checkout", "verify_tree", "message"),
-    [
-        (False, None, "checkout differs from the push commit"),
-        (True, fail_tree, "tree differs"),
-    ],
-    ids=["checkout", "verification"],
-)
-@pytest.mark.usefixtures("push_checkout")
-def test_main_reports_failures(
-    monkeypatch, capsys, matches_checkout, verify_tree, message
-):
-    if not matches_checkout:
-        monkeypatch.setenv("GITHUB_SHA", OTHER)
-    stub_verify_tree(monkeypatch, verify_tree)
-    assert verify_main_tree.main() == 1
-    assert (
-        capsys.readouterr().err
-        == f"Main tree verification failed: {message}\n"
-    )
-
-
-@pytest.mark.usefixtures("push_checkout")
-def test_main_requires_push_environment(monkeypatch, capsys):
-    monkeypatch.delenv("GITHUB_SHA", raising=False)
-    assert verify_main_tree.main() == 1
-    assert (
-        capsys.readouterr().err
-        == "Main tree verification failed: 'GITHUB_SHA'\n"
-    )
-
-
-def test_git_revision_resolves_one_revision(monkeypatch):
-    calls = []
-
-    def check_output(args, *, text, timeout):
-        calls.append((args, text, timeout))
-        return f"{TREE}\n"
-
-    monkeypatch.setattr(
-        verify_main_tree.subprocess, "check_output", check_output
-    )
-    assert verify_main_tree.git_revision("HEAD^{tree}") == TREE
-    assert calls == [
-        (["git", "rev-parse", "--verify", "HEAD^{tree}"], True, 10)
-    ]
-
-
-@pytest.mark.parametrize(
-    ("case", "expected"),
-    [
-        ("matched", "light"),
-        ("github-ui", "full"),
-        ("gh-pr-merge", "full"),
-        ("revert-button", "full"),
-        ("missing-status", "full"),
-        ("failed-status", "full"),
-        ("pending-status", "full"),
-        ("late-status", "full"),
-        ("wrong-base", "full"),
-        ("wrong-head", "full"),
-        ("invalid-head", "full"),
-        ("unidentified-merge", "full"),
-        ("unknown-variable", "full"),
-        ("misspelled-variable-no-parity", "full"),
-        ("set-true", "full"),
-        ("set-false", "full"),
-        ("set-empty", "full"),
-        ("set-space", "full"),
-        ("set-zero", "full"),
-    ],
-)
-def test_main_mode_requires_positive_evidence(github, case, expected):
-    proof = "1" * 32
-    trailer = f"{verify_main_tree.PARITY_TRAILER}: {proof}"
-    statuses = f"commits/{HEAD}/statuses?per_page=100"
-    success = {
-        "context": verify_main_tree.PARITY_CONTEXT,
-        "state": "success",
-        "description": verify_main_tree.parity_description(1085, BASE, proof),
-        "created_at": COMPLETED,
+    environment = {
+        "GITHUB_REPOSITORY": "o/r",
+        "GITHUB_SHA": MERGE,
+        "CI_BASE_SHA": BASE,
+        "GITHUB_OUTPUT": str(output),
     }
-    github[statuses] = [success]
-    variable_name = "CI_RECEIPT_DIVERGENCE"
-    variables = {}
-    base = BASE
-    if case in {"github-ui", "gh-pr-merge", "revert-button"}:
-        trailer = "Ordinary squash without the helper trailer."
-    elif case == "misspelled-variable-no-parity":
-        variables["CI_RECEIPT_DIVERGANCE"] = "true"
-        github[statuses] = []
-    elif case == "missing-status":
-        github[statuses] = [success | {"context": "other"}]
-    elif case in {"failed-status", "pending-status"}:
-        github[statuses].insert(
-            0,
-            success
-            | {"state": case.split("-")[0].replace("failed", "failure")},
-        )
-    elif case == "late-status":
-        success["created_at"] = LATER
-    elif case == "wrong-base":
-        base = OTHER
-    elif case in {"wrong-head", "invalid-head"}:
-        github[PRS][0]["head"]["sha"] = (
-            OTHER if case == "wrong-head" else "invalid"
-        )
-    elif case == "unidentified-merge":
-        github[PRS] = []
-    elif case.startswith("set-"):
-        value = case.removeprefix("set-")
-        variables[variable_name] = {
-            "empty": "",
-            "space": " ",
-            "zero": "0",
-        }.get(value, value)
-
-    present = str(variable_name in variables).lower()
-    assert (
-        verify_main_tree.main_mode(
-            lambda path, **_kwargs: github[path],
-            MERGE,
-            base,
-            trailer,
-            None if case == "unknown-variable" else present,
-            sleep=lambda _seconds: None,
-        )
-        == expected
-    )
-
-
-def test_main_mode_only_emits_even_without_tree_proof(
-    monkeypatch, push_checkout
-):
-    _, _, output = push_checkout
-    calls = stub_verify_tree(monkeypatch)
-    monkeypatch.setenv("CI_VERIFY_MAIN_TREE", "false")
-    assert verify_main_tree.main() == 0
-    assert output.read_text(encoding="utf-8") == "mode=full\n"
-    assert calls == []
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    if missing:
+        monkeypatch.delenv(missing)
+    verify_tree = Mock(side_effect=error)
+    monkeypatch.setattr(verify_main_tree, "verify_tree", verify_tree)
+    verify_main_tree.main()
+    assert output.read_text(encoding="utf-8") == f"mode={mode}\n"
+    assert ("not verified" in capsys.readouterr().err) == (mode == "full")
+    if not missing:
+        ((request, read_log, commit, base), _) = verify_tree.call_args
+        assert (request.args, read_log.args) == (("o/r",), ("o/r",))
+        assert (commit, base) == (MERGE, BASE)

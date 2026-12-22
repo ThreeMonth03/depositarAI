@@ -81,7 +81,5 @@ jobs:
     uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]
 
   main-mode:
-    permissions: {actions: read, contents: read, pull-requests: read, statuses: read}
+    permissions: {actions: read, contents: read, pull-requests: read}
     uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
-    with:
-      divergence-set: ${{ contains(toJSON(vars), '"CI_RECEIPT_DIVERGENCE":') }}

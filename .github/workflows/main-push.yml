@@ -9,11 +9,8 @@ permissions:
 
 jobs:
   verify-main-tree:
-    permissions: {actions: read, contents: read, pull-requests: read, statuses: read}
+    permissions: {actions: read, contents: read, pull-requests: read}
     uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
-    with:
-      divergence-set: ${{ contains(toJSON(vars), '"CI_RECEIPT_DIVERGENCE":') }}
-      verify-tree: true
 
   prepare-ci-image:
     if: needs.verify-main-tree.outputs.mode == 'light'

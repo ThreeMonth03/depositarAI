@@ -18,6 +18,7 @@ import pytest
 import yaml
 
 from scripts.ci import ci_image_scope, registry
+from scripts.ci.verify_main_tree import READY_GATES
 from search.operations.shared.paths import repository_root
 from tests.support.ci_workflow import workflow_program
 
@@ -332,27 +333,31 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 condition, r"\b(always|cancelled|failure|success)\("
             )
 
-    def test_push_mode_callers_pass_divergence_input(self) -> None:
-        path = WORKFLOWS / "verify-main-tree.yml"
-        workflow = yaml.load(path.read_text(), yaml.BaseLoader)
-        inputs = workflow["on"]["workflow_call"]["inputs"]
-        self.assertEqual(
-            {"required": "true", "type": "boolean"}, inputs["divergence-set"]
-        )
+    def test_light_runs_skip_only_verified_gates(self) -> None:
+        callers = {
+            path.name
+            for path in WORKFLOWS.glob("*.yml")
+            if "main-mode" in workflow_jobs(path.stem)
+        }
+        self.assertEqual(READY_GATES.keys(), callers)
+        for workflow, gates in READY_GATES.items():
+            jobs = workflow_jobs(workflow.removesuffix(".yml"))
+            names = [job.get("name", key) for key, job in jobs.items()]
+            for gate in gates:
+                with self.subTest(workflow=workflow, gate=gate):
+                    self.assertTrue(any(gate in name for name in names))
+
+    def test_push_mode_callers_use_the_shared_verifier(self) -> None:
         for name in FULL_PUSH_WORKFLOWS | {"container-images", "main-push"}:
             job = "verify-main-tree" if name == "main-push" else "main-mode"
             with self.subTest(workflow=name):
                 caller = workflow_jobs(name)[job]
                 self.assertEqual(
-                    f"./.github/workflows/{path.name}", caller["uses"]
+                    "./.github/workflows/verify-main-tree.yml", caller["uses"]
                 )
-                self.assertEqual(
-                    "${{ contains(toJSON(vars), "
-                    "'\"CI_RECEIPT_DIVERGENCE\":') }}",
-                    caller["with"]["divergence-set"],
-                )
+                self.assertNotIn("with", caller)
 
-    def test_main_push_keeps_tree_proof_when_divergent(self) -> None:
+    def test_main_push_publishes_only_after_light_verification(self) -> None:
         jobs = workflow_jobs("main-push")
         self.assertEqual(
             {"verify-main-tree", "prepare-ci-image", "save-ci-env"},
@@ -360,7 +365,6 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         self.assertEqual("verify-main-tree", jobs["prepare-ci-image"]["needs"])
         self.assertIs(jobs["prepare-ci-image"]["with"]["allow-publish"], True)
-        self.assertIs(jobs["verify-main-tree"]["with"]["verify-tree"], True)
         self.assertNotIn("if", jobs["verify-main-tree"])
         proof = workflow_jobs("verify-main-tree")["verify-main-tree"]
         step = next(
@@ -368,9 +372,12 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         self.assertEqual("bash scripts/ci/ci.sh verify-main-tree", step["run"])
         self.assertEqual(
-            "${{ inputs.divergence-set }}", step["env"]["CI_DIVERGENCE_SET"]
+            {
+                "CI_BASE_SHA": "${{ github.event.before }}",
+                "GH_TOKEN": "${{ github.token }}",
+            },
+            step["env"],
         )
-        self.assertEqual("read", proof["permissions"]["statuses"])
         self.assertNotIn("if", proof)
         for gate in (proof, step):
             self.assertNotIn("continue-on-error", gate)
