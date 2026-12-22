@@ -286,7 +286,8 @@ def time_only(query):
     return len(parts) == 2 and all(map(_time_endpoint, parts))
 
 
-def _relative_matches(query):
+def relative_spans(query):
+    """Read each relative period outside titles, in written order."""
     # Longest spans own their substrings: 今年截至今天 is not independent
     # 今年 + 今天.
     cue_text = without_titled_fiscal_years(query)
@@ -307,6 +308,11 @@ def _relative_matches(query):
                 for span in spans
             ):
                 spans.append(match)
+    return sorted(spans, key=lambda match: match.start())
+
+
+def _relative_matches(query):
+    spans = relative_spans(query)
     # A standalone 本年度 quarter uses the existing civil-interval planner.
     # Keep the cue when the query supplies another relative or civil period.
     if len(spans) == 1 and _CURRENT_FISCAL_YEAR.fullmatch(spans[0][0]):
@@ -317,7 +323,7 @@ def _relative_matches(query):
             and not stated_civil_periods(without_titles(query))
         ):
             return []
-    return sorted(spans, key=lambda match: match.start())
+    return spans
 
 
 def _coverage_matches(pattern, source):
