@@ -43,7 +43,7 @@ function destination(request) {
 function isOpen(path) {
   try {
     return fs.statSync(path).isFile();
-  } catch (error) {
+  } catch (_error) {
     return false;
   }
 }

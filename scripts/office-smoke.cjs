@@ -114,7 +114,7 @@ function localTempBase(explicitBase, runtimeDir, filesystemAt = filesystem) {
     resolved = fs.realpathSync(explicitBase ?? (runtimeDir || defaultTemp));
   } catch (error) {
     if (explicitBase !== undefined || !runtimeDir || error.code !== "ENOENT") {
-      throw new Error("temp_base_unavailable");
+      throw new Error("temp_base_unavailable", { cause: error });
     }
     resolved = fs.realpathSync(defaultTemp);
   }
@@ -141,8 +141,7 @@ function matchesResponse(response, entry, method, pathname) {
   );
 }
 
-async function probeInteractionRoute(page, reply, turn) {
-  const { version, interaction } = turn;
+async function interactionProof(reply, { version, interaction }) {
   const proof = interaction?.answer;
   const authorization = await reply.request().headerValue("authorization");
   if (
@@ -154,6 +153,10 @@ async function probeInteractionRoute(page, reply, turn) {
   ) {
     throw new ProductFailure("interaction_proof_missing");
   }
+  return { authorization, version, proof };
+}
+
+async function probeInteractionRoute(page, reply, turn) {
   const response = await page.evaluate(
     async ({ authorization, version, proof }) => {
       const result = await fetch("/api/interactions", {
@@ -178,7 +181,7 @@ async function probeInteractionRoute(page, reply, turn) {
           }
         : null;
     },
-    { authorization, version, proof },
+    await interactionProof(reply, turn),
   );
   if (!response) throw new ProductFailure("interaction_request_failed");
   if (response.status !== 422) {

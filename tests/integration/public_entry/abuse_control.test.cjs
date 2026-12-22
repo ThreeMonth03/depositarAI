@@ -4,13 +4,16 @@ const crypto = require("node:crypto");
 const vm = require("node:vm");
 
 let now;
+let delay;
 class Shared {
   entries = new Map();
 
   get(key) {
+    now += delay;
     const entry = this.entries.get(key);
     if (entry && entry.until > now) return entry.value;
     this.entries.delete(key);
+    return undefined;
   }
 
   add(key, value, timeout = 86400000) {
@@ -31,6 +34,7 @@ let policy;
 let published;
 beforeEach(() => {
   now = 0;
+  delay = 0;
   published = [];
   const shared = Object.fromEntries(
     [
@@ -131,6 +135,16 @@ test("aggregate counts include requests discarded by the sampler", () => {
   request({ audit_event: "challenge_rejected" });
   request({ audit_check_event: "challenge_failed" });
   request({ upstream_http_x_depositar_admission: "rate_limit" });
+  request({ audit_event: "challenge_retry" });
+  request({ audit_event: "challenge_error", upstream_status: "500" });
+  request({ audit_event: "rate_limit", entry_anubis_call: "2" });
+  request({ audit_event: "rate_limit" });
+  request({ audit_event: "unavailable", status: 502, upstream_status: "502" });
+  request({ audit_event: "unavailable", status: 503, upstream_status: "503" });
+  request({
+    audit_event: "unavailable",
+    upstream_http_x_request_id: "fixture",
+  });
   policy.publishCounts();
   const counts = Object.fromEntries(
     published.map(({ event, defense, total, ...rest }) => {
@@ -139,11 +153,18 @@ test("aggregate counts include requests discarded by the sampler", () => {
       return [defense, total];
     }),
   );
-  assert.equal(counts.edge_rate, 65);
-  assert.equal(counts.challenge_issued, 1);
-  assert.equal(counts.challenge_passed, 1);
-  assert.equal(counts.challenge_rejected, 1);
-  assert.equal(counts.challenge_failed, 1);
+  assert.deepEqual(counts, {
+    edge_rate: 65,
+    blocked_requests: 0,
+    challenge_failed: 1,
+    challenge_issued: 1,
+    challenge_passed: 1,
+    challenge_rejected: 1,
+    challenge_retry: 1,
+    challenge_error: 1,
+    anubis_rate: 1,
+    edge_unavailable: 1,
+  });
 });
 
 for (const [rule, hits, response] of cases) {
@@ -174,6 +195,17 @@ for (const [rule, hits, response] of cases) {
     },
   );
 }
+
+test("a block counts from the start of the request that caused it", () => {
+  const response = { audit_check_event: "challenge_failed" };
+  for (let hit = 1; hit < 12; hit++) request(response);
+  // Let every zone read take a second. The rule check starts after one read.
+  delay = 1000;
+  request(response);
+  delay = 0;
+  now = 5000;
+  assert.equal(request(response).retry, 596);
+});
 
 test("successful searches may alert without blocking any credential", () => {
   for (let index = 0; index < 40; index++) {

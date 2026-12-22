@@ -1,6 +1,8 @@
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
+// The page evaluates one callback, which reads its fonts.
+/* global CSSFontFaceRule, document */
 const pathname = (url) => new URL(url).pathname;
 
 async function challengeAssets() {
@@ -62,6 +64,7 @@ async function challengeAssets() {
       const paths = [...observed].slice(0, 20);
       throw new Error(
         `${error.message}\nObserved paths: ${JSON.stringify(paths)}`,
+        { cause: error },
       );
     }
   } finally {

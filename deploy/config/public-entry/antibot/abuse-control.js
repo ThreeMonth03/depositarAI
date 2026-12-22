@@ -65,12 +65,15 @@ function blocked(r) {
     : "0";
 }
 
-function isLimited(r) {
-  const v = r.variables;
+function isEdgeLimited(v) {
   return (
-    v.limit_req_status === "REJECTED" ||
-    v.limit_conn_status === "REJECTED" ||
-    v.upstream_http_x_depositar_admission === "rate_limit"
+    v.limit_req_status === "REJECTED" || v.limit_conn_status === "REJECTED"
+  );
+}
+
+function isLimited(v) {
+  return (
+    isEdgeLimited(v) || v.upstream_http_x_depositar_admission === "rate_limit"
   );
 }
 
@@ -90,11 +93,31 @@ function signal(r) {
     return ["quota", ""];
   }
   if (v.audit_route === "turn" && r.status === 200) {
-    const turn = v.upstream_http_x_depositar_turn_signal || "";
-    if (/^[a-f0-9]{32}$/.test(turn)) return ["repeated_query", turn];
-    if (turn === "unsafe") return ["unsafe_refusal", ""];
+    return turnSignal(v.upstream_http_x_depositar_turn_signal);
   }
   return [];
+}
+
+function turnSignal(turn) {
+  if (/^[a-f0-9]{32}$/.test(turn)) return ["repeated_query", turn];
+  return turn === "unsafe" ? ["unsafe_refusal", ""] : [];
+}
+
+// Return the rule when this hit raises an alert or starts a block.
+function countHit(key, evidence, now) {
+  const rule = evidence[0];
+  const threshold = rules[rule][0];
+  const window = rules[rule][1];
+  const counter = [key, rule, evidence[1]].join(":");
+  const counts = ngx.shared.abuse_counts;
+  // Passing a timeout to incr would extend the window on every hit.
+  counts.add(counter, 0, window);
+  const hits = counts.incr(counter, 1, 0);
+  if (rule === "repeated_query") return hits === threshold ? rule : "";
+  const blocks = ngx.shared.abuse_blocks;
+  return hits >= threshold && blocks.add(key, now + BLOCK_MS, BLOCK_MS)
+    ? rule
+    : "";
 }
 
 // A fixed-size, evicting zone bounds measurements under source churn. The
@@ -103,22 +126,11 @@ function record(r) {
   const key = client(r);
   if (!key || r.variables.abuse_rejected === "1") return "";
   const now = Date.now();
-  const blocks = ngx.shared.abuse_blocks;
-  if (blocks.get(key)) return "";
+  if (ngx.shared.abuse_blocks.get(key)) return "";
   const evidence = signal(r);
   if (!evidence.length) return "";
-  const rule = evidence[0];
-  const threshold = rules[rule][0];
-  const window = rules[rule][1];
-  const counter = [key, rule, evidence[1]].join(":");
   try {
-    const counts = ngx.shared.abuse_counts;
-    // Passing a timeout to incr would extend the window on every hit.
-    counts.add(counter, 0, window);
-    const hits = counts.incr(counter, 1, 0);
-    if (rule === "repeated_query") return hits === threshold ? rule : "";
-    if (hits >= threshold && blocks.add(key, now + BLOCK_MS, BLOCK_MS))
-      return rule;
+    return countHit(key, evidence, now);
   } catch (error) {
     // Admission, challenge and quota policies still run if the
     // bounded abuse state cannot allocate a new entry.
@@ -153,7 +165,7 @@ function sampled(r) {
   const kind =
     v.abuse_rejected === "1"
       ? "block"
-      : isLimited(r) || v.audit_event === "rate_limit"
+      : isLimited(v) || v.audit_event === "rate_limit"
         ? "rate"
         : v.upstream_http_x_depositar_admission
           ? "quota"
@@ -180,31 +192,32 @@ function countDefense(r) {
   if (v.audit_route === "health") return;
   const counts = ngx.shared.defense_counts;
   if (v.abuse_rejected === "1") counts.incr("blocked_requests", 1, 0);
-  if (v.limit_req_status === "REJECTED" || v.limit_conn_status === "REJECTED") {
-    counts.incr("edge_rate", 1, 0);
-  }
+  if (isEdgeLimited(v)) counts.incr("edge_rate", 1, 0);
   const check = v.audit_check_event;
   if (check === "challenge_failed" || check === "challenge_error") {
     counts.incr(check, 1, 0);
   }
+  const outcome = defenseOutcome(r);
+  if (outcome) counts.incr(outcome, 1, 0);
+}
+
+function defenseOutcome(r) {
+  const v = r.variables;
   const outcome = v.audit_event;
-  if (
-    outcome === "challenge" &&
-    v.entry_anubis_call === "1" &&
-    v.upstream_status === "403"
-  ) {
-    counts.incr("challenge_issued", 1, 0);
-  } else if (/^challenge_(passed|rejected|retry|error)$/.test(outcome)) {
-    counts.incr(outcome, 1, 0);
-  } else if (outcome === "rate_limit" && /^[12]$/.test(v.entry_anubis_call)) {
-    counts.incr("anubis_rate", 1, 0);
-  } else if (
-    outcome === "unavailable" &&
-    (!v.upstream_status || r.status === 502 || r.status === 504)
-  ) {
-    // APISIX supplies its audit ID even on upstream failures.
-    if (!v.upstream_http_x_request_id) counts.incr("edge_unavailable", 1, 0);
-  }
+  const call = v.entry_anubis_call;
+  if (/^challenge_(passed|rejected|retry|error)$/.test(outcome)) return outcome;
+  if (outcome === "unavailable" && isEdgeFailure(r)) return "edge_unavailable";
+  if (outcome === "rate_limit" && /^[12]$/.test(call)) return "anubis_rate";
+  return outcome === "challenge" && call === "1" && v.upstream_status === "403"
+    ? "challenge_issued"
+    : "";
+}
+
+function isEdgeFailure(r) {
+  const v = r.variables;
+  // APISIX supplies its audit ID even on upstream failures.
+  if (v.upstream_http_x_request_id) return false;
+  return !v.upstream_status || r.status === 502 || r.status === 504;
 }
 
 function publishCounts() {

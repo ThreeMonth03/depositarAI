@@ -45,6 +45,43 @@ function cyclomaticFixture(cases) {
   );
 }
 
+const sharedRules = {
+  "consistent-return": "export function f(a) { if (a) return 1; }",
+  "max-lines": "\n".repeat(1000) + "export const a = 1;",
+  "no-param-reassign": "export function f(a) { a = 1; return a; }",
+  "no-shadow": "const a = 1; export const f = (a) => a;",
+  "sonarjs/super-linear-regex": "export const f = (a) => /a+b/.test(a);",
+};
+
+for (const file of [
+  "../deploy/edge-tls/vm-maintenance.js",
+  "../scripts/ci/node-test-proof.mjs",
+]) {
+  test(file + " follows the shared rules", async () => {
+    for (const [rule, source] of Object.entries(sharedRules))
+      assert.equal((await ruleErrors(source, file, rule)).length, 1, rule);
+  });
+}
+
+test("njs modules reject syntax that nginx cannot parse", async () => {
+  const filePath = "../deploy/edge-tls/vm-maintenance.js";
+  for (const source of [
+    "export default class {}",
+    "const [a] = [1]; export default { a };",
+    "const { a } = { a: 1 }; export default { a };",
+    "export default (a = 1) => a;",
+    "export default [...[1]];",
+    "for (const a of [1]) ngx.log(ngx.INFO, a);",
+    "export default function* generate() {}",
+    "try { ngx.log(ngx.INFO, 1); } catch {}",
+  ]) {
+    const [{ messages }] = await eslint.lintText(source, { filePath });
+    assert.equal(messages.length, 1, source);
+    const [{ fatal, ruleId }] = messages;
+    assert(fatal || ruleId === "no-restricted-syntax", source);
+  }
+});
+
 for (const [rule, atLimit, overLimit] of [
   [
     "sonarjs/cognitive-complexity",

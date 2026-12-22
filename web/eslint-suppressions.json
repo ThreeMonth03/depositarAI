@@ -1,4 +1,9 @@
 {
+  "../scripts/office-smoke.cjs": {
+    "complexity": {
+      "count": 2
+    }
+  },
   "src/api/errors.ts": {
     "complexity": {
       "count": 1

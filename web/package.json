@@ -6,10 +6,10 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "node node_modules/typescript-native/bin/tsc --noEmit && vite build",
-    "format:check": "prettier --check src tests acceptance *.js *.ts *.json index.html \"../{deploy,scripts,tests}/**/*.{cjs,js,mjs}\"",
+    "format:check": "prettier --check src tests acceptance *.js *.ts *.json index.html \"../*.mjs\" \"../{deploy,scripts,tests}/**/*.{cjs,js,mjs}\"",
     "test": "playwright test",
     "lint": "npm run lint:eslint && knip --include exports,types",
-    "lint:eslint": "eslint --max-warnings 0 src tests acceptance \"*.js\" \"*.ts\"",
+    "lint:eslint": "eslint --max-warnings 0 . ..",
     "test:lint": "node --test lint-gates.test.js",
     "test:typecheck": "tsc --project tsconfig.test.json"
   },

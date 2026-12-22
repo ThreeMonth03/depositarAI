@@ -208,10 +208,10 @@ if (( build_fixture )); then
 fi
 if (( run_common )); then
   docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
-    --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" \
+    --mount "type=bind,src=$project_dir,dst=/repo,readonly" --workdir /repo/web "$node_image" \
     npm run format:check
   docker run --rm --network none --pull never --user "$(id -u):$(id -g)" \
-    --mount "type=bind,src=$project_dir/web,dst=/web,readonly" --workdir /web "$node_image" \
+    --mount "type=bind,src=$project_dir,dst=/repo,readonly" --workdir /repo/web "$node_image" \
     npm run lint
   bash scripts/ci/check-browser-contract.sh "$project_dir" "$node_image"
 fi

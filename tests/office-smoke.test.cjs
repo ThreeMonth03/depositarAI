@@ -180,8 +180,8 @@ test("posts one interaction route probe and requires BFF validation", async (t) 
   const turn = { version: 2, interaction: { answer: proof } };
 
   for (const status of [422, 404, 405, 403, 204, 200]) {
-    await t.test(`HTTP ${status}`, async (t) => {
-      const fetch = t.mock.method(globalThis, "fetch", async () => {
+    await t.test(`HTTP ${status}`, async (subtest) => {
+      const fetch = subtest.mock.method(globalThis, "fetch", async () => {
         if (status === 422) {
           return Response.json(
             { error: { code: "invalid_request" } },
@@ -215,8 +215,8 @@ test("posts one interaction route probe and requires BFF validation", async (t) 
       });
     });
   }
-  await t.test("HTTP 422 without the BFF validation error", async (t) => {
-    t.mock.method(
+  await t.test("HTTP 422 without the BFF validation error", async (subtest) => {
+    subtest.mock.method(
       globalThis,
       "fetch",
       async () => new Response(null, { status: 422 }),

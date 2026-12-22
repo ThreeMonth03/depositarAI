@@ -1,14 +1,21 @@
 """Read the per-tool debt formats used by exception lifecycle checks."""
 
 import json
+import posixpath
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 import tomllib
 
 from scripts.ci import public_text
 
 TOKEN = re.compile(r"@?[a-zA-Z0-9][a-zA-Z0-9_.+:/@~-]*")
+
+
+# Issue #913 widens the rules in this version of web/eslint.config.js. Findings
+# that they add may enter the baseline once. Remove this after the merge.
+ESLINT_BEFORE_ENROLLMENT = "a6a471ccf89f4fb2cdd5633727242e094c57237e"
+ESLINT_ENROLLED_RULES: frozenset[str] = frozenset()
 
 
 def require(condition: object, message: str) -> None:
@@ -20,6 +27,14 @@ def exact(value: str) -> None:
     require(
         isinstance(value, str) and TOKEN.fullmatch(value),
         "blanket or empty selector; provide an exact key",
+    )
+
+
+def enrolls_eslint(config: str, added: Iterable[tuple[str, str]]) -> bool:
+    """Accept new rules, and any rule in files that ESLint did not check."""
+    return config == ESLINT_BEFORE_ENROLLMENT and all(
+        rule in ESLINT_ENROLLED_RULES or not path.startswith("web/")
+        for path, rule in added
     )
 
 
@@ -46,7 +61,9 @@ def debt_keys(name: str, data: bytes) -> Iterator[tuple[str, str, int]]:
         return
     for path, rows in value.items():
         for key, count in rows.items():
-            yield f"web/{path}", key, count["count"]
+            # ESLint runs in web/ and names other files relative to it.
+            target = posixpath.normpath(f"web/{path}")
+            yield target, key, count["count"]
 
 
 def toml_debt_keys(name: str, value: dict) -> Iterator[tuple[str, str, int]]:

@@ -130,17 +130,22 @@ local preview after editing. See the development guide for commands.
 ## Website
 
 Commit your work and run `make ci-dev LANES=web-static`. It runs lint,
-Prettier, the web gate tests, both TypeScript checks, and the build. Lint
-covers product source, tests, acceptance scripts, and top-level JS and TS
-configuration. `web/eslint.config.js` uses the recommended ESLint,
-typescript-eslint, and React Hooks rules. Product TypeScript also uses
-`strictTypeChecked`, a cyclomatic complexity limit of 10, and a cognitive
-complexity limit of 15. Existing findings are recorded in
+Prettier, the web gate tests, both TypeScript checks, and the build. Lint and
+Prettier cover every JavaScript and TypeScript file in the repository. The
+root `eslint.config.mjs` applies `web/eslint.config.js` outside `web/`. The
+configuration uses the recommended ESLint, typescript-eslint, and React Hooks
+rules. Product TypeScript also uses `strictTypeChecked`, a cyclomatic
+complexity limit of 10, and a cognitive complexity limit of 15. Existing
+findings are recorded in
 `web/eslint-suppressions.json`. Fix new findings. To remove unused entries
 from that file, run `npm run lint:eslint -- --prune-suppressions` in `web/`.
 Product JSX checks keyboard handlers for custom click and mouse handlers and
 disallows access keys. ESLint uses TypeScript 6 APIs. TypeScript 7 and Vite
 build the app.
+
+nginx runs the scripts under `deploy/` with its njs engine, which supports
+only part of ES2015. ESLint rejects the syntax that njs can't parse. Keep the
+catch binding and index loops in these files.
 
 The source settings in `web/tsconfig.json` enable `noImplicitReturns`,
 `noUnusedLocals`, and `noUnusedParameters`. Verify whether exported entry points
