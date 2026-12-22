@@ -16,7 +16,6 @@ prepare-search-models = "search.operations.models.cli:main"
 search-traces = "search.trace.cli:main"
 
 # Offline search evaluation.
-check-search-batches = "search.operations.evaluation.batches:main"
 check-search-quality = "search.operations.evaluation.quality:main"
 
 # Deployment and k3s.

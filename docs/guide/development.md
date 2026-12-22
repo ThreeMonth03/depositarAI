@@ -310,7 +310,7 @@ from both matching CI runs, including runtime skips.
 
 For candidate search evaluation, use the release on the k3s test site.
 Replay saved captures with the
-[offline quality tools](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_QUALITY.md#合併多批擷取).
+[offline quality tools](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_QUALITY.md).
 
 When adding or moving runtime modules, check source inputs, Docker `COPY`,
 per-image ignore files, and imports inside the target images. Keep host

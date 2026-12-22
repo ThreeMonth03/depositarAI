@@ -379,8 +379,6 @@ tests/unit/operations/test_volume_config.py	tests/operations/test_volume_config.
 tests/unit/operations/test_withdrawals.py	tests/metadata_sync/test_withdrawals.py
 tests/unit/quality/__init__.py	tests/quality/__init__.py
 tests/unit/quality/fixtures.py	tests/quality/fixtures.py
-tests/unit/quality/test_batches.py	tests/quality/test_batches.py
-tests/unit/quality/test_batches_cli.py	tests/quality/test_batches_cli.py
 tests/unit/quality/test_capture.py	tests/quality/test_capture.py
 tests/unit/quality/test_cli.py	tests/quality/test_cli.py
 tests/unit/quality/test_evaluator.py	tests/quality/test_evaluator.py

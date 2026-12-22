@@ -7,7 +7,7 @@ metadata 或排序程式前，保存同一組查詢的可重跑基準。
 
 共用的計畫驗證、條件正規化與 digest 位於 `search.quality.contract`，
 回應核對位於 `search.quality.evaluator.evaluate`。CLI 只負責有界檔案讀取、
-參數與 JSON／退出碼；批次工具直接使用 domain 契約，不依賴 CLI 模組。
+參數與 JSON／退出碼。
 
 ## 固定查詢集
 
@@ -49,41 +49,9 @@ JSON 報告寫到 stdout。退出碼 `0` 表示計畫格式有效或回應檢查
 `2` 表示輸入格式錯誤。每個 issue 都需要按回應、來源資料與部署版本定位，不能
 只因一項失敗就斷言是搜尋演算法有 bug。
 
-## 合併多批擷取
-
-`check-search-batches` 先核對各批收據，再使用同一套 evaluator 評估完整
-題組。輸入為完整 plan、各批原始 subplan，以及包含 `run.json`、`capture.json`、
-`outcomes.json` 的私有目錄；一個 case 的完整對話只能屬於一批。
-
-```bash
-check-search-batches \
-  --plan "$private_dir/full-plan.json" \
-  --batch "$private_dir/batch-a.json" "$private_dir/capture-a" \
-  --batch "$private_dir/batch-b.json" "$private_dir/capture-b" \
-  --output "$private_dir/quality-report.json"
-```
-
-輸入及輸出目錄須為目前使用者擁有的 `0700` 目錄，輸入檔須為 `0600`，路徑使用
-絕對路徑。輸出必須是新檔，工具不覆寫既有報告。一般 stdout 僅含狀態、摘要與計畫
-digest；詳細報告含 case、卡片與來源身分，寫入指定的 `0600` 檔案，勿提交 Git。
-
-工具核對檔案 bytes／SHA256、實際 query／expected、outcomes 計數、來源／catalog／
-模型的完整身分，以及回應的 revision／manifest。預設採第一份身分已驗證
-的收據作為 baseline；也可用 `--baseline "$private_dir/identity.json"` 明確指定完整身分。
-摘要與私有檔案權限無法證明收據作者身分；仍須由受控擷取流程保存證據。
-
-| 批次證據 | 評估方式 |
-|---|---|
-| `complete` 且 `identity_verified: true` | 納入 evaluator；品質斷言可以通過或失敗。 |
-| `failed`、`quarantined` 或未提供的批次 | 整批不採用卡片，保留完整題組分母；即使部分查詢成功也不當成有效證據。 |
-| 混用身分、改寫計畫、重複 case、缺檔或 hash 不符 | 拒絕輸入，不產生可用報告。 |
-
-`evidence_missing_turn_count` 計算缺少可信證據的輪數，
-`quality_failed_turn_count` 只計算可信回應的斷言失敗，避免把執行失敗歸因於模型。
-單次報告與批次摘要都用 `summary.unmeasured_turn_count` 計算缺量測證據的輪數，
+報告用 `summary.unmeasured_turn_count` 計算缺量測證據的輪數，
 另於 `relevance_summary.evidence_missing_turn_count` 列出相關性缺證據的輪數。
 全數通過時為 `passed`，有斷言失敗時為 `failed`，只有缺證據時為 `incomplete`。
-退出碼依序為 `0`、`1`、`1`，拒絕輸入為 `2`。沒有提供的批次可以留缺；已提供的批次則必須帶齊固定三個檔案。
 
 ## 準備輸入
 
@@ -449,6 +417,5 @@ passage 約 44～156 毫秒，中文 passage 較長、較慢。Reranker 同時�
 CPU 回歸測試：
 
 ```bash
-python3 -m unittest tests.quality.test_evaluator tests.quality.test_cli \
-  tests.quality.test_batches tests.quality.test_batches_cli -v
+python3 -m unittest tests.quality.test_evaluator tests.quality.test_cli -v
 ```
