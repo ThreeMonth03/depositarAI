@@ -12,7 +12,12 @@ from functools import partial
 from pathlib import Path
 from tempfile import TemporaryFile
 
-BAKE = Path("deploy/docker/bake.json")
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from search.operations import image_recipes
+
+BAKE = image_recipes.BAKE
 DOCKER_HUB_MIRROR = "mirror.gcr.io"
 OFFICIAL_BASE = re.compile(
     r"^(?:FROM[ \t]+(?:--platform=\S+[ \t]+)?|ARG[ \t]+\w+=)"
@@ -222,8 +227,8 @@ def image_inspections():
         raise TimeoutError(TIMEOUT_ERROR) from error
 
 
-def _build(command, budget):
-    status, output = _docker(command, budget)
+def _build(command, budget, environment):
+    status, output = _docker(command, budget, environment=environment)
     sys.stderr.write(output)
     error = next(
         (
@@ -247,20 +252,26 @@ def mirror_build_contexts(dockerfile):
 
 def bake_target(target, arguments):
     """Build one Bake target, preserving pinned mirrors and retry limits."""
-    recipe = json.loads(BAKE.read_bytes())["target"][target]
+    document = json.loads(BAKE.read_bytes())
+    recipe = document["target"][target]
     source = Path(recipe["context"]) / recipe["dockerfile"]
     command = ["docker", "buildx", "bake", "--progress=plain", "-f", str(BAKE)]
     for context in mirror_build_contexts(source):
         command.extend(("--set", f"{target}.contexts.{context}"))
     return _run_build(
-        [*command, *arguments, target], (signal.SIGTERM, signal.SIGINT)
+        [*command, *arguments, target],
+        (signal.SIGTERM, signal.SIGINT),
+        {
+            **os.environ,
+            **image_recipes.recipe_variables(Path.cwd(), document, [target]),
+        },
     )
 
 
-def _run_build(command, cancel_on):
+def _run_build(command, cancel_on, environment):
     budget = _Budget(BUILD_TIMEOUT)
     return _bounded(
-        lambda: _retry(lambda: _build(command, budget), budget),
+        lambda: _retry(lambda: _build(command, budget, environment), budget),
         budget,
         cancel_on=cancel_on,
     )

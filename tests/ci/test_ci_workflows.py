@@ -1116,6 +1116,12 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
                 pins = self.official_pins(dockerfile)
                 names.update(name for _, name, _ in pins)
                 self.assertEqual(0, registry.bake_target(target, []))
+                env = run.call_args.kwargs["environment"]
+                identities = json.loads(env["RECIPE_IDENTITIES"])
+                if "tags" in recipe:
+                    self.assertRegex(identities[target], r"^[0-9a-f]{64}$")
+                else:
+                    self.assertEqual({}, identities)
                 command = run.call_args.args[0]
                 self.assertEqual(["docker", "buildx", "bake"], command[:3])
                 self.assertEqual(

@@ -3,7 +3,8 @@
     "SOURCE_REVISION": { "default": "development" },
     "IMAGE_TAG": { "default": "development" },
     "EXTRACTOR_SOURCE_SHA256": { "default": "development" },
-    "CI_IMAGE_TAG": { "default": "depositarai-ci:development" }
+    "CI_IMAGE_TAG": { "default": "depositarai-ci:development" },
+    "RECIPE_IDENTITIES": { "default": "{}" }
   },
   "group": {
     "release": {
@@ -41,6 +42,7 @@
       "dockerfile": "deploy/docker/api/Dockerfile",
       "target": "production",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"conversation-api\", \"\")}" },
       "tags": ["depositar-search-conversation:${IMAGE_TAG}"],
       "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
     },
@@ -49,6 +51,7 @@
       "dockerfile": "deploy/docker/api/Dockerfile",
       "target": "tests",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"api-tests\", \"\")}" },
       "tags": ["depositar-search-api:${IMAGE_TAG}"],
       "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
     },
@@ -57,6 +60,7 @@
       "dockerfile": "deploy/docker/web/Dockerfile",
       "target": "web",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"web\", \"\")}" },
       "tags": ["depositar-search-web:${IMAGE_TAG}"],
       "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
     },
@@ -64,6 +68,7 @@
       "context": ".",
       "dockerfile": "deploy/docker/reranker/Dockerfile",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"reranker\", \"\")}" },
       "tags": ["depositar-search-reranker:${IMAGE_TAG}"],
       "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
     },
@@ -71,6 +76,7 @@
       "context": ".",
       "dockerfile": "deploy/docker/web-nginx/Dockerfile",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"web-nginx\", \"\")}" },
       "tags": ["depositar-search-web-nginx:${IMAGE_TAG}"],
       "args": { "SOURCE_REVISION": "${SOURCE_REVISION}" }
     },
@@ -78,6 +84,7 @@
       "context": "deploy/docker/opensearch",
       "dockerfile": "Dockerfile",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"opensearch-search\", \"\")}" },
       "tags": ["depositar-opensearch-catalog:${IMAGE_TAG}"]
     },
     "filtered-embedding": {
@@ -85,6 +92,7 @@
       "dockerfile": "deploy/docker/ollama/Dockerfile",
       "target": "filtered-embedding",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"filtered-embedding\", \"\")}" },
       "tags": ["depositar-ollama-embedding:${IMAGE_TAG}"]
     },
     "scope-model": {
@@ -92,6 +100,7 @@
       "dockerfile": "deploy/docker/ollama/Dockerfile",
       "target": "scope-model",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"scope-model\", \"\")}" },
       "tags": ["depositar-ollama-gpu:${IMAGE_TAG}"]
     },
     "session-redis": {
@@ -99,6 +108,7 @@
       "dockerfile": "deploy/docker/redis/Dockerfile",
       "target": "session-redis",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"session-redis\", \"\")}" },
       "tags": ["depositar-session-redis:${IMAGE_TAG}"]
     },
     "public-edge": {
@@ -106,12 +116,14 @@
       "dockerfile": "deploy/docker/web-nginx/Dockerfile",
       "target": "runtime-base",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"public-edge\", \"\")}" },
       "tags": ["depositar-public-edge:${IMAGE_TAG}"]
     },
     "resource-extractor": {
       "context": ".",
       "dockerfile": "deploy/docker/extractor/Dockerfile",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"resource-extractor\", \"\")}" },
       "tags": ["depositarai-resource-extractor:${EXTRACTOR_SOURCE_SHA256}"]
     },
     "reranker-base": {
@@ -119,12 +131,14 @@
       "dockerfile": "deploy/docker/reranker/Dockerfile",
       "target": "runtime-base",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"reranker-base\", \"\")}" },
       "tags": ["depositarai-reranker-base:${IMAGE_TAG}"]
     },
     "ci": {
       "context": ".",
       "dockerfile": "deploy/docker/ci/Dockerfile",
       "platforms": ["linux/amd64"],
+      "labels": { "io.depositar.ai.recipe": "${lookup(jsondecode(RECIPE_IDENTITIES), \"ci\", \"\")}" },
       "tags": ["${CI_IMAGE_TAG}"]
     },
     "api-context": {

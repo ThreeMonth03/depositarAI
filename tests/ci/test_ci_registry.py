@@ -157,7 +157,7 @@ class RegistryTests(unittest.TestCase):
     def test_build_retry_shares_the_build_deadline(self):
         remaining = []
 
-        def docker(_command, budget):
+        def docker(_command, budget, **_):
             available = budget.remaining()
             remaining.append(available)
             self.advance(min(590, available))

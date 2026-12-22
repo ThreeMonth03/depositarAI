@@ -268,11 +268,20 @@ def _run(argv, *, timeout, max_bytes, environment, cwd=None):
         )
 
 
-def _call(argv, *, timeout, runner, max_bytes=MAX_REPORT_BYTES, **options):
+def _call(
+    argv,
+    *,
+    timeout,
+    runner,
+    max_bytes=MAX_REPORT_BYTES,
+    variables=None,
+    **options,
+):
     environment = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
+        **(variables or {}),
     }
     try:
         result = (
@@ -417,6 +426,7 @@ def build_image(source_root, *, runner=None):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(raw)
             target = "resource-extractor"
+            bake = repository_root() / image_recipes.BAKE
             result = _call(
                 prefix
                 + [
@@ -425,7 +435,7 @@ def build_image(source_root, *, runner=None):
                     "--progress=plain",
                     "--load",
                     "-f",
-                    str(repository_root() / "deploy/docker/bake.json"),
+                    str(bake),
                     "--set",
                     f"{target}.tags={tag}",
                     "--set",
@@ -435,6 +445,9 @@ def build_image(source_root, *, runner=None):
                     target,
                 ],
                 cwd=context,
+                variables=image_recipes.recipe_variables(
+                    context, strict_json(bake.read_bytes()), [target]
+                ),
                 timeout=900,
                 runner=runner,
                 max_bytes=4 * 1024**2,

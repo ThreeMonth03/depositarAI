@@ -20,11 +20,12 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import ci_cache
+from search.operations import image_recipes
 
 ROOT = Path(__file__).resolve().parents[2]
-DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
-TOOLS = Path("scripts/ci/tools.env")
-OS_PACKAGES = Path("scripts/ci/os-packages/noble.packages")
+DOCKERFILE = image_recipes.CI_DOCKERFILE
+TOOLS = image_recipes.CI_TOOLS
+OS_PACKAGES = image_recipes.CI_PACKAGES
 DOCKERIGNORE = DOCKERFILE.with_suffix(".dockerignore")
 BOOTSTRAP = Path("scripts/ci/ci-image-env.sh")
 BOOTSTRAP_INVENTORY = BOOTSTRAP.with_name("ci_image_inventory.py")
@@ -119,13 +120,7 @@ def files_digest(root: Path, files: tuple[Path, ...]) -> str:
 
 
 def image_key(root: Path) -> str:
-    installers = tuple(
-        path.relative_to(root)
-        for path in (root / "scripts/ci").glob("install-*.sh")
-    )
-    return files_digest(
-        root, (DOCKERFILE, DOCKERIGNORE, TOOLS, OS_PACKAGES, *installers)
-    )
+    return files_digest(root, image_recipes.ci_image_inputs(root))
 
 
 def tag(root: Path) -> str:

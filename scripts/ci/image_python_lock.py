@@ -23,8 +23,9 @@ from scripts.ci import (
     exception_registry,
     install_python_profile,
 )
+from search.operations import image_recipes
 
-BAKE = "deploy/docker/bake.json"
+BAKE = image_recipes.BAKE
 REGISTRY = Path("scripts/ci/exception-registry.toml")
 SOURCE = "python-image-lock"
 PROFILES = {
@@ -277,7 +278,7 @@ def bake(targets: list[str]) -> bool:
     requested = targets or ["python-lock", OBSERVABILITY]
     selected = targets or sorted(PROFILES)
     with TemporaryDirectory(prefix="image-python-bake-") as scratch:
-        files = ["--file", BAKE]
+        files = ["--file", str(BAKE)]
         if OBSERVABILITY in selected:
             files.extend(("--file", str(observability_bake(Path(scratch)))))
         metadata = Path(scratch) / "metadata.json"
@@ -292,6 +293,12 @@ def bake(targets: list[str]) -> bool:
                 str(metadata),
                 *requested,
             ],
+            env={
+                **os.environ,
+                **image_recipes.recipe_variables(
+                    Path.cwd(), json.loads(BAKE.read_bytes()), selected
+                ),
+            },
             check=True,
         )
         built = json.loads(metadata.read_text())

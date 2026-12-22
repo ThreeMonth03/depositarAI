@@ -1,5 +1,7 @@
 """Exercise Bake parity without packages, Helm or a Docker daemon."""
 
+import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +21,75 @@ class BakePolicyTest(unittest.TestCase):
 
     def test_checkout_matches_all_recipes(self):
         self.assertEqual(bake_policy.validate(self.document), 17)
+
+    def test_recipe_identity_tracks_bake_arguments_and_defaults(self):
+        root = bake_policy.ROOT
+        before = image_recipes.recipe_identity(root, self.document, "web")
+        self.document["variable"]["SOURCE_REVISION"]["default"] = "different"
+        self.assertNotEqual(
+            before, image_recipes.recipe_identity(root, self.document, "web")
+        )
+        self.document["variable"]["SOURCE_REVISION"]["default"] = "development"
+        self.document["target"]["web"]["args"]["SOURCE_REVISION"] = "literal"
+        self.assertNotEqual(
+            before, image_recipes.recipe_identity(root, self.document, "web")
+        )
+
+    def test_recipe_identity_tracks_shipped_file_and_base_pin(self):
+        root = bake_policy.ROOT
+        before = image_recipes.recipe_identity(root, self.document, "web")
+        read_bytes = Path.read_bytes
+        for relative, change in (
+            ("search/web/app.py", lambda raw: raw + b"\n# shipped source\n"),
+            (
+                "deploy/docker/web/Dockerfile",
+                lambda raw: raw.replace(b"@sha256:f0fa", b"@sha256:a0fa", 1),
+            ),
+        ):
+            with (
+                self.subTest(path=relative),
+                patch.object(Path, "read_bytes", autospec=True) as read,
+            ):
+                read.side_effect = (
+                    lambda path, change=change, relative=relative: (
+                        change(read_bytes(path))
+                        if path == root / relative
+                        else read_bytes(path)
+                    )
+                )
+                self.assertNotEqual(
+                    before,
+                    image_recipes.recipe_identity(root, self.document, "web"),
+                )
+
+    def test_ignore_comment_keeps_public_edge_and_web_identity(self):
+        names = ["public-edge", "web-nginx", "conversation-api"]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            subprocess.run(
+                [
+                    "git",
+                    "clone",
+                    "--shared",
+                    "-q",
+                    str(bake_policy.ROOT),
+                    temporary,
+                ],
+                check=True,
+            )
+            before = image_recipes.recipe_variables(root, self.document, names)
+            for name in {"web-nginx", "conversation-api"}:
+                recipe = image_recipes.BUILD_RECIPES[name]
+                with (root / (recipe.dockerfile + ".dockerignore")).open(
+                    "ab"
+                ) as stream:
+                    stream.write(b"\n# harmless context comment\n")
+            self.assertEqual(
+                before,
+                image_recipes.recipe_variables(root, self.document, names),
+            )
+        labels = json.loads(before[image_recipes.RECIPE_VARIABLE])
+        self.assertEqual(set(names), labels.keys())
 
     def test_duplicate_target_key_fails_on_load(self):
         with tempfile.TemporaryDirectory() as temporary:

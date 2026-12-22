@@ -13,7 +13,7 @@ from search.operations import dockerfile, image_recipes
 from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
-BAKE = "deploy/docker/bake.json"
+BAKE = image_recipes.BAKE
 CHART = "deploy/k3s/chart/workloads.yaml"
 SCAN_WORKFLOW = ".github/workflows/container-images.yml"
 SCAN_ONLY = {"resource-extractor", "reranker-base"}
@@ -172,6 +172,13 @@ class Target:
             document["output"] = ["type=cacheonly"]
         else:
             document["tags"] = [TAG_TEMPLATES[name]]
+            variable = image_recipes.RECIPE_VARIABLE
+            document["labels"] = {
+                image_recipes.RECIPE_LABEL: "${lookup(jsondecode("
+                + variable
+                + f'), "{name}", "")'
+                + "}"
+            }
         if name in image_recipes.RECIPES or name == "api-tests":
             document["args"] = {"SOURCE_REVISION": "${SOURCE_REVISION}"}
         return document
@@ -271,7 +278,9 @@ def check_object(actual: object) -> None:
         raise ValueError(
             "Bake requires exactly variable, target and group maps"
         )
-    if actual["variable"] != VARIABLES:
+    if actual["variable"] != VARIABLES | {
+        image_recipes.RECIPE_VARIABLE: {"default": "{}"}
+    }:
         raise ValueError("Bake variables differ from the reviewed defaults")
 
 

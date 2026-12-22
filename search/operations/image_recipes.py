@@ -6,11 +6,15 @@ import hashlib
 import json
 import re
 import sys
+from pathlib import Path
 from typing import NamedTuple
 
 from search.operations import dockerfile
 
 PLATFORM = "linux/amd64"
+BAKE = Path("deploy/docker/bake.json")
+RECIPE_VARIABLE = "RECIPE_IDENTITIES"
+RECIPE_LABEL = "io.depositar.ai.recipe"
 RECIPE_PATH = "search/operations/image_recipes.py"
 APISIX_IMAGE = (
     "apache/apisix:3.21.0-debian@sha256:"
@@ -134,6 +138,9 @@ API_PATTERNS = (
 
 OS_INSTALLER = "scripts/ci/install-os-packages.sh"
 OS_PACKAGE_DIR = "scripts/ci/os-packages/"
+CI_DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
+CI_TOOLS = Path("scripts/ci/tools.env")
+CI_PACKAGES = Path(OS_PACKAGE_DIR + "noble.packages")
 
 
 # The reviewed closure includes the COPY inputs and pinned bases.
@@ -356,8 +363,73 @@ def reviewed_recipes(recipes=None, *, read_source=None):
     }
 
 
+def ci_image_inputs(root):
+    """List the CI image's Dockerfile and reviewed bootstrap inputs."""
+    return (
+        CI_DOCKERFILE,
+        CI_DOCKERFILE.with_suffix(".dockerignore"),
+        CI_TOOLS,
+        CI_PACKAGES,
+        *(
+            path.relative_to(root)
+            for path in root.glob("scripts/ci/install-*.sh")
+        ),
+    )
+
+
+def _bake_inputs(root, name, docker_path, read_source):
+    if name == "ci":
+        return ci_image_inputs(root)
+    role = "conversation-api" if name == "api-tests" else name
+    if role in RECIPES:
+        recipe = RECIPES[role]
+        if "inputs" in recipe:
+            return recipe["inputs"]
+        return inventory_paths(
+            read_source(root / (str(docker_path) + ".dockerignore"))
+        )
+    return BUILD_RECIPES[role].inputs
+
+
+def recipe_identity(root, document, name, *, read_source=None):
+    """Hash one Bake target's files and reviewed build settings."""
+    read_source = read_source or Path.read_bytes
+    target = document["target"][name]
+    docker_path = Path(target["context"]) / target["dockerfile"]
+    build = {key: value for key, value in target.items() if key != "labels"}
+    defaults = {
+        key: document["variable"][key]
+        for key in re.findall(r"\$\{([A-Z0-9_]+)\}", json.dumps(build))
+    }
+    inputs = _bake_inputs(root, name, docker_path, read_source)
+    paths = {docker_path, *map(Path, inputs)}
+    files = {
+        path.as_posix(): hashlib.sha256(read_source(root / path)).hexdigest()
+        for path in paths
+        if not path.name.endswith(".dockerignore")
+    }
+    reviewed = json.dumps([name, build, defaults, files], sort_keys=True)
+    return hashlib.sha256(reviewed.encode()).hexdigest()
+
+
+def recipe_variables(root, document, names):
+    """Supply the recipe labels referenced by the selected Bake targets."""
+    labels = {
+        name: recipe_identity(root, document, name)
+        for name in names
+        if RECIPE_LABEL in document["target"].get(name, {}).get("labels", {})
+    }
+    return {RECIPE_VARIABLE: json.dumps(labels)}
+
+
 def main():
     """Print the approved builder coordinates for a named image."""
+    if sys.argv[1:] == ["k3s-identities"]:
+        document = json.loads(BAKE.read_bytes())
+        names = document["group"]["k3s"]["targets"]
+        variables = recipe_variables(Path.cwd(), document, names)
+        print(variables[RECIPE_VARIABLE])
+        return
     if len(sys.argv) != 2 or sys.argv[1] not in BUILD_RECIPES:
         raise SystemExit("Supply a reviewed image name")
     recipe = BUILD_RECIPES[sys.argv[1]]

@@ -159,7 +159,10 @@ test-image:
 	  $(MAKE) test-api API_IMAGE_IDS="$$image_ids"
 
 images:
-	docker buildx bake -f deploy/docker/bake.json --load k3s
+	@set -eu; \
+	  RECIPE_IDENTITIES=$$(python3 -B -m search.operations.image_recipes k3s-identities); \
+	  export RECIPE_IDENTITIES; \
+	  docker buildx bake -f deploy/docker/bake.json --load k3s
 
 verify-api-images:
 	@bash scripts/ci/verify-api-images.sh
