@@ -150,6 +150,12 @@ OPEN_SYMBOL = re.compile(
 )
 # Joins two dates such as 2015年底到2019年初.
 RANGE_LINK = re.compile(r"\s*(?:年\s*)?[初中底末]\s*[到至]\s*")
+# Leads from a date to an earlier one: 2018 往回看到 2012.
+BACK_LINK = re.compile(
+    r"\s*[^\d.;。；]{0,12}?(?:往[前回]|回[溯推]|倒推"
+    r"|\bback(?:wards?)?\s+(?:to|through|until)\b)[^\d.;。；]{0,8}",
+    re.I,
+)
 _TOOL = re.compile(
     r"(?<![a-z0-9.])(?:(?P<excel>excel)(?:\s*的?\s*[試试]算表)?|powerpoint|spss"
     r"|stata|matlab|arcgis|qgis|autocad|google\s+earth)(?![a-z0-9])",

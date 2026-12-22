@@ -54,6 +54,7 @@ from ..time import (
 )
 from .wording import (
     APPROXIMATE,
+    BACK_LINK,
     INFORMAL_REGION,
     OPEN_SYMBOL,
     PERIOD,
@@ -354,10 +355,8 @@ def _written_ranges(text, dates):
     chains = [[item] for item in dates[:1]]
     for first, last in pairwise(dates):
         sides = endpoints.get(first.span), endpoints.get(last.span)
-        joined = RANGE_LINK.fullmatch(text[first.span[1] : last.span[0]])
-        if sides == ("start", "end") or (
-            joined and first.values and last.values
-        ):
+        between = text[first.span[1] : last.span[0]]
+        if sides == ("start", "end") or _joined(first, between, last):
             chains[-1].append(last)
         else:
             chains.append([last])
@@ -366,6 +365,16 @@ def _written_ranges(text, dates):
             span = first.span[0], rest[-1].span[1]
             values = _envelope((first, *rest))
             yield WrittenOperand("time", span, text[slice(*span)], values)
+
+
+def _joined(first, between, last):
+    """Whether the words between two dates make them one period."""
+    if not (first.values and last.values):
+        return False
+    starts = [date_bounds(item.values[0])[0] for item in (first, last)]
+    # "2015 report on back pain, 2019" does not go back.
+    back = starts[0] > starts[1] and BACK_LINK.fullmatch(between)
+    return bool(RANGE_LINK.fullmatch(between) or back)
 
 
 def _envelope(dates):

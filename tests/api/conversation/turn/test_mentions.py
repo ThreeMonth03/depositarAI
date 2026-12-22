@@ -53,6 +53,15 @@ def read(query, context=CLOCK):
         # The state holds a range in time order, however it is written.
         ("2009到2004年的蛙類", ("2009到2004年", ("2004", "2009"), "")),
         (
+            "ibis, 2009 backwards to 2004",
+            ("2009 backwards to 2004", ("2004", "2009"), ""),
+        ),
+        ("2009 回溯到 2004", ("2009 回溯到 2004", ("2004", "2009"), "")),
+        (
+            "2009 年底往回看到 2004 年初",
+            ("2009 年底往回看到 2004 年", ("2004", "2009"), ""),
+        ),
+        (
             "2012年5月到2012年2月",
             ("2012年5月到2012年2月", ("2012-02", "2012-05"), ""),
         ),
@@ -510,9 +519,10 @@ def test_an_exclusion_stays_at_its_own_place():
     ]
 
 
-def test_two_dates_in_two_clauses_are_not_one_range():
-    query = "2015 report on back pain, 2019 survey"
-    assert [item[1] for item in read(query)] == ["2015", "2019"]
+@pytest.mark.parametrize("years", [("2015", "2019"), ("2019", "2015")])
+def test_two_dates_in_two_clauses_are_not_one_range(years):
+    query = "{} report on back pain, {} survey".format(*years)
+    assert [item[1] for item in read(query)] == [*years]
 
 
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])
