@@ -1,0 +1,842 @@
+"""Read each written condition once, with the value the state would hold."""
+
+import time
+from itertools import permutations
+
+import pytest
+
+from search.api.conversation import mention_edits
+from search.api.conversation import time as periods
+from search.api.conversation.calendar_eras import _FISCAL_YEAR_OFFSETS
+from search.api.conversation.mention_slots import MAX_MENTION_SLOTS
+from search.api.conversation.turn.mentions import read_mentions
+from search.api.conversation.turn.roles import allowed_roles
+from search.api.conversation.turn.wording import lifted_fields
+from search.api.conversation.wire_types import SearchState
+from search.api.retrieval.schemas import QueryContext
+from search.catalog.query import MAX_QUERY_CHARS
+from search.planning.predicates import date_bounds
+
+pytestmark = pytest.mark.integration
+
+YILAN = "10002"
+HUALIEN = "10015"
+CHIAYI_COUNTY = "10010"
+CHIAYI_CITY = "10020"
+
+CLOCK = {
+    "reference_time": "2025-06-18T09:00:00+08:00",
+    "timezone": "Asia/Taipei",
+}
+
+
+def read(query, context=CLOCK):
+    return [
+        (mention.field, mention.text, mention.values, mention.cue)
+        for mention in read_mentions(query, context)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("2004到2009年的蛙類", ("2004到2009年", ("2004", "2009"), "")),
+        (
+            "2021年4月到6月的花期",
+            ("2021年4月到6月", ("2021-04", "2021-06"), ""),
+        ),
+        (
+            "owl counts from May 2011 to July 2012",
+            ("May 2011 to July 2012", ("2011-05", "2012-07"), ""),
+        ),
+        ("民國92年至95年茶園", ("民國92年至95年", ("2003", "2006"), "")),
+        # The state holds a range in time order, however it is written.
+        ("2009到2004年的蛙類", ("2009到2004年", ("2004", "2009"), "")),
+        (
+            "2012年5月到2012年2月",
+            ("2012年5月到2012年2月", ("2012-02", "2012-05"), ""),
+        ),
+        ("2004年底到2009年初", ("2004年底到2009年", ("2004", "2009"), "")),
+        (
+            "2004年底到2007年中到2009年初",
+            ("2004年底到2007年中到2009年", ("2004", "2009"), ""),
+        ),
+        ("2012年至今的蝙蝠", ("2012年至今", ("2012", "2025-06-18"), "")),
+        ("從2012年到現在", ("2012年到現在", ("2012", "2025-06-18"), "")),
+        ("bats 2012 to now", ("2012 to now", ("2012", "2025-06-18"), "")),
+        ("１８５０年的地圖", ("1850年", ("1850", "1850"), "")),
+        ("1899 to 1901 owls", ("1899 to 1901", ("1899", "1901"), "")),
+        # The number names an age here, not a year.
+        ("千年神木", ("千年", (), "")),
+        ("民國九十九年內", ("民國九十九年", ("2010", "2010"), "")),
+        ("去年的10月茶園", ("去年的10月", ("2024-10", "2024-10"), "")),
+        (
+            "hives last year in October",
+            ("last year in October", ("2024-10", "2024-10"), ""),
+        ),
+        (
+            "hives, October of last year",
+            ("October of last year", ("2024-10", "2024-10"), ""),
+        ),
+        # A short end year belongs to the century of the first year.
+        ("2007-16 的蛙類", ("2007-16", ("2007", "2016"), "")),
+        ("2007 到 16 年的蛙類", ("2007 到 16 年", ("2007", "2016"), "")),
+        ("owls 1996 to 98", ("1996 to 98", ("1996", "1998"), "")),
+        # This may also be a month.
+        ("2007-09 的蛙類", ("2007-09", ("2007-09", "2007-09"), "")),
+        ("1990年代的地圖", ("1990年代", ("1990", "1999"), "")),
+        ("90年代的地圖", ("90年代", (), "")),
+        ("change the end to 2012", ("2012", ("2012", "2012"), "until")),
+        ("結束年份改成 2012", ("2012", ("2012", "2012"), "until")),
+        ("開始年份改成 2006", ("2006", ("2006", "2006"), "from")),
+        ("結束年是2012", ("2012", ("2012", "2012"), "until")),
+        ("make 2006 the start", ("2006", ("2006", "2006"), "from")),
+        ("the end of 2012", ("2012", ("2012", "2012"), "")),
+        ("取消 2012 年的時間限制", ("2012 年", ("2012", "2012"), "remove")),
+        ("2016年以後的潮間帶", ("2016年", ("2016", "2016"), "from")),
+        # "from 2016" alone may start a period, but data from 2016 lies in it.
+        ("from 2016", ("2016", ("2016", "2016"), "unclear_bound")),
+        ("tide data from 2016", ("2016", ("2016", "2016"), "")),
+        ("kelp surveys before 2013", ("2013", ("2013", "2013"), "until")),
+        ("2017年底前的蝙蝠", ("2017年", ("2017", "2017"), "unclear_bound")),
+        # An open end without a word for it.
+        ("2012+ 的蝙蝠", ("2012", ("2012", "2012"), "unclear_bound")),
+        ("bats, 2012-", ("2012", ("2012", "2012"), "unclear_bound")),
+        ("~2012 的蝙蝠", ("2012", ("2012", "2012"), "unclear_bound")),
+        ("2012 至今的蝙蝠", ("2012 至今", ("2012", "2025-06-18"), "")),
+        # The new period replaces both ends.
+        ("改成 2012", ("2012", ("2012", "2012"), "whole")),
+        ("change it to 2012", ("2012", ("2012", "2012"), "whole")),
+        ("縮到 2012", ("2012", ("2012", "2012"), "unclear_bound")),
+        ("不要2014年的", ("2014年", ("2014", "2014"), "exclude")),
+        ("《2006年植被圖》", ("2006年", ("2006", "2006"), "topic")),
+        ("2019年上半年螢火蟲", ("2019年上半年", ("2019-01", "2019-06"), "")),
+        # Publication dates are no coverage condition.
+        ("2018年發布的苔蘚名錄", ("2018年", (), "")),
+        ("95年的茶園", ("95年", (), "")),
+    ],
+)
+def test_reads_civil_periods(query, expected):
+    text, values, cue = expected
+    assert read(query) == [("time", text, values, cue)]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("去年的蜂箱", ("去年", ("2024", "2024"), "")),
+        ("去年10月的蜂箱", ("去年10月", ("2024-10", "2024-10"), "")),
+        ("前年到去年的蜂箱", ("前年到去年", ("2023", "2024"), "")),
+        ("hives since last year", ("last year", ("2024", "2024"), "from")),
+        ("上個月的蜂箱", ("上個月", ("2025-05", "2025-05"), "")),
+        ("昨天的蜂箱", ("昨天", ("2025-06-17", "2025-06-17"), "")),
+        ("近五年的蜂箱", ("近五年", ("2020-06-18", "2025-06-18"), "")),
+        ("本週的蜂箱", ("本週", ("2025-06-16", "2025-06-22"), "")),
+        ("五年內的蜂箱", ("五年內", ("2020-06-18", "2025-06-18"), "")),
+        ("這三年的蜂箱", ("這三年", ("2022-06-18", "2025-06-18"), "")),
+        (
+            "hives in the past decade",
+            ("past decade", ("2015-06-18", "2025-06-18"), ""),
+        ),
+        ("去年到2018年的蜂箱", ("去年到2018年", ("2018", "2024"), "")),
+        # Neither is the last three years.
+        ("近三年以前的蜂箱", ("近三年", (), "until")),
+        ("近三年半的蜂箱", ("近三年", (), "")),
+        ("past 3 fiscal years", ("past 3 fiscal years", (), "")),
+        # 民國110年內 names a year.
+        ("民國110年內", ("民國110年", ("2021", "2021"), "")),
+        ("民國 98 年內的蜂箱", ("民國 98 年", ("2009", "2009"), "")),
+        ("110年內的蜂箱", ("110年內", (), "")),
+        ("大前年的蜂箱", ("大前年", ("2022", "2022"), "")),
+        (
+            "hives, previous three years",
+            ("previous three years", ("2022-06-18", "2025-06-18"), ""),
+        ),
+        (
+            "hives from a year ago",
+            ("a year ago", ("2024", "2024"), ""),
+        ),
+        (
+            "hives the year before last",
+            ("the year before last", ("2023", "2023"), ""),
+        ),
+        ("hives this current year", ("current year", ("2025", "2025"), "")),
+        (
+            "hives within 4 yrs",
+            ("within 4 yrs", ("2021-06-18", "2025-06-18"), ""),
+        ),
+        ("最近的蜂箱", ("最近", (), "")),
+        ("近幾年的蜂箱", ("近幾年", (), "")),
+        ("hives, past few years", ("past few years", (), "")),
+        ("農曆三月初三的廟會", ("農曆三月初三", (), "lunar")),
+    ],
+)
+def test_resolves_relative_periods_from_the_callers_clock(query, expected):
+    text, values, cue = expected
+    assert read(query) == [("time", text, values, cue)]
+
+
+def days(start, end):
+    return date_bounds(start)[0], date_bounds(end)[1]
+
+
+def live_values(query):
+    """Resolve one period with the functions that live turns use."""
+    if named := periods.literal_named_year(query, CLOCK):
+        return {days(named["start"], named["end"])}
+    if (phrases := periods.relative_literals(query)) and len(phrases) == 1:
+        mode, unit, value = periods.literal_spec(phrases[0])
+        spec = periods.RelativeTime(
+            kind="relative",
+            mode=mode,
+            unit=unit,
+            value=value,
+            text=phrases[0],
+        )
+        bounds = periods.resolve_relative(spec, CLOCK, query)
+        return {days(bounds["start"], bounds["end"])}
+    return periods.stated_calendar_offsets(query, QueryContext(**CLOCK))
+
+
+@pytest.mark.parametrize("sentence", ["{}", "{} 的蜂箱", "hives, {}"])
+@pytest.mark.parametrize(
+    "period",
+    [
+        *periods._NAMED,
+        *_FISCAL_YEAR_OFFSETS,
+        *(
+            f"{word}{amount}{unit}"
+            for word in ("最近", "近期", "過去", "近")
+            for amount, unit in (
+                ("3", "年"),
+                ("兩", "個月"),
+                ("四", "週"),
+                ("10", "天"),
+            )
+        ),
+        *(
+            f"{word} {amount}"
+            for word in ("past", "last", "recent")
+            for amount in ("3 years", "two months", "4 weeks", "10 days")
+        ),
+        "三年前",
+        "12 年前",
+        "three years ago",
+        *(
+            f"{unit}{end}"
+            for unit in ("今年", "本月", "本週", "本周")
+            for end in ("截至今天", "至今")
+        ),
+        "year to date",
+        "month-to-date",
+        "week to date",
+        "第一季",
+        "第 3 季",
+        "上半年",
+        "下半年",
+        "Q2",
+        "q4",
+        "前一週",
+        "前1周",
+        "從去年到現在",
+        "從前年至今",
+        "from last year to now",
+        "from last year to the present",
+        "from two years ago through present",
+    ],
+)
+def test_relative_periods_have_the_values_of_live_turns(period, sentence):
+    query = sentence.format(period)
+    ((field, text, values, _),) = read(query)
+    assert (field, text) == ("time", period)
+    assert {days(*values)} == live_values(query)
+
+
+# The last characters of most of these also start a count: 上3年, 近3年.
+@pytest.mark.parametrize(
+    "before",
+    [
+        "加上",
+        "留下",
+        "剩下",
+        "目前",
+        "接近",
+        "附近",
+        "超過",
+        "除去",
+        "大約",
+        "看",
+        "改成",
+        "CO2",
+        "PM2.5",
+    ],
+)
+@pytest.mark.parametrize(
+    ("period", "values"),
+    [
+        ("去年", ("2024", "2024")),
+        ("本年度", ("2025", "2025")),
+        ("去年10月", ("2024-10", "2024-10")),
+        ("上個月", ("2025-05", "2025-05")),
+        ("昨天", ("2025-06-17", "2025-06-17")),
+        ("第一季", ("2025-01", "2025-03")),
+        (" last year ", ("2024", "2024")),
+    ],
+)
+def test_words_before_a_relative_period_keep_its_value(before, period, values):
+    read_as = {text: found for _, text, found, _ in read(before + period)}
+    assert read_as[period.strip()] == values
+
+
+def test_a_number_after_a_relative_day_is_no_part_of_it():
+    expected = [("time", "昨天", ("2025-06-17", "2025-06-17"), "")]
+    assert read("昨天100筆蜂箱") == expected
+
+
+@pytest.mark.parametrize(
+    ("query", "values"),
+    [
+        ("三年前的第一季", [("2022-01", "2022-03")]),
+        # The other year already in the message may own the quarter.
+        ("Q3 of last year", [(), ("2024", "2024")]),
+        ("第三季，2019年", [(), ("2019", "2019")]),
+        ("第二季不要第三季", [("2025-04", "2025-06"), ("2025-07", "2025-09")]),
+    ],
+)
+def test_a_quarter_takes_the_clock_year_only_without_another(query, values):
+    assert [item[2] for item in read(query)] == values
+
+
+@pytest.mark.parametrize(
+    ("query", "text", "values"),
+    [
+        ("改成第二季", "第二季", ("2016-04", "2016-06")),
+        ("Q3 only", "Q3", ("2016-07", "2016-09")),
+        ("只要3月的", "3月", ("2016-03", "2016-03")),
+        ("改成十二月", "十二月", ("2016-12", "2016-12")),
+        ("3月到5月", "3月到5月", ("2016-03", "2016-05")),
+        ("only March", "March", ("2016-03", "2016-03")),
+        ("May to July", "May to July", ("2016-05", "2016-07")),
+        ("2020年3月", "2020年3月", ("2020-03", "2020-03")),
+        ("去年3月", "去年3月", ("2024-03", "2024-03")),
+    ],
+)
+def test_a_part_of_a_year_takes_the_year_in_force(query, text, values):
+    (mention,) = read_mentions(query, CLOCK, "2016")
+    assert (mention.text, mention.values) == (text, values)
+
+
+def test_a_month_has_no_number_without_a_year_in_force():
+    assert read("3月的油桐花") == []
+    assert read_mentions("may I see owls", CLOCK, "2016") == ()
+
+
+@pytest.mark.parametrize(
+    "period",
+    [
+        "上一年",
+        "隔年",
+        "上一季",
+        "近半年",
+        "近兩三年",
+        "過去三至五年",
+        "十多年來",
+        "數十年來",
+        "幾年前",
+        "年初",
+        "上學期",
+        "九〇年代",
+        "21世紀",
+        "last quarter",
+        "the year before",
+        "a century ago",
+        "last couple of years",
+        "last twenty years",
+        "last summer",
+        "80s",
+        "21st century",
+    ],
+)
+@pytest.mark.parametrize("sentence", ["{} 的蜂箱", "hives, {}"])
+def test_a_period_without_a_known_value_still_has_a_number(period, sentence):
+    assert read(sentence.format(period)) == [("time", period, (), "")]
+
+
+@pytest.mark.parametrize(
+    "period", ["去年", "昨天", "last year", "year to date"]
+)
+@pytest.mark.parametrize("sentence", ["比較{}的蜂箱", "compared with {}"])
+def test_a_period_to_compare_with_is_no_restriction(period, sentence):
+    assert read(sentence.format(period)) == [("time", period, (), "")]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "年報",
+        "同年級學生的身高",
+        "年齡結構",
+        "這次年會的議程",
+        "四季的花",
+        "百年老店",
+        "first-year students",
+        "a 5-year plan",
+        "half-life of isotopes",
+        "this area",
+    ],
+)
+def test_a_word_like_a_period_is_no_condition(query):
+    assert read(query) == []
+
+
+@pytest.mark.parametrize(
+    "query", ["2018、2012 之間", "範圍 2018 2012", "2018 → 2012"]
+)
+def test_two_separate_dates_may_be_the_ends_of_one_period(query):
+    assert read(query) == [
+        ("time", "2018", ("2018", "2018"), "unclear_bound"),
+        ("time", "2012", ("2012", "2012"), "unclear_bound"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("query", "name", "values"),
+    [
+        ("有 Excel 的蛾類", "Excel", ("XLSX",)),
+        ("moth counts in Excel", "Excel", ("XLSX",)),
+        ("an Excel spreadsheet", "Excel", ("XLSX",)),
+        # The live reader gives these the formats of any spreadsheet.
+        ("蛾類的試算表", "試算表", ("CSV", "XLSX")),
+        # The more specific name wins.
+        ("蛾類的 Excel 試算表", "Excel 試算表", ("XLSX",)),
+        ("moth spreadsheets", "spreadsheets", ("CSV", "XLSX")),
+        ("能用 SPSS 開的問卷", "SPSS", ()),
+        ("MATLAB files", "MATLAB", ()),
+        ("Google Earth 檔", "Google Earth", ()),
+        ("Parquet files", "Parquet", ()),
+        ("要壓縮檔", "壓縮檔", ()),
+    ],
+)
+def test_reads_programs_that_name_a_file_format(query, name, values):
+    assert read(query) == [("formats", name, values, "")]
+
+
+@pytest.mark.parametrize(
+    ("query", "field"),
+    [
+        ("不取消格式限制", "formats"),
+        ("不要取消格式限制", "formats"),
+        ("不可以取消格式限制", "formats"),
+        ("沒有要取消格式限制", "formats"),
+        ("請不要把格式限制拿掉", "formats"),
+        ("不清除年份條件", "time"),
+        ("don't remove the format filter", "formats"),
+    ],
+)
+def test_a_negated_waiver_keeps_the_limit(query, field):
+    ((*kept, _, cue),) = read(query)
+    assert kept[0] == field and cue == "keep"
+
+
+@pytest.mark.parametrize(
+    ("query", "fields"),
+    [
+        ("改查水獺，年份照舊", ["time"]),
+        ("改查水獺，沿用原本的年份", ["time"]),
+        ("改查水獺，年份和格式維持不變", ["formats", "time"]),
+        ("改查水獺，同一個地區", ["place"]),
+        ("主題換成水獺，其他不變", ["all"]),
+        ("水獺，跟之前一樣", ["all"]),
+        ("same years, but otters", ["time"]),
+        ("switch to otters but keep the format", ["formats"]),
+        ("otters with the same filters", ["all"]),
+        ("水質保留", []),
+        ("森林面積不變", []),
+        ("文化保留區", []),
+        ("keep bees", []),
+        ("不用保留年份", []),
+        ("其他格式", []),
+    ],
+)
+def test_reads_the_limits_that_the_message_keeps(query, fields):
+    assert [(item[0], item[3]) for item in read(query)] == [
+        (field, "keep") for field in fields
+    ]
+
+
+@pytest.mark.parametrize(
+    "query", ["取消格式限制", "不要限制格式", "可不可以取消格式限制"]
+)
+def test_a_waiver_names_its_field(query):
+    waiver = query.removeprefix("可不可以")
+    assert read(query) == [("formats", waiver, (), "any")]
+
+
+@pytest.mark.parametrize(
+    ("query", "fields"),
+    [
+        ("格式限制都取消", ["formats"]),
+        ("no limits on format", ["formats"]),
+        ("條件都取消", ["all"]),
+        ("no limits", ["all"]),
+        ("取消所有條件", ["all"]),
+        ("any time and any format", ["time", "formats"]),
+        ("不限年份和格式", ["formats", "time"]),
+    ],
+)
+def test_a_waiver_of_one_field_is_no_waiver_of_all(query, fields):
+    assert [item[0] for item in read(query)] == fields
+
+
+@pytest.mark.parametrize(
+    "query", ["不論有沒有 CSV 都可以", "whether or not there is a CSV"]
+)
+def test_an_optional_format_can_not_become_a_filter(query):
+    assert read(query) == [("formats", "CSV", ("CSV",), "optional")]
+    (mention,) = read_mentions(query)
+    assert set(allowed_roles(mention, SearchState())) == {"topic", "unsure"}
+
+
+def test_an_exclusion_stays_at_its_own_place():
+    assert read("exclude Taipei, include New Taipei City") == [
+        ("place", "Taipei", ("county:63000",), "exclude"),
+        ("place", "New Taipei City", ("county:65000",), ""),
+    ]
+    assert read("不要新北市板橋區的公廁")[0][3] == "exclude"
+    # The name also stands before the exclusion.
+    assert [item[3] for item in read("花蓮或宜蘭的公廁，不要花蓮")] == [
+        "exclude",
+        "",
+    ]
+
+
+def test_two_dates_in_two_clauses_are_not_one_range():
+    query = "2015 report on back pain, 2019 survey"
+    assert [item[1] for item in read(query)] == ["2015", "2019"]
+
+
+@pytest.mark.parametrize("phrase", ["取消", "remove the "])
+def test_reading_a_repeated_word_takes_linear_time(phrase):
+    started = time.perf_counter()
+    read_mentions(phrase + "的" * (MAX_QUERY_CHARS - 20) + "非 2015年")
+    # Trying each way to split this run would take half a minute.
+    [*lifted_fields(phrase + "的" * 20_000 + "非")]
+    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("最新的蛙類", ["最新"]),
+        ("英文的資料", ["英文的資料"]),
+        ("環保署發布的空污資料", ["環保署發布"]),
+        (
+            "data published by the Forestry Bureau",
+            ["published by the Forestry Bureau"],
+        ),
+        ("取消語言限制", ["取消語言限制"]),
+        ("clear the publisher filter", ["clear the publisher filter"]),
+        ("speed limit signs", []),
+        ("土地使用限制", []),
+    ],
+)
+def test_reads_conditions_that_the_state_cannot_hold(query, expected):
+    assert read(query) == [("other", text, (), "") for text in expected]
+
+
+def test_phrases_read_together_as_they_read_alone():
+    phrases = (
+        "1990年代",
+        "五年內",
+        "去年",
+        "2009到2004",
+        "結束年是2012",
+        "SPSS 檔",
+        "桃竹苗",
+        "取消格式限制",
+        "最新",
+    )
+    for first, second in permutations(phrases, 2):
+        together = [item[:3] for item in read(f"{first}，{second}")]
+        alone = [item[:3] for item in read(first) + read(second)]
+        assert together == alone
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "2004年底到2007年中到2009年初的蛙類",
+        "民國九十九年內，去年的10月",
+        "hives last year in October, October of last year",
+        "2009年10月至今，五年內",
+        "全台南部地區，台南市的 Excel 試算表",
+        "2004到2009，2010-15，2012年第二季到第三季",
+        "不要 PDF，取消所有條件，不限年份",
+    ],
+)
+def test_two_mentions_never_own_the_same_characters(query):
+    end = 0
+    for _, text, _, _ in read(query):
+        # Each mention starts after the one before it.
+        end = query.index(text, end) + len(text)
+
+
+def test_relative_periods_have_no_value_without_a_clock():
+    assert read("去年的蜂箱", None) == [("time", "去年", (), "")]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("蛾類 KML", [("formats", "KML", ("KML",), "")]),
+        ("moths, no KML", [("formats", "KML", ("KML",), "exclude")]),
+        ("移除 KML 限制", [("formats", "KML", ("KML",), "remove")]),
+        (
+            "同時有 KML 和 CSV",
+            [
+                ("formats", "KML", ("KML",), "together"),
+                ("formats", "CSV", ("CSV",), "together"),
+            ],
+        ),
+        (
+            ".gpx 和 .kmz 都要",
+            [
+                ("extensions", ".gpx", ("gpx",), "together"),
+                ("extensions", ".kmz", ("kmz",), "together"),
+            ],
+        ),
+        # The negation belongs to the format, not to the period before it.
+        (
+            "近兩年 KML 不要",
+            [
+                ("time", "近兩年", ("2023-06-18", "2025-06-18"), ""),
+                ("formats", "KML", ("KML",), "exclude"),
+            ],
+        ),
+        # Each period belongs to one format, which one state cannot say.
+        (
+            "2011 的 KML 或 2016 的 CSV",
+            [
+                ("time", "2011", (), "unclear_bound"),
+                ("formats", "KML", (), ""),
+                ("time", "2016", (), "unclear_bound"),
+                ("formats", "CSV", (), ""),
+            ],
+        ),
+    ],
+)
+def test_reads_file_values_and_their_wording(query, expected):
+    assert read(query) == expected
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("宜蘭的溫泉", [("宜蘭", (f"county:{YILAN}",), "")]),
+        ("只看宜蘭的溫泉", [("宜蘭", (f"county:{YILAN}",), "only")]),
+        ("Hualien hot springs", [("Hualien", (f"county:{HUALIEN}",), "")]),
+        ("宜蘭以外的溫泉", [("宜蘭", (f"county:{YILAN}",), "exclude")]),
+        ("南部的溫泉", [("南部", ("region:南部",), "")]),
+        (
+            "嘉義的溫泉",
+            [
+                (
+                    "嘉義",
+                    (f"county:{CHIAYI_COUNTY}", f"county:{CHIAYI_CITY}"),
+                    "",
+                )
+            ],
+        ),
+        ("韓國溫泉", [("韓國", (), "")]),
+        ("中台灣的溫泉", [("中台灣", ("region:中部",), "")]),
+        # Several counties that match no catalog region.
+        ("桃竹苗的溫泉", [("桃竹苗", (), "")]),
+        ("大台北地區的溫泉", [("大台北地區", (), "")]),
+        ("mid Taiwan hot springs", [("mid Taiwan", (), "")]),
+        ("高屏溪", []),
+        ("取消宜蘭限制", [("宜蘭", (f"county:{YILAN}",), "remove")]),
+        ("那附近的溫泉", [("附近", (), "nearby")]),
+        ("宜蘭附近的溫泉", [("宜蘭", (f"county:{YILAN}",), "nearby")]),
+        ("springs near Yilan", [("Yilan", (f"county:{YILAN}",), "nearby")]),
+        (
+            "宜蘭 3 公里內的溫泉",
+            [("宜蘭", (f"county:{YILAN}",), ""), ("3 公里內", (), "")],
+        ),
+        (
+            "座標 24.7,121.7 半徑 3 公里的溫泉",
+            [
+                (
+                    "座標 24.7,121.7 半徑 3 公里",
+                    ("radius:121.7000000,24.7000000,3.000000",),
+                    "",
+                )
+            ],
+        ),
+    ],
+)
+def test_reads_places_with_every_possible_area(query, expected):
+    assert read(query) == [("place", *item) for item in expected]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("不限時間", [("time", "不限時間")]),
+        ("不限時間的溫泉", [("time", "不限時間")]),
+        ("any year is fine", [("time", "any year is fine")]),
+        ("溫泉 不限格式", [("formats", "不限格式")]),
+        ("any format will do", [("formats", "any format will do")]),
+        ("不限副檔名", [("extensions", "不限副檔名")]),
+        ("不管哪一年", [("time", "不管哪一年")]),
+        ("regardless of format", [("formats", "regardless of format")]),
+        ("範圍不限", [("place", "範圍不限")]),
+        ("不限地區", [("place", "不限地區")]),
+        (
+            "不限時間和格式",
+            [("formats", "不限時間和格式"), ("time", "不限時間和格式")],
+        ),
+        (
+            "時間、地點都不限",
+            [("place", "時間、地點都不限"), ("time", "時間、地點都不限")],
+        ),
+        ("frogs with no date limit", [("time", "no date limit")]),
+        (
+            "clear the format restriction",
+            [("formats", "clear the format restriction")],
+        ),
+        ("anywhere is fine", [("place", "anywhere is fine")]),
+        ("改成全台", [("place", "全台")]),
+        ("全台的蛙類", [("place", "全台")]),
+        ("nationwide frog counts", [("place", "nationwide")]),
+        ("取消地區限制", [("place", "取消地區限制")]),
+        ("什麼時候都可以", [("time", "什麼時候都可以")]),
+        ("都不限", [("all", "都不限")]),
+        ("取消所有條件", [("all", "取消所有條件")]),
+        ("clear all filters", [("all", "clear all filters")]),
+        ("clear all date filters", [("time", "clear all date filters")]),
+        # These name a subject.
+        ("any time series data", []),
+        ("《不限時間》", []),
+        # The reply does not say which limit it lifts.
+        ("隨便", []),
+    ],
+)
+def test_reads_closed_phrases_that_lift_a_limit(query, expected):
+    assert read(query) == [(*item, (), "any") for item in expected]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("全台東部的溫泉", [("全台", "any"), ("東部", "")]),
+        ("全台中部地區的溫泉", [("全台", "any"), ("中部地區", "")]),
+        ("全台灣的北部地區", [("台灣的北部地區", "")]),
+        ("全台東的溫泉", [("台東", "")]),
+        ("不限地區，北部", [("不限地區", "any"), ("北部", "")]),
+        ("北部地區都可以", [("北部地區", "")]),
+        ("宜蘭縣市都行", [("宜蘭縣", "")]),
+        ("東部任何地區都可以", [("東部", "")]),
+        ("任何東部地區的溫泉", [("東部地區", "")]),
+        (
+            "any region in northern Taiwan",
+            [("any region", "any"), ("northern Taiwan", "")],
+        ),
+        # The wording may keep the region or lift it.
+        ("北部地區不限", [("北部地區", ""), ("不限", "any")]),
+        ("北部都不限", [("北部", ""), ("都不限", "any")]),
+        (
+            "Yilan area doesn't matter",
+            [("Yilan", ""), ("doesn't matter", "any")],
+        ),
+    ],
+)
+def test_lifting_the_place_limit_keeps_a_named_region(query, expected):
+    read_as = read(query)
+    assert [(text, cue) for _, text, _, cue in read_as] == expected
+    assert {field for field, *_ in read_as} == {"place"}
+
+
+@pytest.mark.parametrize(
+    ("query", "place", "field", "waiver"),
+    [
+        ("中部地區任何年份都可以", "中部地區", "time", "任何年份都可以"),
+        ("東部地區不限年份", "東部地區", "time", "不限年份"),
+        ("宜蘭地區不限格式", "宜蘭", "formats", "不限格式"),
+        (
+            "東部地區的溫泉，什麼格式都行",
+            "東部地區",
+            "formats",
+            "什麼格式都行",
+        ),
+        ("任何格式都可以，南部地區", "南部地區", "formats", "任何格式都可以"),
+        (
+            "northern region, any format is fine",
+            "northern region",
+            "formats",
+            "any format is fine",
+        ),
+        (
+            "southern region reservoirs any year is fine",
+            "southern region",
+            "time",
+            "any year is fine",
+        ),
+        (
+            "any file type is ok in eastern Taiwan",
+            "eastern Taiwan",
+            "formats",
+            "any file type is ok",
+        ),
+    ],
+)
+def test_any_lifts_only_the_limit_that_it_is_written_about(
+    query, place, field, waiver
+):
+    read_as = {text: (found, cue) for found, text, _, cue in read(query)}
+    assert read_as == {place: ("place", ""), waiver: (field, "any")}
+
+
+@pytest.mark.parametrize("unit", ["2018 ", "2018到", "去年、", "近三年 "])
+def test_a_message_full_of_dates_is_read_once(monkeypatch, unit):
+    parsed = {}
+
+    def count(name):
+        original = getattr(mention_edits, name)
+        sizes = parsed[name] = []
+
+        def counted(*args):
+            sizes.append(sum(map(len, args)))
+            return original(*args)
+
+        monkeypatch.setattr(mention_edits, name, counted)
+
+    count("stated_range_parts")
+    count("excludes_period")
+    query = (unit * MAX_QUERY_CHARS)[:MAX_QUERY_CHARS].strip()
+    mentions = read_mentions(query, CLOCK)
+    # Every date is numbered or named, and only a few are examined.
+    assert "".join(m.text for m in mentions).count(unit[0]) > 50
+    assert sum(parsed["stated_range_parts"]) <= 3 * MAX_QUERY_CHARS
+    assert len(parsed["excludes_period"]) <= MAX_MENTION_SLOTS
+    assert not any(m.values for m in mentions[MAX_MENTION_SLOTS:])
+
+
+def test_repeated_condition_has_one_number_for_each_place():
+    assert read("《2006年植被圖》，2006年的") == [
+        ("time", "2006年", ("2006", "2006"), "topic"),
+        ("time", "2006年", ("2006", "2006"), ""),
+    ]
+    assert read("KML 地圖，不要 KML") == [
+        ("formats", "KML", ("KML",), ""),
+        ("formats", "KML", ("KML",), "exclude"),
+    ]
+
+
+def test_numbers_follow_the_written_order():
+    query = "宜蘭 2015年以後的溫泉，要 CSV，不限地區"
+    assert [mention.text for mention in read_mentions(query, CLOCK)] == [
+        "宜蘭",
+        "2015年",
+        "CSV",
+        "不限地區",
+    ]
