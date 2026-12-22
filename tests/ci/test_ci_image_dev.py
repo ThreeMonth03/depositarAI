@@ -783,6 +783,7 @@ def test_ci_dev_reports_a_pull_timeout(start, capsys):
         ((), {}, ("", "pull_request")),
         ((), {"CI_DEV_BASE": "a", "CI_DEV_EVENT": "push"}, ("a", "push")),
         (("--base", "b", "--event", "push"), {}, ("b", "push")),
+        ((), {"CI_DEV_EVENT": "schedule"}, ("", "schedule")),
         (("--base", "b"), {"CI_DEV_BASE": "a"}, ("b", "pull_request")),
     ],
 )

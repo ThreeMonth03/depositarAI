@@ -42,7 +42,7 @@ LANE_DURATIONS = Path("scripts/ci/lane-durations.json")
 CI_HOME = "/tmp/home"
 CONTAINER_ENV = {"HOME": CI_HOME, "TMPDIR": "/tmp", "UV_OFFLINE": "1"}
 CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
-EVENTS = ("pull_request", "push", "workflow_dispatch")
+EVENTS = ("pull_request", "push", "schedule", "workflow_dispatch")
 NEEDS_DOCKER = "needs Docker; set CI_DEV_DOCKER=1 to run it on this machine"
 RUN_LABEL = f"depositarai-ci-run={os.getpid()}"
 STOPPING = Event()

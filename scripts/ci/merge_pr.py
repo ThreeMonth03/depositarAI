@@ -312,7 +312,7 @@ def names_its_environment(report):
         and (
             unpublished if digest is None else bool(IMAGE_ID.fullmatch(digest))
         )
-        and len(locks) > 0
+        and "dependencies/uv.lock" in locks
         and all(SHA256.fullmatch(value) for value in locks.values())
     )
 

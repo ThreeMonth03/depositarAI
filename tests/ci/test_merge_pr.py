@@ -530,7 +530,9 @@ def test_receipt_refused(fake, capsys, field, value):
     assert fake.info["isDraft"]
 
 
-@pytest.mark.parametrize("value", ["missing", None, True, "", {}])
+@pytest.mark.parametrize(
+    "value", ["missing", None, True, "", {}, {"pyproject.toml": "a" * 64}]
+)
 @pytest.mark.parametrize(
     "field",
     ["commit", "image_tag", "image_digest", "environment_key", "lock_digests"],
