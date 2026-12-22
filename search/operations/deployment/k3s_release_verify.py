@@ -17,6 +17,7 @@ from search.operations.deployment.k3s_release_commands import (
     _api_container,
     _require,
 )
+from search.operations.deployment.k3s_release_units import installed_refresh
 from search.secrets import read_secret
 from search.serialization import strict_json
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
@@ -136,9 +137,9 @@ def _version_plan(row, expected_manifest):
         and re.fullmatch(r"[0-9a-f]{64}", manifest),
         "routed API manifest",
     )
-    key_file = os.environ.get("API_KEY_FILE")
-    if not key_file:
-        raise ReleaseError("routed API requires API_KEY_FILE")
+    # The refresh reads the routed API with the same key.
+    _, config = installed_refresh()
+    key_file = strict_json(config.read_bytes())["api_key"]
     return read_secret(Path(key_file)), {
         "revision": revision,
         "catalog_manifest_sha256": manifest,

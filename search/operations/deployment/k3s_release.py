@@ -686,8 +686,9 @@ def _binding_target(active):
         re.fullmatch(r"[0-9a-f]{40}", incumbent),
         "missing incumbent refresh revision",
     )
+    # If only the journal write failed, Helm already names the target.
     _require(
-        active.get("revision") in (incumbent, target),
+        incumbent == target or active.get("revision") in (incumbent, target),
         "incumbent refresh binding revision",
     )
     return target
@@ -747,9 +748,11 @@ def _print_receipt(**fields):
     print(json.dumps({"release_receipt": fields}))
 
 
-def _release_refresh_units(mode, python, config, comparison=None):
+def _release_refresh_units(mode, *paths):
     checkout = Path.cwd()
-    python, config = Path(python), Path(config)
+    if len(paths) < 2:
+        paths = (*k3s_release_units.installed_refresh(), *paths)
+    python, config, *comparison = map(Path, paths)
     rendered = k3s_release_units.render_units(checkout, python, config)
     _require(python.is_file() and os.access(python, os.X_OK), "refresh Python")
     binding = strict_json(config.read_bytes())
@@ -762,7 +765,7 @@ def _release_refresh_units(mode, python, config, comparison=None):
     revision = source_identity.require_clean_revision(checkout)
     active = _refresh_active(binding["root"], seed=binding["seed"])
     _require(active["revision"] == revision, "refresh binding revision")
-    k3s_release_units.require_vector_comparison(binding, comparison)
+    k3s_release_units.require_vector_comparison(binding, *comparison)
     status, next_elapse = k3s_release_units.install_units(directory, rendered)
     print(f"refresh_units={status}")
     _print_receipt(
