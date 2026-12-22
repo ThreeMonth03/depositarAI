@@ -8,9 +8,14 @@ EVENTS = ("push", "schedule")
 FAILED = {"failure", "timed_out"}
 DECISIVE = FAILED | {"success"}
 FULL_PUSH_GATES = {
-    "ci.yml": {"validate", "private-website"},
-    "dependency-security.yml": {"Python lock audit"},
-    "observability-offline.yml": {"observability-offline"},
+    "ci.yml": {
+        "validate",
+        "private-website",
+        "observability-offline",
+        "Python lock audit",
+        "Build reader handbook",
+        "Copy-paste ratchet",
+    },
 }
 
 

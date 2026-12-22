@@ -21,7 +21,7 @@ def test_workflow_names_match_files_and_trigger():
         assert (
             yaml.safe_load((WORKFLOWS / filename).read_text())["name"] == name
         )
-    alert = yaml.safe_load((WORKFLOWS / "main-alert.yml").read_text())
+    alert = yaml.safe_load((WORKFLOWS / "issue-reports.yml").read_text())
     trigger = alert.get("on", alert.get(True))["workflow_run"]
     assert sorted(trigger["workflows"]) == sorted(listed.values())
 

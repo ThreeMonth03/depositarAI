@@ -60,9 +60,8 @@ The `lint` lane runs the Ruff lint and formatter checks, Vulture, and the
 complexity checks. It also lints shell, Dockerfiles, YAML, Lua and workflows.
 To apply the formatter, run `make format` and inspect the diff. See
 [Check your changes](docs/guide/development.md#check-your-changes) for the
-other lanes and [Format code](docs/guide/development.md#format-code) for the
-environment that `make format` needs. Website and calendar checks must
-include `ruff.toml` even when they mount only part of the source tree.
+other lanes. Website and calendar checks must include `ruff.toml` even when
+they mount only part of the source tree.
 
 Every function under `search`, `scripts`, `tests`, and `deploy/docker` must
 pass the McCabe complexity limit of 10 (Ruff `C901`). The check includes new

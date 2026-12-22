@@ -240,17 +240,9 @@ image, including OS packages and packages outside that interpreter's path.
 
 ### Make
 
-`make help` lists the six targets. They are shortcuts for people, and CI does
-not call them.
-
-| Target | What it does |
-| --- | --- |
-| `make ci-dev` | Runs the CI checks in the pinned CI image |
-| `make test` | Runs the Python tests that need no Docker |
-| `make format` | Formats the Python files |
-| `make images` | Builds and loads the images that k3s runs |
-| `make release` | [Releases](operations.md#k3s-release-transaction) the images that `main` published |
-| `make help` | Lists the targets |
+The Makefile is an index of six commands for people, and CI does not call them.
+Each target is one line that calls one script, and the script holds the logic.
+The description stands next to the target, and `make help` prints it.
 
 A new check gets an entry in `scripts/ci/jobs.toml`, not a Make target.
 `tests/ci/test_ci_scope.py` rejects a new target.
@@ -263,10 +255,11 @@ calls `bash scripts/ci/ci.sh docs`, and the `docs` entry calls
 `scripts/ci/static-check.sh docs`. The runner uses Python 3.11 or newer for
 TOML support. It accepts `--local` for jobs with local inputs. Keep triggers,
 permissions, services, and other runner setup in workflow YAML.
-Use `covered_by` and a `local.command` for a local component whose hosted
-parent already runs the check.
-`tests/ci/test_jobs_manifest.py` checks the mapping in both directions
-and holds the allowlists for setup, workflow control, and platform steps.
+A matrix job can run one ID per entry: its step calls
+`bash scripts/ci/ci.sh "$SUITE"`, and its matrix lists the IDs.
+`tests/ci/test_jobs_manifest.py` checks that each ID has exactly one step. It
+also lists the steps that only prepare or control a workflow, and the checks
+that need neither Docker nor the CI image.
 
 Use `depositarai` for product operations. The installed console command
 and `python3 scripts/depositarai.py` both enter `search/operations/cli.py`.
@@ -394,9 +387,9 @@ later step scripts there. The wrapper grants `ci` ownership of the
 individual coverage directories, so later root steps can read shards
 through the shared mount. It also adds the checkout and its `.git`
 directory to the container's system Git `safe.directory` list, so local
-clones of the checkout work even when a test sets its own `HOME`. CI-image jobs mount an anonymous volume at
-`/tmp`, like the disk-backed `/tmp` of `make ci-dev`, because the product's
-local-storage checks reject the container's overlay root.
+clones of the checkout work even when a test sets its own `HOME`. CI-image
+jobs mount an anonymous volume at `/tmp`, so the temporary files of tests stay
+on disk, as in `make ci-dev`.
 
 Local runs differ in one way. In hosted CI, root owns the checkout and `ci`
 runs the tests. With `make ci-dev`, your user owns the checkout and runs the
@@ -517,7 +510,7 @@ pass.
 - **Image.** Add a Dockerfile and its context allowlist. Declare the base
   stages, add the Dockerfile directory to Dependabot, and update the build
   recipe, `deploy/docker/bake.json` and the scan inventory if the image is
-  shipped. Run `image-policy` and the affected recipe tests. Check the
+  shipped. Run `inventory` and the affected recipe tests. Check the
   corresponding hosted build and scan when the PR runs.
 - **CI check.** Put the program in a file and add an ID to
   `scripts/ci/jobs.toml`. Set scope, inputs, and any hosted dependency.

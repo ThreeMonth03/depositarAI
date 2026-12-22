@@ -5,17 +5,10 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 work=$(mktemp -d "${RUNNER_TEMP:?}/api-image.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-bash scripts/ci/check-api-context.sh "$work/context"
+bash scripts/ci/check-image-context.sh conversation-api "$work/context"
 
-build_cache=()
-if [[ -n "${CI_API_BUILDER:-}" ]]; then
-  build_cache=(--builder "$CI_API_BUILDER")
-  if [[ -f "${CI_API_LAYER_CACHE:-}/index.json" ]]; then
-    build_cache+=(--allow "fs.read=$CI_API_LAYER_CACHE" --set "*.cache-from=type=local,src=$CI_API_LAYER_CACHE")
-  fi
-fi
 IMAGE_TAG=ci python3 -B scripts/ci/registry.py bake conversation-api --load \
-  --metadata-file "$work/build.json" "${build_cache[@]}"
+  --metadata-file "$work/build.json"
 # The build ID stays correct even if another checkout reuses the tag.
 image=$(python3 -B scripts/ci/registry.py image-id "$work/build.json" conversation-api)
 gid=$(id -g)

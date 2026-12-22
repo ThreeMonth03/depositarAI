@@ -37,10 +37,11 @@ PROVISION_CHECK = ROOT / "scripts/ci/ci-image-provision-check.sh"
 LOCAL_CACHE_ROOT = Path("/var/tmp")
 SOCKET = Path("/var/run/docker.sock")
 CI_SLICE = "depositarai-ci.slice"
+PYPROJECT = Path("pyproject.toml")
 LOCKS = (
     Path("dependencies/uv.lock"),
     Path("dependencies/pyproject.toml"),
-    Path("pyproject.toml"),
+    PYPROJECT,
     Path("scripts/ci/jscpd/package-lock.json"),
     Path("scripts/ci/jscpd/package.json"),
     Path("web/package-lock.json"),
@@ -58,9 +59,20 @@ ENVIRONMENT_INPUTS = (
     Path("scripts/ci/fetch-observability-fixtures.sh"),
     Path("scripts/ci/install-common.sh"),
 )
+# An install reads only these tables. The others set up tools such as pytest.
+INSTALL_TABLES = re.compile(
+    rb"\[+(build-system|project|tool\.setuptools)[.\]]"
+)
+FIXTURE_TOOLS = ENVIRONMENT / "fixtures/observability"
 NETWORK_PROBE_TARGET = "/opt/ci-image-probe.py"
 NETWORK_PROBE = ["python3", "-I", "-B", NETWORK_PROBE_TARGET]
 IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
+
+
+def install_settings(pyproject: bytes) -> bytes:
+    """Keep the tables that can change what an install contains."""
+    tables = re.split(rb"(?m)^(?=\[)", pyproject)
+    return b"".join(filter(INSTALL_TABLES.match, tables))
 
 
 def files_digest(root: Path, files: tuple[Path, ...]) -> str:
@@ -68,6 +80,8 @@ def files_digest(root: Path, files: tuple[Path, ...]) -> str:
     digest = hashlib.sha256()
     for relative in sorted(files):
         content = (root / relative).read_bytes()
+        if relative == PYPROJECT:
+            content = install_settings(content)
         digest.update(relative.as_posix().encode("utf-8") + b"\0")
         digest.update(hashlib.sha256(content).digest())
     return digest.hexdigest()
@@ -217,9 +231,8 @@ def docker_run(
     return args
 
 
-def checkout_mount(
-    checkout: Path, *, readonly: bool, scratch: Path | None = None
-) -> list[str]:
+def git_mounts(checkout: Path) -> list[str]:
+    """Mount the Git directories that a linked worktree keeps elsewhere."""
     git_dirs = subprocess.check_output(
         [
             "git",
@@ -238,16 +251,23 @@ def checkout_mount(
     )
     if checkout != top_level:
         raise ValueError("CI_IMAGE_CHECKOUT must be the Git checkout root")
-    # A snapshot inside scratch already has a writable parent bind.
     args = []
-    if readonly or scratch is None or not checkout.is_relative_to(scratch):
-        args += mount(checkout, checkout, readonly=readonly)
     if not common_dir.is_relative_to(checkout):
         args += mount(common_dir, common_dir, readonly=True)
     if not (
         git_dir.is_relative_to(common_dir) or git_dir.is_relative_to(checkout)
     ):
         args += mount(git_dir, git_dir, readonly=True)
+    return args
+
+
+def checkout_mount(
+    checkout: Path, *, readonly: bool, scratch: Path | None = None
+) -> list[str]:
+    args = git_mounts(checkout)
+    # A snapshot inside scratch already has a writable parent bind.
+    if readonly or scratch is None or not checkout.is_relative_to(scratch):
+        args += mount(checkout, checkout, readonly=readonly)
     return args
 
 
@@ -303,6 +323,7 @@ def provision(
     else:
         command += mount(destination, ENVIRONMENT, readonly=cache_hit)
     if downloads is not None:
+        command += git_mounts(checkout)
         command += mount(downloads, Path("/opt/ci-downloads"))
     elif not cache_hit:
         command += ["--tmpfs", "/opt/ci-downloads:rw,nosuid,nodev,mode=1777"]
@@ -478,6 +499,8 @@ def run_command(
         "TMPDIR": str(temporary or scratch),
         "GITHUB_WORKSPACE": str(checkout),
         "GITLEAKS_BINARY": "/usr/local/bin/gitleaks",
+        "K3S_STAGING_SCHEMAS": f"{ENVIRONMENT}/fixtures/k3s-staging-schemas",
+        "OBSERVABILITY_FIXTURE_MMDB": f"{FIXTURE_TOOLS}/country.mmdb",
         **(extra_env or {}),
     }
     for key, value in environment.items():
@@ -492,7 +515,7 @@ def run_command(
         "/bin/bash",
         "-ec",
         'ln -s -- "$GITHUB_WORKSPACE" /opt/ci-runtime/source; '
-        'export PATH="$CI_VENV/bin:$PATH"; exec "$@"',
+        f'export PATH="{FIXTURE_TOOLS}:$CI_VENV/bin:$PATH"; exec "$@"',
         "--",
         *command,
     ]

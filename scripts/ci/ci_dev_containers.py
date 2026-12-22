@@ -11,11 +11,15 @@ from scripts.ci.ci_image import SOCKET
 EXPRESSION = re.compile(r"\$\{\{ (.+?) \}\}")
 
 
+def owner(check: dict) -> str:
+    """Name what the checks of one hosted job work on."""
+    return check["image"]["name"] if "image" in check else check["id"]
+
+
 def workspace(scratch: Path, check: dict) -> Path:
     """Create RUNNER_TEMP for the checks that hand files to each other."""
     website = check.get("scope") == "website"
-    name = "website" if website else check["job"]
-    path = scratch / f"temp-{check.get('image', {}).get('name', name)}"
+    path = scratch / f"temp-{'website' if website else owner(check)}"
     path.mkdir(exist_ok=True)
     return path
 
@@ -50,6 +54,9 @@ def hosted_values(check: dict, temp: Path, revision: dict) -> dict[str, str]:
     return {
         name: EXPRESSION.sub(value, str(text))
         for name, text in check["hosted_env"].items()
+        # The lane name selects the suite. A local run collects coverage only
+        # for its own report.
+        if name not in {"SUITE", "CI_COVERAGE"}
     }
 
 
@@ -59,9 +66,8 @@ def prepare(
     """Return a check's checkout, Docker socket and extra variables."""
     if not check.get("container"):
         return checkout, None, {}
-    image = check.get("image", {}).get("name", "")
-    # The checks of one hosted job share a checkout. Other jobs change theirs.
-    source = scratch / f"source-{check['job']}{image}"
+    # The checks of one image share a checkout. Other checks change theirs.
+    source = scratch / f"source-{owner(check)}"
     if not source.exists():
         clone = ["git", "clone", "--quiet", "--template="]
         subprocess.run([*clone, str(checkout), str(source)], check=True)

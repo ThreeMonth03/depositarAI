@@ -30,11 +30,15 @@ if [[ -n ${CI_WORKER_BUDGET:-} ]]; then
   options+=(--ci-worker-budget="$CI_WORKER_BUDGET")
   unset CI_WORKER_BUDGET PYTEST_WORKERS
 fi
-if [[ -n ${CI_ENV:-} ]]; then
-  fixtures=$CI_ENV/fixtures
-  export K3S_STAGING_SCHEMAS=$fixtures/k3s-staging-schemas
-  export OBSERVABILITY_FIXTURE_MMDB=$fixtures/observability/country.mmdb
-  PATH=$fixtures/observability:$PATH
+
+if [[ ${CI_COVERAGE:-} == true ]]; then
+  # In a container job, only this variable has the right path. runner.temp
+  # names the directory on the host.
+  shard=${RUNNER_TEMP:?}/python-coverage
+  mkdir -p -- "$shard"
+  git rev-parse HEAD 'HEAD^{tree}' > "$shard/source"
+  export COVERAGE_FILE=$shard/coverage
+  unset CI_COVERAGE
 fi
 
 python_cmd=(python3 -B)

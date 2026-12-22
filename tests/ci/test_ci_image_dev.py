@@ -111,14 +111,13 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
     assert local.keys() & {"docs"} == extra
     assert {
         "network-probe",
-        "core-source",
         "lint",
+        "secret-scan",
         "web-static",
         "core-host",
         "core-host-api",
         "core-host-contracts",
         "k3s-offline",
-        "observability-lint",
         "observability-offline",
     } <= local.keys()
     assert outcomes["core-api"]["result"] == "hosted"
@@ -166,9 +165,9 @@ def test_docs_scope_step(checkout, scope_paths, event, path, expected):
     head = commit(root)
 
     definition = yaml.safe_load(
-        (root / ci_image_scope.WORKFLOWS / "docs.yml").read_text()
+        (root / ci_image_scope.WORKFLOWS / "ci.yml").read_text()
     )
-    steps = definition["jobs"]["build"]["steps"]
+    steps = definition["jobs"]["docs"]["steps"]
     scope = next(step for step in steps if step.get("id") == "scope")
     output = root / "workflow-output"
     subprocess.run(
@@ -200,11 +199,11 @@ def test_main_push_skips_full_graph_in_manifest(checkout, monkeypatch):
         "python-audit",
         "observability-offline",
         "contribution",
-        "inventory-sarif",
+        "docs",
+        "duplication",
     ):
         assert outcomes[name]["result"] == "skipped"
-    images = {"inventory", "chart-config", "chart-config-gate"}
-    assert set(local) == {"network-probe", "duplication", *images}
+    assert set(local) == {"network-probe", "inventory", "chart-config"}
 
 
 def test_nightly_selects_full_inventory_without_source_changes(checkout):
@@ -260,7 +259,7 @@ def test_ready_and_push_keep_affected_container_lanes(
     for name in ("private-website-browser", "core-api"):
         assert outcomes[name]["result"] == ("hosted" if ready else "skipped")
         assert name not in local
-    assert ("inventory-sarif" in local) is ready
+    assert ("duplication" in local) is ready
     assert outcomes["verify-main-tree"]["result"] == (
         "skipped" if ready else "hosted"
     )
@@ -294,14 +293,14 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     [
         ("lint bogus", "unknown lane 'bogus'"),
         ("core-api", "'core-api': needs Docker; set CI_DEV_DOCKER=1"),
-        ("validate", "hosted-only lane 'validate'"),
+        ("release-select", "hosted-only lane 'release-select'"),
         (
-            "lint $(shell touch make-evaluated) `touch shell-evaluated`; &",
-            "unknown lane '$(shell'",
+            "lint $(touch evaluated) `touch evaluated`; &",
+            "unknown lane '$(touch'",
         ),
     ],
 )
-def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
+def test_bad_lanes_fail_before_docker(checkout, lanes, message):
     root, base = checkout
     git_dir = root / ".git"
     bin_dir = git_dir / "bin"
@@ -318,11 +317,12 @@ def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
         for executable in (bin_dir / "python3", newer):
             executable.chmod(0o700)
     result = subprocess.run(
-        ["make", "-f", str(ROOT / "Makefile"), "ci-dev", f"LANES={lanes}"],
+        ["bash", str(ROOT / "scripts/ci/ci-image.sh"), "dev"],
         cwd=root,
         env={
             **os.environ,
             "PATH": f"{path}:{os.environ['PATH']}",
+            "LANES": lanes,
             "CI_DEV_BASE": base,
             "CI_DEV_SLOT_DIR": str(git_dir / "ci-slots"),
         },
@@ -331,10 +331,8 @@ def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
         check=False,
     )
     assert not (git_dir / "docker-called").exists()
-    assert not (root / "make-evaluated").exists()
-    assert not (root / "shell-evaluated").exists()
+    assert not (root / "evaluated").exists()
     assert result.returncode == 2
-    assert "Error 2" in result.stderr
     assert message in result.stderr
     names = result.stderr.split("Locally runnable lanes: ")[1].splitlines()[0]
     jobs = ci_job.manifest(root)
@@ -485,7 +483,7 @@ def test_dev_dispatch_preserves_container_and_slot_settings(
     selection = {
         "checks": {
             name: {**jobs[name], "selected": name != "public-diff"}
-            for name in ("lint", "public-diff", "core-source")
+            for name in ("lint", "public-diff", "secret-scan")
         },
         "accounts": {"passwd": "", "group": ""},
         "cpu_affinity": CPUS,
@@ -503,7 +501,7 @@ def test_dev_dispatch_preserves_container_and_slot_settings(
         )
         == 0
     )
-    expected = set(requested or ["lint", "core-source"])
+    expected = set(requested or ["lint", "secret-scan"])
     commands = [call.args[0] for call in run.call_args_list]
     assert commands[0][-1] == ci_image.NETWORK_PROBE_TARGET
     assert {argv[-1] for argv in commands[1:]} == expected
@@ -550,7 +548,6 @@ def test_ready_lanes_start_by_duration_and_manifest_order(
     }
     selection = {
         "checks": checks,
-        "skipped_images": [],
         "accounts": {},
         "cpu_affinity": CPUS,
     }
@@ -609,7 +606,6 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     }
     selection = {
         "checks": selected,
-        "skipped_images": [],
         "accounts": {},
         "cpu_affinity": CPUS,
     }
@@ -764,14 +760,13 @@ def test_ci_dev_reports_a_pull_timeout(monkeypatch, capsys):
 
 
 def test_local_receipt_uses_recorded_dispatch_evidence(tmp_path, monkeypatch):
-    name = "inventory-sarif"
+    name = "duplication"
     job = ci_job.manifest(ROOT)[name]
     monkeypatch.setattr(
         ci_image_dev,
         "select",
         lambda *_: {
             "checks": {name: {**job, "selected": True}},
-            "skipped_images": ["web"],
             "accounts": {},
             "cpu_affinity": CPUS,
         },
@@ -788,7 +783,6 @@ def test_local_receipt_uses_recorded_dispatch_evidence(tmp_path, monkeypatch):
     def command(_checkout, _env, _scratch, _image, check_id, argv, **options):
         if check_id == name:
             env = options["extra_env"]
-            assert json.loads(env["CI_SKIPPED_IMAGES"]) == ["web"]
             assert env["CI_ENVIRONMENT_KEY"] == invocation["environment_key"]
             evidence = Path(env["CI_INVOCATION_DIR"]) / f"{name}.json"
             evidence.write_text(json.dumps(invocation))

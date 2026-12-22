@@ -21,9 +21,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # In light mode, the pull request already tested the pushed tree, so this
+  # workflow skips every other job.
+  main-mode:
+    permissions: {actions: read, contents: read, pull-requests: read}
+    uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
+
   prepare-ci-image:
     needs: main-mode
-    if: >-
+    if: &full-run >-
       github.event.pull_request.draft != true &&
       (github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')
     permissions:
@@ -37,7 +43,6 @@ jobs:
             (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
 
   lint:
-    if: github.event.pull_request.draft != true
     needs: prepare-ci-image
     runs-on: ubuntu-24.04
     permissions: &ci-image-read
@@ -46,7 +51,7 @@ jobs:
     container: &ci-image
       # The preparation job validates the registry SHA-256 before emitting this reference.
       image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
-      credentials: &ci-image-credentials
+      credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
       # The runner owns the mounted workspace and action file commands.
@@ -56,53 +61,44 @@ jobs:
         - /tmp
       env:
         CI_ENV: /opt/ci-env
-    timeout-minutes: 12
+    timeout-minutes: 15
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
-      - &checkout-ci-image-source
-        name: Check out exact source
+      - &checkout
+        name: Check out the exact source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - &restore-ci-env
-        name: Restore the lock environment
-        id: ci-env-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+      - name: Prepare the lock environment
+        uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
         with:
-          path: /opt/ci-env
-          key: ci-env-${{ needs.prepare-ci-image.outputs.environment_key }}
-      - &provision-ci-env
-        name: Provision or link the lock environment
+          environment-key: ${{ needs.prepare-ci-image.outputs.environment_key }}
+          # One job is enough to save a new environment for later runs.
+          save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Scan the reachable Git history for secrets
+        id: secret-scan
+        run: bash scripts/ci/ci.sh secret-scan
+      - name: Scan public text in added PR lines
+        id: public-diff
+        if: github.event_name == 'pull_request'
+        run: bash scripts/ci/ci.sh public-diff
+      - name: Verify the catalog recipe version and sample
+        id: catalog-recipe
+        if: github.event_name == 'pull_request'
         env:
-          ENV_CACHE_HIT: ${{ steps.ci-env-cache.outputs.cache-hit }}
-        run: bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
-      - &save-ci-env
-        name: Save the lock environment on main
-        if: >-
-          (github.event_name == 'schedule' || github.event_name == 'push') &&
-          github.ref == 'refs/heads/main' &&
-          steps.ci-env-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        with:
-          path: /opt/ci-env
-          key: ci-env-${{ needs.prepare-ci-image.outputs.environment_key }}
-      - name: Run shared static lint checks
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: bash scripts/ci/ci.sh catalog-recipe
+      - name: Run the lint checks
         id: lint
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh lint
-
-      - name: Check retained embedded programs and baseline
+      - name: Check for programs inside strings
         id: embedded-programs
         run: bash scripts/ci/ci.sh embedded-programs
-      - name: Check Python types and baseline
+      - name: Check Python types
         id: python-types
         run: bash scripts/ci/ci.sh python-types
 
@@ -113,299 +109,124 @@ jobs:
     container: *ci-image
     timeout-minutes: 12
     steps:
-      - *checkout-ci-image-source
-      - *restore-ci-env
-      - *provision-ci-env
-      - *save-ci-env
-      - id: web-static
+      - *checkout
+      - &ci-env
+        name: Prepare the lock environment
+        uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
+        with:
+          environment-key: ${{ needs.prepare-ci-image.outputs.environment_key }}
+      - name: Check the website source and its build
+        id: web-static
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh web-static
 
-  image-policy:
+  core-tests:
+    name: ${{ matrix.suite }}
     needs: prepare-ci-image
-    runs-on: ubuntu-24.04
-    permissions: *ci-image-read
-    container: *ci-image
-    timeout-minutes: 10
-    steps:
-      - *checkout-ci-image-source
-      - *restore-ci-env
-      - *provision-ci-env
-      - *save-ci-env
-      - name: Validate the image inventory
-        id: image-policy
-        env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: bash scripts/ci/ci.sh image-policy
-      - name: Check Bake recipe parity
-        id: bake-policy
-        run: bash scripts/ci/ci.sh bake-policy
-      - name: Check rendered chart policy
-        id: image-chart-policy
-        run: bash scripts/ci/ci.sh image-chart-policy
-      - name: Lint the k3s chart
-        id: k3s-lint
-        run: bash scripts/ci/ci.sh k3s-lint
-
-  core-source:
-    if: github.event.pull_request.draft != true
-    needs: prepare-ci-image
-    runs-on: ubuntu-24.04
-    permissions: *ci-image-read
-    container: *ci-image
-    timeout-minutes: 12
-    outputs:
-      source_sha: &source_sha ${{ steps.source.outputs.sha }}
-      source_tree: &source_tree ${{ steps.source.outputs.tree }}
-      gate_outcome: ${{ steps.core-source.outcome }}
-    steps:
-      - *checkout-ci-image-source
-      - *restore-ci-env
-      - *provision-ci-env
-      - *save-ci-env
-      - &record-checkout
-        name: Record actual checkout
-        id: source
-        shell: bash
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-
-      - name: Report catalog recipe changes
-        id: catalog-summary
-        if: github.event_name == 'pull_request'
-        env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: bash scripts/ci/ci.sh catalog-summary
-
-      - name: Verify the catalog recipe version and sample
-        id: catalog-recipe
-        if: github.event_name == 'pull_request'
-        env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.sha }}
-        run: bash scripts/ci/ci.sh catalog-recipe
-
-      - name: Scan public text in added PR lines
-        id: public-diff
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: bash scripts/ci/ci.sh public-diff
-
-      - name: Scan the reachable Git history for secrets
-        id: core-source
-        run: bash scripts/ci/ci.sh core-source
-
-  core-host:
-    needs: &source-and-image [core-source, prepare-ci-image]
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
     container: *ci-image
     timeout-minutes: 25
-    outputs:
-      source_sha: *source_sha
-      source_tree: *source_tree
-      gate_outcome: ${{ steps.core-host.outcome }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core-host, core-host-api, core-host-contracts]
     steps:
-      - *checkout-ci-image-source
-      - *restore-ci-env
-      - *provision-ci-env
-      - *save-ci-env
-      - &require-core-source
-        name: Require checked source before product checks
-        id: source
-        shell: bash
+      - *checkout
+      - *ci-env
+      - name: Run the tests of this suite
+        shell: bash scripts/ci/run-as-ci-user.sh python-coverage {0}
         env:
-          SOURCE_GATE_OUTCOME: ${{ needs.core-source.outputs.gate_outcome }}
-          EXPECTED_SHA: ${{ needs.core-source.outputs.source_sha }}
-          EXPECTED_TREE: ${{ needs.core-source.outputs.source_tree }}
-        run: |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$SOURCE_GATE_OUTCOME" == success ]]
-          [[ "$source_sha" == "$EXPECTED_SHA" && "$source_tree" == "$EXPECTED_TREE" ]]
-          printf 'sha=%s\ntree=%s\n' "$source_sha" "$source_tree" >> "$GITHUB_OUTPUT"
-          printf 'runner_temp=%s\n' "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - name: Run the product tests
-        id: core-host
-        shell: &core-image-shell bash scripts/ci/run-as-ci-user.sh python-coverage {0}
-        # In a container job, runner.temp is the host path, and the runner maps
-        # only a leading host prefix of each value. Use the runtime RUNNER_TEMP
-        # that the source step records.
-        env: &core-coverage
-          COVERAGE_FILE: ${{ github.event_name == 'pull_request' && format('{0}/python-coverage/coverage', steps.source.outputs.runner_temp) || '' }}
-        run: bash scripts/ci/ci.sh core-host
-      - &upload-python-coverage
-        name: Upload Python coverage data
+          SUITE: ${{ matrix.suite }}
+          CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
+        run: bash scripts/ci/ci.sh "$SUITE"
+      - name: Upload Python coverage data
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: python-coverage-${{ github.job }}
-          # Both lines share the shard directory, which becomes the artifact root.
-          path: |
-            ${{ steps.source.outputs.runner_temp }}/python-coverage/coverage.*
-            ${{ steps.source.outputs.runner_temp }}/python-coverage/source
+          name: python-coverage-${{ matrix.suite }}
+          path: ${{ runner.temp }}/python-coverage
           if-no-files-found: error
           overwrite: true
           retention-days: 7
 
-  core-host-api:
-    needs: *source-and-image
-    runs-on: ubuntu-24.04
-    permissions: *ci-image-read
-    container: *ci-image
-    timeout-minutes: 15
-    outputs:
-      source_sha: *source_sha
-      source_tree: *source_tree
-      gate_outcome: ${{ steps.core-host-api.outcome }}
-    steps:
-      - *checkout-ci-image-source
-      - *restore-ci-env
-      - *provision-ci-env
-      - *save-ci-env
-      - *require-core-source
-      - name: Run the search API tests
-        id: core-host-api
-        shell: *core-image-shell
-        env: *core-coverage
-        run: bash scripts/ci/ci.sh core-host-api
-      - *upload-python-coverage
-
-  core-host-contracts:
-    needs: *source-and-image
-    runs-on: ubuntu-24.04
-    permissions: *ci-image-read
-    container: *ci-image
-    timeout-minutes: 25
-    outputs:
-      source_sha: *source_sha
-      source_tree: *source_tree
-      gate_outcome: ${{ steps.core-host-contracts.outcome }}
-    steps:
-      - *checkout-ci-image-source
-      - *restore-ci-env
-      - *provision-ci-env
-      - *save-ci-env
-      - *require-core-source
-      - name: Run the CI tests
-        id: core-host-contracts
-        shell: *core-image-shell
-        env: *core-coverage
-        run: bash scripts/ci/ci.sh core-host-contracts
-      - *upload-python-coverage
-
   k3s-offline:
-    needs: *source-and-image
-    # GitHub accepts a skipped required check, so this one runs and fails.
-    if: &after-ci-image >-
+    needs: [main-mode, prepare-ci-image]
+    # GitHub accepts a skipped required check, so each one runs and fails.
+    if: &required-check >-
       always() && github.event.pull_request.draft != true &&
-      (github.event_name != 'push' || needs.prepare-ci-image.result != 'skipped')
+      (github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
     permissions: *ci-image-read
     container: *ci-image
+    timeout-minutes: 12
     steps:
       - &require-needs
         name: Require the jobs before this check
         env:
           RESULTS: ${{ join(needs.*.result) }}
         run: case "$RESULTS" in *failure* | *cancelled* | *skipped*) exit 1 ;; esac
-      - *checkout-ci-image-source
-      - *restore-ci-env
-      - *provision-ci-env
-      - *require-core-source
+      - *checkout
+      - *ci-env
       - name: Run the tests with networking disabled
         id: k3s-offline
         shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh python-coverage {0}
-        env: *core-coverage
+        env:
+          CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
         run: bash scripts/ci/ci.sh k3s-offline
-      - *upload-python-coverage
+      - name: Upload Python coverage data
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-coverage-${{ github.job }}
+          path: ${{ runner.temp }}/python-coverage
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  observability-offline:
+    needs: [main-mode, prepare-ci-image]
+    if: *required-check
+    runs-on: ubuntu-24.04
+    permissions: *ci-image-read
+    container: *ci-image
+    timeout-minutes: 12
+    steps:
+      - *require-needs
+      - *checkout
+      - *ci-env
+      - name: Test the chart and the alert rules with networking disabled
+        id: observability-offline
+        shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh {0}
+        run: bash scripts/ci/ci.sh observability-offline
+      # Loki and Alloy listen on the loopback address.
+      - name: Test the producer pipeline and the alert queries
+        id: observability-producers
+        shell: bash scripts/ci/run-as-ci-user.sh {0}
+        run: bash scripts/ci/ci.sh observability-producers
 
   core-api:
-    needs: [core-source]
+    needs: main-mode
+    if: *full-run
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    outputs:
-      source_sha: *source_sha
-      source_tree: *source_tree
-      gate_outcome: ${{ steps.check.outcome }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-      - *require-core-source
-      - name: Restore API BuildKit layers
-        id: api-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
-        with:
-          path: ${{ runner.temp }}/depositar-api-layer-cache
-          key: >-
-            ${{ runner.os }}-${{ runner.arch }}-api-buildkit-0.28.1-${{
-            hashFiles('deploy/docker/api/Dockerfile*', 'dependencies/pyproject.toml', 'dependencies/uv.lock') }}
-      - name: Enable the pinned BuildKit cache builder
-        id: api-builder
-        if: >-
-          steps.api-cache.outputs.cache-hit == 'true' ||
-          github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        timeout-minutes: 2
-        continue-on-error: true
-        run: bash scripts/ci/ci.sh api-builder
+      - *checkout
       - name: Build and check the API image
-        id: check
-        env:
-          CI_API_BUILDER: ${{ steps.api-builder.outputs.name }}
-          CI_API_LAYER_CACHE: ${{ runner.temp }}/depositar-api-layer-cache
+        id: core-api
         run: bash scripts/ci/ci.sh core-api
-      - name: Export API BuildKit layers
-        id: api-cache-export
-        if: >-
-          steps.api-builder.outputs.name != '' &&
-          steps.api-cache.outputs.cache-primary-key != '' &&
-          steps.api-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 2
-        continue-on-error: true
-        run: bash scripts/ci/ci.sh api-cache-export
-      - name: Save API BuildKit layers
-        if: steps.api-cache-export.outcome == 'success'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 2
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/depositar-api-layer-cache
-          key: ${{ steps.api-cache.outputs.cache-primary-key }}
 
   python-coverage:
     if: github.event_name == 'pull_request'
-    needs: [core-host, core-host-api, core-host-contracts, k3s-offline, prepare-ci-image]
+    needs: [prepare-ci-image, core-tests, k3s-offline]
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
     container: *ci-image
     timeout-minutes: 15
     steps:
-      - *checkout-ci-image-source
-      - *restore-ci-env
-      - *provision-ci-env
+      - *checkout
+      - *ci-env
       - name: Download the coverage data of each test job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -430,111 +251,138 @@ jobs:
   validate:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'validate (draft)' || 'validate' }}
-    needs: [lint, core-source, core-host, core-host-api, core-host-contracts, core-api, web-static, image-policy, k3s-offline, python-coverage, prepare-ci-image]
-    if: *after-ci-image
+    needs:
+      - prepare-ci-image
+      - main-mode
+      - lint
+      - web-static
+      - core-tests
+      - k3s-offline
+      - core-api
+      - python-coverage
+    if: *required-check
     runs-on: ubuntu-24.04
-    permissions: *ci-image-read
-    container: &ci-image-metadata
-      image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
-      credentials: *ci-image-credentials
-      options: --user 0
+    permissions: {}
     timeout-minutes: 3
     steps:
-      - name: Require successful core jobs
+      # Only a pull request measures coverage, so other runs skip one job.
+      - name: Require every core job
+        if: always()
         env:
-          IMAGE_RESULT: ${{ needs.prepare-ci-image.result }}
-          LINT_RESULT: ${{ needs.lint.result }}
-          SOURCE_RESULT: ${{ needs.core-source.result }}
-          HOST_RESULT: ${{ needs.core-host.result }}
-          HOST_API_RESULT: ${{ needs.core-host-api.result }}
-          HOST_CONTRACTS_RESULT: ${{ needs.core-host-contracts.result }}
-          API_RESULT: ${{ needs.core-api.result }}
-          WEB_STATIC_RESULT: ${{ needs.web-static.result }}
-          IMAGE_POLICY_RESULT: ${{ needs.image-policy.result }}
-          K3S_RESULT: ${{ needs.k3s-offline.result }}
-          COVERAGE_RESULT: ${{ github.event_name != 'pull_request' && 'success' || needs.python-coverage.result }}
-        shell: bash
+          # verify_main_tree.py reads the tested commit from this job's log.
+          EXPECTED_SHA: ${{ github.sha }}
+          RESULTS: ${{ join(needs.*.result) }}
         run: |
-          set -euo pipefail
-          test "$IMAGE_RESULT" = success
-          test "$LINT_RESULT" = success
-          test "$SOURCE_RESULT" = success
-          test "$HOST_RESULT" = success
-          test "$HOST_API_RESULT" = success
-          test "$HOST_CONTRACTS_RESULT" = success
-          test "$API_RESULT" = success
-          test "$WEB_STATIC_RESULT" = success
-          test "$IMAGE_POLICY_RESULT" = success
-          test "$K3S_RESULT" = success
-          test "$COVERAGE_RESULT" = success
-      - *checkout-ci-image-source
-      - &trust-ci-image-source
-        name: Mark checkout safe for the container user
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - *record-checkout
-      - name: Require all core checks and matching source evidence
-        id: validate
+          case "$GITHUB_EVENT_NAME $RESULTS" in
+            *failure* | *cancelled* | *skipped*skipped* | "pull_request "*skipped*) exit 1 ;;
+          esac
+
+  python-audit:
+    name: Python lock audit
+    needs: prepare-ci-image
+    runs-on: ubuntu-24.04
+    permissions: *ci-image-read
+    container: *ci-image
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *ci-env
+      - name: Audit the locked Python versions
+        id: python-audit
+        run: bash scripts/ci/ci.sh python-audit
+
+  dependency-review:
+    name: Dependency Review
+    if: github.event.pull_request.draft != true && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          # Match HIGH and CRITICAL in scripts/ci/container_scan.py.
+          fail-on-severity: high
+          fail-on-scopes: unknown, runtime, development
+          license-check: false
+          show-openssf-scorecard: false
+          retry-on-snapshot-warnings: true
+
+  docs:
+    name: Build reader handbook
+    needs: main-mode
+    if: *required-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *require-needs
+      - *checkout
+      - &tool-versions
+        id: ci-tools
+        run: bash scripts/ci/github-env.sh versions
+      - name: Select affected specialist gate
+        id: scope
         env:
-          SOURCE_GATE_OUTCOME: ${{ needs.core-source.outputs.gate_outcome }}
-          SOURCE_SOURCE_SHA: ${{ needs.core-source.outputs.source_sha }}
-          SOURCE_SOURCE_TREE: ${{ needs.core-source.outputs.source_tree }}
-          HOST_GATE_OUTCOME: ${{ needs.core-host.outputs.gate_outcome }}
-          HOST_API_GATE_OUTCOME: ${{ needs.core-host-api.outputs.gate_outcome }}
-          HOST_CONTRACTS_GATE_OUTCOME: ${{ needs.core-host-contracts.outputs.gate_outcome }}
-          HOST_SOURCE_SHA: ${{ needs.core-host.outputs.source_sha }}
-          HOST_API_SOURCE_SHA: ${{ needs.core-host-api.outputs.source_sha }}
-          HOST_CONTRACTS_SOURCE_SHA: ${{ needs.core-host-contracts.outputs.source_sha }}
-          HOST_SOURCE_TREE: ${{ needs.core-host.outputs.source_tree }}
-          HOST_API_SOURCE_TREE: ${{ needs.core-host-api.outputs.source_tree }}
-          HOST_CONTRACTS_SOURCE_TREE: ${{ needs.core-host-contracts.outputs.source_tree }}
-          API_GATE_OUTCOME: ${{ needs.core-api.outputs.gate_outcome }}
-          API_SOURCE_SHA: ${{ needs.core-api.outputs.source_sha }}
-          API_SOURCE_TREE: ${{ needs.core-api.outputs.source_tree }}
-          EXPECTED_SHA: ${{ steps.source.outputs.sha }}
-          EXPECTED_TREE: ${{ steps.source.outputs.tree }}
-        run: bash scripts/ci/ci.sh validate
-      - name: Reject cancelled workflow
-        if: cancelled()
-        run: exit 1
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/ci/changed-scope.py docs >> "$GITHUB_OUTPUT"
+      - name: Set up documentation Python
+        if: steps.scope.outputs.run != 'false'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.ci-tools.outputs.python }}
+      - name: Install locked documentation dependencies
+        if: steps.scope.outputs.run != 'false'
+        run: bash scripts/ci/docs-env.sh "$RUNNER_TEMP/depositar-docs"
+      - name: Build reader handbook
+        if: steps.scope.outputs.run != 'false'
+        env:
+          DOCS_PYTHON: ${{ runner.temp }}/depositar-docs/bin/python
+        run: bash scripts/ci/ci.sh docs
+
+  duplication:
+    name: Copy-paste ratchet
+    needs: main-mode
+    if: *required-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *require-needs
+      - *checkout
+      - *tool-versions
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.ci-tools.outputs.node }}
+          package-manager-cache: false
+      - name: Install the locked detector
+        run: bash scripts/ci/install-npm.sh scripts/ci/jscpd
+      - name: Check added lines
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/ci/ci.sh duplication
 
   private-website-fixture:
     needs: main-mode
-    if: >-
-      github.event.pull_request.draft != true &&
-      (github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')
+    if: *full-run
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
-      scope_run: ${{ steps.scope.outputs.run }}
-      gate_outcome: ${{ steps.website.outcome }}
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
-      image_artifact: ${{ steps.images.outputs.artifact }}
-      attempt: ${{ steps.images.outputs.attempt }}
+      affected: ${{ steps.scope.outputs.run }}
+      image_artifact: ${{ steps.website.outputs.artifact }}
+      attempt: ${{ steps.website.outputs.attempt }}
     steps:
-      - &website-checkout
-        name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 2
-      - *record-checkout
-      - &select-website
-        name: Select affected specialist gate
+      - *checkout
+      - name: Select affected specialist gate
         id: scope
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
         run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
-      - &configure-pull-mirror-scoped
-        name: Configure the Docker Hub pull mirror
+      - name: Configure the Docker Hub pull mirror
         if: steps.scope.outputs.run != 'false'
         run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
       - &restore-web-npm
         name: Restore npm downloads
         id: npm-cache
-        if: steps.scope.outputs.run != 'false'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 2
         continue-on-error: true
@@ -544,29 +392,24 @@ jobs:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ runner.os }}-${{ runner.arch }}-web-npm-${{ hashFiles('scripts/ci/tools.env') }}-${{ hashFiles('web/package-lock.json') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-${{ hashFiles('scripts/ci/tools.env') }}-
-      - name: Build website fixtures and check runtime imports
+      - name: Build and export the website fixtures
         id: website
         if: steps.scope.outputs.run != 'false'
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
         run: bash scripts/ci/ci.sh private-website-fixture
-      - name: Export website fixtures
-        id: images
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/ci.sh website-fixture-export
       - name: Upload website fixtures for this run
         if: steps.scope.outputs.run != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.images.outputs.artifact }}
+          name: ${{ steps.website.outputs.artifact }}
           path: ${{ runner.temp }}/web-fixture/
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
-      - &save-web-npm
-        name: Save npm downloads
+      - name: Save npm downloads
         if: >-
-          success() && steps.scope.outputs.run != 'false' &&
+          steps.website.outcome == 'success' &&
           steps.npm-cache.outputs.cache-hit != 'true' &&
           steps.npm-cache.outputs.cache-primary-key != '' &&
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -576,209 +419,60 @@ jobs:
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
           key: ${{ steps.npm-cache.outputs.cache-primary-key }}
-      - &report-unaffected-website
-        name: Report unaffected gate
-        if: steps.scope.outputs.run == 'false'
-        run: echo 'No website dependency changed; the full validate gate still runs.'
 
-  private-website-oss-policy-common:
-    needs: [private-website-fixture]
+  private-website-suites:
+    name: ${{ matrix.suite }}
+    needs: private-website-fixture
+    if: needs.private-website-fixture.outputs.affected == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs: &website-check-outputs
-      scope_run: ${{ steps.scope.outputs.run }}
-      gate_outcome: ${{ steps.website.outcome }}
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - private-website-oss-policy
+          - private-website-oss-policy-common
+          - private-website-oss-policy-native
+          - private-website-oss-policy-runtime
+          - private-website-oss-gateway
+          - private-website-oss-gateway-b
     steps:
-      - *website-checkout
-      - *record-checkout
-      - *select-website
-      - name: Install verified Docker Compose
-        if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
-      - *configure-pull-mirror-scoped
-      - &download-website-fixture
-        name: Download this run's website fixture
-        if: steps.scope.outputs.run != 'false'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
-          path: ${{ runner.temp }}/web-fixture
-      - &website-test-deps
-        name: Install checkout test dependencies
-        if: steps.scope.outputs.run != 'false'
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-      - name: Intranet runtime, native bootstrap and shared session tests
-        id: website
-        if: steps.scope.outputs.run != 'false'
-        env:
-          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
-        run: bash scripts/ci/ci.sh private-website-oss-policy-common
-      - *report-unaffected-website
-
-  private-website-oss-policy:
-    needs: [private-website-fixture]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs: &website-shard-outputs
-      scope_run: ${{ steps.scope.outputs.run }}
-      gate_outcome: ${{ steps.website.outcome }}
-      source_sha: ${{ steps.source.outputs.sha }}
-      source_tree: ${{ steps.source.outputs.tree }}
-      shard_id: ${{ steps.source.outputs.shard_id }}
-    steps:
-      - *website-checkout
-      - name: Record checkout for Anubis policy
-        id: source
-        env:
-          CI_WEBSITE_SHARD: anubis
-        run: &record-website-shard |
-          set -euo pipefail
-          source_sha="$(git rev-parse HEAD)"
-          source_tree="$(git rev-parse 'HEAD^{tree}')"
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ && "$source_sha" == "$GITHUB_SHA" ]]
-          [[ "$source_tree" =~ ^[0-9a-f]{40}$ ]]
-          printf 'sha=%s\ntree=%s\nshard_id=%s\n' "$source_sha" "$source_tree" "$CI_WEBSITE_SHARD" >> "$GITHUB_OUTPUT"
-          printf 'CI_SOURCE sha=%s tree=%s\n' "$source_sha" "$source_tree"
-      - *select-website
-      - &setup-public-entry-docker
-        name: Prepare Docker Engine, Compose and the pull mirror
-        if: steps.scope.outputs.run != 'false'
-        shell: bash
+      - *checkout
+      - name: Prepare Docker Engine, Compose and the pull mirror
         run: |
           bash scripts/ci/install-test-engine.sh "$RUNNER_TEMP"
           bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
           bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
-      - *download-website-fixture
-      - *website-test-deps
-      - name: OSS policy runtime tests
-        id: website
-        if: steps.scope.outputs.run != 'false'
+      - &download-website-fixture
+        name: Download this run's website fixture
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.private-website-fixture.outputs.image_artifact }}
+          path: ${{ runner.temp }}/web-fixture
+      - &checkout-test-deps
+        name: Install checkout test dependencies
+        # Load the action from the exact source checkout under a read-only token.
+        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
+      - name: Run the tests of this suite
         env:
+          SUITE: ${{ matrix.suite }}
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
-        run: bash scripts/ci/ci.sh private-website-oss-policy
-      - *report-unaffected-website
-
-  private-website-oss-policy-native:
-    needs: [private-website-fixture]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs: *website-shard-outputs
-    steps:
-      - *website-checkout
-      - name: Record checkout for native authorization policy
-        id: source
-        env:
-          CI_WEBSITE_SHARD: native
-        run: *record-website-shard
-      - *select-website
-      - *setup-public-entry-docker
-      - *download-website-fixture
-      - *website-test-deps
-      - name: Native authorization policy checks
-        id: website
-        if: steps.scope.outputs.run != 'false'
-        env:
-          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
-        run: bash scripts/ci/ci.sh private-website-oss-policy-native
-      - *report-unaffected-website
-
-  private-website-oss-policy-runtime:
-    needs: [private-website-fixture]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs: *website-shard-outputs
-    steps:
-      - *website-checkout
-      - name: Record checkout for public runtime policy
-        id: source
-        env:
-          CI_WEBSITE_SHARD: runtime
-        run: *record-website-shard
-      - *select-website
-      - *setup-public-entry-docker
-      - *download-website-fixture
-      - *website-test-deps
-      - name: Public runtime policy checks
-        id: website
-        if: steps.scope.outputs.run != 'false'
-        env:
-          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
-        run: bash scripts/ci/ci.sh private-website-oss-policy-runtime
-      - *report-unaffected-website
-
-  private-website-oss-gateway:
-    needs: [private-website-fixture]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs: *website-shard-outputs
-    steps:
-      - *website-checkout
-      - name: Record checkout for gateway shard A
-        id: source
-        env:
-          CI_WEBSITE_SHARD: a
-        run: *record-website-shard
-      - *select-website
-      - *setup-public-entry-docker
-      - *download-website-fixture
-      - *website-test-deps
-      - name: OSS gateway shard A runtime tests
-        id: website
-        if: steps.scope.outputs.run != 'false'
-        env:
-          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
-        run: bash scripts/ci/ci.sh private-website-oss-gateway
-      - *report-unaffected-website
-
-  private-website-oss-gateway-b:
-    needs: [private-website-fixture]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    outputs: *website-shard-outputs
-    steps:
-      - *website-checkout
-      - name: Record checkout for gateway shard B
-        id: source
-        env:
-          CI_WEBSITE_SHARD: b
-        run: *record-website-shard
-      - *select-website
-      - *setup-public-entry-docker
-      - *download-website-fixture
-      - *website-test-deps
-      - name: Gateway integration checks, shard B
-        id: website
-        if: steps.scope.outputs.run != 'false'
-        env:
-          CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
-        run: bash scripts/ci/ci.sh private-website-oss-gateway-b
-      - *report-unaffected-website
+        run: bash scripts/ci/ci.sh "$SUITE"
 
   private-website-browser:
-    needs: [private-website-fixture]
+    needs: private-website-fixture
+    if: needs.private-website-fixture.outputs.affected == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs: *website-check-outputs
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          # The PR event's visual baseline may predate the merge parents.
-          fetch-depth: 0
-      - *record-checkout
-      - *select-website
-      - *configure-pull-mirror-scoped
+      - *checkout
+      - name: Configure the Docker Hub pull mirror
+        run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
       - *restore-web-npm
       - *download-website-fixture
-      - *website-test-deps
+      - *checkout-test-deps
       - name: Real HTTP browser tests
         id: website
-        if: steps.scope.outputs.run != 'false'
         env:
           CI_NPM_CACHE: ${{ runner.temp }}/depositar-npm
           CI_WEB_VISUAL_BASE: ${{ github.event.pull_request.base.sha }}
@@ -786,95 +480,34 @@ jobs:
           CI_WEB_FIXTURE_ATTEMPT: ${{ needs.private-website-fixture.outputs.attempt }}
         run: bash scripts/ci/ci.sh private-website-browser
       - name: Upload fixture screenshot comparisons
-        if: steps.website.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: search-ui-${{ github.sha }}-${{ github.run_attempt }}
           path: web/test-results/ui-preview/*.png
           if-no-files-found: error
           retention-days: 30
-      - *save-web-npm
-      - *report-unaffected-website
 
   private-website:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'private-website (draft)' || 'private-website' }}
-    needs:
-      - private-website-fixture
-      - private-website-oss-policy-common
-      - private-website-oss-policy
-      - private-website-oss-policy-native
-      - private-website-oss-policy-runtime
-      - private-website-oss-gateway
-      - private-website-oss-gateway-b
-      - private-website-browser
-      - prepare-ci-image
-    if: *after-ci-image
+    needs: [main-mode, private-website-fixture, private-website-suites, private-website-browser]
+    if: *required-check
     runs-on: ubuntu-24.04
-    permissions: *ci-image-read
-    container: *ci-image-metadata
+    permissions: {}
     timeout-minutes: 3
     steps:
-      - *require-needs
-      - *checkout-ci-image-source
-      - *trust-ci-image-source
-      - *record-checkout
-      - name: Require all website suites and matching source evidence
-        id: private-website
-        if: always() && !cancelled()
+      # A pull request that can't affect the website skips the last two jobs.
+      - name: Require every website job
+        if: always()
         env:
-          FIXTURE_RESULT: ${{ needs.private-website-fixture.result }}
-          OSS_POLICY_COMMON_RESULT: ${{ needs.private-website-oss-policy-common.result }}
-          OSS_POLICY_RESULT: ${{ needs.private-website-oss-policy.result }}
-          OSS_POLICY_NATIVE_RESULT: ${{ needs.private-website-oss-policy-native.result }}
-          OSS_POLICY_RUNTIME_RESULT: ${{ needs.private-website-oss-policy-runtime.result }}
-          OSS_GATEWAY_RESULT: ${{ needs.private-website-oss-gateway.result }}
-          OSS_GATEWAY_B_RESULT: ${{ needs.private-website-oss-gateway-b.result }}
-          BROWSER_RESULT: ${{ needs.private-website-browser.result }}
-          FIXTURE_SCOPE_RUN: ${{ needs.private-website-fixture.outputs.scope_run }}
-          OSS_POLICY_COMMON_SCOPE_RUN: ${{ needs.private-website-oss-policy-common.outputs.scope_run }}
-          OSS_POLICY_SCOPE_RUN: ${{ needs.private-website-oss-policy.outputs.scope_run }}
-          OSS_POLICY_NATIVE_SCOPE_RUN: ${{ needs.private-website-oss-policy-native.outputs.scope_run }}
-          OSS_POLICY_RUNTIME_SCOPE_RUN: ${{ needs.private-website-oss-policy-runtime.outputs.scope_run }}
-          OSS_GATEWAY_SCOPE_RUN: ${{ needs.private-website-oss-gateway.outputs.scope_run }}
-          OSS_GATEWAY_B_SCOPE_RUN: ${{ needs.private-website-oss-gateway-b.outputs.scope_run }}
-          BROWSER_SCOPE_RUN: ${{ needs.private-website-browser.outputs.scope_run }}
-          FIXTURE_GATE_OUTCOME: ${{ needs.private-website-fixture.outputs.gate_outcome }}
-          OSS_POLICY_COMMON_GATE_OUTCOME: ${{ needs.private-website-oss-policy-common.outputs.gate_outcome }}
-          OSS_POLICY_GATE_OUTCOME: ${{ needs.private-website-oss-policy.outputs.gate_outcome }}
-          OSS_POLICY_NATIVE_GATE_OUTCOME: ${{ needs.private-website-oss-policy-native.outputs.gate_outcome }}
-          OSS_POLICY_RUNTIME_GATE_OUTCOME: ${{ needs.private-website-oss-policy-runtime.outputs.gate_outcome }}
-          OSS_GATEWAY_GATE_OUTCOME: ${{ needs.private-website-oss-gateway.outputs.gate_outcome }}
-          OSS_GATEWAY_B_GATE_OUTCOME: ${{ needs.private-website-oss-gateway-b.outputs.gate_outcome }}
-          BROWSER_GATE_OUTCOME: ${{ needs.private-website-browser.outputs.gate_outcome }}
-          FIXTURE_SOURCE_SHA: ${{ needs.private-website-fixture.outputs.source_sha }}
-          OSS_POLICY_COMMON_SOURCE_SHA: ${{ needs.private-website-oss-policy-common.outputs.source_sha }}
-          OSS_POLICY_SOURCE_SHA: ${{ needs.private-website-oss-policy.outputs.source_sha }}
-          OSS_POLICY_NATIVE_SOURCE_SHA: ${{ needs.private-website-oss-policy-native.outputs.source_sha }}
-          OSS_POLICY_RUNTIME_SOURCE_SHA: ${{ needs.private-website-oss-policy-runtime.outputs.source_sha }}
-          OSS_GATEWAY_SOURCE_SHA: ${{ needs.private-website-oss-gateway.outputs.source_sha }}
-          OSS_GATEWAY_B_SOURCE_SHA: ${{ needs.private-website-oss-gateway-b.outputs.source_sha }}
-          BROWSER_SOURCE_SHA: ${{ needs.private-website-browser.outputs.source_sha }}
-          FIXTURE_SOURCE_TREE: ${{ needs.private-website-fixture.outputs.source_tree }}
-          OSS_POLICY_COMMON_SOURCE_TREE: ${{ needs.private-website-oss-policy-common.outputs.source_tree }}
-          OSS_POLICY_SOURCE_TREE: ${{ needs.private-website-oss-policy.outputs.source_tree }}
-          OSS_POLICY_NATIVE_SOURCE_TREE: ${{ needs.private-website-oss-policy-native.outputs.source_tree }}
-          OSS_POLICY_RUNTIME_SOURCE_TREE: ${{ needs.private-website-oss-policy-runtime.outputs.source_tree }}
-          OSS_GATEWAY_SOURCE_TREE: ${{ needs.private-website-oss-gateway.outputs.source_tree }}
-          OSS_GATEWAY_B_SOURCE_TREE: ${{ needs.private-website-oss-gateway-b.outputs.source_tree }}
-          BROWSER_SOURCE_TREE: ${{ needs.private-website-browser.outputs.source_tree }}
-          OSS_POLICY_SHARD_ID: ${{ needs.private-website-oss-policy.outputs.shard_id }}
-          OSS_POLICY_NATIVE_SHARD_ID: ${{ needs.private-website-oss-policy-native.outputs.shard_id }}
-          OSS_POLICY_RUNTIME_SHARD_ID: ${{ needs.private-website-oss-policy-runtime.outputs.shard_id }}
-          OSS_GATEWAY_SHARD_ID: ${{ needs.private-website-oss-gateway.outputs.shard_id }}
-          OSS_GATEWAY_B_SHARD_ID: ${{ needs.private-website-oss-gateway-b.outputs.shard_id }}
-          EXPECTED_SHA: ${{ steps.source.outputs.sha }}
-          EXPECTED_TREE: ${{ steps.source.outputs.tree }}
-        run: bash scripts/ci/ci.sh private-website
-      - name: Reject cancelled workflow
-        if: cancelled()
-        run: exit 1
-
-  main-mode:
-    permissions: {actions: read, contents: read, pull-requests: read}
-    uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
+          AFFECTED: ${{ needs.private-website-fixture.outputs.affected }}
+          MODE: ${{ needs.main-mode.result }}
+          FIXTURE: ${{ needs.private-website-fixture.result }}
+          SUITES: ${{ needs.private-website-suites.result }}
+          BROWSER: ${{ needs.private-website-browser.result }}
+        run: |
+          case "$GITHUB_EVENT_NAME $AFFECTED $MODE $FIXTURE $SUITES $BROWSER" in
+            *" true success success success success") ;;
+            "pull_request false success success skipped skipped") ;;
+            *) exit 1 ;;
+          esac

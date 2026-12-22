@@ -59,9 +59,8 @@ def test_every_hosted_output_comes_from_a_needed_check(checks):
     for check in checks.values():
         path = ROOT / f".github/workflows/{check['workflow']}.yml"
         jobs = ci_image_scope.workflow(path)["jobs"]
-        for source, producer, field in OUTPUT.findall(
-            str(check["hosted_env"])
-        ):
+        env = str(check["hosted_env"])
+        for source, producer, field in OUTPUT.findall(env):
             job = jobs[check["job"] if source == "steps" else producer]
             step_id = producer
             if source == "needs":
@@ -154,8 +153,12 @@ def test_the_variable_runs_every_docker_check(checks, run_lanes, monkeypatch):
         assert lanes[name]["invocation"]["argv"] == [check.get("id", name)]
         assert (started[name][1] is None) is (name == "lint")
     source = {name: row[0] for name, row in started.items()}
-    assert source["core-api"] == source["api-builder"] != source["lint"]
-    assert source["scan-context-web"] == source["scan-build-web"]
+    assert source["core-api"] != source["lint"]
+    extractor = "resource-extractor"
+    assert (
+        source[f"scan-extractor-{extractor}"]
+        == source[f"scan-build-{extractor}"]
+    )
     assert source["scan-build-web"] != source["scan-build-web-nginx"]
     website = {name for name in source if name.startswith("private-website-")}
     assert len({source[name] for name in website}) == len(website)

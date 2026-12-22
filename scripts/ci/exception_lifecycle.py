@@ -202,6 +202,13 @@ def audit_entries(
         yield entry
 
 
+# GitHub runs these checks itself, so make ci-dev cannot repeat them.
+PLATFORM_ACTIONS = {
+    "dependency-review": "uses: actions/dependency-review-action@",
+    "publish": "uses: github/codeql-action/upload-sarif@",
+}
+
+
 def platform_entries(
     repo: Repository,
     source: Source,
@@ -209,13 +216,17 @@ def platform_entries(
     strict: bool,
     base: str | None,
 ) -> Iterator[Entry]:
-    jobs = tomllib.loads(repo.text(source.path))["jobs"]
-    expected = {"codeql-default", "dependency-review", "publish"}
+    workflows = "".join(
+        repo.text(path)
+        for path in repo.paths
+        if path.startswith(".github/workflows/")
+    )
+    expected = {"codeql-default", *PLATFORM_ACTIONS}
     require(source.reviews.keys() == expected, "review each platform check")
     previous = previous_reviews(repo, base, source.name)
     for key, review in source.reviews.items():
-        if key != "codeql-default":
-            require("hosted" in jobs[key], f"{key}: no hosted exception")
+        action = PLATFORM_ACTIONS.get(key, "")
+        require(action in workflows, f"{key}: no workflow uses it; remove it")
         row = {**review, "issue": source.issue}
         yield temporary(key, row, today, strict=strict)
         check_renewal(row, previous.get(key, {}))

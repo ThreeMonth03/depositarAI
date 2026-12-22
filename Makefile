@@ -1,32 +1,22 @@
+# An index of the commands that developers use. The scripts hold the logic.
+# Make passes TESTS and LANES to them as environment variables.
 .DEFAULT_GOAL := help
-.PHONY: help ci-dev format images release test
+.PHONY: help test format ci-dev images release
 
-help:
-	@printf '%s\n' \
-	  'Run the PR checks in the CI image: make ci-dev' \
-	  'Run only some of them: make ci-dev LANES="lint public-diff"' \
-	  'Run the Python tests, except those that need Docker: make test' \
-	  'Run some of them: make test TESTS=tests/api' \
-	  'Format the Python files: make format' \
-	  'Build the k3s images: make images' \
-	  'Release the images that main published: make release (see docs/guide/operations.md)' \
-	  'Contributor guide: docs/guide/development.md' \
-	  'Operator guide: docs/guide/operations.md'
+help: ## List these commands
+	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-8s %s\n", $$1, $$2 }' Makefile
 
-format:
-	bash scripts/ci/python-lint.sh format
+test: ## Run the Python tests that start no containers, or some: make test TESTS="tests/http tests/ci/test_ci_scope.py"
+	bash scripts/ci/ci-image.sh test
 
-images:
+format: ## Format the Python files
+	bash scripts/ci/ci-image.sh format
+
+ci-dev: ## Run the CI checks on your last commit, or some: make ci-dev LANES="lint public-diff"
+	bash scripts/ci/ci-image.sh dev
+
+images: ## Build and load the images that k3s runs
 	docker buildx bake -f deploy/docker/bake.json --load k3s
 
-release:
+release: ## Release the published images (see docs/guide/operations.md): make release ARGS="--pull-only ..."
 	bash scripts/operations/k3s-release.sh $(ARGS)
-
-test: TESTS ?= tests
-test:
-	python3 -B -m pytest -q -n auto --maxprocesses=4 --dist loadgroup $(TESTS)
-
-# Keep command-line lane names literal when GNU Make exports them.
-ci-dev: override export LANES := $(value LANES)
-ci-dev:
-	bash "$(dir $(lastword $(MAKEFILE_LIST)))scripts/ci/ci-image.sh" dev

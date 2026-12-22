@@ -22,7 +22,7 @@ import pytest
 from search.operations.deployment import edge_tls_assets as edge
 from tests.integration.public_entry.entry_fixture import office_vm_service
 
-pytestmark = pytest.mark.docker(job="private-website-oss-policy-native")
+pytestmark = pytest.mark.docker(job="private-website-oss-gateway")
 
 
 NAME = "public.example.test"

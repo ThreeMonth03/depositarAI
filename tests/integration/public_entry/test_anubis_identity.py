@@ -885,7 +885,7 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
                     self.fail("Anubis listener exposed on ingress")
 
 
-@pytest.mark.docker(job="private-website-oss-policy-native")
+@pytest.mark.docker(job="private-website-oss-policy")
 class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
     @classmethod
     def profile_overrides(cls, root):
@@ -1795,7 +1795,7 @@ class OfficeAuditFixture(OfficeGatewayFixture):
         self.assertFalse(logs.stdout or logs.stderr, "Anubis emitted logs")
 
 
-@pytest.mark.docker(job="private-website-oss-policy")
+@pytest.mark.docker(job="private-website-oss-policy-runtime")
 class OfficeAnubisLoggingMutationTests(OfficeAuditFixture):
     @classmethod
     def configure_website(cls, root, services):
