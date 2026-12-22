@@ -1,25 +1,12 @@
 """Exercise native CLI import boundaries in an isolated interpreter."""
 
 import contextlib
-import importlib.abc
 import io
 import json
 import runpy
 import sys
 from importlib import import_module
 from pathlib import Path
-
-
-class BlockImports(importlib.abc.MetaPathFinder):
-    def __init__(self, names):
-        self.names = names
-
-    def find_spec(self, fullname, path=None, target=None):
-        if any(
-            fullname == name or fullname.startswith(name + ".")
-            for name in self.names
-        ):
-            raise AssertionError("unexpected dependency: " + fullname)
 
 
 def loaded_search_modules():
@@ -69,69 +56,10 @@ def import_launcher():
     print(json.dumps({"exposed": exposed, "loaded": loaded}))
 
 
-def report_dispatch(main, arguments, calls):
-    output, errors = io.StringIO(), io.StringIO()
-    with (
-        contextlib.redirect_stdout(output),
-        contextlib.redirect_stderr(errors),
-    ):
-        code = main(arguments)
-    print(
-        json.dumps(
-            {
-                "code": code,
-                "out": json.loads(output.getvalue()),
-                "err": errors.getvalue(),
-                "calls": calls,
-            }
-        )
-    )
-
-
-def doctor_dispatch():
-    sys.meta_path.insert(
-        0,
-        BlockImports(
-            (
-                "search.operations.lifecycle",
-                "search.operations.deployment",
-                "search.operations.catalog",
-                "search.catalog",
-                "search.api",
-                "search.planning",
-            )
-        ),
-    )
-    from search.operations import cli, config, doctor
-
-    marker, calls = object(), []
-
-    def load(path, *, repo_root, inspect_tls):
-        assert path == Path("/unused/product.json") and repo_root == ROOT
-        assert inspect_tls is False
-        return marker
-
-    def diagnose(
-        value, *, repo_root, deep_verify, vm_tls_dir, vm_local_tls_dir
-    ):
-        assert value is marker and repo_root == ROOT and deep_verify is True
-        assert vm_tls_dir is None
-        assert vm_local_tls_dir is None
-        calls.append("doctor")
-        return {"status": "ready"}
-
-    config.load_config, doctor.run_doctor = load, diagnose
-    report_dispatch(
-        cli.main,
-        ["--config", "/unused/product.json", "doctor", "--deep"],
-        calls,
-    )
-
-
 def unhandled_error(metadata):
     output, errors = io.StringIO(), io.StringIO()
     from search.catalog.errors import CatalogError
-    from search.operations import cli, config, doctor
+    from search.operations import cli, config, lifecycle
 
     reads = []
 
@@ -152,13 +80,13 @@ def unhandled_error(metadata):
     def fail(*args, **kwargs):
         raise Unhandled("private-error-fixture")
 
-    doctor.run_doctor = fail
+    lifecycle.sync_metadata = fail
     with (
         contextlib.redirect_stdout(output),
         contextlib.redirect_stderr(errors),
     ):
         try:
-            cli.main(["--config", "/unused/product.json", "doctor"])
+            cli.main(["--config", "/unused/product.json", "sync"])
         except Unhandled:
             raised = True
         else:
@@ -177,7 +105,7 @@ def unhandled_error(metadata):
 
 def foreign_error(metadata):
     output, errors = io.StringIO(), io.StringIO()
-    from search.operations import cli, config, doctor
+    from search.operations import cli, config, lifecycle
 
     class Metadata(str):
         def __eq__(self, other):
@@ -197,12 +125,12 @@ def foreign_error(metadata):
     def fail(*args, **kwargs):
         raise Foreign("catalog_vector_inputs_changed")
 
-    doctor.run_doctor = fail
+    lifecycle.sync_metadata = fail
     with (
         contextlib.redirect_stdout(output),
         contextlib.redirect_stderr(errors),
     ):
-        code = cli.main(["--config", "/unused/product.json", "doctor"])
+        code = cli.main(["--config", "/unused/product.json", "sync"])
     print(
         json.dumps(
             {
@@ -218,7 +146,6 @@ SCENARIOS = {
     "import_cli": import_cli,
     "launcher_help": launcher_help,
     "import_launcher": import_launcher,
-    "doctor_dispatch": doctor_dispatch,
     "unhandled_error": unhandled_error,
     "foreign_error": foreign_error,
 }

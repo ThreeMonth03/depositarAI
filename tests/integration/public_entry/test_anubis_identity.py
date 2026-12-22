@@ -63,6 +63,7 @@ from tests.integration.public_entry.office_edge_probe import (
     assert_response_policy,
 )
 from tests.support import public_entry_modes as modes
+from tests.support.public_entry_compose import publishing_subnet
 from tests.support.public_entry_gateway import gateway_routes
 from tests.support.public_entry_images import (
     OLD_ANUBIS_IMAGE,
@@ -837,7 +838,7 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
         self.assertEqual(bridge["Driver"], "bridge")
         configured = self.composition["networks"][INGRESS]["ipam"]["config"]
         self.assertEqual(
-            configured, [{"subnet": str(self.profile.publishing_subnet())}]
+            configured, [{"subnet": str(publishing_subnet(self.profile))}]
         )
         self.assertEqual(
             [item["Subnet"] for item in bridge["IPAM"]["Config"]],

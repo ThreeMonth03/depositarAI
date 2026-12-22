@@ -119,9 +119,8 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         "observability-lint",
         "observability-offline",
     } <= local.keys()
-    for stage in ("core-host-docker", "core-api"):
-        assert outcomes[stage]["result"] == "hosted"
-        assert stage not in local
+    assert outcomes["core-api"]["result"] == "hosted"
+    assert "core-api" not in local
 
 
 @pytest.fixture(scope="module")
@@ -436,7 +435,6 @@ def test_core_host_lane_uses_local_scratch(checkout):
     )
     assert f"--cgroup-parent={ci_image.CI_SLICE}" in args
     assert "--cpuset-cpus" not in args
-    assert f"type=bind,src={scratch / 'core-host-tmp'},dst=/tmp" in args
 
 
 @pytest.mark.parametrize("requested", [[], ["lint", "public-diff"]])

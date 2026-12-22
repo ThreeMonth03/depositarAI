@@ -113,18 +113,6 @@ class CLIStartupTests(unittest.TestCase):
         report = self.run_isolated("import_launcher")
         self.assertEqual({"exposed": [], "loaded": []}, report)
 
-    def test_doctor_dispatch_avoids_lifecycle_and_deployment_imports(self):
-        report = self.run_isolated("doctor_dispatch")
-        self.assertEqual(
-            {
-                "code": 0,
-                "out": {"status": "ready"},
-                "err": "",
-                "calls": ["doctor"],
-            },
-            report,
-        )
-
     def test_unhandled_errors_still_propagate_without_a_failure_report(self):
         for metadata in ("ordinary", "standard", "catalog", "raising"):
             with self.subTest(metadata=metadata):
@@ -168,7 +156,7 @@ def run_error(test, command, error):
 
     output, errors = io.StringIO(), io.StringIO()
     with (
-        patch.object(cli, "_runtime_report", side_effect=error),
+        patch.object(cli, "_sync_report", side_effect=error),
         redirect_stdout(output),
         redirect_stderr(errors),
     ):
@@ -221,7 +209,7 @@ class CatalogDiagnosticTests(unittest.TestCase):
                 "error_code": "catalog_vector_inputs_changed",
             },
             self.run_error(
-                "status",
+                "sync",
                 policy.RuntimeError("catalog_vector_inputs_changed"),
             ),
         )
@@ -231,7 +219,7 @@ class CatalogDiagnosticTests(unittest.TestCase):
             - {"catalog_admin_diagnostic_failed"}
         ):
             with self.subTest(code=code):
-                report = self.run_error("status", policy.RuntimeError(code))
+                report = self.run_error("sync", policy.RuntimeError(code))
                 self.assertEqual(code, report["error_code"])
 
 
@@ -381,7 +369,7 @@ class ResourceBatchCLITests(unittest.TestCase):
                 patch.object(batches, "_state") as state,
                 patch.object(extractor, "build_image") as build,
                 patch.object(source, "acquire") as acquire,
-                patch.object(cli, "_runtime_report") as runtime,
+                patch.object(cli, "_sync_report") as runtime,
                 redirect_stdout(output),
                 redirect_stderr(errors),
             ):
@@ -454,7 +442,7 @@ class ResourceBatchCLITests(unittest.TestCase):
         with (
             patch.object(owner, action, return_value=result) as called,
             patch.object(
-                cli, "_runtime_report", side_effect=AssertionError("runtime")
+                cli, "_sync_report", side_effect=AssertionError("runtime")
             ),
             redirect_stdout(output),
         ):
@@ -800,14 +788,16 @@ class OperatorErrorOwnerTests(unittest.TestCase):
 
         for error_type, code, command in self.owners():
             with self.subTest(owner=error_type.__module__):
-                for allowed in (command,) if command else ("doctor", "sync"):
+                for allowed in (
+                    (command,) if command else ("heartbeat", "sync")
+                ):
                     self.assertEqual(
                         code,
                         cli._operator_error_code(error_type(code), allowed),
                     )
                 if command:
                     self.assertIsNone(
-                        cli._operator_error_code(error_type(code), "doctor")
+                        cli._operator_error_code(error_type(code), "heartbeat")
                     )
 
     def test_matching_module_and_name_or_inheritance_do_not_grant_ownership(
@@ -829,7 +819,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                     )
                     self.assertIsNone(
                         cli._operator_error_code(
-                            forged(code), command or "doctor"
+                            forged(code), command or "heartbeat"
                         )
                     )
 
@@ -860,7 +850,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 ):
                     self.assertIsNone(
                         cli._operator_error_code(
-                            error_type(*arguments), command or "doctor"
+                            error_type(*arguments), command or "heartbeat"
                         )
                     )
 
@@ -907,7 +897,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                     side_effect=AssertionError("import tripwire"),
                 ) as dynamic,
             ):
-                diagnostic = cli._operator_error_code(error, "doctor")
+                diagnostic = cli._operator_error_code(error, "heartbeat")
             self.assertIsNone(diagnostic)
             direct.assert_not_called()
             dynamic.assert_not_called()
@@ -951,7 +941,7 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
         owner, action = batches, "run"
         if command == "sync":
             arguments = ["--config", "/private/never-read-config", "sync"]
-            owner, action = cli, "_runtime_report"
+            owner, action = cli, "_sync_report"
         output, errors = io.StringIO(), io.StringIO()
         with (
             patch.object(owner, action, side_effect=error),

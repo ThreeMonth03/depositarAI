@@ -9,9 +9,8 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 | Source | Responsibility |
 |---|---|
 | [cli.py](cli.py) | Argument parsing, command dispatch, safe diagnostics and exit codes |
-| [config.py](config.py), [doctor.py](doctor.py) | Validate operator configuration and perform read-only preflight |
-| [state.py](state.py), [lifecycle.py](lifecycle.py) | Private state, operation locks/receipts and metadata lifecycle |
-| [local_status.py](local_status.py) | Local preparation/activation records and recovery reasons; never live service health |
+| [config.py](config.py) | Validate operator configuration |
+| [state.py](state.py), [lifecycle.py](lifecycle.py) | The `sync` command: private state, lock, receipts and metadata candidate |
 | [refresh_policy.py](refresh_policy.py) | Refresh change limits, diff review and busy receipts shared by both runtimes |
 | [metadata/](metadata/sync.py) | Public source acquisition, bounded sync and metadata cache |
 | [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |
@@ -44,10 +43,7 @@ repository and invokes `main`.
 | Chart seed Job with `depositarai stage-catalog --existing-service …` | [cli.py](cli.py) dispatches to [catalog/existing_service.py](catalog/existing_service.py) and the shared writer |
 
 The preflight still reads Kubernetes, Docker and host ownership evidence.
-The Docker evidence covers foreign workloads while the runtimes coexist.
-The catalog path still imports mixed modules required by the pinned recipe,
-including the existing model-volume module. Its Docker probe loads when
-the legacy volume operation calls it.
+The Docker evidence covers other workloads on the same host.
 
 The k3s notice continues to use the shared record validation in
 [site_notice.py](../web/site_notice.py).

@@ -185,6 +185,19 @@ def test_unreadable_secret_names_mounted_keys():
     ]
 
 
+def test_missing_certificate_blocks_the_release():
+    get = Mock(return_value=as_secret(**{"other.pem": b"not mounted"}))
+    report = k3s_certificates.inspect([pod()], get)
+    assert report["status"] == "blocked"
+    assert report["findings"] == [
+        {
+            "code": "certificate_input_invalid",
+            "secret": "fixture-index-tls",
+            "key": "root-ca.pem",
+        }
+    ]
+
+
 def test_release_preflight(ca, tmp_path, monkeypatch, capsys):
     pem = (ca / k3s_tls.CA_CERT).read_bytes()
     spec = pod()["spec"]

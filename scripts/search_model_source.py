@@ -12,9 +12,7 @@ import stat
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-CHUNK_BYTES = 1024 * 1024
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
 class ModelSourceError(ValueError):
@@ -257,14 +255,3 @@ def create_private_root(parent, name):
         root.verify()
         yield root
         root.verify()
-
-
-def _source_file_policy(info, uid, expected_size):
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or info.st_uid not in {0, uid}
-        or info.st_nlink != 1
-        or stat.S_IMODE(info.st_mode) & 0o022
-        or info.st_size != expected_size
-    ):
-        raise ModelSourceError("model_source_file_unsafe")

@@ -180,7 +180,10 @@ web-nginx:
   exec: [wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/healthz']
   mounts:
     gatewaySettings: /etc/nginx/k3s
-    gatewayTLS: /run/secrets/local-tls
+    gatewayTLS:
+      ca.pem: /run/secrets/local-tls/ca.pem
+      native-gateway.pem: /run/secrets/local-tls/native-gateway.pem
+      native-gateway.key: /run/secrets/local-tls/native-gateway.key
 session-redis:
   cpu: 500m
   memory: 192Mi

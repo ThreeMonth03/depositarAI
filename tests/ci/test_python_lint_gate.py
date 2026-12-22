@@ -69,8 +69,6 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/scope.py", "")
         self.write("search/operations/cli.py", "")
         self.write("search/operations/config.py", "")
-        self.write("search/operations/doctor.py", "")
-        self.write("search/operations/local_status.py", "")
         self.write("search/operations/state.py", "")
         self.write("search/operations/shared/runtime_probe.py", "")
         self.write("search/operations/shared/bounded_process.py", "")
@@ -111,9 +109,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/operations/deployment/frontend/traces.py", "")
         self.write("search/operations/deployment/images/build.py", "")
         self.write("search/operations/deployment/source_bundle.py", "")
-        self.write("search/operations/deployment/inference.py", "")
         self.write("search/operations/deployment/runtime_docker.py", "")
-        self.write("search/operations/deployment/inference_runtime.py", "")
         self.write("tests/deployment/gateway/test_activation.py", "")
         self.write("search/operations/deployment/public_entry/host.py", "")
         self.write("search/operations/deployment/public_entry/profile.py", "")
@@ -484,7 +480,7 @@ class PythonLintWorkflowTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", lint)
         self.assertIn(
             "needs: [lint, core-source, core-host, core-host-api, "
-            "core-host-contracts, core-host-docker, core-api, "
+            "core-host-contracts, core-api, "
             "web-static, image-policy, k3s-offline, python-coverage, "
             "prepare-ci-image]",
             validate,
@@ -513,7 +509,6 @@ class PythonLintWorkflowTests(unittest.TestCase):
                         "HOST_RESULT": "success",
                         "HOST_API_RESULT": "success",
                         "HOST_CONTRACTS_RESULT": "success",
-                        "HOST_DOCKER_RESULT": "success",
                         "API_RESULT": "success",
                         "WEB_STATIC_RESULT": "success",
                         "IMAGE_POLICY_RESULT": "success",

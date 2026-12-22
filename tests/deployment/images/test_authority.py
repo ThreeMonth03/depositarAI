@@ -8,11 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from search.operations import dockerfile, image_recipes
-from search.operations.deployment import (
-    inference,
-    runtime_docker,
-    source_bundle,
-)
+from search.operations.deployment import runtime_docker, source_bundle
 from search.operations.deployment.images import authority as image_authority
 from search.operations.deployment.images import build as image_build
 from search.operations.shared import private_io
@@ -31,7 +27,6 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
         self.assertIs(
             image_authority.InferenceError, runtime_docker.InferenceError
         )
-        self.assertIs(inference.InferenceError, image_authority.InferenceError)
 
     def test_fresh_import_does_not_load_controllers_or_model_dependencies(
         self,

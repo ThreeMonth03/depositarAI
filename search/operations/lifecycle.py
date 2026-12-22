@@ -1,10 +1,9 @@
-"""Local metadata candidates and withdrawals; never promote a live service."""
+"""Local metadata candidates; never promote a live service."""
 
 from __future__ import annotations
 
 import os
 import re
-import time
 from pathlib import Path
 
 from search.catalog.bundle import CatalogBundle
@@ -15,10 +14,7 @@ from search.operations.shared import private_io
 from search.operations.shared.paths import repository_root
 from search.operations.shared.source_identity import require_clean_revision
 from search.operations.state import (
-    OPERATION_BUSY,
-    ProductStateError,
     locked_state,
-    named_operation_receipts,
     operation,
     sync_failure_name,
 )
@@ -28,15 +24,6 @@ ROOT = repository_root()
 
 def revision(repo_root=ROOT):
     return require_clean_revision(repo_root)
-
-
-def _require_revision(source_revision, repo_root):
-    if revision(repo_root) != source_revision:
-        raise ProductLifecycleError("product_invocation_source_changed")
-
-
-def _outcome(candidate):
-    return {key: candidate[key] for key in ("bundle_id", "manifest_sha256")}
 
 
 def _candidate(store):
@@ -97,49 +84,6 @@ def sync_metadata(
     commit.
     """
     source_revision = revision(repo_root)
-    with locked_state(config, create=True) as store:
-        return _sync_locked(
-            config,
-            store,
-            source_revision,
-            repo_root=repo_root,
-            snapshot=snapshot,
-            profile_files=profile_files,
-            profile_set=profile_set,
-            profile_baseline_bundle=profile_baseline_bundle,
-            force=force,
-            baseline=baseline,
-            fetch=fetch,
-        )
-
-
-def _sync_locked(
-    config,
-    store,
-    source_revision,
-    *,
-    repo_root,
-    snapshot,
-    force,
-    baseline,
-    fetch,
-    profile_files=(),
-    profile_set=None,
-    profile_baseline_bundle=None,
-    accept=None,
-    carry_profiles=False,
-    require_unchanged_profiles=False,
-    retry_source=False,
-    outer_deadline=None,
-    refresh_run=None,
-):
-    """The public command and one-click staging share one sync
-    implementation.
-
-    ``accept(report)`` may decline to publish the result as the candidate;
-    the metadata cache and the sync receipt still record the run.
-    """
-    _require_revision(source_revision, repo_root)
     publishing = False
     report = None
 
@@ -159,19 +103,13 @@ def _sync_locked(
                 **diagnostic,
             },
         )
-        if refresh_run is not None:
-            refresh_run.note(
-                sync_operation_id=operation_id,
-                **{
-                    key: diagnostic[key]
-                    for key in ("retry_count", "retry_reasons")
-                    if key in diagnostic
-                },
-            )
 
-    with operation(
-        store, "sync", source_revision, record_failure=record_failure
-    ) as outcome:
+    with (
+        locked_state(config, create=True) as store,
+        operation(
+            store, source_revision, record_failure=record_failure
+        ) as outcome,
+    ):
         cache = config.state_root / "cache"
         os.close(private_io.open_directory(cache, create=True))
         comparison = "provided" if baseline is not None else "none"
@@ -193,16 +131,15 @@ def _sync_locked(
             ttl_seconds=config.cache_ttl_seconds,
             force=force,
             fetch=fetch,
-            carry_profiles=carry_profiles,
-            require_unchanged_profiles=require_unchanged_profiles,
-            retry_source=retry_source,
-            outer_deadline=outer_deadline,
         )
-        _require_revision(source_revision, repo_root)
-        if accept is None or accept(report):
-            publishing = True
-            _publish_candidate(store, source_revision, report)
-            outcome.update(_outcome(report))
+        if revision(repo_root) != source_revision:
+            raise ProductLifecycleError("product_invocation_source_changed")
+        publishing = True
+        _publish_candidate(store, source_revision, report)
+        outcome.update(
+            bundle_id=report["bundle_id"],
+            manifest_sha256=report["manifest_sha256"],
+        )
         return {
             **report,
             "source_revision": source_revision,
@@ -227,150 +164,3 @@ def _publish_candidate(store, source_revision, report):
         {"schema_version": 1, "source_revision": source_revision, **value},
         replace=True,
     )
-
-
-def status(
-    config: ProductConfig,
-    *,
-    vm_tls_dir: Path | None = None,
-    vm_local_tls_dir: Path | None = None,
-):
-    """Report local receipt identities and TLS inventory."""
-    from search.operations.deployment.tls_expiry import product_expiry
-    from search.operations.metadata import retention
-
-    certificates = product_expiry(
-        config, vm_tls_dir, vm_local_dir=vm_local_tls_dir
-    )
-    expiry = {"tls_expiry": certificates} if certificates else {}
-    try:
-        config.state_root.lstat()
-    except FileNotFoundError:
-        return {
-            "schema_version": 1,
-            **expiry,
-            "session_project": config.session_project,
-            "status": "not_initialized",
-            "active_release": None,
-            "standby_release": None,
-            "candidate": None,
-            "metadata_runs": {"count": 0, "limit": catalog_sync.MAX_RUNS},
-            "runtime_verified": False,
-        }
-    with locked_state(config) as store:
-        candidate = (
-            _candidate(store)
-            if "candidate.json" in os.listdir(store.fd)
-            else None
-        )
-
-        from search.operations import withdrawals
-        from search.operations.local_status import classify_local_state
-
-        operations = list(named_operation_receipts(store).values())
-        return {
-            "schema_version": 1,
-            **expiry,
-            **classify_local_state(store, operations),
-            "session_project": config.session_project,
-            "candidate": candidate,
-            "operations": operations,
-            "withdrawals": withdrawals.summary(store),
-            "metadata_runs": retention.summary(store),
-            "runtime_verified": False,
-        }
-
-
-def withdraw_dataset(
-    config: ProductConfig, *, dataset_id, repo_root=ROOT, clock=None
-):
-    """Withdraw one catalogued dataset from results until restored."""
-    from search.operations import withdrawals
-
-    return _change_withdrawals(
-        config,
-        "withdraw-dataset",
-        repo_root,
-        lambda store: withdrawals.withdrawal(
-            store, dataset_id, now=(clock or time.time)()
-        ),
-        "withdrawn",
-    )
-
-
-def restore_dataset(config: ProductConfig, *, dataset_id, repo_root=ROOT):
-    """Return one withdrawn dataset to results."""
-    from search.operations import withdrawals
-
-    return _change_withdrawals(
-        config,
-        "restore-dataset",
-        repo_root,
-        lambda store: withdrawals.restoration(store, dataset_id),
-        "restored",
-    )
-
-
-def _change_withdrawals(config, name, repo_root, plan, action):
-    from search.operations import withdrawals
-
-    source_revision = revision(repo_root)
-    with locked_state(config) as store:
-        previous, datasets = plan(store)
-        with operation(store, name, source_revision):
-            report = withdrawals.publish(store, previous, datasets, action)
-            _require_revision(source_revision, repo_root)
-            return report
-
-
-def check_visibility(
-    config: ProductConfig,
-    *,
-    repo_root=ROOT,
-    names=None,
-    state=None,
-    clock=None,
-):
-    """Apply upstream withdrawals and reappearances to the withdrawal list.
-
-    A busy product lock skips this run, so a timer never waits behind a
-    deployment. Receipts are written only when the list changes.
-    """
-    from search.operations import withdrawals
-    from search.operations.metadata import visibility
-
-    source_revision = revision(repo_root)
-    try:
-        with locked_state(config) as store:
-            now = (clock or time.time)()
-            try:
-                plan = withdrawals.plan_check(
-                    store,
-                    names=names or visibility.public_names,
-                    state=state or visibility.dataset_state,
-                    now=now,
-                    deadline=time.monotonic() + withdrawals.CHECK_SECONDS,
-                )
-            except withdrawals.WithdrawalError as error:
-                withdrawals.record_check(
-                    store,
-                    {"status": "failed", "error_code": error.args[0]},
-                    now=now,
-                )
-                raise
-            if plan["withdraw"] or plan["restore"]:
-                with operation(store, "check-visibility", source_revision):
-                    report = withdrawals.apply_check(store, plan)
-                    _require_revision(source_revision, repo_root)
-            else:
-                report = withdrawals.apply_check(store, plan)
-            withdrawals.record_check(store, report, now=now)
-            return report
-    except ProductStateError as error:
-        if error.args != (OPERATION_BUSY,):
-            raise
-        return {
-            "schema_version": 1,
-            "status": "skipped",
-            "reason": OPERATION_BUSY,
-        }

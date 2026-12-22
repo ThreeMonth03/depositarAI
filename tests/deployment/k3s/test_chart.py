@@ -25,6 +25,7 @@ from search.catalog.index_name import catalog_index
 from search.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from search.operations.deployment import (
     k3s_assets,
+    k3s_certificates,
     k3s_release,
     redis_session_assets,
     tls,
@@ -630,7 +631,12 @@ CONTAINER_MOUNTS = {
     },
     "web-nginx": {
         "config test-gateway-settings": {"/etc/nginx/k3s": None},
-        "secret test-gateway-tls": {"/run/secrets/local-tls": None},
+        "secret test-gateway-tls": files(
+            "/run/secrets/local-tls",
+            "ca.pem",
+            "native-gateway.key",
+            "native-gateway.pem",
+        ),
     },
     "session-redis": {
         "config test-sessions-settings": {"/run/session-store": None},
@@ -1997,6 +2003,33 @@ class CutoverChartTests(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stderr)
         return result.stdout
+
+    def test_release_check_names_every_entry_certificate(self):
+        required = k3s_certificates.references(
+            filter(None, yaml.safe_load_all(self.render_office()))
+        )
+        self.assertEqual(
+            {
+                "server.crt",
+                "vm-ca.crt",
+                "office-hop-ca.pem",
+                "office-origin-hop.pem",
+            },
+            required["office-tls"],
+        )
+        self.assertEqual(
+            {
+                "ca.pem",
+                "public-edge.pem",
+                "public-edge-hop.pem",
+                "public-entry.pem",
+                "office-hop-ca.pem",
+            },
+            required["test-entry-tls"],
+        )
+        self.assertEqual(
+            {"ca.pem", "native-gateway.pem"}, required["test-gateway-tls"]
+        )
 
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
         from search.operations.deployment import k3s_refresh

@@ -134,9 +134,9 @@ def test_every_test_file_belongs_to_one_job(checkout):
             for job in FOLDER_JOBS
         ),
         (
-            DOCKER.format("job='core-host-docker'")
-            + "pytestmark = pytest.mark.docker(job='core-host-docker')\n",
-            "docker marker jobs ['core-host-docker', 'core-host-docker']",
+            DOCKER.format(f"job={DOCKER_JOBS[0]!r}")
+            + f"pytestmark = pytest.mark.docker(job={DOCKER_JOBS[0]!r})\n",
+            f"docker marker jobs {DOCKER_JOBS[:1] * 2}",
         ),
         ("def probe(): pass\n", "No collected tests from"),
         (

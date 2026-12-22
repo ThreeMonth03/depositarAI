@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from search.operations.deployment import inference, runtime_docker
+from search.operations.deployment import runtime_docker
 from search.operations.deployment.images import build as image_build
 from search.operations.shared.paths import repository_root
 
@@ -120,7 +120,6 @@ class RuntimeDockerTests(unittest.TestCase):
         self.assertEqual(runner.call_count, 1)
 
     def test_runtime_client_owns_error_and_build_client_stays_separate(self):
-        self.assertIs(inference.InferenceError, runtime_docker.InferenceError)
         self.assertEqual(
             "InferenceError", runtime_docker.InferenceError.__name__
         )

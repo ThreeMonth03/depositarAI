@@ -38,13 +38,12 @@ def root_path(raw, *, repo_root: Path, home: Path, inspect=True) -> Path:
     return path
 
 
-def directory(path: Path, uid: int, *, private: bool) -> None:
+def directory(path: Path, uid: int) -> None:
     info = path.lstat()
     if (
         not stat.S_ISDIR(info.st_mode)
-        or info.st_uid not in ({uid} if private else {0, uid})
-        or info.st_mode & 0o022
-        or (private and stat.S_IMODE(info.st_mode) != 0o700)
+        or info.st_uid != uid
+        or stat.S_IMODE(info.st_mode) != 0o700
     ):
         raise ValueError("product_directory_unsafe")
 

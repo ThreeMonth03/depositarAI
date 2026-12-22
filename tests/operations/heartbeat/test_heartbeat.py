@@ -184,14 +184,14 @@ class HeartbeatSettingsTests(HeartbeatFixtures):
             ) as office,
         ):
             code, run_report = self.call_cli("heartbeat", "run-host", **fields)
-            doctor_code, report = self.call_cli(
-                "doctor",
-                "--heartbeat-only",
-                "--heartbeat-office-ssh",
+            status_code, report = self.call_cli(
+                "heartbeat",
+                "status",
+                "--ssh-target",
                 "fixture-office",
                 **fields,
             )
-        self.assertEqual((code, doctor_code), (0, 0))
+        self.assertEqual((code, status_code), (0, 0))
         self.assertEqual(run_report["status"], "ok")
         self.assertEqual(
             deliver.call_args.args[1:3],
@@ -222,9 +222,7 @@ class HeartbeatSettingsTests(HeartbeatFixtures):
         )
         self.assertEqual(config.validate_config(product.to_dict()), product)
         with patch.object(settings, "read_urls", side_effect=AssertionError):
-            result, report = self.call_cli(
-                "doctor", "--heartbeat-only", heartbeat={}
-            )
+            result, report = self.call_cli("heartbeat", "status", heartbeat={})
         self.assertEqual(result, 0)
         self.assertEqual(report["heartbeat"], {"configuration": "disabled"})
 
@@ -421,11 +419,11 @@ class HeartbeatSettingsTests(HeartbeatFixtures):
         self.urls_path.write_text('{"refresh": "x", "refresh": "y"}')
         self.secret_error("heartbeat_urls_invalid")
 
-    def test_doctor_and_run_host_report_unsafe_secrets_without_probing(self):
+    def test_status_and_run_host_report_unsafe_secrets_without_probing(self):
         self.urls_path.chmod(0o644)
         with patch.object(runner, "deliver", side_effect=AssertionError):
             result, report = self.call_cli(
-                "doctor", "--heartbeat-only", heartbeat=self.config.to_dict()
+                "heartbeat", "status", heartbeat=self.config.to_dict()
             )
             exit_code, failure = self.call_cli(
                 "heartbeat", "run-host", heartbeat=self.config.to_dict()
@@ -1151,7 +1149,7 @@ class HeartbeatInstallationTests(HeartbeatFixtures):
                 systemctl.assert_not_called()
                 self.assertEqual(target.read_bytes(), expected)
 
-    def test_doctor_validates_a_remote_receipt_before_rendering_it(self):
+    def test_status_validates_a_remote_receipt_before_rendering_it(self):
         product = SimpleNamespace(
             heartbeat=self.config,
             native_public_entry=SimpleNamespace(origin=OFFICE_ORIGIN),

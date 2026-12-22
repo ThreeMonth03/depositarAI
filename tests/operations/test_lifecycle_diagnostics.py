@@ -48,7 +48,7 @@ class FailureReportTests(unittest.TestCase):
     def run_error(self, command, error):
         output, errors = io.StringIO(), io.StringIO()
         with (
-            patch.object(cli, "_runtime_report", side_effect=error),
+            patch.object(cli, "_sync_report", side_effect=error),
             redirect_stdout(output),
             redirect_stderr(errors),
         ):
@@ -64,7 +64,7 @@ class FailureReportTests(unittest.TestCase):
         ):
             with self.subTest(code=code):
                 report = self.run_error(
-                    "status",
+                    "sync",
                     lifecycle_errors.ProductLifecycleError(code),
                 )
                 self.assertEqual(code, report["error_code"])
@@ -80,6 +80,6 @@ class FailureReportTests(unittest.TestCase):
             ValueError("product_candidate_invalid"),
         ):
             with self.subTest(error=type(error).__name__):
-                report = self.run_error("status", error)
+                report = self.run_error("sync", error)
                 self.assertNotIn("error_code", report)
                 self.assertNotIn("/private/path", json.dumps(report))

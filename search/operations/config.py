@@ -28,10 +28,6 @@ from search.transport.concurrency import CONCURRENCY_FIELD, AIConcurrency
 
 ROOT = repository_root()
 DEFAULT_SESSION_PROJECT = "depositar-search-sessions"
-_LOCAL_FILESYSTEMS = frozenset(
-    {"bcachefs", "btrfs", "ext2", "ext3", "ext4", "f2fs", "xfs", "zfs"}
-)
-_MOUNT_ESCAPE = re.compile(r"\\([0-7]{3})")
 CONFIG_KEYS = frozenset(
     {
         "schema_version",
@@ -58,7 +54,6 @@ class GPUConfig:
 
 MODEL_ROLES = ("api", "embedding", "reranker")
 MODEL_ROOT_KEYS = tuple(f"{role}_model_root" for role in MODEL_ROLES)
-MODEL_VOLUME_NAME = re.compile(r"depositar-models-[0-9a-f]{64}\Z")
 
 
 @dataclass(frozen=True)
@@ -103,13 +98,7 @@ def native_gateway_network(raw):
 @dataclass(frozen=True)
 class NativePublicEntry:
     config_file: Path
-    subnet: str
     origin: str
-    edge_secret_file: Path
-    tls_directory: Path
-    edge_tls_subnet: str | None = None
-    ingress_subnet: IPv4Network | None = None
-    state_root: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -187,46 +176,8 @@ class ProductConfig:
         return value
 
 
-def _mounts():
-    with open(
-        "/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape"
-    ) as stream:
-        for line in stream:
-            mount, filesystem = line.split(" - ", 1)
-            yield (
-                Path(
-                    _MOUNT_ESCAPE.sub(
-                        lambda match: chr(int(match[1], 8)), mount.split()[4]
-                    )
-                ),
-                filesystem.split()[0],
-            )
-
-
-def require_local_storage(path, *, error_code, single_mount=False):
-    """Check the Linux mount table without accessing the configured path."""
-    mounts = list(_mounts())
-    matching = [
-        (len(mount.parts), filesystem)
-        for mount, filesystem in mounts
-        if mount == path or mount in path.parents
-    ]
-    depth = max((depth for depth, _ in matching), default=0)
-    types = {filesystem for size, filesystem in matching if size == depth}
-    if (
-        not types
-        or not types <= _LOCAL_FILESYSTEMS
-        or (single_mount and any(path in mount.parents for mount, _ in mounts))
-    ):
-        raise ProductStorageError(error_code)
-
-
-class ProductStorageError(ValueError):
-    """A configured directory is outside supported local persistent storage."""
-
-
 def _validated_roots(
-    value, *, repo_root: Path, home: Path, uid: int, inspect_models: bool
+    value, *, repo_root: Path, home: Path, uid: int
 ) -> dict[str, Path]:
     roots = {
         name: _root_path(
@@ -239,21 +190,10 @@ def _validated_roots(
     state = roots["state_root"]
     _no_symlinks(state)
     if state.exists():
-        _directory(state, uid, private=True)
+        _directory(state, uid)
     else:
         # Only the final component may be absent. No implicit broad mkdir -p.
-        _directory(state.parent, uid, private=True)
-    if inspect_models:
-        for name in MODEL_ROOT_KEYS:
-            if name not in roots:
-                continue
-            path = roots[name]
-            if "model_digests" in value:
-                require_local_storage(
-                    path, error_code="product_model_cache_storage_not_local"
-                )
-            _no_symlinks(path)
-            _directory(path, uid, private=False)
+        _directory(state.parent, uid)
     return roots
 
 
@@ -283,7 +223,7 @@ def _model_digests(value) -> ModelDigests | None:
     return digests
 
 
-def _native_public_entry(value, *, repo_root, uid, inspect_tls):
+def _native_public_entry(value, *, repo_root, uid):
     if "native_public_entry" not in value:
         return None, ()
     from search.operations.deployment.public_entry.profile import (
@@ -294,21 +234,10 @@ def _native_public_entry(value, *, repo_root, uid, inspect_tls):
     if type(raw) is not str or not Path(raw).is_absolute():
         raise ValueError("product_native_public_entry_invalid")
     path = Path(raw)
-    profile = load_public_entry_config(
-        path, repo_root=repo_root, uid=uid, inspect_tls=inspect_tls
-    )
+    profile = load_public_entry_config(path, repo_root=repo_root, uid=uid)
     if profile.native_gateway_subnet is None:
         raise ValueError("product_native_public_entry_required")
-    entry = NativePublicEntry(
-        path,
-        profile.native_gateway_subnet,
-        profile.public_origin,
-        profile.edge_secret_file,
-        profile.native_gateway_tls,
-        profile.edge_tls_subnet,
-        profile.publishing_subnet(),
-        state_root=profile.state_root,
-    )
+    entry = NativePublicEntry(path, profile.public_origin)
     return entry, profile.input_paths(path)
 
 
@@ -324,7 +253,7 @@ def _trace_options(
         protected = (Path(os.path.normpath(config_path)), *protected)
     native_traces.require_separate(path, (*roots, *protected))
     try:
-        _directory(path, uid, private=True)
+        _directory(path, uid)
     except OSError:
         raise ValueError("release_trace_directory_unavailable") from None
     return path
@@ -374,11 +303,9 @@ def validate_config(
     repo_root: Path = ROOT,
     home: Path | None = None,
     uid: int | None = None,
-    inspect_models: bool = True,
-    inspect_tls: bool = True,
     config_path: Path | None = None,
 ) -> ProductConfig:
-    """Validate a parsed object and existing roots without changing them."""
+    """Validate a parsed object without changing or reading model folders."""
     home = Path.home() if home is None else Path(home)
     uid = os.geteuid() if uid is None else uid
     repo_root = Path(repo_root).resolve()
@@ -416,10 +343,9 @@ def validate_config(
         repo_root=repo_root,
         home=home,
         uid=uid,
-        inspect_models=inspect_models,
     )
     entry, entry_inputs = _native_public_entry(
-        value, repo_root=repo_root, uid=uid, inspect_tls=inspect_tls
+        value, repo_root=repo_root, uid=uid
     )
     trace_directory = _trace_options(
         value,
@@ -458,8 +384,6 @@ def load_config(
     repo_root: Path = ROOT,
     home: Path | None = None,
     uid: int | None = None,
-    inspect_models: bool = True,
-    inspect_tls: bool = True,
 ) -> ProductConfig:
     """Load one operator-owned 0600 regular file, rejecting links and races."""
     path, value = read_product_document(path, uid=uid)
@@ -468,26 +392,5 @@ def load_config(
         repo_root=repo_root,
         home=home,
         uid=uid,
-        inspect_models=inspect_models,
-        inspect_tls=inspect_tls,
         config_path=path,
     )
-
-
-def validate_gpu_inventory(config: ProductConfig, inventory: str) -> None:
-    """Require all four UUIDs in strict nvidia-smi ``UUID,index`` records."""
-    available = set()
-    indexes = set()
-    for line in inventory.splitlines():
-        if not line.strip():
-            continue
-        fields = [part.strip() for part in line.split(",")]
-        if len(fields) != 2 or not re.fullmatch(r"0|[1-9][0-9]*", fields[1]):
-            raise ValueError("product_gpu_inventory_invalid")
-        identifier = _gpu(fields[0])
-        if identifier in available or fields[1] in indexes:
-            raise ValueError("product_gpu_inventory_duplicate")
-        available.add(identifier)
-        indexes.add(fields[1])
-    if not set(config.gpus.all_uuids()) <= available:
-        raise ValueError("product_gpu_missing")

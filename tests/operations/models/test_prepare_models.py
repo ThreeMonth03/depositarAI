@@ -15,7 +15,6 @@ from threading import Event, Timer
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, Mock, patch
 
-from search.operations import doctor
 from search.operations.models import preparation as models
 
 
@@ -165,12 +164,16 @@ class ModelFetchTests(unittest.TestCase):
                 models.import_embedding(source, self.stage)
             self.assertFalse((self.stage / "manifests").exists())
             source.write_bytes(self.weights)
-            models.import_embedding(source, self.stage)
-            doctor._embedding_model(self.stage, deep=True)
-            v2 = self.stage / models.embedding_manifest_paths(self.model)[1]
-            v2.unlink()
-            with self.assertRaises(FileNotFoundError):
-                doctor._embedding_model(self.stage, deep=True)
+            staged = models.import_embedding(source, self.stage)
+        self.assertEqual(staged["models"], {self.model: expected})
+        self.assertLessEqual(
+            set(models.embedding_manifest_paths(self.model)),
+            staged["files"].keys(),
+        )
+        for name, item in staged["files"].items():
+            models.checked_file(
+                self.stage / name, item["sha256"], item["bytes"]
+            )
 
     def test_bad_blob_leaves_no_temporary_file_or_manifest(self):
         for data, reason in (
