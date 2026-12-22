@@ -169,6 +169,11 @@ def test_first_search_commits_expressible_roles(query, roles, expected, topic):
             {"time": None, "formats": "CSV", "place": None},
         ),
         ("農曆三月初三", ["include"], {"time": None, "lunar": "農曆三月初三"}),
+        (
+            "不限時間，也要 2016 年",
+            ["remove", "include"],
+            {"time": "2016/2016"},
+        ),
         # An open period that does not meet the one in force replaces it.
         ("2012年以後", ["include"], {"time": "2012/None"}),
         ("從 2012 年開始", ["include"], {"time": "2012/None"}),
@@ -200,6 +205,11 @@ def test_refinement_changes_only_the_named_field(query, roles, change):
         # The state has no such form.
         ("2006年", ["exclude"], "排除 2006年"),
         ("2011 和 2016", ["include", "include"], "2011、2016"),
+        # The state holds one period, so another one cannot join it.
+        ("也要 2016 年", ["include"], "2016 年"),
+        ("2016 年的也要", ["include"], "2016 年"),
+        ("add 2016 too", ["include"], "2016"),
+        ("也想看 2016 到 2018 年", ["include"], "2016 到 2018 年"),
         # One end cannot move beyond the other.
         ("開始年份改成 2012", ["include"], "2012"),
         ("CSV 更好", ["unsure"], "CSV"),

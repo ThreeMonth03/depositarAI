@@ -327,6 +327,8 @@ def _with_ends(interval, edits):
         raise ValueError("one end of the period has two dates")
     if not edits:
         return interval
+    if interval and any(mention.cue == "added" for mention, _ in edits):
+        raise ValueError("the search holds one period")
     start, end = next(iter(starts), None), next(iter(ends), None)
     try:
         return Interval(

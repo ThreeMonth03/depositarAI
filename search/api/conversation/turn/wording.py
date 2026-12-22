@@ -165,6 +165,14 @@ _BOUND_AFTER = re.compile(
     r"(?=$|[,;.。!?])",
     re.I,
 )
+_ADDED_BEFORE = re.compile(
+    r"(?:加[上入]?|增加|補上|补上|(?<!不)[也還还](?:想|可以)?要?[看查找有]?"
+    r"|\b(?:add(?:ing)?|also|plus)(?:\s+(?:for|from|in|the|year|want|show|me|find|see|include)){0,3})\s*$",
+    re.I,
+)
+_ADDED_AFTER = re.compile(
+    r"\s*年?\s*的?\s*(?:也[要看查找]|\b(?:as\s+well|too)\b)", re.I
+)
 # An open end such as 2012+ or ~2012, around the date itself.
 OPEN_SYMBOL = re.compile(
     r"(?:[<>≤≥~～〜→]\s*|(?<!\w)[–—-])\0"
@@ -383,6 +391,11 @@ def bound_noun(before, after):
     if match := _BOUND_BEFORE.search(before) or _BOUND_AFTER.match(after):
         return "start" if match["start"] else "end"
     return None
+
+
+def adds_period(before, after):
+    """Whether 也要 or "as well" asks for a second period."""
+    return bool(_ADDED_BEFORE.search(before) or _ADDED_AFTER.match(after))
 
 
 def lifts_value(clause):

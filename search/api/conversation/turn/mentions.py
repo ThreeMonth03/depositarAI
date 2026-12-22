@@ -67,6 +67,7 @@ from .wording import (
     THAT_YEAR,
     YEAR_PART,
     YEARLESS,
+    adds_period,
     bound_noun,
     era_forms,
     kept_fields,
@@ -95,6 +96,8 @@ Cue = Literal[
     "unclear_bound",
     # A word beside a file value may reject it, but no rule reads it.
     "unclear_refusal",
+    # Asks for this period beside the one in force: 也要 2016.
+    "added",
     # 改成 2016 replaces the whole period, not one end of it.
     "whole",
     "exclude",
@@ -493,8 +496,9 @@ def _time_cue(text, item, around, guard, singles) -> Cue:
         return "remove"
     if guard in {"topic", "exclude"}:
         return "" if catalog_date_clause(*around) else guard
+    added: Cue = "added" if adds_period(*around) else ""
     if guard == "ambiguous" or not singles:
-        return ""
+        return added
     if bound := bound_noun(*around):
         # 從 2022 年開始 is an open period, not only a new start.
         opens = (guard, bound) in {("from", "start"), ("until", "end")}
@@ -508,7 +512,7 @@ def _time_cue(text, item, around, guard, singles) -> Cue:
             and (singles > 1 or OPEN_SYMBOL.search("\0".join(around)))
         ):
             return "unclear_bound"
-        return "whole" if replaces_period(around[0].strip()) else ""
+        return "whole" if replaces_period(around[0].strip()) else added
     return "" if catalog_date_clause(*around) else guard
 
 
