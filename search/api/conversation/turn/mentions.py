@@ -351,10 +351,14 @@ def _with_year_part(text, item):
 
 
 def _without_files(text, files):
-    """End a clause at each file value, so its wording stays with it."""
+    """End a clause at each file value, so its wording stays with it.
+
+    In "2018 年不要 .zip" the x keeps 不要 away from the end of the clause.
+    """
     for item in files:
         start, end = item.span
-        text = text[:start] + " " * (end - start - 1) + "," + text[end:]
+        blank = "x,".rjust(end - start)[start - end :]
+        text = text[:start] + blank + text[end:]
     return text
 
 

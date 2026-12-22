@@ -721,6 +721,15 @@ def test_a_part_of_that_year_takes_the_year_in_force(query, values):
     assert (mention.text, mention.values) == (query, ())
 
 
+@pytest.mark.parametrize(
+    "query", ["2015 年不要 .zip", "2015 年 不要 ZIP 檔", "2015 年除了 .zip"]
+)
+def test_the_exclusion_of_a_file_leaves_the_period_beside_it(query):
+    period, file = read(query)
+    assert period[2:] == (("2015", "2015"), "")
+    assert file[3] == "exclude"
+
+
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])
 def test_reading_a_repeated_word_takes_linear_time(phrase):
     def read(length):
