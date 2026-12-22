@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { TracePolicy } from "../api/endpoints";
 import { requestTracePolicy } from "../api/endpoints";
@@ -11,6 +11,7 @@ export default function PrivacyPage() {
   const locale = useLocale();
   const m = useMessages();
   const copy = locale === "en" ? en : zhTW;
+  const title = useRef<HTMLHeadingElement>(null);
   const [tracePolicy, setTracePolicy] = useState<TracePolicy | null>();
 
   useEffect(() => {
@@ -34,7 +35,10 @@ export default function PrivacyPage() {
   }, [locale, m.privacyTitle]);
 
   useLayoutEffect(() => {
-    if (location.hash !== "#test-records") return;
+    if (location.hash !== "#test-records") {
+      title.current?.focus({ preventScroll: true });
+      return;
+    }
     const heading = document.getElementById("test-records");
     heading?.scrollIntoView();
     heading?.focus({ preventScroll: true });
@@ -54,8 +58,10 @@ export default function PrivacyPage() {
   return (
     <div className="app-shell">
       <SiteHeader backToSearch />
-      <main className="help-page privacy-page" aria-labelledby="privacy-title">
-        <h1 id="privacy-title">{m.privacyTitle}</h1>
+      <main className="privacy-page" aria-labelledby="privacy-title">
+        <h1 id="privacy-title" tabIndex={-1} ref={title}>
+          {m.privacyTitle}
+        </h1>
         <p className="privacy-intro">{copy.intro}</p>
         <div className="help-content">
           {copy.entries.map(

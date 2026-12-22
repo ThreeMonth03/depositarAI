@@ -122,6 +122,12 @@ function guestAllowance(access: Access | null, m: Messages) {
   );
 }
 
+function stickyNavHeight(nav: HTMLElement | null) {
+  return nav && getComputedStyle(nav).position === "sticky"
+    ? nav.offsetHeight
+    : 0;
+}
+
 export function SearchHelp({
   clock,
   access,
@@ -140,15 +146,19 @@ export function SearchHelp({
   const selected = useRef<{ id: ChapterId; scrollY: number } | null>(null);
   const [chapter, setChapter] = useState(() => currentChapter() ?? chapters[0]);
 
-  function scrollToChapter(id: ChapterId) {
+  const scrollToChapter = useCallback((id: ChapterId) => {
     const heading = document.getElementById(id);
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView();
-    navigation.current
-      ?.querySelector(`a[href="#${id}"]`)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    const margin = parseFloat(getComputedStyle(heading).scrollMarginBlockStart);
+    window.scrollBy(
+      0,
+      heading.getBoundingClientRect().top -
+        stickyNavHeight(navigation.current) -
+        margin,
+    );
     selected.current = { id, scrollY: window.scrollY };
-  }
+  }, []);
 
   useLayoutEffect(() => {
     const mobile = window.matchMedia(mobileHelpQuery);
@@ -178,7 +188,10 @@ export function SearchHelp({
         if (top !== undefined && top >= 0 && top < window.innerHeight) return;
       }
       selected.current = null;
-      const readingLine = Math.min(window.innerHeight / 3, 144);
+      const readingLine = Math.max(
+        stickyNavHeight(navigation.current),
+        Math.min(window.innerHeight / 3, 144),
+      );
       let visible: ChapterId = chapters[0];
       for (const id of chapters) {
         const heading = document.getElementById(id);
@@ -206,7 +219,7 @@ export function SearchHelp({
       window.removeEventListener("popstate", syncChapter);
       mobile.removeEventListener("change", syncChapter);
     };
-  }, [focusDestination]);
+  }, [focusDestination, scrollToChapter]);
 
   const content = {
     usage: (

@@ -49,10 +49,9 @@ test("real BFF consent captures two turns, polls status, withdraws and resets to
   await openChoice();
   await expect(choice).not.toBeChecked();
   await expect(page.locator(".trace-choice")).toContainText("最多保留 3 天");
-  await expect(page.getByRole("link", { name: "完整說明" })).toHaveAttribute(
-    "href",
-    "/privacy#test-records",
-  );
+  await expect(
+    page.getByRole("link", { name: "詳見資料與隱私" }),
+  ).toHaveAttribute("href", "/privacy#test-records");
   const ordinary = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/session") &&
