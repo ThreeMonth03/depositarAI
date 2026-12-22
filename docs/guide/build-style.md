@@ -84,7 +84,7 @@ Review frozen OpenSearch inputs under the catalog recipe rules tracked in
 
 | Ecosystem | Entry point and example | Enforcing check |
 | --- | --- | --- |
-| Python | Call `scripts/ci/install-python-profile.sh --profile NAME --python INTERPRETER --prefix PREFIX`. The CI image uses `--profile docs` for MkDocs. For the editable checkout itself, use `scripts/ci/install-checkout-tests.sh --editable` as shown in [Development](development.md#run-individual-checks). | `scripts/ci/install_python_profile.py` checks the interpreter range, exports the lock offline with the selected interpreter, installs with `--no-deps --require-hashes` and wheels by default, and verifies the installed versions. `tests/ci/test_install_python_profile.py` checks incompatible interpreters, altered hashes, and the handbook's locked build backend and jieba source build. |
+| Python | Call `scripts/ci/install-python-profile.sh --profile NAME --python INTERPRETER --prefix PREFIX`. The CI image uses `--profile docs` for MkDocs. For the editable checkout itself, use `scripts/ci/install-checkout-tests.sh --editable` as shown in [Development](development.md#set-up-the-python-checkout). | `scripts/ci/install_python_profile.py` checks the interpreter range, exports the lock offline with the selected interpreter, installs with `--no-deps --require-hashes` and wheels by default, and verifies the installed versions. `tests/ci/test_install_python_profile.py` checks incompatible interpreters, altered hashes, and the handbook's locked build backend and jieba source build. |
 | npm | Run `bash scripts/ci/install-npm.sh web` or pass `scripts/ci/jscpd` for the detector. The installer accepts `--prefer-offline` to reuse downloads and disables package lifecycle scripts. | `tests/ci/test_ci_scope.py` checks the install command and fixed flags. |
 | Standalone tools | Use the tool's `scripts/ci/install-*.sh` wrapper, for example `bash scripts/ci/install-hadolint.sh "$TOOLS_BIN"` with a caller-owned destination. Wrappers use the shared downloader and artifact verification. | `tests/ci/test_install_common.py` exercises the shared helpers. `scripts/ci/install-common.sh` checks the artifact hash before installation. |
 | OS packages | Use `scripts/ci/install-os-packages.sh` with a distro list and a named profile. | `scripts/ci/install_policy.py` recognizes this installer as the owner of APT and APK install commands. |
@@ -285,25 +285,23 @@ the shrink-only baseline.
 
 ## Local and hosted CI
 
-Build the pinned CI image, then run the manifest-selected checks from a
-clean, committed checkout. The `ci-image.sh` host launchers support Python
-3.9. The job runner inside the CI image uses a newer interpreter.
+`make ci-dev` runs the checks from `scripts/ci/jobs.toml` in the pinned CI
+image. [Check your changes](development.md#check-your-changes) explains how to
+run it, choose lanes and read the result. This section explains how it works.
 
-```sh
-bash scripts/ci/ci-image.sh build
-make ci-dev
-```
+The `ci-image.sh` host launchers support Python 3.9. The job runner inside
+the CI image uses a newer interpreter. `LANES` reads the TOML manifest on the
+host, so it needs Python 3.11 or newer there.
 
-`scripts/ci/ci_image_scope.py` selects checks using the workflow event and
-changed paths. For example, a handbook page change selects `docs`.
-`scripts/ci/ci_image_dev.py` runs selected offline lanes without network
-access or a Docker socket and with a read-only locked environment. The
-first use of a new environment key can download locked inputs during
-setup. Open the `receipt.json` path printed by the runner to check the
-commit, tree, base, image, lock and environment identities, and each lane's
-result. The receipt is advisory and includes skipped and hosted lanes.
-`tests/ci/test_ci_image_dev.py` verifies scope, hosted deferrals and the
-clean-checkout requirement.
+Without `LANES`, `scripts/ci/ci_image_scope.py` selects checks using the
+workflow event and changed paths. For example, a handbook page change selects
+`docs`. With `LANES`, the named checks run even if the changed paths would
+skip them. `scripts/ci/ci_image_dev.py` runs the selected lanes without
+network access or a Docker socket and with a read-only locked environment.
+The receipt also lists skipped and hosted lanes. A run with `LANES` records
+`partial: true`, and `scripts/ci/ci_image_receipt.py` rejects that receipt
+where a full run is required. `tests/ci/test_ci_image_dev.py` verifies scope,
+lane selection, hosted deferrals and the clean-checkout requirement.
 
 Test lanes declare required `runner/suite` entries in
 `scripts/ci/jobs.toml`. The launcher prints their selected, executed, and
@@ -329,26 +327,10 @@ need a Docker engine for builds, container-backed tests, or scans.
 `hosted` fields. The hosted workflow or its manifest entry remains the
 check of record for those jobs.
 
-Install pre-commit from the locked `lint-ci` profile as shown in
-[Development](development.md#set-up-pre-commit). The local hooks
-`ruff-check` and `ruff-format` in `.pre-commit-config.yaml` use the same
-read-only Ruff commands as CI for matching changed files under `search/`,
-`scripts/`, `tests/` and `deploy/`. The `lint` job also runs the Python
-lint checks through `scripts/ci/python-lint.sh`.
-
-Before marking a PR ready, run affected checks, squash any fixups, and
-run these on the final head with the lint environment active and the CI
-image built.
-
-```sh
-pre-commit run --from-ref origin/main --to-ref HEAD
-make ci-dev
-```
-
-For handbook changes, the focused check is `bash scripts/ci/ci.sh docs`
-with `DOCS_PYTHON` set to the locked handbook interpreter. It runs MkDocs
-in strict mode with navigation and link validation. See
-[Preview the handbook](development.md#preview-handbook).
+The optional [pre-commit hooks](development.md#format-code) `ruff-check` and
+`ruff-format` in `.pre-commit-config.yaml` call `scripts/ci/python-lint.sh`,
+as the `lint` job does. They read only the changed Python files under
+`search/`, `scripts/`, `tests/` and `deploy/`.
 
 ### CI scheduling report
 
@@ -462,10 +444,10 @@ eligible line from its combined coverage.
 
 ### Python size and changed-line checks
 
-Run `make static-lint` from the locked CI lint environment. The same `lint`
-job uses the comparison base in the `ci-dev` receipt locally and the PR
-base SHA on GitHub. To reproduce a specific comparison, set `BASE_SHA`
-to its commit.
+The `lint` lane runs these checks. Use `make ci-dev LANES=lint` to run them
+locally. The comparison base is the point where your branch left
+`origin/main` locally and the PR base SHA on GitHub. To reproduce a specific
+comparison, set `CI_DEV_BASE` to its commit.
 
 - Complexipy limits cognitive complexity to 15 per Python function.
   Extract an independent decision into a helper or use guard clauses to

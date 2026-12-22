@@ -8,11 +8,10 @@ help:
 	  'Product steps: make product-<command> CONFIG=/absolute/path/to/product.json' \
 	  'Start here: docs/guide/operations.md' \
 	  'Website development: docs/SEARCH_WEBSITE.md' \
-	  'Checks: test (no Docker), test-integration, test-image, verify-api-images, test-api, test-web, lint, typecheck, ci' \
-	  'Pinned offline check profiles: make ci-dev' \
-	  'PR static checks: make static (see docs/guide/development.md for setup)' \
+	  'Run the PR checks in the CI image: make ci-dev' \
+	  'Run only some of them: make ci-dev LANES="lint public-diff" (see docs/guide/development.md)' \
+	  'Tests: test (no Docker), test-integration, test-image, verify-api-images, test-api, test-web' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
-	  'Embedded programs: make check-embedded-programs' \
 	  'Explicit Python formatting: make format' \
 	  'Regenerate safe lint fixes: make regenerate-lint'
 
@@ -109,7 +108,7 @@ static-k3s-lint static-observability-lint:
 
 static-k3s-fixtures:
 	@command -v helm >/dev/null && command -v kubeconform >/dev/null || \
-	  { echo 'Install the pinned Helm and kubeconform on PATH.' >&2; exit 2; }
+	  { echo 'Helm or kubeconform is missing. Run make ci-dev LANES=k3s-fixtures.' >&2; exit 2; }
 	@test -d "$${K3S_STAGING_SCHEMAS:?Set K3S_STAGING_SCHEMAS}"
 	python3 -B $(if $(COVERAGE_FILE),-m coverage run --parallel-mode) \
 	  -m scripts.ci.unittest_proof k3s-fixtures -v \
@@ -121,7 +120,7 @@ static-k3s-fixtures:
 
 static-observability-fixtures:
 	@command -v helm >/dev/null && command -v kubeconform >/dev/null || \
-	  { echo 'Install the pinned Helm and kubeconform on PATH.' >&2; exit 2; }
+	  { echo 'Helm or kubeconform is missing. Run make ci-dev LANES=observability-chart.' >&2; exit 2; }
 	python3 -B -m scripts.ci.unittest_proof observability-chart -v tests.deployment.observability.test_chart
 
 static-image-policy:

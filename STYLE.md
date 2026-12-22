@@ -39,8 +39,7 @@ before editing and make style improvements in focused batches.
   state. Update older annotations when editing related code. Apply stricter type
   checks incrementally.
 
-Python lint uses Ruff and Vulture from the `lint` group in
-`dependencies/uv.lock`. CI also installs the `lint-ci` group.
+Python lint uses Ruff and Vulture, pinned in `dependencies/uv.lock`.
 `ruff.toml` enables `E4`, `E7`, `E9`, `F`, `E501`, and flake8-bugbear (`B`).
 The [changed-line gate](docs/guide/build-style.md#python-size-and-changed-line-checks)
 checks `B023` for closures that capture loop variables. Propose new rules
@@ -51,22 +50,18 @@ ignores `B018` in that file. The next catalog recipe change should replace
 that expression with an explicit check, preserve the `ValueError` behavior,
 and remove the exception.
 
-Create and activate a virtual environment outside the repository. Install the
-pinned uv release and lint dependencies.
+Commit your work, then check it in the container image that CI uses:
 
 ```sh
-python3 -m venv "$LINT_ENV"
-. "$LINT_ENV/bin/activate"
-bash scripts/ci/install-uv.sh "$LINT_ENV/bin"
-bash scripts/ci/python-lint.sh install
-make lint
+make ci-dev LANES=lint
 ```
 
-`make lint` runs the Ruff lint and formatter checks, Vulture, and complexity
-checks. It verifies tool versions and performs read-only checks on the source.
-To apply the formatter, run `make format` and inspect the diff. Both commands
-use `python3` from the active environment and can run without Docker. CI uses
-the same entry points and root configuration. Website and calendar checks must
+The `lint` lane runs the Ruff lint and formatter checks, Vulture, and the
+complexity checks. It also lints shell, Dockerfiles, YAML, Lua and workflows.
+To apply the formatter, run `make format` and inspect the diff. See
+[Check your changes](docs/guide/development.md#check-your-changes) for the
+other lanes and [Format code](docs/guide/development.md#format-code) for the
+environment that `make format` needs. Website and calendar checks must
 include `ruff.toml` even when they mount only part of the source tree.
 
 Every function under `search`, `scripts`, `tests`, and `deploy/docker` must
@@ -77,17 +72,18 @@ The limit also applies to catalog recipe files (`DATA_FILES` in
 `search/operations/catalog/backend.py`). Fix violations in the code without
 `noqa`, baselines, or broad exclusions. A byte change in a recipe file makes
 existing catalogs incompatible, so bundle structural cleanup with a recipe
-change. `make lint` reports C901 violations with the other Ruff diagnostics.
+change. The `lint` lane reports C901 violations with the other Ruff
+diagnostics.
 
 Ruff checks unused imports and locals with `F401` and `F841`, and unused class
-and static method parameters with `ARG003` and `ARG004`.
-`bash scripts/ci/python-unused.sh` runs pinned Vulture and rejects unused
-parameters and unreachable code at 100% confidence. For overrides and
-callbacks whose signatures the standard library requires, the script lists
-exceptions by filename and name. Document the interface behind each new
-exception. Review lower-confidence findings before deleting code. Static
-references alone cannot establish whether a feature is still in use. Check
-entry points, dynamic loading, and deployment inputs.
+and static method parameters with `ARG003` and `ARG004`. Vulture rejects
+unused parameters and unreachable code at 100% confidence. For overrides and
+callbacks whose signatures the standard library requires,
+`scripts/ci/python-unused.sh` lists exceptions by filename and name. Document
+the interface behind each new exception. Review lower-confidence findings
+before deleting code. Static references alone cannot establish whether a
+feature is still in use. Check entry points, dynamic loading, and deployment
+inputs.
 
 ## Comments and docstrings
 
@@ -133,21 +129,22 @@ local preview after editing. See the development guide for commands.
 
 ## Website
 
-Run `npm run lint` in `web/` to check product source, tests, acceptance
-scripts, and top-level JS and TS configuration. `web/eslint.config.js` uses
-the recommended ESLint, typescript-eslint, and React Hooks rules. Product
-TypeScript also uses `strictTypeChecked`, a cyclomatic complexity limit of
-10, and a cognitive complexity limit of 15. Existing findings are recorded in
-`web/eslint-suppressions.json`. Fix new findings and prune unused entries
-with `npm run lint:eslint -- --prune-suppressions`. Product JSX checks keyboard
-handlers for custom click and mouse handlers and disallows access keys.
-ESLint uses TypeScript 6 APIs. TypeScript 7 and Vite build the app.
+Commit your work and run `make ci-dev LANES=web-static`. It runs lint,
+Prettier, the web gate tests, both TypeScript checks, and the build. Lint
+covers product source, tests, acceptance scripts, and top-level JS and TS
+configuration. `web/eslint.config.js` uses the recommended ESLint,
+typescript-eslint, and React Hooks rules. Product TypeScript also uses
+`strictTypeChecked`, a cyclomatic complexity limit of 10, and a cognitive
+complexity limit of 15. Existing findings are recorded in
+`web/eslint-suppressions.json`. Fix new findings. To remove unused entries
+from that file, run `npm run lint:eslint -- --prune-suppressions` in `web/`.
+Product JSX checks keyboard handlers for custom click and mouse handlers and
+disallows access keys. ESLint uses TypeScript 6 APIs. TypeScript 7 and Vite
+build the app.
 
 The source settings in `web/tsconfig.json` enable `noImplicitReturns`,
 `noUnusedLocals`, and `noUnusedParameters`. Verify whether exported entry points
-are still needed by checking their callers. `make static-web` runs lint,
-Prettier, the web gate tests, both TypeScript checks, and the build in local
-and hosted CI.
+are still needed by checking their callers.
 
 ## Commits and verification
 

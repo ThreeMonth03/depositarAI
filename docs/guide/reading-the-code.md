@@ -17,9 +17,7 @@ then read this page with the code open beside you.
 ## Before you start
 
 Set up a Python environment with the
-[development guide](development.md#set-up-the-python-checkout), and install the
-test dependencies as described in
-[run individual checks](development.md#run-individual-checks). Everything on
+[development guide](development.md#set-up-the-python-checkout). Everything on
 this page runs in-process. You need no models, GPU, Docker or running site.
 
 Code links point to the `main` branch on GitHub. When a section names a class

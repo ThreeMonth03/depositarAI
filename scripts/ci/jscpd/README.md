@@ -19,13 +19,7 @@ The detector checks exact token matches. It reports repository-relative file
 names and line ranges for new occurrences that overlap added lines in
 `git diff --unified=0 BASE...HEAD`.
 
-To reproduce CI from the repository root, use Node 24 and Python 3.12 or
-later. Commit the source changes first so the check can compare Git trees.
-
-```sh
-bash scripts/ci/install-npm.sh scripts/ci/jscpd
-python3 -I -S -B scripts/ci/duplication.py --base origin/main
-```
+To run the check, commit your work and run `make ci-dev LANES=duplication`.
 
 `baseline.json` records the reviewed count of occurrences for each path and
 SHA-256 of the matched text after trimming line edges and dropping blank lines.
@@ -33,6 +27,13 @@ Existing occurrences can move down or up as unrelated lines change. A pasted
 occurrence matching a listed block still fails, including within the same file.
 The scope expansion seeds entries for clones already present in the merge base
 under the legacy scanner. Once the expanded scanner is on the base branch, CI
-rejects new entries and count increases in every scope. After removing a clone,
-run the same Python command with `--prune` and commit the baseline diff. Pruning
-drops stale occurrences and leaves the clone check active.
+rejects new entries and count increases in every scope.
+
+After you remove a clone, drop its entry from the baseline and commit the diff.
+Pruning changes a file in your checkout, so it runs on your machine with
+Node 24 and Python 3.12 or newer.
+
+```sh
+bash scripts/ci/install-npm.sh scripts/ci/jscpd
+python3 -I -S -B scripts/ci/duplication.py --base origin/main --prune
+```

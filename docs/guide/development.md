@@ -7,22 +7,25 @@ cleanup can usually be checked without starting a model.
 
 ## Set up the Python checkout
 
-With Python 3.12 or newer, create and activate a virtual environment outside
-the repository. From the repository root, install the current checkout.
+You need this environment to run single tests, format code, and use the
+console commands. `make ci-dev` brings its own tools and does not use it.
+
+With Python 3.13 on Linux x86-64, create a virtual environment outside the
+repository. Then run these commands from the repository root.
 
 ```sh
-python3 -m venv /absolute/private/depositarai-dev
+python3.13 -m venv /absolute/private/depositarai-dev
 . /absolute/private/depositarai-dev/bin/activate
 bash scripts/ci/install-uv.sh "$VIRTUAL_ENV/bin"
-bash scripts/ci/install-python-profile.sh --profile build-backend \
+bash scripts/ci/install-python-profile.sh --profile checkout-typecheck \
   --python "$VIRTUAL_ENV/bin/python" --prefix "$VIRTUAL_ENV"
 bash scripts/ci/install-checkout-tests.sh --editable "$VIRTUAL_ENV/bin/python" .
 ```
 
-Install runtime and test dependencies from the existing service locks for
-the checks you run. Use the editable environment for console commands such
-as `depositarai --help` and `check-search-quality --help`. Pinned operator
-and image launchers continue to use their own source trees.
+Repeat the `install-python-profile.sh` command when `dependencies/uv.lock`
+changes. Use the environment for console commands such as
+`depositarai --help` and `check-search-quality --help`. Pinned operator and
+image launchers continue to use their own source trees.
 
 ## Find the relevant source and tests
 
@@ -79,45 +82,80 @@ tables, ORM, or migrations.
 
 ## Check your changes
 
-From a clean checkout, use `make ci-dev` to run the offline checks selected
-by `scripts/ci/jobs.toml`. These include the unit suite, the host contracts
-and test-tier guard, the host runtime tests that can run without a Docker
-daemon, and the API image selection used by `make test-api`.
+`make ci-dev` runs your pull request's checks on your machine, in the
+container image that CI uses. Use it for every check that must agree with CI.
+You do not need to install linters or other check tools.
+
+It checks your last commit, so commit your work first and leave no untracked
+files. While you work, name the checks you want:
+
+```sh
+make ci-dev LANES="lint public-diff"
+```
+
+Before you mark a PR ready, run every check that your changes need:
 
 ```sh
 make ci-dev
-make ci-dev CI_DEV_BASE=origin/main
 ```
 
-The default comparison uses the merge base with `origin/main`. Check runs
-use an offline container and a read-only lock environment. Before starting
-the checks, `make ci-dev` pulls the published Linux amd64 CI image for the
-checkout's image key and pins it by its registry manifest digest. If the
-registry reports that the recipe tag is absent, prepare the local fallback
-with `bash scripts/ci/ci-image.sh build`.
+A run with `LANES` is only a partial check. The merge helper does not accept
+it in place of the full run.
 
-The first run for a new environment key downloads the locked dependencies
-and fixture assets into a private cache under `/var/tmp` before running
-checks. Set `CI_IMAGE_CACHE` to use a different location on local disk. The
-receipt under `/var/tmp` records the source and environment identities, lane
-results, and checks deferred to hosted CI.
-The receipt is advisory because workers share the same host account.
+Each check is called a lane. These are the ones you will use most.
 
-`make ci-dev` admits two concurrent runs per account on the host by default,
-shared across worktrees. Set `CI_DEV_SLOTS` to an integer from 1 to 4, for
-example `make ci-dev CI_DEV_SLOTS=4`, and use the same value for concurrent runs.
-A waiting run reports the slot holders' process IDs and worktrees, plus its
-elapsed wait. The kernel releases a slot when the run exits, including after
-a crash. The Dec 18 load test passed at both two and four concurrent runs.
-From two to four, passing throughput rose from 69 to 96 runs per hour and
-median run time rose from 104 to 149 seconds. [Load test results](https://github.com/ThreeMonth03/depositarAI/issues/975#issuecomment-7836630542)
+| Lane | What it checks |
+| --- | --- |
+| `lint` | Python, shell, Dockerfile, YAML, Lua and workflow lint, import rules, and size limits |
+| `python-types` | Python types |
+| `web-static` | Website format, lint, types and build |
+| `docs` | Handbook build, navigation and links |
+| `public-diff` | Private addresses and email addresses in the lines you added |
+| `duplication` | Copied code in the lines you added |
+| `embedded-programs` | Long programs inside strings, YAML and heredocs |
+| `core-unit` | Fast Python unit tests, the same as `make test` |
 
-The single hosted run when the coordinator marks the draft ready verifies
-container lanes, including image builds and scans and Compose-backed website
-suites. If a live-test lease blocks container starts, run the relevant
-non-container checks natively against the exact tree. The lab machine can
-provide optional overflow for `make ci-dev` when it is free from training
-and the development host has no available slot or a lease blocks starts.
+`scripts/ci/jobs.toml` defines all of them. If a name is wrong, the command
+prints every lane it can run and stops before it starts Docker. Some lanes
+read the results of other lanes. If you leave those out, the command names
+the ones to add.
+
+When a lane fails, open its log. The command prints the path of a
+`receipt.json` file when it starts, and `<lane>.log` is in the same directory.
+
+You need:
+
+- Linux x86-64, and an account other than root that can use Docker.
+- A current `origin/main`. The checks compare your commit with the point
+  where your branch left it. Add `CI_DEV_BASE=<commit>` to compare with
+  another commit.
+- Python 3.11 or newer to use `LANES`. A full run also works with Python 3.9.
+
+`make ci-dev` pulls the published CI image for your checkout and pins it by
+digest. If you change a file that defines the image, such as
+`scripts/ci/tools.env`, that image is not published yet. Build it with
+`bash scripts/ci/ci-image.sh build`.
+
+The first run after a dependency change downloads the locked packages into a
+private cache under `/var/tmp`. Set `CI_IMAGE_CACHE` to use another directory
+on a local disk. The checks themselves run without network access.
+
+The receipt records the commit, the environment, the result of each lane, and
+the checks left to hosted CI. It is advisory because workers share the same
+host account.
+
+Your account can have two runs at once, counted across all worktrees. Later
+runs wait and print which runs they are waiting for. Set `CI_DEV_SLOTS` to a
+number from 1 to 4 to change the limit, and use the same value for every run.
+
+A host can limit CI with a systemd slice named `depositarai-ci.slice`. All
+runs use the CPUs that the slice allows. Each run keeps at most one check or
+test worker busy per CPU.
+
+Only hosted CI runs the checks that build, scan or start other containers, and
+the checks that need GitHub. They start when the coordinator marks the draft
+ready. If a live-site test blocks container starts, wait for it to finish. You
+can also run `make ci-dev` on the lab machine when it is free from training.
 
 ### Compare local and hosted CI receipts
 
@@ -195,141 +233,53 @@ Issue.
 python3 scripts/ci/merge_pr.py --clear-divergence "$MAIN_SHA"
 ```
 
-### Set up pre-commit
+### Format code
 
-Create a lint environment outside the checkout with Python 3.11 or newer.
-Set `LINT_ENV` to its absolute path and run these commands from the checkout.
+`make ci-dev` does not change your files. The commands in this section do, so
+they run in the [Python environment](#set-up-the-python-checkout) on your
+machine. Activate it first.
 
-```sh
-python3 -m venv "$LINT_ENV"
-. "$LINT_ENV/bin/activate"
-bash scripts/ci/install-uv.sh "$VIRTUAL_ENV/bin"
-bash scripts/ci/install-python-profile.sh --profile lint-ci \
-  --python "$(command -v python3)" --prefix "$VIRTUAL_ENV"
-pre-commit install
-```
+`make format` rewrites Python files with the pinned Ruff. Review the diff
+before you commit.
 
-Keep the environment active when committing or running pre-commit. Update it
-with the same installer when the lock changes. The hooks check changed Python
-files using the same locked Ruff and read-only commands as CI. Before marking
-a PR ready, run `pre-commit run --from-ref origin/main --to-ref HEAD` and
-`make ci-dev`.
-
-### Run individual checks
-
-Run the pull request's source-only checks from the repository root with
-`make static`. CI calls the same `static-*` targets in separate jobs. Use
-`make -k static` to continue independent checks after a failure.
-
-Prepare the same tools and inputs as CI before running the target:
-
-- Activate the Python 3.13 checkout and type-check environment from the
-  commands below. Use the pinned uv release and run
-  `bash scripts/ci/install-static-linters.sh "$VIRTUAL_ENV/bin"` for Hadolint,
-  actionlint and reviewdog. The Python lock includes ShellCheck, yamllint
-  and zizmor.
-- With Node 24.24.0 on `PATH`, run `bash scripts/ci/install-npm.sh web` and
-  `bash scripts/ci/install-npm.sh scripts/ci/jscpd` from the repository root.
-- Set `DOCS_PYTHON` to the interpreter for the separate locked handbook
-  environment described under [Preview the handbook](#preview-handbook).
-- Put the verified Helm, kubeconform and Trivy versions on `PATH`. Set
-  `K3S_STAGING_SCHEMAS` to the directory containing the two verified staging
-  schemas. Use the pins in the `k3s-offline` and `image-policy` jobs in
-  `.github/workflows/ci.yml`. Set `GITLEAKS_BINARY` to the verified scanner
-  from the pin in `scripts/ci/install-gitleaks.sh`, or put it on `PATH`.
-
-Commit the changes before scanning the diff and packaging source. By default
-the diff checks compare `HEAD` with the merge base of `origin/main`. To
-reproduce CI, use the same checkout and set `BASE_SHA` to the event's base
-commit. The duplication workflow checks the PR head. The other workflows
-check GitHub's PR merge commit. Set `PR_EVENT` to a local JSON file containing
-`pull_request.body` and the PR metadata to run the work-description validator.
-Without an event, the target runs the validator's fixture tests and the
-added-lines scan.
-
-Run `make static-duplication` to check new copies of code on added lines.
-The pinned detector covers production Python, JavaScript, TypeScript and shell,
-CSS under `web/src/`, YAML under `.github/` and `deploy/` (including Helm YAML
-templates), and Dockerfiles. Production code uses a minimum of 50 tokens and
-8 lines. Python and web TypeScript tests run in a separate pass at 100 tokens
-and 16 lines to filter out short fixture setup. See the
-[copy-paste ratchet guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/jscpd/README.md)
-for the exact scopes and how to prune the baseline after removing clones.
-
-Run the tests that directly cover your change. For example, test import
-boundaries without starting services.
+For website files, install the web packages with Node 24. Then fix the files
+you changed, for example:
 
 ```sh
-python3 -B -m unittest tests.deployment.test_product_module_boundaries -v
+bash scripts/ci/install-npm.sh web
+cd web
+npx eslint --fix src/main.tsx
+npx prettier --write src/main.tsx
+cd ..
 ```
 
-Use four spaces, double quotes, and Ruff's 79-character line limit for Python.
-Format only files affected by your change. The `lint` group pins Ruff and
-Vulture. With the pinned tools installed, run
-`make lint` and `make format` as needed. These commands load
-`ruff.toml` explicitly to keep Ruff’s existing target defaults. Run
-`bash scripts/ci/python-lint.sh install-ci` in a virtual environment to
-install the additional tools from the `lint-ci` group.
-Then run `lint-imports --no-cache` to check the dependency contracts in
-`pyproject.toml`.
+`make regenerate-lint` applies the safe Ruff, ESLint and Prettier fixes to the
+whole tree. Start it from a clean commit, with the web packages installed.
 
-Ruff sorts Python imports. For files covered by the legacy Compose source
-pin, CI checks changed import lines without requiring unrelated reordering.
+`pre-commit install` adds an optional Git hook. It runs Ruff on the Python
+files in each commit, using the active environment. It finds simple mistakes
+early and does not replace the `lint` lane.
 
-Ruff checks unused imports and locals. Vulture checks high-confidence unused
-parameters and unreachable code. With the test lock installed, you can run
-`bash scripts/ci/python-unused.sh` as CI does. Before deleting a module,
-check cross-module entry points, dynamic registrations, test references,
-product callers, CLI commands, Docker inputs, and operations guides. Static
-analysis sees only some of these uses.
-
-Run Python type checking in a Python 3.13 virtual environment with the
-checkout test and type-check groups installed. Install pinned uv in the
-activated environment as shown below.
-
-```sh
-bash scripts/ci/install-python-profile.sh --profile checkout-typecheck \
-  --python "$(command -v python)" --prefix "$VIRTUAL_ENV"
-make typecheck
-```
-
-Basedpyright checks `search/` and `scripts/`, excluding tests. The offline
-evaluation package and the strict modules in `pyproject.toml` start without
-baseline entries. When you fix a recorded error, prune the baseline and
-commit the resulting deletions. CI checks for new diagnostics, stale
-entries, and growth relative to the base commit.
+The `python-types` lane checks `search/` and `scripts/` with Basedpyright. It
+fails on new errors, and on fixed errors that are still in the baseline. After
+you fix a recorded error, update the baseline and commit the deletions:
 
 ```sh
 basedpyright --threads 1 --baselinemode=auto \
   --pythonpath "$(command -v python3)"
 ```
 
-Use Node 24 for local website format, lint, and build checks. ESLint checks
-the ordering of imports and exports. Apply its fixes to changed files with
-`npx eslint --fix` before running the formatter.
+To shrink the baseline of the `duplication` lane, follow the
+[copy-paste ratchet guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/jscpd/README.md).
 
-To regenerate the mechanical lint changes from a clean policy commit, activate
-the locked Python lint environment and use the CI version of Node. Run
-`bash scripts/ci/install-npm.sh web` followed by `make regenerate-lint`.
-Review the resulting diff before committing it.
+### Run tests while you edit
 
-```sh
-bash scripts/ci/install-npm.sh web
-cd web
-npm run format:check
-npm run lint
-npm run build
-cd ..
-```
-
-Install the locked test dependencies in the editable checkout’s virtual
-environment. Use Python 3.13 on Linux x86-64 to match the locked wheels.
+Run the tests that cover your change in the
+[Python environment](#set-up-the-python-checkout). For example, test the
+import boundaries, then run all the fast unit tests:
 
 ```sh
-bash scripts/ci/install-uv.sh "$VIRTUAL_ENV/bin"
-bash scripts/ci/install-python-profile.sh --profile checkout \
-  --python "$(command -v python)" --prefix "$VIRTUAL_ENV"
-bash scripts/ci/install-checkout-tests.sh --editable "$(command -v python)" .
+python3 -B -m pytest tests/deployment/test_product_module_boundaries.py
 make test
 ```
 
@@ -339,8 +289,6 @@ make test
 | `make test-integration` | Checkout contracts, catalog Compose validation and runtime fixtures. |
 | `make test-image` | Verify the API images, then run the API code tests using those images. |
 | `make test-web` | Website contracts, lint, build, OSS gateway, Redis and browser fixtures. |
-| `make lint` | Pinned Python lint, formatter and unused-code checks. |
-| `make ci` | All five local targets. |
 
 The integration, image and website targets require Docker and Compose.
 CI invokes the same targets and passes `SUITE` for its existing shards.
@@ -354,9 +302,8 @@ image_ids=$(make -s verify-api-images) &&
 
 `make test-integration SUITE=core-offline` and `SUITE=contracts` use
 pytest-xdist with up to four available CPUs. In `make ci-dev`, each suite
-defaults to half the available CPUs, rounded up, within the same cap.
-Set `PYTEST_WORKERS` when invoking a suite directly to choose a worker
-count within that cap or use `0` for a serial run.
+uses two workers. Set `PYTEST_WORKERS` when invoking a suite directly to
+choose a worker count of up to four, or use `0` for a serial run.
 
 Put Python tests in the subject folders under `tests/` and shared helpers
 in `tests/support/`. Catalog, metadata sync, and deployment use top-level
@@ -452,11 +399,10 @@ python -m coverage report
 
 ## CI scope
 
-Repository workflow jobs are skipped while a PR is in draft. Use
-[Check your changes](#check-your-changes) to run `make static` and the
-affected tests locally. Once those pass, marking the PR ready for review
-emits the `ready_for_review` event and starts the applicable hosted checks
-on the same commit.
+Repository workflow jobs are skipped while a PR is in draft. Run
+[`make ci-dev`](#check-your-changes) first. Once it passes, marking the PR
+ready for review emits the `ready_for_review` event and starts the applicable
+hosted checks on the same commit.
 
 Later pushes to ready PRs, pushes to `main`, and manual CI runs also
 trigger CI. A newer run cancels an in-progress run for the same ref.
@@ -630,7 +576,7 @@ updates to Transformers, Tokenizers and Hugging Face Hub together.
 
 Use the shared npm installer for both Node lock scopes, and
 `scripts/ci/install-common.sh` for verified standalone tool downloads.
-`make static-lint` checks for direct install and download commands in tracked
+The `lint` lane checks for direct install and download commands in tracked
 source and shell examples. Each entry in
 `scripts/ci/remaining-install-sites.json` records the file, command,
 fingerprint, occurrence count and #1019 removal phase. Delete its entry or
@@ -672,15 +618,10 @@ Open the local preview URL printed by MkDocs. The site reloads after Markdown
 edits. If developing over SSH, forward the port printed by MkDocs and keep
 the preview server bound to loopback.
 
-Run a strict build to catch warnings about pages, settings, and links.
-
-```sh
-.venv-docs/bin/python -m mkdocs build --strict
-```
-
-The build writes to `site/`. Keep both `site/` and `.venv-docs/` out of
-commits. These commands run locally. Update the `mkdocs.yml` navigation
-when adding a page, and use relative links between pages inside the guide.
+Keep `.venv-docs/` out of commits. Update the `mkdocs.yml` navigation when
+adding a page, and use relative links between pages inside the guide. Then
+commit and run `make ci-dev LANES=docs`, which fails on warnings about pages,
+settings, and links.
 
 ## Capture README screenshots
 

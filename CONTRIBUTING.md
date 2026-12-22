@@ -107,9 +107,10 @@ same behavior. Coordinate the interface and resource ownership, not just paths.
 
 ## Pull requests
 
-Keep pull requests in draft until the local checks pass. Mark the pull request
-ready for review once to run the repository's hosted CI on the verified
-revision.
+Keep pull requests in draft until
+[`make ci-dev`](docs/guide/development.md#check-your-changes) passes. Mark the
+pull request ready for review once to run the repository's hosted CI on the
+verified revision.
 
 Use the [PR template](.github/pull_request_template.md). State the motivation,
 method and results, and link the Issue being delivered. Describe the final diff
@@ -172,6 +173,9 @@ python3 -I -S -B scripts/ci/contribution.py \
   --kind issue --repository ThreeMonth03/depositarAI \
   --input "$issue_event"
 ```
+
+For a pull request, use `--kind pull_request --event "$pr_event"` with a saved
+event that contains `pull_request.body` and the pull request's metadata.
 
 ## Adopting a trained model
 
