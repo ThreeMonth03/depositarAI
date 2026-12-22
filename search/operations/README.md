@@ -39,6 +39,7 @@ repository and invokes `main`.
 | Invoked command or job | Source path |
 |---|---|
 | Refresh timer and `--rollback` | [k3s_refresh.py](deployment/k3s_refresh.py) via [scripts/k3s_refresh.py](../../scripts/k3s_refresh.py) |
+| Refresh record and the host heartbeat's refresh check | [k3s_refresh_status.py](deployment/k3s_refresh_status.py) |
 | Visibility timer and manual withdrawal or restoration | [k3s_visibility.py](deployment/k3s_visibility.py) via [scripts/k3s_visibility.py](../../scripts/k3s_visibility.py) |
 | Model storage, workload ownership and GPU preflight | [k3s_preflight.py](deployment/k3s_preflight.py) |
 | `depositarai notice --kubeconfig … --namespace … set\|show\|clear` | [cli.py](cli.py) dispatches to [k3s_notice.py](deployment/k3s_notice.py) |

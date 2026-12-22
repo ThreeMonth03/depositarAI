@@ -8,7 +8,7 @@ import re
 from functools import partial
 from typing import Literal, get_args
 
-from search.catalog.formats import canonical_format, extension_format
+from search.catalog.formats import extension_format
 from search.planning.predicates import FORMATS as INDEX_FORMATS
 from search.planning.predicates import FormatName as IndexFormatName
 from search.planning.predicates import (
@@ -16,6 +16,7 @@ from search.planning.predicates import (
     _classify_parts,
     _comparison,
     _compile_filters,
+    _declared_format_token,
     _format_terms,
     _logic,
     checked_bbox,
@@ -94,11 +95,6 @@ MEDIA_TYPE_FORMATS = {
     "VIDEO/X-MSVIDEO": "AVI",
 }
 _ADDED = frozenset(ADDED_FORMATS)
-
-
-def _declared_format(value):
-    token = value.strip().upper().removeprefix(".")
-    return canonical_format(value) or token
 
 
 MAX_BOX_DEGREES = 10
@@ -222,14 +218,14 @@ def supplemental_formats(document):
     """Read supplemental formats from verified per-resource evidence."""
     if (evidence := document.get("resource_evidence")) is None:
         declared = document.get("resource_declared_formats") or ()
-        return _ADDED.intersection(map(_declared_format, declared))
+        return _ADDED.intersection(map(_declared_format_token, declared))
     return _ADDED.intersection(
         value
         for entry in evidence
         for value in (
             None
             if entry.get("conflict")
-            else _declared_format(entry["declared"]),
+            else _declared_format_token(entry["declared"]),
             extension_format(entry["extensions"]),
         )
     )

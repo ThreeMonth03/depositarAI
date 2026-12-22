@@ -14,6 +14,15 @@ IDENTITY = "search/catalog/build/identity.py"
 OPENSEARCH_DOCKERFILE = "deploy/docker/opensearch/Dockerfile"
 OPENSEARCH_SETTINGS = "deploy/config/opensearch/opensearch.yml"
 OPENSEARCH_DICTIONARIES = ":(glob)deploy/config/opensearch/dictionary/**/*.txt"
+OPENSEARCH_ASSETS = (
+    OPENSEARCH_DICTIONARIES,
+    OPENSEARCH_SETTINGS,
+    "deploy/docker/opensearch/.dockerignore",
+    "deploy/docker/opensearch/opensearch_healthcheck.py",
+)
+DOCKERFILE_DIRECTIVE = re.compile(
+    r"^[ \t]*#[ \t]*(?:syntax|escape|check)[ \t]*=[^\r\n]*", re.I | re.M
+)
 SHA = re.compile(r"[0-9a-f]{40}")
 PATH = re.compile(r"[a-zA-Z0-9_./-]+")
 
@@ -52,9 +61,22 @@ def changed_recipe_paths(base, head):
         raise ValueError("invalid CI commit")
     paths = recipe_paths(git("show", f"{base}:{RECIPE}"))
     paths.update(recipe_paths(git("show", f"{head}:{RECIPE}")))
-    diff = git("diff", "--no-renames", "--name-only", "-z", base, head, "--")
-    changed = set(diff.split(b"\0"))
-    return sorted(path for path in paths if path.encode("ascii") in changed)
+    diff = git(
+        "diff",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        base,
+        head,
+        "--",
+        *sorted(paths),
+        *OPENSEARCH_ASSETS,
+    )
+    return sorted(
+        path
+        for path in diff.decode("utf-8").split("\0")
+        if PATH.fullmatch(path)
+    )
 
 
 def version_record(raw, *, allow_legacy=False):
@@ -79,10 +101,10 @@ def version_record(raw, *, allow_legacy=False):
     return version, digest
 
 
-def _previous_record(base):
-    if git("ls-tree", "--name-only", base, "--", IDENTITY):
+def _committed_record(commit):
+    if git("ls-tree", "--name-only", commit, "--", IDENTITY):
         return version_record(
-            git("show", f"{base}:{IDENTITY}"), allow_legacy=True
+            git("show", f"{commit}:{IDENTITY}"), allow_legacy=True
         )
     return 0, None
 
@@ -91,15 +113,13 @@ def _opensearch_image_inputs(commit):
     from search.operations import dockerfile
 
     source = git("show", f"{commit}:{OPENSEARCH_DOCKERFILE}").decode("utf-8")
-    return tuple(
-        row.arguments
-        for row in dockerfile.instructions(source)
-        if row.command == "FROM"
-        or (
-            row.command == "ARG"
-            and row.arguments.startswith("OPENSEARCH_BASE_IMAGE=")
-        )
-    )
+    rows = tuple(dockerfile.instructions(source))
+    # The parser skips heredoc bodies and directive placement affects builds.
+    if DOCKERFILE_DIRECTIVE.search(source) or any(
+        row.heredocs for row in rows
+    ):
+        return (source,)
+    return tuple(f"{row.command} {row.arguments}" for row in rows)
 
 
 def _opensearch_changed(base, head):
@@ -109,8 +129,7 @@ def _opensearch_changed(base, head):
         base,
         head,
         "--",
-        OPENSEARCH_DICTIONARIES,
-        OPENSEARCH_SETTINGS,
+        *OPENSEARCH_ASSETS,
     )
     return bool(analysis) or (
         _opensearch_image_inputs(base) != _opensearch_image_inputs(head)
@@ -123,7 +142,7 @@ def check_recipe(base, head, sample_digest):
     if git("rev-parse", "HEAD").strip().decode("ascii") != head:
         raise ValueError("catalog recipe check requires the head checkout")
     current = version_record(git("show", f"{head}:{IDENTITY}"))
-    previous = _previous_record(base)
+    previous = _committed_record(base)
     if current[0] < previous[0]:
         raise ValueError("catalog recipe version went backwards")
     if current[0] == previous[0]:
@@ -133,7 +152,7 @@ def check_recipe(base, head, sample_digest):
             )
         if _opensearch_changed(base, head):
             raise ValueError(
-                "changing OpenSearch analysis files or its base image needs "
+                "changing OpenSearch image inputs or analysis files needs "
                 "a version bump"
             )
     if sample_digest() != current[1]:
@@ -162,7 +181,9 @@ def main():
     paths = changed_recipe_paths(base, head)
     if paths:
         print("### Catalog recipe changes\n")
-        print("The Compose source pin covers these files.\n")
+        previous, _ = _committed_record(base)
+        current, _ = _committed_record(head)
+        print(f"K3s catalog recipe version ({previous} → {current}).\n")
         for path in paths:
             print(f"- `{path}`")
 

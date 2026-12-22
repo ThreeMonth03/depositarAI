@@ -22,6 +22,7 @@
 | --- | --- |
 | 新版本上線後出錯 | [回退相容的 Helm 版本](#k3s-release-rollback) |
 | refresh 失敗，或切到有問題的 catalog | [復原 catalog promotion](#k3s-catalog-recovery) |
+| The `depositar-k3s-refresh` check fails | [Nightly refresh alert](#refresh-alert) |
 | 主機重啟、交接或計畫維護 | [站台回復與交接](#k3s-recovery) |
 | 資料卷損毀，沒有可用的索引 | [從空儲存重建 k3s 站台](#k3s-catalog-bootstrap) |
 | 辦公室入口故障或要換憑證 | [憑證輪替與故障回復](#rotate-office-edge-tls) |
@@ -1021,8 +1022,9 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    Ready 且是 Service 唯一的 ready endpoint，等候預算為現役 Deployment 的
    termination grace 加 30 秒。
    接著由操作節點透過 Service ClusterIP 呼叫 `/v1/version`，使用獨立的
-   30 秒預算。只重試 connection refused、reset、timeout，以及帶有升級前
-   現役 revision 的 200 回應（`routed_version_stale_answers`）。任何非 200
+   30 秒預算。第一次呼叫若遇到 connection refused、reset 或 timeout，會再試；
+   之後再遇到就直接失敗。回應若是 200 但仍帶升級前的現役 revision
+   （`routed_version_stale_answers`），也會再試。任何非 200
    回應、其他不符或格式錯誤立即失敗。核對映像 revision、現役目錄 manifest
    與 conversation contract，並記錄 `routed_version_attempts` 和
    `routed_version_first_error`。升級及路由檢查成功後，發行指令確認紀錄仍無
@@ -1750,6 +1752,7 @@ and require its mount before starting the refresh service.
   CA 檔和索引連線。先驗收節點到兩個後端與 API 的私有路徑。
   同一 root 的 flock 涵蓋準備、等候及切換。維護者須停用 timer、確認 service
   結束並取得同一目錄鎖後才執行 Helm 或 staging。
+- Create the [refresh status directory](#refresh-alert) before the first run.
 - 以[發行收尾指令](#k3s-release-transaction)安裝 user unit，確認收據的下次
   觸發時間是 19:30 UTC。Timer 啟動的 service 帶有 `--scheduled`，在
   19:30–19:32 UTC 之外啟動時不執行 refresh，輸出 `failed` 與
@@ -1772,6 +1775,8 @@ and require its mount before starting the refresh service.
   會重試失敗的縮減並清除舊 standby。成功切換後，原現役 refresh slot
   維持暖機，直到下次清除。重複延後時，檢查
   journal 的 `stage` 及來源、建索引或冷啟耗時，再確認現役健康。
+  One deferred night stays quiet. Two in a row raise the
+  [nightly refresh alert](#refresh-alert).
   The journal's `capacity` field records free CPU, memory and GPU and the
   candidate's requests. When the scheduler capacity read fails, refresh exits
   with status `scheduler_capacity_unavailable` and the exception class, before
@@ -3180,6 +3185,82 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
 `doctor` 以 UTC 顯示最後一次成功送達的結果和時間，以及最近一次投遞嘗試。
 心跳 payload 與本機投遞紀錄只保存固定狀態和診斷代碼所需的資訊。要核對
 Healthchecks 的通知與收件人，使用維護者帳號在服務網頁檢查。
+
+<a id="refresh-alert"></a>
+
+### Nightly refresh alert
+
+The `depositar-k3s-refresh` check in Healthchecks fails when the nightly
+catalog refresh has not done its job. The site is probably still up and serving
+the previous catalog. The home page has its own check, `depositar-host`.
+
+Each scheduled refresh writes its result to
+`/var/lib/depositarai-refresh-status/last-run.json`. The host heartbeat reads
+that file on every run and reports to the refresh check.
+
+**Find the cause.** Run `doctor --heartbeat-only` as the heartbeat account. The
+`refresh` field shows one of these codes:
+
+| Code | What it means | What to do |
+| --- | --- | --- |
+| `refresh_failed` | The last scheduled run failed, was paused for review, started outside 19:30–19:32 UTC, or found the refresh lock in use. | Read `reason` and `stage` in the log. If the timer fired at the wrong time, reinstall it. |
+| `refresh_overdue` | No scheduled run has finished in the last 26 hours. The timer is off or on the wrong schedule, or the run was killed. | Check the timer first, then look for a timeout in the log. |
+| `refresh_stale` | No refresh has succeeded in the last 50 hours. One deferred or skipped night is normal and stays quiet. This code means two in a row, or a status file with no recorded success. | Read `reason` and `stage` in the log for each night. `prepare_deadline` means the preparation ran out of time, `promotion_window_missed` means it was ready too late to switch, and `scheduler_capacity` means the node had no room for the new copy. |
+| `refresh_unavailable` | The status file is missing, unreadable or damaged. | Look for `k3s_refresh_status_write_failed` in the log. Check that the directory exists and belongs to the refresh account. |
+
+Check the file, the timer and the log as the refresh account:
+
+```sh
+cat /var/lib/depositarai-refresh-status/last-run.json
+systemctl --user list-timers --all depositarai-k3s-refresh.timer
+journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
+```
+
+In the file, `last_success_at` is the end of the last run that worked.
+
+**Fix it.**
+
+1. If the timer is not listed, or its next run is not 19:30 UTC, reinstall it
+   with the [release finishing command](#k3s-release-transaction). That command
+   also checks the next run time.
+2. If a run left a `pending` slot, follow
+   [catalog promotion recovery](#k3s-catalog-recovery).
+3. Otherwise fix the cause shown in the log and wait for the next night. A
+   manual run does not clear the alert. It clears after the next good scheduled
+   run.
+
+Pause the check in Healthchecks before you keep the timer off overnight on
+purpose.
+
+**Set it up once.**
+
+1. An administrator creates the status directory with root access before the
+   release. `refresh_user` is the refresh account. The file holds no private
+   data, so other accounts may read it.
+
+   ```sh
+   install -d -m 0755 -o "$refresh_user" /var/lib/depositarai-refresh-status
+   ```
+
+2. The release operator deploys a release that writes the status file.
+3. The maintainer creates a `depositar-k3s-refresh` check in Healthchecks with a
+   **5-minute** period and a **10-minute** grace time, and picks who gets
+   notified.
+4. The heartbeat account updates its checkout and runs `heartbeat install-host`
+   again with Python 3.12 or later. It then adds the new Ping URL to
+   `heartbeat-urls`. The URL turns the check on and must differ from the other
+   two.
+
+   ```json
+   {"host": "<host Ping URL>", "office_vm": "<office_vm Ping URL>", "refresh": "<refresh Ping URL>"}
+   ```
+
+5. The check fails with `refresh_unavailable` until the first scheduled run
+   finishes. Use this to confirm that the alert reaches you, and that the
+   recovery message follows after that run.
+
+An older heartbeat checkout rejects a URL file that contains `refresh`. Remove
+the entry before you go back to one.
 
 <a id="diagnose-operation-failure"></a>
 
