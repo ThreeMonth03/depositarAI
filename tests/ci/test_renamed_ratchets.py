@@ -1,7 +1,6 @@
 """Exercise the change-based checks across file moves."""
 
 import json
-import subprocess
 from datetime import date
 
 import pytest
@@ -13,50 +12,15 @@ from scripts.ci import (
 )
 from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
+from tests.support.git_repository import GitRepository
 
 OLD = "tests/unit/test_example.py"
 NEW = "tests/ci/test_example.py"
 
 
-class Repo:
-    def __init__(self, root):
-        self.root = root
-        self.git("init", "-q", "--template=")
-
-    def git(self, *arguments):
-        return subprocess.check_output(
-            ["git", "-C", str(self.root), *arguments], text=True
-        ).strip()
-
-    def write(self, name, text):
-        file = self.root / name
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(text)
-
-    def commit(self):
-        self.git("add", "-A")
-        self.git(
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.test",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-qm",
-            "Fixture",
-        )
-        return self.git("rev-parse", "HEAD")
-
-    def move(self, old, new):
-        path = self.root / new
-        path.parent.mkdir(parents=True, exist_ok=True)
-        (self.root / old).rename(path)
-
-
 @pytest.fixture
 def repo(tmp_path):
-    return Repo(tmp_path)
+    return GitRepository(tmp_path)
 
 
 def test_zero_debt_checks_reject_a_program_and_install_after_a_move(repo):
