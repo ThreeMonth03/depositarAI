@@ -250,6 +250,11 @@ class AntibotSessionManagementTests(
 ):
     challenge_lifetime = "10s"
 
+    def test_session_management_keeps_identity_and_quota_boundaries(self):
+        """Let the challenge expire. The guest gateway tests the rest."""
+        self.expired_challenge_management(self.management_accounts())
+        self.assertEqual(self.calls(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

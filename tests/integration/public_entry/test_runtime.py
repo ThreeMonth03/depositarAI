@@ -782,27 +782,15 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
             self.assert_disabled_management(account)
         self.exhaust_turn_allowances(owners)
         before = self.counter_snapshot()
-        self.assertTrue(
-            any(
-                key.startswith("plugin-limit-count:v1:/routes/turn:")
-                for key in before
-            )
-        )
-        self.assertTrue(
-            any(
-                key.startswith("plugin-limit-count:v1:/routes/session-create:")
-                for key in before
-            )
-        )
+        for route in ("turn", "session-create"):
+            prefix = f"plugin-limit-count:v1:/routes/{route}:"
+            self.assertTrue(any(key.startswith(prefix) for key in before))
         calls = self.calls()
         for account, _ in owners:
             self.assert_disabled_management(account)
         self.assert_management_denials(owner, owners[-1][0])
-        after = self.counter_snapshot()
-        self.assertEqual(after, before)
+        self.assertEqual(self.counter_snapshot(), before)
         self.assertEqual(self.calls(), calls)
-        if self.challenge_lifetime == "10s":
-            self.expired_challenge_management(owners)
         self.redis_down_management(owners)
         self.assertEqual(self.calls(), calls)
 
