@@ -295,12 +295,12 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
         ("core-api", "'core-api': needs Docker; set CI_DEV_DOCKER=1"),
         ("release-select", "hosted-only lane 'release-select'"),
         (
-            "lint $(shell touch make-evaluated) `touch shell-evaluated`; &",
-            "unknown lane '$(shell'",
+            "lint $(touch evaluated) `touch evaluated`; &",
+            "unknown lane '$(touch'",
         ),
     ],
 )
-def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
+def test_bad_lanes_fail_before_docker(checkout, lanes, message):
     root, base = checkout
     git_dir = root / ".git"
     bin_dir = git_dir / "bin"
@@ -317,11 +317,12 @@ def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
         for executable in (bin_dir / "python3", newer):
             executable.chmod(0o700)
     result = subprocess.run(
-        ["make", "-f", str(ROOT / "Makefile"), "ci-dev", f"LANES={lanes}"],
+        ["bash", str(ROOT / "scripts/ci/ci-image.sh"), "dev"],
         cwd=root,
         env={
             **os.environ,
             "PATH": f"{path}:{os.environ['PATH']}",
+            "LANES": lanes,
             "CI_DEV_BASE": base,
             "CI_DEV_SLOT_DIR": str(git_dir / "ci-slots"),
         },
@@ -330,10 +331,8 @@ def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
         check=False,
     )
     assert not (git_dir / "docker-called").exists()
-    assert not (root / "make-evaluated").exists()
-    assert not (root / "shell-evaluated").exists()
+    assert not (root / "evaluated").exists()
     assert result.returncode == 2
-    assert "Error 2" in result.stderr
     assert message in result.stderr
     names = result.stderr.split("Locally runnable lanes: ")[1].splitlines()[0]
     jobs = ci_job.manifest(root)

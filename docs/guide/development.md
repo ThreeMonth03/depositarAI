@@ -5,13 +5,30 @@ working directory. Find the component that owns the behavior, run targeted
 checks first, and then run the affected CI gates. Documentation and structural
 cleanup can usually be checked without starting a model.
 
-## Set up the Python checkout
+## Set up your machine
 
-You need this environment to run single tests, format code, and use the
-console commands. `make ci-dev` brings its own tools and does not use it.
+To run tests and checks and to format code, you need:
 
-With Python 3.13 on Linux x86-64, create a virtual environment outside the
-repository. Then run these commands from the repository root.
+- Linux x86-64, and an account other than root that can use Docker.
+- Git, GNU Make, and Python 3.9 or newer as `python3`.
+
+There is nothing else to install. `make test`, `make format` and `make ci-dev`
+run in the container image that CI uses, with the Python and npm packages from
+the lock files. The first call takes a few minutes, because it downloads the
+image and the packages. They go into a private cache under `/var/tmp`. After a
+lock file changes, the next call prepares a new environment by itself.
+
+### Set up the Python checkout
+
+Create a Python environment only if you want one of these:
+
+- code completion and a debugger in your editor
+- console commands such as `depositarai --help` and
+  `check-search-quality --help`
+- the optional [Git hook](#format-code)
+
+With Python 3.13, create a virtual environment outside the repository. Then
+run these commands from the repository root.
 
 ```sh
 python3.13 -m venv /absolute/private/depositarai-dev
@@ -22,10 +39,9 @@ bash scripts/ci/install-python-profile.sh --profile checkout-typecheck \
 bash scripts/ci/install-checkout-tests.sh --editable "$VIRTUAL_ENV/bin/python" .
 ```
 
-Repeat the `install-python-profile.sh` command when `dependencies/uv.lock`
-changes. Use the environment for console commands such as
-`depositarai --help` and `check-search-quality --help`. Pinned operator and
-image launchers continue to use their own source trees.
+This environment does not update itself. Repeat the
+`install-python-profile.sh` command when `dependencies/uv.lock` changes.
+Pinned operator and image launchers continue to use their own source trees.
 
 ## Find the relevant source and tests
 
@@ -125,9 +141,8 @@ the lanes that a named lane needs.
 When a lane fails, open its log. The command prints the path of a
 `receipt.json` file when it starts, and `<lane>.log` is in the same directory.
 
-You need:
+Besides the [basic setup](#set-up-your-machine), you need:
 
-- Linux x86-64, and an account other than root that can use Docker.
 - A current `origin/main`. The checks compare your commit with the point
   where your branch left it. Add `CI_DEV_BASE=<commit>` to compare with
   another commit.
@@ -138,9 +153,8 @@ digest. If you change a file that defines the image, such as
 `scripts/ci/tools.env`, that image is not published yet. Build it with
 `bash scripts/ci/ci-image.sh build`.
 
-The first run after a dependency change downloads the locked packages into a
-private cache under `/var/tmp`. Set `CI_IMAGE_CACHE` to use another directory
-on a local disk. Checks that do not need Docker run without network access.
+Set `CI_IMAGE_CACHE` to keep the cache in another directory on a local disk.
+Checks that do not need Docker run without network access.
 
 The receipt records the commit, the environment, the result of each lane, and
 the checks left to hosted CI. It is advisory because workers share the same
@@ -224,9 +238,7 @@ those checks, so review changes to workflows and CI scripts closely.
 
 ### Format code
 
-`make ci-dev` does not change your files. The commands in this section do, so
-they run in the [Python environment](#set-up-the-python-checkout) on your
-machine. Activate it first.
+`make ci-dev` does not change your files. The commands in this section do.
 
 `make format` rewrites Python files with the pinned Ruff. Review the diff
 before you commit.
@@ -242,13 +254,15 @@ npx prettier --write src/main.tsx
 cd ..
 ```
 
-`bash scripts/ci/regenerate-lint.sh` applies the safe Ruff, ESLint and Prettier
-fixes to the whole tree. Start it from a clean commit, with the web packages
-installed.
+Two more commands use the
+[Python environment](#set-up-the-python-checkout) that is active in your shell:
 
-`pre-commit install` adds an optional Git hook. It runs Ruff on the Python
-files in each commit, using the active environment. It finds simple mistakes
-early and does not replace the `lint` lane.
+- `bash scripts/ci/regenerate-lint.sh` applies the safe Ruff, ESLint and
+  Prettier fixes to the whole tree. Start it from a clean commit, with the web
+  packages installed.
+- `pre-commit install` adds an optional Git hook. It runs Ruff on the Python
+  files in each commit. It finds simple mistakes early and does not replace
+  the `lint` lane.
 
 The `python-types` lane checks `search/` and `scripts/` with Basedpyright. Any
 error fails, and so does a stored baseline, because it would hide errors.
@@ -259,14 +273,21 @@ scans, see the
 
 ### Run tests while you edit
 
-Run the tests that cover your change in the
-[Python environment](#set-up-the-python-checkout). Name a folder or a file, or
-leave `TESTS` out to run everything that needs no Docker:
+Run the tests that cover your change. Name files or folders, or leave `TESTS`
+out to run every test that starts no containers itself:
 
 ```sh
 make test TESTS=tests/deployment/test_product_module_boundaries.py
+make test TESTS="tests/ci/test_ci_scope.py tests/http"
 make test
 ```
+
+Put single quotes around a test ID that contains spaces, for example
+`TESTS="'tests/http/test_example.py::test_name[two words]'"`.
+
+The tests see your files as they are, so you need no commit. They use the same
+packages and tools as CI, and have no network access. `make test` does not wait
+for a free `make ci-dev` slot, and it uses at most four processes.
 
 Put a Python test in the subject folder under `tests/`, and helpers that
 several tests share in `tests/support/`. CI runs a new test file without any
@@ -290,7 +311,8 @@ The folder no longer matters then, and only that job runs the test:
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 ```
 
-To run such a test on a machine with Docker, select the marker:
+To run such a test, select the marker in the
+[Python environment](#set-up-the-python-checkout):
 
 ```sh
 python3 -B -m pytest tests/integration/public_entry/test_runtime.py -m docker
@@ -349,8 +371,9 @@ Full PR runs combine line coverage from `core-host`, `core-host-api`,
 changed lines covered. The run also provides a Cobertura XML artifact. The
 report has no minimum coverage threshold.
 
-To collect coverage locally, set `COVERAGE_FILE` to a path outside the
-checkout, then run pytest through `coverage`. Combine the data before you
+To collect coverage locally, activate the
+[Python environment](#set-up-the-python-checkout), set `COVERAGE_FILE` to a
+path outside the checkout, and run pytest through `coverage`. Combine the data before you
 report it.
 
 ```sh

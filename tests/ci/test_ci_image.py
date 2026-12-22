@@ -373,6 +373,7 @@ def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):
         path = Path(bind.removeprefix("type=bind,src=").split(",dst=")[0])
         put(path, Path("inventory.json"), "{}")
 
+    monkeypatch.setattr(ci_image, "git_mounts", lambda _checkout: [])
     monkeypatch.setattr(ci_image.subprocess, "run", install)
     cache = tmp_path / "cache"
     identity = "sha256:" + "1" * 64

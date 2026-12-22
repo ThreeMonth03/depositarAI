@@ -63,6 +63,7 @@ ENVIRONMENT_INPUTS = (
 INSTALL_TABLES = re.compile(
     rb"\[+(build-system|project|tool\.setuptools)[.\]]"
 )
+FIXTURE_TOOLS = ENVIRONMENT / "fixtures/observability"
 NETWORK_PROBE_TARGET = "/opt/ci-image-probe.py"
 NETWORK_PROBE = ["python3", "-I", "-B", NETWORK_PROBE_TARGET]
 IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
@@ -230,9 +231,8 @@ def docker_run(
     return args
 
 
-def checkout_mount(
-    checkout: Path, *, readonly: bool, scratch: Path | None = None
-) -> list[str]:
+def git_mounts(checkout: Path) -> list[str]:
+    """Mount the Git directories that a linked worktree keeps elsewhere."""
     git_dirs = subprocess.check_output(
         [
             "git",
@@ -251,16 +251,23 @@ def checkout_mount(
     )
     if checkout != top_level:
         raise ValueError("CI_IMAGE_CHECKOUT must be the Git checkout root")
-    # A snapshot inside scratch already has a writable parent bind.
     args = []
-    if readonly or scratch is None or not checkout.is_relative_to(scratch):
-        args += mount(checkout, checkout, readonly=readonly)
     if not common_dir.is_relative_to(checkout):
         args += mount(common_dir, common_dir, readonly=True)
     if not (
         git_dir.is_relative_to(common_dir) or git_dir.is_relative_to(checkout)
     ):
         args += mount(git_dir, git_dir, readonly=True)
+    return args
+
+
+def checkout_mount(
+    checkout: Path, *, readonly: bool, scratch: Path | None = None
+) -> list[str]:
+    args = git_mounts(checkout)
+    # A snapshot inside scratch already has a writable parent bind.
+    if readonly or scratch is None or not checkout.is_relative_to(scratch):
+        args += mount(checkout, checkout, readonly=readonly)
     return args
 
 
@@ -316,6 +323,7 @@ def provision(
     else:
         command += mount(destination, ENVIRONMENT, readonly=cache_hit)
     if downloads is not None:
+        command += git_mounts(checkout)
         command += mount(downloads, Path("/opt/ci-downloads"))
     elif not cache_hit:
         command += ["--tmpfs", "/opt/ci-downloads:rw,nosuid,nodev,mode=1777"]
@@ -491,6 +499,8 @@ def run_command(
         "TMPDIR": str(temporary or scratch),
         "GITHUB_WORKSPACE": str(checkout),
         "GITLEAKS_BINARY": "/usr/local/bin/gitleaks",
+        "K3S_STAGING_SCHEMAS": f"{ENVIRONMENT}/fixtures/k3s-staging-schemas",
+        "OBSERVABILITY_FIXTURE_MMDB": f"{FIXTURE_TOOLS}/country.mmdb",
         **(extra_env or {}),
     }
     for key, value in environment.items():
@@ -505,7 +515,7 @@ def run_command(
         "/bin/bash",
         "-ec",
         'ln -s -- "$GITHUB_WORKSPACE" /opt/ci-runtime/source; '
-        'export PATH="$CI_VENV/bin:$PATH"; exec "$@"',
+        f'export PATH="{FIXTURE_TOOLS}:$CI_VENV/bin:$PATH"; exec "$@"',
         "--",
         *command,
     ]

@@ -240,17 +240,9 @@ image, including OS packages and packages outside that interpreter's path.
 
 ### Make
 
-`make help` lists the six targets. They are shortcuts for people, and CI does
-not call them.
-
-| Target | What it does |
-| --- | --- |
-| `make ci-dev` | Runs the CI checks in the pinned CI image |
-| `make test` | Runs the Python tests that need no Docker |
-| `make format` | Formats the Python files |
-| `make images` | Builds and loads the images that k3s runs |
-| `make release` | [Releases](operations.md#k3s-release-transaction) the images that `main` published |
-| `make help` | Lists the targets |
+The Makefile is an index of six commands for people, and CI does not call them.
+Each target is one line that calls one script, and the script holds the logic.
+The description stands next to the target, and `make help` prints it.
 
 A new check gets an entry in `scripts/ci/jobs.toml`, not a Make target.
 `tests/ci/test_ci_scope.py` rejects a new target.

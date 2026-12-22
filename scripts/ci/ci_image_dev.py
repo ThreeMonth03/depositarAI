@@ -41,6 +41,7 @@ TEMP_ROOT = Path("/var/tmp")
 COVERAGE_LANE = "python-coverage"
 LANE_DURATIONS = Path("scripts/ci/lane-durations.json")
 CI_HOME = "/tmp/home"
+CONTAINER_ENV = {"HOME": CI_HOME, "TMPDIR": "/tmp", "UV_OFFLINE": "1"}
 CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
 NEEDS_DOCKER = "needs Docker; set CI_DEV_DOCKER=1 to run it on this machine"
 RUN_LABEL = f"depositarai-ci-run={os.getpid()}"
@@ -122,12 +123,19 @@ def container_command(
 
 
 def stop_lanes(number, _frame):
-    """Remove this run's containers. The run then waits for its lanes."""
+    """Remove this run's containers before the program ends."""
     STOPPING.set()
     find = ["docker", "ps", "--quiet", "--filter", f"label={RUN_LABEL}"]
     found = subprocess.check_output(find, text=True).split()
     subprocess.run(["docker", "rm", "--force", *found], check=False)
     raise SystemExit(128 + number)
+
+
+def stop_on_signals():
+    for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        # nohup ignores the first one.
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            signal.signal(number, stop_lanes)
 
 
 def select(checkout, environment, scratch, identity, revision):
@@ -265,9 +273,7 @@ def check_environment(report: dict) -> dict[str, str]:
         "CI_HEAD_SHA": report["commit"],
         "CI_DEV_EVENT": report["event"],
         "CI_FULL_MAIN": os.environ.get("CI_FULL_MAIN", "true"),
-        "HOME": CI_HOME,
-        "UV_OFFLINE": "1",
-        "TMPDIR": "/tmp",
+        **CONTAINER_ENV,
     }
 
 
@@ -282,7 +288,7 @@ def check_account_mounts(scratch: Path, accounts: dict[str, str]) -> list[str]:
         target = Path("/etc", name)
         source = scratch / name
         # env -i subprocesses still need a passwd lookup for the numeric ID.
-        source.write_text(entry + "\n" + accounts[name])
+        source.write_text(entry + "\n" + accounts.get(name, ""))
         mounts.extend(mount(source, target, readonly=True))
     return mounts
 
@@ -529,10 +535,7 @@ def main() -> int:
         default=os.environ.get("CI_DEV_EVENT", "pull_request"),
     )
     args = parser.parse_args()
-    for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
-        # nohup ignores the first one.
-        if signal.getsignal(number) is not signal.SIG_IGN:
-            signal.signal(number, stop_lanes)
+    stop_on_signals()
     try:
         source = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
         return run_dev(

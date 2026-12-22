@@ -20,23 +20,26 @@ CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 class ProjectEntryPointTests(unittest.TestCase):
     def test_project_entrypoints_expose_product_and_checks(self) -> None:
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
-        targets = {
-            name
-            for rule in re.findall(
-                r"^([^\s:#][^#:\n]*):(?!=)",
-                makefile.replace("\\\n", " "),
-                flags=re.MULTILINE,
-            )
-            for name in rule.split()
-            if name != ".PHONY"
-        }
-        # This public target list may only shrink as entry points retire.
-        allowed = {"ci-dev", "format", "help", "images", "release", "test"}
-        self.assertFalse(
-            targets - allowed,
-            f"New public Make targets: {', '.join(sorted(targets - allowed))}",
+        rules = re.findall(
+            r"^([^\s#.][^:]*):(?!=)(.*)\n((?:\t.*\n)*)", makefile, re.MULTILINE
         )
-        self.assertIn(".DEFAULT_GOAL := help", makefile)
+        # This public target list may only shrink as entry points retire.
+        self.assertEqual(
+            ["help", "test", "format", "ci-dev", "images", "release"],
+            [name for name, _, _ in rules],
+        )
+        for name, description, recipe in rules:
+            with self.subTest(target=name):
+                self.assertRegex(description, r"^ ## [A-Z].{10,}")
+                self.assertEqual(1, recipe.count("\n"))
+                files = re.findall(r"\b(?:scripts|deploy)/[\w./-]+", recipe)
+                self.assertEqual(0 if name == "help" else 1, len(files))
+                self.assertTrue(all((ROOT / file).is_file() for file in files))
+        listed = subprocess.check_output(["make"], cwd=ROOT, text=True)
+        self.assertEqual(
+            [f"make {name}" for name, _, _ in rules],
+            [" ".join(line.split()[:2]) for line in listed.splitlines()],
+        )
 
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         lowered = readme.casefold()
