@@ -6,7 +6,6 @@
 help:
 	@printf '%s\n' \
 	  'k3s staging: python3 scripts/depositarai.py stage-catalog --help' \
-	  'Product steps: make product-<command> CONFIG=/absolute/path/to/product.json' \
 	  'Start here: docs/guide/operations.md' \
 	  'Website development: docs/SEARCH_WEBSITE.md' \
 	  'Run the PR checks in the CI image: make ci-dev' \
@@ -187,9 +186,3 @@ ifneq ($(SUITE),core)
 	$(MAKE) lint
 	$(MAKE) test-web SUITE=all
 endif
-
-# Product staging commands never replace an active catalog or publish ports.
-.PHONY: product-doctor product-sync product-status
-product-doctor product-sync product-status:
-	@test -n "$(CONFIG)" || { echo "CONFIG=/absolute/path/to/product.json is required" >&2; exit 2; }
-	python3 scripts/depositarai.py --config "$(CONFIG)" $(patsubst product-%,%,$@)

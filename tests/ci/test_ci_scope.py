@@ -87,10 +87,6 @@ class SearchCIScopeTests(unittest.TestCase):
         ):
             self.assertIn(f"run: bash scripts/ci/ci.sh {check}", workflow)
         self.assertIn("run: bash scripts/ci/ci.sh core-api", workflow)
-        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertNotRegex(
-            makefile, r"(?m)^product-(?:install|update|rollback):"
-        )
 
     def test_quality_and_native_components_remain_in_current_product_checks(
         self,
@@ -181,9 +177,6 @@ class SearchCIScopeTests(unittest.TestCase):
             "format",
             "help",
             "lint",
-            "product-doctor",
-            "product-status",
-            "product-sync",
             "regenerate-lint",
             "static",
             "static-chart-config",
