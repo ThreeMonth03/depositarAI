@@ -9,6 +9,7 @@ from search.api.conversation.catalog_answers import (
     filename_version,
 )
 from search.api.conversation.engine import ConversationEngine
+from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.wire_types import TurnRequest
 from search.api.shared.config import Settings
 from search.web.sessions import Session
@@ -347,6 +348,22 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assert_calls(
             "scope", "conversation_plan", "conversation_catalog_answer"
         )
+
+    async def test_file_contents_question_does_not_ask_for_a_card(self):
+        for question in (
+            "Show me rows 20 to 35 from this CSV file",
+            "請列出這份 CSV 檔案第 20 列到第 35 列",
+            "裡面有寫到怎麼用 pandas 嗎？",
+        ):
+            with self.subTest(question=question):
+                self.backend.calls.clear()
+                reply = await self.turn(question, None, ids=IDS[:2])
+                self.assertEqual("file_contents_unavailable", reply.reason)
+                self.assertEqual(
+                    MESSAGES["file_contents_unavailable"], reply.message
+                )
+                self.assertIsNone(reply.search)
+                self.assert_calls("scope", "conversation_plan")
 
     async def test_ambiguous_file_and_invalid_citation(self):
         self.selection = selection(

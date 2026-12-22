@@ -31,6 +31,10 @@ async def answer_record_question(
         continue_record_question=request.record_question is not None,
     )
     if record is None:
+        # The files of every dataset are out of reach, so do not ask which.
+        rows = cues.requests_file_rows(request.query)
+        if rows or cues.asks_file_contents(request.query):
+            return _unreadable_files(turn)
         return _ask_which(turn)
     question = request.query
     if request.record_question:
@@ -55,12 +59,7 @@ async def answer_record_question(
         return _ask_which(turn)
     status, text, links = answered
     if status == "needs_file_contents":
-        return turn.response(
-            "rejected",
-            MESSAGES["file_contents_unavailable"],
-            reason="file_contents_unavailable",
-            catalog_sources=[],
-        )
+        return _unreadable_files(turn)
     unclear = status == "ambiguous_file"
     if unclear and len(records) > 1 and not request.focused_dataset_id:
         return _ask_which(turn)
@@ -85,6 +84,15 @@ def _meant_record(request, records, rank):
         return records[0]
     focus = request.focused_dataset_id
     return next((row for row in records if row.dataset_id == focus), None)
+
+
+def _unreadable_files(turn):
+    return turn.response(
+        "rejected",
+        MESSAGES["file_contents_unavailable"],
+        reason="file_contents_unavailable",
+        catalog_sources=[],
+    )
 
 
 def _ask_which(turn):
