@@ -545,8 +545,9 @@ release、catalog manifest 和具認證的 readiness 後再繼續。
    通行與 session。
 4. 用這次收據填寫[初始 refresh 設定](#k3s-refresh-retention)，並使用新的
    refresh root。操作帳號讀取設定中的 `bundle_path`，API 從 seed PVC 唯讀查詢。
-   核對已路由的 seed 後，在 seed `revision` 的 checkout 執行
-   [發行收尾指令](#k3s-release-transaction)安裝排程。此時還沒有 refresh 紀錄，
+   核對已路由的 seed 後，先照[安裝和確認](#k3s-refresh-status-dir)建立
+   refresh 狀態目錄，再在 seed `revision` 的 checkout 執行
+   [發行收尾指令](#k3s-release-transaction)安裝排程。沒有這個目錄，收尾指令會拒絕安裝。此時還沒有 refresh 紀錄，
    指令改用設定中 seed 的 `revision` 核對 checkout。首次 refresh 以排程結果、
    authenticated readiness 及目前路由核對。
 
@@ -3124,6 +3125,8 @@ k3s 排程 refresh 的狀態紀錄。兩項結果分開送出：
      }
    }
    ```
+
+<a id="k3s-refresh-status-dir"></a>
 
 ### 安裝和確認
 

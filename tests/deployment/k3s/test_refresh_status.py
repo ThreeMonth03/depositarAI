@@ -5,7 +5,6 @@ import runpy
 import subprocess
 import sys
 from datetime import datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +12,9 @@ import pytest
 from search.operations.deployment import k3s_refresh, k3s_refresh_status
 from search.operations.heartbeat import operator, settings
 from search.operations.shared import refresh_status
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.unit
 
 STARTED = datetime.fromisoformat("2026-12-21T19:30:00+00:00")
 ENDED = STARTED + timedelta(minutes=70)
@@ -176,7 +178,7 @@ def test_stop_hook_records_failure(
     assert not status_path.exists()
     monkeypatch.setenv("SERVICE_RESULT", service_result)
     timer["ExecMainStartTimestamp"] = ELAPSE if start_known else ""
-    script = Path(__file__).resolve().parents[4] / "scripts/k3s_refresh.py"
+    script = repository_root() / "scripts/k3s_refresh.py"
     monkeypatch.setattr(sys, "argv", [str(script), "--help"])
     with pytest.raises(SystemExit, match="^0$"):
         runpy.run_path(str(script), run_name="__main__")
