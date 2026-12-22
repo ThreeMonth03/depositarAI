@@ -116,8 +116,7 @@ image 內 import。Catalog 資料配方另做[相容性核對](CATALOG_CACHE.md)
   操作文件描述目前怎麼做，不堆疊逐輪驗收紀錄。
 
 CI 入口與選取見 [CI scope](../guide/development.md#ci-scope)。原始碼交接使用
-[source package](SOURCE_PACKAGE.md)；模型／metadata／映像素材由
-[產品包](PRODUCT_RESTORE.md)管理，完整產品更新及回退的範圍見
+Git revision；模型／metadata／映像素材由[產品包](PRODUCT_RESTORE.md)管理，完整產品更新及回退的範圍見
 [產品 CLI](PRODUCT_LIFECYCLE.md)。
 
 ## Git 外的資料

@@ -51,19 +51,6 @@ case "${1:?Select a static check}" in
       python3 -I -S -B scripts/ci/contribution.py
     fi
     ;;
-  source)
-    scanner=${GITLEAKS_BINARY:-$(command -v gitleaks || true)}
-    if [[ -z "$scanner" ]]; then
-      echo 'Set GITLEAKS_BINARY to the verified Gitleaks executable.' >&2
-      exit 2
-    fi
-    if [[ -z "${STATIC_SOURCE_DIR:-}" ]]; then
-      scratch=$(mktemp -d)
-      trap 'rm -rf -- "$scratch"' EXIT
-      STATIC_SOURCE_DIR="$scratch/package"
-    fi
-    bash scripts/ci/source-package.sh "$STATIC_SOURCE_DIR" "$(git rev-parse HEAD)" "$scanner"
-    ;;
   duplication) base=$(base_commit); python3 -I -S -B scripts/ci/duplication.py --base "$base" ;;
   web-suppressions) base=$(base_commit); python3 -B -m scripts.ci.exception_lifecycle --eslint-baseline --base "$base" ;;
   docs)

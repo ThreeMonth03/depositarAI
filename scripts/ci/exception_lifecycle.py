@@ -25,6 +25,7 @@ from scripts.ci import (
     image_python_lock,
     public_text,
     python_audit,
+    secret_scan,
 )
 from scripts.ci.duplication import renamed_paths
 from scripts.ci.exception_debt import (
@@ -52,7 +53,6 @@ from scripts.ci.exception_registry import (
     source_review,
     temporary,
 )
-from search.operations.shared import source_artifact
 
 WILDCARD = re.compile(r"[*?\[\]{}|]")
 INLINE = re.compile(
@@ -274,7 +274,7 @@ def public_text_entries(repo: Repository, source: Source) -> Iterator[Entry]:
 def gitleaks_entries(repo: Repository, source: Source) -> Iterator[Entry]:
     # The native validator checks the reason code, historical object, path and
     # exact line. A review of an old commit remains valid after a source edit.
-    entries, _ = source_artifact._reviewed_entries(
+    entries, _ = secret_scan._reviewed_entries(
         repo.root,
         "HEAD",
         {source.path},
@@ -845,7 +845,7 @@ def collect(
             OSError,
             TypeError,
             subprocess.SubprocessError,
-            source_artifact.ArtifactError,
+            secret_scan.ScanError,
             yaml.YAMLError,
         ):
             errors.append(f"{source.name}: invalid or stale source; review it")

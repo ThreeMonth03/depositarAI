@@ -216,8 +216,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bash scripts/ci/ci.sh public-diff
 
-      # The source check creates a private destination parent in the container.
-      - name: Scan selected history and verify source packaging
+      - name: Scan the reachable Git history for secrets
         id: core-source
         run: bash scripts/ci/ci.sh core-source
 

@@ -17,7 +17,7 @@ before editing and make style improvements in focused batches.
   matching `Dockerfile.dockerignore` files, and dependency locks.
 - Name flat CLI entries under `scripts/` so their purpose is clear at the
   command line, as in `prepare_search_models.py`. When renaming an entry,
-  update imports, test entry points, and source packaging together.
+  update imports and test entry points together.
 
 ## Python
 

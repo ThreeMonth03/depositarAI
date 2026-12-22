@@ -131,8 +131,8 @@ scope = "pull_request"
 environment = "ci-image"
 workflow = "ci"
 job = "core-source"
-step = "Scan selected history and verify source packaging"
-command = "make static-source"
+step = "Scan the reachable Git history for secrets"
+command = "python3 -I -S -B scripts/ci/secret_scan.py"
 container = false
 
 # The hosted workflow uses run-as-ci-user.sh for privileges and coverage
@@ -621,56 +621,3 @@ step = "Test the producer pipeline and alert queries offline"
 command = 'bash scripts/ci/observability-fixtures.sh "$CI_ENV/fixtures/observability"'
 container = false
 scope = "observability-offline"
-
-[jobs.package-validation]
-suites = [
-  "pytest/core-unit",
-  "pytest/host-core",
-  "pytest/host-contracts",
-  "pytest/all",
-  "unittest/runtime-tls",
-  "pytest/api-checkout",
-  "unittest/catalog-staging",
-  "pytest/search-image",
-]
-workflow = "package"
-job = "validate"
-step = "Validate search, API and runtime packages"
-command = "make ci SUITE=core"
-container = true
-
-[jobs.package-website]
-suites = [
-  "pytest/web-contract",
-  "pytest/web-common",
-  "pytest/web-trace",
-  "pytest/web-intranet",
-  "pytest/web-public-entry",
-  "unittest/shared-sessions",
-  "unittest/session-checkpoint-write",
-  "unittest/session-checkpoint-read",
-  "pytest/web-bootstrap",
-  "playwright/browser",
-]
-workflow = "package"
-job = "private-website"
-step = "Unit, TypeScript, build and real HTTP browser tests"
-command = "make test-web"
-container = true
-
-[jobs.package-source]
-workflow = "package"
-job = "package"
-step = "Scan selected history and package tracked source only"
-command = "bash -e scripts/ci/run-source-package.sh"
-container = false
-local = { command = 'bash scripts/ci/source-package.sh "$RUNNER_TEMP/source-package" "$CI_HEAD_SHA" "$GITLEAKS_BINARY"' }
-
-[jobs.package-restore]
-workflow = "package"
-job = "package"
-step = "Verify digests, exact Git restore and CLI help without Docker"
-command = "bash -e scripts/ci/run-source-restore.sh"
-container = false
-needs = ["package-source"]
-local = { command = 'bash scripts/ci/source-restore.sh "$RUNNER_TEMP/source-package" "$CI_HEAD_SHA" "$RUNNER_TEMP/source-restore"' }

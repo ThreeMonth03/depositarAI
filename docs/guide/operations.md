@@ -421,9 +421,8 @@ affinity 與雙向預綁。以 `findmnt`、`df`、`df -i` 及實際配額確認�
 交接記錄保存核可的 Git revision、Helm revision 和私有 values、映像與模型
 digest、Service selector、catalog 與查詢 binding、Redis 與 PV/PVC 身分、
 站台 lease 和 refresh 設定。部署前和每次回復後用
-[現役身分](#k3s-serving-identity)與實際路由核對。從
-[原始碼交接](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SOURCE_PACKAGE.md#在本機打包與還原)
-可還原指定 Git checkout。模型來源、資料重建與保存範圍見
+[現役身分](#k3s-serving-identity)與實際路由核對。原始碼從公開的
+Git repository clone，再切換到紀錄中的 revision。模型來源、資料重建與保存範圍見
 [模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)。
 
 回復期間由辦公室入口管理者在[現役 VM 世代](#office-vm-start-gate)設定
