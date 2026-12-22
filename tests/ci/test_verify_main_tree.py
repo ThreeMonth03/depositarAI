@@ -4,6 +4,7 @@ import io
 import json
 import os
 import subprocess
+from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
@@ -286,17 +287,9 @@ def push_checkout(monkeypatch, tmp_path):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     git("init", "--quiet", "--template=")
-    git(
-        "-c",
-        "user.name=CI fixture",
-        "-c",
-        "user.email=ci@example.test",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "Fixture push",
-    )
+    git("config", "user.name", "CI fixture")
+    git("config", "user.email", "ci@example.test")
+    git("commit", "-qm", "Fixture push", "--allow-empty")
     commit, tree = git("rev-parse", "HEAD", "HEAD^{tree}").splitlines()
     output = tmp_path / "github-output"
 
@@ -307,6 +300,26 @@ def push_checkout(monkeypatch, tmp_path):
     for name in ("CI_BASE_SHA", "CI_DIVERGENCE_SET", "CI_VERIFY_MAIN_TREE"):
         monkeypatch.delenv(name, raising=False)
     return commit, tree, output
+
+
+def commit_chain_file(path, content):
+    git = verify_main_tree.chain_git
+    file = Path(path)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(content, encoding="utf-8")
+    git("add", "--", path)
+    git("commit", "-qm", "Fixture change")
+    return git("rev-parse", "HEAD")
+
+
+@pytest.fixture
+def chain_history(push_checkout):
+    git = verify_main_tree.chain_git
+    old_base = commit_chain_file("src/app.py", "value = 1\n")
+    approved = commit_chain_file("src/app.py", "value = 2\n")
+    old_tree = git("rev-parse", "HEAD^{tree}")
+    git("checkout", "--detach", old_base)
+    return push_checkout[0], old_base, approved, old_tree
 
 
 def stub_verify_tree(monkeypatch, verify_tree=None):
@@ -486,37 +499,19 @@ def test_main_mode_requires_positive_evidence(github, case, expected):
     ],
 )
 def test_main_mode_checks_rebase_chain(
-    push_checkout, github, tmp_path, monkeypatch, capsys, case, reason
+    chain_history, github, tmp_path, monkeypatch, capsys, case, reason
 ):
     git = verify_main_tree.chain_git
-
-    def commit_file(path, content):
-        file = tmp_path / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(content, encoding="utf-8")
-        git("add", "--", path)
-        git(
-            "-c",
-            "user.name=CI fixture",
-            "-c",
-            "user.email=ci@example.test",
-            "commit",
-            "-qm",
-            "Fixture change",
-        )
-        return git("rev-parse", "HEAD")
-
-    old_base = commit_file("app.py", "value = 1\n")
-    approved = commit_file("app.py", "value = 2\n")
-    git("checkout", "--detach", old_base)
+    initial, old_base, approved, old_tree = chain_history
     if case == "overlap":
-        commit_file("app.py", "value = 0\n")
-        commit_file("app.py", "value = 1\n")
-    base = commit_file(case if "/" in case else "base.txt", "base change\n")
-    merge = commit_file(
-        "app.py", "value =  2\n" if case == "patch" else "value = 2\n"
+        commit_chain_file("src/app.py", "value = 0\n")
+        commit_chain_file("src/app.py", "value = 1\n")
+    base = commit_chain_file(
+        case if "/" in case else "src/base.txt", "base change\n"
     )
-    old_tree = git("rev-parse", f"{approved}^{{tree}}")
+    merge = commit_chain_file(
+        "src/app.py", "value =  2\n" if case == "patch" else "value = 2\n"
+    )
     tree = git("rev-parse", "HEAD^{tree}")
     proof = f"{'1' * 32} {approved} {old_tree} {tree} {old_base} {base}"
     trailer = proof
@@ -525,7 +520,7 @@ def test_main_mode_checks_rebase_chain(
     if case == "new-tree":
         trailer = proof.replace(tree, old_tree)
     if case == "old-base":
-        trailer = proof.replace(old_base, push_checkout[0])
+        trailer = proof.replace(old_base, initial)
     if case == "new-base":
         base = old_base
         trailer = f"{proof.rsplit(' ', 1)[0]} {base}"
@@ -570,6 +565,82 @@ def test_main_mode_checks_rebase_chain(
         assert reason in line
     else:
         assert lines == []
+
+
+@pytest.mark.parametrize(
+    ("path", "rule"),
+    [
+        ("Makefile", "repository root file"),
+        ("ruff.toml", "repository root file"),
+        ("conftest.py", "repository root file"),
+        (".github/workflows/ci.yml", "top-level dot path"),
+        (".pre-commit-config.yaml", "top-level dot path"),
+        (".basedpyright/baseline.json", "top-level dot path"),
+        (".hadolint.yaml", "top-level dot path"),
+        (".yamllint.yml", "top-level dot path"),
+        ("tests/feature/conftest.py", "pytest configuration"),
+        ("web/eslint.config.js", "tool configuration"),
+        ("web/line\nbreak.config.js", "tool configuration"),
+        ("web/tsconfig.json", "TypeScript configuration"),
+        ("web/tsconfig.build.json", "TypeScript configuration"),
+        ("web/package.json", "package manifest"),
+        ("web/package-lock.json", "lock file"),
+        ("vendor/tool.lock", "lock file"),
+        ("vendor/pnpm-lock.yaml", "lock file"),
+        ("vendor/go.sum", "lock file"),
+        ("dependencies/pyproject.toml", "dependencies"),
+        ("scripts/ci/jobs.toml", "lane manifest or runner"),
+        ("deploy/docker/ci/Dockerfile.dockerignore", "CI image recipe"),
+    ],
+)
+def test_check_chain_rejects_base_configuration(chain_history, path, rule):
+    git = verify_main_tree.chain_git
+    _, old_base, approved, old_tree = chain_history
+    base = commit_chain_file(path, "base configuration\n")
+    commit_chain_file("src/app.py", "value = 2\n")
+    tree = git("rev-parse", "HEAD^{tree}")
+    with pytest.raises(ValueError) as error:
+        verify_main_tree.check_chain(
+            git, approved, old_tree, tree, old_base, base
+        )
+    assert str(error.value) == (
+        f"chain base touched a CI input ({rule}): {os.fsencode(path)!r}"
+    )
+
+
+def test_check_chain_rejects_ci_input_introduced_by_merge(chain_history):
+    git = verify_main_tree.chain_git
+    _, old_base, approved, old_tree = chain_history
+    side = commit_chain_file("src/side.txt", "side change\n")
+    git("checkout", "--detach", old_base)
+    git("merge", "--no-ff", "--no-commit", side)
+    base = commit_chain_file("scripts/ci/merge_only.py", "merge change\n")
+    commit_chain_file("src/app.py", "value = 2\n")
+    tree = git("rev-parse", "HEAD^{tree}")
+    with pytest.raises(ValueError, match="chain base touched a CI input"):
+        verify_main_tree.check_chain(
+            git, approved, old_tree, tree, old_base, base
+        )
+
+
+def test_check_chain_refuses_unchanged_base(chain_history):
+    git = verify_main_tree.chain_git
+    _, old_base, approved, old_tree = chain_history
+    with pytest.raises(ValueError, match="chain old base differs"):
+        verify_main_tree.check_chain(
+            git, approved, old_tree, old_tree, old_base, old_base
+        )
+
+
+def test_check_chain_refuses_empty_patch(push_checkout):
+    git = verify_main_tree.chain_git
+    old_base, old_tree, _ = push_checkout
+    base = commit_chain_file("src/base.txt", "base change\n")
+    tree = git("rev-parse", "HEAD^{tree}")
+    with pytest.raises(ValueError, match="chain PR patch differs"):
+        verify_main_tree.check_chain(
+            git, old_base, old_tree, tree, old_base, base
+        )
 
 
 def test_main_mode_only_emits_even_without_tree_proof(

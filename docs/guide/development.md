@@ -191,11 +191,11 @@ checkout:
 - The PR's diff is identical before and after the rebase, including file
   modes and binary files.
 - No commit between the two bases changed a PR file, even if a later commit
-  restored it. None changed a shared CI input either: anything under
-  `.github/`, `deploy/docker/ci/` or `scripts/ci/`, the `Makefile`,
-  `ruff.toml`, `.pre-commit-config.yaml`, a file in `LOCKS` in
-  `scripts/ci/ci_image.py`, or a file ending in `.lock`, `-lock.json` or
-  `.lock.json`.
+  restored it. The base commits also left shared CI inputs untouched. This
+  covers root files, top-level dot paths, `conftest.py`, `*.config.*`,
+  `tsconfig*.json`, package manifests, lock files, and anything under
+  `dependencies/`, `deploy/docker/ci/` or `scripts/ci/`, including the lane
+  manifest. The refusal names the matching rule and path.
 
 The helper runs the merge base, diff and base commit checks before it
 posts the status. These checks exist because the receipt tested the approved
@@ -209,6 +209,8 @@ For each divergence, the helper appends the PR, head and differing checks
 to tracking Issue #975, then sets `CI_RECEIPT_DIVERGENCE` to the comment ID
 before squashing. The helper confirms the write and leaves the switch set
 on subsequent matching comparisons. A failed write holds the merge.
+Image digest, environment key and lock digest mismatches count as
+divergences for carried receipts as well.
 Comparisons use the exact hosted run attempt. A partial rerun can leave
 receipts in an earlier attempt and trigger the full graph.
 

@@ -3,6 +3,7 @@ import json
 import os
 import stat
 import subprocess
+from hashlib import sha256
 from itertools import count
 from pathlib import Path
 from tempfile import mkdtemp
@@ -70,6 +71,7 @@ class Commands:
         self.merge_tree = TREE
         self.patch_ids = {HEAD: PATCH_ID, REBASED: PATCH_ID}
         self.paths = dict.fromkeys((HEAD, REBASED), b"change.py\0")
+        self.base_paths = b"src/base.py\0"
         self.pending_rebased_polls = 0
         self.stale_views = 0
         self.after_push = {}
@@ -189,7 +191,7 @@ class Commands:
         return {
             "diff": "conflicted.py",
             "show": MANIFEST,
-            "log": b"base.py\0" if "-z" in args else self.messages,
+            "log": self.base_paths if "-z" in args else self.messages,
         }.get(args[0], "")
 
     def api(self, path):
@@ -825,8 +827,14 @@ def test_ready_base_only_rebase_waits_for_exact_head(fake, capsys, case):
     if case == "carried":
         proof = message.splitlines()[-1].split(": ", 1)[1]
         assert proof.split()[1:] == [HEAD, TREE, MERGE, OLD_BASE, BASE]
-        description = verify_main_tree.parity_description(42, BASE, proof)
-        assert f"description={description}" in status
+        (description,) = [
+            arg.removeprefix("description=")
+            for arg in status
+            if arg.startswith("description=")
+        ]
+        assert len(description) <= 140
+        digest = sha256(proof.encode("ascii")).hexdigest()
+        assert description == f"PR #42 on {BASE}: {digest}"
     else:
         assert verify_main_tree.PARITY_TRAILER not in message
         request = Mock()
@@ -836,6 +844,67 @@ def test_ready_base_only_rebase_waits_for_exact_head(fake, capsys, case):
         )
         request.assert_not_called()
     assert not any(call[:3] == ("gh", "pr", "ready") for call in fake.calls)
+
+
+@pytest.fixture
+def carried_receipt(fake):
+    fake.behind = True
+    fake.info["isDraft"] = False
+    fake.merge_tree = MERGE
+    fake.receipt["base"] = OLD_BASE
+    ci_image_dev.write_receipt(fake.receipt_dir, fake.receipt)
+    fake.hosted["tree"] = MERGE
+    return fake
+
+
+def test_ready_rebase_refuses_receipt_if_base_changed_ci(
+    carried_receipt, capsys
+):
+    fake = carried_receipt
+    fake.base_paths = b".github/workflows/ci.yml\0"
+    assert merge_pr.main([f"42@{HEAD}"]) == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out)["receipt_divergence"] == []
+    (refusal,) = [
+        line for line in output.err.splitlines() if "no CI receipt" in line
+    ]
+    assert "top-level dot path" in refusal
+    assert ".github/workflows/ci.yml" in refusal
+    (status,) = fake.statuses
+    assert "state=failure" in status
+    assert not fake.comments
+    assert not fake.variable
+
+
+@pytest.mark.parametrize(
+    ("field", "label"),
+    [
+        ("image_digest", "Image digest"),
+        ("environment_key", "Environment key"),
+        ("lock_digests", "Lock digests"),
+    ],
+)
+def test_carried_receipt_records_environment_divergence(
+    carried_receipt, capsys, field, label
+):
+    fake = carried_receipt
+    fake.hosted[field] = {
+        "image_digest": "sha256:" + "e" * 64,
+        "environment_key": "-".join(["e" * 64] * 3),
+        "lock_digests": dict.fromkeys(fake.hosted["lock_digests"], "e" * 64),
+    }[field]
+    fake.hosted["lanes"]["lint"]["result"] = "fail"
+
+    assert result(capsys, 0)["receipt_divergence"] == [label]
+    (comment,) = fake.comments
+    assert json.loads(comment.split("\n\n")[1])["checks"] == [label]
+    assert fake.variable["value"] == "1"
+    (status,) = fake.statuses
+    assert "state=failure" in status
+    (merge_call,) = [
+        call for call in fake.calls if call[:3] == ("gh", "pr", "merge")
+    ]
+    assert verify_main_tree.PARITY_TRAILER not in merge_call[-1]
 
 
 @pytest.mark.parametrize("changed", ["patch_id", "paths"])

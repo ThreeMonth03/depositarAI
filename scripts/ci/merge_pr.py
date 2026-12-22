@@ -512,7 +512,13 @@ def parity_evidence(approved_head, tree, jobs, base, runs, basis):
         local, tree, jobs, runs, carried_on=base if chain else None
     )
     if chain and mismatches:
-        # Only a receipt for the merged tree can establish a divergence.
+        independent = set(mismatches).intersection(
+            ci_parity.IDENTITIES[field]
+            for field in ("image_digest", "environment_key", "lock_digests")
+        )
+        if independent:
+            return sorted(independent), None, None
+        # Lane results from the approved tree cannot establish a divergence.
         refusal = "carried receipt disagrees with ready CI: " + ", ".join(
             mismatches
         )

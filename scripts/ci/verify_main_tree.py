@@ -6,13 +6,14 @@ import re
 import subprocess
 import sys
 import time
+from fnmatch import fnmatchcase
 from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from scripts.ci.ci_image import LOCKS
+from scripts.ci.ci_image import ENVIRONMENT_INPUTS
 
 OID = re.compile(r"[a-f0-9]{40}")
 GATES = {"validate", "private-website"}
@@ -25,9 +26,6 @@ PARITY_TRAILER = "CI-Receipt-Parity"
 PARITY_PROOF = re.compile(
     rf"{PARITY_TRAILER}: ([a-f0-9]{{32}})((?: {OID.pattern}){{5}})?"
 )
-CHAIN_INPUTS = {b"Makefile", b"ruff.toml", b".pre-commit-config.yaml"} | {
-    path.as_posix().encode() for path in LOCKS
-}
 LOOKUP_ERRORS = (
     KeyError,
     OSError,
@@ -48,6 +46,31 @@ def chain_git(*args, text=True):
         ["git", *args], capture_output=True, check=True, timeout=90
     ).stdout
     return output.decode("ascii").strip() if text else output
+
+
+def chain_input_rule(path):
+    name = path.rsplit(b"/", 1)[-1]
+    rules = (
+        ("top-level dot path", path.startswith(b".")),
+        ("repository root file", name == path),
+        ("pytest configuration", name == b"conftest.py"),
+        ("tool configuration", fnmatchcase(name, b"*.config.*")),
+        ("TypeScript configuration", fnmatchcase(name, b"tsconfig*.json")),
+        ("package manifest", name == b"package.json"),
+        (
+            "lock file",
+            re.search(rb"(?:^|[._-])lock(?:file|b)?(?:[._-]|$)", name.lower())
+            or name in (b"go.sum", b"npm-shrinkwrap.json"),
+        ),
+        ("dependencies", path.startswith(b"dependencies/")),
+        ("lane manifest or runner", path.startswith(b"scripts/ci/")),
+        ("CI image recipe", path.startswith(b"deploy/docker/ci/")),
+        (
+            "CI environment input",
+            Path(os.fsdecode(path)) in ENVIRONMENT_INPUTS,
+        ),
+    )
+    return next((rule for rule, matches in rules if matches), None)
 
 
 def check_chain(git, head, receipt_tree, merge_tree, old_base, new_base):
@@ -100,13 +123,11 @@ def check_chain(git, head, receipt_tree, merge_tree, old_base, new_base):
     ).split(b"\0")
     if not set(base_paths).isdisjoint(pr_paths):
         raise ValueError("chain base touched a PR file")
-    if any(
-        path in CHAIN_INPUTS
-        or path.startswith((b".github/", b"deploy/docker/ci/", b"scripts/ci/"))
-        or path.endswith((b".lock", b"-lock.json", b".lock.json"))
-        for path in base_paths
-    ):
-        raise ValueError("chain base touched a CI input")
+    for path in filter(None, base_paths):
+        if rule := chain_input_rule(path):
+            raise ValueError(
+                f"chain base touched a CI input ({rule}): {path!r}"
+            )
 
 
 def verify_chain(commit, base, chain):
