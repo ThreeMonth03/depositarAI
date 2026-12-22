@@ -1,0 +1,1389 @@
+"""Native read boundary without live servers or models."""
+
+import copy
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from threading import Event
+from time import monotonic, sleep
+from types import MappingProxyType, SimpleNamespace
+from unittest.mock import Mock, patch
+
+import pytest
+
+from search import eligibility
+from search.api.retrieval import index
+from search.api.retrieval.query import retrieval_query
+from search.api.retrieval.results import ValidatedSearch
+from search.api.shared import backend, backend_contract
+from search.api.shared.stages import capture_stages
+from search.catalog import embedding, spatial
+from search.catalog.build import builder
+from search.catalog.bundle import CatalogBundle
+from search.catalog.index_name import catalog_index
+from search.catalog.metadata import normalize_package
+from search.catalog.policy import (
+    CATALOG_LABEL,
+    CATALOG_SEARCH_ROLE,
+    CATALOG_VIRTUAL_HOST,
+)
+from search.planning import index_filters
+from search.planning.conditions import classify_parts, validate_conditions
+from search.planning.predicates import project
+from search.transport.http import HTTPResponse
+from tests.support.dataset_fixtures import (
+    CONDITIONS,
+    IDS,
+    condition_document,
+    formats,
+    report,
+)
+from tests.support.language_fixture import language_bundle, language_report
+from tests.support.sealed_catalog_fixture import evaluate
+
+pytestmark = [pytest.mark.image, pytest.mark.host_search]
+
+INDEX = "fess.20260917120000"
+
+
+class IndexBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        self.doc = {
+            "dataset_id": IDS[0],
+            "url": "https://data.depositar.io/dataset/a",
+            "role": ["Rdepositar_search"],
+            "label": ["catalog"],
+            "virtual_host": ["catalog"],
+            "resource_context": [],
+        }
+        self.bundle = SimpleNamespace(
+            documents=[self.doc],
+            bundle_id="a" * 64,
+            manifest_sha256="b" * 64,
+            expected_inventory_entries=[(self.doc["url"], "a" * 64, "c" * 64)],
+            condition_metadata={IDS[0]: condition_document("2025", "2025")},
+        )
+        self.source = {
+            **self.doc,
+            "depositar_document_sha256": "c" * 64,
+            index_filters.FIELD: index_filters.metadata(
+                self.bundle.condition_metadata[IDS[0]], "a" * 64
+            ),
+        }
+        self.response = {
+            "timed_out": False,
+            "_shards": {"total": 5, "successful": 5, "failed": 0},
+            "hits": {
+                "hits": [
+                    {
+                        "_index": "fess.20260917120000",
+                        "_score": 1.0,
+                        "_source": self.source,
+                    }
+                ]
+            },
+        }
+
+    def check_hits(self, response):
+        return index.validate_hits(
+            response, self.bundle, "fess.20260917120000", CONDITIONS, set()
+        )
+
+    def test_valid_native_hit_and_unknown_are_retained(self):
+        self.assertEqual(self.check_hits(self.response), [(IDS[0], 1.0)])
+        self.bundle.condition_metadata[IDS[0]] = condition_document(None, None)
+        self.source[index_filters.FIELD] = index_filters.metadata(
+            self.bundle.condition_metadata[IDS[0]], "a" * 64
+        )
+        self.assertEqual(len(self.check_hits(self.response)), 1)
+
+    def test_geographic_filter_preserves_unknown_in_both_recall_paths(self):
+        clause = index.area_filter("region:東部")
+        params = {"area_filter": clause}
+        place = {"place": "region:東部"}
+        lexical = retrieval_query(
+            "測站", place, "a" * 64, branch="lexical", **params
+        )
+        vector = retrieval_query(
+            "測站",
+            place,
+            "a" * 64,
+            branch="vector",
+            vector=[1] + [0] * (embedding.DIMENSIONS - 1),
+            **params,
+        )
+        root_filter = lexical["query"]["bool"]["filter"][0]
+        native_filter = vector["query"]["bool"]["must"][0]["nested"]["query"][
+            "knn"
+        ][index_filters.VECTOR_FIELD]["filter"]
+        self.assertEqual(root_filter, native_filter)
+        area = root_filter["bool"]["filter"][-1]["bool"]
+        self.assertEqual(1, area["minimum_should_match"])
+        self.assertEqual(
+            [clause, {"term": {spatial.PROVENANCE: "unknown"}}], area["should"]
+        )
+
+    def test_map_box_uses_worldwide_publisher_shape_intersection(self):
+        key = "bbox:139.5000000,35.5000000,140.0000000,36.0000000"
+        clause = index.area_filter(key)
+        shape = clause["geo_shape"][spatial.FIELD]
+        self.assertEqual("intersects", shape["relation"])
+        self.assertEqual(
+            [
+                [
+                    [139.5, 35.5],
+                    [140, 35.5],
+                    [140, 36],
+                    [139.5, 36],
+                    [139.5, 35.5],
+                ]
+            ],
+            shape["shape"]["coordinates"],
+        )
+        self.assertEqual("Polygon", shape["shape"]["type"])
+        self.assertEqual({"place": key}, validate_conditions({"place": key}))
+
+    def test_county_evidence_only_supports_county_selection(self):
+        key = IDS[0]
+        metadata = {"extent": spatial.UNKNOWN, "inferred_county": "63000"}
+        flat = {
+            spatial.PROVENANCE: "unknown",
+            spatial.INFERRED_COUNTY: "63000",
+        }
+        cases = (
+            ("county:63000", "match", True),
+            ("county:65000", "outside", False),
+            ("county:63000050", "unknown", False),
+            ("near:63000050", "unknown", False),
+            ("region:北部", "unknown", False),
+        )
+        for place, state, match in cases:
+            with self.subTest(place=place):
+                clause = index.area_filter(place)
+                members = index.code_area_members({key: metadata}, place)
+                self.assertEqual(match, evaluate(clause, flat))
+                self.assertEqual(
+                    state, index.place_state(key, metadata, members, place)
+                )
+                query = retrieval_query(
+                    "資料",
+                    {"place": place},
+                    "a" * 64,
+                    branch="lexical",
+                    area_filter=clause,
+                    unknown_area_only=True,
+                )
+                unknown = query["query"]["bool"]["filter"][0]["bool"][
+                    "filter"
+                ][-1]
+                self.assertEqual(state == "unknown", evaluate(unknown, flat))
+        box = "bbox:121.5000000,25.0000000,121.6000000,25.1000000"
+        self.assertNotIn(
+            spatial.INFERRED_COUNTY, json.dumps(index.area_filter(box))
+        )
+        self.assertEqual(
+            "unknown", index.place_state(key, metadata, set(), box)
+        )
+
+    def test_map_box_rejects_bad_bounds_and_crossing_the_antimeridian(self):
+        values = (
+            "179.0000000,-17.0000000,-179.0000000,-16.0000000",
+            "-0.0000000,0.0000000,0.0000000,1.0000000",
+            "139.0000000,30.0000000,150.0000000,31.0000000",
+            "139.0000000,89.0000000,140.0000000,91.0000000",
+            "179.0000000,0.0000000,181.0000000,1.0000000",
+            "nan,0.0000000,1.0000000,1.0000000",
+        )
+        for value in values:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate_conditions({"place": "bbox:" + value})
+
+    def test_geographic_hits_fail_if_known_outside_but_keep_unknown(self):
+        area = {"place": "near:10002"}
+        self.assertEqual(
+            [(IDS[0], 1.0)],
+            index.validate_hits(
+                self.response, self.bundle, INDEX, area, set(), area_ids=set()
+            ),
+        )
+        self.bundle.condition_metadata[IDS[0]]["extent"] = {
+            "provenance": "geometry",
+            "shape": {"type": "Point", "coordinates": [140, 35]},
+        }
+        with self.assertRaisesRegex(ValueError, "index hit violates"):
+            index.validate_hits(
+                self.response, self.bundle, INDEX, area, set(), area_ids=set()
+            )
+
+    def test_trace_observes_prefilter_disagreement_without_returning_hit(self):
+        self.bundle.condition_metadata[IDS[0]] = condition_document(
+            "1995", "1995"
+        )
+        self.source[index_filters.FIELD] = index_filters.metadata(
+            self.bundle.condition_metadata[IDS[0]], "a" * 64
+        )
+        with capture_stages(True) as trace, self.assertRaises(ValueError):
+            self.check_hits(self.response)
+        stages = trace.turn_data()
+        self.assertEqual({IDS[0]: "outside"}, stages["index_filter"])
+        self.assertEqual("index_filter", stages["first_recall_failure"])
+        self.assertEqual("failed", stages["status"]["index_filter"])
+
+    def test_partial_results_are_errors_even_with_valid_hits(self):
+        for key, value in (
+            ("timed_out", True),
+            ("terminated_early", True),
+            ("_shards", {"total": 5, "successful": 4, "failed": 1}),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.check_hits({**self.response, key: value})
+
+    def test_hit_identity_projection_and_acl_drift_are_rejected(self):
+        for field, value in (
+            ("url", "https://evil.invalid"),
+            ("role", ["admin"]),
+            ("depositar_document_sha256", "0" * 64),
+            ("resource_context", None),
+            (index_filters.FIELD, {}),
+        ):
+            changed = copy.deepcopy(self.response)
+            changed["hits"]["hits"][0]["_source"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.check_hits(changed)
+
+    def test_resource_context_must_match_sealed_document(
+        self,
+    ):
+        context = {
+            "resource_id": IDS[1],
+            "name": "Water measurements",
+            "format": "CSV",
+            "url": self.doc["url"] + "/resource/" + IDS[1],
+            "columns": ["station", "temperature"],
+            "excerpt": "",
+        }
+        self.doc["resource_context"] = [context]
+        for value in ([], [{**context, "columns": ["invented"]}], None):
+            changed = copy.deepcopy(self.response)
+            changed["hits"]["hits"][0]["_source"]["resource_context"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.check_hits(changed)
+        changed = copy.deepcopy(self.response)
+        del changed["hits"]["hits"][0]["_source"]["resource_context"]
+        with self.assertRaises(ValueError):
+            self.check_hits(changed)
+        self.source["resource_context"] = [copy.deepcopy(context)]
+        self.assertEqual(self.check_hits(self.response), [(IDS[0], 1.0)])
+
+    def test_native_query_requests_sealed_resource_context(
+        self,
+    ):
+        client = index.IndexClient.__new__(index.IndexClient)
+        client.bundle = self.bundle
+        client.binding = {"index": "fess.20260917120000"}
+        client.origin = "https://opensearch-search:9200"
+        client.transport = object()
+        client.withdrawn = frozenset()
+        with (
+            patch.object(index, "read_secret", return_value="fixture"),
+            patch.object(
+                client, "json_request", return_value=self.response
+            ) as send,
+        ):
+            self.assertEqual(
+                client.retrieve("氣候", CONDITIONS, "lexical", None),
+                [(IDS[0], 1.0)],
+            )
+        self.assertIn("resource_context", send.call_args.args[2]["_source"])
+
+    def test_wrong_physical_index_duplicates_and_nonfinite_scores_rejected(
+        self,
+    ):
+        for field, value in (
+            ("_index", "fess.other"),
+            ("_score", float("nan")),
+        ):
+            changed = copy.deepcopy(self.response)
+            changed["hits"]["hits"][0][field] = value
+            with self.assertRaises(ValueError):
+                self.check_hits(changed)
+        changed = copy.deepcopy(self.response)
+        changed["hits"]["hits"] *= 2
+        with self.assertRaises(ValueError):
+            self.check_hits(changed)
+
+    def test_known_outside_fails_instead_of_being_silently_dropped(self):
+        self.bundle.condition_metadata[IDS[0]] = condition_document(
+            "2000", "2000"
+        )
+        self.source[index_filters.FIELD] = index_filters.metadata(
+            self.bundle.condition_metadata[IDS[0]], "a" * 64
+        )
+        with self.assertRaises(ValueError):
+            self.check_hits(self.response)
+
+    def test_report_binds_query_manifest_conditions_and_backend(self):
+        value = report("氣候", conditions=CONDITIONS)
+        self.assertEqual(
+            len(
+                ValidatedSearch.from_report(
+                    "氣候",
+                    value,
+                    conditions=CONDITIONS,
+                    manifest_sha256="b" * 64,
+                    maximum=20,
+                ).rows
+            ),
+            5,
+        )
+        for field, replacement in (
+            ("conditions", {}),
+            ("manifest_sha256", "a" * 64),
+            ("ranking", "fess-rrf"),
+            ("query_sha256", "0" * 64),
+        ):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                ValidatedSearch.from_report(
+                    "氣候",
+                    {**value, field: replacement},
+                    conditions=CONDITIONS,
+                    manifest_sha256="b" * 64,
+                    maximum=20,
+                )
+
+    def test_report_count_duplicates_and_provenance_rejected(self):
+        value = report("氣候", conditions=CONDITIONS)
+        with self.assertRaises(ValueError):
+            ValidatedSearch.from_report(
+                "氣候",
+                value,
+                conditions=CONDITIONS,
+                manifest_sha256="b" * 64,
+                maximum=1,
+            )
+        for rows in (
+            [value["results"][0]] * 2,
+            [
+                {**row, "searchers": ["default"]}
+                for row in report("氣候")["results"]
+            ],
+            list(reversed(value["results"])),
+        ):
+            with self.assertRaises(ValueError):
+                ValidatedSearch.from_report(
+                    "氣候",
+                    {**value, "results": rows},
+                    conditions=CONDITIONS,
+                    manifest_sha256="b" * 64,
+                    maximum=20,
+                )
+
+    def test_binding_is_bounded_owned_file_not_user_chosen_alias(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "binding"
+            value = {
+                "index": "fess.20260917120000",
+                "manifest_sha256": "b" * 64,
+                "bundle_id": "a" * 64,
+                "projection_schema": index_filters.VERSION,
+            }
+            path.write_text(json.dumps(value))
+            path.chmod(0o600)
+            self.assertEqual(index.load_binding(path, self.bundle), value)
+            for physical in ("fess.search", "*", "fess.20260917120000/_bulk"):
+                path.write_text(json.dumps({**value, "index": physical}))
+                with self.assertRaises(ValueError):
+                    index.load_binding(path, self.bundle)
+            path.write_text("x" * 4097)
+            with self.assertRaises(ValueError):
+                index.load_binding(path, self.bundle)
+
+    def test_invalid_alternates_cannot_reach_network(self):
+        payload = {
+            "query": "air quality",
+            "top_k": 5,
+            "conditions": {},
+            "withdrawn": [],
+        }
+        with patch.object(index, "IndexClient") as client:
+            for alternates in (
+                "空氣品質",
+                ["空氣品質"] * 2,
+                ["空氣品質", "PM2 5", "AQI", "air pollution"],
+                ["PM2.5"],
+                ["air quality"],
+                [1],
+                [""],
+                ["空氣\u200b品質"],
+            ):
+                with (
+                    self.subTest(alternates=alternates),
+                    self.assertRaises(ValueError),
+                ):
+                    index.search({**payload, "alternates": alternates}, None)
+            client.assert_not_called()
+        self.assertEqual(
+            ["空氣品質", "PM2 5"],
+            index.alternate_queries(["空氣品質", "PM2 5"], "air quality"),
+        )
+
+    def test_invalid_payload_cannot_reach_network(self):
+        with patch.object(index, "IndexClient") as client:
+            for payload in (
+                {},
+                {"query": "氣候", "top_k": True, "conditions": CONDITIONS},
+                {
+                    "query": "氣候",
+                    "top_k": 5,
+                    "conditions": {"bbox": [0, 0, 1, 1]},
+                },
+            ):
+                with self.assertRaises(ValueError):
+                    index.search(payload, None)
+            client.assert_not_called()
+
+    def test_embedding_identity_cpu_and_no_truncation(self):
+        client = index.IndexClient.__new__(index.IndexClient)
+        client.embedding_transport = object()
+        self.enterContext(
+            patch.object(
+                index,
+                "service_address",
+                return_value="http://depositarai.test",
+            )
+        )
+        tags = {
+            "models": [
+                {"name": embedding.MODEL, "digest": embedding.MODEL_DIGEST}
+            ]
+        }
+        vectors = [[1.0] * 768, [0.5] * 768]
+        with patch.object(
+            client,
+            "json_request",
+            side_effect=[
+                tags,
+                {"model": embedding.MODEL, "embeddings": vectors},
+            ],
+        ) as send:
+            # Embed each distinct prompt once and keep all ranking forms.
+            results = client.embed(["水質", "water quality", "  水質 "])
+            self.assertEqual([vectors[0], vectors[1], vectors[0]], results)
+            self.assertIsNot(results[0], results[2])
+            payload = send.call_args.args[2]
+            self.assertEqual(
+                [
+                    "task: search result | query: 水質",
+                    "task: search result | query: water quality",
+                ],
+                payload["input"],
+            )
+            self.assertIs(payload["truncate"], False)
+            self.assertEqual(-1, payload["keep_alive"])
+            self.assertEqual(payload["options"]["num_gpu"], 0)
+        with patch.object(
+            client,
+            "json_request",
+            side_effect=[
+                tags,
+                {"model": embedding.MODEL, "embeddings": vectors[:1]},
+            ],
+        ):
+            with self.assertRaises(ValueError):
+                client.embed(["水質", "water quality"])
+        with patch.object(
+            client, "json_request", return_value={"models": []}
+        ) as send:
+            with self.assertRaises(ValueError):
+                client.embed(["水質"])
+            self.assertEqual(send.call_count, 1)
+
+    def test_embedding_transport_uses_the_remaining_retrieval_deadline(self):
+        client = index.IndexClient.__new__(index.IndexClient)
+        self.enterContext(
+            patch.object(
+                index,
+                "service_address",
+                return_value="http://depositarai.test",
+            )
+        )
+        clock = [0.0]
+        bounds = []
+
+        def send(request, *, timeout, max_bytes):
+            bounds.append(timeout)
+            self.assertEqual(2 * 1024**2, max_bytes)
+            if request.url.endswith("/api/tags"):
+                clock[0] += 2.5
+                value = {
+                    "models": [
+                        {
+                            "name": embedding.MODEL,
+                            "digest": embedding.MODEL_DIGEST,
+                        }
+                    ]
+                }
+            else:
+                value = {"model": embedding.MODEL, "embeddings": [[1.0] * 768]}
+            return SimpleNamespace(
+                status=200, url=request.url, body=json.dumps(value).encode()
+            )
+
+        client.embedding_transport = SimpleNamespace(send=send)
+        with patch.object(
+            backend_contract,
+            "time",
+            SimpleNamespace(monotonic=lambda: clock[0]),
+        ):
+            deadline = backend_contract.CallDeadline(3)
+            self.assertEqual(
+                [[1.0] * 768], deadline.run(client.embed, ["水質"])
+            )
+            self.assertEqual([3, 0.5], bounds)
+            bounds.clear()
+            with self.assertRaises(backend_contract.BackendTimeout):
+                backend_contract.CallDeadline(2).run(client.embed, ["水質"])
+            self.assertEqual([2], bounds)
+
+    def test_cards_use_sealed_coverage_without_index_or_query_date_inference(
+        self,
+    ):
+        # Declared dates win even over a title naming a period; a title
+        # period stands in only when no date is declared.
+        coverage = (
+            ("2020", "2025", "2030 年氣候資料", "complete"),
+            ("2024-2", "2024-02-29", "2030 年氣候資料", "complete"),
+            ("2024", None, "114年5月氣候資料", "partial"),
+            (None, None, "氣候資料", "absent"),
+            ("2024-02-30", "2024", "2030 年氣候資料", "invalid"),
+        )
+        titled = (
+            ("鳥類監測-114年5月", ("2025-05", "2025-05")),
+            ("(108~109年度)氣候資料", ("2019", "2020")),
+        )
+        dated = [(start, end, title) for start, end, title, _ in coverage]
+        dated += [(None, None, title) for title, _ in titled]
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        source = base / "datasets.jsonl"
+        records = [
+            {
+                "id": IDS[number],
+                "name": f"coverage-{number}",
+                "private": False,
+                "state": "active",
+                "type": "dataset",
+                "title": title,
+                "start_time": start,
+                "end_time": end,
+                "created_time": "2010",
+                "metadata_created": "2026-01-01T00:00:00",
+                "metadata_modified": "2026-01-02T00:00:00",
+            }
+            for number, (start, end, title) in enumerate(dated)
+        ]
+        source.write_text(
+            "".join(json.dumps(record) + "\n" for record in records)
+        )
+        source.chmod(0o600)
+        output = base / "bundles"
+        output.mkdir(mode=0o700)
+        built = builder.build_bundle(source, output)
+        bundle_path = Path(built["bundle_path"])
+        for artifact in bundle_path.iterdir():
+            self.addCleanup(artifact.chmod, 0o600)
+        self.addCleanup(bundle_path.chmod, 0o700)
+        bundle = CatalogBundle.load(
+            bundle_path, expected_manifest_sha256=built["manifest_sha256"]
+        )
+        by_id = {row["dataset_id"]: row for row in bundle.documents}
+        self.assertTrue(
+            all("temporal_coverage" not in row for row in by_id.values())
+        )
+        fused = [
+            SimpleNamespace(id=identifier, score=1 / rank)
+            for rank, identifier in enumerate(by_id, 1)
+        ]
+        branches = {name: set(by_id) for name in ("lexical", "vector")}
+        pipeline = SimpleNamespace(
+            retrieve_with_embedding=lambda *_args: (fused, branches, False)
+        )
+        client = SimpleNamespace(by_id=by_id)
+        with (
+            patch.object(index, "IndexClient", return_value=client),
+            patch.dict(
+                sys.modules, {"search.api.retrieval.pipeline": pipeline}
+            ),
+        ):
+            result = index.search(
+                {
+                    "query": "找 2040 年氣候",
+                    "top_k": len(records),
+                    "conditions": {},
+                    "withdrawn": [],
+                },
+                SimpleNamespace(
+                    bundle_path=bundle_path,
+                    manifest_sha256=built["manifest_sha256"],
+                ),
+            )
+        cards = ValidatedSearch.from_report(
+            "找 2040 年氣候",
+            result,
+            conditions={},
+            manifest_sha256=built["manifest_sha256"],
+            maximum=len(records),
+        ).cards()
+        expected = [
+            {
+                "start": start,
+                "end": end,
+                "status": status,
+                "source": "metadata",
+            }
+            for start, end, _, status in coverage
+        ] + [
+            {
+                "start": start,
+                "end": end,
+                "status": "complete",
+                "source": "title",
+            }
+            for _, (start, end) in titled
+        ]
+        by_card = {card["dataset_id"]: card for card in cards}
+        for number, coverage_shown in enumerate(expected):
+            card = by_card[IDS[number]]
+            self.assertEqual(card["temporal_coverage"], coverage_shown)
+            self.assertEqual(card["metadata_modified"], "2026-01-02T00:00:00")
+
+
+class WithdrawnRecallTests(unittest.TestCase):
+    """Both recall branches exclude withdrawn datasets in the index query.
+
+    A stand-in OpenSearch applies each request's own filters to forty
+    ranked documents and returns the best ``size`` that pass, as an
+    efficient kNN filter and the outer filter do.
+    """
+
+    def setUp(self):
+        documents, metadata, self.indexed = [], {}, []
+        for number in range(1, 41):
+            identifier = f"00000000-0000-4000-8000-{number:012d}"
+            url = f"https://data.depositar.io/dataset/ranked-{number}"
+            documents.append(
+                {
+                    "dataset_id": identifier,
+                    "url": url,
+                    "role": [CATALOG_SEARCH_ROLE],
+                    "label": [CATALOG_LABEL],
+                    "virtual_host": [CATALOG_VIRTUAL_HOST],
+                    "resource_context": [],
+                }
+            )
+            metadata[identifier] = condition_document("2025", "2025")
+            projected = index_filters.metadata(metadata[identifier], "a" * 64)
+            fields = {
+                index_filters.FIELD + "." + key: value
+                for key, value in projected.items()
+            }
+            source = {
+                **documents[-1],
+                "depositar_document_sha256": "c" * 64,
+                index_filters.FIELD: projected,
+            }
+            flat = {
+                "_id": identifier,
+                "url": url,
+                "role": CATALOG_SEARCH_ROLE,
+                "label": CATALOG_LABEL,
+                "virtual_host": CATALOG_VIRTUAL_HOST,
+                **fields,
+            }
+            self.indexed.append((flat, source))
+        self.bundle = SimpleNamespace(
+            documents=documents,
+            bundle_id="a" * 64,
+            manifest_sha256="b" * 64,
+            expected_inventory_entries=[
+                (row["url"], "a" * 64, "c" * 64) for row in documents
+            ],
+            condition_metadata=metadata,
+        )
+        self.ids = [row["dataset_id"] for row in documents]
+
+    def opensearch(self, _transport, _url, body, *, authorization):
+        outer = body["query"]["bool"]["filter"][0]
+        nested = body["query"]["bool"]["must"][0].get("nested")
+        inner = (
+            nested["query"]["knn"][index_filters.VECTOR_FIELD]["filter"]
+            if nested
+            else outer
+        )
+        passed = [
+            source
+            for flat, source in self.indexed
+            if evaluate(inner, flat) and evaluate(outer, flat)
+        ]
+        index_name = _url.split("/")[-2] if _url else INDEX
+        return self.response(passed[: body["size"]], index_name=index_name)
+
+    @staticmethod
+    def response(sources, *, index_name=INDEX):
+        return {
+            "timed_out": False,
+            "_shards": {"total": 1, "successful": 1, "failed": 0},
+            "hits": {
+                "hits": [
+                    {
+                        "_index": index_name,
+                        "_score": 1.0 / rank,
+                        "_source": source,
+                    }
+                    for rank, source in enumerate(sources, 1)
+                ]
+            },
+        }
+
+    def client(self, withdrawn):
+        client = index.IndexClient.__new__(index.IndexClient)
+        client.bundle = self.bundle
+        client.binding = {"index": INDEX}
+        client.origin = "https://opensearch-search:9200"
+        client.transport = object()
+        client.withdrawn = frozenset(withdrawn)
+        return client
+
+    def recall(self, client, branch):
+        vector = [0.1] * 768 if branch == "vector" else None
+        with (
+            patch.object(index, "read_secret", return_value="fixture"),
+            patch.object(client, "json_request", side_effect=self.opensearch),
+        ):
+            hits = client.retrieve("氣候", {}, branch, vector)
+        return [identifier for identifier, _ in hits]
+
+    def test_withdrawn_top_documents_leave_every_slot_to_eligible_ones(self):
+        # The twenty best-ranked documents fill a whole request.
+        for name in (INDEX, catalog_index(self.bundle.bundle_id)):
+            client = self.client(self.ids[:20])
+            client.binding["index"] = name
+            for branch in ("lexical", "vector"):
+                with self.subTest(index=name, branch=branch):
+                    self.assertEqual(
+                        self.ids[20:], self.recall(client, branch)
+                    )
+
+    def area_client(self, unknown, inside):
+        self.indexed = self.indexed[: unknown + inside]
+        for flat, _ in self.indexed[:unknown]:
+            flat[spatial.PROVENANCE] = "unknown"
+        members = self.ids[unknown : unknown + inside]
+        for (flat, _), member in zip(
+            self.indexed[unknown:], members, strict=True
+        ):
+            flat[spatial.TOWNSHIPS] = ["65000100"]
+            flat[spatial.PROVENANCE] = "inferred_region"
+            self.bundle.condition_metadata[member]["extent"] = {
+                "provenance": "inferred_region",
+                "codes": ("65000100",),
+            }
+        client = self.client(())
+        client.area_ids = set(members)
+        client.area_filter = index.area_filter("region:北部")
+        return client
+
+    def test_both_branches_recall_a_match_behind_twenty_unknown_hits(self):
+        client = self.area_client(unknown=20, inside=1)
+        for branch in ("lexical", "vector"):
+            with self.subTest(branch=branch):
+                self.assertEqual(self.ids[:21], self.recall(client, branch))
+
+    def test_fusion_reserves_area_matches_at_small_limits(self):
+        from search.api.retrieval import pipeline
+
+        client = self.area_client(unknown=20, inside=10)
+        for inside in (1, 10):
+            with (
+                patch.object(self, "indexed", self.indexed[: 20 + inside]),
+                patch.object(
+                    client, "_search", side_effect=self.search_response
+                ),
+            ):
+                for limit, reserve in (
+                    (1, 1),
+                    (5, 2),
+                    (10, 3),
+                    (20, 5),
+                    (40, 10),
+                ):
+                    fused, _ = pipeline.retrieve(
+                        client,
+                        ["降雨"],
+                        {"place": "region:北部"},
+                        [[0.1] * 768],
+                        limit,
+                    )
+                    kept = min(inside, reserve)
+                    with self.subTest(inside=inside, limit=limit):
+                        self.assertEqual(
+                            self.ids[: min(limit - kept, 20)]
+                            + self.ids[20 : 20 + kept],
+                            [hit.id for hit in fused],
+                        )
+
+    def test_fusion_keeps_the_unknown_hit_ahead_of_twenty_in_area_hits(self):
+        from search.api.retrieval import pipeline
+
+        client = self.area_client(unknown=1, inside=20)
+        with patch.object(client, "_search", side_effect=self.search_response):
+            for limit in (5, 10, 20, 40):
+                with self.subTest(limit=limit):
+                    fused, branches = pipeline.retrieve(
+                        client,
+                        ["降雨"],
+                        {"place": "region:北部"},
+                        [[0.1] * 768],
+                        limit,
+                    )
+                    self.assertEqual(
+                        self.ids[: min(limit, 21)], [hit.id for hit in fused]
+                    )
+                    self.assertEqual(self.ids[:21], branches["lexical"])
+                    self.assertEqual(self.ids[:21], branches["vector"])
+
+    def test_map_recall_keeps_unknown_and_inside_hits_separately(self):
+        client = self.area_client(unknown=2, inside=20)
+        client.map_area = True
+        for branch in ("lexical", "vector"):
+            with self.subTest(branch=branch):
+                self.assertEqual(self.ids[:12], self.recall(client, branch))
+
+    def test_supplemental_failure_keeps_all_twenty_primary_area_hits(self):
+        client = self.area_client(unknown=0, inside=20)
+        started = Event()
+
+        def search(body):
+            filters = body["query"]["bool"]["filter"][0]["bool"]["filter"]
+            if client.area_filter in filters:
+                started.set()
+                raise failure
+            self.assertTrue(started.wait(2))
+            return self.search_response(body)
+
+        for failure in (TimeoutError("supplemental recall"), OSError("index")):
+            started.clear()
+            with (
+                self.subTest(error=type(failure).__name__),
+                capture_stages(True) as trace,
+                patch.object(client, "_search", side_effect=search) as mock,
+            ):
+                hits = client.retrieve(
+                    "降雨", {"place": "region:北部"}, "lexical", None
+                )
+                self.assertEqual(self.ids[:20], [key for key, _ in hits])
+                self.assertEqual(2, mock.call_count)
+                self.assertEqual(
+                    1, trace.turn_data()["supplemental_recall_failures"]
+                )
+
+    def search_response(self, body):
+        return self.opensearch(None, None, body, authorization="fixture")
+
+    def test_four_slow_query_forms_fit_the_retrieval_deadline(self):
+        from search.api.retrieval import pipeline
+
+        def slow_search(body):
+            sleep(1.7)
+            return self.search_response(body)
+
+        area_client = self.area_client(unknown=20, inside=1)
+        queries = ["rain", "rainfall", "降雨", "雨量"]
+        elapsed = []
+        for client, expected_calls in (
+            (self.client(()), 8),
+            (area_client, 16),
+        ):
+            with patch.object(
+                client, "_search", side_effect=slow_search
+            ) as mock:
+                start = monotonic()
+                backend_contract.CallDeadline(backend.RETRIEVAL_TIMEOUT_S).run(
+                    pipeline.retrieve,
+                    client,
+                    queries,
+                    {},
+                    [[0.1] * 768] * 4,
+                    40,
+                )
+                elapsed.append(monotonic() - start)
+            self.assertEqual(expected_calls, mock.call_count)
+        ordinary, area = elapsed
+        self.assertLess(area, backend.RETRIEVAL_TIMEOUT_S)
+        self.assertLessEqual(area, 1.2 * ordinary)
+        print(f"Recall latency: ordinary={ordinary:.2f}s, area={area:.2f}s")
+
+    def test_optional_recall_cannot_consume_primary_deadline(self):
+        release = Event()
+        from search.api.retrieval import pipeline
+
+        client = self.area_client(unknown=1, inside=1)
+
+        def recall(query, conditions, branch, vector, *, in_area_only=False):
+            if in_area_only:
+                release.wait(3)
+                return [(self.ids[1], 1.0)]
+            return [(self.ids[0], 2.0)]
+
+        with patch.object(client, "_recall", side_effect=recall):
+            self.addCleanup(release.set)
+            fused, branches = backend_contract.CallDeadline(1).run(
+                pipeline.retrieve,
+                client,
+                ["rain"],
+                {"place": "region:北部"},
+                [[0.1] * 768],
+                2,
+            )
+            self.assertIn(self.ids[0], [hit.id for hit in fused])
+            self.assertEqual([self.ids[0]], branches["vector"])
+
+    def test_valid_vector_request_fits_with_area_and_withdrawals(self):
+        urls = []
+        for number in range(3530):
+            package = {
+                "id": f"00000000-0000-4000-8000-{number:012d}",
+                "name": f"{number:04d}" + "a" * 252,
+                "title": "Fixture",
+                "private": False,
+                "state": "active",
+                "type": "dataset",
+                "resources": [],
+            }
+            _, url, _ = normalize_package(package, {})
+            urls.append(url)
+        identifiers = [
+            f"00000000-0000-4000-8000-{number:012d}"
+            for number in range(len(urls))
+        ]
+        self.bundle.documents = [
+            {"dataset_id": identifier, "url": url}
+            for identifier, url in zip(identifiers, urls, strict=True)
+        ]
+        client = self.client(identifiers)
+        client.binding = {"index": catalog_index(self.bundle.bundle_id)}
+        origin = "https://index.example.test/_search"
+        transport = Mock()
+        transport.send.return_value = HTTPResponse(
+            200, (), json.dumps(self.response([])).encode(), origin
+        )
+
+        def search(body):
+            return embedding.json_request(transport, origin, body, timeout=1)
+
+        key = "radius:121.5000000,25.0500000,50.000000"
+        vector = [0.00123456789] * 768
+        with patch.object(client, "_search", side_effect=search) as request:
+            self.assertEqual([], client.retrieve("rain", {}, "vector", vector))
+            client.area_filter = index.area_filter(key)
+            self.assertEqual(
+                [],
+                client.retrieve("rain", {"place": key}, "vector", vector),
+            )
+        outer = request.call_args.args[0]["query"]["bool"]
+        expected = [{"ids": {"values": identifiers}}]
+        self.assertEqual(expected, outer["filter"][0]["bool"]["must_not"])
+        knn = outer["must"][0]["nested"]["query"]["knn"]
+        inner = knn[index_filters.VECTOR_FIELD]["filter"]["bool"]
+        self.assertEqual(expected, inner["must_not"])
+
+    def test_capped_circle_request_with_a_hundred_withdrawn_urls(self):
+        client = self.client(range(100))
+        client.bundle.documents = [
+            {
+                "dataset_id": i,
+                "url": f"https://example.test/dataset/ranked-{i:04}",
+            }
+            for i in range(100)
+        ]
+        key = spatial.coordinate_area(121.5, 25.05, 500)
+        self.assertEqual("radius:121.5000000,25.0500000,50.000000", key)
+        client.area_filter = index.area_filter(key)
+        with patch.object(
+            client, "_search", return_value=self.response([])
+        ) as mock:
+            client.retrieve(
+                "降雨", {"place": key}, "vector", [0.00123456789] * 768
+            )
+        body = mock.call_args.args[0]
+        terms = body["query"]["bool"]["filter"][0]["bool"]["must_not"]
+        self.assertEqual(100, len(terms[0]["terms"]["url"]))
+        self.assertLessEqual(
+            len(json.dumps(body, allow_nan=False).encode()), 50_000
+        )
+
+    def test_ids_outside_the_bundle_change_nothing(self):
+        stranger = "00000000-0000-4000-8000-999999999999"
+        for withdrawn in ((), (stranger,)):
+            with self.subTest(withdrawn=withdrawn):
+                self.assertEqual(
+                    self.ids[:20],
+                    self.recall(self.client(withdrawn), "lexical"),
+                )
+
+    def test_a_withdrawn_hit_fails_instead_of_being_dropped(self):
+        response = self.response([source for _, source in self.indexed[:3]])
+        with self.assertRaises(ValueError):
+            index.validate_hits(
+                response, self.bundle, INDEX, {}, frozenset(self.ids[1:2])
+            )
+        self.assertEqual(
+            self.ids[:3],
+            [
+                identifier
+                for identifier, _ in index.validate_hits(
+                    response, self.bundle, INDEX, {}, frozenset()
+                )
+            ],
+        )
+
+    def test_a_full_withdrawal_list_fits_one_worker_request(self):
+        withdrawn = [
+            f"00000000-0000-4000-8000-{n:012d}"
+            for n in range(eligibility.MAX_DATASETS)
+        ]
+        encoded = backend._bounded(
+            {
+                "query": "氣候",
+                "top_k": 20,
+                "conditions": {},
+                "withdrawn": withdrawn,
+            }
+        )
+        self.assertLess(len(encoded), backend.MAX_WORKER_BYTES)
+        self.assertEqual(
+            eligibility.MAX_DATASETS, len(index.withdrawn_ids(withdrawn))
+        )
+
+    def test_search_passes_valid_withdrawn_ids_to_the_index_client(self):
+        payload = {
+            "query": "氣候",
+            "top_k": 5,
+            "conditions": {},
+            "withdrawn": [self.ids[1], self.ids[0]],
+        }
+        settings = SimpleNamespace(
+            bundle_path=Path("/catalog"), manifest_sha256="b" * 64
+        )
+        with (
+            patch.object(index, "sealed_bundle", return_value=self.bundle),
+            patch.object(
+                index, "IndexClient", side_effect=RuntimeError
+            ) as client,
+        ):
+            with self.assertRaises(RuntimeError):
+                index.search(payload, settings)
+            client.assert_called_once_with(
+                self.bundle, frozenset(self.ids[:2])
+            )
+            client.reset_mock()
+            for withdrawn in (
+                None,
+                (self.ids[0],),
+                [self.ids[0]] * 2,
+                [self.ids[0][:-1] + "A"],
+                [1],
+                ["00000000-0000-4000-8000-%012d" % n for n in range(10001)],
+            ):
+                with (
+                    self.subTest(withdrawn=str(withdrawn)[:60]),
+                    self.assertRaises(ValueError),
+                ):
+                    index.search({**payload, "withdrawn": withdrawn}, settings)
+            with self.assertRaises(ValueError):
+                index.search(
+                    {k: v for k, v in payload.items() if k != "withdrawn"},
+                    settings,
+                )
+            client.assert_not_called()
+
+
+class LanguageIndexTests(unittest.TestCase):
+    def test_cards_keep_published_and_inferred_language_separate(self):
+        built = language_bundle()
+        self.addCleanup(built.close)
+        payload = {
+            "query": "水質資料",
+            "top_k": 8,
+            "conditions": {},
+            "withdrawn": [],
+        }
+        found = ValidatedSearch.from_report(
+            payload["query"],
+            language_report(built, payload),
+            conditions={},
+            manifest_sha256=built.manifest_sha256,
+            maximum=8,
+        )
+        self.assertEqual(
+            [
+                (None, "zho"),
+                (["zho"], None),
+                (["eng", "nld"], None),
+                (None, None),
+                (None, "eng"),
+                (None, None),
+                (None, None),
+                (None, None),
+            ],
+            [
+                (card.get("language"), card.get("inferred_language"))
+                for card in found.cards()
+            ],
+        )
+
+    def test_built_language_projection_and_api_cards(self):
+        built = language_bundle()
+        self.addCleanup(built.close)
+        rows = built.bundle.condition_metadata
+        chinese, declared, override, unknown, english, *mixed = rows
+        self.assertEqual(
+            ["zho", None, None, None, "eng", None, None, None],
+            [row.get("inferred_language") for row in rows.values()],
+        )
+        self.assertEqual(
+            {"zho", "eng", "nld"}, built.bundle.condition_values["language"]
+        )
+        for key, expected in (
+            (declared, b'["zho"]'),
+            (override, b'["eng","nld"]'),
+        ):
+            projected = index_filters.metadata(
+                rows[key], built.bundle.bundle_id
+            )
+            self.assertEqual(
+                expected,
+                json.dumps(
+                    projected["language"], separators=(",", ":")
+                ).encode(),
+            )
+            self.assertIsNone(projected["inferred_language"])
+        self.assertEqual([], project(rows[chinese])["language"])
+
+        conditions = {"language": formats(["zho"], exclude=["nld"])}
+        payload = {
+            "query": "水質資料",
+            "top_k": 8,
+            "conditions": conditions,
+            "withdrawn": [],
+        }
+        value = language_report(built, payload)
+        found = ValidatedSearch.from_report(
+            payload["query"],
+            value,
+            conditions=conditions,
+            manifest_sha256=built.manifest_sha256,
+            maximum=8,
+        )
+        self.assertEqual(
+            [chinese, declared, unknown, *mixed],
+            [row["dataset_id"] for row in found.rows],
+        )
+        for i, row in enumerate(found.cards()):
+            parts = classify_parts(
+                project(rows[row["dataset_id"]]), conditions
+            )
+            state = "match" if i < 2 else "unknown"
+            self.assertEqual({"language": state}, parts)
+            self.assertEqual(
+                "zho" if i == 0 else None, row.get("inferred_language")
+            )
+
+        payload["conditions"] = {"language": formats(exclude=["zho"])}
+        rows = language_report(built, payload)["results"]
+        self.assertEqual(
+            [override, unknown, english, *mixed],
+            [row["dataset_id"] for row in rows],
+        )
+
+
+class IndexPipelineTests(unittest.TestCase):
+    def test_empty_time_format_and_combined_searches_use_the_same_pipeline(
+        self,
+    ):
+        row = report("氣候", count=1)["results"][0]
+        context = {
+            "resource_id": IDS[1],
+            "name": "Observations",
+            "format": "CSV",
+            "url": row["url"] + "/resource/" + IDS[1],
+            "columns": ["temperature", "precipitation"],
+            "excerpt": "",
+        }
+        row["resource_context"] = (
+            MappingProxyType(
+                {**context, "columns": tuple(context["columns"])}
+            ),
+        )
+        for field in ("tags", "groups", "resource_formats"):
+            row[field] = tuple(row[field])
+        row = MappingProxyType(row)
+        bundle = SimpleNamespace(
+            manifest_sha256="b" * 64,
+            condition_metadata={
+                row["dataset_id"]: condition_document("2020", "2025")
+            },
+        )
+        for conditions in (
+            {},
+            CONDITIONS,
+            {"formats": formats(["CSV"])},
+            {**CONDITIONS, "formats": formats(["CSV"], exclude=["ZIP"])},
+        ):
+            calls = []
+
+            class Client:
+                by_id = MappingProxyType({row["dataset_id"]: row})
+
+                def embed(self, queries):
+                    self.queries = queries
+                    return [[1.0] * 768 for _ in queries]
+
+                def retrieve(self, query, received_conditions, branch, vector):
+                    calls.append((query, received_conditions, branch, vector))
+                    return [(row["dataset_id"], 1.0)]
+
+            with (
+                self.subTest(conditions=conditions),
+                patch.object(index, "sealed_bundle", return_value=bundle),
+                patch.object(
+                    index, "catalog_display_metadata", return_value={}
+                ),
+                patch.object(index, "IndexClient", return_value=Client()),
+            ):
+                result = index.search(
+                    {
+                        "query": "氣候",
+                        "top_k": 1,
+                        "conditions": conditions,
+                        "withdrawn": [],
+                    },
+                    SimpleNamespace(
+                        bundle_path=Path("/catalog"), manifest_sha256="b" * 64
+                    ),
+                )
+                found = ValidatedSearch.from_report(
+                    "氣候",
+                    result,
+                    conditions=conditions,
+                    manifest_sha256="b" * 64,
+                    maximum=1,
+                )
+                self.assertEqual(
+                    [row["dataset_id"]], [r["dataset_id"] for r in found.rows]
+                )
+                self.assertCountEqual(
+                    [("氣候", "lexical"), ("氣候", "vector")],
+                    [(call[0], call[2]) for call in calls],
+                )
+                self.assertTrue(all(call[1] == conditions for call in calls))
+                self.assertEqual(
+                    ["opensearch-bm25", "opensearch-knn"],
+                    found.rows[0]["searchers"],
+                )
+                self.assertEqual(
+                    found.cards()[0]["resource_context"], [context]
+                )
+                observed = result["results"][0]
+                for field in ("tags", "groups", "resource_formats"):
+                    self.assertIs(type(observed[field]), list)
+                    self.assertEqual(observed[field], list(row[field]))
+                    observed[field].append("changed after retrieval")
+                    self.assertEqual(tuple(observed[field][:-1]), row[field])
+                observed["resource_context"][0]["columns"].clear()
+                self.assertEqual(
+                    row["resource_context"][0]["columns"],
+                    tuple(context["columns"]),
+                )
+                self.assertEqual(
+                    found.cards()[0]["resource_context"], [context]
+                )
+
+    def test_alternates_search_both_branches_and_add_their_hits(self):
+        # The Chinese row is found only by the Chinese form's keywords.
+        rows = report("air quality", count=2)["results"]
+        rows[1].update(title="空氣品質監測", notes="測站逐時空氣品質。")
+        for value in rows:
+            value["resource_context"] = ()
+        by_id = {
+            value["dataset_id"]: MappingProxyType(value) for value in rows
+        }
+        bundle = SimpleNamespace(
+            manifest_sha256="b" * 64,
+            condition_metadata={key: condition_document() for key in by_id},
+        )
+        calls = []
+
+        class Client:
+            def embed(self, queries):
+                calls.append(("embed", tuple(queries)))
+                return [[float(i)] * 768 for i in range(len(queries))]
+
+            def retrieve(self, query, conditions, branch, vector):
+                calls.append((query, branch, vector and vector[0]))
+                if query == "空氣品質" and branch == "lexical":
+                    return [(rows[1]["dataset_id"], 3.0)]
+                return (
+                    []
+                    if query == "空氣品質"
+                    else [(rows[0]["dataset_id"], 1.0)]
+                )
+
+        client = Client()
+        client.by_id = by_id
+        with (
+            patch.object(index, "sealed_bundle", return_value=bundle),
+            patch.object(index, "catalog_display_metadata", return_value={}),
+            patch.object(index, "IndexClient", return_value=client),
+        ):
+            result = index.search(
+                {
+                    "query": "air quality",
+                    "top_k": 20,
+                    "conditions": {},
+                    "withdrawn": [],
+                    "alternates": ["空氣品質"],
+                },
+                SimpleNamespace(
+                    bundle_path=Path("/catalog"), manifest_sha256="b" * 64
+                ),
+            )
+        self.assertCountEqual(
+            [
+                ("embed", ("air quality", "空氣品質")),
+                ("air quality", "lexical", None),
+                ("air quality", "vector", 0.0),
+                ("空氣品質", "lexical", None),
+                ("空氣品質", "vector", 1.0),
+            ],
+            calls,
+        )
+        # The envelope still identifies the user's own query.
+        found = ValidatedSearch.from_report(
+            "air quality",
+            result,
+            conditions={},
+            manifest_sha256="b" * 64,
+            maximum=20,
+        )
+        self.assertEqual(
+            [rows[0]["dataset_id"], rows[1]["dataset_id"]],
+            [value["dataset_id"] for value in found.rows],
+        )
+        self.assertEqual(
+            [["opensearch-bm25", "opensearch-knn"], ["opensearch-bm25"]],
+            [value["searchers"] for value in found.rows],
+        )

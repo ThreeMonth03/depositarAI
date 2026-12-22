@@ -26,8 +26,7 @@ k3s-refresh = "search.operations.deployment.k3s_refresh:main"
 
 [tool.basedpyright]
 include = ["search", "scripts"]
-exclude = ["search/tests", "**/__pycache__"]
-ignore = ["search/tests"]
+exclude = ["**/__pycache__"]
 pythonVersion = "3.13"
 pythonPlatform = "Linux"
 typeCheckingMode = "basic"
@@ -49,7 +48,6 @@ exclude = [
     "search.index*",
     "search.models*",
     "search.secrets*",
-    "search.tests*",
 ]
 
 [tool.importlinter]
@@ -105,7 +103,7 @@ ignore_imports = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "search/tests"]
+testpaths = ["tests"]
 addopts = "--strict-config --strict-markers -p no:cacheprovider"
 xfail_strict = true
 filterwarnings = [
@@ -152,5 +150,4 @@ source = ["."]
 
 [tool.coverage.report]
 include = ["search/**", "scripts/**"]
-omit = ["search/tests/**"]
 include_namespace_packages = true

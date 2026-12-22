@@ -30,6 +30,7 @@ from scripts.ci import (
     python_audit,
     python_size,
 )
+from scripts.ci.duplication import renamed_paths
 from scripts.ci.exception_debt import debt_keys, exact, require
 from scripts.ci.exception_registry import (
     DEBT,
@@ -328,9 +329,13 @@ def baseline(
         yield Entry(f"{path} {key}".strip(), source.issue, count=visible_count)
     if base:
         previous = Counter()
-        blob = repo.git("show", f"{base}:{source.path}")
+        moved = renamed_paths(repo.root, base)
+        old_names = {new: old for old, new in moved.items()}
+        blob = repo.git(
+            "show", f"{base}:{old_names.get(source.path, source.path)}"
+        )
         for path, key, count in debt_keys(source.name, blob):
-            previous[path, key] += count
+            previous[moved.get(path, path), key] += count
         added = current - previous
         if added:
             require(
@@ -594,8 +599,6 @@ def scope_keys(name: str, text: str) -> list[str]:
     if name == "eslint-scope":
         (ignore,) = re.findall(r"\bignores:\s*\[([^\]]*)\]", text)
         return json.loads(f"[{ignore}]")
-    if name == "basedpyright-scope":
-        return tomllib.loads(text)["tool"]["basedpyright"]["ignore"]
     if name == "typescript-scope":
         return (
             ["skipLibCheck"]
@@ -626,7 +629,6 @@ def policy_entries(repo: Repository, source: Source) -> Iterator[Entry]:
             "yamllint-scope",
             "eslint-scope",
             "knip-scope",
-            "basedpyright-scope",
             "vulture",
         }:
             verify_scope(repo, source.name, key)
@@ -810,7 +812,6 @@ def entries_for(
     require(
         name
         in {
-            "basedpyright-scope",
             "dependabot-description",
             "eslint-scope",
             "hadolint",

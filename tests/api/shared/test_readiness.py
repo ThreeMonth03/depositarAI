@@ -1,0 +1,540 @@
+"""Readiness is bounded/cached and never treats liveness as backend proof."""
+
+import asyncio
+import copy
+import json
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, call, patch
+
+import pytest
+
+from search.api import worker
+from search.api.conversation.app import create_app
+from search.api.shared import catalog
+from search.api.shared.admission import Busy
+from search.api.shared.backend import BackendFailure
+from search.api.shared.config import Settings
+from search.api.shared.readiness import CACHE_SECONDS, BackendReadiness
+from search.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from search.reranker.contract import MODEL_REVISION
+from tests.support.asgi_client import ASGITestClient
+from tests.support.dataset_fixtures import KEY, formats, report
+from tests.support.language_fixture import language_bundle
+
+pytestmark = [pytest.mark.image, pytest.mark.host_search]
+
+
+class Backend:
+    def __init__(self):
+        self.calls = []
+        self.result = {"ready": True, "documents": 5}
+        self.hook = lambda: None
+
+    async def call(self, operation, payload, timeout):
+        self.calls.append((operation, payload, timeout))
+        self.hook()
+        if isinstance(self.result, Exception):
+            raise self.result
+        return copy.deepcopy(self.result)
+
+
+class ReadinessTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.tick = 0
+        self.backend = Backend()
+        self.readiness = BackendReadiness(
+            self.backend, clock=lambda: self.tick
+        )
+
+    async def test_positive_cache_expires_and_does_not_mutate(self):
+        first = await self.readiness.check()
+        first["documents"] = 1
+        self.tick = 29
+        self.assertEqual(5, (await self.readiness.check())["documents"])
+        self.assertEqual([("ready", {}, 25)], self.backend.calls)
+        self.tick = 30
+        await self.readiness.check()
+        self.assertEqual(2, len(self.backend.calls))
+
+    async def test_invalid_result_is_not_cached_or_returned(self):
+        for value in (
+            None,
+            [],
+            {"ready": True},
+            {"ready": 1, "documents": 5},
+            {"ready": False, "documents": 5},
+            {"ready": True, "documents": True},
+            {"ready": True, "documents": 0},
+            {"ready": True, "documents": 10001},
+            {"ready": True, "documents": 5, "reranker_ready": 1},
+            {"ready": True, "documents": 5, "secret": "do not echo"},
+        ):
+            self.backend.result = value
+            with (
+                self.subTest(value=type(value).__name__),
+                self.assertRaisesRegex(
+                    BackendFailure,
+                    "invalid readiness result$",
+                ),
+            ):
+                await self.readiness.check()
+        self.assertIsNone(self.readiness._value)
+
+    async def test_failure_releases_slot_and_next_call_can_succeed(self):
+        self.backend.result = BackendFailure("internal failure")
+        with self.assertRaises(BackendFailure):
+            await self.readiness.check()
+        self.assertEqual(0, self.readiness.slots.used)
+        self.backend.result = {"ready": True, "documents": 5}
+        self.assertTrue((await self.readiness.check())["ready"])
+
+    async def test_overload_waits_briefly_then_does_not_run_backend(self):
+        with patch("search.api.shared.readiness.WAIT_SECONDS", 0.01):
+            async with self.readiness.slots.claim():
+                with self.assertRaises(Busy):
+                    await self.readiness.check()
+        self.assertEqual([], self.backend.calls)
+        self.assertEqual([], list(self.readiness.slots._first))
+
+    async def test_check_runs_after_the_running_turn_and_shares_its_result(
+        self,
+    ):
+        release, entered = asyncio.Event(), asyncio.Event()
+
+        async def turn():
+            async with self.readiness.slots.claim("a"):
+                entered.set()
+                await release.wait()
+
+        running = asyncio.create_task(turn())
+        await asyncio.wait_for(entered.wait(), 2)
+        waiting = asyncio.create_task(self.readiness.check())
+        await asyncio.sleep(0)
+        self.assertEqual([], self.backend.calls)
+        release.set()
+        self.assertTrue((await asyncio.wait_for(waiting, 2))["ready"])
+        await running
+        # A check queued behind another one reuses its fresh result.
+        second_release = asyncio.Event()
+        original = self.backend.call
+
+        async def held(*args):
+            await second_release.wait()
+            return await original(*args)
+
+        self.tick = CACHE_SECONDS
+        self.backend.call = held
+        first = asyncio.create_task(self.readiness.check())
+        await asyncio.sleep(0)
+        second = asyncio.create_task(self.readiness.check())
+        await asyncio.sleep(0)
+        second_release.set()
+        await asyncio.wait_for(asyncio.gather(first, second), 2)
+        self.assertEqual(2, len(self.backend.calls))
+
+    async def test_optional_reranker_failure_not_misreported(self):
+        self.backend.result["reranker_ready"] = False
+        self.assertIs((await self.readiness.check())["reranker_ready"], False)
+
+    async def test_worker_that_ignores_deadline_cannot_return_success(self):
+        self.backend.hook = lambda: setattr(self, "tick", 25)
+        with self.assertRaisesRegex(BackendFailure, "deadline exceeded$"):
+            await self.readiness.check()
+        self.assertIsNone(self.readiness._value)
+
+    async def test_backwards_and_nonfinite_clock_rejected(self):
+        self.tick = 1
+        self.backend.hook = lambda: setattr(self, "tick", 0)
+        with self.assertRaises(BackendFailure):
+            await self.readiness.check()
+        self.backend.hook = lambda: None
+        self.tick = float("nan")
+        with self.assertRaises(BackendFailure):
+            await self.readiness.check()
+
+    async def test_cancelled_backend_releases_slot(self):
+        async def cancelled(*_args):
+            raise asyncio.CancelledError()
+
+        self.backend.call = cancelled
+        with self.assertRaises(asyncio.CancelledError):
+            await self.readiness.check()
+        self.assertEqual(0, self.readiness.slots.used)
+
+    async def test_backend_ignoring_timeout_is_actively_cancelled(self):
+        cancelled = asyncio.Event()
+
+        async def slow(*_args):
+            try:
+                await asyncio.sleep(1)
+            finally:
+                cancelled.set()
+
+        self.backend.call = slow
+        with patch("search.api.shared.readiness.BACKEND_SECONDS", 0.02):
+            with self.assertRaisesRegex(BackendFailure, "deadline exceeded$"):
+                await self.readiness.check()
+        self.assertTrue(cancelled.is_set())
+        self.assertEqual(0, self.readiness.slots.used)
+
+
+class WorkerReadinessTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = Settings(
+            "a" * 40,
+            "b" * 64,
+            Path("/catalog"),
+            Path("/key"),
+            rerank_enabled=True,
+        )
+        # Readiness shares the process-wide verified catalog copy.
+        catalog.clear()
+        self.addCleanup(catalog.clear)
+        self.bundle = self.patch(
+            "search.api.shared.catalog.CatalogBundle.load"
+        )
+        self.bundle.return_value = SimpleNamespace(documents=[{}] * 5)
+        self.query = self.patch("search.api.retrieval.index.search")
+        self.query.side_effect = lambda payload, _settings: report(
+            payload["query"], count=1, conditions=payload["conditions"]
+        )
+        self.models = self.patch("search.api.worker.ModelTransport")
+        self.models.return_value.send.return_value = SimpleNamespace(
+            status=200,
+            body=json.dumps(
+                {
+                    "models": [
+                        {
+                            "name": worker.OllamaScopeClassifier.model,
+                            "digest": (
+                                worker.OllamaScopeClassifier.model_digest
+                            ),
+                        },
+                        {
+                            "name": PLANNER_MODEL,
+                            "digest": PLANNER_MODEL_DIGEST,
+                        },
+                    ]
+                }
+            ).encode(),
+        )
+        self.peer = self.patch("search.api.worker.service_address")
+        self.peer.return_value = "http://172.18.0.4:8001"
+        self.health = self.patch("search.api.worker.UrllibTransport")
+        self.health.return_value.send.return_value = SimpleNamespace(
+            status=200,
+            url="http://172.18.0.4:8001/healthz",
+            body=json.dumps(
+                {"ready": True, "model_revision": MODEL_REVISION}
+            ).encode(),
+        )
+
+    def patch(self, target):
+        patcher = patch(target)
+        value = patcher.start()
+        self.addCleanup(patcher.stop)
+        return value
+
+    def test_retrieve_uses_one_adapter_for_all_condition_shapes(
+        self,
+    ):
+        for conditions in ({}, {"formats": formats(["CSV"])}):
+            payload = {"query": "水質", "top_k": 5, "conditions": conditions}
+            value = worker.run("retrieve", payload, self.settings)
+            self.assertEqual(
+                value, report("水質", count=1, conditions=conditions)
+            )
+            self.query.assert_called_with(payload, self.settings)
+        self.bundle.assert_not_called()
+        self.models.assert_not_called()
+        self.peer.assert_not_called()
+
+    def test_ready_checks_condition_shapes_and_pinned_models(
+        self,
+    ):
+        self.assertEqual(
+            worker.run("ready", {}, self.settings),
+            {"ready": True, "documents": 5, "reranker_ready": True},
+        )
+        self.assertEqual(
+            self.query.call_args_list,
+            [
+                call(
+                    {
+                        "query": "氣候",
+                        "top_k": 1,
+                        "conditions": {},
+                        "withdrawn": [],
+                    },
+                    self.settings,
+                ),
+                call(
+                    {
+                        "query": "氣候",
+                        "top_k": 1,
+                        "conditions": {
+                            "time": {"start": "2025", "end": "2025"}
+                        },
+                        "withdrawn": [],
+                    },
+                    self.settings,
+                ),
+            ],
+        )
+        self.bundle.assert_called_once_with(
+            self.settings.bundle_path,
+            expected_manifest_sha256=self.settings.manifest_sha256,
+            verify_membership=False,
+        )
+        self.assertEqual(
+            self.models.call_args_list, [call("scope"), call("answer")]
+        )
+        self.peer.assert_called_once_with("reranker", 8001)
+
+    def test_either_index_probe_failure_stops_before_models_and_health(self):
+        for results in ([ValueError("PRIVATE")], [{}, ValueError("PRIVATE")]):
+            with self.subTest(failing_probe=len(results)):
+                self.query.reset_mock()
+                self.query.side_effect = results
+                with self.assertRaises(ValueError):
+                    worker.run("ready", {}, self.settings)
+                self.assertEqual(self.query.call_count, len(results))
+                self.models.assert_not_called()
+                self.health.assert_not_called()
+
+    def test_keyword_fallback_cannot_become_ready(self):
+        self.query.side_effect = [{"vector_fallback": True}]
+        with self.assertRaisesRegex(ValueError, "required vector recall"):
+            worker.run("ready", {}, self.settings)
+        self.models.assert_not_called()
+
+    def test_model_identity_failure_cannot_become_ready(self):
+        self.models.return_value.send.return_value.body = b'{"models":[]}'
+        with self.assertRaisesRegex(ValueError, "model identity mismatch"):
+            worker.run("ready", {}, self.settings)
+        self.assertEqual(self.query.call_count, 2)
+        self.health.assert_not_called()
+
+    def test_reranker_failure_remains_an_explicit_optional_degradation(self):
+        self.health.return_value.send.side_effect = TimeoutError("PRIVATE")
+        self.assertEqual(
+            worker.run("ready", {}, self.settings),
+            {"ready": True, "documents": 5, "reranker_ready": False},
+        )
+
+    def test_ready_reads_settings_once_in_required_probe_order(self):
+        events = Mock()
+        original = self.settings
+
+        class ObservedSettings:
+            @property
+            def bundle_path(self):
+                events.setting("bundle_path")
+                return original.bundle_path
+
+            @property
+            def manifest_sha256(self):
+                events.setting("manifest_sha256")
+                return original.manifest_sha256
+
+            @property
+            def rerank_enabled(self):
+                events.setting("rerank_enabled")
+                return original.rerank_enabled
+
+        class Documents:
+            def __iter__(self):
+                events.indexed()
+                return iter(
+                    {"title": f"Fixture {index}", "dataset_id": str(index)}
+                    for index in range(5)
+                )
+
+            def __len__(self):
+                events.documents()
+                return 5
+
+        self.bundle.return_value.documents = Documents()
+        for name, mock in (
+            ("catalog", self.bundle),
+            ("search", self.query),
+            ("model", self.models),
+            ("peer", self.peer),
+            ("health", self.health),
+        ):
+            events.attach_mock(mock, name)
+        settings = ObservedSettings()
+        self.assertEqual(
+            worker.run("ready", {}, settings),
+            {"ready": True, "documents": 5, "reranker_ready": True},
+        )
+        tags = worker.HTTPRequest(
+            "GET", worker.OLLAMA_BASE_URL + "/api/tags", ()
+        )
+        self.assertEqual(
+            events.mock_calls,
+            [
+                call.setting("bundle_path"),
+                call.setting("manifest_sha256"),
+                call.catalog(
+                    original.bundle_path,
+                    expected_manifest_sha256=original.manifest_sha256,
+                    verify_membership=False,
+                ),
+                call.indexed(),
+                call.search(
+                    {
+                        "query": "氣候",
+                        "top_k": 1,
+                        "conditions": {},
+                        "withdrawn": [],
+                    },
+                    settings,
+                ),
+                call.search(
+                    {
+                        "query": "氣候",
+                        "top_k": 1,
+                        "conditions": {
+                            "time": {"start": "2025", "end": "2025"}
+                        },
+                        "withdrawn": [],
+                    },
+                    settings,
+                ),
+                call.model("scope"),
+                call.model().send(tags, timeout=3, max_bytes=128 * 1024),
+                call.model("answer"),
+                call.model().send(tags, timeout=3, max_bytes=128 * 1024),
+                call.documents(),
+                call.setting("rerank_enabled"),
+                call.peer("reranker", 8001),
+                call.health(),
+                call.health().send(
+                    worker.HTTPRequest(
+                        "GET", "http://172.18.0.4:8001/healthz", ()
+                    ),
+                    timeout=2,
+                    max_bytes=worker.MAX_RESPONSE_BYTES,
+                ),
+            ],
+        )
+
+    def test_disabled_reranker_and_flag_failure_keep_the_optional_boundary(
+        self,
+    ):
+        original = self.settings
+        disabled = SimpleNamespace(
+            bundle_path=original.bundle_path,
+            manifest_sha256=original.manifest_sha256,
+            rerank_enabled=False,
+        )
+        self.assertEqual(
+            worker.run("ready", {}, disabled),
+            {"ready": True, "documents": 5},
+        )
+        error = RuntimeError("flag unavailable")
+
+        class InvalidFlag:
+            bundle_path = original.bundle_path
+            manifest_sha256 = original.manifest_sha256
+
+            @property
+            def rerank_enabled(self):
+                raise error
+
+        with self.assertRaises(RuntimeError) as caught:
+            worker.run("ready", {}, InvalidFlag())
+        self.assertIs(caught.exception, error)
+        self.assertEqual(self.query.call_count, 4)
+        self.assertEqual(self.models.call_count, 4)
+        self.peer.assert_not_called()
+        self.health.assert_not_called()
+
+    def test_catalog_load_failure_stops_before_all_other_probes(self):
+        error = ValueError("catalog unavailable")
+        self.bundle.side_effect = error
+        with self.assertRaises(ValueError) as caught:
+            worker.run("ready", {}, self.settings)
+        self.assertIs(caught.exception, error)
+        self.query.assert_not_called()
+        self.models.assert_not_called()
+        self.peer.assert_not_called()
+        self.health.assert_not_called()
+
+
+class ConversationStartupTests(unittest.TestCase):
+    def setUp(self):
+        catalog.clear()
+        self.addCleanup(catalog.clear)
+        built = language_bundle()
+        self.addCleanup(built.close)
+        key_file = built.path.parent.parent / "api-key"
+        key_file.write_text(KEY + "\n")
+        key_file.chmod(0o600)
+        self.settings = Settings(
+            "a" * 40, built.manifest_sha256, built.path, key_file
+        )
+        self.headers = {"Authorization": "Bearer " + KEY}
+
+    def test_first_turn_reuses_the_identifier_index_built_before_readiness(
+        self,
+    ):
+        with (
+            patch.object(
+                Settings, "from_environment", return_value=self.settings
+            ) as read_settings,
+            patch.object(
+                catalog, "public_key_index", wraps=catalog.public_key_index
+            ) as build_index,
+            patch.object(
+                worker, "_ready", return_value={"ready": True, "documents": 8}
+            ) as ready,
+            patch.object(worker, "ModelTransport"),
+            patch.object(
+                worker.OllamaScopeClassifier,
+                "assess",
+                return_value={"decision": "unsafe"},
+            ) as assess,
+            ASGITestClient(create_app(self.settings)) as client,
+        ):
+            self.assertEqual(
+                200, client.get("/readyz", headers=self.headers).status_code
+            )
+            builds_before_turn = build_index.call_count
+            turn = client.post(
+                "/v1/turn",
+                headers=self.headers,
+                json={"query": "Find language-101"},
+            )
+            self.assertEqual(200, turn.status_code)
+            self.assertEqual("rejected", turn.json()["status"])
+            self.assertEqual(
+                "language-101", assess.call_args.kwargs["public_keys"][0].value
+            )
+            self.assertEqual(
+                200, client.get("/readyz", headers=self.headers).status_code
+            )
+            ready.assert_called_once_with(self.settings)
+            self.assertEqual(1, builds_before_turn)
+            build_index.assert_called_once()
+            read_settings.assert_not_called()
+
+    def test_identifier_index_failure_fails_application_startup(self):
+        with (
+            patch.object(
+                catalog, "public_key_index", side_effect=OSError("private")
+            ) as build_index,
+            self.assertRaisesRegex(
+                RuntimeError, "Application lifecycle failed"
+            ),
+            ASGITestClient(create_app(self.settings)),
+        ):
+            self.fail("The conversation API started with an unreadable index")
+        build_index.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

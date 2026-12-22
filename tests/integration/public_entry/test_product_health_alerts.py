@@ -10,15 +10,15 @@ from unittest.mock import Mock, call, patch
 
 import yaml
 
-from tests.integration.public_entry.test_image_filesystem_alerts import (
-    PROMTOOL,
-)
-from tests.unit.deployment.observability.test_chart import (
+from tests.deployment.observability.test_chart import (
     CHART,
     HELM,
     command,
     render,
     workload,
+)
+from tests.integration.public_entry.test_image_filesystem_alerts import (
+    PROMTOOL,
 )
 
 # This module is also imported under unittest without pytest.

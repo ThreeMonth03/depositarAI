@@ -27,7 +27,7 @@ verification and quotas.
 ## Website fixtures
 
 From the repository root, run
-`python3 -B -m pytest tests/test_search_web_deploy.py -m web_contract` to check
+`python3 -B -m pytest tests/website_backend/test_website_deploy.py -m web_contract` to check
 the frontend configuration contract without containers. In an isolated
 development environment, `make test-web` runs the website suites with the
 [website fixture assets](../tests/fixtures/website/). Use the reviewed

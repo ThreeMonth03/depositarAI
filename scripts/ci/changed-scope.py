@@ -46,7 +46,7 @@ PATH_SCOPES = {
         "tests/integration/public_entry/test_image_filesystem_alerts.py",
         "tests/integration/public_entry/test_product_health_alerts.py",
         "tests/integration/public_entry/test_observability_pipeline.py",
-        "tests/unit/deployment/observability/**",
+        "tests/deployment/observability/**",
         "web/src/privacy/**",
         "docs/guide/operations.md",
         ".github/workflows/observability-offline.yml",
@@ -57,9 +57,9 @@ SHA = re.compile(r"[0-9a-f]{40}\Z")
 # Exact core-host test code that the website runner neither runs nor imports.
 CORE_ONLY_TESTS = frozenset(
     {
-        "tests/unit/deployment/test_ci_workflows.py",
-        "tests/unit/deployment/test_product_module_boundaries.py",
-        "tests/unit/deployment/test_python_lint_gate.py",
+        "tests/ci/test_ci_workflows.py",
+        "tests/deployment/test_product_module_boundaries.py",
+        "tests/ci/test_python_lint_gate.py",
     }
 )
 RAW_CHANGE = re.compile(

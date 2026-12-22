@@ -12,6 +12,7 @@ session_unittest() {
     -e DEPOSITAR_TEST_SESSION_REDIS_PASSWORD_FILE=/run/secrets/session_redis_password \
     --mount "type=bind,src=$session_fixture/sessions/password,dst=/run/secrets/session_redis_password,readonly" \
     --mount "type=bind,src=$project_dir/scripts/ci/unittest_proof.py,dst=/app/unittest_proof.py,readonly" \
+    --mount "type=bind,src=$project_dir/tests,dst=/app/tests,readonly" \
     --mount "type=bind,src=$project_dir/search,dst=/app/search,readonly" \
     "$@"
 }
@@ -27,7 +28,7 @@ run_shared_sessions() {
   store_compose=("${session_engine[@]}" compose --env-file /dev/null -f "$session_fixture/compose.json")
   python3 -B -m scripts.ci.web_sessions "$session_fixture" "$session_project"
   "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
-  session_unittest "$project_dir" depositar-search-web:ci python -B /app/unittest_proof.py shared-sessions search.tests.test_shared_sessions -v
+  session_unittest "$project_dir" depositar-search-web:ci python -B /app/unittest_proof.py shared-sessions tests.website_backend.test_shared_sessions -v
   mkdir -m 700 "$session_fixture/checkpoint"
   checkpoint_options=(
     -e DEPOSITAR_TEST_SESSION_RESTART_FILE=/checkpoint/token
@@ -35,10 +36,10 @@ run_shared_sessions() {
   )
   session_unittest "$project_dir" "${checkpoint_options[@]}" depositar-search-web:ci \
     python -B /app/unittest_proof.py session-checkpoint-write \
-    search.tests.test_shared_sessions.SharedSessionsTests.test_write_restart_checkpoint -v
+    tests.website_backend.test_shared_sessions.SharedSessionsTests.test_write_restart_checkpoint -v
   "${store_compose[@]}" restart --timeout 10 session-redis
   "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
   session_unittest "$project_dir" "${checkpoint_options[@]}" depositar-search-web:ci \
     python -B /app/unittest_proof.py session-checkpoint-read \
-    search.tests.test_shared_sessions.SharedSessionsTests.test_read_restart_checkpoint -v
+    tests.website_backend.test_shared_sessions.SharedSessionsTests.test_read_restart_checkpoint -v
 }

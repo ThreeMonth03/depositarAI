@@ -63,7 +63,7 @@ reject Compose-operator imports. The static trace allows named edges in
 mixed catalog and config modules for the legacy commands. The runtime tests
 also check those edges when the k3s commands exercise the same modules.
 
-[entrypoint-check]: ../../tests/unit/deployment/test_product_module_boundaries.py
+[entrypoint-check]: ../../tests/deployment/test_product_module_boundaries.py
 
 ## Shared operation contracts
 
@@ -105,17 +105,17 @@ similar-looking catalog, gateway and public-entry validators.
 
 File and package names follow the [naming rules](../../STYLE.md#file-and-directory-names).
 
-Tests are split into [operations](../../tests/unit/operations/),
-[catalog](../../tests/unit/catalog/) and [deployment](../../tests/unit/deployment/)
+Tests are split into [operations](../../tests/operations/),
+[catalog](../../tests/catalog/) and [deployment](../../tests/deployment/)
 policy/failure cases. [tests/integration/](../../tests/integration/) covers rendered
 Compose and isolated real OSS bootstrap, update and manual rollback. Use existing
 gates from [CI](../../.github/workflows/ci.yml); unit receipts alone do not prove a
 live deployment is healthy.
 Public-entry unit tests mirror the source domain in
-[deployment/public_entry/](../../tests/unit/deployment/public_entry/); real OSS
+[deployment/public_entry/](../../tests/deployment/public_entry/); real OSS
 cases live in [integration/public_entry/](../../tests/integration/public_entry/).
 Standalone frontend unit tests live in
-[deployment/frontend/](../../tests/unit/deployment/frontend/).
+[deployment/frontend/](../../tests/deployment/frontend/).
 
 Follow [private runtime](../../docs/development/PRIVATE_RUNTIME.md),
 [catalog reuse](../../docs/development/CATALOG_CACHE.md),

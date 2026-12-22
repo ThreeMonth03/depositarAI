@@ -1,0 +1,281 @@
+"""Keep product image inputs explicit, hash-locked and independent of tests."""
+
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import unittest
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+import pytest
+import tomllib
+
+from scripts.ci.image_context import api_import_files
+from search.operations import dockerfile as dockerfile_parser
+from search.operations import image_recipes
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.integration
+
+ROOT = repository_root()
+API_DOCKERFILE = "deploy/docker/api/Dockerfile"
+RERANKER_DOCKERFILE = "deploy/docker/reranker/Dockerfile"
+PROFILE_INSTALLER = "scripts/ci/install_python_profile.py"
+LOCK_INPUTS = {"dependencies/pyproject.toml", "dependencies/uv.lock"}
+RUNTIME_DOCKERFILES = (
+    API_DOCKERFILE,
+    RERANKER_DOCKERFILE,
+    "deploy/docker/web/Dockerfile",
+)
+
+
+def pinned_lines(path: Path) -> list[str]:
+    return [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def copy_sources(source: str) -> list[str]:
+    """Extract the simple local COPY forms used by the product images."""
+    inputs = []
+    for line in re.sub(r"\\\s*\n", " ", source).splitlines():
+        instruction, _, arguments = line.strip().partition(" ")
+        if instruction.upper() != "COPY":
+            continue
+        if re.search(r"(?:^|\s)--from(?:=|\s)", arguments):
+            continue
+        arguments = re.sub(r"^(?:--[\w-]+=\S+\s+)+", "", arguments)
+        words = (
+            json.loads(arguments)
+            if arguments.startswith("[")
+            else shlex.split(arguments)
+        )
+        inputs.extend(words[:-1])
+    return inputs
+
+
+def allowed_inputs(path: Path) -> list[str]:
+    """Read leaf exceptions; directory resets are checked by layout policy.
+
+    This helper checks declared COPY inputs, not full Dockerignore semantics.
+    """
+    lines = pinned_lines(path)
+    if not lines or lines[0] != "**":
+        raise ValueError("dependency contexts must start with deny-all")
+    return [
+        line[1:]
+        for line in lines[1:]
+        if line.startswith("!") and not line.endswith("/")
+    ]
+
+
+def matches_input(filename: str, pattern: str) -> bool:
+    """Docker's * matches one path component, unlike fnmatch's full strings."""
+    parts, patterns = filename.split("/"), pattern.split("/")
+    return len(parts) == len(patterns) and all(
+        fnmatchcase(part, item) for part, item in zip(parts, patterns)
+    )
+
+
+class RuntimeDependencyTests(unittest.TestCase):
+    def test_runtime_dependencies_pin_versions_and_wheel_sha256(self) -> None:
+        lock = tomllib.loads((ROOT / "dependencies/uv.lock").read_text())
+        packages = [
+            package
+            for package in lock["package"]
+            if "registry" in package["source"]
+        ]
+        self.assertTrue(packages)
+        for package in packages:
+            with self.subTest(package=package["name"]):
+                self.assertTrue(package["version"])
+                artifacts = package.get("wheels", []) + (
+                    [package["sdist"]] if "sdist" in package else []
+                )
+                self.assertTrue(artifacts)
+                for artifact in artifacts:
+                    self.assertRegex(
+                        artifact["hash"], r"^sha256:[a-f0-9]{64}$"
+                    )
+
+    def test_product_dockerfiles_do_not_copy_research_paths(self) -> None:
+        for dockerfile in sorted(
+            (ROOT / "deploy/docker").rglob("*Dockerfile")
+        ):
+            with self.subTest(
+                dockerfile=dockerfile.relative_to(ROOT).as_posix()
+            ):
+                for source in copy_sources(
+                    dockerfile.read_text(encoding="utf-8")
+                ):
+                    self.assertFalse(source.startswith("search/evaluation/"))
+                    self.assertFalse(source.startswith("research/"))
+
+    def test_product_images_copy_the_formal_lock_and_include_it_in_context(
+        self,
+    ) -> None:
+        for image in RUNTIME_DOCKERFILES:
+            with self.subTest(image=image):
+                dockerfile = ROOT / image
+                source = dockerfile.read_text(encoding="utf-8")
+                self.assertTrue(
+                    all((ROOT / lock).is_file() for lock in LOCK_INPUTS)
+                )
+                exceptions = set(
+                    allowed_inputs(Path(str(dockerfile) + ".dockerignore"))
+                )
+                self.assertLessEqual(LOCK_INPUTS, exceptions)
+                self.assertIn("source=/ctx/dependencies,target=/deps", source)
+                self.assertIn(
+                    dockerfile_parser.base(str(dockerfile), "uv-base"), source
+                )
+                self.assertIn(PROFILE_INSTALLER, exceptions)
+                self.assertIn(
+                    f"source=/ctx/{PROFILE_INSTALLER},"
+                    f"target=/build/{PROFILE_INSTALLER}",
+                    source,
+                )
+                self.assertIn("--install-export /tmp/", source)
+
+    def test_sealed_recipes_include_every_local_copy_input(self) -> None:
+        for name, recipe in image_recipes.reviewed_recipes().items():
+            if name == "conversation-api":
+                # The BuildKit inventory checks the API context in CI.
+                continue
+            dockerfile = ROOT / recipe["dockerfile"]
+            exceptions = allowed_inputs(
+                Path(str(dockerfile) + ".dockerignore")
+            )
+            for source in copy_sources(dockerfile.read_text(encoding="utf-8")):
+                with self.subTest(image=name, source=source):
+                    copied = set()
+                    if source == ".":
+                        # The BuildKit export covers the whole-context COPY.
+                        continue
+                    for path in ROOT.glob(source):
+                        candidates = (
+                            path.rglob("*") if path.is_dir() else (path,)
+                        )
+                        for candidate in candidates:
+                            relative = candidate.relative_to(ROOT).as_posix()
+                            if candidate.is_file() and any(
+                                matches_input(relative, item)
+                                for item in exceptions
+                            ):
+                                copied.add(relative)
+                    self.assertTrue(copied, "COPY source has no allowed files")
+                    self.assertFalse(
+                        copied - recipe["inputs"],
+                        "sealed context omits Docker COPY inputs: "
+                        + repr(sorted(copied - recipe["inputs"])),
+                    )
+
+    def test_conversation_image_has_the_product_entrypoint_and_limits(
+        self,
+    ) -> None:
+        dockerfile = ROOT / "deploy/docker/api/Dockerfile"
+        source = dockerfile.read_text(encoding="utf-8")
+        commands = re.findall(r"(?m)^CMD (.+)$", source)
+        self.assertEqual(len(commands), 1)
+        command = json.loads(commands[0])
+        self.assertEqual(
+            command[:4],
+            [
+                "python",
+                "-m",
+                "uvicorn",
+                "search.api.conversation.app:create_app",
+            ],
+        )
+        self.assertIn("--factory", command)
+        self.assertEqual(command[command.index("--workers") + 1], "1")
+        self.assertEqual(
+            command[command.index("--limit-concurrency") + 1], "16"
+        )
+        self.assertNotIn("search.api.planned.app", source)
+        self.assertIn("USER 1000:1000", source)
+        self.assertIn(
+            "org.opencontainers.image.revision=$SOURCE_REVISION", source
+        )
+
+    def test_runtime_recipe_contains_current_retrieval_and_shared_contract(
+        self,
+    ):
+        recipe = image_recipes.RECIPES["conversation-api"]
+        self.assertEqual(set(), api_import_files() - recipe["inputs"])
+        for source in (
+            "search/api/retrieval/__init__.py",
+            "search/api/retrieval/engine.py",
+            "search/api/retrieval/schemas.py",
+            "search/api/retrieval/worker.py",
+            "search/api/shared/schemas.py",
+        ):
+            with self.subTest(source=source):
+                self.assertIn(source, recipe["inputs"])
+        for source in recipe["inputs"]:
+            with self.subTest(source=source):
+                self.assertFalse(source.startswith("search/api/planned/"))
+                self.assertNotIn(
+                    source,
+                    {
+                        "search/api/app.py",
+                        "search/api/engine.py",
+                        "search/api/schemas.py",
+                        "search/api/selector.py",
+                    },
+                )
+
+    def test_web_contract_shares_metadata_without_retrieval_implementation(
+        self,
+    ):
+        metadata = "search/api/retrieval/metadata.py"
+        results = "search/api/retrieval/results.py"
+        recipes = image_recipes.reviewed_recipes()
+        for service in ("conversation-api", "web"):
+            with self.subTest(service=service):
+                for shared in (
+                    metadata,
+                    "search/api/conversation/decisions.py",
+                    "search/api/shared/catalog_limits.py",
+                    "search/api/shared/dates.py",
+                ):
+                    self.assertIn(shared, recipes[service]["inputs"])
+        self.assertIn(
+            results, image_recipes.RECIPES["conversation-api"]["inputs"]
+        )
+        self.assertNotIn(results, recipes["web"]["inputs"])
+
+    def test_api_test_target_cannot_supply_test_files_to_production(
+        self,
+    ) -> None:
+        source = (ROOT / API_DOCKERFILE).read_text()
+        _, source = source.split("FROM python-base AS runtime\n")
+        runtime, test_stage = source.split("FROM runtime AS tests\n")
+        test_stage, production = test_stage.split(
+            "FROM runtime AS production\n"
+        )
+        self.assertIn("--only-group api-test --only-group lint", test_stage)
+        self.assertIn("source=/ctx/dependencies,target=/deps", test_stage)
+        self.assertIn("rm /tmp/test.lock", test_stage)
+        self.assertIn("--install-export /tmp/test.lock", test_stage)
+        self.assertEqual([], copy_sources(test_stage))
+        self.assertEqual([], copy_sources(production))
+        self.assertNotIn("--mount", production)
+        self.assertNotIn("--only-group api-test", runtime + production)
+        self.assertIn("python -m pip uninstall -y pip", production)
+        for path in copy_sources(runtime):
+            with self.subTest(path=path):
+                self.assertNotEqual("search/api", path.rstrip("/"))
+                self.assertFalse(path.startswith("tests/"))
+        recipe = image_recipes.RECIPES["conversation-api"]
+        self.assertFalse(
+            any(path.startswith("tests/") for path in recipe["inputs"])
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

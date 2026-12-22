@@ -7,7 +7,7 @@ target-version = "py39"
 [per-file-target-version]
 # These files use pattern matching under the product Python requirement.
 "search/operations/deployment/source_bundle.py" = "py312"
-"tests/unit/catalog/test_client_lease.py" = "py312"
+"tests/catalog/test_client_lease.py" = "py312"
 
 [lint]
 select = [
@@ -69,7 +69,7 @@ docstring-code-format = false
 "search/transport/http.py" = ["I001", "BLE001"]
 
 # Temporary file/rule exceptions are reviewed in the CI exception registry.
-"tests/unit/deployment/k3s/test_chart.py" = ["RET504"]
+"tests/deployment/k3s/test_chart.py" = ["RET504"]
 
 [lint.isort]
 # Lint lanes that run inside product images lack some packages, so name

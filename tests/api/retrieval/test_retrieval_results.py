@@ -1,0 +1,534 @@
+"""Strict catalog metadata, query identity and server-owned result cards."""
+
+import copy
+import hashlib
+import json
+import math
+import subprocess
+import sys
+import unittest
+import urllib.parse
+from time import perf_counter
+
+import pytest
+
+from search.api.retrieval.results import (
+    MAX_RETRIEVED,
+    MAX_SNIPPET_CHARS,
+    TOP_K,
+    ResultError,
+    ValidatedSearch,
+)
+from search.catalog.metadata import STRING_LIMITS
+from search.catalog.query import normalize_query
+from search.operations.shared.paths import repository_root
+from tests.support.dataset_fixtures import IDS, formats, report, result
+
+pytestmark = [pytest.mark.integration, pytest.mark.host_search]
+
+
+class RetrievalResultTests(unittest.TestCase):
+    def test_card_snippets_match_fixture_goldens(self):
+        query = "氣候"
+        source = report(query)
+        expected = [
+            "這是第 1 個候選資料的連續證據,包含 ERA5 與 WRF。",
+            "這是第 2 個候選資料的連續證據,包含 ERA5 與 WRF。",
+            "這是第 3 個候選資料的連續證據,包含 ERA5 與 WRF。",
+            "這是第 4 個候選資料的連續證據,包含 ERA5 與 WRF。",
+            "這是第 5 個候選資料的連續證據,包含 ERA5 與 WRF。",
+        ]
+        notes = source["results"][0]["notes"]
+        source["results"][0]["notes"] = (
+            f"## 資料 **{notes}** [手冊](https://example.test/guide)"
+        )
+        expected[0] = f"資料 {expected[0]} 手冊"
+        found = ValidatedSearch.from_report(
+            query, source, conditions={}, manifest_sha256="b" * 64
+        )
+        self.assertEqual(
+            [snippet.encode() for snippet in expected],
+            [card["snippet"].encode() for card in found.cards()],
+        )
+
+    def test_card_snippet_bounds_formatting_work(self):
+        query = "氣候"
+        source = report(query, count=1)
+        limit = STRING_LIMITS["notes"]
+        for kind, fragment in (("link", "["), ("emphasis", "*note ")):
+            with self.subTest(kind=kind):
+                repeats = limit // len(fragment) + 1
+                source["results"][0]["notes"] = (fragment * repeats)[:limit]
+                found = ValidatedSearch.from_report(
+                    query, source, conditions={}, manifest_sha256="b" * 64
+                )
+                started = perf_counter()
+                snippet = found.cards()[0]["snippet"]
+                elapsed = perf_counter() - started
+                print(f"Card {kind} formatting: {elapsed * 1000:.2f} ms")
+                self.assertLess(elapsed, 0.5)
+                self.assertLessEqual(len(snippet), MAX_SNIPPET_CHARS)
+                self.assertTrue(snippet.endswith("…"))
+
+    def test_shared_fixture_import_needs_no_test_suites_or_http_dependencies(
+        self,
+    ):
+        from tests.support import dataset_fixtures as fixtures
+
+        self.assertIs(IDS, fixtures.IDS)
+        self.assertIs(report, fixtures.report)
+        self.assertIs(result, fixtures.result)
+        root = repository_root()
+        probe = (
+            root / "tests/support/fixture_data/import_retrieval_fixtures.py"
+        )
+        completed = subprocess.run(
+            [sys.executable, "-I", "-S", "-B", str(probe), str(root)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(
+            completed.stdout.strip(), "shared fixtures import independently"
+        )
+
+    def test_cards_expose_only_server_validated_fields_and_bound_snippets(
+        self,
+    ):
+        query = "ＥＲＡ５／WRF？"
+        source = report(query)
+        source["results"][0]["notes"] = "資料" * 2000
+        found = ValidatedSearch.from_report(
+            query, source, conditions={}, manifest_sha256="b" * 64
+        )
+        cards = found.cards()
+        self.assertEqual(len(cards), TOP_K)
+        self.assertEqual(
+            found.query_sha256,
+            hashlib.sha256(normalize_query(query).encode()).hexdigest(),
+        )
+        expected = {
+            "rank",
+            "dataset_id",
+            "title",
+            "url",
+            "snippet",
+            "organization_title",
+            "resource_formats",
+            "metadata_modified",
+            "temporal_coverage",
+            "resource_context",
+        }
+        for rank, card in enumerate(cards, 1):
+            self.assertEqual(set(card), expected)
+            self.assertEqual(card["rank"], rank)
+        self.assertEqual(len(cards[0]["snippet"]), 2000)
+        self.assertEqual(cards[0]["url"], source["results"][0]["url"])
+        self.assertEqual(cards[0]["resource_context"], [])
+        json.dumps(cards, ensure_ascii=False, allow_nan=False).encode()
+
+    def test_resource_context_is_required_grounded_bounded_and_copied(self):
+        source = report("水質", count=1)
+        context = {
+            "resource_id": IDS[1],
+            "name": "水質觀測",
+            "format": "CSV",
+            "url": source["results"][0]["url"] + "/resource/" + IDS[1],
+            "columns": ["測站", "水溫"],
+            "excerpt": "",
+        }
+        source["results"][0]["resource_context"] = [copy.deepcopy(context)]
+        found = ValidatedSearch.from_report(
+            "水質", source, conditions={}, manifest_sha256="b" * 64
+        )
+        source["results"][0]["resource_context"][0]["columns"].clear()
+        cards = found.cards()
+        self.assertEqual(cards[0]["resource_context"], [context])
+        cards[0]["resource_context"][0]["columns"].append("invented")
+        self.assertEqual(found.cards()[0]["resource_context"], [context])
+        for value in (
+            None,
+            "missing",
+            [context] * 4,
+            [{**context, "extra": "untrusted"}],
+            [{**context, "columns": ["x"] * 33}],
+            [{**context, "excerpt": "not CSV metadata"}],
+            [
+                {
+                    **context,
+                    "url": "https://data.depositar.io/dataset/other/resource/"
+                    + IDS[1],
+                }
+            ],
+        ):
+            invalid = copy.deepcopy(source)
+            if value == "missing":
+                del invalid["results"][0]["resource_context"]
+            else:
+                invalid["results"][0]["resource_context"] = value
+            with self.subTest(value=value), self.assertRaises(ResultError):
+                ValidatedSearch.from_report(
+                    "水質", invalid, conditions={}, manifest_sha256="b" * 64
+                )
+
+    def test_malformed_retrieval_shapes_fail_closed(self):
+        query = "臺灣氣候資料"
+        baseline = report(query)
+        mutations = []
+        for field, value in (
+            ("manifest_sha256", "c" * 64),
+            ("manifest_sha256", True),
+            ("conditions", {"formats": formats(["CSV"])}),
+            ("conditions", None),
+            ("ranking", "fess-rrf"),
+        ):
+            invalid_identity = copy.deepcopy(baseline)
+            invalid_identity[field] = value
+            mutations.append(invalid_identity)
+        extra_envelope = copy.deepcopy(baseline)
+        extra_envelope["query"] = query
+        mutations.append(extra_envelope)
+        wrong_hash = copy.deepcopy(baseline)
+        wrong_hash["query_sha256"] = "0" * 64
+        mutations.append(wrong_hash)
+        mutations.append(report(query, count=6))
+        extra_result = copy.deepcopy(baseline)
+        extra_result["results"][0]["model_url"] = "https://evil.example"
+        mutations.append(extra_result)
+        invented_raw_score = copy.deepcopy(baseline)
+        invented_raw_score["results"][0]["raw_score"] = 9.0
+        mutations.append(invented_raw_score)
+        for score in (math.nan, math.inf, -math.inf, 0, -1, True):
+            invalid_score = copy.deepcopy(baseline)
+            invalid_score["results"][0]["rank_fusion_score"] = score
+            mutations.append(invalid_score)
+        duplicate = copy.deepcopy(baseline)
+        duplicate["results"][1]["dataset_id"] = duplicate["results"][0][
+            "dataset_id"
+        ]
+        mutations.append(duplicate)
+        unordered = copy.deepcopy(baseline)
+        unordered["results"][1]["rank_fusion_score"] = 2.0
+        mutations.append(unordered)
+        for unsafe_url in (
+            "https://user@data.depositar.io/dataset/dataset-1",
+            "https://data.depositar.io:443/dataset/dataset-1",
+            "https://data.depositar.io/dataset/dataset-1?q=secret",
+            "https://data.depositar.io/dataset/dataset-1#fragment",
+            "https://data.depositar.io/dataset/",
+            "https://data.depositar.io/dataset/%64ataset-1",
+        ):
+            unsafe_origin = copy.deepcopy(baseline)
+            unsafe_origin["results"][0]["url"] = unsafe_url
+            mutations.append(unsafe_origin)
+        for malformed in mutations:
+            with (
+                self.subTest(keys=tuple(malformed)),
+                self.assertRaises(ResultError),
+            ):
+                ValidatedSearch.from_report(
+                    query, malformed, conditions={}, manifest_sha256="b" * 64
+                )
+
+    def test_canonical_percent_encoded_slug_and_resource_count_boundary(self):
+        query = "臺灣資料"
+        boundary = report(query)
+        slug = "臺灣 資料"
+        boundary["results"][0]["name"] = slug
+        boundary["results"][0]["url"] = (
+            "https://data.depositar.io/dataset/"
+            + urllib.parse.quote(slug, safe="")
+        )
+        boundary["results"][0]["resource_count"] = 100_000
+        found = ValidatedSearch.from_report(
+            query, boundary, conditions={}, manifest_sha256="b" * 64
+        )
+        self.assertEqual(
+            found.cards()[0]["url"], boundary["results"][0]["url"]
+        )
+        too_large = copy.deepcopy(boundary)
+        too_large["results"][0]["resource_count"] = 100_001
+        with self.assertRaises(ResultError):
+            ValidatedSearch.from_report(
+                query, too_large, conditions={}, manifest_sha256="b" * 64
+            )
+        for dot_slug in (".", ".."):
+            invalid = copy.deepcopy(boundary)
+            invalid["results"][0]["name"] = dot_slug
+            invalid["results"][0]["url"] = (
+                "https://data.depositar.io/dataset/" + dot_slug
+            )
+            with self.subTest(slug=dot_slug), self.assertRaises(ResultError):
+                ValidatedSearch.from_report(
+                    query, invalid, conditions={}, manifest_sha256="b" * 64
+                )
+
+    def test_builtin_boundary_rejects_container_and_scalar_subclasses(self):
+        class LyingList(list):
+            def __len__(self):
+                return 5
+
+        class EvilString(str):
+            def __getitem__(self, key):
+                raise RuntimeError("private scalar detail")
+
+        query = "臺灣資料"
+        six_rows = report(query)
+        six_rows["results"] = LyingList(
+            [result(i, 1.0 / i) for i in range(1, 7)]
+        )
+        with self.assertRaises(ResultError):
+            ValidatedSearch.from_report(
+                query, six_rows, conditions={}, manifest_sha256="b" * 64
+            )
+        evil_scalar = report(query)
+        evil_scalar["results"][0]["notes"] = EvilString(
+            "private scalar detail"
+        )
+        with self.assertRaises(ResultError) as caught:
+            ValidatedSearch.from_report(
+                query, evil_scalar, conditions={}, manifest_sha256="b" * 64
+            )
+        self.assertNotIn("private scalar detail", str(caught.exception))
+
+    def test_retrieval_text_must_be_safe_utf8_nfkc_without_controls(self):
+        query = "臺灣資料"
+        for text in ("臺灣氣候資料", "Café", "資料 🌦"):
+            source = report(query, count=1)
+            source["results"][0]["title"] = text
+            with self.subTest(text=text):
+                self.assertEqual(
+                    ValidatedSearch.from_report(
+                        query, source, conditions={}, manifest_sha256="b" * 64
+                    ).cards()[0]["title"],
+                    text,
+                )
+        prohibited = (
+            "bad\ud800",
+            "fullwidth，comma",
+            "left\x00right",
+            "zero\u200bwidth",
+        )
+        bidi = (
+            0x061C,
+            0x200E,
+            0x200F,
+            0x202A,
+            0x202B,
+            0x202C,
+            0x202D,
+            0x202E,
+            0x2066,
+            0x2067,
+            0x2068,
+            0x2069,
+        )
+        for text in (*prohibited, *(f"left{chr(code)}right" for code in bidi)):
+            malformed = report(query)
+            malformed["results"][0]["title"] = text
+            with self.subTest(text=repr(text)), self.assertRaises(ResultError):
+                ValidatedSearch.from_report(
+                    query, malformed, conditions={}, manifest_sha256="b" * 64
+                )
+
+    def test_empty_results_and_actual_maximum_remain_supported(self):
+        query = "資料"
+        self.assertEqual(
+            ValidatedSearch.from_report(
+                query,
+                report(query, count=0),
+                conditions={},
+                manifest_sha256="b" * 64,
+            ).cards(),
+            [],
+        )
+        # The API may request twenty; the shared default remains five.
+        self.assertEqual(
+            len(
+                ValidatedSearch.from_report(
+                    query,
+                    report(query, count=6),
+                    maximum=20,
+                    conditions={},
+                    manifest_sha256="b" * 64,
+                ).cards()
+            ),
+            6,
+        )
+        # The worker may return up to twice the cards for ranking.
+        self.assertEqual(
+            len(
+                ValidatedSearch.from_report(
+                    query,
+                    report(query, count=6),
+                    maximum=MAX_RETRIEVED,
+                    conditions={},
+                    manifest_sha256="b" * 64,
+                ).cards()
+            ),
+            6,
+        )
+        for maximum in (False, 0, MAX_RETRIEVED + 1):
+            with self.subTest(maximum=maximum), self.assertRaises(ResultError):
+                ValidatedSearch.from_report(
+                    query,
+                    report(query),
+                    maximum=maximum,
+                    conditions={},
+                    manifest_sha256="b" * 64,
+                )
+
+    def test_validated_nested_collections_do_not_alias_the_report_or_cards(
+        self,
+    ):
+        query = "氣候資料"
+        source = report(query)
+        found = ValidatedSearch.from_report(
+            query, source, conditions={}, manifest_sha256="b" * 64
+        )
+        source["results"][0]["resource_formats"].clear()
+        source["results"][0]["temporal_coverage"]["start"] = "1900"
+        self.assertEqual(found.cards()[0]["resource_formats"], ["CSV", "PDF"])
+        self.assertEqual(
+            found.cards()[0]["temporal_coverage"]["start"], "2020"
+        )
+        cards = found.cards()
+        cards[0]["resource_formats"].clear()
+        cards[0]["temporal_coverage"]["end"] = "2099"
+        self.assertEqual(found.cards()[0]["resource_formats"], ["CSV", "PDF"])
+        self.assertEqual(found.cards()[0]["temporal_coverage"]["end"], "2025")
+
+    def test_temporal_coverage_preserves_precision_and_exposes_all_statuses(
+        self,
+    ):
+        for start, end, status in (
+            ("2024", "2025", "complete"),
+            ("2024-2", "2024-02-29", "complete"),
+            ("2024", None, "partial"),
+            (None, "2024-12", "partial"),
+            (None, None, "absent"),
+            ("not a date", "2024", "invalid"),
+            ("2025", "2024", "invalid"),
+            ("2024-02-30", None, "invalid"),
+        ):
+            for shown in ({}, {"source": "metadata"}):
+                with self.subTest(start=start, end=end, shown=shown):
+                    source = report("氣候", count=1)
+                    coverage = {
+                        "start": start,
+                        "end": end,
+                        "status": status,
+                        **shown,
+                    }
+                    source["results"][0]["temporal_coverage"] = coverage
+                    card = ValidatedSearch.from_report(
+                        "氣候", source, conditions={}, manifest_sha256="b" * 64
+                    ).cards()[0]
+                    self.assertEqual(card["temporal_coverage"], coverage)
+                    self.assertEqual(
+                        card["metadata_modified"], "2026-09-10T00:00:00"
+                    )
+        source = report("氣候", count=1)
+        coverage = {
+            "start": "2025-05",
+            "end": "2025-05",
+            "status": "complete",
+            "source": "title",
+        }
+        source["results"][0]["temporal_coverage"] = coverage
+        card = ValidatedSearch.from_report(
+            "氣候", source, conditions={}, manifest_sha256="b" * 64
+        ).cards()[0]
+        self.assertEqual(card["temporal_coverage"], coverage)
+
+    def test_malformed_or_inconsistent_temporal_coverage_fails_closed(self):
+        class StringSubclass(str):
+            pass
+
+        class DictSubclass(dict):
+            pass
+
+        complete = {"start": "2024", "end": "2024", "status": "complete"}
+        for coverage in (
+            None,
+            [],
+            {},
+            DictSubclass(complete),
+            {**complete, "created": "2020"},
+            {**complete, "start": True},
+            {**complete, "start": ""},
+            {**complete, "start": "x" * 129, "status": "invalid"},
+            {**complete, "start": "2024\u202e", "status": "invalid"},
+            {**complete, "start": "bad\ud800", "status": "invalid"},
+            {**complete, "start": StringSubclass("2024")},
+            {**complete, "start": "２０２４", "status": "invalid"},
+            {**complete, "start": "2024\n", "status": "invalid"},
+            {**complete, "status": StringSubclass("complete")},
+            {**complete, "status": True},
+            {**complete, "status": "match"},
+            {**complete, "status": "absent"},
+            {**complete, "start": None},
+            {**complete, "start": "invalid date"},
+            {**complete, "start": "2025"},
+            {"start": None, "end": None, "status": "invalid"},
+            # A title's period is always complete; no other source exists.
+            {**complete, "source": "file"},
+            {**complete, "source": None},
+            {**complete, "source": StringSubclass("title")},
+            {
+                "start": "2024",
+                "end": None,
+                "status": "partial",
+                "source": "title",
+            },
+            {
+                "start": None,
+                "end": None,
+                "status": "absent",
+                "source": "title",
+            },
+        ):
+            with self.subTest(coverage=repr(coverage)):
+                source = report("氣候", count=1)
+                source["results"][0]["temporal_coverage"] = coverage
+                with self.assertRaises(ResultError):
+                    ValidatedSearch.from_report(
+                        "氣候", source, conditions={}, manifest_sha256="b" * 64
+                    )
+        source = report("氣候", count=1)
+        del source["results"][0]["temporal_coverage"]
+        with self.assertRaises(ResultError):
+            ValidatedSearch.from_report(
+                "氣候", source, conditions={}, manifest_sha256="b" * 64
+            )
+
+    def test_empty_conditions_bind_the_same_report_contract(
+        self,
+    ):
+        for conditions in (
+            {},
+            {"time": {"start": "2025-01-01", "end": None}},
+            {"formats": formats(["CSV", "PDF"], exclude=["ZIP"])},
+        ):
+            with self.subTest(conditions=conditions):
+                source = report("水質", conditions=conditions)
+                found = ValidatedSearch.from_report(
+                    "水質",
+                    source,
+                    conditions=conditions,
+                    manifest_sha256="b" * 64,
+                )
+                self.assertEqual(len(found.cards()), TOP_K)
+                different = {"formats": formats(["ZIP"])}
+                with self.assertRaises(ResultError):
+                    ValidatedSearch.from_report(
+                        "水質",
+                        source,
+                        conditions=different,
+                        manifest_sha256="b" * 64,
+                    )
+
+
+if __name__ == "__main__":
+    unittest.main()

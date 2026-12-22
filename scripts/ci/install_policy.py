@@ -19,6 +19,7 @@ from typing import NamedTuple
 import yaml
 
 from scripts.ci import programs_in_strings
+from scripts.ci.duplication import renamed_paths
 
 BASELINE = Path("scripts/ci/remaining-install-sites.json")
 BASELINE_VERSION = 2
@@ -666,7 +667,17 @@ def repository_errors(repo: Path, base: str | None = None):
     previous = inherited(
         repo, base or os.getenv("BASE_SHA") or "origin/main", listed
     )
-    yield from ratchet(inventory(repo), listed, previous)
+    ref = base or os.getenv("BASE_SHA") or "origin/main"
+    moved = renamed_paths(
+        repo, git(repo, "merge-base", "--", ref, "HEAD").strip()
+    )
+    remapped = Counter(
+        {
+            site._replace(path=moved.get(site.path, site.path)): count
+            for site, count in previous.items()
+        }
+    )
+    yield from ratchet(inventory(repo), listed, remapped)
 
 
 def prune(repo: Path) -> list[str]:

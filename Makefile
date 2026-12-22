@@ -20,7 +20,7 @@ lint:
 	bash scripts/ci/python-lint.sh check
 
 check-embedded-programs:
-	python3 -B -m scripts.ci.unittest_proof embedded-programs -v tests.unit.ci.test_programs_in_strings
+	python3 -B -m scripts.ci.unittest_proof embedded-programs -v tests.ci.test_programs_in_strings
 	python3 -B -m scripts.ci.programs_in_strings --base "$${PROGRAMS_BASE:-$${BASE_SHA:-origin/main}}"
 
 format:
@@ -46,12 +46,12 @@ DOCS_PYTHON ?= python3
 static: $(STATIC_TARGETS) check-embedded-programs
 
 static-lint:
-	python3 -B -m scripts.ci.unittest_proof tool-policy -v tests.unit.ci.test_tool_policy
+	python3 -B -m scripts.ci.unittest_proof tool-policy -v tests.ci.test_tool_policy
 	python3 -B -m scripts.ci.tool_policy
 	uv lock --check --project dependencies --no-python-downloads
-	python3 -B -m scripts.ci.unittest_proof dependency-versions -v tests.unit.ci.test_dependency_versions
+	python3 -B -m scripts.ci.unittest_proof dependency-versions -v tests.ci.test_dependency_versions
 	python3 -B -m scripts.ci.exception_lifecycle --dependency-versions --base "$${BASE_SHA:-origin/main}"
-	python3 -B -m scripts.ci.unittest_proof python-gates -v tests.unit.deployment.test_python_lint_gate tests.unit.ci.test_python_gates
+	python3 -B -m scripts.ci.unittest_proof python-gates -v tests.ci.test_python_lint_gate tests.ci.test_python_gates
 	CI_TEST_SUITE=office-smoke node --test $(NODE_TEST_REPORTERS) --test-reporter=./scripts/ci/node-test-proof.mjs tests/office-smoke.test.cjs
 	$(MAKE) lint
 	python3 -B -m scripts.ci.python_size cognitive-complexity
@@ -61,14 +61,14 @@ static-lint:
 	bash scripts/ci/static-check.sh imports
 	bash scripts/ci/static-check.sh ruff-changed
 	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."
-	python3 -B -m scripts.ci.unittest_proof shellcheck-changed -v tests.unit.ci.test_shellcheck_changed
+	python3 -B -m scripts.ci.unittest_proof shellcheck-changed -v tests.ci.test_shellcheck_changed
 	bash scripts/ci/static-check.sh shell
-	python3 -B -m scripts.ci.unittest_proof dockerfile-style -v tests.unit.ci.test_dockerfile_style
+	python3 -B -m scripts.ci.unittest_proof dockerfile-style -v tests.ci.test_dockerfile_style
 	python3 -B -m scripts.ci.dockerfile_style
 	actionlint -color=false
-	python3 -B -m scripts.ci.unittest_proof yaml-lint -v tests.unit.ci.test_yaml_lint
+	python3 -B -m scripts.ci.unittest_proof yaml-lint -v tests.ci.test_yaml_lint
 	bash scripts/ci/static-check.sh yaml
-	python3 -B -m scripts.ci.unittest_proof lua-lint -v tests.unit.ci.test_lua_lint
+	python3 -B -m scripts.ci.unittest_proof lua-lint -v tests.ci.test_lua_lint
 	bash scripts/ci/static-check.sh lua
 	zizmor --offline --collect=workflows,actions .github
 
@@ -82,7 +82,7 @@ static-contribution: static-contribution-fixtures
 	bash scripts/ci/static-check.sh contribution
 
 static-contribution-fixtures:
-	python3 -B -m scripts.ci.unittest_proof contribution-fixtures tests.unit.deployment.test_contribution
+	python3 -B -m scripts.ci.unittest_proof contribution-fixtures tests.ci.test_contribution
 
 static-source:
 	bash scripts/ci/static-check.sh source
@@ -113,21 +113,21 @@ static-k3s-fixtures:
 	@test -d "$${K3S_STAGING_SCHEMAS:?Set K3S_STAGING_SCHEMAS}"
 	python3 -B $(if $(COVERAGE_FILE),-m coverage run --parallel-mode) \
 	  -m scripts.ci.unittest_proof k3s-fixtures -v \
-	  tests.unit.deployment.k3s.test_affinity tests.unit.deployment.k3s.test_preflight \
-	  tests.unit.deployment.k3s.test_chart tests.unit.deployment.k3s.test_visibility \
-	  tests.unit.deployment.k3s.test_runbook tests.unit.deployment.k3s.test_refresh_budget \
-	  tests.unit.deployment.k3s.test_capacity tests.unit.deployment.k3s.test_release \
-	  tests.unit.deployment.k3s.test_scratch_cleanup
+	  tests.deployment.k3s.test_affinity tests.deployment.k3s.test_preflight \
+	  tests.deployment.k3s.test_chart tests.deployment.k3s.test_visibility \
+	  tests.deployment.k3s.test_runbook tests.deployment.k3s.test_refresh_budget \
+	  tests.deployment.k3s.test_capacity tests.deployment.k3s.test_release \
+	  tests.deployment.k3s.test_scratch_cleanup
 
 static-observability-fixtures:
 	@command -v helm >/dev/null && command -v kubeconform >/dev/null || \
 	  { echo 'Install the pinned Helm and kubeconform on PATH.' >&2; exit 2; }
-	python3 -B -m scripts.ci.unittest_proof observability-chart -v tests.unit.deployment.observability.test_chart
+	python3 -B -m scripts.ci.unittest_proof observability-chart -v tests.deployment.observability.test_chart
 
 static-image-policy:
-	python3 -B -m scripts.ci.unittest_proof image-policy -v tests.unit.deployment.test_container_scan \
-	  tests.unit.deployment.test_container_scope tests.unit.deployment.test_chart_scan \
-	  tests.unit.deployment.test_dockerfile_policy
+	python3 -B -m scripts.ci.unittest_proof image-policy -v tests.ci.test_container_scan \
+	  tests.ci.test_container_scope tests.ci.test_chart_scan \
+	  tests.deployment.images.test_dockerfile_policy
 	@python3 -B -m scripts.ci.container_scope $(IMAGE_SCOPE_ARGS) $(if $(GITHUB_OUTPUT),>> "$$GITHUB_OUTPUT")
 
 static-chart-config:

@@ -13,13 +13,15 @@ import sys
 import tempfile
 import warnings
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from textwrap import dedent
 from typing import Iterator
 
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
+
+from scripts.ci.duplication import renamed_paths
 
 BASELINE = Path("scripts/ci/programs-in-strings.json")
 ISSUE = 913
@@ -389,7 +391,11 @@ def inherited(
     if git(repo, "ls-tree", base, "--", BASELINE.as_posix()):
         entries = read_baseline(git(repo, "show", f"{base}:{BASELINE}"))
         adopt_checkout_program(repo, base, listed, entries)
-        return entries
+        moved = renamed_paths(repo, base)
+        return {
+            replace(key, path=moved.get(key.path, key.path)): entry
+            for key, entry in entries.items()
+        }
     # The initial baseline can only adopt snippets present in the base tree.
     counts: Counter[Key] = Counter()
     for path in sorted({key.path for key in listed}):

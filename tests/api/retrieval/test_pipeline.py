@@ -1,0 +1,392 @@
+"""Test fusion and retrieval with an injected client boundary."""
+
+import json
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore, Event, get_ident
+from unittest.mock import patch
+
+import pytest
+
+from search.api.retrieval import pipeline
+from search.api.retrieval.pipeline import retrieve, retrieve_with_embedding
+from search.api.shared.backend import (
+    BackendFailure,
+    BackendTimeout,
+)
+from search.api.shared.backend_contract import CallDeadline
+from search.api.shared.stages import capture_stages
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.image
+
+
+class PipelineTests(unittest.TestCase):
+    def test_fusion_matches_recorded_outputs(self):
+        # Recorded once with the former pinned joiner, version 3.1.1.
+        path = repository_root() / "tests/support/fixture_data/rrf.json"
+        for case in json.loads(path.read_text(encoding="utf-8")):
+            with self.subTest(case=case["case"]):
+                rows = pipeline._reciprocal_rank_fusion(
+                    case["rankings"], case["top_k"]
+                )
+                self.assertEqual(
+                    case["expected"], [[row.id, row.score] for row in rows]
+                )
+
+    def test_exact_only_hit_reaches_reranking_in_fused_order(self):
+        # Both ordinary branches agree on every hit, so an exact-only record
+        # would fall past the candidate cutoff even with its own RRF vote.
+        normal = [("first", 4.0), ("second", 3.0), ("third", 2.0)]
+        conditions = {"time": {"start": "2024", "end": "2024"}}
+
+        class Client:
+            exact_urls = ("https://data.depositar.io/dataset/76576",)
+
+            def retrieve(self, query, checked, branch, vector):
+                return normal
+
+            def exact_recall(self, query, checked):
+                self.exact_request = (query, checked)
+                return [("76576", 1.0)]
+
+        client = Client()
+        rows, found = retrieve(
+            client, ["rephrased topic"], conditions, [[1.0]], 2
+        )
+        self.assertEqual(client.exact_request, ("rephrased topic", conditions))
+        self.assertEqual(found["exact"], ["76576"])
+        self.assertEqual([row.id for row in rows], ["first", "76576"])
+        self.assertGreater(rows[0].score, rows[1].score)
+
+        client.exact_urls = ()
+        rows, found = retrieve(
+            client, ["rephrased topic"], conditions, [[1.0]], 2
+        )
+        self.assertNotIn("exact", found)
+        self.assertEqual([row.id for row in rows], ["first", "second"])
+
+    def test_verified_exact_recall_survives_query_embedding_failure(self):
+        conditions = {"time": {"start": "2024", "end": "2024"}}
+
+        class Client:
+            exact_urls = ("https://data.depositar.io/dataset/76576",)
+
+            def embed(self, queries):
+                raise BackendFailure("embedding unavailable")
+
+            def retrieve(self, query, checked, branch, vector):
+                return [("keyword", 2.0), ("another-keyword", 1.0)]
+
+            def exact_recall(self, query, checked):
+                self.exact_request = (query, checked)
+                return [("76576", 1.0)]
+
+        client = Client()
+        rows, found, fallback = retrieve_with_embedding(
+            client, ["rephrased topic"], conditions, 2
+        )
+        self.assertTrue(fallback)
+        self.assertEqual(client.exact_request, ("rephrased topic", conditions))
+        self.assertEqual(found["exact"], ["76576"])
+        self.assertEqual(found["vector"], [])
+        self.assertEqual([row.id for row in rows], ["keyword", "76576"])
+
+    def test_trace_keeps_each_form_and_its_actual_fusion_without_extra_calls(
+        self,
+    ):
+        lexical = "00000000-0000-4000-8000-000000000001"
+        vector = "00000000-0000-4000-8000-000000000002"
+        calls = []
+
+        class Client:
+            def embed(self, queries):
+                calls.append("embed")
+                return [[1.0] for _ in queries]
+
+            def retrieve(self, query, conditions, branch, _vector):
+                calls.append((query, branch, conditions))
+                return (
+                    [(lexical, 4.0)]
+                    if branch == "lexical"
+                    else [(vector, 0.75)]
+                )
+
+        plain, plain_branches, fallback = retrieve_with_embedding(
+            Client(), ["water", "水質"], {}, 2
+        )
+        self.assertFalse(fallback)
+        count = len(calls)
+        with capture_stages(True) as trace:
+            traced, traced_branches, fallback = retrieve_with_embedding(
+                Client(), ["water", "水質"], {}, 2
+            )
+        self.assertFalse(fallback)
+        stages = trace.turn_data()
+        self.assertEqual(2 * count, len(calls))
+        self.assertEqual(plain_branches, traced_branches)
+        self.assertEqual(
+            [(item.id, item.score) for item in plain],
+            [(item.id, item.score) for item in traced],
+        )
+        self.assertEqual(
+            [(item.id, item.score) for item in traced],
+            [(item["dataset_id"], item["score"]) for item in stages["rrf"]],
+        )
+        for branch, identifier, score in (
+            ("bm25", lexical, 4.0),
+            ("vector", vector, 0.75),
+        ):
+            self.assertEqual("executed", stages["status"][branch])
+            self.assertEqual(
+                [
+                    {
+                        "form": form,
+                        "candidates": [
+                            {"dataset_id": identifier, "score": score}
+                        ],
+                    }
+                    for form in range(2)
+                ],
+                stages[branch],
+            )
+
+    def test_keyword_failure_returns_before_vector_drains(self):
+        entered, release = Event(), Event()
+        slots = BoundedSemaphore(1)
+        error = BackendTimeout("keyword deadline")
+
+        class Client:
+            def embed(self, queries):
+                entered.set()
+                release.wait(2)
+                return [[1.0] for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                if branch == "lexical":
+                    entered.wait(2)
+                    raise error
+                raise AssertionError("cancelled vector arm called the index")
+
+        with (
+            patch.object(pipeline, "_vector_slots", slots),
+            ThreadPoolExecutor(max_workers=1) as worker,
+        ):
+            pending = worker.submit(
+                retrieve_with_embedding, Client(), ["first", "later"], {}, 5
+            )
+            try:
+                self.assertTrue(entered.wait(2))
+                with self.assertRaises(BackendTimeout) as caught:
+                    pending.result(timeout=0.5)
+                self.assertIs(error, caught.exception)
+                self.assertFalse(slots.acquire(blocking=False))
+            finally:
+                release.set()
+            self.assertTrue(slots.acquire(timeout=2))
+            slots.release()
+
+    def test_keywords_run_while_embedding_is_in_flight(self):
+        embedding_started, lexical_started = Event(), Event()
+        caller = get_ident()
+        calls = []
+
+        class Client:
+            def embed(self, queries):
+                calls.append(("embed", tuple(queries), get_ident()))
+                embedding_started.set()
+                if not lexical_started.wait(2):
+                    raise AssertionError("keyword search waited for embedding")
+                return [[1.0]]
+
+            def retrieve(self, query, conditions, branch, vector):
+                if branch == "lexical":
+                    if not embedding_started.wait(2):
+                        raise AssertionError("embedding was not started")
+                    lexical_started.set()
+                calls.append((branch, query, get_ident()))
+                return [("shared", 1.0)]
+
+        rows, _, fallback = retrieve_with_embedding(Client(), ["水質"], {}, 20)
+        self.assertFalse(fallback)
+        self.assertEqual(["shared"], [row.id for row in rows])
+        self.assertEqual(("lexical", "水質", caller), calls[1])
+        self.assertNotEqual(caller, calls[0][2])
+        self.assertEqual(("vector", "水質", calls[0][2]), calls[2])
+
+    def test_vector_failure_keeps_keyword_hits_and_records_warning(self):
+        class Client:
+            def embed(self, queries):
+                raise BackendFailure("private embedding failure")
+
+            def retrieve(self, query, conditions, branch, vector):
+                if branch != "lexical":
+                    raise AssertionError(
+                        "vector lookup after embedding failure"
+                    )
+                return [(query, 1.0)]
+
+        with (
+            capture_stages(True) as trace,
+            self.assertLogs(pipeline.LOGGER, "WARNING") as logs,
+        ):
+            rows, found, fallback = retrieve_with_embedding(
+                Client(), ["first", "later"], {}, 2
+            )
+        self.assertTrue(fallback)
+        self.assertEqual(["first", "later"], [row.id for row in rows])
+        self.assertEqual({"lexical": ["first", "later"], "vector": []}, found)
+        self.assertEqual(
+            ["retrieval_degraded stage=vector fallback=keyword"],
+            [record.getMessage() for record in logs.records],
+        )
+        stages = trace.turn_data()
+        self.assertEqual("vector", stages["first_recall_failure"])
+        self.assertEqual("failed", stages["status"]["vector"])
+        self.assertEqual("executed", stages["status"]["bm25"])
+
+    def test_vector_timeout_and_saturation_keep_required_recall(self):
+        for slow_branch in ("embed", "vector"):
+            with self.subTest(slow_branch=slow_branch):
+                self.check_vector_timeout(slow_branch)
+
+    def check_vector_timeout(self, slow_branch):
+        entered, release = Event(), Event()
+        slots = BoundedSemaphore(1)
+        calls = []
+
+        class Client:
+            def embed(self, queries):
+                calls.append("embed")
+                if slow_branch == "embed":
+                    entered.set()
+                    release.wait(3)
+                return [[1.0] for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                calls.append(branch)
+                if branch == "vector":
+                    entered.set()
+                    release.wait(3)
+                return [(branch, 1.0)]
+
+        with (
+            patch.object(pipeline, "_vector_slots", slots),
+            patch.object(pipeline, "_VECTOR_BUDGET_S", 0.2),
+        ):
+            try:
+                deadline = CallDeadline(2)
+                rows, _, fallback = deadline.run(
+                    retrieve_with_embedding, Client(), ["keyword"], {}, 2
+                )
+                self.assertTrue(entered.is_set())
+                self.assertTrue(fallback)
+                self.assertEqual(["lexical"], [row.id for row in rows])
+                self.assertGreater(deadline.remaining(), 0)
+                self.assertFalse(slots.acquire(blocking=False))
+                _, _, fallback = retrieve_with_embedding(
+                    Client(), ["keyword"], {}, 2
+                )
+                self.assertTrue(fallback)
+            finally:
+                release.set()
+            self.assertTrue(slots.acquire(timeout=2))
+            slots.release()
+        expected = ["embed", "lexical", "lexical"]
+        if slow_branch == "vector":
+            expected.append("vector")
+        self.assertCountEqual(expected, calls)
+
+    def test_both_branches_receive_exact_same_conditions_and_fuse(self):
+        calls = []
+
+        class Client:
+            def retrieve(self, query, conditions, branch, vector):
+                calls.append((query, conditions, branch, vector))
+                return [("shared", 1), (branch, 0.5)]
+
+        conditions = {"time": {"start": "2025", "end": "2025"}}
+        rows, branches = retrieve(
+            Client(), ["水質"], conditions, [[1.0] * 768], 20
+        )
+        self.assertEqual(rows[0].id, "shared")
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(set(branches), {"lexical", "vector"})
+        self.assertEqual({r[2] for r in calls}, {"lexical", "vector"})
+        self.assertTrue(all(r[1] == conditions for r in calls))
+
+    def test_each_query_text_searches_both_branches_with_its_vector(self):
+        calls = []
+
+        class Client:
+            def retrieve(self, query, conditions, branch, vector):
+                calls.append(
+                    (query, branch, None if vector is None else vector[0])
+                )
+                return [(query + "-" + branch, 1.0)]
+
+        rows, branches = retrieve(
+            Client(), ["水質", "water quality"], {}, [[1.0], [2.0]], 20
+        )
+        self.assertEqual(
+            [
+                ("水質", "lexical", None),
+                ("water quality", "lexical", None),
+                ("水質", "vector", 1.0),
+                ("water quality", "vector", 2.0),
+            ],
+            calls,
+        )
+        # Every ranking counts equally; ties keep the fixed order.
+        self.assertEqual(
+            [
+                "水質-lexical",
+                "水質-vector",
+                "water quality-lexical",
+                "water quality-vector",
+            ],
+            [row.id for row in rows],
+        )
+        self.assertEqual(
+            ["水質-lexical", "water quality-lexical"], branches["lexical"]
+        )
+        with self.assertRaises(ValueError):
+            retrieve(Client(), ["水質", "water quality"], {}, [[1.0]], 20)
+
+    def test_a_hit_only_one_branch_ranks_late_is_kept_within_twice(self):
+        # Each branch returns 20 different hits. Fusion's first 20 hold the
+        # best 10 of each, so the keyword branch's 17th needs 40.
+        class Client:
+            def retrieve(self, query, conditions, branch, vector):
+                return [(f"{branch}-{rank}", 1.0) for rank in range(1, 21)]
+
+        for top_k, kept in ((20, False), (40, True)):
+            with self.subTest(top_k=top_k):
+                rows, _ = retrieve(Client(), ["水質"], {}, [[1.0]], top_k)
+                self.assertEqual(top_k, len(rows))
+                self.assertIs(kept, "lexical-17" in {row.id for row in rows})
+
+    def test_late_vector_failure_discards_partial_vector_results(self):
+        class Client:
+            def embed(self, queries):
+                return [[1.0] for _ in queries]
+
+            def retrieve(self, query, conditions, branch, vector):
+                if branch == "vector" and query == "later":
+                    raise ValueError("private error")
+                return [(branch, 1)]
+
+        rows, found, fallback = retrieve_with_embedding(
+            Client(), ["first", "later"], {}, 5
+        )
+        self.assertTrue(fallback)
+        self.assertEqual(["lexical"], [row.id for row in rows])
+        self.assertEqual([], found["vector"])
+
+    def test_both_empty_produce_empty_results(self):
+        class Client:
+            def retrieve(self, *args):
+                return []
+
+        rows, _ = retrieve(Client(), ["水質"], {}, [[1.0] * 768], 5)
+        self.assertEqual(rows, [])

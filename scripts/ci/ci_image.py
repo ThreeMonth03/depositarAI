@@ -420,7 +420,7 @@ def probe_cache_miss(checkout: Path, cache: Path, identity: str) -> None:
             shutil.copyfile(checkout / path, source / path)
         for project in ("scripts/ci/jscpd", "web"):
             (source / project / "package.json").write_text("{}\n")
-        installer = checkout / "tests/unit/ci/fixtures/ci-lock-installer.sh"
+        installer = checkout / "tests/ci/fixtures/ci-lock-installer.sh"
         for name in (
             "install-python-profile",
             "install-checkout-tests",

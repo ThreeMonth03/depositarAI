@@ -224,7 +224,7 @@ bundle 的文件重建 passage，核對各筆 SHA-256，並驗證模型、提示
 或容量不足而省略證據時，狀態為 `not_measured`，`missing` 列出缺項，
 該輪不能通過相關性驗收。舊 trace 和一般網站擷取仍可核對原有的條件案例。
 
-以 `python3 -m unittest search.tests.test_search_web_trace` 執行 CPU 重播測試。
+以 `python3 -m unittest tests.website_backend.test_website_trace` 執行 CPU 重播測試。
 若重排服務未回報 digest，或快取分數與本輪使用不同模型／提示版本，該輪會省略
 重播證據。
 
@@ -449,6 +449,6 @@ passage 約 44～156 毫秒，中文 passage 較長、較慢。Reranker 同時�
 CPU 回歸測試：
 
 ```bash
-python3 -m unittest tests.unit.quality.test_evaluator tests.unit.quality.test_cli \
-  tests.unit.quality.test_batches tests.unit.quality.test_batches_cli -v
+python3 -m unittest tests.quality.test_evaluator tests.quality.test_cli \
+  tests.quality.test_batches tests.quality.test_batches_cli -v
 ```

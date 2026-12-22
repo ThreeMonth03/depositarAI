@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.ci.duplication import renamed_paths
 from scripts.ci.python_functions import functions
 
 ROOTS = ("search", "scripts", "tests", "deploy")
@@ -101,7 +102,7 @@ GATES = {
         1000,
         module_lines,
         "Move an independent responsibility into a separate module.",
-        excludes=("tests/", "search/tests/"),
+        excludes=("tests/",),
     ),
 }
 
@@ -171,14 +172,16 @@ def violations(repo: Path, base: str, name: str, gate: Gate) -> Iterator[str]:
             git(repo, "show", f"{base}:{location}"), gate
         )
     old_paths = python_paths(repo, base)
+    old_names = {new: old for old, new in renamed_paths(repo, base).items()}
     current = inventory(repo, gate)
     for path in sorted(current.keys() | listed.keys()):
         old = {}
-        if path in old_paths and current.get(path):
+        old_name = old_names.get(path, path)
+        if old_name in old_paths and current.get(path):
             old = gate.measure(
-                path, git(repo, "show", f"{base}:{path}").decode()
+                path, git(repo, "show", f"{base}:{old_name}").decode()
             )
-        ceilings = old if inherited is None else inherited.get(path, {})
+        ceilings = old if inherited is None else inherited.get(old_name, {})
         yield from file_violations(
             path,
             gate,

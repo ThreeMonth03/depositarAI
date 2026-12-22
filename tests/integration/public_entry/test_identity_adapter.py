@@ -12,7 +12,7 @@ from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
 )
 from search.operations.shared.paths import repository_root
-from search.tests.public_entry.networks import CLIENT_NETWORKS
+from tests.support.public_entry.networks import CLIENT_NETWORKS
 
 pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
@@ -86,7 +86,7 @@ class IdentityAdapterRuntimeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr[-3000:])
         self.assertIn("Lua contracts passed", result.stdout)
         # The adapter produced exactly the shared samples, each of which
-        # search.tests.test_search_web_identity feeds to the website's parser.
+        # the website identity suite feeds to the parser.
         produced = json.loads(
             next(
                 line.removeprefix("client networks: ")

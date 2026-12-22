@@ -11,7 +11,7 @@ before editing and make style improvements in focused batches.
   For example, `deployment/public_entry/` contains the ingress profile,
   identity adapter, and quota policy.
 - Mirror source domains in tests. Keep the `test_` discovery prefix, as in
-  `tests/unit/deployment/public_entry/test_profile.py`. Name shared fixtures
+  `tests/deployment/public_entry/test_profile.py`. Name shared fixtures
   for their purpose.
 - Keep filenames required by tools, including `__init__.py`, `Dockerfile`,
   matching `Dockerfile.dockerignore` files, and dependency locks.

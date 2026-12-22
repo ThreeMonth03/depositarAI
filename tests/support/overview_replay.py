@@ -25,7 +25,7 @@ from unittest.mock import patch
 from search.api.conversation import overview
 from search.api.conversation.public_replies import OverviewRequest
 from search.api.shared.stages import capture_stages
-from search.tests.asgi_client import ASGITestClient
+from tests.support.asgi_client import ASGITestClient
 
 _ELAPSED = {"overview_metadata", "overview_check", "total"}
 
@@ -80,7 +80,10 @@ def _fixture_transcript():
         return response
 
     suite = unittest.defaultTestLoader.loadTestsFromNames(
-        ("search.tests.test_overview", "search.tests.test_web_overview")
+        (
+            "tests.api.conversation.test_overview",
+            "tests.website_backend.test_website_overview",
+        )
     )
     request_ids = count(1)
     audit_secrets = SimpleNamespace(

@@ -80,16 +80,16 @@ case "${1:?Select a static check}" in
     npm --prefix web run build -- --outDir "$scratch/site"
     ;;
   k3s-lint)
-    values=tests/unit/deployment/k3s/values.yaml
+    values=tests/deployment/k3s/values.yaml
     cpu=deploy/k3s/values-shadow-cpu.yaml
     k3s_args=(deploy/k3s/chart --namespace depositarai-shadow --kube-version "$k3s_schema_version" -f "$values")
     helm lint --strict "${k3s_args[@]}"
     helm lint --strict "${k3s_args[@]}" -f "$cpu"
-    helm lint --strict "${k3s_args[@]}" -f "$cpu" -f tests/unit/deployment/k3s/values-staging.yaml
+    helm lint --strict "${k3s_args[@]}" -f "$cpu" -f tests/deployment/k3s/values-staging.yaml
     ;;
   observability-lint)
     chart=deploy/charts/observability
-    values=tests/unit/deployment/observability/values.yaml
+    values=tests/deployment/observability/values.yaml
     helm lint --strict "$chart" --namespace depositarai-shadow --kube-version 1.34.0 -f "$values"
     helm lint --strict "$chart" --namespace depositarai-metrics --kube-version "$k3s_schema_version" \
       -f deploy/k3s/values-metrics.yaml

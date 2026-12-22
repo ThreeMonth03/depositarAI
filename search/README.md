@@ -35,9 +35,9 @@ Package initializers contain documentation. Import shared HTTP interfaces from
 `search.transport.http`. The secret reader performs file IO only when explicitly
 called.
 
-`search/tests/` covers search, API, BFF and planning behavior. Offline quality tests
-live in `tests/unit/quality/`. Operator policy and
-failure tests live in `tests/unit/{operations,catalog,deployment}/`; isolated OSS
+`tests/api/`, `tests/website_backend/`, and `tests/planning/` cover the corresponding source domains. Offline quality tests
+live in `tests/quality/`. Operator policy and
+failure tests live in `tests/{operations,catalog,deployment}/`; isolated OSS
 runtime cases live in `tests/integration/`, and browser behavior in `web/tests/`.
 See [API source](api/README.md), [catalog source](catalog/README.md) and
 [operations source](operations/README.md) for
