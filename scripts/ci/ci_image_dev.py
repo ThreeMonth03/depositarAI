@@ -323,10 +323,6 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
     report["cpu_affinity"] = selection["cpu_affinity"]
     local, results = plan(selection, report.get("selected_lanes"))
     env = check_environment(report)
-    if "inventory-sarif" in local:
-        local["inventory-sarif"]["inputs"] = {
-            "CI_SKIPPED_IMAGES": json.dumps(selection["skipped_images"])
-        }
     accounts = check_account_mounts(scratch, selection["accounts"])
     report["lanes"] = results
     graph = lane_graph(checkout, local)
@@ -374,7 +370,6 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                             **env,
                             "CI_INVOCATION_DIR": str(temporary),
                             "CI_ENVIRONMENT_KEY": environment.name,
-                            **check.get("inputs", {}),
                             **(worker_env if pytest_managed else {}),
                             **coverage_environment(name, producers, report),
                             **docker_env,

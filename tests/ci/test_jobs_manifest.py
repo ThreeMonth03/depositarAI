@@ -1,23 +1,18 @@
 """Keep hosted workflow calls and manifest job IDs in sync."""
 
-import os
 import re
 from collections import Counter
-from pathlib import Path
 
 import pytest
-import tomllib
 import yaml
 
-from scripts.ci.ci_image_dev import git
 from scripts.ci.ci_image_scope import WORKFLOWS
-from scripts.ci.ci_job import MANIFEST, manifest
+from scripts.ci.ci_job import manifest
 from search.operations.shared.paths import repository_root
 
 ROOT = repository_root()
-REMAINING = Path("scripts/ci/remaining-ci-image-ids.txt")
 CI_IMAGE = "${{ needs.prepare-ci-image.outputs.image }}"
-CALL = re.compile(r"bash scripts/ci/ci\.sh ([a-z][a-z0-9-]*)")
+CALL = re.compile(r'bash scripts/ci/ci\.sh ([a-z][a-z0-9-]*|"\$SUITE")')
 
 # Checkout, runtime setup, cache and artifact transfer.
 SETUP_ACTIONS = {
@@ -31,60 +26,49 @@ SETUP_ACTIONS = {
     "actions/setup-python",
     "actions/upload-artifact",
 }
-# Existing hosted environment setup and workflow control. The first validate
-# gate must read GitHub job results before the repository is checked out.
-SETUP_RUNS = {
+# GitHub runs these checks itself, so they have no local command.
+PLATFORM_ACTIONS = {
+    "actions/dependency-review-action",
+    "github/codeql-action/upload-sarif",
+}
+# Steps that prepare the runner or decide what runs.
+CONTROL_STEPS = {
     "Compute CI image and environment keys",
     "Resolve CI image digest",
-    "Provision or link the lock environment",
-    "Mark checkout safe for the container user",
     "ci-tools",
     "Install verified Helm and Trivy",
-    "Install and self-test the verified secret scanner",
-    "Install verified Docker Compose",
+    "Install Docker Compose and configure the pull mirror",
     "Configure the Docker Hub pull mirror",
     "Prepare Docker Engine, Compose and the pull mirror",
     "Make space for the reranker build and layer archive",
     "Install verified Trivy",
     "Install locked documentation dependencies",
     "Install the locked detector",
-}
-WORKFLOW_CONTROL = {
-    "Record actual checkout",
-    "Require checked source before product checks",
     "Require the jobs before this check",
-    "Reject cancelled workflow",
+    "Require every core job",
+    "Require every website job",
     "Select full mode outside main pushes",
     "Select affected specialist gate",
-    "Report unaffected gate",
     "Require successful container security checks",
-    "Record checkout for Anubis policy",
-    "Record checkout for native authorization policy",
-    "Record checkout for public runtime policy",
-    "Record checkout for gateway shard A",
-    "Record checkout for gateway shard B",
     "Read Dependabot commit authors",
+}
+# These checks need no Docker and no CI image: they use the plain runner,
+# because the image would only add a pull and a package token. Every other
+# check without Docker runs in the CI image.
+RUNNER_CHECKS = {
+    "chart-config",
+    "container-image-security",
+    "contribution",
+    "docs",
+    "duplication",
+    "exception-review",
+    "inventory",
+    "main-alert",
+    "partition-container-sarif",
+    "verify-main-tree",
 }
 # This job repeats every step of the scan job with permission to publish.
 REPEATED_JOBS = {("container-images", "release-images"): "scan"}
-PLATFORM_STEPS = {
-    ("ci", "validate", "Require successful core jobs"): "validate-jobs",
-    (
-        "container-images",
-        "publish",
-        "github/codeql-action/upload-sarif",
-    ): "publish",
-    (
-        "container-images",
-        "publish",
-        "Upload additional container SARIF runs",
-    ): "publish-overflow",
-    (
-        "dependency-security",
-        "dependency-review",
-        "actions/dependency-review-action",
-    ): "dependency-review",
-}
 
 
 def workflow_jobs(workflows):
@@ -100,225 +84,92 @@ def workflow_jobs(workflows):
             yield (workflow.stem, job), definition
 
 
-def workflow_steps(workflows):
-    for (workflow, job), definition in workflow_jobs(workflows):
-        matrix = bool(definition.get("strategy", {}).get("matrix"))
-        for step in definition.get("steps", []):
-            yield workflow, job, matrix, step
-
-
-def step_id(workflow, job, step):
+def step_ids(location, definition, step):
+    """List the manifest IDs that one workflow step runs."""
     run = step.get("run")
     action = step.get("uses", "").split("@", 1)[0]
     name = step.get("name", step.get("id", action or run))
-    location = (workflow, job, name)
-    if action and run is not None:
-        pytest.fail(f"{location}: step cannot combine an action and a command")
-    if action in SETUP_ACTIONS:
-        return None
-    if location in PLATFORM_STEPS:
-        assert action or isinstance(run, str), location
-        return PLATFORM_STEPS[location]
-    if isinstance(run, str):
-        if call := CALL.fullmatch(run):
-            return call[1]
-        if name in SETUP_RUNS or name in WORKFLOW_CONTROL:
-            return None
-        pytest.fail(
-            f"{location}: expected one bash scripts/ci/ci.sh <ID> call"
-        )
-    pytest.fail(f"{location}: step kind is outside the allowlist")
-
-
-def check_calls(workflows, jobs):
-    counts = Counter()
-    for workflow, job, matrix, step in workflow_steps(workflows):
-        name = step_id(workflow, job, step)
-        if name is None:
-            continue
-        counts[name] += 1
-        assert counts[name] == 1 or matrix, f"{name}: duplicate without matrix"
-        assert name in jobs, f"{name}: missing manifest ID"
-        entry = jobs[name]
-        assert (workflow, job) == (entry.get("workflow"), entry.get("job")), (
-            name
-        )
-        assert step.get(
-            "name", step.get("uses", "").split("@")[0] or None
-        ) == (entry.get("step")), name
-        if name not in PLATFORM_STEPS.values():
-            assert entry.get("command"), f"{name}: missing command"
-    return counts.keys()
+    if action in SETUP_ACTIONS | PLATFORM_ACTIONS and run is None:
+        return []
+    if action:
+        pytest.fail(f"{(*location, name)}: action is outside the allowlist")
+    call = CALL.fullmatch(run)
+    if call and call[1] == '"$SUITE"':
+        assert step["env"]["SUITE"] == "${{ matrix.suite }}"
+        return definition["strategy"]["matrix"]["suite"]
+    if call:
+        return [call[1]]
+    if name not in CONTROL_STEPS:
+        pytest.fail(f"{(*location, name)}: expected one bash ci.sh <ID> call")
+    return []
 
 
 def check_manifest(workflows, jobs):
-    called = check_calls(workflows, jobs)
-    for name, entry in jobs.items():
-        assert isinstance(entry["container"], bool), name
-        parent = entry.get("covered_by")
-        if parent is not None:
-            assert entry.get("local", entry).get("command"), (
-                f"{name}: missing component command"
-            )
-            assert parent in called, f"{name}: missing hosted parent {parent}"
-        else:
-            assert name in called, f"{name}: orphaned manifest ID"
+    counts = Counter()
+    for location, definition in workflow_jobs(workflows):
+        for step in definition.get("steps", []):
+            for name in step_ids(location, definition, step):
+                counts[name] += 1
+                assert name in jobs, f"{name}: missing manifest ID"
+                entry = jobs[name]
+                assert (*location, step.get("name")) == (
+                    entry["workflow"],
+                    entry["job"],
+                    entry["step"],
+                ), name
+                assert entry["command"], name
+                assert isinstance(entry["container"], bool), name
+    assert counts == Counter(jobs.keys()), "every ID needs one workflow step"
 
 
 def test_manifest_covers_hosted_check_steps_in_both_directions():
     check_manifest(ROOT / WORKFLOWS, manifest(ROOT))
 
 
-def test_migrated_core_and_k3s_checks_use_the_same_local_command():
-    jobs = manifest(ROOT)
-    for name in (
-        "core-host",
-        "core-host-api",
-        "core-host-contracts",
-        "k3s-offline",
-        "k3s-lint",
-    ):
-        entry = jobs[name]
-        assert entry["environment"] == "ci-image", name
-        assert entry.get("local", entry)["command"] == entry["command"], name
-
-
-def docker_free(jobs):
-    return {
-        name
-        for name, job in jobs.items()
-        if not job["container"] and "command" in job
-    }
-
-
-def remaining_ids(source):
-    return {line for line in source.splitlines() if line and line[0] != "#"}
-
-
-def hosted_publishers(jobs, definitions, eligible):
-    locations = {
-        location
-        for location, definition in definitions.items()
-        if any(
-            definition.get("permissions", {}).get(scope) == "write"
-            for scope in ("issues", "security-events")
-        )
-    }
-    return {
-        name
-        for name in eligible
-        if (jobs[name].get("workflow"), jobs[name].get("job")) in locations
-    }
-
-
-def check_environments(jobs, definitions, remaining, previous):
-    eligible = docker_free(jobs)
-    migrated = set()
+def check_environments(jobs, definitions):
     for name, entry in jobs.items():
-        parent = jobs[entry["covered_by"]] if "covered_by" in entry else entry
-        location = (parent["workflow"], parent["job"])
-        definition = definitions[location]
+        definition = definitions[entry["workflow"], entry["job"]]
         image = definition.get("container", {}).get("image")
-        in_image = image == CI_IMAGE and "command" in entry
-        if in_image:
-            assert name in eligible, (
-                f"{name}: CI image requires a Docker-free check"
-            )
-            needs = definition["needs"]
-            if isinstance(needs, str):
-                needs = [needs]
-            assert "prepare-ci-image" in needs, name
-            checks = {
-                step["id"]
-                for step in definition["steps"]
-                if step.get("run") == f"bash scripts/ci/ci.sh {name}"
-            }
-            assert checks == {name}, f"{name}: receipt requires a step ID"
-            migrated.add(name)
-        expected = "ci-image" if in_image else None
-        assert entry.get("environment") == expected, (
-            f"{name}: environment drift"
+        assert (entry.get("environment") == "ci-image") == (
+            image == CI_IMAGE
+        ), f"{name}: environment drift"
+        assert not (image and entry["container"]), (
+            f"{name}: the CI image has no Docker"
         )
-    # Platform publishing jobs and the CI image proof run on the host.
-    infrastructure = hosted_publishers(jobs, definitions, eligible)
-    infrastructure.add("verify-main-tree")
-    pending = eligible - migrated - infrastructure
-    assert remaining == pending, "update remaining CI image IDs"
-    assert remaining <= previous, "remaining CI image IDs must only shrink"
-
-
-def test_ci_image_matches_manifest_and_remaining_ids_only_shrink():
-    base = os.environ.get("BASE_SHA") or "origin/main"
-    comparison = git(ROOT, "merge-base", "--", base, "HEAD")
-    if git(ROOT, "ls-tree", comparison, "--", str(REMAINING)):
-        previous = remaining_ids(
-            git(ROOT, "show", f"{comparison}:{REMAINING}")
-        )
-    else:
-        original = tomllib.loads(git(ROOT, "show", f"{comparison}:{MANIFEST}"))
-        previous = docker_free(original["jobs"])
-    check_environments(
-        manifest(ROOT),
-        dict(workflow_jobs(ROOT / WORKFLOWS)),
-        remaining_ids((ROOT / REMAINING).read_text()),
-        previous,
-    )
-
-
-@pytest.mark.parametrize(
-    "needs", ["prepare-ci-image", ["other", "prepare-ci-image"]]
-)
-def test_migrating_a_check_shrinks_the_remaining_list(needs):
-    jobs = {
-        "fixture": {
-            "workflow": "ci",
-            "job": "lint",
-            "container": False,
-            "command": "make test",
-        },
-        "local-component": {
-            "covered_by": "fixture",
-            "container": False,
-            "local": {"command": "make test"},
-        },
+        if image:
+            assert "prepare-ci-image" in definition["needs"], name
+    on_runner = {
+        name
+        for name, entry in jobs.items()
+        if not entry["container"] and "environment" not in entry
     }
-    job = {}
-    definitions = {("ci", "lint"): job}
-    check_environments(jobs, definitions, {"fixture"}, {"fixture"})
-    job.update(
-        container={"image": CI_IMAGE},
-        needs=needs,
-        steps=[{"id": "fixture", "run": "bash scripts/ci/ci.sh fixture"}],
-    )
+    assert on_runner == RUNNER_CHECKS
+
+
+def test_checks_without_docker_run_in_the_ci_image():
+    jobs = manifest(ROOT)
+    definitions = dict(workflow_jobs(ROOT / WORKFLOWS))
+    check_environments(jobs, definitions)
+    for name, entry in jobs.items():
+        if "environment" in entry and "suites" in entry:
+            assert "local" not in entry, f"{name}: runs another command"
+    jobs["lint"].pop("environment")
     with pytest.raises(AssertionError, match="environment drift"):
-        check_environments(jobs, definitions, set(), {"fixture"})
-    jobs["fixture"]["environment"] = "ci-image"
-    with pytest.raises(AssertionError, match="update remaining"):
-        check_environments(jobs, definitions, {"fixture"}, {"fixture"})
-    check_environments(jobs, definitions, set(), {"fixture"})
-
-
-def test_unmigrating_a_check_cannot_grow_the_remaining_list():
-    jobs = {
-        "fixture": {
-            "workflow": "ci",
-            "job": "lint",
-            "container": False,
-            "command": "make test",
-        }
-    }
-    with pytest.raises(AssertionError, match="must only shrink"):
-        check_environments(jobs, {("ci", "lint"): {}}, {"fixture"}, set())
+        check_environments(jobs, definitions)
+    definitions["ci", "lint"] = {}
+    with pytest.raises(AssertionError):
+        check_environments(jobs, definitions)
 
 
 @pytest.fixture
 def check_fixture(tmp_path):
-    step = {"run": "bash scripts/ci/ci.sh fixture"}
+    step = {"name": "Check", "run": "bash scripts/ci/ci.sh fixture"}
     definition = {"steps": [step]}
     jobs = {
         "fixture": {
             "workflow": "fixture",
             "job": "checks",
+            "step": "Check",
             "command": "make test",
             "container": False,
         }
@@ -350,12 +201,24 @@ def test_check_rejects_other_commands(check_fixture, run):
         check()
 
 
-def test_repeated_id_requires_a_declared_matrix(check_fixture):
-    definition, _, check = check_fixture
+def test_one_step_runs_each_id(check_fixture):
+    definition, jobs, check = check_fixture
+    check()
     definition["steps"].append(dict(definition["steps"][0]))
-    with pytest.raises(AssertionError, match="duplicate without matrix"):
+    with pytest.raises(AssertionError, match="needs one workflow step"):
         check()
-    definition["strategy"] = {"matrix": {"image": ["one", "two"]}}
+    suites = ["fixture", "other"]
+    definition["strategy"] = {"matrix": {"suite": suites}}
+    definition["steps"] = [
+        {
+            "name": "Check",
+            "env": {"SUITE": "${{ matrix.suite }}"},
+            "run": 'bash scripts/ci/ci.sh "$SUITE"',
+        }
+    ]
+    with pytest.raises(AssertionError, match="other: missing manifest ID"):
+        check()
+    jobs["other"] = dict(jobs["fixture"])
     check()
 
 
@@ -371,7 +234,7 @@ def test_workflow_and_manifest_cannot_drift(check_fixture, missing):
     definition, jobs, check = check_fixture
     if missing == "workflow call":
         definition["steps"].clear()
-        diagnostic = "orphaned manifest ID"
+        diagnostic = "needs one workflow step"
     else:
         jobs.clear()
         diagnostic = "missing manifest ID"

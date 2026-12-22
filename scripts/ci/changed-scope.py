@@ -22,7 +22,7 @@ PATH_SCOPES = {
         "mkdocs.yml",
         "scripts/ci/jobs.toml",
         "scripts/ci/static-check.sh",
-        ".github/workflows/docs.yml",
+        ".github/workflows/ci.yml",
     ),
 }
 JOBS = frozenset({"private-website", *PATH_SCOPES})

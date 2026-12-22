@@ -4,8 +4,7 @@
 #   shell: bash scripts/ci/run-as-ci-user.sh [OUTPUT_DIR...] {0}
 # Each OUTPUT_DIR is created under RUNNER_TEMP for the ci user, so later root
 # steps can read it. RUNNER_TEMP keeps its owner, because the runner writes
-# the scripts of later steps there. COVERAGE_FILE selects a shard to stamp
-# before the step runs. Pass its directory as an OUTPUT_DIR.
+# the scripts of later steps there.
 set -euo pipefail
 
 if (($# < 1)); then
@@ -36,9 +35,5 @@ for path in "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/.git"; do
   git config --system --replace-all --fixed-value \
     safe.directory "$path" "$path"
 done
-as_ci=(setpriv --reuid=ci --regid=ci --clear-groups --no-new-privs)
-if [[ -n ${COVERAGE_FILE:-} ]]; then
-  "${as_ci[@]}" bash -e scripts/ci/start-python-coverage.sh \
-    "$(dirname -- "$COVERAGE_FILE")"
-fi
-exec "${as_ci[@]}" bash --noprofile --norc -eo pipefail "$step"
+exec setpriv --reuid=ci --regid=ci --clear-groups --no-new-privs \
+  bash --noprofile --norc -eo pipefail "$step"

@@ -39,25 +39,6 @@ CONDITION_TOKENS = re.compile(
 )
 LOGICAL_OPERATORS = {"&&": " and ", "||": " or ", "!": " not "}
 SKIP_OVERRIDE = re.compile(r"(?:!\s*cancelled|\balways)\s*\(\s*\)", re.I)
-WEBSITE_SUITES = (
-    ("oss-policy", "OSS_POLICY"),
-    ("oss-policy-native", "OSS_POLICY_NATIVE"),
-    ("oss-policy-runtime", "OSS_POLICY_RUNTIME"),
-    ("oss-policy-common", "OSS_POLICY_COMMON"),
-    ("oss-gateway", "OSS_GATEWAY"),
-    ("oss-gateway-b", "OSS_GATEWAY_B"),
-    ("browser", "BROWSER"),
-    ("fixture", "FIXTURE"),
-)
-
-
-WEBSITE_SHARDS = {
-    "oss-policy": "anubis",
-    "oss-policy-native": "native",
-    "oss-policy-runtime": "runtime",
-    "oss-gateway": "a",
-    "oss-gateway-b": "b",
-}
 
 
 def workflow_jobs(name):
@@ -70,31 +51,61 @@ REQUIRED_CHECKS = {
     "validate": "ci",
     "private-website": "ci",
     "k3s-offline": "ci",
-    "observability-offline": "observability-offline",
+    "observability-offline": "ci",
     "Check work description": "contribution",
-    "Build reader handbook": "docs",
+    "Build reader handbook": "ci",
     "Container image security": "container-images",
-    "Copy-paste ratchet": "duplication",
+    "Copy-paste ratchet": "ci",
 }
-NEEDED_RESULT = re.compile(r"needs\.(\*|[\w-]+)\.result")
+NEEDED_VALUE = re.compile(
+    r"\$\{\{ (?:join\()?needs\.(\*|[\w-]+)\.([\w.]+)\)? \}\}"
+)
 
 
-def passing_gates(job, needs, failed="", outcome=""):
-    """List the steps that read results of earlier jobs and accept them."""
-    results = dict.fromkeys(needs, "success") | {failed: outcome}
-    results["*"] = ", ".join(filter(None, results.values()))
-    passing = []
-    for step in job["steps"]:
-        environment = {
-            name: results[need[1]]
-            for name, value in step.get("env", {}).items()
-            if (need := NEEDED_RESULT.search(value))
-        }
-        if environment and "if" not in step:
-            program = "set -e\n" + workflow_program(step["run"])
-            run = CoreAggregateTests.execute(program, environment)
-            passing += [step["name"]] * (run.returncode == 0)
-    return passing
+def required_check(name):
+    """Find the workflow job that reports a required check when ready."""
+    names = (name, f"|| '{name}' }}}}")
+    (job,) = (
+        job
+        for key, job in workflow_jobs(REQUIRED_CHECKS[name]).items()
+        if job.get("name", key).endswith(names)
+    )
+    return job
+
+
+def job_needs(job):
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else needs
+
+
+def accepts(job, results, *, event="pull_request", outputs=None):
+    """Run the step of a required check that reads the earlier jobs."""
+    (step,) = (
+        step for step in job["steps"] if ".result" in str(step.get("env", {}))
+    )
+    assert step.get("if", "always()") == "always()"
+    assert "continue-on-error" not in step
+
+    def value(match):
+        need, field = match.groups()
+        if need == "*":
+            return ", ".join(results.values())
+        if field == "result":
+            return results[need]
+        return (outputs or {}).get(field.removeprefix("outputs."), "")
+
+    environment = {
+        name: NEEDED_VALUE.sub(value, text)
+        for name, text in step["env"].items()
+    }
+    return not subprocess.run(
+        ["bash", "-e", "-c", workflow_program(step["run"])],
+        cwd=ROOT,
+        env={**os.environ, "GITHUB_EVENT_NAME": event, **environment},
+        capture_output=True,
+        timeout=20,
+        check=False,
+    ).returncode
 
 
 def workflow_job_steps(name):
@@ -102,6 +113,16 @@ def workflow_job_steps(name):
         job: config.get("steps", [])
         for job, config in workflow_jobs(name).items()
     }
+
+
+def setup_commands(steps):
+    """List the shell commands that run before the first check of a job."""
+    commands = []
+    for step in steps:
+        if step.get("run", "").startswith("bash scripts/ci/ci.sh"):
+            break
+        commands += step.get("run", "").splitlines()
+    return commands
 
 
 def workflow_job_sources(source):
@@ -312,8 +333,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 push.add(path.stem)
                 self.assertEqual(["main"], workflow["on"]["push"]["branches"])
         self.assertEqual(
-            {"main-push", "docs", "duplication", "container-images"}
-            | FULL_PUSH_WORKFLOWS,
+            {"main-push", "container-images"} | FULL_PUSH_WORKFLOWS,
             push,
         )
 
@@ -332,20 +352,18 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
     def assert_full_main_job(self, job, definition):
         condition = definition.get("if", "")
+        needs = job_needs(definition)
         if job == "dependency-review":
             self.assertIn("github.event_name == 'pull_request'", condition)
         elif condition.startswith("always() && "):
-            self.assertIn("prepare-ci-image", definition["needs"])
-            self.assertIn(
-                "needs.prepare-ci-image.result != 'skipped'", condition
-            )
-        elif definition.get("needs") == "main-mode":
+            self.assertIn("main-mode", needs)
             self.assertEqual(
-                f"{DRAFT_GATE} && {FULL_PUSH_GATE}",
-                condition,
+                f"always() && {DRAFT_GATE} && {FULL_PUSH_GATE}", condition
             )
+        elif needs == ["main-mode"]:
+            self.assertEqual(f"{DRAFT_GATE} && {FULL_PUSH_GATE}", condition)
         else:
-            self.assertIn("needs", definition)
+            self.assertTrue(needs)
             self.assertNotRegex(
                 condition, r"\b(always|cancelled|failure|success)\("
             )
@@ -407,10 +425,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertNotIn("continue-on-error", jobs["prepare-ci-image"])
         cache = jobs["save-ci-env"]
         self.assertEqual("prepare-ci-image", cache["needs"])
-        lookup, *rest = cache["steps"]
-        self.assertTrue(lookup["with"]["lookup-only"])
-        miss = "steps.ci-env-cache.outputs.cache-hit != 'true'"
-        self.assertEqual([miss] * 3, [step["if"] for step in rest])
+        self.assertIs(cache["steps"][-1]["with"]["save"], True)
 
     def test_main_mode_returns_full_without_verification_outside_main_pushes(
         self,
@@ -464,10 +479,10 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertEqual(
             "github.event_name != 'pull_request'", inventory[2]["if"]
         )
-        for step in inventory[3:]:
-            self.assertTrue(
-                step["if"].startswith("github.event_name == 'pull_request'")
-            )
+        (retain,) = inventory[3:]
+        self.assertTrue(
+            retain["if"].startswith("github.event_name == 'pull_request'")
+        )
         self.assertIn(SARIF_UPLOAD_GATE, jobs["publish"]["if"])
 
     def test_only_a_main_push_can_publish_a_scanned_image(self) -> None:
@@ -513,12 +528,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertNotIn("github.token", str(release["env"]))
 
     def test_nightly_starts_the_full_main_graph(self) -> None:
-        for name in (
-            "ci",
-            "container-images",
-            "dependency-security",
-            "observability-offline",
-        ):
+        for name in ("ci", "container-images"):
             with self.subTest(workflow=name):
                 path = WORKFLOWS / f"{name}.yml"
                 workflow = yaml.load(path.read_text(), yaml.BaseLoader)
@@ -531,8 +541,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
                 )
                 self.assertIn({"cron": cron}, triggers["schedule"])
                 self.assertNotIn("pull_request_target", triggers)
-                if name != "dependency-security":
-                    self.assertIn("workflow_dispatch", triggers)
+                self.assertIn("workflow_dispatch", triggers)
 
     def test_pull_request_workflows_run_when_ready(self) -> None:
         for workflow, event, options, _definition in pull_request_workflows():
@@ -591,67 +600,93 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     )
 
     def test_ci_aggregates_keep_required_names_when_ready(self) -> None:
-        source = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-        jobs = workflow_job_sources(source)
+        jobs = workflow_jobs("ci")
         for name in ("validate", "private-website"):
             with self.subTest(job=name):
-                self.assertIn(
-                    "    name: ${{ github.event.pull_request.draft && "
-                    f"'{name} (draft)' || '{name}'" + " }}\n",
-                    jobs[name],
-                )
                 self.assertEqual(
-                    f"always() && {DRAFT_GATE} && "
-                    "(github.event_name != 'push' || "
-                    "needs.prepare-ci-image.result != 'skipped')",
-                    workflow_jobs("ci")[name]["if"],
+                    "${{ github.event.pull_request.draft && "
+                    f"'{name} (draft)' || '{name}'" + " }}",
+                    jobs[name]["name"],
                 )
 
     def test_required_checks_run_and_reject_a_failed_job_before_them(self):
         pr_workflows = {
-            name: (options, workflow["jobs"])
-            for name, event, options, workflow in pull_request_workflows()
+            name: options
+            for name, event, options, _ in pull_request_workflows()
             if event == "pull_request"
         }
         for check, workflow in REQUIRED_CHECKS.items():
-            options, jobs = pr_workflows[f"{workflow}.yml"]
+            options = pr_workflows[f"{workflow}.yml"]
             self.assertEqual({"types"}, options.keys())
             self.assertLessEqual({*PR_ACTIVITY_TYPES}, {*options["types"]})
-            names = (check, f"|| '{check}' }}}}")
-            (job,) = (
-                job
-                for name, job in jobs.items()
-                if job.get("name", name).endswith(names)
-            )
-            needs = job.get("needs", [])
-            needs = [needs] if isinstance(needs, str) else needs
+            job = required_check(check)
+            needs = job_needs(job)
             gate = f"always() && {DRAFT_GATE}" if needs else DRAFT_GATE
             self.assertTrue(job["if"].startswith(gate))
-            passing = passing_gates(job, needs)
+            if not needs:
+                continue
+            passed = dict.fromkeys(needs, "success")
+            affected = {"affected": "true"}
+            self.assertTrue(accepts(job, passed, outputs=affected))
             for need, outcome in product(needs, ("failure", "cancelled")):
                 with self.subTest(check=check, need=need, outcome=outcome):
-                    remaining = passing_gates(job, needs, need, outcome)
-                    self.assertNotEqual(passing, remaining)
+                    results = {**passed, need: outcome}
+                    self.assertFalse(accepts(job, results, outputs=affected))
 
-    def test_scoped_required_checks_finish_successfully_when_unaffected(self):
-        steps = workflow_job_steps("docs")["build"]
-        index = next(
-            i for i, step in enumerate(steps) if step.get("id") == "scope"
-        )
-        self.assertNotIn("if", steps[index])
-        self.assertEqual(
-            'python3 scripts/ci/changed-scope.py docs >> "$GITHUB_OUTPUT"',
-            steps[index]["run"],
-        )
-        for step in steps[index + 1 : -1]:
-            self.assertEqual(
-                "steps.scope.outputs.run != 'false'", step.get("if")
-            )
-        report = steps[-1]
-        self.assertEqual(
-            "steps.scope.outputs.run == 'false'", report.get("if")
-        )
-        self.assertTrue(report["run"].startswith("echo "))
+    def test_validate_accepts_only_a_skipped_coverage_job(self):
+        job = required_check("validate")
+        passed = dict.fromkeys(job_needs(job), "success")
+        for event in ("pull_request", "push", "schedule"):
+            full = event == "pull_request"
+            expected = {**passed, "python-coverage": "skipped"}
+            self.assertEqual(not full, accepts(job, expected, event=event))
+            ready = passed if full else expected
+            for need in passed.keys() - {"python-coverage"}:
+                with self.subTest(event=event, need=need):
+                    results = {**ready, need: "skipped"}
+                    self.assertFalse(accepts(job, results, event=event))
+
+    def test_only_an_unaffected_pull_request_may_skip_the_website_suites(self):
+        job = required_check("private-website")
+        passed = dict.fromkeys(job_needs(job), "success")
+        suites = ("private-website-suites", "private-website-browser")
+        for event, affected, *results in product(
+            ("pull_request", "push"),
+            ("true", "false", ""),
+            ("success", "skipped"),
+            ("success", "skipped"),
+        ):
+            case = (event, affected, *results)
+            with self.subTest(case=case):
+                self.assertEqual(
+                    case
+                    in {
+                        ("pull_request", "true", "success", "success"),
+                        ("push", "true", "success", "success"),
+                        ("pull_request", "false", "skipped", "skipped"),
+                    },
+                    accepts(
+                        job,
+                        {**passed, **dict(zip(suites, results, strict=True))},
+                        event=event,
+                        outputs={"affected": affected},
+                    ),
+                )
+
+    def test_no_selected_check_can_be_skipped_or_ignored(self):
+        conditions = {
+            "github.event_name == 'pull_request'",
+            # A pull request may leave these scopes unchanged.
+            "steps.scope.outputs.run != 'false'",
+        }
+        for name, job in workflow_jobs("ci").items():
+            self.assertNotIn("continue-on-error", job)
+            for step in job.get("steps", []):
+                if not step.get("run", "").startswith("bash scripts/ci/ci.sh"):
+                    continue
+                with self.subTest(job=name, step=step["name"]):
+                    self.assertNotIn("continue-on-error", step)
+                    self.assertIn(step.get("if"), {None, *conditions})
 
     def test_image_matrix_only_runs_when_images_are_selected(self) -> None:
         scan = workflow_jobs("container-images")["scan"]
@@ -668,10 +703,9 @@ class WorkflowSyntaxTests(unittest.TestCase):
         conditions = {
             step["name"]: step.get("if", "").split(" && ")
             for step in workflow_jobs("container-images")["scan"]["steps"]
-            if "image.id" in workflow_program(step.get("run", ""))
+            if step.get("run", "").endswith((" scan-build", " scan-extractor"))
         }
-        self.assertIn("Build the shipped runtime image", conditions)
-        self.assertLess(1, len(conditions))
+        self.assertEqual(2, len(conditions))
         for name, condition in conditions.items():
             with self.subTest(step=name):
                 self.assertIn("matrix.dockerfile != ''", condition)
@@ -770,19 +804,13 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertNotIn("continue-on-error", publisher)
         self.assertEqual('test "$SECURITY_RESULT" = success', check["run"])
 
-        inventory = jobs["inventory"]["steps"]
-        emit_skipped, retain_skipped = inventory[-2:]
-        self.assertIn(
-            "container_scan skipped", workflow_program(emit_skipped["run"])
-        )
+        retain_skipped = jobs["inventory"]["steps"][-1]
         self.assertEqual(
             "container-sarif-skipped", retain_skipped["with"]["name"]
         )
         self.assertTrue(retain_skipped["with"]["path"].endswith(".sarif"))
 
-        scan = jobs["scan"]["steps"]
-        prepare, retain, raw, gate, _ = scan[-5:]
-        self.assertIn("container_scan sarif", workflow_program(prepare["run"]))
+        retain, raw, gate, _ = jobs["scan"]["steps"][-4:]
         self.assertTrue(
             retain["with"]["name"].startswith("container-sarif-image-")
         )
@@ -791,31 +819,30 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertIn("container_scan gate", workflow_program(gate["run"]))
         self.assertNotIn("continue-on-error", gate)
 
-    def test_weekly_exception_review_only_runs_the_repository_report(self):
-        source = (WORKFLOWS / "exception-review.yml").read_text(
-            encoding="utf-8"
-        )
+    def test_each_issue_report_runs_only_for_its_event(self):
+        source = (WORKFLOWS / "issue-reports.yml").read_text()
         workflow = yaml.load(source, yaml.BaseLoader)
-        self.assertEqual({"schedule"}, workflow["on"].keys())
-        self.assertEqual(
-            {"contents": "read", "packages": "read"}, workflow["permissions"]
-        )
-        job = workflow["jobs"]["report"]
-        self.assertEqual(
-            {"contents": "read", "packages": "read", "issues": "write"},
-            job["permissions"],
-        )
-        self.assertEqual(
-            f"{DRAFT_GATE} && github.event_name == 'schedule'", job["if"]
-        )
-        self.assertEqual(
-            ["/usr/bin/python3 -B -m scripts.ci.exception_report"],
-            [
-                workflow_program(step["run"])
-                for step in job["steps"]
-                if step.get("id") == "exception-review"
-            ],
-        )
+        self.assertEqual({"workflow_run", "schedule"}, workflow["on"].keys())
+        self.assertEqual({}, yaml.safe_load(source)["permissions"])
+        jobs = workflow["jobs"]
+        for name, event, permissions in (
+            ("main-alert", "workflow_run", {"actions": "read"}),
+            ("exception-review", "schedule", {"contents": "read"}),
+        ):
+            with self.subTest(job=name):
+                job = jobs[name]
+                self.assertEqual(
+                    {**permissions, "issues": "write"}, job["permissions"]
+                )
+                self.assertRegex(
+                    " ".join(job["if"].split()),
+                    rf"^github\.event_name == '{event}'( && |$)",
+                )
+                checkout, report = job["steps"]
+                self.assertEqual("${{ github.sha }}", checkout["with"]["ref"])
+                self.assertEqual(
+                    f"bash scripts/ci/ci.sh {name}", report["run"]
+                )
 
     def test_literal_run_blocks_are_valid_bash(self) -> None:
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
@@ -844,13 +871,9 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     "Set `shell: bash` on this container step.",
                 )
         for job in (
-            "ci.yml:validate",
             "ci.yml:k3s-offline",
-            "ci.yml:private-website",
-            "contribution.yml:description",
-            "dependency-security.yml:python-audit",
-            "exception-review.yml:report",
-            "observability-offline.yml:observability-offline",
+            "ci.yml:python-audit",
+            "ci.yml:observability-offline",
         ):
             with self.subTest(inventory=job):
                 self.assertIn(job, jobs)
@@ -918,23 +941,19 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
 
     def test_pr_catalog_summary_reports_only_changed_recipe_inputs(self):
-        ci = (ROOT / ".github/workflows/ci.yml").read_text()
-        source = workflow_job_sources(ci)["core-source"]
-        advisory = next(
-            block
-            for block in source.split("      - name: ")
-            if block.startswith("Report catalog recipe changes\n")
+        (step,) = (
+            step
+            for step in workflow_job_steps("ci")["lint"]
+            if step.get("id") == "catalog-recipe"
         )
-        self.assertIn("if: github.event_name == 'pull_request'", advisory)
-        self.assertIn("github.event.pull_request.base.sha", advisory)
-        self.assertIn("CI_HEAD_SHA: ${{ github.sha }}", advisory)
-        command = next(
-            workflow_program(step["run"])
-            for step in workflow_job_steps("ci")["core-source"]
-            if step.get("name") == "Report catalog recipe changes"
+        self.assertEqual("github.event_name == 'pull_request'", step["if"])
+        self.assertEqual("${{ github.sha }}", step["env"]["CI_HEAD_SHA"])
+        self.assertIn(
+            "github.event.pull_request.base.sha", step["env"]["CI_BASE_SHA"]
         )
+        summary, _ = workflow_program(step["run"]).splitlines()
         with tempfile.TemporaryDirectory(prefix="catalog-ci-summary-") as raw:
-            self.check_catalog_summary(Path(raw), command)
+            self.check_catalog_summary(Path(raw), summary)
 
     def check_catalog_summary(self, root, command):
         def git(*args):
@@ -1017,59 +1036,29 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         values["CI_BASE_SHA"] = head
         self.assertEqual("", run_summary())
-        (root / script).unlink()
-        self.assertEqual(
-            "Catalog recipe changes could not be determined.\n",
-            run_summary(),
-        )
 
     def test_compose_jobs_share_the_pinned_installer(self) -> None:
         installer = (
             'bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"'
         )
-        ci = workflow_job_steps("ci")
-        for job in (
-            f"private-website-{suite}"
-            for suite, _ in WEBSITE_SUITES
-            if suite not in {"fixture", "browser"}
-        ):
-            with self.subTest(job=job):
-                commands = [
-                    line
-                    for step in ci[job]
-                    for line in workflow_program(
-                        step.get("run", "")
-                    ).splitlines()
-                ]
-                self.assertIn(installer, commands)
-        for job in (
-            "core-api",
-            "core-host",
-            "core-host-api",
-            "core-host-contracts",
-            "private-website-fixture",
-            "private-website-browser",
-        ):
-            with self.subTest(job=job):
-                self.assertFalse(
-                    any(
-                        "install-compose" in step.get("run", "")
-                        for step in ci[job]
-                    )
-                )
+        users = {
+            job
+            for job, steps in workflow_job_steps("ci").items()
+            if installer in setup_commands(steps)
+        }
+        self.assertEqual({"private-website-suites"}, users)
 
     def test_hosted_ci_image_product_tests_run_as_ci(self) -> None:
         jobs = workflow_job_steps("ci")
-        coverage_steps = (
-            ("core-host", ""),
-            ("core-host-api", ""),
-            ("core-host-contracts", ""),
+        for job, wrapper in (
+            ("core-tests", ""),
             ("k3s-offline", "python3 -B -m scripts.ci.offline "),
-        )
-        for job, wrapper in coverage_steps:
+        ):
             with self.subTest(job=job):
-                step = next(
-                    step for step in jobs[job] if step.get("id") == job
+                (step,) = (
+                    step
+                    for step in jobs[job]
+                    if step.get("run", "").startswith("bash scripts/ci/ci.sh")
                 )
                 self.assertEqual(
                     f"{wrapper}bash scripts/ci/run-as-ci-user.sh "
@@ -1077,30 +1066,12 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     step["shell"],
                 )
 
-    def test_public_entry_regressions_install_engine_on_the_system_socket(
-        self,
-    ):
-        jobs = workflow_job_steps("ci")
-        install = 'bash scripts/ci/install-test-engine.sh "$RUNNER_TEMP"'
-        for job in (
-            "private-website-oss-policy",
-            "private-website-oss-policy-native",
-            "private-website-oss-policy-runtime",
-            "private-website-oss-gateway",
-            "private-website-oss-gateway-b",
-        ):
-            steps = jobs[job]
-            installed = next(
-                i
-                for i, step in enumerate(steps)
-                if install in step.get("run", "").splitlines()
-            )
-            website = next(
-                i
-                for i, step in enumerate(steps)
-                if step.get("id") == "website"
-            )
-            self.assertLess(installed, website)
+    def test_public_entry_suites_install_engine_on_the_system_socket(self):
+        steps = workflow_job_steps("ci")["private-website-suites"]
+        self.assertIn(
+            'bash scripts/ci/install-test-engine.sh "$RUNNER_TEMP"',
+            setup_commands(steps),
+        )
         installer = (ROOT / "scripts/ci/install-test-engine.sh").read_text()
         self.assertIn('"$docker_cli_url" "$docker_cli_sha256"', installer)
         self.assertIn(
@@ -1198,797 +1169,76 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
 
     def test_fixture_runners_configure_the_pull_mirror_before_the_gates(self):
         ci = workflow_job_steps("ci")
-        installer = 'bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"'
-        engine = 'bash scripts/ci/install-test-engine.sh "$RUNNER_TEMP"'
-        for job, gate in (
-            *(
-                (
-                    ci[f"private-website-{suite}"],
-                    "bash scripts/test-search-web.sh",
-                )
-                for suite, _ in WEBSITE_SUITES
-            ),
+        mirror = 'bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"'
+        for job in (
+            "private-website-fixture",
+            "private-website-suites",
+            "private-website-browser",
         ):
-            commands = [
-                line
-                for step in job
-                for line in workflow_program(step.get("run", "")).splitlines()
-            ]
-            gate_index = next(
-                i for i, command in enumerate(commands) if gate in command
-            )
-            self.assertLess(commands.index(installer), gate_index)
-            if engine in commands:
-                self.assertLess(
-                    commands.index(engine), commands.index(installer)
-                )
+            with self.subTest(job=job):
+                # The engine package replaces the mirror configuration.
+                self.assertEqual(mirror, setup_commands(ci[job])[-1])
         setup = (ROOT / "scripts/ci/install-registry-mirror.sh").read_text()
         self.assertIn("readonly mirror='https://mirror.gcr.io'", setup)
         self.assertIn('"registry-mirrors" = [$mirror]', setup)
 
 
 class CiWorkflowTests(unittest.TestCase):
-    def setUp(self):
-        self.ci = (ROOT / ".github/workflows/ci.yml").read_text(
-            encoding="utf-8"
-        )
+    def test_a_required_check_waits_for_every_job(self):
+        jobs = workflow_jobs("ci")
+        advisory = {"python-audit", "dependency-review"}
+        waited = set()
+        for key, job in jobs.items():
+            if any(name in job.get("name", key) for name in REQUIRED_CHECKS):
+                waited |= {key} | job_ancestors(jobs, key)
+        self.assertEqual(jobs.keys() - advisory, waited)
 
-    def test_the_website_gate_waits_for_every_suite(self):
-        ci_jobs = workflow_job_sources(self.ci)
-        for suite, _ in WEBSITE_SUITES:
-            check = f"private-website-{suite}"
-            self.assertIn(
-                f"run: bash scripts/ci/ci.sh {check}\n", ci_jobs[check]
-            )
-        needs = ci_jobs["private-website"].split("needs:\n", 1)[1]
-        self.assertCountEqual(
-            [
-                "prepare-ci-image",
-                *("private-website-" + s for s, _ in WEBSITE_SUITES),
-            ],
-            re.findall(r"(?m)^      - ([a-z-]+)$", needs),
-        )
-        self.assertTrue(
-            workflow_jobs("ci")["private-website"]["if"].startswith("always()")
-        )
-
-    def test_jobs_check_out_the_explicit_event_sha(self):
-        for name, steps in workflow_job_steps("ci").items():
-            if not steps:
-                uses = workflow_jobs("ci")[name]["uses"]
-                called = Path(uses.split()[0]).stem
-                steps = next(iter(workflow_job_steps(called).values()))
-            with self.subTest(job=name):
-                checkout = next(
-                    step
-                    for step in steps
-                    if step.get("uses", "").startswith("actions/checkout@")
-                )
-                self.assertEqual(checkout["with"]["ref"], "${{ github.sha }}")
-                self.assertIs(checkout["with"]["persist-credentials"], False)
-        self.assertNotIn("ref: main", self.ci)
-        self.assertNotIn("github.event.pull_request.head.sha", self.ci)
-
-
-class WebsiteAggregateTests(unittest.TestCase):
-    def setUp(self):
-        self.job_config = workflow_jobs("ci")
-        self.jobs = workflow_job_sources(
-            (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        )
-        self.aggregate = next(
-            step["run"]
-            for step in self.job_config["private-website"]["steps"]
-            if step.get("id") == "private-website"
-        )
-
-    @staticmethod
-    def environment(*, unaffected=False):
-        sha, tree = "a" * 40, "b" * 40
-        values = {
-            "GITHUB_SHA": sha,
-            "GITHUB_EVENT_NAME": "pull_request",
-            "EXPECTED_SHA": sha,
-            "EXPECTED_TREE": tree,
-        }
-        for _, prefix in WEBSITE_SUITES:
-            values.update(
-                {
-                    prefix + "_RESULT": "success",
-                    prefix + "_SCOPE_RUN": "false" if unaffected else "true",
-                    prefix + "_GATE_OUTCOME": "skipped"
-                    if unaffected
-                    else "success",
-                    prefix + "_SOURCE_SHA": sha,
-                    prefix + "_SOURCE_TREE": tree,
-                }
-            )
-        values.update(
-            (prefix + "_SHARD_ID", WEBSITE_SHARDS[suite])
-            for suite, prefix in WEBSITE_SUITES
-            if suite in WEBSITE_SHARDS
-        )
-        return values
-
-    def run_aggregate(self, values, *, missing=(), argv=None):
-        environment = dict(os.environ)
-        environment.update(values)
-        for key in missing:
-            environment.pop(key, None)
-        return subprocess.run(
-            argv if argv is not None else ["bash", "-c", self.aggregate],
-            cwd=ROOT,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-
-    def test_outputs_and_aggregate_environment_use_the_actual_step_evidence(
-        self,
-    ):
-        aggregate = self.jobs["private-website"]
-        self.assertIn("timeout-minutes: 3", aggregate)
-        self.assertIn(
-            "id: private-website\n        if: always() && !cancelled()",
-            aggregate,
-        )
-        self.assertIn(
-            (
-                "- name: Reject cancelled workflow\n"
-                "        if: cancelled()\n"
-                "        run: exit 1"
-            ),
-            aggregate,
-        )
-        self.assertNotIn("WORKFLOW_CANCELLED", aggregate)
-        self.assertNotIn("continue-on-error", aggregate)
-        self.assertNotIn("${{", workflow_program(self.aggregate))
-        for suite, prefix in WEBSITE_SUITES:
-            job = self.job_config["private-website-" + suite]
-            if suite == "fixture":
-                self.assertEqual("main-mode", job["needs"])
-            else:
-                self.assertEqual(job["needs"], ["private-website-fixture"])
-            for output, expression in (
-                ("scope_run", "steps.scope.outputs.run"),
-                ("gate_outcome", "steps.website.outcome"),
-                ("source_sha", "steps.source.outputs.sha"),
-                ("source_tree", "steps.source.outputs.tree"),
-            ):
-                with self.subTest(suite=suite, output=output):
-                    self.assertEqual(
-                        job["outputs"][output], "${{ " + expression + " }}"
-                    )
-            for variable, expression in (
-                ("RESULT", "result"),
-                ("SCOPE_RUN", "outputs.scope_run"),
-                ("GATE_OUTCOME", "outputs.gate_outcome"),
-                ("SOURCE_SHA", "outputs.source_sha"),
-                ("SOURCE_TREE", "outputs.source_tree"),
-            ):
-                self.assertIn(
-                    prefix
-                    + "_"
-                    + variable
-                    + ": ${{ needs.private-website-"
-                    + suite
-                    + "."
-                    + expression
-                    + " }}",
-                    aggregate,
-                )
-        for suite, prefix in WEBSITE_SUITES:
-            if suite not in WEBSITE_SHARDS:
-                continue
-            self.assertEqual(
-                "${{ steps.source.outputs.shard_id }}",
-                self.job_config["private-website-" + suite]["outputs"][
-                    "shard_id"
-                ],
-            )
-            self.assertIn(
-                prefix
-                + "_SHARD_ID: ${{ needs.private-website-"
-                + suite
-                + ".outputs.shard_id }}",
-                aggregate,
-            )
-        for variable, expression in (
-            ("EXPECTED_SHA", "steps.source.outputs.sha"),
-            ("EXPECTED_TREE", "steps.source.outputs.tree"),
-        ):
-            self.assertIn(variable + ": ${{ " + expression + " }}", aggregate)
+    def test_every_check_tests_the_commit_of_the_event(self):
+        for name in ("ci", "ci-image", "verify-main-tree"):
+            for job, steps in workflow_job_steps(name).items():
+                with self.subTest(workflow=name, job=job):
+                    checkouts = [
+                        step["with"]
+                        for step in steps
+                        if step.get("uses", "").startswith("actions/checkout@")
+                    ]
+                    for options in checkouts:
+                        self.assertEqual("${{ github.sha }}", options["ref"])
+                        self.assertIs(options["persist-credentials"], False)
+                    checks = "bash scripts/ci/ci.sh" in str(steps)
+                    self.assertTrue(checkouts or not checks)
+        # verify_main_tree.py reads this value from the log of the job.
+        gate = required_check("validate")["steps"][0]
+        self.assertEqual("${{ github.sha }}", gate["env"]["EXPECTED_SHA"])
 
     def test_website_suites_use_the_same_run_fixture_artifact(self):
-        producer = self.jobs["private-website-fixture"]
-        self.assertIn("name: ${{ steps.images.outputs.artifact }}", producer)
-        self.assertIn(
-            "run: bash scripts/ci/ci.sh website-fixture-export", producer
-        )
-        artifact = (
-            "${{ needs.private-website-fixture.outputs.image_artifact }}"
-        )
-        attempt = "${{ needs.private-website-fixture.outputs.attempt }}"
-        for suite, _ in WEBSITE_SUITES:
-            if suite == "fixture":
-                continue
-            with self.subTest(suite=suite):
-                steps = self.job_config["private-website-" + suite]["steps"]
-                download = next(
-                    step
-                    for step in steps
-                    if step.get("uses", "").startswith(
-                        "actions/download-artifact@"
-                    )
-                )
-                website = next(
-                    step for step in steps if step.get("id") == "website"
-                )
-                self.assertEqual(download["with"]["name"], artifact)
-                self.assertEqual(
-                    website["env"]["CI_WEB_FIXTURE_ATTEMPT"], attempt
-                )
-                self.assertLess(steps.index(download), steps.index(website))
-
-    def test_affected_and_unaffected_cases_have_distinct_reports(
-        self,
-    ):
-        for event in ("pull_request", "push", "workflow_dispatch"):
-            with self.subTest(event=event):
-                values = self.environment()
-                values["GITHUB_EVENT_NAME"] = event
-                result = self.run_aggregate(values)
-                self.assertEqual(0, result.returncode, result.stderr)
-                self.assertIn("All website suites passed", result.stdout)
-        result = self.run_aggregate(self.environment(unaffected=True))
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn("Confirmed unaffected", result.stdout)
-
-    def test_failed_cancelled_skipped_or_unknown_jobs_cannot_pass(self):
-        for key, value, unaffected in product(
-            (prefix + "_RESULT" for _, prefix in WEBSITE_SUITES),
-            ("failure", "cancelled", "skipped", "", "unknown"),
-            (False, True),
-        ):
-            with self.subTest(key=key, value=value, unaffected=unaffected):
-                values = self.environment(unaffected=unaffected)
-                values[key] = value
-                self.assertNotEqual(0, self.run_aggregate(values).returncode)
-
-    def test_successful_jobs_still_require_the_actual_suite_step_outcomes(
-        self,
-    ):
-        for unaffected in (False, True):
-            expected = "skipped" if unaffected else "success"
-            for key, value in product(
-                (prefix + "_GATE_OUTCOME" for _, prefix in WEBSITE_SUITES),
-                ("success", "failure", "cancelled", "skipped", "", "unknown"),
-            ):
-                if value == expected:
-                    continue
-                with self.subTest(key=key, value=value, unaffected=unaffected):
-                    values = self.environment(unaffected=unaffected)
-                    values[key] = value
-                    self.assertNotEqual(
-                        0, self.run_aggregate(values).returncode
-                    )
-
-    def test_scopes_must_agree_and_use_the_two_valid_boolean_values(self):
-        # Resolve the hosted command once. The report test exercises the full
-        # workflow entry point for both affected and unaffected changes.
-        command = workflow_program(self.aggregate, inline_script=False)
-        argv = ["bash", "-e", "-c", command]
-        dimensions = (
-            ("OSS_POLICY", "OSS_GATEWAY", "OSS_GATEWAY_B", "BROWSER"),
-            (
-                "OSS_POLICY",
-                "OSS_POLICY_NATIVE",
-                "OSS_POLICY_RUNTIME",
-                "OSS_POLICY_COMMON",
-            ),
-        )
-        for prefixes in dimensions:
-            for scopes in product(
-                ("true", "false", "", "unknown", "True", "0"),
-                repeat=len(prefixes),
-            ):
-                if scopes in (
-                    ("true",) * len(prefixes),
-                    ("false",) * len(prefixes),
-                ):
-                    continue
-                with self.subTest(prefixes=prefixes, scopes=scopes):
-                    values = self.environment()
-                    values.update(
-                        (prefix + "_SCOPE_RUN", scope)
-                        for prefix, scope in zip(prefixes, scopes)
-                    )
-                    self.assertNotEqual(
-                        0, self.run_aggregate(values, argv=argv).returncode
-                    )
-
-    def test_unaffected_requires_a_pull_request(self):
-        for event in ("push", "workflow_dispatch", "", "unknown"):
-            with self.subTest(event=event):
-                values = self.environment(unaffected=True)
-                values["GITHUB_EVENT_NAME"] = event
-                self.assertNotEqual(0, self.run_aggregate(values).returncode)
-
-    def test_gateway_shard_identity_cannot_be_missing_repeated_or_wrong(self):
-        for unaffected, identities in product(
-            (False, True),
-            (
-                ("", "b"),
-                ("a", ""),
-                ("a", "a"),
-                ("b", "b"),
-                ("b", "a"),
-                (" a", "b"),
-                ("a", "B"),
-            ),
-        ):
-            with self.subTest(unaffected=unaffected, identities=identities):
-                values = self.environment(unaffected=unaffected)
-                values.update(
-                    zip(
-                        ("OSS_GATEWAY_SHARD_ID", "OSS_GATEWAY_B_SHARD_ID"),
-                        identities,
-                    )
-                )
-                self.assertNotEqual(0, self.run_aggregate(values).returncode)
-        for key in ("OSS_GATEWAY_SHARD_ID", "OSS_GATEWAY_B_SHARD_ID"):
-            for unaffected in (False, True):
-                values = self.environment(unaffected=unaffected)
-                self.assertNotEqual(
-                    0, self.run_aggregate(values, missing=(key,)).returncode
-                )
-
-    def test_policy_shard_identity_must_match_its_worker(self):
-        for unaffected, (suite, prefix) in product(
-            (False, True), WEBSITE_SUITES[:3]
-        ):
-            for identity in ("", "anubis", "native", "runtime"):
-                if identity == WEBSITE_SHARDS[suite]:
-                    continue
-                with self.subTest(
-                    suite=suite, identity=identity, unaffected=unaffected
-                ):
-                    values = self.environment(unaffected=unaffected)
-                    values[prefix + "_SHARD_ID"] = identity
-                    self.assertNotEqual(
-                        0, self.run_aggregate(values).returncode
-                    )
-
-    def test_source_evidence_must_match_for_both_scope_paths(self):
-        for unaffected in (False, True):
-            for key, value in product(
-                (
-                    "EXPECTED_SHA",
-                    "OSS_POLICY_SOURCE_SHA",
-                    "OSS_POLICY_NATIVE_SOURCE_SHA",
-                    "OSS_POLICY_RUNTIME_SOURCE_SHA",
-                    "OSS_POLICY_COMMON_SOURCE_SHA",
-                    "OSS_GATEWAY_SOURCE_SHA",
-                    "OSS_GATEWAY_B_SOURCE_SHA",
-                    "BROWSER_SOURCE_SHA",
-                    "EXPECTED_TREE",
-                    "OSS_POLICY_SOURCE_TREE",
-                    "OSS_POLICY_NATIVE_SOURCE_TREE",
-                    "OSS_POLICY_RUNTIME_SOURCE_TREE",
-                    "OSS_POLICY_COMMON_SOURCE_TREE",
-                    "OSS_GATEWAY_SOURCE_TREE",
-                    "OSS_GATEWAY_B_SOURCE_TREE",
-                    "BROWSER_SOURCE_TREE",
-                ),
-                ("", "c" * 40, "invalid"),
-            ):
-                with self.subTest(key=key, value=value, unaffected=unaffected):
-                    values = self.environment(unaffected=unaffected)
-                    values[key] = value
-                    self.assertNotEqual(
-                        0, self.run_aggregate(values).returncode
-                    )
-        for keys, value in product(
-            (
-                (
-                    "GITHUB_SHA",
-                    "EXPECTED_SHA",
-                    "OSS_POLICY_SOURCE_SHA",
-                    "OSS_POLICY_NATIVE_SOURCE_SHA",
-                    "OSS_POLICY_RUNTIME_SOURCE_SHA",
-                    "OSS_POLICY_COMMON_SOURCE_SHA",
-                    "OSS_GATEWAY_SOURCE_SHA",
-                    "OSS_GATEWAY_B_SOURCE_SHA",
-                    "BROWSER_SOURCE_SHA",
-                ),
-                (
-                    "EXPECTED_TREE",
-                    "OSS_POLICY_SOURCE_TREE",
-                    "OSS_POLICY_NATIVE_SOURCE_TREE",
-                    "OSS_POLICY_RUNTIME_SOURCE_TREE",
-                    "OSS_POLICY_COMMON_SOURCE_TREE",
-                    "OSS_GATEWAY_SOURCE_TREE",
-                    "OSS_GATEWAY_B_SOURCE_TREE",
-                    "BROWSER_SOURCE_TREE",
-                ),
-            ),
-            ("", "a" * 39, "g" * 40, "A" * 40),
-        ):
-            with self.subTest(keys=keys, value=value):
-                values = self.environment()
-                values.update(dict.fromkeys(keys, value))
-                self.assertNotEqual(0, self.run_aggregate(values).returncode)
-
-    def test_missing_evidence_cannot_pass(self):
-        for unaffected in (False, True):
-            values = self.environment(unaffected=unaffected)
-            for key in values:
-                if key == "GITHUB_EVENT_NAME" and not unaffected:
-                    continue
-                with self.subTest(missing=key, unaffected=unaffected):
-                    self.assertNotEqual(
-                        0,
-                        self.run_aggregate(values, missing=(key,)).returncode,
-                    )
-
-    def test_source_outputs_follow_actual_git_head_and_tree(
-        self,
-    ):
-        with tempfile.TemporaryDirectory(prefix="website-ci-source-") as raw:
-            root = Path(raw)
-            for arguments in (
-                ("init", "--quiet"),
-                (
-                    "-c",
-                    "user.name=Fixture",
-                    "-c",
-                    "user.email=fixture@invalid",
-                    "commit",
-                    "--allow-empty",
-                    "--quiet",
-                    "-m",
-                    "Fixture",
-                ),
-            ):
-                subprocess.run(
-                    ["git", "-C", str(root), *arguments],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                )
-            sha = subprocess.check_output(
-                ["git", "-C", str(root), "rev-parse", "HEAD"],
-                text=True,
-                timeout=10,
-            ).strip()
-            tree = subprocess.check_output(
-                ["git", "-C", str(root), "rev-parse", "HEAD^{tree}"],
-                text=True,
-                timeout=10,
-            ).strip()
-            for name in (
-                *("private-website-" + suite for suite, _ in WEBSITE_SUITES),
-                "private-website",
-            ):
-                step = next(
-                    step
-                    for step in self.job_config[name]["steps"]
-                    if step.get("id") == "source"
-                )
-                for expected in (sha, "f" * 40):
-                    with self.subTest(job=name, expected=expected):
-                        output = root / (name + "." + expected + ".outputs")
-                        environment = dict(
-                            os.environ,
-                            GITHUB_SHA=expected,
-                            GITHUB_OUTPUT=str(output),
-                        )
-                        environment.update(step.get("env", {}))
-                        result = subprocess.run(
-                            ["bash", "-c", step["run"]],
-                            cwd=root,
-                            env=environment,
-                            capture_output=True,
-                            text=True,
-                            check=False,
-                            timeout=5,
-                        )
-                        if expected == sha:
-                            self.assertEqual(
-                                0, result.returncode, result.stderr
-                            )
-                            expected_outputs = {"sha": sha, "tree": tree}
-                            suite = name.removeprefix("private-website-")
-                            if suite in WEBSITE_SHARDS:
-                                expected_outputs["shard_id"] = WEBSITE_SHARDS[
-                                    suite
-                                ]
-                            self.assertEqual(
-                                expected_outputs,
-                                dict(
-                                    line.split("=", 1)
-                                    for line in output.read_text().splitlines()
-                                ),
-                            )
-                            self.assertIn(
-                                "CI_SOURCE sha=" + sha + " tree=" + tree,
-                                result.stdout,
-                            )
-                        else:
-                            self.assertNotEqual(0, result.returncode)
-                            self.assertFalse(output.exists())
-
-
-CORE_JOBS = (
-    ("core-source", "SOURCE"),
-    ("core-host", "HOST"),
-    ("core-host-api", "HOST_API"),
-    ("core-host-contracts", "HOST_CONTRACTS"),
-    ("core-api", "API"),
-)
-
-
-CORE_PHASES = (
-    ("core-host", "core-host", "bash scripts/ci/run-pytest.sh core-host"),
-    (
-        "core-host-api",
-        "core-host-api",
-        "bash scripts/ci/run-pytest.sh core-host-api",
-    ),
-    (
-        "core-host-contracts",
-        "core-host-contracts",
-        "bash scripts/ci/run-pytest.sh core-host-contracts",
-    ),
-    ("core-api", "check", "bash scripts/ci/check-api-image.sh"),
-)
-
-STATIC_GATE_JOBS = (
-    ("web-static", "WEB_STATIC"),
-    ("image-policy", "IMAGE_POLICY"),
-    ("k3s-offline", "K3S"),
-)
-
-
-class CoreAggregateTests(unittest.TestCase):
-    def setUp(self):
-        self.job_config = workflow_jobs("ci")
-        self.jobs = workflow_job_sources(
-            (ROOT / ".github/workflows/ci.yml").read_text()
-        )
-        blocks = literal_run_blocks(self.jobs["validate"])
-        self.results = next(
-            block for block in blocks if 'test "$LINT_RESULT"' in block
-        )
-        self.identity = next(
-            step["run"]
-            for step in self.job_config["validate"]["steps"]
-            if "SOURCE_SOURCE_SHA" in step.get("env", {})
-        )
-
-    @staticmethod
-    def environment():
-        values = {
-            "GITHUB_SHA": "a" * 40,
-            "EXPECTED_SHA": "a" * 40,
-            "EXPECTED_TREE": "b" * 40,
-            "IMAGE_RESULT": "success",
-            "LINT_RESULT": "success",
-            "COVERAGE_RESULT": "success",
-        }
-        for _, prefix in STATIC_GATE_JOBS:
-            values[prefix + "_RESULT"] = "success"
-        for _, prefix in CORE_JOBS:
-            values.update(
-                {
-                    prefix + "_RESULT": "success",
-                    prefix + "_GATE_OUTCOME": "success",
-                    prefix + "_SOURCE_SHA": "a" * 40,
-                    prefix + "_SOURCE_TREE": "b" * 40,
-                }
-            )
-        return values
-
-    @staticmethod
-    def execute(block, values, *, missing=(), cwd=ROOT):
-        environment = {**os.environ, **values}
-        for key in missing:
-            environment.pop(key, None)
-        return subprocess.run(
-            ["bash", "-c", block],
-            env=environment,
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-
-    def test_workflow_keeps_source_order_outputs_and_parallel_dependencies(
-        self,
-    ):
-        validate = self.jobs["validate"]
-        self.assertIn(
-            "needs: [lint, core-source, core-host, core-host-api, "
-            "core-host-contracts, core-api, "
-            "web-static, image-policy, k3s-offline, python-coverage, "
-            "prepare-ci-image]",
-            validate,
-        )
-        self.assertTrue(
-            self.job_config["validate"]["if"].startswith("always()")
-        )
-        self.assertIn("if: cancelled()\n        run: exit 1", validate)
-        self.assertNotIn("continue-on-error", validate)
-        self.assertLess(
-            validate.index('test "$LINT_RESULT"'),
-            validate.index("*checkout-ci-image-source"),
-        )
-        source = self.jobs["core-source"]
-        self.assertIn("needs: prepare-ci-image", source)
-        source_job = self.job_config["core-source"]
-        self.assertEqual(0, source_job["steps"][0]["with"]["fetch-depth"])
-        self.assertIn("run: bash scripts/ci/ci.sh core-source", source)
+        jobs = workflow_jobs("ci")
+        fixture = "needs.private-website-fixture.outputs"
         self.assertEqual(
-            "${{ steps.core-source.outcome }}",
-            source_job["outputs"]["gate_outcome"],
+            "${{ steps.scope.outputs.run }}",
+            jobs["private-website-fixture"]["outputs"]["affected"],
         )
-        for name, prefix in STATIC_GATE_JOBS:
-            self.assertIn(
-                f"{prefix}_RESULT: ${{{{ needs.{name}.result }}}}", validate
-            )
-        for name, prefix in CORE_JOBS:
-            job = self.job_config[name]
-            for field in ("source_sha", "source_tree", "gate_outcome"):
-                self.assertTrue(job["outputs"][field].startswith("${{ steps."))
-            for variable, output in (
-                ("GATE_OUTCOME", "gate_outcome"),
-                ("SOURCE_SHA", "source_sha"),
-                ("SOURCE_TREE", "source_tree"),
-            ):
-                self.assertIn(
-                    prefix
-                    + "_"
-                    + variable
-                    + ": ${{ needs."
-                    + name
-                    + ".outputs."
-                    + output
-                    + " }}",
-                    validate,
-                )
-        for name, check_id, phase in CORE_PHASES:
-            job = self.job_config[name]
-            self.assertIn("core-source", job["needs"])
-            self.assertEqual(
-                job["outputs"]["gate_outcome"],
-                "$" + "{{ steps." + check_id + ".outcome }}",
-            )
-            check = next(
-                step for step in job["steps"] if step.get("id") == check_id
-            )
-            self.assertNotIn("if", check)
-            self.assertNotIn("continue-on-error", check)
-            self.assertIn(phase, workflow_program(check["run"]))
-            proof = next(
-                step for step in job["steps"] if step.get("id") == "source"
-            )
-            self.assertIn("SOURCE_GATE_OUTCOME", proof["env"])
-            self.assertLess(
-                job["steps"].index(proof), job["steps"].index(check)
-            )
-        for block in (self.results, self.identity):
-            self.assertEqual(
-                0, self.execute(block, self.environment()).returncode
-            )
-
-    def test_failure_cancelled_skipped_missing_or_unknown_results_fail(self):
-        prefixes = (
-            "LINT",
-            "COVERAGE",
-            *(prefix for _, prefix in (*CORE_JOBS, *STATIC_GATE_JOBS)),
-        )
-        for prefix, outcome in product(
-            prefixes,
-            ("failure", "cancelled", "skipped", "", "unknown"),
-        ):
-            with self.subTest(prefix=prefix, outcome=outcome):
-                values = self.environment()
-                values[prefix + "_RESULT"] = outcome
-                result = self.execute(self.results, values)
-                self.assertNotEqual(0, result.returncode)
-        for prefix in prefixes:
-            result = self.execute(
-                self.results,
-                self.environment(),
-                missing=(prefix + "_RESULT",),
-            )
-            self.assertNotEqual(0, result.returncode)
-
-    def test_successful_jobs_require_successful_check_steps(self):
-        for (_, prefix), outcome in product(
-            CORE_JOBS, ("failure", "cancelled", "skipped", "", "unknown")
-        ):
-            with self.subTest(prefix=prefix, outcome=outcome):
-                values = self.environment()
-                values[prefix + "_GATE_OUTCOME"] = outcome
-                self.assertNotEqual(
-                    0, self.execute(self.identity, values).returncode
-                )
-
-    def test_wrong_missing_and_collectively_invalid_source_ids_fail(self):
-        keys = ["GITHUB_SHA", "EXPECTED_SHA", "EXPECTED_TREE"]
-        for _, prefix in CORE_JOBS:
-            keys += [prefix + "_SOURCE_SHA", prefix + "_SOURCE_TREE"]
-        for key, value in product(keys, ("", "c" * 40, "invalid")):
-            with self.subTest(key=key, value=value):
-                values = self.environment()
-                values[key] = value
-                self.assertNotEqual(
-                    0, self.execute(self.identity, values).returncode
-                )
-        required = keys + [p + "_GATE_OUTCOME" for _, p in CORE_JOBS]
-        for key in required:
-            with self.subTest(missing=key):
-                result = self.execute(
-                    self.identity, self.environment(), missing=(key,)
-                )
-                self.assertNotEqual(0, result.returncode)
-        for suffix in ("SHA", "TREE"):
-            for malformed in ("a" * 39, "g" * 40, "A" * 40):
-                values = self.environment()
-                for key in keys:
-                    if key.endswith(suffix):
-                        values[key] = malformed
-                self.assertNotEqual(
-                    0, self.execute(self.identity, values).returncode
-                )
-
-    def test_children_bind_real_checkout_before_any_product_command(self):
-        def git(value):
-            return subprocess.check_output(
-                ["git", "rev-parse", value], cwd=ROOT, text=True
-            ).strip()
-
-        sha, tree = git("HEAD"), git("HEAD^{tree}")
-        for phase in ("host", "api"):
-            block = next(
-                step["run"]
-                for step in self.job_config["core-" + phase]["steps"]
-                if step.get("id") == "source"
-            )
-            with tempfile.TemporaryDirectory(prefix="core-ci-source-") as raw:
-                output = Path(raw) / "outputs"
-                values = {
-                    "GITHUB_SHA": sha,
-                    "EXPECTED_SHA": sha,
-                    "EXPECTED_TREE": tree,
-                    "SOURCE_GATE_OUTCOME": "success",
-                    "GITHUB_OUTPUT": str(output),
-                    "RUNNER_TEMP": raw,
-                }
-                result = self.execute(block, values, cwd=ROOT)
-                self.assertEqual(0, result.returncode, result.stderr)
+        for name in ("private-website-suites", "private-website-browser"):
+            with self.subTest(job=name):
                 self.assertEqual(
-                    f"sha={sha}\ntree={tree}\nrunner_temp={raw}\n",
-                    output.read_text(),
+                    f"{fixture}.affected == 'true'", jobs[name]["if"]
                 )
-                for key, wrong in (
-                    ("SOURCE_GATE_OUTCOME", "skipped"),
-                    ("SOURCE_GATE_OUTCOME", "failure"),
-                    ("EXPECTED_SHA", "c" * 40),
-                    ("EXPECTED_TREE", "c" * 40),
-                    ("GITHUB_SHA", "c" * 40),
-                ):
-                    with self.subTest(phase=phase, key=key, wrong=wrong):
-                        output.unlink(missing_ok=True)
-                        result = self.execute(
-                            block, {**values, key: wrong}, cwd=ROOT
-                        )
-                        self.assertNotEqual(0, result.returncode)
-                        self.assertFalse(output.exists())
+                steps = jobs[name]["steps"]
+                (download,) = (
+                    index
+                    for index, step in enumerate(steps)
+                    if "download-artifact" in step.get("uses", "")
+                )
+                self.assertEqual(
+                    f"${{{{ {fixture}.image_artifact }}}}",
+                    steps[download]["with"]["name"],
+                )
+                (check,) = (
+                    index
+                    for index, step in enumerate(steps)
+                    if "CI_WEB_FIXTURE_ATTEMPT" in step.get("env", {})
+                )
+                self.assertLess(download, check)
 
 
 if __name__ == "__main__":

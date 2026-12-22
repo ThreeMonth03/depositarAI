@@ -37,6 +37,16 @@ if [[ -n ${CI_ENV:-} ]]; then
   PATH=$fixtures/observability:$PATH
 fi
 
+if [[ ${CI_COVERAGE:-} == true ]]; then
+  # In a container job, only this variable has the right path. runner.temp
+  # names the directory on the host.
+  shard=${RUNNER_TEMP:?}/python-coverage
+  mkdir -p -- "$shard"
+  git rev-parse HEAD 'HEAD^{tree}' > "$shard/source"
+  export COVERAGE_FILE=$shard/coverage
+  unset CI_COVERAGE
+fi
+
 python_cmd=(python3 -B)
 if [[ -n ${COVERAGE_FILE:-} ]]; then
   mkdir -p -- "$(dirname -- "$COVERAGE_FILE")"

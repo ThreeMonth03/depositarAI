@@ -145,6 +145,11 @@ def select_images(images, environment, *, cwd, merge_commit=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local-comparison", action="store_true")
+    parser.add_argument(
+        "--skipped-sarif",
+        type=Path,
+        help="write empty scan results for the images that are not selected",
+    )
     args = parser.parse_args()
     checkout = Path.cwd()
     missing = sorted(
@@ -162,6 +167,8 @@ def main():
         merge_commit=not args.local_comparison,
     )
     skipped = [image["name"] for image in images if image not in selected]
+    if args.skipped_sarif:
+        container_scan.skipped_sarif(args.skipped_sarif, skipped)
     print("images=" + json.dumps(selected, separators=(",", ":")))
     print("skipped=" + json.dumps(skipped, separators=(",", ":")))
 

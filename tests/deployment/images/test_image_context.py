@@ -65,20 +65,14 @@ def run_bake_script(
 def test_context_scripts_without_site_packages(image: str, tmp_path: Path):
     fixture = tmp_path / "fixture"
     stage_context(image, fixture)
-    command = (
-        ["scripts/ci/check-api-context.sh", str(tmp_path / "api-context")]
-        if image == "conversation-api"
-        else ["scripts/ci/check-scan-context.sh"]
-    )
     output = run_bake_script(
-        tmp_path, *command, CONTEXT_FIXTURE=str(fixture), IMAGE_NAME=image
+        tmp_path,
+        "scripts/ci/check-image-context.sh",
+        image,
+        str(tmp_path / "context"),
+        CONTEXT_FIXTURE=str(fixture),
     )
     assert "context inventory matched:" in output
-
-
-def test_cache_export_grants_its_new_directory(tmp_path: Path):
-    run_bake_script(tmp_path, "scripts/ci/export-api-cache.sh")
-    assert (tmp_path / "depositar-api-layer-cache").is_dir()
 
 
 def test_scan_build_uses_its_own_tag_and_keeps_the_image_id(

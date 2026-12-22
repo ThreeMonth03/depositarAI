@@ -25,4 +25,7 @@ SOURCE_REVISION="${GITHUB_SHA:?}" python3 -B scripts/ci/registry.py bake "$IMAGE
   --metadata-file "$RUNNER_TEMP/build.json" "${options[@]}"
 python3 -B scripts/ci/registry.py image-id "$RUNNER_TEMP/build.json" "$IMAGE_NAME" > "$RUNNER_TEMP/image.id"
 
+if jq -e --arg name "$IMAGE_NAME-context" '.target[$name]' deploy/docker/bake.json >/dev/null; then
+  bash scripts/ci/check-image-context.sh "$IMAGE_NAME" "$RUNNER_TEMP/image-context"
+fi
 exec python3 -B -m scripts.ci.image_python_lock scan

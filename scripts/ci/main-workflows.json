@@ -2,9 +2,5 @@
   "ci.yml": "CI",
   "container-images.yml": "Container image security",
   "contribution.yml": "Contribution",
-  "dependency-security.yml": "Dependency security",
-  "docs.yml": "Documentation",
-  "duplication.yml": "Duplication",
-  "main-push.yml": "Main push",
-  "observability-offline.yml": "Observability offline"
+  "main-push.yml": "Main push"
 }

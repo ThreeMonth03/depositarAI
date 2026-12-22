@@ -46,6 +46,6 @@ for tool in git python3 npm; do
 done
 test "$(command -v promtool)" = "$fixture_bin/promtool"
 if [[ "$#" -gt 0 && "${ENV_CACHE_HIT?}" = true ]]; then
-    bash scripts/ci/ci.sh core-source
+    bash scripts/ci/ci.sh secret-scan
 fi
 printf 'Hosted provisioning passed (cache hit: %s)\n' "${ENV_CACHE_HIT:-false}"

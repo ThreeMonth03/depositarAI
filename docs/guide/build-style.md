@@ -394,9 +394,9 @@ later step scripts there. The wrapper grants `ci` ownership of the
 individual coverage directories, so later root steps can read shards
 through the shared mount. It also adds the checkout and its `.git`
 directory to the container's system Git `safe.directory` list, so local
-clones of the checkout work even when a test sets its own `HOME`. CI-image jobs mount an anonymous volume at
-`/tmp`, like the disk-backed `/tmp` of `make ci-dev`, because the product's
-local-storage checks reject the container's overlay root.
+clones of the checkout work even when a test sets its own `HOME`. CI-image
+jobs mount an anonymous volume at `/tmp`, so the temporary files of tests stay
+on disk, as in `make ci-dev`.
 
 Local runs differ in one way. In hosted CI, root owns the checkout and `ci`
 runs the tests. With `make ci-dev`, your user owns the checkout and runs the

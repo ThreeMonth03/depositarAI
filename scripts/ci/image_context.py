@@ -1,5 +1,6 @@
 """Verify product image context exports against committed inputs."""
 
+import sys
 from pathlib import Path
 
 from scripts.ci.source_imports import module_context, source_dependencies
@@ -93,3 +94,15 @@ def check_product_context(name: str, root: Path) -> None:
         ):
             raise SystemExit(f"{name} context bytes differ: {relative}")
     print(f"{name} context inventory matched: {len(files)} files")
+
+
+def main() -> None:
+    name, root = sys.argv[1], Path(sys.argv[2])
+    if name == "conversation-api":
+        check_api_context(root)
+    else:
+        check_product_context(name, root)
+
+
+if __name__ == "__main__":
+    main()

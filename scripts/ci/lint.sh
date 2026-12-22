@@ -22,4 +22,7 @@ python3 -B -m scripts.ci.dockerfile_style
 actionlint -color=false
 bash scripts/ci/static-check.sh yaml
 bash scripts/ci/static-check.sh lua
+python3 -S -B -m scripts.ci.bake_policy
+bash scripts/ci/static-check.sh k3s-lint
+bash scripts/ci/static-check.sh observability-lint
 zizmor --offline --collect=workflows,actions .github

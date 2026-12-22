@@ -18,7 +18,10 @@ def workflow_program(run: str, *, inline_script: bool = True) -> str:
     prefix = "bash scripts/ci/ci.sh "
     if not run.startswith(prefix):
         return run
-    command = jobs()[run.removeprefix(prefix)]["command"]
+    name = run.removeprefix(prefix)
+    if name == '"$SUITE"':
+        return "bash scripts/ci/run-pytest.sh"
+    command = jobs()[name]["command"]
     if inline_script and command.startswith("bash -e scripts/ci/"):
         return (ROOT / command.removeprefix("bash -e ")).read_text()
     return command

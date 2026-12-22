@@ -22,10 +22,9 @@ def test_dispatch_runs_the_arguments_recorded_in_the_receipt(
     job = {
         "command": "make test",
         "suites": ["pytest/fixture"],
-        "local": {"command": "make test SUITE=fixture"},
+        "local": {"command": "make other-test"},
     }
     monkeypatch.setenv("CI_INVOCATION_DIR", str(tmp_path))
-    monkeypatch.setenv("SUITE", "fixture-override")
     monkeypatch.setenv("CI_ENVIRONMENT_KEY", "loaded-key")
     monkeypatch.setattr(ci_job, "manifest", lambda _: {"fixture": job})
 
@@ -34,7 +33,6 @@ def test_dispatch_runs_the_arguments_recorded_in_the_receipt(
         record = evidence["invocation"]
         assert record["argv"] == argv
         assert record["suites"] == suites
-        assert record["inputs"]["SUITE"] == "fixture-override"
         assert record["environment_key"] == "loaded-key"
         return 0
 

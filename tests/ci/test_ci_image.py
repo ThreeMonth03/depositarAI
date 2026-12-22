@@ -1,10 +1,10 @@
 """Test the CI image inputs and command line without a Docker daemon."""
 
 import os
-import re
 import shutil
 import stat
 import subprocess
+from itertools import chain
 from pathlib import Path
 
 import pytest
@@ -103,7 +103,8 @@ def test_only_install_settings_of_pyproject_change_the_environment_key():
     markers = source.replace(b"markers = [", b"markers = [ 'new',")
     assert source != markers
     assert ci_image.install_settings(markers) == settings
-    script = source.replace(b"[project.scripts]", b"[project.scripts]\nx = 'y'")
+    scripts = b"[project.scripts]"
+    script = source.replace(scripts, scripts + b"\nx = 'y'")
     assert ci_image.install_settings(script) != settings
 
 
@@ -178,115 +179,86 @@ def test_workflow_key_step_matches_local_image_and_environment(tmp_path):
 
 
 WORKFLOW = ci_image.ROOT / ".github/workflows/ci.yml"
-PROVISION_STEP = "Provision or link the lock environment"
+SETUP_ACTION = ci_image.ROOT / ".github/actions/ci-image-env/action.yml"
 
 
 def ci_image_jobs():
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
-    return sorted(
-        name
+    return {
+        name: job
         for name, job in jobs.items()
         if job.get("container", {}).get("env", {}).get("CI_ENV")
         == str(ci_image.ENVIRONMENT)
-    )
+    }
 
 
-def test_ci_image_jobs_include_the_migrated_checks():
-    assert {
-        "lint",
-        "web-static",
-        "image-policy",
-        "core-source",
-        "core-host",
-        "core-host-api",
-        "core-host-contracts",
-        "python-coverage",
-    } <= set(ci_image_jobs())
-
-
-@pytest.mark.parametrize("job", ci_image_jobs())
-def test_container_jobs_run_git_only_after_marking_the_workspace_safe(job):
+def test_container_jobs_prepare_the_environment_right_after_the_checkout():
     # The job container runs as root on a runner-owned workspace, so git
     # rejects the checkout until provisioning adds it to safe.directory.
-    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
-    names = [step.get("name") for step in steps]
-    early = [
-        step.get("name")
-        for step in steps[: names.index(PROVISION_STEP)]
-        if re.search(r"(?:^|[\s;&|($])git\s", step.get("run", ""))
-    ]
-    assert early == []
+    jobs = ci_image_jobs()
+    assert {"lint", "web-static", "core-tests", "python-coverage"} <= set(jobs)
+    for name, job in jobs.items():
+        names = [step.get("name") for step in job["steps"]]
+        early = names[: names.index("Prepare the lock environment")]
+        assert set(early) <= {
+            "Require the jobs before this check",
+            "Check out the exact source",
+        }, name
 
 
-@pytest.mark.parametrize("job", ci_image_jobs())
-def test_workflow_provisioning_matches_local_probe(job):
-    definition = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]
+def test_only_one_job_on_main_saves_the_environment():
+    saves = {
+        name: step["with"]["save"]
+        for name, job in ci_image_jobs().items()
+        for step in job["steps"]
+        if "save" in step.get("with", {})
+    }
+    assert saves == {"lint": "${{ github.ref == 'refs/heads/main' }}"}
+
+
+def test_hosted_provisioning_matches_the_local_probe():
+    steps = yaml.safe_load(SETUP_ACTION.read_text())["runs"]["steps"]
+    restore, provision, save = steps
     prefix = str(ci_image.ENVIRONMENT)
-    assert definition["container"]["env"]["CI_ENV"] == prefix
-    steps = {step.get("name"): step for step in definition["steps"]}
-    assert steps["Restore the lock environment"]["with"]["path"] == prefix
-    provision = steps[PROVISION_STEP]
+    assert {restore["with"]["path"], save["with"]["path"]} == {prefix}
     command = (
         'bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"'
     )
     assert command in ci_image.PROVISION_CHECK.read_text().splitlines()
     assert provision["run"] == command
     assert provision["env"]["ENV_CACHE_HIT"] == (
-        "${{ steps.ci-env-cache.outputs.cache-hit }}"
+        f"${{{{ steps.{restore['id']}.outputs.cache-hit }}}}"
     )
 
 
-@pytest.mark.parametrize("job", ci_image_jobs())
-def test_container_jobs_keep_tmp_on_local_disk(job):
+def test_container_jobs_keep_tmp_on_local_disk():
     # Local lanes also keep the temporary files of tests on disk.
-    container = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["container"]
-    assert container["volumes"] == ["/tmp"]
+    for name, job in ci_image_jobs().items():
+        assert job["container"]["volumes"] == ["/tmp"], name
 
 
-RUNTIME_TEMP = "${{ steps.source.outputs.runner_temp }}"
+def test_each_measured_job_uploads_its_coverage_shard():
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    measured = {
+        name: job["steps"]
+        for name, job in jobs.items()
+        if "CI_COVERAGE" in str(job)
+    }
+    assert measured.keys() == set(jobs["python-coverage"]["needs"]) - {
+        "prepare-ci-image"
+    }
+    for name, steps in measured.items():
+        run, upload = steps[-2:]
+        event = "github.event_name == 'pull_request'"
+        assert run["env"]["CI_COVERAGE"] == f"${{{{ {event} }}}}", name
+        assert upload["if"] == event
+        assert upload["with"]["path"] == ("${{ runner.temp }}/python-coverage")
 
 
-@pytest.mark.parametrize(
-    "job",
-    ["core-host", "core-host-api", "core-host-contracts"],
-)
-def test_coverage_shards_use_the_runtime_runner_temp(job):
-    # runner.temp names the host path even in a container job. A shard upload
-    # that named it on two lines lost `source` and nested the coverage files.
-    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
-    ids = [step.get("id") for step in steps]
-    source = steps[ids.index("source")]
-    record = 'printf \'runner_temp=%s\\n\' "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"'
-    assert record in source["run"].splitlines()
-    measured = [
-        index
-        for index, step in enumerate(steps)
-        if "COVERAGE_FILE" in step.get("env", {})
-    ]
-    assert measured
-    assert ids.index("source") < measured[0]
-    for index in measured:
-        assert steps[index]["env"]["COVERAGE_FILE"] == (
-            "${{ github.event_name == 'pull_request' && "
-            "format('{0}/python-coverage/coverage', "
-            "steps.source.outputs.runner_temp) || '' }}"
-        )
-    upload = next(
-        step
-        for step in steps
-        if step.get("name") == "Upload Python coverage data"
-    )
-    assert upload["with"]["path"].splitlines() == [
-        f"{RUNTIME_TEMP}/python-coverage/coverage.*",
-        f"{RUNTIME_TEMP}/python-coverage/source",
-    ]
-
-
-@pytest.mark.parametrize("job", ci_image_jobs())
-def test_container_jobs_name_runner_temp_only_in_single_line_values(job):
+def test_container_jobs_name_runner_temp_only_in_single_line_values():
     # The runner maps the host runner.temp prefix once per value, so a later
     # line of a multi-line input or variable keeps a path the container lacks.
-    for step in yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]:
+    for step in chain(*(job["steps"] for job in ci_image_jobs().values())):
         inputs, variables = step.get("with", {}), step.get("env", {})
         for value in (*inputs.values(), *variables.values()):
             if isinstance(value, str) and "runner.temp" in value:

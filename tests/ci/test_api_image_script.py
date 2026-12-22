@@ -73,7 +73,7 @@ def test_every_container_uses_the_image_id_of_this_build(check):
     "failure",
     [
         "api-context",
-        "check_api_context",
+        "scripts.ci.image_context conversation-api",
         "conversation-api",
         "scripts.ci.api_payload verify",
         "scripts.ci.unittest_proof",
