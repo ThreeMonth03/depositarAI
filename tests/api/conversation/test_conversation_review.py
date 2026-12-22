@@ -272,7 +272,7 @@ class ConversationReviewTests(ConversationHTTPCase):
                 self.assertEqual(
                     "text", self.browse(query)["state"]["place_source"]
                 )
-                self.assertEqual(20, CONVERSATION_CONTRACT_VERSION)
+                self.assertEqual(21, CONVERSATION_CONTRACT_VERSION)
 
     def test_r2_named_year_to_present_uses_the_verified_clock(self):
         for query in (

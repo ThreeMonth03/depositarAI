@@ -74,7 +74,7 @@ from .public_replies import (
     CLARIFICATION_HEADER,
     OverviewRequest,
 )
-from .turn_replies import TurnResponse
+from .turn_replies import OVERVIEW_PUBLISHER_HEADER, TurnResponse
 from .wire_types import EligibilityCheck, EligibilityReply, TurnRequest
 from .worker import ConversationBackend
 
@@ -453,6 +453,12 @@ class Turn(SlotSearch):
 
     def response_data(self, value):
         data = super().response_data(value)
+        if (
+            self.request.headers.get(OVERVIEW_PUBLISHER_HEADER) != "1"
+            and data["search"]
+        ):
+            for card in data["search"]["cards"]:
+                card.pop("organization_id", None)
         _fit_turn_facets(data)
         if (
             self.request.headers.get(CLARIFICATION_HEADER)

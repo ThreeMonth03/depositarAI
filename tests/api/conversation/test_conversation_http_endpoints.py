@@ -35,7 +35,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 20)
+        self.assertEqual(version["conversation_contract_version"], 21)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"

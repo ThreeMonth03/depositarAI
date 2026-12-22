@@ -2,7 +2,7 @@
 
 import math
 from datetime import datetime, timezone
-from typing import Annotated, Literal, get_args
+from typing import Annotated, ClassVar, Literal, get_args
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
@@ -384,6 +384,7 @@ class TraceEventV5(TraceEventV4):
     consent: StageConsent
     stages: TurnStages | None
     overview: LegacyOverviewStage
+    allow_overview_subset: ClassVar[bool] = False
 
     @model_validator(mode="after")
     def overview_matches_cards(self):
@@ -392,10 +393,16 @@ class TraceEventV5(TraceEventV4):
         search = self.output.search
         if search is None or not search.relevant_count:
             raise ValueError("trace_overview_without_relevant_cards")
-        expected = [
-            card.dataset_id
-            for card in search.cards[: min(5, search.relevant_count)]
-        ]
+        relevant = search.cards[: search.relevant_count]
+        if self.allow_overview_subset:
+            selected = set(self.overview.dataset_ids)
+            expected = [
+                card.dataset_id
+                for card in relevant
+                if card.dataset_id in selected
+            ]
+        else:
+            expected = [card.dataset_id for card in relevant[:5]]
         if self.overview.dataset_ids != expected:
             raise ValueError("trace_overview_datasets_invalid")
         return self
@@ -438,6 +445,7 @@ class TraceEventV6(TraceEventV5):
 class TraceEventV7(TraceEventV6):
     trace_version: Literal[7]
     overview: OverviewStage
+    allow_overview_subset = True
 
 
 class OverviewUpdate(StrictModel):

@@ -483,10 +483,8 @@ def _encode_overview_sources(session):
 
 
 def _restore_overview_sources(session, raw):
-    if raw is None:
-        return
-    version, sources = strict_json(raw)
-    if version == session.overview_version:
+    version, sources = strict_json(raw) if raw else (None, None)
+    if sources is not None and version == session.overview_version:
         session.overview = OverviewRequest.model_validate(
             {**session.overview.model_dump(), "confirmed_sources": sources}
         )
@@ -1020,6 +1018,8 @@ class RedisSessions(Sessions):
                 break
             sources = await self._call("GET", key + ":overview-sources")
             _restore_overview_sources(session, sources)
+            previous = await self._call("GET", key + ":previous-results")
+            _previous_results(session, previous)
             if await self._update(key, raw, replace(session, overview=None)):
                 return session
         raise SessionError(409, "overview_unavailable")

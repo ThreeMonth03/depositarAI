@@ -118,11 +118,17 @@ class TurnResponse(StrictModel):
         return self
 
 
+# Optional extension to the strict API-to-BFF turn response.
+OVERVIEW_PUBLISHER_HEADER = "X-Depositar-Overview-Publishers"
+
 # Private response fields the website removes before replying to the browser.
 TRACE_ONLY = {
     "plan": True,
     "catalog_record_id": True,
-    "search": {"rerank_scores": True},
+    "search": {
+        "rerank_scores": True,
+        "cards": {"__all__": {"organization_id"}},
+    },
     "condition_choices": True,
     "retrieval_text": True,
 }

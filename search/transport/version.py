@@ -24,7 +24,8 @@
 #     The BFF preserves a displayed choice's literal reply for fallback.
 # 19: search state carries typed versus map area provenance.
 # 20: localized file conflict and open coverage omission labels.
-CONVERSATION_CONTRACT_VERSION = 20
+# 21: cards can carry a private publisher ID when the website asks for it.
+CONVERSATION_CONTRACT_VERSION = 21
 
 
 def verify_ready(value, documents):

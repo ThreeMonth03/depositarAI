@@ -384,6 +384,10 @@ class Card(StrictModel):
     url: str
     snippet: str
     organization_title: str
+    # Private BFF source selection. Older retrieval replies have no ID here.
+    organization_id: str | None = Field(
+        default=None, max_length=512, exclude_if=lambda value: not value
+    )
     resource_formats: list[str]
     metadata_modified: str
     temporal_coverage: TemporalCoverage

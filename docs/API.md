@@ -88,6 +88,9 @@ conditions.
 Contract 19 adds optional `state.place_source` for map and typed areas.
 Contract 20 adds the `conflicting_format` and `conflicting_extension` notice
 label categories.
+Contract 21 lets the website ask the API for each card's publisher ID, which it
+uses to limit how many sources one publisher gives an AI overview. The ID never
+reaches the browser.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results

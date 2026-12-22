@@ -12,6 +12,10 @@ import pytest
 
 from search import eligibility
 from search.api.conversation import overview
+from search.api.conversation.overview.publisher_text import (
+    clean_publisher_label,
+    clean_publisher_text,
+)
 from search.api.shared import catalog
 from search.api.shared.stages import (
     MAX_DRAFT_SOURCES,
@@ -72,6 +76,39 @@ TRANSLATED_TYPHOON_OVERVIEW = (
 
 def sentence(text, *sources):
     return {"text": text, "sources": list(sources)}
+
+
+class PublisherTextTests(unittest.TestCase):
+    def test_deferred_drafts_leave_card_rank_fallback_slots(self):
+        for locale, titles, ending in (
+            (
+                "en",
+                ["Forest Survey", "Shore Survey", "River Survey"],
+                " has CSV.",
+            ),
+            (
+                "zh-TW",
+                ["森林植物調查", "潮間帶調查", "河川調查"],
+                "提供 CSV。",
+            ),
+        ):
+            with self.subTest(locale=locale):
+                draft = sentence(titles[2] + ending, 3)
+                datasets = [
+                    model_input(title=title, formats=["CSV"])
+                    for title in titles
+                ]
+                result = overview.checked_sentences(
+                    {"sentences": [draft] * 3},
+                    datasets,
+                    confirmed_sources=[2, 1, 3],
+                    fill_from_metadata=True,
+                    output_language=locale,
+                )
+                self.assertEqual(
+                    [[3], [1], [2]], [item["sources"] for item in result]
+                )
+                self.assertEqual(draft, result[0])
 
 
 class CheckedSentenceTests(unittest.TestCase):
@@ -1061,11 +1098,9 @@ class CheckedSentenceTests(unittest.TestCase):
                 )
                 self.assertEqual([draft] if kept else [], result)
 
-    def test_model_decisions_match_main_for_sensitive_looking_text(self):
+    def test_model_checks_keep_other_sensitive_looking_text(self):
         for value, kept in (
             ("sample.example.test", True),
-            ("fixture@example.test", True),
-            ("+1-202-555-0147", True),
             ("198.51.100.37", True),
             ("token" + "=synthetic-value", True),
             ("/".join(("", "fixture", "sample.csv")), True),
@@ -1450,6 +1485,446 @@ class GenerateTests(unittest.TestCase):
             **values,
         }
 
+    def publisher_overview(self, locale, title, notes, *drafts, **fields):
+        self.bundle.documents = (
+            document(IDS[0], title=title, notes=notes, **fields),
+        )
+        planner = FakePlanner({"sentences": list(drafts)})
+        result = overview.generate(
+            self.payload(dataset_ids=IDS[:1], output_language=locale),
+            planner,
+            self.settings,
+        )
+        return planner.calls[0][1]["datasets"][0], result["sentences"]
+
+    def test_contacts_are_removed_from_publisher_evidence_and_the_overview(
+        self,
+    ):
+        for locale, title, draft_text, contacts in (
+            (
+                "en",
+                "River monitoring",
+                "River monitoring provides CSV.",
+                (
+                    "fixture@example.test",
+                    "fixture @ example.test",
+                    "fixture@ example.test",
+                    "https://example.test/river(map)",
+                    "https:// example.test/river",
+                    "ftp://example.test/river",
+                    "www.example.test/river",
+                    "(202) 555-0147",
+                    "+1.202.555.0147",
+                    "202.555.0147",
+                    "+12025550147",
+                ),
+            ),
+            (
+                "zh-TW",
+                "河川監測",
+                "河川監測提供 CSV。",
+                (
+                    "fixture@example.test",
+                    "fixture　＠　example.test",
+                    "fixture　＠example.test",
+                    "https://example.test/river",
+                    "https://　example.test/river",
+                    "ftp://example.test/river",
+                    "www.example.test/river",
+                    "０２－２３４５－６７８９",
+                    "0912 345 678",
+                    "0800-000-123",
+                    "(02) 23456789",
+                    "+886 2 2345 6789",
+                    "+886223456789",
+                ),
+            ),
+        ):
+            labels = (
+                ("Tel", "Phone", "Mobile", "Fax", "Call", "WhatsApp", "LINE")
+                if locale == "en"
+                else ("電話", "手機", "市話", "傳真", "專線", "洽詢")
+            )
+            cases = [(contact, "") for contact in contacts]
+            cases.extend(
+                (f"{label}: {12345678 * 10 ** (i % 4)}", f"{label}:")
+                for i, label in enumerate(labels)
+            )
+            for contact, prefix in cases:
+                with self.subTest(locale=locale, contact=contact):
+                    dirty = f"{title}  {contact}  {title}"
+                    clean = " ".join(filter(None, (title, prefix, title)))
+                    kept = sentence(draft_text, 1)
+                    echoed = sentence(f"{title} {contact} {draft_text}", 1)
+                    with capture_stages(True) as trace:
+                        evidence, result = self.publisher_overview(
+                            locale,
+                            dirty,
+                            dirty,
+                            echoed,
+                            kept,
+                            organization_title=dirty,
+                            tags=(dirty,),
+                            resource_context=(
+                                {
+                                    "name": dirty,
+                                    "format": "CSV",
+                                    "columns": (dirty,),
+                                    "excerpt": dirty,
+                                },
+                            ),
+                        )
+                    for field in ("title", "description", "organization"):
+                        self.assertEqual(clean, evidence[field])
+                    self.assertEqual([clean], evidence["tags"])
+                    self.assertEqual(
+                        {
+                            "name": clean,
+                            "format": "CSV",
+                            "columns": [clean],
+                            "excerpt": clean,
+                        },
+                        evidence["resources"][0],
+                    )
+                    self.assertEqual([kept], result)
+                    self.assertEqual(
+                        "invalid_text", trace.overview[0]["decision"]
+                    )
+
+    def test_catalog_values_stay_in_publisher_evidence_and_the_overview(self):
+        for locale, stem, values in (
+            (
+                "en",
+                "River Survey",
+                (
+                    "2025-01-02",
+                    "2020-2025",
+                    "2024-01–2024-12",
+                    "2024-01-01–2024-12-31",
+                    "12,345,678",
+                    "12345678",
+                    "12 345 678",
+                    "ISBN-10: 0-306-40615-2",
+                    "978-0-306-40615-7",
+                    "ISSN 1234-5678",
+                    "eISSN: 2049-363X",
+                    "Phone: 1234567",
+                    "Phone: 123456789012",
+                    "Hotel: 12345678",
+                    "fixture @ station",
+                    "1234-5678.csv",
+                    "observations.nc",
+                    "+25.012345, 121.123456",
+                    "v12.345.6789",
+                    "10.12345/1234-5678",
+                    "U.S.",
+                    "et al.",
+                    "Jan.",
+                    "catalog.example.test",
+                ),
+            ),
+            (
+                "zh-TW",
+                "河川觀測",
+                (
+                    "2025-01-02",
+                    "2020-2025",
+                    "2024-01–2024-12",
+                    "2024-01-01 至 2024-12-31",
+                    "12,345,678",
+                    "12345678",
+                    "12 345 678",
+                    "ISBN：0 306 40615 2",
+                    "979 10 90636 07 1",
+                    "ISSN：1234-5678",
+                    "電話：1234567",
+                    "電話：123456789012",
+                    "站碼：12345678",
+                    "fixture ＠ 測站",
+                    "1234-5678.csv",
+                    "觀測.nc",
+                    "+25.012345, 121.123456",
+                    "v12.345.6789",
+                    "10.12345/1234-5678",
+                    "U.S.",
+                    "et al.",
+                    "Jan.",
+                    "catalog.example.test",
+                ),
+            ),
+        ):
+            for value in values:
+                with self.subTest(locale=locale, value=value):
+                    title = f"{stem} {value}"
+                    text = (
+                        f"Dataset “{title}” provides CSV."
+                        if locale == "en"
+                        else f"資料集〈{title}〉提供 CSV。"
+                    )
+                    kept = sentence(text, 1)
+                    evidence, result = self.publisher_overview(
+                        locale,
+                        title,
+                        f"{title}  {title}",
+                        kept,
+                        resource_formats=("CSV", "NC"),
+                    )
+                    self.assertEqual(title, evidence["title"])
+                    self.assertEqual(
+                        f"{title} {title}", evidence["description"]
+                    )
+                    self.assertEqual([kept], result)
+
+    def test_notice_labels_are_removed_from_publisher_evidence(self):
+        for locale, title, description, unwanted, labels in (
+            (
+                "en",
+                "Notice to Mariners Archive",
+                "Tide gauges record water levels.",
+                "The lighthouse closes tomorrow.",
+                (
+                    "Notice:",
+                    "Site notice —",
+                    "System notice",
+                    "Announcement:",
+                    "Service update |",
+                    "Service notice:",
+                    "Important notice -",
+                    "[Notice]",
+                    "【Important notice】",
+                    "※ **Notice:**",
+                    "📢 Notice:",
+                    "~~ §§ Announcement 🔔",
+                    "### **Service notice**",
+                    "- Notice:",
+                    "> **Notice** —",
+                    "* Announcement:",
+                    "**Notice**",
+                ),
+            ),
+            (
+                "zh-TW",
+                "【基隆港】潮位觀測",
+                "潮位觀測記錄水位。",
+                "燈塔明天封閉。",
+                (
+                    "公告：",
+                    "本站公告：",
+                    "網站公告：",
+                    "系統公告：",
+                    "重要公告：",
+                    "通知：",
+                    "維護通知：",
+                    "系統維護通知：",
+                    "重要通知：",
+                    "最新消息：",
+                    "⚠️ 公告：",
+                    "★【公告】",
+                    "■通知）",
+                    "●### 公告",
+                    "- 公告：",
+                    "> 公告：",
+                    "＞ 重要公告：",
+                    "★最新消息★",
+                    "📢 公告：",
+                    "✦~【系統公告】🔔",
+                    "系統通知：",
+                ),
+            ),
+        ):
+            for label in labels:
+                with self.subTest(locale=locale, label=label):
+                    notice = f"{label} {unwanted}"
+                    notes = f"{notice}\n{description} {notice} {description}"
+                    text = (
+                        f"Dataset “{title}” provides CSV."
+                        if locale == "en"
+                        else f"資料集〈{title}〉提供 CSV。"
+                    )
+                    kept = sentence(text, 1)
+                    evidence, result = self.publisher_overview(
+                        locale,
+                        title,
+                        notes,
+                        sentence(unwanted, 1),
+                        kept,
+                        organization_title=notes,
+                        tags=(notes,),
+                        resource_formats=("CSV", notice),
+                        resource_context=(
+                            {
+                                "name": notes,
+                                "format": "CSV",
+                                "columns": (notes,),
+                                "excerpt": notes,
+                            },
+                        ),
+                    )
+                    self.assertEqual(title, evidence["title"])
+                    clean = f"{description} {description}"
+                    self.assertEqual(clean, evidence["description"])
+                    self.assertEqual(clean, evidence["organization"])
+                    self.assertEqual([clean], evidence["tags"])
+                    self.assertEqual(["CSV", ""], evidence["formats"])
+                    self.assertEqual(
+                        {
+                            "name": clean,
+                            "format": "CSV",
+                            "columns": [clean],
+                            "excerpt": clean,
+                        },
+                        evidence["resources"][0],
+                    )
+                    self.assertEqual([kept], result)
+
+    def test_notice_heading_ends_at_a_blank_line_or_next_heading(self):
+        cases = (
+            (
+                "en",
+                "Notice to Mariners Archive",
+                "> ### **Notice** ###",
+                "The lighthouse closes tomorrow.\nUse the inland ferry.",
+                "## Gauge data",
+                "The dataset tracks tides.",
+            ),
+            (
+                "zh-TW",
+                "公告：河川調查",
+                "#### 系統通知",
+                "燈塔明天封閉。\n請改搭渡輪。",
+                "## 潮位資料",
+                "資料集涵蓋潮位。",
+            ),
+        )
+        for locale, title, notice, paragraph, heading, body in cases:
+            for gap, following in (
+                ("\n\n", body),
+                ("\n", f"{heading}\n{body}"),
+            ):
+                with self.subTest(locale=locale, gap=gap):
+                    evidence, _ = self.publisher_overview(
+                        locale, title, f"{notice}\n{paragraph}{gap}{following}"
+                    )
+                    self.assertEqual(
+                        " ".join(following.split()), evidence["description"]
+                    )
+            evidence, _ = self.publisher_overview(
+                locale, title, f"{notice} fixture@example.test\n{body}"
+            )
+            self.assertEqual(body, evidence["description"])
+
+    def test_labelled_contacts_and_exclaimed_notices_are_removed(self):
+        for text, expected in (
+            ("The phone number is 0223456789.", "The phone number is ."),
+            ("Call 202.555-0147.", "Call ."),
+            ("電話號碼 (02) 2345.6789。", "電話號碼 。"),
+            ("Tel: 886-2-2345-6789.", "Tel: ."),
+            ("Fax: +886.2.2345.6789.", "Fax: ."),
+            ("Desk (02) 2345.6789.", "Desk ."),
+            ("Important Notice The site will close.", ""),
+            ("電話號碼:0223456789。", "電話號碼: 。"),
+            (
+                "Records are daily. Notice! It closes soon.",
+                "Records are daily.",
+            ),
+            ("Announcement! The site closes. Rivers.", "Rivers."),
+            ("公告！服務明日暫停。河川資料。", "河川資料。"),
+            ("【公告】!!服務明日暫停。", ""),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(expected, clean_publisher_text(text))
+
+    def test_columns_and_coordinates_are_not_notices_or_phones(self):
+        for text in (
+            "Service Notice ID",
+            "Service Notice Effective Date",
+            "Rainfall range 12.500–1500 mm.",
+            "Line 10 2015-2020",
+            "TWD97 座標 250000 2650000。",
+            "Traffic Counts 20240101–20241231",
+            "地號 0123-0000 地籍圖.csv",
+            "The population ranged from 12500–15000 in surveyed towns.",
+            "Totals range from 1 250 000–1 800 000.",
+            "Mobile 2019–2020 coverage",
+            "Temperature@2m",
+            "The PM2.5@24h field contains daily pollution observations.",
+            "本圖層以 02-0123-0000 表示區碼與母、子地號。",
+            "座標以 TWD97 公尺表示：+250000 +2650000。",
+            "公告、裁罰及訴願資料依年度彙整。",
+            "Notice, comment, and response dates are included.",
+            "System Notice ID is assigned to each outage record.",
+            "Service Notice Effective Date is published for each route.",
+            "Announcements by district",
+            "公告地價",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(text, clean_publisher_text(text))
+
+    def test_short_fields_drop_only_explicit_notices(self):
+        for text, expected in (
+            ("公告", "公告"),
+            ("通知 日期", "通知 日期"),
+            ("【公告】歷年區段地價.csv", "【公告】歷年區段地價.csv"),
+            ("Announcement - Closures 2024.csv",) * 2,
+            ("公告：系統明日關閉", ""),
+            ("【公告】！系統明日關閉", ""),
+            ("Important notice: the site closes", ""),
+            ("Rivers (Tel: 02-2345-6789)", "Rivers (Tel: )"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(expected, clean_publisher_label(text))
+
+    def test_long_space_runs_after_a_notice_label_finish(self):
+        for label in ("公告：", "Notice:"):
+            with self.subTest(label=label):
+                # A backtracking heading rule needs minutes for this input.
+                text = f"{label}{' ' * 4_000}x"
+                self.assertEqual("", clean_publisher_text(text))
+
+    def test_notice_words_and_numeric_context_survive_contact_removal(self):
+        for locale, title, notes, expected, draft_text in (
+            (
+                "en",
+                "Alert: River Survey",
+                "River observations run from 2020-2025 +12025550147 "
+                "2024-01-01. An Important notice mentioned station repairs.\n"
+                "Important: EPSG 4326. Attention: meters. Warning: ice.\n"
+                "Alert: Gauge moved. Maintenance: 2024. Note: missing = -99.\n"
+                "Noticeboard stores field logs. Notice to Mariners: weekly.\n"
+                "- Notice period: 30 days. Notice-based logs end in 2024.\n"
+                "Service update frequency is daily.",
+                "River observations run from 2020-2025 2024-01-01. "
+                "An Important notice mentioned station repairs. "
+                "Important: EPSG 4326. Attention: meters. Warning: ice. "
+                "Alert: Gauge moved. Maintenance: 2024. Note: missing = -99. "
+                "Noticeboard stores field logs. Notice to Mariners: weekly. "
+                "- Notice period: 30 days. Notice-based logs end in 2024. "
+                "Service update frequency is daily.",
+                "Alert: River Survey provides CSV.",
+            ),
+            (
+                "zh-TW",
+                "公告：河川調查",
+                "河川觀測日期為 2024-01-01 02-2345-6789 "
+                "2020-2025。資料保留歷次維護通知。\n"
+                "重要：使用 TWD97。注意：測站已搬遷。\n公告地價和通知單。",
+                "河川觀測日期為 2024-01-01 2020-2025。資料保留歷次維護通知。 "
+                "重要：使用 TWD97。注意：測站已搬遷。 公告地價和通知單。",
+                "公告：河川調查提供 CSV。",
+            ),
+        ):
+            with self.subTest(locale=locale):
+                kept = sentence(draft_text, 1)
+                evidence, result = self.publisher_overview(
+                    locale,
+                    title,
+                    notes,
+                    kept,
+                )
+                self.assertEqual(title, evidence["title"])
+                self.assertEqual(expected, evidence["description"])
+                self.assertEqual([kept], result)
+
     def test_measurement_answers_are_rejected_even_with_matching_metadata(
         self,
     ):
@@ -1818,23 +2293,33 @@ class GenerateTests(unittest.TestCase):
             sentence(f"{title}提供 CSV 與 MP4 格式。", 1),
         ]
         for drafts in (grounded, grounded[:2]):
-            with self.subTest(drafts=len(drafts)):
+            with (
+                self.subTest(drafts=len(drafts)),
+                capture_stages(True) as trace,
+            ):
                 planner = FakePlanner({"sentences": drafts})
                 result = overview.generate(
                     self.payload(
-                        query="平均流量是多少？", dataset_ids=IDS[:2]
+                        query="平均流量是多少？",
+                        dataset_ids=IDS[:2],
+                        confirmed_sources=[1] if drafts == grounded else None,
                     ),
                     planner,
                     self.settings,
                 )
                 expected = drafts.copy()
                 if len(drafts) < 3:
-                    expected.append(
+                    expected.insert(
+                        1,
                         sentence(
                             "資料集〈Survey of Three Rivers〉提供 MP4。", 2
-                        )
+                        ),
                     )
                 self.assertEqual(expected, result["sentences"])
+                self.assertEqual(
+                    [row["sources"] for row in expected],
+                    [row["sources"] for row in trace.overview],
+                )
 
     def test_statistic_dataset_search_keeps_grounded_scope(self):
         zh = "年平均降雨量資料涵蓋三座測站，提供 CSV 格式。"
@@ -2803,10 +3288,10 @@ class GenerateTests(unittest.TestCase):
                 result = overview.generate(
                     self.payload(query=query), planner, self.settings
                 )
-                self.assertEqual(
-                    [*expected, sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 1)],
-                    result["sentences"],
+                expected.insert(
+                    1, sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 1)
                 )
+                self.assertEqual(expected, result["sentences"])
         self.assertIn("Never state a measured value", overview.PROMPT)
 
     def test_incomplete_generation_is_unavailable(self):
@@ -2972,7 +3457,7 @@ class OverviewHTTPTests(unittest.TestCase):
         ).json()
         self.assertIs(True, version["dataset_overview"])
         self.assertIs(False, version["generated_answers"])
-        self.assertEqual(20, version["conversation_contract_version"])
+        self.assertEqual(21, version["conversation_contract_version"])
 
 
 if __name__ == "__main__":

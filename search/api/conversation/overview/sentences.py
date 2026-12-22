@@ -20,6 +20,7 @@ from search.planning.predicates import date_bounds
 from ...shared.stages import MAX_OVERVIEW_CANDIDATES
 from ..calendar_ranges import english_month_text
 from ..public_replies import MAX_OVERVIEW_SENTENCE_CHARS
+from .publisher_text import has_contact
 
 # The API container routes this logger to its server log at INFO.
 LOGGER = logging.getLogger("uvicorn.error.overview")
@@ -30,7 +31,7 @@ _LOG_REASON = {
     "invalid_sources": "invalid_sentence",
     "unsupported_fragment": "unsupported_content",
 }
-_UNSAFE = re.compile(r"[\r\n<>`#|]|\*\*|\]\(|https?:|www\.", re.IGNORECASE)
+_UNSAFE = re.compile(r"[\r\n<>`#|]|\*\*|\]\(")
 _DATASET_NUMBER = re.compile(r"(?:資料集|dataset)\s*#?\d", re.IGNORECASE)
 # The interface renders citations from sources; drop the model's own.
 _CITATION = re.compile(
@@ -971,12 +972,15 @@ def _sources(sources, count):
     return sorted(set(sources))
 
 
-def _plain_rejection(text, checked):
+def _plain_rejection(text, checked, raw):
     if (
         not 1 <= len(text) <= MAX_SENTENCE_CHARS
         or not _COMPLETE.search(checked)
         or _UNSAFE.search(checked)
         or _DATASET_NUMBER.search(checked)
+        or has_contact(checked)
+        # Citation cleanup can erase a parenthesized area code.
+        or has_contact(raw)
     ):
         return "invalid_text"
     if _ADDRESSED.search(checked):
@@ -1060,7 +1064,7 @@ def _checked_sentence(item, evidence, question, *, english=False):
     cited = [evidence[i - 1] for i in sources]
     if english:
         text = _english_display(item["text"], cited)
-    reason = _plain_rejection(text, checked)
+    reason = _plain_rejection(text, checked, item["text"])
     if reason is None and english:
         reason = _english_rejection(text, cited)
     if reason is None:
@@ -1078,12 +1082,6 @@ def _observe_candidate(trace, item, reason):
         trace.overview_candidate(sources, reason or "kept")
 
 
-def _observe_sentence_limit(trace, candidates):
-    if trace is not None:
-        for item in candidates[MAX_SENTENCES:MAX_OVERVIEW_CANDIDATES]:
-            _observe_candidate(trace, item, "sentence_limit")
-
-
 def _candidates(value):
     if (
         type(value) is not dict
@@ -1094,32 +1092,31 @@ def _candidates(value):
     return value["sentences"]
 
 
-def _check_candidates(candidates, evidence, question, trace, *, english):
-    sentences = []
+def _record_candidates(candidates, checked, kept, backfill, fallback, trace):
     removed = Counter()
     if len(candidates) > MAX_SENTENCES:
         removed["sentence_limit"] = len(candidates) - MAX_SENTENCES
-    for item in candidates[:MAX_SENTENCES]:
-        sentence, reason = _checked_sentence(
-            item, evidence, question, english=english
-        )
-        if reason is None:
-            sentences.append(sentence)
-        else:
+    for i, (item, (_, reason)) in enumerate(zip(candidates, checked)):
+        if i in backfill:
+            continue
+        if i not in kept:
+            reason = reason or "sentence_limit"
             removed[_LOG_REASON.get(reason, reason)] += 1
         _observe_candidate(trace, item, reason)
-    _log_validation(candidates, sentences, removed)
-    return sentences
-
-
-def _log_validation(candidates, sentences, removed):
+    # The BFF checks accepted citations in the order they appear in the reply.
+    for sentence in fallback:
+        _observe_candidate(trace, sentence, "metadata_fallback")
+    for i in backfill:
+        _observe_candidate(trace, candidates[i], None)
+    for item in candidates[MAX_SENTENCES:MAX_OVERVIEW_CANDIDATES]:
+        _observe_candidate(trace, item, "sentence_limit")
     LOGGER.info(
         "%s",
         json.dumps(
             {
                 "event": "overview_validation",
                 "input_sentences": len(candidates),
-                "kept_sentences": len(sentences),
+                "kept_sentences": len(kept) + len(backfill),
                 "removed_by_reason": removed,
             },
             separators=(",", ":"),

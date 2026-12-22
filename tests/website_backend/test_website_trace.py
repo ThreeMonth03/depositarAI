@@ -256,6 +256,7 @@ class GatedUpstream(FakeUpstream):
 
 class LargeReplayBackend(ConversationFixture):
     format_padding = 0
+    shared_publisher_cards = 0
 
     async def call(self, operation, payload, timeout):
         if operation == "rerank":
@@ -271,6 +272,11 @@ class LargeReplayBackend(ConversationFixture):
             row.update(
                 dataset_id=f"00000000-0000-0000-0000-{index + 1:012d}",
                 name=f"dataset-{index}",
+                organization_id=(
+                    "shared"
+                    if index >= 20 - self.shared_publisher_cards
+                    else f"org-{index}"
+                ),
                 title=f"第 {index} 個氣候資料集",
                 url=f"https://data.depositar.io/dataset/dataset-{index}",
                 resource_formats=[
@@ -988,9 +994,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
             TraceStore(settings.trace_root, settings.trace_limits),
         )
 
-    def _turn_and_overview(self, client, capture):
+    def _turn_and_overview(self, client, capture, **turn_options):
         session, headers = self.session(client, capture=capture)
-        turn = self.turn(client, headers, top_k=5)
+        turn = self.turn(client, headers, **turn_options)
         self.assertEqual(200, turn.status_code, turn.text)
         result = turn.json()["result"]
         result.pop("timing_ms")
@@ -999,6 +1005,47 @@ class ConsentedWebsiteTests(unittest.TestCase):
         )
         self.assertEqual(200, overview.status_code, overview.text)
         return session["trace"]["test_session_id"], result, overview.json()
+
+    def test_replay_keeps_overview_selection_beyond_the_first_five_cards(self):
+        backend = StageBackend()
+        backend.shared_publisher_cards = 5
+        for query in ("Climate observations CSV", "氣候觀測 CSV"):
+            with (
+                self.subTest(query=query),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
+                client, bridge, store = self._stage_website(
+                    Path(temporary), backend=backend
+                )
+                with patch(
+                    "search.web.upstream.httpx.AsyncClient", bridge.client
+                ):
+                    identifier, result, _ = self._turn_and_overview(
+                        client, True, top_k=8, query=query
+                    )
+                client.close()
+                (event,) = store.export(identifier)["events"]
+                ids = [
+                    card["dataset_id"] for card in result["search"]["cards"]
+                ]
+                selected = [ids[i] for i in (0, 1, 5, 6, 7)]
+                self.assertEqual(selected, event["overview"]["dataset_ids"])
+                self.assertEqual(event, validate_event(event))
+                for invalid in (
+                    selected[::-1],
+                    [*selected[:-1], "00000000-0000-0000-0000-000000000099"],
+                ):
+                    event["overview"]["dataset_ids"] = invalid
+                    with self.assertRaisesRegex(
+                        ValueError, "trace_overview_datasets_invalid"
+                    ):
+                        validate_event(event)
+                event["overview"]["dataset_ids"] = selected
+                event["output"]["search"]["relevant_count"] = 7
+                with self.assertRaisesRegex(
+                    ValueError, "trace_overview_datasets_invalid"
+                ):
+                    validate_event(event)
 
     def test_search_ranking_and_overview_are_identical_with_consent(self):
         with tempfile.TemporaryDirectory() as temporary:

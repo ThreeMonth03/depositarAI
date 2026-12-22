@@ -2,6 +2,8 @@
 
 import asyncio
 import time
+import unicodedata
+from collections import Counter
 
 from rest_framework.response import Response
 
@@ -31,6 +33,8 @@ from search.api.shared.admission import Busy
 from search.http.abuse import mark_event
 from search.planning.clock import normalize_context
 from search.web.upstream import UpstreamError
+
+_MAX_SOURCES_PER_ORGANIZATION = 2
 
 
 class WebsiteResponse(Response):
@@ -120,8 +124,26 @@ def _commit_catalog_turn(session, result, query):
     session.advance_turn()
 
 
+def _overview_cards(search):
+    relevant = search.cards[: search.relevant_count]
+    organizations = Counter()
+    selected = set()
+    # Confirmed records take a publisher's places before unconfirmed ones.
+    for card in sorted(relevant, key=lambda c: c.condition_status != "match"):
+        title = unicodedata.normalize("NFKC", card.organization_title)
+        organization = (
+            ("id", card.organization_id)
+            if card.organization_id
+            else ("title", " ".join(title.casefold().split()))
+        )
+        organizations[organization] += 1
+        if organizations[organization] <= _MAX_SOURCES_PER_ORGANIZATION:
+            selected.add(card.dataset_id)
+    return [card for card in relevant if card.dataset_id in selected]
+
+
 def _overview_request(search, query, submitted_query):
-    cards = search.cards[: min(search.relevant_count, MAX_OVERVIEW_DATASETS)]
+    cards = _overview_cards(search)[:MAX_OVERVIEW_DATASETS]
     confirmed = None
     # A retrieval reply labels every card for the same applied conditions.
     if cards[0].condition_status != "not_checked":
@@ -275,6 +297,26 @@ def _finish_overview(trace, session, link, request, result):
         trace.finish_overview(session, link, request, result)
 
 
+def _overview_ranks(request, card_ids):
+    ranks = {dataset_id: rank for rank, dataset_id in enumerate(card_ids, 1)}
+    if len(ranks) != len(card_ids) or not ranks.keys() >= set(
+        request.dataset_ids
+    ):
+        return []
+    selected = [ranks[dataset_id] for dataset_id in request.dataset_ids]
+    return selected if selected == sorted(selected) else []
+
+
+def _overview_sentences(result, ranks):
+    return [
+        {
+            "text": sentence.text,
+            "sources": [ranks[source - 1] for source in sentence.sources],
+        }
+        for sentence in result.sentences
+    ]
+
+
 def _restore_overview(session, version, request):
     if (
         session.version == version == session.overview_version
@@ -304,6 +346,8 @@ async def admitted_overview(
         return problem(409, "overview_unavailable")
     saved, session.overview = session.overview, None
     request = saved.model_copy(update={"locale": locale})
+    if not (ranks := _overview_ranks(request, session.previous_dataset_ids)):
+        return problem(409, "overview_unavailable")
     link = _overview_link(trace, session)
     try:
         async with line.claim(client, network):
@@ -331,16 +375,16 @@ async def admitted_overview(
         _finish_overview(trace, session, link, request, None)
         raise
     _finish_overview(trace, session, link, request, result)
-    if result.status == "unavailable":
+    if result.status == "unavailable" or any(
+        sentence.sources[-1] > len(ranks) for sentence in result.sentences
+    ):
         return problem(503, "upstream_unavailable")
     return Response(
         {
             "version": version,
             "overview": {
                 "status": result.status,
-                "sentences": [
-                    sentence.model_dump() for sentence in result.sentences
-                ],
+                "sentences": _overview_sentences(result, ranks),
             },
         }
     )
