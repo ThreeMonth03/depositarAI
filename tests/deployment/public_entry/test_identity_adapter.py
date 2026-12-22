@@ -8,7 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from search.operations.deployment.public_entry.identity import render_identity
+from search.operations.deployment.public_entry.identity import (
+    render_identity_policy,
+)
 from search.operations.deployment.public_entry.quota import (
     render_counter,
     render_refund,
@@ -22,6 +24,7 @@ def policy(**changes):
         **{
             "public_origin": "https://public.example.org",
             "trusted_proxy_cidrs": ("127.0.0.1/32",),
+            "network_subnets": {},
             "quota_per_guest": 3,
             "quota_per_network": 25,
             "quota_global": 100,
@@ -36,7 +39,11 @@ def policy(**changes):
 
 
 def adapter_options(config):
-    rendered = render_identity(config)
+    rendered = render_identity_policy(
+        config,
+        config.public_origin,
+        (*config.trusted_proxy_cidrs, *config.network_subnets.values()),
+    )
     marker = "require('cjson.safe').decode("
     return json.loads(json.loads(rendered.split(marker, 1)[1][:-2]))
 

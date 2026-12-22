@@ -162,10 +162,11 @@ images from an earlier commit. `package.json.catalog.revision` and
 level revision records the application commit. Both image provenances and the
 original image receipt are verified without relabelling images.
 
-[Product restore](PRODUCT_RESTORE.md) verifies the package and restores source;
-large models and `images.tar` remain in the retained package. It does not load
-Docker images, install models in configured directories or establish runtime
-authority. Keep the original package and reverify its assets before use.
+The tools that verify these packages are no longer on `main`. Check out the
+revision that created the package and follow
+[Product restore](PRODUCT_RESTORE.md) there. That step only verifies the package
+and restores the source. It doesn't load Docker images or install models, so keep
+the original package, including `images.tar`, and verify it again before use.
 
 Separately prepare the host, private product configuration, model directories
 and required local images, including their runtime identity checks. Once

@@ -106,7 +106,6 @@ search/tests/web_fixture.py	tests/support/web_fixture.py
 search/tests/web_support.py	tests/support/web_support.py
 tests/fixtures/lint_scope_docker.py	tests/ci/fixtures/lint_scope_docker.py
 tests/integration/test_bounded_json_performance.py	tests/operations/shared/test_bounded_json_performance.py
-tests/integration/test_gpu_local_volume.py	tests/deployment/gpu/test_gpu_local_volume.py
 tests/integration/test_intranet_web_runtime.py	tests/website_backend/test_intranet_web_runtime.py
 tests/integration/test_model_volume.py	tests/operations/models/test_model_volume_runtime.py
 tests/test_catalog_bootstrap.py	tests/catalog/test_catalog_bootstrap.py
@@ -286,7 +285,6 @@ tests/unit/deployment/observability/test_chart.py	tests/deployment/observability
 tests/unit/deployment/observability/values.yaml	tests/deployment/observability/values.yaml
 tests/unit/deployment/payload/fixtures/historical_catalog_execution.py	tests/deployment/payload/fixtures/historical_catalog_execution.py
 tests/unit/deployment/payload/fixtures/reject_packaged_digest_import.py	tests/deployment/payload/fixtures/reject_packaged_digest_import.py
-tests/unit/deployment/payload/test_package.py	tests/deployment/payload/test_package.py
 tests/unit/deployment/public_entry/__init__.py	tests/deployment/public_entry/__init__.py
 tests/unit/deployment/public_entry/fixtures/quota_file_limit.py	tests/deployment/public_entry/fixtures/quota_file_limit.py
 tests/unit/deployment/public_entry/test_antibot.py	tests/deployment/public_entry/test_antibot.py
@@ -316,7 +314,6 @@ tests/unit/deployment/test_fix_forward_rate.py	tests/deployment/test_fix_forward
 tests/unit/deployment/test_image_context.py	tests/deployment/images/test_image_context.py
 tests/unit/deployment/test_image_import_closure.py	tests/deployment/images/test_image_import_closure.py
 tests/unit/deployment/test_network_pool.py	tests/deployment/test_network_pool.py
-tests/unit/deployment/test_process_identity.py	tests/deployment/test_process_identity.py
 tests/unit/deployment/test_product_module_boundaries.py	tests/deployment/test_product_module_boundaries.py
 tests/unit/deployment/test_python_audit.py	tests/ci/test_python_audit.py
 tests/unit/deployment/test_python_lint_gate.py	tests/ci/test_python_lint_gate.py

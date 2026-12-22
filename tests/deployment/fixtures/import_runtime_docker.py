@@ -11,17 +11,6 @@ def main():
     subprocess.Popen = forbidden_process
     from search.operations.deployment import runtime_docker
 
-    client = runtime_docker.Docker(
-        "/private-client",
-        lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, b"", b""),
-    )
-    assert runtime_docker.project_inventory(client, "private-project") == (
-        [],
-        set(),
-    )
-    assert runtime_docker.project_inventories(client, ["private-project"]) == {
-        "private-project": ([], set())
-    }
     for name in (
         "search.operations.deployment.inference",
         "search.operations.deployment.inference_runtime",

@@ -158,26 +158,3 @@ class RuntimeDockerDiagnosticTests(unittest.TestCase):
             "inference_image_inspection_invalid",
         )
         self.assertEqual(runner.call_count, 1)
-
-    def test_container_inventory_fails_before_querying_networks(self):
-        client, runner = self.client(
-            outputs=[subprocess.CompletedProcess([], 0, PRIVATE, b"")]
-        )
-        self.assert_client_failure(
-            lambda: runtime_docker.project_inventory(client, PRIVATE),
-            "inference_container_inventory_invalid",
-        )
-        self.assertEqual(runner.call_count, 1)
-
-    def test_network_inventory_has_a_fixed_diagnostic(self):
-        client, runner = self.client(
-            outputs=[
-                subprocess.CompletedProcess([], 0, b"", PRIVATE),
-                subprocess.CompletedProcess([], 0, b'{"Name":123}', PRIVATE),
-            ]
-        )
-        self.assert_client_failure(
-            lambda: runtime_docker.project_inventory(client, PRIVATE),
-            "inference_network_inventory_invalid",
-        )
-        self.assertEqual(runner.call_count, 2)

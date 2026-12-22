@@ -431,16 +431,6 @@ def model_digests(config):
     return ModelDigests(**result)
 
 
-def verify_model_digests(config, expected, *, timeout=None):
-    """Reject mismatched legacy sources using bounded blocking IO."""
-
-    def verify():
-        if model_digests(config) != expected:
-            raise ModelIntegrityError("product_model_digest_mismatch")
-
-    bounded_model_io(verify, timeout=timeout)
-
-
 def source_root_identities(config, *, timeout):
     """Check the legacy bind source ancestry before passing it to Docker."""
 

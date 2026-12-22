@@ -305,28 +305,6 @@ def _volume_proofs(values):
     return result
 
 
-def _local_volume_names(containers):
-    names = set()
-    for row in containers:
-        for mount in _list(row.get("Mounts"), nullable=False):
-            if type(mount) is not dict:
-                raise contract.GPUOwnershipError("gpu_ownership_mount_invalid")
-            if mount.get("Type") != "volume":
-                continue
-            name = mount.get("Name")
-            if (
-                type(name) is not str
-                or contract.VOLUME_NAME.fullmatch(name) is None
-            ):
-                raise contract.GPUOwnershipError(
-                    "gpu_ownership_mount_type_unknown"
-                )
-            names.add(name)
-            if len(names) > contract.MAX_LOCAL_VOLUMES:
-                raise contract.GPUOwnershipError("gpu_ownership_volume_limit")
-    return names
-
-
 def _mounts(row, cpu_proof=None, trace_source=None):
     host = row["HostConfig"]
     sources, targets = [], set()

@@ -56,7 +56,7 @@ pytest_selection() {
     --web-bootstrap) pytest_args=(tests/deployment/gateway/test_activation.py -m web_bootstrap) ;;
     --web-public-entry)
       pytest_args=(
-        tests/integration/public_entry tests/deployment/gpu/test_gpu_local_volume.py
+        tests/integration/public_entry
         -m "${2:-oss_policy_anubis or oss_policy_runtime or oss_gateway_a or oss_gateway_b}"
       )
       ;;

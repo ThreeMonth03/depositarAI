@@ -61,19 +61,6 @@ def phase(name: str):
         row["ms"] += round((time.monotonic() - started) * 1000)
 
 
-@contextlib.contextmanager
-def entering(name, manager):
-    """Enter ``manager``, recording only its setup as phase ``name``.
-
-    The caller's body and the manager's exit are not part of the phase. A
-    failed setup is still recorded before its error propagates.
-    """
-    with contextlib.ExitStack() as stack:
-        with phase(name):
-            value = stack.enter_context(manager)
-        yield value
-
-
 def timed(name):
     """Record every call of the decorated function as phase ``name``."""
 

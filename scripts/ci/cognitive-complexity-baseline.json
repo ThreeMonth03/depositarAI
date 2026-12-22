@@ -204,7 +204,6 @@
       "bounded_runner": 17
     },
     "search/operations/deployment/gpu/snapshot.py": {
-      "_local_volume_names": 16,
       "_container": 17,
       "_containers": 16,
       "validate_gpu_ownership": 20,
@@ -217,9 +216,6 @@
     },
     "search/operations/deployment/k3s_certificates.py": {
       "references": 24
-    },
-    "search/operations/deployment/payload/plan.py": {
-      "catalog_images": 22
     },
     "search/operations/deployment/source_bundle.py": {
       "_closure": 19

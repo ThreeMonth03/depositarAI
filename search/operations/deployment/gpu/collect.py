@@ -8,22 +8,10 @@ import selectors
 import signal
 import subprocess
 import time
-from pathlib import Path
 
-from search.serialization import strict_json
-
-from . import contract, snapshot
+from . import contract
 
 COMMAND_TIMEOUT_SECONDS = 15
-
-
-DOCKER_PREFIX = (
-    "docker",
-    "--host",
-    "unix:///var/run/docker.sock",
-    "--config",
-    "/proc/self/fd",
-)
 
 
 # A projected inspect record: no ordinary Env, Labels, Cmd, health logs, or
@@ -72,14 +60,6 @@ INSPECT_FORMAT = (
     '{{range .Config.Env}}{{$key := index (split . "=") 0}}{{if '
     + _ENV_CONDITION
     + "}}{{json .}},{{end}}{{end}}null]}"
-)
-
-
-VOLUME_INSPECT_FORMAT = (
-    '{"name":{{json .Name}},"driver":{{json .Driver}},'
-    '"scope":{{json .Scope}},'
-    '"options_empty":{{if .Options}}false{{else}}true{{end}},'
-    '"mountpoint":{{json .Mountpoint}},"created_at":{{json .CreatedAt}}}'
 )
 
 
@@ -137,132 +117,6 @@ def bounded_runner(argv, *, timeout, max_bytes):
                 stream = getattr(process, name)
                 if stream is not None:
                     stream.close()
-
-
-def _bind_metadata(raw):
-    code = snapshot._text(raw).strip()
-    if code == "ok":
-        return
-    if code not in {"alias", "special", "unverified"}:
-        code = "unverified"
-    raise contract.GPUOwnershipError("gpu_ownership_mount_source_" + code)
-
-
-def _bind_command(source):
-    program = Path(__file__).with_name("bind_metadata.py")
-    return ["python3", "-I", "-S", "-B", str(program), source]
-
-
-def probe_bind_source(source, *, runner=None, timeout=COMMAND_TIMEOUT_SECONDS):
-    """Read path metadata only: reject aliases and device/socket/FIFO leaves.
-
-    No file contents are read. Trusted daemon/cgroup enforcement remains a
-    prerequisite; this bounded subprocess leaf check is not a recursive audit.
-    """
-    snapshot._path(source)
-    runner = bounded_runner if runner is None else runner
-    result = runner(_bind_command(source), timeout=timeout, max_bytes=1024)
-    if (
-        type(result.returncode) is not int
-        or result.returncode != 0
-        or type(result.stdout) is not str
-        or type(result.stderr) is not str
-        or len(result.stdout.encode("utf-8"))
-        + len(result.stderr.encode("utf-8"))
-        > 1024
-    ):
-        raise contract.GPUOwnershipError(
-            "gpu_ownership_mount_source_unverified"
-        )
-    _bind_metadata(result.stdout)
-
-
-def _collect_local_volumes(containers, docker_root_dir, command):
-    names = snapshot._local_volume_names(containers)
-    if not names:
-        return ()
-    root = snapshot._path(docker_root_dir)
-    # Only the daemon root's own path metadata is checked for aliases. Never
-    # enter /volumes/<name>/_data or read index/model/credential contents.
-    _bind_metadata(command(_bind_command(root)))
-    proofs = []
-    for name in sorted(names):
-        metadata = _strict_json(
-            command(
-                [
-                    *DOCKER_PREFIX,
-                    "volume",
-                    "inspect",
-                    "--format",
-                    VOLUME_INSPECT_FORMAT,
-                    name,
-                ]
-            )
-        )
-        if (
-            type(metadata) is not dict
-            or set(metadata)
-            != {
-                "name",
-                "driver",
-                "scope",
-                "options_empty",
-                "mountpoint",
-                "created_at",
-            }
-            or metadata.get("name") != name
-        ):
-            raise contract.GPUOwnershipError(
-                "gpu_ownership_volume_metadata_invalid"
-            )
-        proof = contract.LocalVolumeProof(**metadata, docker_root_dir=root)
-        try:
-            snapshot._volume_proofs((proof,))
-        except contract.GPUOwnershipError:
-            raise contract.GPUOwnershipError(
-                "gpu_ownership_volume_metadata_invalid"
-            ) from None
-        proofs.append(proof)
-    return tuple(proofs)
-
-
-def _strict_json(raw):
-    try:
-        return strict_json(snapshot._text(raw).encode("utf-8"))
-    except (ValueError, RecursionError, UnicodeError):
-        raise contract.GPUOwnershipError(
-            "gpu_ownership_json_invalid"
-        ) from None
-
-
-def _inspect(command, identifier):
-    row = _strict_json(
-        command(
-            [*DOCKER_PREFIX, "inspect", "--format", INSPECT_FORMAT, identifier]
-        )
-    )
-    if type(row) is not dict or row.get("Id") != identifier:
-        raise contract.GPUOwnershipError(
-            "gpu_ownership_container_identity_invalid"
-        )
-    host = row.get("HostConfig")
-    if type(host) is not dict:
-        raise contract.GPUOwnershipError(
-            "gpu_ownership_container_shape_invalid"
-        )
-    for parent, key in ((row, "NVIDIAEnv"), (host, "DeviceRequests")):
-        entries = parent.get(key)
-        if type(entries) is not list or not entries or entries[-1] is not None:
-            raise contract.GPUOwnershipError(
-                "gpu_ownership_container_shape_invalid"
-            )
-        parent[key] = entries[:-1]
-    if "VolumeMounts" in host:
-        mounts = host["VolumeMounts"]
-        if type(mounts) is not list or not mounts or mounts[-1] is not None:
-            raise contract.GPUOwnershipError("gpu_ownership_mount_invalid")
-        host["VolumeMounts"] = mounts[:-1]
-    return row
 
 
 def _stream_command_output(

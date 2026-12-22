@@ -372,37 +372,6 @@ def preflight(call, compose, *, reserved=(), retiring=()):
     return _planned(compose, pool, inventory)
 
 
-def preflight_retained(call, network_ids):
-    """Check the installed bridges a compatible gateway switch will reuse."""
-    identifiers = tuple(sorted(network_ids))
-    try:
-        _, occupied = _inventory(call, retiring=identifiers)
-        rows = _inspect(call, identifiers)
-        if sorted(row["id"] for row in rows) != list(identifiers):
-            raise ValueError
-        subnets = [
-            ip_network(spec["Subnet"])
-            for row in rows
-            for spec in row["ipam"] or []
-        ]
-    except (
-        OSError,
-        ValueError,
-        TypeError,
-        KeyError,
-        AttributeError,
-        RecursionError,
-        subprocess.SubprocessError,
-    ):
-        raise NetworkPoolError("network_pool_inventory_failed") from None
-    for subnet in subnets:
-        if subnet.version != 4:
-            continue
-        if any(subnet.overlaps(other) for other in occupied):
-            raise NetworkPoolError("network_subnet_conflict")
-        occupied.append(subnet)
-
-
 def _create_args(project, role, policy, ipam):
     args = ["network", "create", "--driver", "bridge"]
     for flag in ("internal", "attachable"):
