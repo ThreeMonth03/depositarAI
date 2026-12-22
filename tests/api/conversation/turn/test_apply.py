@@ -208,6 +208,7 @@ def test_refinement_changes_only_the_named_field(query, roles, change):
         # The state holds one period, so another one cannot join it.
         ("也要 2016 年", ["include"], "2016 年"),
         ("2016 年的也要", ["include"], "2016 年"),
+        ("也看看 2016 年", ["include"], "2016 年"),
         ("add 2016 too", ["include"], "2016"),
         ("也想看 2016 到 2018 年", ["include"], "2016 到 2018 年"),
         # One end cannot move beyond the other.

@@ -744,6 +744,11 @@ def test_the_exclusion_of_a_file_leaves_the_period_beside_it(query):
     assert file[3] == "exclude"
 
 
+def test_a_year_and_its_months_are_one_condition():
+    period = ("time", "2015 年 3 到 6 月", ("2015-03", "2015-06"), "")
+    assert read("2015 年 3 到 6 月的雨量") == [period]
+
+
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])
 def test_reading_a_repeated_word_takes_linear_time(phrase):
     def read(length):

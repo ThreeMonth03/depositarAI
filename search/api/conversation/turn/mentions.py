@@ -20,6 +20,7 @@ from ..calendar import calendar_text
 from ..calendar_cache import parser_cache
 from ..calendar_masking import DATE_CLAUSE, catalog_date_clause, without_titles
 from ..civil_dates import (
+    _COMPACT_MONTH_RANGE,
     _RELATIVE_PREFIX,
     _YEAR_PART,
     _date_matches,
@@ -346,8 +347,14 @@ def _relative_bounds(phrase, context, query):
 
 
 def _with_year_part(text, item):
-    """Include the quarter or half-year that the values already reflect."""
-    if part := _YEAR_PART.match(text, item.span[1]):
+    """Include the quarter or the months that the values already reflect."""
+    end = item.span[1]
+    months = any("-" in value for value in item.values)
+    if part := (
+        _YEAR_PART.match(text, end)
+        or months
+        and _COMPACT_MONTH_RANGE.match(text, end)
+    ):
         span = item.span[0], part.end()
         return replace(item, span=span, text=text[slice(*span)])
     return item
@@ -367,9 +374,11 @@ def _without_files(text, files):
 
 def _times(text, dates, context):
     unquoted = cues._without_quoted_text(text)
+    # 3 到 6 月 names months, but 三五年內 is an approximate duration.
+    months = [match.span() for match in YEARLESS.finditer(unquoted)]
     periods = [
         match.span()
-        for pattern in (YEARLESS, PERIOD, _TO_DATE, _NAMED_RE)
+        for pattern in (PERIOD, _TO_DATE, _NAMED_RE)
         for match in pattern.finditer(unquoted)
     ]
     vague = [at for at in periods if APPROXIMATE.search(text[slice(*at)])]
@@ -390,7 +399,7 @@ def _times(text, dates, context):
     spans = [item.span for item in dates[MAX_MENTIONS:]]
     if calendar_text(text).reason in {"ambiguous_era", "invalid_date"}:
         spans += (m.span() for m in _date_matches(without_titles(text)))
-    return found + _without_values([*spans, *periods], found)
+    return found + _without_values([*spans, *months, *periods], found)
 
 
 def _without_values(spans, found, field: Field = "time"):

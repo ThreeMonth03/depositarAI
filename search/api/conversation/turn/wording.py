@@ -166,8 +166,9 @@ _BOUND_AFTER = re.compile(
     re.I,
 )
 _ADDED_BEFORE = re.compile(
-    r"(?:加[上入]?|增加|補上|补上|(?<!不)[也還还](?:想|可以)?要?[看查找有]?"
-    r"|\b(?:add(?:ing)?|also|plus)(?:\s+(?:for|from|in|the|year|want|show|me|find|see|include)){0,3})\s*$",
+    r"(?:(?<![參参])加[上入]?|增加|補上|补上"
+    r"|(?<!不)[也還还](?:想|可以)?要?(?:看看|[看查找有])?"
+    r"|\b(?:add(?:ing)?|also|plus)(?:\s+(?:for|from|in|the|year|want|like|show|me|find|see|include)){0,3})\s*$",
     re.I,
 )
 _ADDED_AFTER = re.compile(
