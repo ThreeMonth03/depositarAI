@@ -1,12 +1,8 @@
 """Keep search responses independent of overview generation."""
 
-import pytest
-
 from search.api.conversation.wire_types import TurnRequest
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import PLAN
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

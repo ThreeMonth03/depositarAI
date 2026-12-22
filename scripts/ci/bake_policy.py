@@ -15,8 +15,9 @@ from search.operations.shared.paths import repository_root
 ROOT = repository_root()
 BAKE = "deploy/docker/bake.json"
 CHART = "deploy/k3s/chart/workloads.yaml"
-SCAN_WORKFLOW = ".github/workflows/container-images.yml"
 SCAN_ONLY = {"resource-extractor", "reranker-base"}
+# build-scan-image.sh checks the build context of each of these images.
+CONTEXT_ROLES = ("reranker", "web", "web-nginx")
 VARIABLES = {
     "SOURCE_REVISION": {"default": "development"},
     "IMAGE_TAG": {"default": "development"},
@@ -123,24 +124,6 @@ def chart_images(source: str) -> set[str]:
         if (key := chart_image_key(name, fields)) is not None:
             keys.add(key)
     return keys
-
-
-def scan_context_roles(root: Path) -> list[str]:
-    # Read only the selector attached to the scan-context manifest call.
-    source = (root / SCAN_WORKFLOW).read_text(encoding="utf-8")
-    (expression,) = re.findall(
-        r"(?m)^ +if: (.+)\n +run: bash scripts/ci/ci\.sh scan-context$",
-        source,
-    )
-    roles = []
-    for clause in expression.split("||"):
-        match = re.fullmatch(rf"matrix\.name == '({NAME})'", clause.strip())
-        if match is None:
-            raise ValueError(
-                "scan-context uses an unsupported matrix selector"
-            )
-        roles.append(match[1])
-    return roles
 
 
 def ignore_for(root: Path, context: str, filename: str) -> str | None:
@@ -301,7 +284,7 @@ def validate(document: dict, root: Path = ROOT) -> int:
         )
         for name, recipe in {
             "api": api,
-            **{role: builds[role] for role in scan_context_roles(root)},
+            **{role: builds[role] for role in CONTEXT_ROLES},
         }.items()
     )
     actual = document["target"]

@@ -17,7 +17,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
-import pytest
 import uvicorn
 
 from search.api.conversation.app import create_app as create_api
@@ -70,8 +69,6 @@ from tests.support.dataset_fixtures import (
 )
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 from tests.website_backend.test_website_identity import BOB, public_headers
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 PRIVATE_DRAFT_VALUES = (
     "202-555-0147",

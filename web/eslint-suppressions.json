@@ -1,5 +1,5 @@
 {
-  "../scripts/office-smoke.cjs": {
+  "../scripts/operations/office-smoke.cjs": {
     "complexity": {
       "count": 2
     }

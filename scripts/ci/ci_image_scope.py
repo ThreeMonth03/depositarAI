@@ -7,6 +7,7 @@ import os
 import runpy
 import sys
 from fnmatch import fnmatchcase
+from functools import cache
 from pathlib import Path
 
 import yaml
@@ -15,15 +16,19 @@ from scripts.ci import container_inventory, container_scope, main_workflows
 from scripts.ci.ci_job import manifest
 
 WORKFLOWS = Path(".github/workflows")
-CONTEXT_IMAGES = {"web", "web-nginx", "reranker"}
 FULL_PUSH_WORKFLOWS = {
     Path(path).stem for path in main_workflows.FULL_PUSH_GATES
 }
 
 
-def paths_trigger(workflow: Path, event: str, paths: set[str]) -> bool:
+@cache
+def workflow(path: Path):
+    return yaml.safe_load(path.read_text())
+
+
+def paths_trigger(path: Path, event: str, paths: set[str]) -> bool:
     # PyYAML applies YAML 1.1 boolean rules to the unquoted GitHub key "on".
-    document = yaml.safe_load(workflow.read_text())
+    document = workflow(path)
     events = document.get("on", document.get(True))
     if event not in events:
         return False
@@ -37,21 +42,22 @@ def paths_trigger(workflow: Path, event: str, paths: set[str]) -> bool:
     )
 
 
-def image_scopes(images: list[dict]) -> dict[str, list[str]]:
+def hosted_env(checkout: Path, job: dict) -> dict | None:
+    """Read the variables that the workflow gives to a check's step."""
+    path = checkout / WORKFLOWS / f"{job['workflow']}.yml"
+    definition = workflow(path)["jobs"].get(job["job"], {})
+    for step in definition.get("steps", ()):
+        if step.get("name") == job["step"]:
+            return {**definition.get("env", {}), **step.get("env", {})}
+    return None
+
+
+def image_scopes(images: list[dict]) -> dict[str, list[dict]]:
     return {
-        "images": [image["name"] for image in images],
-        "built_images": [
-            image["name"] for image in images if "dockerfile" in image
-        ],
-        "context_images": [
-            image["name"]
-            for image in images
-            if image["name"] in CONTEXT_IMAGES
-        ],
+        "images": images,
+        "built_images": [image for image in images if "dockerfile" in image],
         "extractor_image": [
-            image["name"]
-            for image in images
-            if image["name"] == "resource-extractor"
+            image for image in images if image["name"] == "resource-extractor"
         ],
     }
 
@@ -60,18 +66,23 @@ def selected_checks(jobs, workflows, selectors, matrix):
     checks = {}
     for name, job in jobs.items():
         selector = job.get("scope", "workflow")
-        parent = jobs[job["covered_by"]] if "covered_by" in job else job
-        enabled = workflows[parent["workflow"]]
+        enabled = workflows[job["workflow"]]
         if enabled and matrix.get(selector):
             for image in matrix[selector]:
-                checks[f"{name}-{image}"] = {
+                suffix = image["name"]
+                checks[f"{name}-{suffix}"] = {
                     **job,
                     "id": name,
+                    "image": image,
+                    "needs": [
+                        f"{need}-{suffix}" for need in job.get("needs", ())
+                    ],
                     "selected": True,
                 }
         else:
             checks[name] = {
                 **job,
+                "id": name,
                 "selected": enabled and selectors.get(selector, False),
             }
     return checks
@@ -93,9 +104,7 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
     )
     workflows = {
         name: paths_trigger(checkout / WORKFLOWS / f"{name}.yml", event, paths)
-        for name in {
-            job["workflow"] for job in jobs.values() if "workflow" in job
-        }
+        for name in {job["workflow"] for job in jobs.values()}
     }
     if event == "push":
         workflows["verify-main-tree"] = True
@@ -105,24 +114,24 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
         str(checkout / "scripts/ci/changed-scope.py")
     )["changed_jobs"]
     scoped_jobs = changed_jobs(comparison, cwd=checkout)
-    inventory = container_inventory.inventory()
     images = container_scope.select_images(
-        inventory, comparison, cwd=checkout, merge_commit=False
+        container_inventory.inventory(),
+        comparison,
+        cwd=checkout,
+        merge_commit=False,
     )
-    skipped = [image["name"] for image in inventory if image not in images]
     selectors = {
         "workflow": True,
         "pull_request": event == "pull_request",
         "website": "private-website" in scoped_jobs,
         "docs": "docs" in scoped_jobs,
-        "observability-offline": "observability-offline" in scoped_jobs,
-        "skipped_images": bool(skipped) and event == "pull_request",
     }
+    checks = selected_checks(jobs, workflows, selectors, image_scopes(images))
+    for check in checks.values():
+        if check["container"] and "hosted" not in check:
+            check["hosted_env"] = hosted_env(checkout, check)
     return {
-        "checks": selected_checks(
-            jobs, workflows, selectors, image_scopes(images)
-        ),
-        "skipped_images": skipped,
+        "checks": checks,
         "cpu_affinity": sorted(os.sched_getaffinity(0)),
     }
 

@@ -22,13 +22,10 @@ import pytest
 from scripts.ci import web_sessions
 from search.operations.config import native_gateway_network
 from search.operations.deployment import (
-    edge_tls_config,
+    edge_tls_assets,
     office_edge_config,
     redis_session_assets,
     tls,
-)
-from search.operations.deployment.public_entry.antibot import (
-    INGRESS,
 )
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
@@ -37,8 +34,8 @@ from search.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
 from search.operations.shared import private_io
 from search.web.origin import OPERATOR_PREFIX
 from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
-from search.web.site_notice import DIRECTORY as NOTICE_DIRECTORY
 from search.web.site_notice import MOUNT as NOTICE_MOUNT
+from tests.integration.network_fixture import retry_networks
 from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry.entry_fixture import (
@@ -63,14 +60,14 @@ from tests.integration.public_entry.office_edge_probe import (
     assert_response_policy,
 )
 from tests.support import public_entry_modes as modes
+from tests.support.public_entry_antibot import INGRESS
+from tests.support.public_entry_compose import publishing_subnet
 from tests.support.public_entry_gateway import gateway_routes
 from tests.support.public_entry_images import (
     OLD_ANUBIS_IMAGE,
     PROBE_IMAGE,
     WEB_COMMAND,
 )
-
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
 
 HTML_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8"
 BAD_GATEWAY = b'{"error":{"code":"bad_gateway"}}'
@@ -195,6 +192,7 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
         )
 
     @classmethod
+    @retry_networks
     def setUpClass(cls):
         if os.geteuid() == 0:
             raise AssertionError("isolated Anubis test requires non-root")
@@ -251,6 +249,7 @@ class AnubisRuntimeFixture(runtime_fixture.PublicEntryRuntimeFixture):
             raise AssertionError("isolated Anubis networks remain")
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class RealAnubisIdentityTests(AnubisRuntimeFixture):
     @classmethod
     def configure_website(cls, root, services):
@@ -297,7 +296,7 @@ class RealAnubisIdentityTests(AnubisRuntimeFixture):
             self.assertNotIn("client_ip", event)
         self.assertNotIn('"event":"abuse_block_started"', lines.stdout)
         if shutil.which("alloy") and shutil.which("loki"):
-            from tests.integration.public_entry.test_abuse_alerts import (
+            from tests.integration.observability.test_abuse_alerts import (
                 AbuseAlertFixture,
             )
 
@@ -630,6 +629,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
                 return response.status, json.load(response)
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class NativePublicTraceTests(NativePublicGatewayFixture):
     @classmethod
     def configure_release_bffs(cls, root, services, base):
@@ -655,7 +655,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         )
         web["volumes"].append(web_sessions.password_mount(root))
 
-        fd = private_io.open_directory(root / NOTICE_DIRECTORY, create=True)
+        fd = private_io.open_directory(root / "site-notice", create=True)
         try:
             private_io.write_file(
                 fd, ALLOWANCE_KEY_FILE, b"e" * 64, max_bytes=64
@@ -668,9 +668,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
             )
         finally:
             os.close(fd)
-        web["volumes"].append(
-            _mount(root / NOTICE_DIRECTORY, str(NOTICE_MOUNT))
-        )
+        web["volumes"].append(_mount(root / "site-notice", str(NOTICE_MOUNT)))
 
     def test_both_listeners_capture_consented_turns(self):
         self.check_public_capture()
@@ -737,6 +735,7 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         return json.loads(path.read_text(encoding="utf-8"))
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class NativePublicKeepaliveTests(NativePublicGatewayFixture):
     publish_entry = True
 
@@ -836,7 +835,7 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
         self.assertEqual(bridge["Driver"], "bridge")
         configured = self.composition["networks"][INGRESS]["ipam"]["config"]
         self.assertEqual(
-            configured, [{"subnet": str(self.profile.publishing_subnet())}]
+            configured, [{"subnet": str(publishing_subnet(self.profile))}]
         )
         self.assertEqual(
             [item["Subnet"] for item in bridge["IPAM"]["Config"]],
@@ -886,7 +885,7 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
                     self.fail("Anubis listener exposed on ingress")
 
 
-@pytest.mark.oss_policy_move_native
+@pytest.mark.docker(job="private-website-oss-policy")
 class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
     @classmethod
     def profile_overrides(cls, root):
@@ -908,7 +907,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
     @classmethod
     def configure_website(cls, root, services):
         super().configure_website(root, services)
-        cls.office.start_origin(transport=edge_tls_config.SSH_REVERSE)
+        cls.office.start_origin(transport=edge_tls_assets.SSH_REVERSE)
 
     def assert_vm_ready(self):
         deadline = time.monotonic() + 5
@@ -1009,7 +1008,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
         self.assertIn("Service temporarily unavailable", body)
         self.assertIn("Please try again shortly.", body)
         self.assertNotIn(ORIGIN_NAME, body)
-        self.assertNotIn(edge_tls_config.LOOPBACK, body)
+        self.assertNotIn(edge_tls_assets.LOOPBACK, body)
         self.assertNotIn('"error"', body)
         self.assertNotIn("Traceback", body)
 
@@ -1052,7 +1051,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
 
     def assert_vm_rejects_unlisted_peer(self):
         with create_connection(
-            (edge_tls_config.LOOPBACK, self.public_port),
+            (edge_tls_assets.LOOPBACK, self.public_port),
             timeout=2,
             source_address=("127.0.0.2", 0),
         ) as peer:
@@ -1184,7 +1183,7 @@ class OfficeGatewayFixture(NativePublicGatewayFixture):
         self.assertEqual(result["version"], 1)
 
 
-@pytest.mark.oss_policy_native
+@pytest.mark.docker(job="private-website-oss-policy-native")
 class NativePublicGatewayTests(OfficeGatewayFixture):
     def test_origin_requires_source_and_approved_certificate(self):
         vm = self.compose("ps", "-q", "vm-proxy").stdout.strip()
@@ -1222,7 +1221,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
     def test_incomplete_office_transfers_release_the_source_budget(self):
         # Connect on the fixture bridge so the Docker publish proxy does not
         # add buffering between the paused reader and the VM.
-        limit = edge_tls_config.ConnectionBudget().peer
+        limit = edge_tls_assets.ConnectionBudget().peer
         for kind in ("handshake", "headers", "body", "download"):
             with self.subTest(kind=kind), ExitStack() as peers:
                 started = time.monotonic()
@@ -1246,7 +1245,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
     def open_office_transfer(self, peers, kind):
         if kind == "handshake":
             peer = create_connection(
-                (str(self.office.subnet[4]), edge_tls_config.PORT), timeout=2
+                (str(self.office.subnet[4]), edge_tls_assets.PORT), timeout=2
             )
             return peers.enter_context(peer)
         receive_buffer = 4096 if kind == "download" else None
@@ -1283,7 +1282,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
 
     def assert_office_budget_reusable(self):
         with ExitStack() as peers:
-            for _ in range(edge_tls_config.ConnectionBudget().peer):
+            for _ in range(edge_tls_assets.ConnectionBudget().peer):
                 connection = peers.enter_context(
                     closing(self.office.vm_connection())
                 )
@@ -1358,8 +1357,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
         self.assertTrue(self.office.published_health(port))
 
 
-@pytest.mark.oss_policy_runtime
-@pytest.mark.oss_policy_move_gateway
+@pytest.mark.docker(job="private-website-oss-gateway")
 class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
     @contextmanager
     def monitor_office_edge(self):
@@ -1797,6 +1795,7 @@ class OfficeAuditFixture(OfficeGatewayFixture):
         self.assertFalse(logs.stdout or logs.stderr, "Anubis emitted logs")
 
 
+@pytest.mark.docker(job="private-website-oss-policy-runtime")
 class OfficeAnubisLoggingMutationTests(OfficeAuditFixture):
     @classmethod
     def configure_website(cls, root, services):
@@ -1812,6 +1811,7 @@ class OfficeAnubisLoggingMutationTests(OfficeAuditFixture):
         self.assertIn('"msg":"challenge failed"', logs.stderr)
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class OfficeAbuseTests(OfficeAuditFixture):
     @classmethod
     def profile_overrides(cls, root):
@@ -1975,6 +1975,7 @@ class OfficeAbuseTests(OfficeAuditFixture):
         )
 
 
+@pytest.mark.docker(job="private-website-oss-policy")
 class OfficeRollbackAuditTests(OfficeAuditFixture):
     @classmethod
     def configure_release_bffs(cls, root, services, base):

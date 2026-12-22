@@ -9,7 +9,7 @@ says otherwise. See [Development](development.md) for environment setup.
 
 | Layer | Rule and example | Enforcing check |
 | --- | --- | --- |
-| Python packages | Declare packages in the appropriate group in `dependencies/pyproject.toml`. Commit the resolved versions and artifact hashes in `dependencies/uv.lock`. The `docs` group declares MkDocs. | The `lint` job runs `uv lock --check --project dependencies --no-python-downloads` through `make static-lint`. `scripts/ci/exception_lifecycle.py --dependency-versions` requires current reviews for Python version splits. |
+| Python packages | Declare packages in the appropriate group in `dependencies/pyproject.toml`. Commit the resolved versions and artifact hashes in `dependencies/uv.lock`. The `docs` group declares MkDocs. | The `lint` job runs `uv lock --check --project dependencies --no-python-downloads` through `scripts/ci/lint.sh`. `scripts/ci/exception_lifecycle.py --dependency-versions` requires current reviews for Python version splits. |
 | JavaScript packages | Keep two scopes, `web/package-lock.json` and `scripts/ci/jscpd/package-lock.json`, with their adjacent `package.json` files. For example, `jscpd` belongs in the detector scope. | `scripts/ci/install-npm.sh` uses `npm ci`, which checks the manifest against its lock. `tests/ci/test_dependency_versions.py` checks Dependabot coverage. The dependency-version check reports npm version splits for review. |
 | Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/tools.env`. For example, `install-hadolint.sh` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install-common.sh` verifies the downloaded bytes. |
 | Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `search/operations/dockerfile.py`. | `tests/deployment/images/test_dockerfile_policy.py` checks the declarations, repeated references outside Dockerfiles, and registered exceptions. |
@@ -205,8 +205,8 @@ base-image update because the edits change the catalog backend and document
 extractor identities, respectively, and fix Redis when its data volume
 ownership changes.
 
-The conversation API, web, reranker and web-nginx images are sealed: a release
-builds them from a private copy of their committed inputs. Each image's
+The conversation API, web, reranker and web-nginx images are sealed: their
+build context has only the files that CI expects. Each image's
 `Dockerfile.dockerignore` owns its file set, and
 `search/operations/image_recipes.py` applies the rules to the tracked files.
 After the leading `**`, a rule admits one named file or every file of one type
@@ -229,7 +229,7 @@ repositories with the recipe and uses `search/operations/dockerfile.py` to
 check `COPY` and `ADD` sources against the image's files. For example, a
 tag or digest bump for the web image's `web-python-base` keeps its stage
 identity, while copying a missing file or changing the base repository
-fails. `tests/deployment/payload/test_source_bundle.py` exercises those cases.
+fails. `tests/deployment/images/test_image_recipes.py` exercises those cases.
 The frozen catalog recipe inputs keep their separate byte pins.
 
 The Python image lock check compares distributions on the isolated import path
@@ -240,32 +240,26 @@ image, including OS packages and packages outside that interpreter's path.
 
 ### Make
 
-Use `make help` as the starting point. The current public list is frozen and
-may only shrink. `tests/ci/test_ci_scope.py` checks every Make target
-name against the explicit allowlist. For example, `make format` delegates
-to `scripts/ci/python-lint.sh format`.
+The Makefile is an index of six commands for people, and CI does not call them.
+Each target is one line that calls one script, and the script holds the logic.
+The description stands next to the target, and `make help` prints it.
 
-| Use | Current targets |
-| --- | --- |
-| Start and check | `help`, `ci-dev`, `ci`, `lint`, `format`, `regenerate-lint`, `typecheck`, `check-embedded-programs` |
-| Tests | `test`, `test-integration`, `test-image`, `verify-api-images`, `test-api`, `test-web` |
-| Static checks | `static`, `static-lint`, `static-types`, `static-public-diff`, `static-contribution`, `static-contribution-fixtures`, `static-source`, `static-duplication`, `static-web`, `static-docs` |
-| Static deployment checks | `static-k3s-lint`, `static-k3s-fixtures`, `static-observability-lint`, `static-observability-fixtures`, `static-image-policy`, `static-chart-config`, `static-chart-scan`, `static-chart-policy` |
-| Product status and inputs | `product-doctor`, `product-status`, `product-sync` |
-| Images | `images` |
+A new check gets an entry in `scripts/ci/jobs.toml`, not a Make target.
+`tests/ci/test_ci_scope.py` rejects a new target.
 
 ### CI runner and operator CLI
 
 A shell check step in a workflow is one `bash scripts/ci/ci.sh <ID>` line.
 Put the command in `scripts/ci/jobs.toml`. For example, the handbook step
 calls `bash scripts/ci/ci.sh docs`, and the `docs` entry calls
-`make static-docs`. The runner uses Python 3.11 or newer for TOML support.
-It accepts `--local` for jobs with local inputs. Keep triggers,
+`scripts/ci/static-check.sh docs`. The runner uses Python 3.11 or newer for
+TOML support. It accepts `--local` for jobs with local inputs. Keep triggers,
 permissions, services, and other runner setup in workflow YAML.
-Use `covered_by` and a `local.command` for a local component whose hosted
-parent already runs the check.
-`tests/ci/test_jobs_manifest.py` checks the mapping in both directions
-and holds the allowlists for setup, workflow control, and platform steps.
+A matrix job can run one ID per entry: its step calls
+`bash scripts/ci/ci.sh "$SUITE"`, and its matrix lists the IDs.
+`tests/ci/test_jobs_manifest.py` checks that each ID has exactly one step. It
+also lists the steps that only prepare or control a workflow, and the checks
+that need neither Docker nor the CI image.
 
 Use `depositarai` for product operations. The installed console command
 and `python3 scripts/depositarai.py` both enter `search/operations/cli.py`.
@@ -326,9 +320,8 @@ base and diff filter as the Ruff import check.
 ### Programs belong in files
 
 Put a program longer than five lines in a file and call it from the
-entry point. For example, the `core-host-tests` manifest job calls
-`make test-integration SUITE=core-offline`, which delegates to
-`scripts/ci/test-integration.sh`. `scripts/ci/programs_in_strings.py` runs in
+entry point. For example, the `core-host` manifest job calls
+`scripts/ci/run-pytest.sh`. `scripts/ci/programs_in_strings.py` runs in
 `embedded-programs`. It checks Python and shell snippets, shell heredocs,
 and composite-action steps at five lines, with a separate 15-line limit
 for workflow YAML. The manifest test still requires one line for shell
@@ -350,82 +343,41 @@ host, so it needs Python 3.11 or newer there.
 Without `LANES`, `scripts/ci/ci_image_scope.py` selects checks using the
 workflow event and changed paths. For example, a handbook page change selects
 `docs`. With `LANES`, the named checks run even if the changed paths would
-skip them. `scripts/ci/ci_image_dev.py` runs the selected lanes without
-network access or a Docker socket and with a read-only locked environment.
-The receipt also lists skipped and hosted lanes. A run with `LANES` records
-`partial: true`, and `scripts/ci/ci_image_receipt.py` rejects that receipt
-where a full run is required. `tests/ci/test_ci_image_dev.py` verifies scope,
-lane selection, hosted deferrals and the clean-checkout requirement.
+skip them. `scripts/ci/ci_image_dev.py` runs the selected lanes with a
+read-only locked environment. Only checks marked `container` get network
+access and a Docker socket. The receipt also lists skipped and hosted lanes. A
+run with `LANES` records `partial: true`, and `scripts/ci/ci_image_receipt.py`
+rejects that receipt where a full run is required.
+`tests/ci/test_ci_image_dev.py` verifies scope, lane selection, hosted
+deferrals and the clean-checkout requirement.
 
 Test lanes declare required `runner/suite` entries in
 `scripts/ci/jobs.toml`. The launcher prints their selected, executed, and
 skipped totals by runner. Local receipts store those totals in each lane's
 `test_counts` field. A missing suite, an empty selection, an incomplete run,
-or a skip without a reason fails the lane. The merge helper checks the
+or a skipped test fails the lane. The merge helper checks the
 recorded counts against the source manifest before accepting a local receipt.
 
 After a successful bootstrap or run, the local CI cache evicts the least
 recently used unlocked environments to keep `CI_IMAGE_CACHE_KEEP` entries
 (default 8), always retaining the environment in use.
 
-The local `search-tests` lane uses the same marker and subject-path selection
-as `make test-api`. It runs in the pinned CI image with checkout dependencies.
-Hosted `core-api` runs that selection in the API test image.
+A `hosted` field in `scripts/ci/jobs.toml` keeps a check out of local runs and
+gives the reason. For example, `scan` needs the vulnerability database,
+`python-audit` needs the live advisory service, and `contribution` and
+`publish` need GitHub.
 
-Hosted CI runs the checks that require Docker or hosted services. For
-example, `api-images`, `core-api`, `private-website-browser` and `scan`
-need a Docker engine for builds, container-backed tests, or scans.
-`python-audit` needs the live advisory service. `dependency-review`,
-`contribution` and `publish` need GitHub facilities or event data.
-`scripts/ci/jobs.toml` records those dependencies with `container` and
-`hosted` fields. The hosted workflow or its manifest entry remains the
-check of record for those jobs.
+A `container` check builds images or starts containers. It runs locally only
+[with `CI_DEV_DOCKER=1`](development.md#checks-that-need-docker), and the
+merge always waits for its hosted run. A local run uses the same `command`,
+with the tools in the CI image, and reads the `env` of the hosted step from its
+workflow file. If a step uses a new `${{ ... }}` expression, a test fails until
+you add its local value to `scripts/ci/ci_dev_containers.py`.
 
 The optional [pre-commit hooks](development.md#format-code) `ruff-check` and
 `ruff-format` in `.pre-commit-config.yaml` call `scripts/ci/python-lint.sh`,
 as the `lint` job does. They read only the changed Python files under
 `search/`, `scripts/`, `tests/` and `deploy/`.
-
-### CI scheduling report
-
-Use Python 3.11 or newer and an authenticated `gh` with Actions and pull
-request read access. Select an inclusive start and exclusive end in UTC
-(or with explicit offsets). Use `--pr 12 34` to capture runs associated
-with specific PRs during their lifetimes.
-
-```sh
-report_dir=$(mktemp -d /var/tmp/ci-schedule.XXXXXXXX)
-python3 -m scripts.ci.ci_schedule_report --repo OWNER/REPO \
-  --window 2026-01-01T12:00:00Z 2026-01-01T18:00:00Z \
-  --snapshot "$report_dir/raw.json" --json "$report_dir/report.json" \
-  > "$report_dir/report.md"
-```
-
-Keep raw snapshots private and outside the checkout. Replay one with
-`--offline --snapshot FILE --json REPORT`. Capture uses paginated GETs,
-waits for quota reset at 50 remaining requests, and caps a capture at
-2,000 requests. Use `--max-requests` to lower the cap or split the window.
-The snapshot embeds the lane manifest used for replay.
-
-Run counts use unique IDs and their visible conclusions. Job counts
-include reruns and skipped records. Runner time sums completed minus
-started timestamps for jobs assigned a runner. Sum seconds before rounding
-each displayed minute total half up. Calculate the cancelled share from
-the unrounded seconds and round to one decimal half up. Queue samples use
-started minus created timestamps for runner-assigned jobs. Round the median
-half up to a second and use nearest-rank p90. Empty rates and queue samples
-display no value.
-
-Draft state uses job start time and the PR's ready and draft timeline events.
-Use the Actions PR association when present, otherwise match repository,
-head branch and PR lifetime. The draft metric covers repository workflows.
-Ready attribution takes the first run per repository workflow within 60
-seconds of a ready event and uses its first attempt. The API exposes the PR
-trigger but omits its activity subtype, so nearby PR updates can affect
-attribution. Match manifest workflow/job IDs and matrix suffixes, with step
-names as a fallback. Show unclassified jobs separately. Failure denominators
-include successful jobs, failures, timeouts and startup failures. A run fails
-a lane type if any of its evaluated jobs of that type fails.
 
 ### Python coverage collection
 
@@ -435,9 +387,15 @@ later step scripts there. The wrapper grants `ci` ownership of the
 individual coverage directories, so later root steps can read shards
 through the shared mount. It also adds the checkout and its `.git`
 directory to the container's system Git `safe.directory` list, so local
-clones of the checkout work even when a test sets its own `HOME`. CI-image jobs mount an anonymous volume at
-`/tmp`, like the disk-backed `/tmp` of `make ci-dev`, because the product's
-local-storage checks reject the container's overlay root.
+clones of the checkout work even when a test sets its own `HOME`. CI-image
+jobs mount an anonymous volume at `/tmp`, so the temporary files of tests stay
+on disk, as in `make ci-dev`.
+
+Local runs differ in one way. In hosted CI, root owns the checkout and `ci`
+runs the tests. With `make ci-dev`, your user owns the checkout and runs the
+tests. The `private_io` helpers refuse files that belong to another user. A
+test that gives them a path in the checkout therefore passes locally and fails
+in hosted CI. Copy the files to `tmp_path` first.
 
 In a container job, the `runner.temp` context names the host path, and
 the runner maps only the leading host prefix of each input or variable.
@@ -552,7 +510,7 @@ pass.
 - **Image.** Add a Dockerfile and its context allowlist. Declare the base
   stages, add the Dockerfile directory to Dependabot, and update the build
   recipe, `deploy/docker/bake.json` and the scan inventory if the image is
-  shipped. Run `image-policy` and the affected recipe tests. Check the
+  shipped. Run `inventory` and the affected recipe tests. Check the
   corresponding hosted build and scan when the PR runs.
 - **CI check.** Put the program in a file and add an ID to
   `scripts/ci/jobs.toml`. Set scope, inputs, and any hosted dependency.

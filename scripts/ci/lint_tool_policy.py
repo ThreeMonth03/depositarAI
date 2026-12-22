@@ -10,8 +10,8 @@ from pathlib import Path
 REQUIRED = {"complexipy", "ruff", "vulture"}
 MISMATCH = (
     "These Python lint tools do not match dependencies/uv.lock. To check a "
-    "commit, run make ci-dev LANES=lint. To run make format or the commit "
-    "hook, update the Python environment described in "
+    "commit, run make ci-dev LANES=lint. To format files, run make format. "
+    "For the commit hook, update the Python environment described in "
     "docs/guide/development.md."
 )
 

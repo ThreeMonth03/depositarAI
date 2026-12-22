@@ -5,6 +5,12 @@ if [[ "$IMAGE_NAME" == resource-extractor ]]; then
   jar_cache="$RUNNER_TEMP/extractor-jar-cache"
   mkdir -p "$jar_cache"
   options+=(--allow "fs.read=$jar_cache" --set "$IMAGE_NAME.contexts.extractor-jar-cache=$jar_cache")
+  # The extractor client checks these labels when its tests run this image.
+  labels=$(python3 -B -c 'from search.operations.documents import extractor as client
+for label in client.image_labels(client.source_identity(".")).items(): print("=".join(label))')
+  while read -r label; do
+    options+=(--set "$IMAGE_NAME.labels.$label")
+  done <<< "$labels"
 fi
 if [[ -n "${IMAGE_RECIPE:-}" ]]; then
   source_url="https://github.com/${GITHUB_REPOSITORY:?}"
@@ -19,4 +25,7 @@ SOURCE_REVISION="${GITHUB_SHA:?}" python3 -B scripts/ci/registry.py bake "$IMAGE
   --metadata-file "$RUNNER_TEMP/build.json" "${options[@]}"
 python3 -B scripts/ci/registry.py image-id "$RUNNER_TEMP/build.json" "$IMAGE_NAME" > "$RUNNER_TEMP/image.id"
 
+if jq -e --arg name "$IMAGE_NAME-context" '.target[$name]' deploy/docker/bake.json >/dev/null; then
+  bash scripts/ci/check-image-context.sh "$IMAGE_NAME" "$RUNNER_TEMP/image-context"
+fi
 exec python3 -B -m scripts.ci.image_python_lock scan

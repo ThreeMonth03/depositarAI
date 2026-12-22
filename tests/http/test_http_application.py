@@ -9,7 +9,6 @@ import unittest
 from contextlib import asynccontextmanager
 
 import httpx
-import pytest
 from asgi_lifespan import LifespanManager
 from asgiref.testing import ApplicationCommunicator
 from django.conf import settings
@@ -20,8 +19,6 @@ from search.http.application import application
 from search.http.body import bounded_body, replay_body
 from search.http.responses import json_response
 from search.http.views import APIView
-
-pytestmark = [pytest.mark.image, pytest.mark.web_common]
 
 
 def http_scope():

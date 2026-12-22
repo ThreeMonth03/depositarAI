@@ -29,7 +29,7 @@ topology-preserving tolerance of 0.0002° (about 20 meters). If a source
 geometry touches itself, keep all polygon parts after repair.
 
 ```sh
-python scripts/build_area_boundaries.py county.zip town.zip search/catalog/geo_data
+python scripts/data/build_area_boundaries.py county.zip town.zip search/catalog/geo_data
 ```
 
 To compare against the full boundaries offline, use a pinned catalog
@@ -38,8 +38,11 @@ the number of valid geometries, memberships with the full boundaries, and
 memberships lost or added by simplification.
 
 ```sh
-python -m scripts.check_area_membership snapshot.jsonl town.zip
+python -m scripts.data.check_area_membership snapshot.jsonl town.zip
 ```
+
+The command fails unless the snapshot has all 700 valid geometries of the
+frozen catalog and no membership is lost.
 
 For release acceptance, measure geometry work on the release snapshot
 offline and require `over_budget=0`.
@@ -90,5 +93,5 @@ Rebuild both website basemap artifacts offline with Python 3.13 and
 Shapely 2.1.2.
 
 ```sh
-python -m scripts.build_search_basemap ne_110m_admin_0_countries.geojson
+python -m scripts.data.build_search_basemap ne_110m_admin_0_countries.geojson
 ```

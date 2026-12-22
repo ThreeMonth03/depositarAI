@@ -5,8 +5,6 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation.file_edits import FormatConflict
 from search.api.conversation.planner_models import (
     CatalogConditionPlan,
@@ -26,8 +24,6 @@ from tests.support.dataset_fixtures import (
     report,
 )
 from tests.support.dataset_fixtures import formats as format_state
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ContractTests(unittest.TestCase):

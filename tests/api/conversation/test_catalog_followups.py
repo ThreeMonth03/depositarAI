@@ -3,8 +3,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation import engine
 from search.api.conversation.catalog_answers import (
     filename_version,
@@ -28,8 +26,6 @@ from tests.support.dataset_fixtures import (
     include,
     result,
 )
-
-pytestmark = pytest.mark.image
 
 SETTINGS = Settings("a" * 40, "b" * 64, Path("/catalog"), Path("/unused"))
 

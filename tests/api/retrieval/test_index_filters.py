@@ -6,8 +6,6 @@ import itertools
 import unittest
 from copy import deepcopy
 
-import pytest
-
 from search.api.retrieval import query as compiler
 from search.catalog.policy import (
     CATALOG_LABEL,
@@ -30,8 +28,6 @@ from tests.support.dataset_fixtures import (
     upload,
 )
 from tests.support.sealed_catalog_fixture import evaluate
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class IndexFilterTests(unittest.TestCase):

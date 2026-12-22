@@ -2,8 +2,6 @@
 
 from unittest.mock import patch
 
-import pytest
-
 from search.api.retrieval.engine import RetrievalEngine, executable_conditions
 from search.web.public_reply import _browser_notices
 from tests.api.conversation.test_conversation_decisions import (
@@ -15,8 +13,6 @@ from tests.support.conversation_http import (
     slot_replies,
 )
 from tests.support.dataset_fixtures import formats, include
-
-pytestmark = pytest.mark.image
 
 
 class LiteralConditionsTests(ConversationHTTPCase):

@@ -36,6 +36,15 @@ if [[ ${1:-} == dev ]]; then
     exit 2
   fi
 
+  if [[ ${CI_DEV_DOCKER:-} == 1 ]]; then
+    # These checks share image names, so one run at a time locks the machine.
+    exec {docker_fd}</var/tmp
+    if ! flock --nonblock "$docker_fd"; then
+      printf '%s\n' 'ci-dev: waiting for another run with CI_DEV_DOCKER=1' >&2
+      flock "$docker_fd"
+    fi
+  fi
+
   SECONDS=0
   next_report=0
   while :; do
@@ -66,12 +75,12 @@ if [[ ${1:-} == dev ]]; then
     sleep 1
   done
 fi
+if [[ ${1:-} == @(test|format) ]]; then
+  cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
+  exec python3 -B -m scripts.ci.ci_image_run "$1"
+fi
 if [[ ${1:-} == publish ]]; then
   shift
   exec bash "$(dirname -- "${BASH_SOURCE[0]}")/ci-image-publish.sh" "$@"
-fi
-if [[ ${1:-} == graph ]]; then
-  shift
-  exec python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/ci_image_graph.py" "$@"
 fi
 exec python3 -B "$(dirname -- "${BASH_SOURCE[0]}")/ci_image.py" "$@"

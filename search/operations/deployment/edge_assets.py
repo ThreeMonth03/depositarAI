@@ -6,10 +6,6 @@ from urllib.parse import urlsplit
 
 from search.operations.deployment import tls
 from search.operations.deployment.public_entry import redis_disk
-from search.operations.deployment.public_entry.antibot import (
-    NETWORK,
-    pinned_edge,
-)
 from search.operations.deployment.public_entry.identity import (
     identity_lua,
     render_identity_policy,
@@ -24,7 +20,6 @@ from search.operations.shared.paths import repository_root
 
 ASSETS = repository_root() / "deploy/config/public-entry"
 PUBLIC_GATEWAY_PORT = 8081
-NATIVE_PUBLIC_TARGET = PUBLIC_GATEWAY_PORT
 APISIX_TLS_PORT = 9443
 # Request rate per source network on the anonymous API routes. A network is
 # a whole /24 or /48 site, so it gets more room than one address does.
@@ -32,27 +27,6 @@ NETWORK_RATE = {"rate": 10, "burst": 40}
 # A rolling k3s web-nginx Pod drains for at most this long after SIGQUIT,
 # within its grace period. Without a bound, only SIGKILL ends the drain.
 DRAIN_SECONDS = 130
-
-
-BOOTSTRAP = b"""worker_processes 1;
-pid /tmp/nginx.pid;
-error_log /dev/stderr crit;
-events { worker_connections 128; }
-http {
-    access_log off;
-    server_tokens off;
-    client_body_temp_path /tmp/client;
-    proxy_temp_path /tmp/proxy;
-    fastcgi_temp_path /tmp/fastcgi;
-    uwsgi_temp_path /tmp/uwsgi;
-    scgi_temp_path /tmp/scgi;
-    server {
-        listen 8080;
-        location = /healthz { return 200; }
-        location / { return 503; }
-    }
-}
-"""
 
 
 def render_cluster_gateway(apisix_serial, *, cpu_fixture):
@@ -226,29 +200,6 @@ def _apisix_start(gateway_tls):
 
 
 REDIS_CONFIG = redis_disk.CONFIG
-
-
-def website_upstream(config):
-    if config.native_gateway_subnet is not None:
-        from search.operations.config import native_gateway_network
-
-        network = native_gateway_network(config.native_gateway_subnet)
-        return f"{network[2]}:{NATIVE_PUBLIC_TARGET}"
-    return "public-frontend:8080"
-
-
-def render_apisix_routes(config):
-    """Render the ordered routes from an already validated Compose profile."""
-    return render_policy_routes(
-        config,
-        public_origin=config.public_origin,
-        trusted_networks=(
-            *config.trusted_proxy_cidrs,
-            *(getattr(config, "network_subnets", None) or {}).values(),
-        ),
-        website=website_upstream(config),
-        gateway_tls=bool(config.native_gateway_subnet),
-    )
 
 
 def render_policy_routes(
@@ -518,20 +469,6 @@ proxy_ssl_name native-gateway;
 proxy_ssl_server_name on;
 proxy_ssl_verify on;
 """
-
-
-def render_apisix_assets(config):
-    """Render APISIX settings for a validated Compose profile."""
-    routes = render_apisix_routes(config)
-    _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
-    serial = None
-    if config.native_gateway_subnet is not None:
-        serial = tls.certificate_serial(
-            config.native_gateway_tls / "public-edge.pem"
-        )
-    return render_apisix_config(
-        routes, edge_peer=edge_peer, tls_client_serial=serial
-    )
 
 
 def render_apisix_config(

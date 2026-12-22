@@ -3,12 +3,8 @@
 import re
 import unittest
 
-import pytest
-
 from search.api.conversation.rules import RULES_BY_CONDITION
 from search.operations.shared.paths import repository_root
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class RuleRegistryTests(unittest.TestCase):

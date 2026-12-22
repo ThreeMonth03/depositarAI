@@ -2,14 +2,11 @@
 
 import unittest
 
-import pytest
 import yaml
 
 from search.operations.deployment import redis_session_assets
 from search.operations.shared.paths import repository_root
 from search.web import session_limits
-
-pytestmark = pytest.mark.integration
 
 
 class SessionStoreTests(unittest.TestCase):

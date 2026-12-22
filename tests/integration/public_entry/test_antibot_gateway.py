@@ -1,7 +1,6 @@
 """Real Anubis -> APISIX -> Redis -> BFF acceptance, without a GPU."""
 
 import json
-import os
 import subprocess
 import time
 import unittest
@@ -11,13 +10,9 @@ import pytest
 
 from tests.integration.public_entry import test_runtime as runtime_fixture
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_gateway_a]
+pytestmark = pytest.mark.docker(job="private-website-oss-policy-common")
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_ANTIBOT_RUNTIME") == "1",
-    "combined browser gate requires an explicit isolated CPU test opt-in",
-)
 class AntibotGatewayFixture(runtime_fixture.PublicEntryRuntimeFixture):
     quota_per_network = 16
     session_diagnostics = True
@@ -250,14 +245,15 @@ class AntibotDurableQuotaTests(AntibotGatewayFixture):
         self.assertEqual(self.calls(), 3)
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_ANTIBOT_RUNTIME") == "1",
-    "combined browser gate requires an explicit isolated CPU test opt-in",
-)
 class AntibotSessionManagementTests(
     runtime_fixture.PublicEntrySessionManagementTests
 ):
     challenge_lifetime = "10s"
+
+    def test_session_management_keeps_identity_and_quota_boundaries(self):
+        """Let the challenge expire. The guest gateway tests the rest."""
+        self.expired_challenge_management(self.management_accounts())
+        self.assertEqual(self.calls(), 0)
 
 
 if __name__ == "__main__":

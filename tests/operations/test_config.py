@@ -15,21 +15,16 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
-from search.operations import cli
+from search.operations import cli, lifecycle
 from search.operations import config as product_config
 from search.operations.config import (
     NativePublicEntry,
     load_config,
     validate_config,
-    validate_gpu_inventory,
 )
 from search.operations.deployment import tls
 from search.operations.shared.paths import repository_root
 from search.operations.state import locked_state
-
-pytestmark = pytest.mark.unit
 
 UUIDS = tuple(
     f"GPU-00000000-0000-0000-0000-{index:012x}" for index in range(1, 5)
@@ -52,9 +47,9 @@ def validation_calls():
         calls.append(("root", raw))
         return root_path(raw, **options)
 
-    def checked_directory(path, uid, *, private):
-        calls.append(("directory", path, private))
-        return directory(path, uid, private=private)
+    def checked_directory(path, uid):
+        calls.append(("directory", path))
+        return directory(path, uid)
 
     with (
         mock.patch.object(product_config, "_gpu", side_effect=checked_gpu),
@@ -111,7 +106,7 @@ class ProductConfigTests(unittest.TestCase):
     def load(self):
         return load_config(self.path, repo_root=self.repo)
 
-    def test_doctor_reports_retired_public_entry_access_mode(self):
+    def test_sync_reports_retired_public_entry_access_mode(self):
         profile = self.root / "entry.json"
         profile.write_text(json.dumps({"access_mode": "login_required"}))
         profile.chmod(0o600)
@@ -121,12 +116,12 @@ class ProductConfigTests(unittest.TestCase):
         with (
             redirect_stdout(io.StringIO()) as output,
             redirect_stderr(io.StringIO()) as errors,
-            mock.patch.object(cli, "_inventory_report") as inventory,
+            mock.patch.object(lifecycle, "sync_metadata") as sync,
         ):
-            result = cli.main(["--config", str(self.path), "doctor"])
+            result = cli.main(["--config", str(self.path), "sync"])
 
         self.assertEqual(result, 1)
-        inventory.assert_not_called()
+        sync.assert_not_called()
         self.assertEqual(output.getvalue(), "")
         report = json.loads(errors.getvalue())
         self.assertEqual(report["status"], "failed")
@@ -145,6 +140,26 @@ class ProductConfigTests(unittest.TestCase):
         self.value["session_project"] = "rehearsal_2-sessions"
         self.save()
         self.assertEqual(self.load().to_dict(), self.value)
+
+    def test_model_digests_have_exact_roles_and_lowercase_sha256(self):
+        valid = dict.fromkeys(product_config.MODEL_ROLES, "a" * 64)
+        value = {**self.value, "model_digests": valid}
+        self.assertEqual(
+            valid, self.validate(value).to_dict()["model_digests"]
+        )
+        for digests in (
+            None,
+            {},
+            {**valid, "api": "A" * 64},
+            {**valid, "extra": "0" * 64},
+        ):
+            with (
+                self.subTest(digests=digests),
+                self.assertRaisesRegex(
+                    ValueError, "product_model_digests_invalid"
+                ),
+            ):
+                self.validate({**value, "model_digests": digests})
 
     def test_optional_ai_concurrency_round_trips(self):
         defaults = self.load()
@@ -225,10 +240,7 @@ class ProductConfigTests(unittest.TestCase):
         original = self.load()
         entry = NativePublicEntry(
             config_file=self.root / "entry.json",
-            subnet="192.168.50.0/29",
             origin="https://public.example.test",
-            edge_secret_file=self.root / "edge-key",
-            tls_directory=self.root / "tls",
         )
         enabled = replace(original, native_public_entry=entry)
         before = self.snapshot()
@@ -342,9 +354,8 @@ class ProductConfigTests(unittest.TestCase):
         self.save()
         loaded = self.load()
         self.assertEqual(loaded.trace_directory, traces)
-        self.assertEqual(loaded.native_public_entry.state_root, entry_state)
         self.assertEqual(
-            str(loaded.native_public_entry.ingress_subnet), "10.253.250.64/28"
+            loaded.native_public_entry.origin, "https://public.example.test"
         )
         self.assertEqual(loaded.to_dict(), self.value)
         inside = traces / "product.json"
@@ -446,37 +457,8 @@ class ProductConfigTests(unittest.TestCase):
             config = self.validate(value)
         self.assertEqual(self.value, value)
         self.assertEqual(value, config.to_dict())
-        self.assertEqual(
-            [("directory", self.state_parent, True)]
-            + [("directory", path, False) for path in self.models],
-            calls[-4:],
-        )
+        self.assertEqual([("directory", self.state_parent)], calls[8:])
         self.assertEqual(before, self.snapshot())
-
-    def test_state_and_model_admission_preserve_first_failure(self):
-        value = {**self.value, "api_model_root": str(self.root / "missing")}
-        self.models[1].chmod(0o775)
-        for state_mode, error_type, admitted in (
-            (0o755, ValueError, [("directory", self.state_parent, True)]),
-            (
-                0o700,
-                FileNotFoundError,
-                [
-                    ("directory", self.state_parent, True),
-                    ("directory", self.root / "missing", False),
-                ],
-            ),
-        ):
-            self.state_parent.chmod(state_mode)
-            before = self.snapshot()
-            with (
-                self.subTest(state_mode=state_mode),
-                validation_calls() as calls,
-            ):
-                with self.assertRaises(error_type):
-                    self.validate(value)
-                self.assertEqual(admitted, calls[8:])
-            self.assertEqual(before, self.snapshot())
 
     def test_existing_state_admits_leaf_without_repairing_parent(self):
         state = self.state_parent / "state"
@@ -485,7 +467,7 @@ class ProductConfigTests(unittest.TestCase):
         before = self.snapshot()
         with validation_calls() as calls:
             self.validate()
-        self.assertEqual(("directory", state, True), calls[8])
+        self.assertEqual(("directory", state), calls[8])
         self.assertEqual(before, self.snapshot())
 
     def test_keyword_resolution_precedes_input_validation_and_keeps_defaults(
@@ -551,16 +533,6 @@ class ProductConfigTests(unittest.TestCase):
     def test_state_parent_must_be_private(self):
         self.state_parent.chmod(0o777)
         with self.assertRaisesRegex(ValueError, "directory_unsafe"):
-            self.validate()
-
-    def test_model_directory_must_exist_and_not_be_group_writable(self):
-        self.models[0].chmod(0o775)
-        with self.assertRaisesRegex(ValueError, "directory_unsafe"):
-            self.validate()
-        self.models[0].chmod(0o755)
-        self.validate()
-        self.value["api_model_root"] = str(self.root / "missing-model")
-        with self.assertRaises(OSError):
             self.validate()
 
     def test_unknown_and_missing_fields_fail(self):
@@ -637,15 +609,15 @@ class ProductConfigTests(unittest.TestCase):
         }
         self.assertEqual(self.validate(value).to_dict(), value)
 
-    def test_symlink_roots_and_ancestors_fail(self):
+    def test_symlink_state_root_and_ancestors_fail(self):
         link = self.root / "linked"
-        link.symlink_to(self.models[0], target_is_directory=True)
+        link.symlink_to(self.state_parent, target_is_directory=True)
         for path in (link, link / "nested"):
             with (
                 self.subTest(path=path),
                 self.assertRaisesRegex(ValueError, "symlink"),
             ):
-                self.validate({**self.value, "api_model_root": str(path)})
+                self.validate({**self.value, "state_root": str(path)})
 
     def test_configuration_file_modes_owner_and_size_fail(self):
         for mode in (0o400, 0o644, 0o666):
@@ -742,26 +714,6 @@ class ProductConfigTests(unittest.TestCase):
             self.validate(value).gpus.scope,
             "GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
         )
-
-    def test_gpu_inventory_presence_duplicates_and_malformed_records(self):
-        config = self.validate()
-        inventory = "\n".join(
-            f"{identifier},{index}" for index, identifier in enumerate(UUIDS)
-        )
-        validate_gpu_inventory(config, inventory)
-        for invalid in (
-            "",
-            "\n".join(inventory.splitlines()[:3]),
-            inventory + "\n" + inventory.splitlines()[0],
-            inventory.replace(",3", ",0"),
-            inventory.replace(",3", ",oops"),
-            inventory + ",extra",
-        ):
-            with (
-                self.subTest(inventory=invalid),
-                self.assertRaises(ValueError),
-            ):
-                validate_gpu_inventory(config, invalid)
 
 
 if __name__ == "__main__":

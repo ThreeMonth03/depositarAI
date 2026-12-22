@@ -8,8 +8,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.planner_models import ModelTurnPlan
 from search.api.conversation.planner_schema import model_plan_schema
@@ -25,8 +23,6 @@ from search.api.conversation.worker import plan as worker_plan
 from search.api.retrieval.schemas import FormatCondition
 from search.api.shared.config import Settings
 from tests.support.dataset_fixtures import PLAN, ConversationFixture, include
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 CLOCK = {"reference_time": "2026-09-18T00:00:00Z", "timezone": "Asia/Taipei"}
 

@@ -38,7 +38,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Validate scan policy and select deployment images
+      - name: Select deployment images
         id: inventory
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -55,11 +55,6 @@ jobs:
           SELECTED_IMAGES: ${{ steps.inventory.outputs.images }}
         run: bash scripts/ci/ci.sh release-select
       # Empty results on main would close the alerts of unscanned images.
-      - name: Prepare SARIF for skipped PR categories
-        if: github.event_name == 'pull_request' && steps.inventory.outputs.skipped != '[]'
-        env:
-          SKIPPED_IMAGES: ${{ steps.inventory.outputs.skipped }}
-        run: bash scripts/ci/ci.sh inventory-sarif
       - name: Retain skipped category SARIF
         if: github.event_name == 'pull_request' && steps.inventory.outputs.skipped != '[]'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -85,14 +80,13 @@ jobs:
       - name: Scan rendered Kubernetes manifests
         run: bash scripts/ci/ci.sh chart-config
       - name: Retain all configuration findings
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chart-config-scan
           path: ${{ runner.temp }}/chart-scan/chart-config.json
           if-no-files-found: error
           retention-days: 14
-      - name: Enforce review of configuration findings
-        run: bash scripts/ci/ci.sh chart-config-gate
 
   scan:
     name: Trivy / ${{ matrix.name }}
@@ -102,6 +96,8 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
+      # The account runs 20 jobs at once. Leave some for the slower tests.
+      max-parallel: 8
       matrix:
         include: ${{ fromJSON(needs.inventory.outputs.images) }}
     env: &scan-env
@@ -138,20 +134,16 @@ jobs:
           path: ${{ runner.temp }}/extractor-jar-cache
           key: ${{ runner.os }}-${{ runner.arch }}-extractor-jars-v1-${{ hashFiles('deploy/docker/extractor/jars.lock') }}
       # scan-build also verifies Python lock parity on the resulting image ID.
-      - name: Build the shipped runtime image
+      - name: Build the shipped image and check its context
         if: matrix.dockerfile != ''
         run: bash scripts/ci/ci.sh scan-build
-      - name: Verify copied build context inventory
-        if: matrix.name == 'web' || matrix.name == 'web-nginx' || matrix.name == 'reranker'
-        run: bash scripts/ci/ci.sh scan-context
-      - name: Collect shipped extractor JARs and report their digests
-        if: matrix.name == 'resource-extractor'
-        id: extractor-jars
-        continue-on-error: true
-        run: bash scripts/ci/ci.sh scan-extractor-jars
+      - name: Collect the extractor JARs and test the extractor
+        if: matrix.name == 'resource-extractor' && matrix.dockerfile != ''
+        id: extractor
+        run: bash scripts/ci/ci.sh scan-extractor
       - name: Save extractor JARs
         if: >-
-          steps.extractor-jars.outcome == 'success' &&
+          steps.extractor.outcome == 'success' &&
           steps.extractor-jar-cache.outputs.cache-primary-key != '' &&
           steps.extractor-jar-cache.outputs.cache-hit != 'true' &&
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -161,13 +153,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/extractor-jar-cache
           key: ${{ steps.extractor-jar-cache.outputs.cache-primary-key }}
-      - name: Scan installed packages
+      - name: Scan installed packages and prepare their SARIF
         id: report
         run: bash scripts/ci/ci.sh scan
-      - name: Prepare SARIF for findings that block the image gate
-        env:
-          SCAN_DATE: ${{ steps.report.outputs.scan_date }}
-        run: bash scripts/ci/ci.sh scan-sarif
       - name: Retain validated image SARIF
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

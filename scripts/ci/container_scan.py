@@ -222,9 +222,6 @@ def main():
     sarif.add_argument("source")
     sarif.add_argument("line", type=int)
     sarif.add_argument("report", type=Path)
-    skipped = commands.add_parser("skipped")
-    skipped.add_argument("report", type=Path)
-    skipped.add_argument("images", type=json.loads)
     for command in (check, report_filter):
         command.add_argument("--date", type=date.fromisoformat)
     options = parser.parse_args()
@@ -232,9 +229,6 @@ def main():
         anchor_sarif(
             options.image, options.source, options.line, options.report
         )
-        return 0
-    if options.command == "skipped":
-        skipped_sarif(options.report, options.images)
         return 0
     today = options.date or datetime.now(UTC).date()
     if options.command == "gate":

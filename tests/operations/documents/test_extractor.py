@@ -12,11 +12,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import call, patch
 
-import pytest
-
 from search.operations.documents import controller, extractor
-
-pytestmark = pytest.mark.unit
 
 IMAGE = {
     "image_id": "sha256:" + "b" * 64,

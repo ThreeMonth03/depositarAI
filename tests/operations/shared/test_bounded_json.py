@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import random
 import sys
 import unittest
 
-import pytest
-
 from search.operations.shared import bounded_json
-
-pytestmark = pytest.mark.unit
 
 
 def _quoted_step(byte, escaped):
@@ -52,24 +49,31 @@ def accepted(raw):
     return True
 
 
+def interpreted_lines(operation):
+    """Count the Python lines that the scanner runs, whatever the load."""
+    lines = 0
+
+    def trace(frame, event, _):
+        nonlocal lines
+        lines += event == "line" and frame.f_globals is vars(bounded_json)
+        return trace
+
+    previous = sys.gettrace()
+    sys.settrace(trace)
+    try:
+        operation()
+    finally:
+        sys.settrace(previous)
+    return lines
+
+
 class DecodedDepthTests(unittest.TestCase):
     def test_float_vector_avoids_python_loop_per_coordinate(self):
-        # Count interpreter work independently of machine load.
         vector = [0.25] * 768
-        lines = []
-
-        def trace(frame, event, _):
-            if event == "line" and frame.f_globals is vars(bounded_json):
-                lines.append(frame.f_lineno)
-            return trace
-
-        previous = sys.gettrace()
-        sys.settrace(trace)
-        try:
-            self.assertEqual(3, bounded_json.decoded_depth({"rows": [vector]}))
-        finally:
-            sys.settrace(previous)
-        self.assertLess(len(lines), len(vector))
+        rows = {"rows": [vector]}
+        self.assertEqual(3, bounded_json.decoded_depth(rows))
+        lines = interpreted_lines(lambda: bounded_json.decoded_depth(rows))
+        self.assertLess(lines, len(vector))
 
     def test_wide_arrays_check_every_float_and_recurse_for_mixed_values(self):
         for coordinate in (float("inf"), float("-inf"), float("nan")):
@@ -100,6 +104,16 @@ class DecodedDepthTests(unittest.TestCase):
 
 
 class PredecodeTests(unittest.TestCase):
+    def test_vectors_avoid_a_python_loop_per_coordinate(self):
+        rows = [
+            {"content": "x" * 200, "vector": [0.1234567] * 1024}
+            for _ in range(5)
+        ]
+        raw = json.dumps({"hits": {"hits": rows}}).encode()
+        self.assertTrue(reference(raw))
+        lines = interpreted_lines(lambda: bounded_json.predecode(raw))
+        self.assertLess(lines, 1024)
+
     def test_fixed_cases_match_the_byte_scan(self):
         limit = bounded_json.MAX_NUMBER_BYTES
         depth = bounded_json.MAX_DEPTH

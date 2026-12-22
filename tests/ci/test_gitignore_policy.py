@@ -3,11 +3,7 @@ from __future__ import annotations
 import subprocess
 import unittest
 
-import pytest
-
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 
@@ -53,17 +49,8 @@ class SearchGitIgnorePolicyTests(unittest.TestCase):
                 )
 
     def test_reviewable_search_inputs_are_not_ignored(self):
-        paths = (
-            "tests/fixtures/website/website.env",
-            "deploy/env/product.example.json",
-        )
-        for path in paths:
-            with self.subTest(path=path):
-                result = check_ignore(path)
-                self.assertIn(result.returncode, (0, 1), result.stderr)
-                self.assertEqual(
-                    1, result.returncode, f"must remain reviewable: {path}"
-                )
+        result = check_ignore("deploy/env/product.example.json")
+        self.assertEqual(1, result.returncode, result.stderr)
 
 
 if __name__ == "__main__":

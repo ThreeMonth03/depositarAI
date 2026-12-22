@@ -7,12 +7,8 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-import pytest
-
 from deploy.k3s import shadow
 from tests.support.shadow_fixture import export_fixture
-
-pytestmark = [pytest.mark.image, pytest.mark.api_checkout]
 
 
 class ShadowFixtureTests(unittest.TestCase):

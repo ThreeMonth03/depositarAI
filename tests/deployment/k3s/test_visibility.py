@@ -19,12 +19,6 @@ from search.operations.deployment import k3s_visibility as watchdog
 from search.operations.metadata import visibility
 from search.operations.shared.paths import repository_root
 
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
-
 IDS = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
 CATALOG = dict(zip(IDS, ("first", "second", "third"), strict=True))
 
@@ -84,12 +78,12 @@ class VisibilityTests(unittest.TestCase):
 
     def run_cli(self, *arguments):
         root = repository_root()
-        launcher = root / "scripts/k3s_visibility.py"
+        launcher = root / "scripts/depositarai.py"
         stdout, stderr = StringIO(), StringIO()
         with TemporaryDirectory() as temporary:
             config = Path(temporary) / "config.json"
             config.write_text(json.dumps({"root": temporary}))
-            argv = [str(launcher), str(config), *arguments]
+            argv = [str(launcher), "k3s-visibility", str(config), *arguments]
             with (
                 patch.object(sys, "argv", argv),
                 patch.object(sys, "path", list(sys.path)),
@@ -199,6 +193,54 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(
             checked, self.configmap["data"][eligibility.CHECKED_AT]
         )
+
+    def listed(self):
+        raw = self.configmap["data"][eligibility.FILE_NAME].encode("ascii")
+        return {
+            key: entry["evidence"]
+            for key, entry in eligibility.parse(raw).datasets.items()
+        }
+
+    def test_public_again_restores_automatic_entries_but_never_manual(self):
+        watchdog.run({"root": "fixture"}, watchdog.WITHDRAW, IDS[0])
+        self.check(["third"], [visibility.PRIVATE])
+        self.assertEqual(
+            {IDS[0]: "manual", IDS[1]: visibility.PRIVATE}, self.listed()
+        )
+        # Being listed again is not enough. The dataset itself must answer.
+        with self.assertRaises(withdrawals.WithdrawalError):
+            self.check(CATALOG.values(), [visibility.UNKNOWN])
+        self.assertEqual({IDS[0], IDS[1]}, self.listed().keys())
+        # The one answer goes to the automatic entry.
+        self.check(CATALOG.values(), [visibility.PUBLIC])
+        self.assertEqual({IDS[0]: "manual"}, self.listed())
+
+    def test_confirmations_are_bounded_per_check(self):
+        with patch.object(withdrawals, "MAX_CONFIRMATIONS", 1):
+            report = self.check(["first"], [visibility.NOT_FOUND])
+        self.assertEqual("incomplete", report["status"])
+        self.assertEqual({IDS[1]: visibility.NOT_FOUND}, self.listed())
+        self.assertNotIn(eligibility.CHECKED_AT, self.configmap["data"])
+
+    def test_invalid_manual_requests_change_nothing(self):
+        config = {"root": "fixture"}
+        watchdog.run(config, watchdog.WITHDRAW, IDS[0])
+        self.calls.clear()
+        for command, dataset_id, code in (
+            (watchdog.WITHDRAW, "not-an-id", "dataset_invalid"),
+            (watchdog.WITHDRAW, "A" + IDS[0][1:], "dataset_invalid"),
+            (watchdog.WITHDRAW, IDS[0][:-1] + "9", "dataset_unknown"),
+            (watchdog.WITHDRAW, IDS[0], "already_manual"),
+            (watchdog.RESTORE, IDS[1], "not_listed"),
+        ):
+            with (
+                self.subTest(code=code),
+                self.assertRaisesRegex(
+                    withdrawals.WithdrawalError, "^withdrawal_" + code + "$"
+                ),
+            ):
+                watchdog.run(config, command, dataset_id)
+        self.assertEqual([], self.calls)
 
     def test_outdated_patch_cannot_replace_a_concurrent_update(self):
         earlier = {"metadata": self.configmap["metadata"].copy()}

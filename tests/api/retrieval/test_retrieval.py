@@ -11,7 +11,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
 from pydantic import ValidationError
 
 from search.api import worker
@@ -52,8 +51,6 @@ from tests.support.dataset_fixtures import (
     formats,
     report,
 )
-
-pytestmark = pytest.mark.image
 
 CSV = {"formats": {"include": ["CSV"]}}
 SESSION = ScoreSession("d" * 64, int(time.time() * 1000) + 600_000)

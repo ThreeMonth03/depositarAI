@@ -3,7 +3,7 @@
 
 run_browser_fixture() {
   local ci_name=$1 project_dir=$2 browser_image=$3
-  local fixture_mode=$4 node_image=$5 npm_cache_dir=$6
+  local node_image=$4 npm_cache_dir=$5
   begin_phase browser-fixture
   browser_fixture_started=1
   docker network create --internal "$ci_name" >/dev/null
@@ -39,9 +39,7 @@ run_browser_fixture() {
     sleep 1
   done
   begin_phase browser-image-wait
-  if [[ -n "$browser_pull_pid" ]]; then
-    wait_for_browser_image
-  fi
+  wait_for_browser_image
   local visual_baseline=()
   if [[ -n "${CI_WEB_VISUAL_BASE:-}" ]]; then
     begin_phase browser-visual-base
@@ -80,15 +78,14 @@ run_browser_fixture() {
     "${visual_baseline[@]}" "${browser_mount[@]}" \
     --mount "type=bind,src=$project_dir/web,dst=/web" --workdir /web \
     "$browser_image" "${browser_command[@]}"
-  if [[ "$fixture_mode" == consume ]]; then
-    python3 -I -B scripts/ci/playwright-summary.py
-  fi
+  python3 -I -B scripts/ci/playwright-summary.py
 }
 
 remove_browser_containers() {
   local ci_name=$1
-  if [[ "$browser_fixture_started" == 1 ]]; then
-    docker rm --force "$ci_name-gpu" "$ci_name-web" "$ci_name-nginx" >/dev/null 2>&1 || true
-    docker network rm "$ci_name" >/dev/null 2>&1 || true
+  if [[ "$browser_fixture_started" == 1 ]] &&
+    ! { docker rm --force "$ci_name-gpu" "$ci_name-web" "$ci_name-nginx" &&
+      docker network rm --force "$ci_name"; } >/dev/null; then
+    ((status |= 1)) # The caller's cleanup exits with this value.
   fi
 }

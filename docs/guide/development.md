@@ -5,13 +5,30 @@ working directory. Find the component that owns the behavior, run targeted
 checks first, and then run the affected CI gates. Documentation and structural
 cleanup can usually be checked without starting a model.
 
-## Set up the Python checkout
+## Set up your machine
 
-You need this environment to run single tests, format code, and use the
-console commands. `make ci-dev` brings its own tools and does not use it.
+To run tests and checks and to format code, you need:
 
-With Python 3.13 on Linux x86-64, create a virtual environment outside the
-repository. Then run these commands from the repository root.
+- Linux x86-64, and an account other than root that can use Docker.
+- Git, GNU Make, and Python 3.9 or newer as `python3`.
+
+There is nothing else to install. `make test`, `make format` and `make ci-dev`
+run in the container image that CI uses, with the Python and npm packages from
+the lock files. The first call takes a few minutes, because it downloads the
+image and the packages. They go into a private cache under `/var/tmp`. After a
+lock file changes, the next call prepares a new environment by itself.
+
+### Set up the Python checkout
+
+Create a Python environment only if you want one of these:
+
+- code completion and a debugger in your editor
+- console commands such as `depositarai --help` and
+  `check-search-quality --help`
+- the optional [Git hook](#format-code)
+
+With Python 3.13, create a virtual environment outside the repository. Then
+run these commands from the repository root.
 
 ```sh
 python3.13 -m venv /absolute/private/depositarai-dev
@@ -22,10 +39,9 @@ bash scripts/ci/install-python-profile.sh --profile checkout-typecheck \
 bash scripts/ci/install-checkout-tests.sh --editable "$VIRTUAL_ENV/bin/python" .
 ```
 
-Repeat the `install-python-profile.sh` command when `dependencies/uv.lock`
-changes. Use the environment for console commands such as
-`depositarai --help` and `check-search-quality --help`. Pinned operator and
-image launchers continue to use their own source trees.
+This environment does not update itself. Repeat the
+`install-python-profile.sh` command when `dependencies/uv.lock` changes.
+Pinned operator and image launchers continue to use their own source trees.
 
 ## Find the relevant source and tests
 
@@ -65,7 +81,7 @@ reader in `search/catalog/bundle.py`.
 
 In the frontend, `useSearchSession` owns access checks, session versions,
 search messages, expiry, and reset. `main.tsx` renders the search interface
-and messages. `web/src/api.ts` owns HTTP types, transport, and error
+and messages. `web/src/api/` owns HTTP types, transport, and error
 classification. Use the shared session state when changing interactions.
 
 Keep operational controllers out of request handling. Shared HTTP and JSON
@@ -113,19 +129,20 @@ Each check is called a lane. These are the ones you will use most.
 | `public-diff` | Private addresses and email addresses in the lines you added |
 | `duplication` | Copied code in the lines you added |
 | `embedded-programs` | Long programs inside strings, YAML and heredocs |
-| `core-unit` | Fast Python unit tests, the same as `make test` |
+| `core-host` | Python tests of the product, except the search API |
+| `core-host-api` | Python tests of the search API |
+| `core-host-contracts` | Python tests of the CI scripts |
+| `k3s-offline` | Python tests of the Kubernetes chart and tools |
 
 `scripts/ci/jobs.toml` defines all of them. If a name is wrong, the command
-prints every lane it can run and stops before it starts Docker. Some lanes
-read the results of other lanes. If you leave those out, the command names
-the ones to add.
+prints every lane it can run and stops before it starts Docker. It also runs
+the lanes that a named lane needs.
 
 When a lane fails, open its log. The command prints the path of a
 `receipt.json` file when it starts, and `<lane>.log` is in the same directory.
 
-You need:
+Besides the [basic setup](#set-up-your-machine), you need:
 
-- Linux x86-64, and an account other than root that can use Docker.
 - A current `origin/main`. The checks compare your commit with the point
   where your branch left it. Add `CI_DEV_BASE=<commit>` to compare with
   another commit.
@@ -136,9 +153,8 @@ digest. If you change a file that defines the image, such as
 `scripts/ci/tools.env`, that image is not published yet. Build it with
 `bash scripts/ci/ci-image.sh build`.
 
-The first run after a dependency change downloads the locked packages into a
-private cache under `/var/tmp`. Set `CI_IMAGE_CACHE` to use another directory
-on a local disk. The checks themselves run without network access.
+Set `CI_IMAGE_CACHE` to keep the cache in another directory on a local disk.
+Checks that do not need Docker run without network access.
 
 The receipt records the commit, the environment, the result of each lane, and
 the checks left to hosted CI. It is advisory because workers share the same
@@ -152,17 +168,35 @@ A host can limit CI with a systemd slice named `depositarai-ci.slice`. All
 runs use the CPUs that the slice allows. Each run keeps at most one check or
 test worker busy per CPU.
 
-Only hosted CI runs the checks that build, scan or start other containers, and
-the checks that need GitHub. They start when the coordinator marks the draft
-ready. If a live-site test blocks container starts, wait for it to finish. You
-can also run `make ci-dev` on the lab machine when it is free from training.
+Hosted CI runs every check when the coordinator marks the draft ready. That
+includes the checks that a local run leaves out: vulnerability scans, checks
+that need GitHub, and checks that need Docker.
+
+### Checks that need Docker
+
+Some checks build images or start containers, such as the API and website
+tests. By default `make ci-dev` leaves them to hosted CI and lists their
+names. To run them too, set `CI_DEV_DOCKER`:
+
+```sh
+CI_DEV_DOCKER=1 make ci-dev
+CI_DEV_DOCKER=1 make ci-dev LANES=core-api
+```
+
+Set it only for commits that you trust, because these checks can control the
+whole machine through Docker. Never set it on the machine that runs the site.
+
+A second run waits, because the checks share image names. They remove the
+containers that they test, and leave the images and a BuildKit container with
+the build cache, so that the next run is faster. If you stop a run early, other
+containers can stay too. `docker ps --all` lists them.
 
 ### What runs after a merge
 
 A push to `main` starts either a light run or a full run. A light run
 publishes the CI image, saves its environment, and scans the product images
 whose inputs changed. It skips the checks that already passed on the PR.
-Documentation, duplication, and CodeQL checks run in both cases.
+CodeQL runs in both cases.
 
 `scripts/ci/verify_main_tree.py` makes the choice from GitHub's own records.
 It selects a light run when all of these are true:
@@ -171,10 +205,10 @@ It selects a light run when all of these are true:
   commit to one merged PR.
 - The new commit, the PR head, and the commit that the PR's `validate` job
   checked out contain exactly the same files (the same Git tree).
-- On that PR head, the newest runs of CI, Dependency security, Observability
-  offline, and Container image security passed before the merge. These are the
-  workflows that a light run shortens. An older passing run does not count,
-  and a rerun counts from the time it restarted.
+- On that PR head, the newest runs of CI and Container image security passed
+  before the merge. These are the workflows that a light run shortens. An
+  older passing run does not count, and a rerun counts from the time it
+  restarted.
 - The PR is the only one ever opened from its branch, so the runs can only
   belong to it.
 - The PR always targeted the same base branch. A stacked PR gets a full run,
@@ -204,9 +238,7 @@ those checks, so review changes to workflows and CI scripts closely.
 
 ### Format code
 
-`make ci-dev` does not change your files. The commands in this section do, so
-they run in the [Python environment](#set-up-the-python-checkout) on your
-machine. Activate it first.
+`make ci-dev` does not change your files. The commands in this section do.
 
 `make format` rewrites Python files with the pinned Ruff. Review the diff
 before you commit.
@@ -222,12 +254,15 @@ npx prettier --write src/main.tsx
 cd ..
 ```
 
-`make regenerate-lint` applies the safe Ruff, ESLint and Prettier fixes to the
-whole tree. Start it from a clean commit, with the web packages installed.
+Two more commands use the
+[Python environment](#set-up-the-python-checkout) that is active in your shell:
 
-`pre-commit install` adds an optional Git hook. It runs Ruff on the Python
-files in each commit, using the active environment. It finds simple mistakes
-early and does not replace the `lint` lane.
+- `bash scripts/ci/regenerate-lint.sh` applies the safe Ruff, ESLint and
+  Prettier fixes to the whole tree. Start it from a clean commit, with the web
+  packages installed.
+- `pre-commit install` adds an optional Git hook. It runs Ruff on the Python
+  files in each commit. It finds simple mistakes early and does not replace
+  the `lint` lane.
 
 The `python-types` lane checks `search/` and `scripts/` with Basedpyright. Any
 error fails, and so does a stored baseline, because it would hide errors.
@@ -238,75 +273,61 @@ scans, see the
 
 ### Run tests while you edit
 
-Run the tests that cover your change in the
-[Python environment](#set-up-the-python-checkout). For example, test the
-import boundaries, then run all the fast unit tests:
+Run the tests that cover your change. Name files or folders, or leave `TESTS`
+out to run every test that starts no containers itself:
 
 ```sh
-python3 -B -m pytest tests/deployment/test_product_module_boundaries.py
+make test TESTS=tests/deployment/test_product_module_boundaries.py
+make test TESTS="tests/ci/test_ci_scope.py tests/http"
 make test
 ```
 
-| Command | Checks |
+Put single quotes around a test ID that contains spaces, for example
+`TESTS="'tests/http/test_example.py::test_name[two words]'"`.
+
+The tests see your files as they are, so you need no commit. They use the same
+packages and tools as CI, and have no network access. `make test` does not wait
+for a free `make ci-dev` slot, and it uses at most four processes.
+
+Put a Python test in the subject folder under `tests/`, and helpers that
+several tests share in `tests/support/`. CI runs a new test file without any
+registration, because the folder decides which job runs it:
+
+| Folder | CI job |
 | --- | --- |
-| `make test` | Fast Python unit tests, with no Docker. |
-| `make test-integration` | Checkout contracts and runtime fixtures. |
-| `make test-image` | Verify the API images, then run the API code tests using those images. |
-| `make test-web` | Website contracts, lint, build, OSS gateway, Redis and browser fixtures. |
+| `tests/api/` | `core-host-api` |
+| `tests/ci/` | `core-host-contracts` |
+| `tests/deployment/k3s/` | `k3s-offline` |
+| `tests/deployment/observability/` | `observability-offline` |
+| `tests/integration/observability/` | `observability-producers` |
+| Every other folder in `tests/` | `core-host` |
 
-The integration, image and website targets require Docker and Compose.
-CI invokes the same targets and passes `SUITE` for its existing shards.
-To run the API stages separately on the same Docker engine, capture the two
-image IDs from verification and pass them to the code tests:
+Browser tests live with their npm package under `web/`.
 
-```sh
-image_ids=$(make -s verify-api-images) &&
-  API_IMAGE_IDS="$image_ids" make test-api
+A test that starts containers also names its CI job with the `docker` marker.
+The folder no longer matters then, and only that job runs the test:
+
+```python
+pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 ```
 
-`make test-integration SUITE=core-offline` and `SUITE=contracts` use
-pytest-xdist with up to four available CPUs. In `make ci-dev`, each suite
-uses two workers. Set `PYTEST_WORKERS` when invoking a suite directly to
-choose a worker count of up to four, or use `0` for a serial run.
-
-Put Python tests in the subject folders under `tests/` and shared helpers
-in `tests/support/`. Catalog, metadata sync, and deployment use top-level
-subject folders. Browser tests live with their npm package under `web/`.
-
-In each pytest module, import `pytest` and set `pytestmark = pytest.mark.unit`
-at module scope for fast checkout tests. Choose `integration`, `image`, or
-`web` for the other tiers. Use a `pytestmark` list when the module also needs
-fixture or shard markers. Declare exactly one tier in the module and keep
-tier markers off individual tests. Update newly added test modules when you
-rebase a PR onto a `main` that enforces explicit tiers. CI also checks that
-every module collects and each test belongs to a profile.
-
-The unit lane also checks that the API image's pytest selections collect
-with web-only Python packages blocked.
-
-To verify the test-tree migration, use the same pinned Python environment
-in both worktrees. From the new checkout root, set `base_checkout` to the
-absolute path of the base worktree and run:
+To run such a test, select the marker in the
+[Python environment](#set-up-the-python-checkout):
 
 ```sh
-collector="$PWD/scripts/ci/collect_test_tree.py"
-proof_dir=$(mktemp -d)
-run_id=${proof_dir##*/}
-(cd "$base_checkout" &&
-  python "$collector" "$proof_dir/before.tsv" --run-id "$run_id") &&
-  python "$collector" "$proof_dir/after.tsv" --run-id "$run_id" &&
-  python -m scripts.ci.compare_test_tree \
-    "$proof_dir/before.tsv" "$proof_dir/after.tsv" --run-id "$run_id"
+python3 -B -m pytest tests/integration/public_entry/test_runtime.py -m docker
 ```
 
-The collector records Python selections and skips declared at collection.
-Use a fresh run ID for each comparison. The comparator requires both manifests
-to start with a `run_id` row carrying that ID, followed by the columns
-`tier`, `job`, `profile`, `status`, and `test_id`. It counts repeated
-executions per profile and normalizes relocated Python paths through the
-[test path map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/test-tree-paths.tsv).
-The inventory covers selection parity. Execution parity requires outcomes
-from both matching CI runs, including runtime skips.
+A few tests check the image itself, so they run inside it with `unittest`,
+because the image has no pytest. The `unittest/` entries in
+`scripts/ci/jobs.toml` name them, and the other jobs leave them out.
+
+Each job counts the tests that it selected. It fails if one of them did not
+run, and a skip counts as not run. It also fails if a test file in its folder
+supplies no test. Give the test what it needs, or delete it.
+
+Pytest runs in up to four processes. Set `PYTEST_WORKERS` to use fewer in
+`scripts/ci/run-pytest.sh`, or to `0` to run the tests one by one.
 
 For candidate search evaluation, use the release on the k3s test site.
 Replay saved captures with the
@@ -345,18 +366,19 @@ parity or describe intended differences in the PR.
 
 ### Python coverage
 
-Full PR runs combine line coverage from the checkout unit and integration jobs.
-Open the CI run summary for total coverage and the percentage of executable
+Full PR runs combine line coverage from `core-host`, `core-host-api`,
+`core-host-contracts` and `k3s-offline`. Open the CI run summary for total coverage and the percentage of executable
 changed lines covered. The run also provides a Cobertura XML artifact. The
 report has no minimum coverage threshold.
 
-To collect coverage locally, set `COVERAGE_FILE` to a path outside the
-checkout, then use the same Make targets. Combine the data from the tests
-you ran before reporting it.
+To collect coverage locally, activate the
+[Python environment](#set-up-the-python-checkout), set `COVERAGE_FILE` to a
+path outside the checkout, and run pytest through `coverage`. Combine the data before you
+report it.
 
 ```sh
 export COVERAGE_FILE=/absolute/private/coverage
-make test
+python -m coverage run --parallel-mode -m pytest -n 4 --dist loadgroup
 python -m coverage combine
 python -m coverage report
 ```
@@ -371,8 +393,19 @@ hosted checks on the same commit.
 Later pushes to ready PRs, pushes to `main`, and manual CI runs also
 trigger CI. A newer run cancels an in-progress run for the same ref.
 
+| Workflow file | When it runs | What it does |
+| --- | --- | --- |
+| `ci.yml` | Ready PRs, `main`, every night | Lint, types, tests, website, handbook, dependency checks |
+| `container-images.yml` | Ready PRs, `main`, every six hours | Builds and scans the images, and publishes them from `main` |
+| `contribution.yml` | Ready PRs | Checks the PR description |
+| `main-push.yml` | `main` | Publishes the CI image and saves its environment |
+| `issue-reports.yml` | After a failure on `main`, and every Monday | Updates the Issues about failing checks and expiring exceptions |
+
+The other two files, `ci-image.yml` and `verify-main-tree.yml`, are steps that
+these workflows share.
+
 On ready PRs, `scripts/ci/changed-scope.py`
-can skip specialized website steps when the entire diff is limited to
+can skip the website tests when the entire diff is limited to
 documentation under `docs/`, `README.md`, or content edits to these tests.
 
 - `tests/ci/test_python_lint_gate.py`
@@ -380,8 +413,9 @@ documentation under `docs/`, `README.md`, or content edits to these tests.
 
 The lint and core host gates cover these tests.
 Before adding a path, check that the website runner, Dockerfiles, and
-production code do not reference it. Use the exact path. The website and
-aggregate jobs still report their status when steps are skipped.
+production code do not reference it. Use the exact path. The required
+`private-website` check still reports a result when the website tests are
+skipped.
 
 Eligible test edits preserve an existing regular file with mode `100644`.
 Additions, deletions, moves, mode or type changes, symlinks, empty diffs,

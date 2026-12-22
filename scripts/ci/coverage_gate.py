@@ -28,7 +28,6 @@ EXCLUDED = (
     "*_fixture.py",
     "*/generated/*",
     "*.generated.py",
-    "scripts/ci/web_fixture_config.py",
 )
 
 

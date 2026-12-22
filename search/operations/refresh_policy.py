@@ -2,7 +2,6 @@
 
 DEFAULT_MAX_MISSING = 20
 DEFAULT_MAX_CHANGED = 200
-MAX_LIMIT = 100_000
 
 
 def review(diff, max_missing, max_changed, *, explicit_profiles=False):

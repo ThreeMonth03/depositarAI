@@ -4,11 +4,7 @@ deps."""
 import unittest
 from copy import deepcopy
 
-import pytest
-
 from search.catalog import resources
-
-pytestmark = pytest.mark.unit
 
 IDENTIFIER = "11111111-1111-4111-8111-111111111111"
 

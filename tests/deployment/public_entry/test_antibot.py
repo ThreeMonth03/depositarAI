@@ -14,18 +14,13 @@ from types import SimpleNamespace
 from unittest import mock
 from urllib.error import HTTPError
 
-import pytest
-
-from search.operations.deployment.public_entry.antibot import (
-    INGRESS,
-    NETWORK,
-)
 from search.operations.image_recipes import ANUBIS_IMAGE
 from tests.support.public_entry import fixture
-from tests.support.public_entry_antibot import render_antibot
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
-
+from tests.support.public_entry_antibot import (
+    INGRESS,
+    NETWORK,
+    render_antibot,
+)
 
 # Set once the check completes, never before it in the rewrite phase.
 CHALLENGE_SET = (

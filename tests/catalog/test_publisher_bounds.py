@@ -5,8 +5,6 @@ import pytest
 from search.catalog import geometry_limits, metadata, spatial
 from search.catalog.build import normalize
 
-pytestmark = pytest.mark.unit
-
 
 def test_projected_text_stops_at_aggregate_budget(monkeypatch):
     redact = Mock(wraps=normalize._redact_emails)

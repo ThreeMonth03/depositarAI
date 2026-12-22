@@ -8,14 +8,9 @@ import shlex
 import unittest
 from pathlib import Path
 
-import pytest
-
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.integration
-
 ROOT = repository_root()
-WEBSITE_FIXTURE = "tests/fixtures/website/compose.yaml"
 PRODUCTION_DOCKERFILES = (
     "api/Dockerfile",
     "extractor/Dockerfile",
@@ -64,44 +59,9 @@ def copy_sources(source: str) -> list[str]:
     return sources
 
 
-def compose_builds(source: str) -> dict[str, tuple[str, str]]:
-    """Extract the explicit build maps used by these checked-in Compose
-    files.
-    """
-    builds = {}
-    service = None
-    lines = source.splitlines()
-    for index, line in enumerate(lines):
-        match = re.fullmatch(r"  ([\w-]+):", line)
-        if match:
-            service = match[1]
-        if line != "    build:":
-            continue
-        fields = {}
-        for following in lines[index + 1 :]:
-            if (
-                following.strip()
-                and len(following) - len(following.lstrip()) <= 4
-            ):
-                break
-            match = re.fullmatch(
-                r"      (context|dockerfile): (.+)", following
-            )
-            if match:
-                fields[match[1]] = shlex.split(match[2])[0]
-        if service is None or "context" not in fields:
-            raise ValueError("build must have a service and explicit context")
-        builds[service] = (
-            fields["context"],
-            fields.get("dockerfile", "Dockerfile"),
-        )
-    return builds
-
-
 class RepositoryLayoutTests(unittest.TestCase):
     def test_assets_match_the_current_product_layout(self) -> None:
-        new_paths = [WEBSITE_FIXTURE]
-        new_paths += [
+        new_paths = [
             f"deploy/docker/{name}" for name in PRODUCTION_DOCKERFILES
         ]
         new_paths += [
@@ -119,18 +79,6 @@ class RepositoryLayoutTests(unittest.TestCase):
             with self.subTest(old=relative):
                 path = ROOT / relative
                 self.assertFalse(path.exists() or path.is_symlink(), relative)
-
-    def test_compose_builds_resolve_to_declared_contexts_and_dockerfiles(
-        self,
-    ) -> None:
-        expected = {
-            "web": (".", "deploy/docker/web/Dockerfile"),
-            "web-nginx": (".", "deploy/docker/web-nginx/Dockerfile"),
-        }
-        actual = compose_builds((ROOT / WEBSITE_FIXTURE).read_text())
-        self.assertEqual(expected, actual)
-        for context, dockerfile in actual.values():
-            self.assertTrue((ROOT / context / dockerfile).is_file())
 
     def test_local_copy_sources_exist_in_each_actual_build_context(
         self,

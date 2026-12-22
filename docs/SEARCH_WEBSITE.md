@@ -16,7 +16,7 @@ See the [browser HTTP contract](#browser-http-contract) for request bodies.
 | Use | Entry point and prerequisites |
 |---|---|
 | Private trial of the full product | Follow the [k3s operations guide](guide/operations.md#k3s-offline-prep) to prepare the host, models, catalog, and office route. |
-| Frontend development | Run the [website fixtures](#website-fixtures). |
+| Frontend development | Run the [website tests](#website-tests). |
 | Office HTTPS | The [VM edge](guide/operations.md#office-edge-tls) connects to the public entry on the host and follows the active release. |
 
 The [k3s operations guide](guide/operations.md#k3s-recovery) covers recovery
@@ -24,13 +24,12 @@ and handoff.
 The optional [public entry](development/PUBLIC_ACCESS.md) manages visitor
 verification and quotas.
 
-## Website fixtures
+## Website tests
 
 From the repository root, run
-`python3 -B -m pytest tests/website_backend/test_website_deploy.py -m web_contract` to check
-the frontend configuration contract without containers. In an isolated
-development environment, `make test-web` runs the website suites with the
-[website fixture assets](../tests/fixtures/website/). Use the reviewed
+`make test TESTS=tests/website_backend` to check the website backend and its
+configuration without containers. The `private-website-*` CI jobs run
+`scripts/ci/test-search-web.sh`, which needs Docker. Use the reviewed
 [k3s deployment](guide/operations.md#k3s-offline-prep) for a site.
 
 ## Browser acceptance for the standalone frontend
@@ -62,14 +61,14 @@ screenshots and the browser acceptance record.
 
 ## Website backend configuration
 
-[WebSettings](../search/web/upstream.py) validates the settings. The deployment
-and the website fixtures supply these settings.
+[WebSettings](../search/web/upstream.py) validates the settings. The
+[k3s chart](../deploy/k3s/chart/workloads.yaml) supplies these settings.
 
 | Setting | Contract |
 |---|---|
 | `WEB_ORIGIN` | Exact origin without credentials, path, query, or fragment. Outer entries may use HTTPS. By default, HTTP accepts only `127.0.0.1`. Explicit `intranet-http` mode also accepts an approved RFC1918 IPv4 address and dedicated port. |
-| `WEB_UPSTREAM` | Fixed private API origin without path, credentials, query, or fragment. HTTPS is required except for the exact Conversation API service origin on its shared Docker network. |
-| `WEB_UPSTREAM_CA_FILE` | Optional absolute CA file path inside the container, for HTTPS upstreams only. The website fixture mounts it at `/run/certs/upstream-ca.pem`. |
+| `WEB_UPSTREAM` | Fixed private API origin without path, credentials, query, or fragment. HTTPS is required except for the exact Conversation API service origin on the private network. |
+| `WEB_UPSTREAM_CA_FILE` | Optional absolute CA file path inside the container, for HTTPS upstreams only. |
 | `/run/secrets/api_key` | BFF service key for `/v1/turn`, mounted read-only. Follow [private key file validation](../search/secrets.py). Keep the key on the backend. |
 | `SOURCE_REVISION` | The image records the BFF source revision for private release probes. |
 | `WEB_EDGE_SECRET_FILE` | Optional public entry identity verification. When enabled, verify the entry subject and edge key and bind the session to the visitor identity. The public entry flow manages this setting. |
@@ -275,13 +274,13 @@ logs contain only request ID, method, status, and duration. Uvicorn access
 logs are disabled. Keep IP addresses, input, URL arguments, Authorization,
 and session tokens out of new logging.
 
-| Website fixture service | GPU | CPU limit | RAM limit |
+| Website service | GPU | CPU limit | RAM limit |
 |---|---:|---:|---:|
 | Django BFF | 0 | 1 core | 512 MiB |
 | Website Nginx and React static files | 0 | 0.5 cores | 64 MiB |
 
-These are the website fixture container limits. The backend runtime
-manages model and retrieval resources. The website excludes arbitrary
+These are the limits in the k3s chart. The backend runtime manages model and
+retrieval resources. The website excludes arbitrary
 tools and SQL, questions over PDF or CSV file contents, and spatial
 distance filtering. OpenSearch applies time and format conditions before
 selecting candidates. The private API returns `filter_scope` as
@@ -289,9 +288,9 @@ selecting candidates. The private API returns `filter_scope` as
 metadata. An empty candidate set does not rule out matches elsewhere in
 the catalog. See the [private API contract](API.md).
 
-After changing the website, run `make test-web` for the HTTP contract,
-backend, formatting, build, and browser flows through Nginx, the BFF, and
-the API. By default it runs all website suites. Assess model quality
-separately with real model runs. See the [search guide](guide/using-search.md)
+After changing the website, run `make test TESTS=tests/website_backend` for the
+HTTP contract and backend, and the `web-static` lane for formatting and build.
+CI runs the browser flows through Nginx, the BFF, and the API. Assess model
+quality separately with real model runs. See the [search guide](guide/using-search.md)
 for scope and dates and the [interaction design](SEARCH_WEBSITE_UX.md) for
 website behavior.

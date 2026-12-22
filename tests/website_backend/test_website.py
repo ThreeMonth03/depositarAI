@@ -23,7 +23,6 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 import httpx
-import pytest
 
 from search import eligibility
 from search.api.conversation.app import create_app as create_api
@@ -94,8 +93,6 @@ from tests.support.web_support import (
 from tests.support.web_support import (
     plain_search,
 )
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class PublicReplyUpstream(FakeUpstream):
@@ -3660,78 +3657,25 @@ class WebsiteRouteTests(unittest.TestCase):
             },
         )
 
-    def test_access_projects_only_unexpired_notices_without_changing_access(
-        self,
-    ):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            notice_root = root / site_notice.DIRECTORY
-            settings = replace(SETTINGS, notice_root=notice_root)
-            client = ASGITestClient(create_app(settings, FakeUpstream()))
-            self.addCleanup(client.close)
-            headers = {"X-Depositar-Access-Version": "3"}
-            baseline = self.client.get("/api/access", headers=headers).json()
-
-            def access(notice=None):
-                response = client.get("/api/access", headers=headers)
-                self.assertEqual(200, response.status_code)
-                expected = (
-                    baseline
-                    if notice is None
-                    else {
-                        **baseline,
-                        "site_notice": notice,
-                    }
-                )
-                self.assertEqual(expected, response.json())
-
-            with patch.object(
-                site_notice, "datetime", wraps=datetime
-            ) as clock:
-                clock.now.return_value = datetime(
-                    2030, 1, 15, 12, tzinfo=timezone.utc
-                )
-                access()
-                options = SimpleNamespace(
-                    notice_action="set",
-                    start="2030-01-15T13:00:00Z",
-                    end="2030-01-15T14:00:00Z",
-                    kind="degraded",
-                    text="搜尋回應可能較慢。",
-                )
-                notice = site_notice.command(root, options)["notice"]
-                access(notice)
-                clock.now.return_value = datetime(
-                    2030, 1, 15, 14, tzinfo=timezone.utc
-                )
-                access()
-                file = notice_root / site_notice.FILENAME
-                file.write_bytes(b"{")
-                access()
-                options.notice_action = "clear"
-                site_notice.command(root, options)
-                access()
-
     def test_access_reloads_kubelet_projected_notice(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        projected = root / "projected"
-        projected.mkdir()
+        projected = Path(self.enterContext(tempfile.TemporaryDirectory()))
         key = projected / site_notice.FILENAME
         data = projected / "..data"
         key.symlink_to(Path(data.name) / key.name)
-        settings = replace(
-            SETTINGS, notice_root=root, projected_notice_root=projected
-        )
+        settings = replace(SETTINGS, projected_notice_root=projected)
         client = ASGITestClient(create_app(settings, FakeUpstream()))
         self.addCleanup(client.close)
+        headers = {"X-Depositar-Access-Version": "3"}
+        baseline = self.client.get("/api/access", headers=headers).json()
 
         def access():
-            response = client.get(
-                "/api/access", headers={"X-Depositar-Access-Version": "3"}
-            )
+            response = client.get("/api/access", headers=headers)
             self.assertEqual(response.status_code, 200)
             self.assertIn("no-store", response.headers["cache-control"])
-            return response.json().get("site_notice")
+            value = response.json()
+            shown = value.pop("site_notice", None)
+            self.assertEqual(baseline, value)
+            return shown
 
         def project(generation, payload):
             directory = projected / generation
@@ -3765,6 +3709,8 @@ class WebsiteRouteTests(unittest.TestCase):
         project(
             "..four", json.dumps(notice | {"text": "<b>維護</b>"}).encode()
         )
+        self.assertIsNone(access())
+        project("..broken", b"{")
         self.assertIsNone(access())
         project("..five", json.dumps(notice).encode())
         self.assertEqual(notice, access())

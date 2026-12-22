@@ -3,12 +3,14 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from contextlib import nullcontext
 from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -23,7 +25,6 @@ from scripts.ci import (
 )
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
 ROOT = repository_root()
 # Start above zero and exceed the lane limit, as a host's CI slice can.
 CPUS = list(range(4, 12))
@@ -68,27 +69,7 @@ def checkout(tmp_path):
     [
         ("docs/guide/example.md", False, [], {"docs"}),
         ("web/src/App.tsx", True, ["scan-web"], set()),
-        (
-            "tests/integration/public_entry/test_product_health_alerts.py",
-            True,
-            [],
-            {
-                "observability-lint",
-                "observability-chart",
-                "observability-offline",
-            },
-        ),
-        (
-            "dependencies/uv.lock",
-            True,
-            ["scan-conversation-api"],
-            {
-                "docs",
-                "observability-offline",
-                "observability-chart",
-                "observability-lint",
-            },
-        ),
+        ("dependencies/uv.lock", True, ["scan-conversation-api"], {"docs"}),
     ],
 )
 def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
@@ -115,7 +96,10 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
     )
     scope = ci_image_scope.scope(root, base, head, "pull_request")
     local, outcomes = ci_image_dev.plan(scope)
-    assert local["core-unit"]["command"] == "make test"
+    assert (
+        local["core-host"]["command"]
+        == "bash scripts/ci/run-pytest.sh core-host"
+    )
     browser = outcomes["private-website-browser"]
     assert (browser["result"] == "hosted") is website
     assert {
@@ -124,29 +108,20 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         if name in {"scan-web", "scan-conversation-api"}
         and row["result"] == "hosted"
     } == set(scans)
-    filtered = {
-        "docs",
-        "observability-offline",
-        "observability-chart",
-        "observability-lint",
-    }
-    assert local.keys() & filtered == extra
+    assert local.keys() & {"docs"} == extra
     assert {
         "network-probe",
-        "core-source",
         "lint",
+        "secret-scan",
         "web-static",
-        "core-unit",
-        "geo-maintenance",
-        "core-host-tests",
+        "core-host",
+        "core-host-api",
         "core-host-contracts",
-        "core-host-runtime",
-        "search-tests",
+        "k3s-offline",
+        "observability-offline",
     } <= local.keys()
-    assert outcomes["core-host-runtime-docker"]["result"] == "hosted"
-    for stage in ("api-images", "core-api"):
-        assert outcomes[stage]["result"] == "hosted"
-        assert stage not in local
+    assert outcomes["core-api"]["result"] == "hosted"
+    assert "core-api" not in local
 
 
 @pytest.fixture(scope="module")
@@ -165,28 +140,17 @@ def scope_paths():
 
 
 @pytest.mark.parametrize(
-    ("workflow", "event", "path", "expected"),
+    ("event", "path", "expected"),
     [
-        ("docs", "pull_request", "README.md", "false"),
-        ("docs", "pull_request", "docs/guide/new.md", "true"),
-        ("docs", "push", "README.md", "false"),
-        ("docs", "push", "docs/guide/new.md", "true"),
-        ("docs", "push", "scripts/ci/nested/install-new.sh", "false"),
-        ("docs", "push", "scripts/ci/install-new.sh", "true"),
-        ("observability-offline", "pull_request", "README.md", "false"),
-        (
-            "observability-offline",
-            "pull_request",
-            "search/http/new.py",
-            "true",
-        ),
-        ("observability-offline", "workflow_dispatch", "README.md", "true"),
+        ("pull_request", "README.md", "false"),
+        ("pull_request", "docs/guide/new.md", "true"),
+        ("push", "README.md", "false"),
+        ("push", "docs/guide/new.md", "true"),
+        ("push", "scripts/ci/nested/install-new.sh", "false"),
+        ("push", "scripts/ci/install-new.sh", "true"),
     ],
 )
-def test_workflow_scope_step(
-    checkout, scope_paths, workflow, event, path, expected
-):
-    job = "build" if workflow == "docs" else workflow
+def test_docs_scope_step(checkout, scope_paths, event, path, expected):
     root, _ = checkout
     for location in scope_paths:
         destination = root / location
@@ -201,9 +165,9 @@ def test_workflow_scope_step(
     head = commit(root)
 
     definition = yaml.safe_load(
-        (root / ci_image_scope.WORKFLOWS / f"{workflow}.yml").read_text()
+        (root / ci_image_scope.WORKFLOWS / "ci.yml").read_text()
     )
-    steps = definition["jobs"][job]["steps"]
+    steps = definition["jobs"]["docs"]["steps"]
     scope = next(step for step in steps if step.get("id") == "scope")
     output = root / "workflow-output"
     subprocess.run(
@@ -235,11 +199,11 @@ def test_main_push_skips_full_graph_in_manifest(checkout, monkeypatch):
         "python-audit",
         "observability-offline",
         "contribution",
-        "inventory-sarif",
+        "docs",
+        "duplication",
     ):
         assert outcomes[name]["result"] == "skipped"
-    images = {"inventory", "chart-config", "chart-config-gate"}
-    assert set(local) == {"network-probe", "duplication", *images}
+    assert set(local) == {"network-probe", "inventory", "chart-config"}
 
 
 def test_nightly_selects_full_inventory_without_source_changes(checkout):
@@ -255,7 +219,7 @@ def test_nightly_selects_full_inventory_without_source_changes(checkout):
     assert outcomes["private-website-browser"]["result"] == "hosted"
     assert outcomes["python-audit"]["result"] == "hosted"
     assert outcomes["verify-main-tree"]["result"] == "skipped"
-    assert {"lint", "core-unit", "observability-offline"} <= local.keys()
+    assert {"lint", "core-host", "observability-offline"} <= local.keys()
 
 
 def test_divergent_main_push_selects_full_graph(checkout, monkeypatch):
@@ -264,7 +228,7 @@ def test_divergent_main_push_selects_full_graph(checkout, monkeypatch):
     local, outcomes = ci_image_dev.plan(
         ci_image_scope.scope(root, base, base, "push")
     )
-    assert {"lint", "core-unit", "observability-offline"} <= local.keys()
+    assert {"lint", "core-host", "observability-offline"} <= local.keys()
     assert outcomes["verify-main-tree"]["result"] == "hosted"
     assert outcomes["python-audit"]["result"] == "hosted"
     assert outcomes["private-website-browser"]["result"] == "hosted"
@@ -295,7 +259,7 @@ def test_ready_and_push_keep_affected_container_lanes(
     for name in ("private-website-browser", "core-api"):
         assert outcomes[name]["result"] == ("hosted" if ready else "skipped")
         assert name not in local
-    assert ("inventory-sarif" in local) is ready
+    assert ("duplication" in local) is ready
     assert outcomes["verify-main-tree"]["result"] == (
         "skipped" if ready else "hosted"
     )
@@ -328,16 +292,15 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     ("lanes", "message"),
     [
         ("lint bogus", "unknown lane 'bogus'"),
-        ("api-images", "hosted-only lane 'api-images'"),
-        ("validate", "hosted-only lane 'validate'"),
-        ("python-coverage", "lane 'python-coverage' requires: core-"),
+        ("core-api", "'core-api': needs Docker; set CI_DEV_DOCKER=1"),
+        ("release-select", "hosted-only lane 'release-select'"),
         (
-            "lint $(shell touch make-evaluated) `touch shell-evaluated`; &",
-            "unknown lane '$(shell'",
+            "lint $(touch evaluated) `touch evaluated`; &",
+            "unknown lane '$(touch'",
         ),
     ],
 )
-def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
+def test_bad_lanes_fail_before_docker(checkout, lanes, message):
     root, base = checkout
     git_dir = root / ".git"
     bin_dir = git_dir / "bin"
@@ -354,11 +317,12 @@ def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
         for executable in (bin_dir / "python3", newer):
             executable.chmod(0o700)
     result = subprocess.run(
-        ["make", "-f", str(ROOT / "Makefile"), "ci-dev", f"LANES={lanes}"],
+        ["bash", str(ROOT / "scripts/ci/ci-image.sh"), "dev"],
         cwd=root,
         env={
             **os.environ,
             "PATH": f"{path}:{os.environ['PATH']}",
+            "LANES": lanes,
             "CI_DEV_BASE": base,
             "CI_DEV_SLOT_DIR": str(git_dir / "ci-slots"),
         },
@@ -367,10 +331,8 @@ def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
         check=False,
     )
     assert not (git_dir / "docker-called").exists()
-    assert not (root / "make-evaluated").exists()
-    assert not (root / "shell-evaluated").exists()
+    assert not (root / "evaluated").exists()
     assert result.returncode == 2
-    assert "Error 2" in result.stderr
     assert message in result.stderr
     names = result.stderr.split("Locally runnable lanes: ")[1].splitlines()[0]
     jobs = ci_job.manifest(root)
@@ -385,8 +347,36 @@ def test_requested_lanes_run_once_and_cannot_disappear():
     names = ci_image_dev.requested_lanes(ROOT, " lint  public-diff lint ")
     assert names == ["lint", "public-diff"]
     checks = {"lint": {"container": False}}
-    with pytest.raises(KeyError, match="public-diff"):
+    with pytest.raises(ValueError, match="public-diff"):
         ci_image_dev.plan({"checks": checks}, names)
+
+
+def test_a_requested_lane_brings_the_lanes_it_needs():
+    checks = {"tests": {}, "report": {"needs": ["tests"]}}
+    local, _ = ci_image_dev.plan({"checks": checks}, ["report"])
+    assert local.keys() == {"network-probe", "report", "tests"}
+    del checks["tests"]
+    with pytest.raises(
+        ValueError, match="no check in this commit for 'tests'"
+    ):
+        ci_image_dev.plan({"checks": checks}, ["report"])
+
+
+def test_an_interrupted_run_removes_its_containers(tmp_path, monkeypatch):
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\necho "$@" >> "$0.log"\necho lane\n')
+    docker.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setattr(ci_image_dev, "STOPPING", Event())
+    with pytest.raises(SystemExit) as stopped:
+        ci_image_dev.stop_lanes(signal.SIGTERM, None)
+    assert stopped.value.code == 143
+    find = f"ps --quiet --filter label={ci_image_dev.RUN_LABEL}\n"
+    log = docker.with_suffix(".log").read_text()
+    assert log == find + "rm --force lane\n"
+    paths = (tmp_path, tmp_path, tmp_path)
+    with pytest.raises(InterruptedError):
+        ci_image_dev.container_command(*paths, "image", "lint", ["true"])
 
 
 @pytest.mark.parametrize(
@@ -449,7 +439,7 @@ def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
 def test_observability_lane_runs_shared_suite_with_frozen_assets():
     jobs = ci_job.manifest(ROOT)
     command = ci_image_dev.lane_command(
-        ROOT, "observability-offline", jobs["observability-offline"]
+        "observability-offline", jobs["observability-offline"]
     )
     assert command == [
         "bash",
@@ -459,20 +449,30 @@ def test_observability_lane_runs_shared_suite_with_frozen_assets():
     ]
 
 
-def test_core_unit_lane_uses_make_with_local_scratch(checkout):
+def test_core_host_lane_uses_local_scratch(checkout):
     root, _ = checkout
     jobs = ci_job.manifest(root)
-    command = ci_image_dev.lane_command(root, "core-unit", jobs["core-unit"])
-    assert command == ["bash", "scripts/ci/ci.sh", "--local", "core-unit"]
-    assert not ci_image.container_lane("core-unit")
+    command = ci_image_dev.lane_command("core-host", jobs["core-host"])
+    assert command == ["bash", "scripts/ci/ci.sh", "--local", "core-host"]
     scratch = root / "scratch"
     scratch.mkdir()
+    report = {"base": "", "commit": "", "event": ""}
     args = ci_image_dev.container_command(
-        root, root / "env", scratch, "image", "core-unit", command
+        *(root, root / "env", scratch, "image", "core-host", command),
+        temporary=scratch,
+        extra_env=ci_image_dev.check_environment(report),
     )
     assert f"--cgroup-parent={ci_image.CI_SLICE}" in args
+    assert args[args.index("--label") + 1] == ci_image_dev.RUN_LABEL
     assert "--cpuset-cpus" not in args
-    assert f"type=bind,src={scratch / 'core-unit-tmp'},dst=/tmp" in args
+    assert f"type=bind,src={scratch},dst=/tmp" in args
+    assert args[args.index("--network") + 1] == "none"
+    # The variables that GitHub sets for every step. Tests detect a hosted run
+    # by GITHUB_ACTIONS.
+    values = dict(item.split("=", 1) for item in args if "=" in item)
+    names = ("CI", "GITHUB_ACTIONS", "GITHUB_WORKSPACE", "RUNNER_TEMP", "HOME")
+    expected = ["true", None, str(root), str(scratch), ci_image_dev.CI_HOME]
+    assert [values.get(name) for name in names] == expected
 
 
 @pytest.mark.parametrize("requested", [[], ["lint", "public-diff"]])
@@ -483,7 +483,7 @@ def test_dev_dispatch_preserves_container_and_slot_settings(
     selection = {
         "checks": {
             name: {**jobs[name], "selected": name != "public-diff"}
-            for name in ("lint", "public-diff", "core-source")
+            for name in ("lint", "public-diff", "secret-scan")
         },
         "accounts": {"passwd": "", "group": ""},
         "cpu_affinity": CPUS,
@@ -501,7 +501,7 @@ def test_dev_dispatch_preserves_container_and_slot_settings(
         )
         == 0
     )
-    expected = set(requested or ["lint", "core-source"])
+    expected = set(requested or ["lint", "secret-scan"])
     commands = [call.args[0] for call in run.call_args_list]
     assert commands[0][-1] == ci_image.NETWORK_PROBE_TARGET
     assert {argv[-1] for argv in commands[1:]} == expected
@@ -548,7 +548,6 @@ def test_ready_lanes_start_by_duration_and_manifest_order(
     }
     selection = {
         "checks": checks,
-        "skipped_images": [],
         "accounts": {},
         "cpu_affinity": CPUS,
     }
@@ -587,7 +586,7 @@ def test_ready_lanes_start_by_duration_and_manifest_order(
 
 
 @pytest.mark.parametrize(
-    "failed_lane", [None, "python-coverage", "core-host-runtime"]
+    "failed_lane", [None, "python-coverage", "k3s-offline"]
 )
 def test_local_gate_receipt_waits_for_measured_lanes(
     tmp_path, monkeypatch, failed_lane
@@ -596,12 +595,10 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     jobs = ci_job.manifest(ROOT)
     producers = jobs[coverage]["needs"]
     assert set(producers) == {
-        "core-unit",
-        "geo-maintenance",
-        "core-host-tests",
+        "core-host",
+        "core-host-api",
         "core-host-contracts",
-        "core-host-runtime",
-        "python-coverage-tests",
+        "k3s-offline",
     }
     selected = {
         name: {**jobs[name], "selected": True}
@@ -609,7 +606,6 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     }
     selection = {
         "checks": selected,
-        "skipped_images": [],
         "accounts": {},
         "cpu_affinity": CPUS,
     }
@@ -626,11 +622,9 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     def command(_checkout, _env, scratch, _image, name, argv, **options):
         env = options["extra_env"]
         assert env["BASE_SHA"] == revision["base"]
-        if name in ci_image_dev.PARALLEL_PYTEST:
-            assert env["PYTEST_WORKERS"] == "2"
+        if name in producers:
             assert env["CI_WORKER_BUDGET"] == str(scratch / "workers")
         else:
-            assert "PYTEST_WORKERS" not in env
             assert "CI_WORKER_BUDGET" not in env
         if name in producers:
             file = Path(env["COVERAGE_FILE"])
@@ -766,14 +760,13 @@ def test_ci_dev_reports_a_pull_timeout(monkeypatch, capsys):
 
 
 def test_local_receipt_uses_recorded_dispatch_evidence(tmp_path, monkeypatch):
-    name = "inventory-sarif"
+    name = "duplication"
     job = ci_job.manifest(ROOT)[name]
     monkeypatch.setattr(
         ci_image_dev,
         "select",
         lambda *_: {
             "checks": {name: {**job, "selected": True}},
-            "skipped_images": ["web"],
             "accounts": {},
             "cpu_affinity": CPUS,
         },
@@ -790,7 +783,6 @@ def test_local_receipt_uses_recorded_dispatch_evidence(tmp_path, monkeypatch):
     def command(_checkout, _env, _scratch, _image, check_id, argv, **options):
         if check_id == name:
             env = options["extra_env"]
-            assert json.loads(env["CI_SKIPPED_IMAGES"]) == ["web"]
             assert env["CI_ENVIRONMENT_KEY"] == invocation["environment_key"]
             evidence = Path(env["CI_INVOCATION_DIR"]) / f"{name}.json"
             evidence.write_text(json.dumps(invocation))

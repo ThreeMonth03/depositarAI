@@ -13,8 +13,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import pytest
-
 from search.api import worker
 from search.api.shared import backend_contract
 from search.api.shared.backend import (
@@ -26,8 +24,6 @@ from search.api.shared.backend import (
 from search.api.shared.stages import capture_stages
 from search.reranker import contract, model, server
 from search.reranker.server import InferenceSlot, Server
-
-pytestmark = [pytest.mark.integration, pytest.mark.host_search]
 
 
 class ContractTests(unittest.TestCase):
@@ -646,11 +642,10 @@ class APIClientTests(unittest.IsolatedAsyncioTestCase):
         return await RerankingBackend().call("rerank", self.payload, 5)
 
     async def test_ranker_receives_the_backend_deadline(self):
-        started = time.monotonic()
         await RerankingBackend().call("rerank", self.payload, 1)
         deadline = self.ranker._score_batch.call_args.args[2]
         self.assertIsNotNone(deadline)
-        self.assertLessEqual(deadline, started + 1.05)
+        self.assertLessEqual(deadline, time.monotonic() + 1)
 
     async def test_ranking_crosses_the_backend_boundary(self):
         observed_prompt = "e" * 64

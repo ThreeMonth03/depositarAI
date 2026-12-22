@@ -136,6 +136,7 @@ bundle can include.
 | --- | --- |
 | [deploy/systemd/depositarai-k3s-refresh.timer](../../deploy/systemd/depositarai-k3s-refresh.timer) | The daily k3s refresh schedule. |
 | [search/operations/deployment/k3s_refresh.py](../../search/operations/deployment/k3s_refresh.py) | `prepare` checks sync changes and verifies a candidate. `promote` switches the serving Service in the quiet window and restores the previous route on failure. |
+| [scripts/operations/heartbeat.py](../../scripts/operations/heartbeat.py) | The two outside checks: the website and the nightly refresh. |
 
 See the [k3s refresh runbook](../guide/operations.md#k3s-refresh-retention).
 

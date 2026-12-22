@@ -8,12 +8,8 @@ import subprocess
 import sys
 import unittest
 
-import pytest
-
 from search.operations.catalog import backend
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.unit
 
 ROOT = repository_root()
 

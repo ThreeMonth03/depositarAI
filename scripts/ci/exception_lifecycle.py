@@ -25,6 +25,7 @@ from scripts.ci import (
     image_python_lock,
     public_text,
     python_audit,
+    secret_scan,
 )
 from scripts.ci.duplication import renamed_paths
 from scripts.ci.exception_debt import (
@@ -52,7 +53,6 @@ from scripts.ci.exception_registry import (
     source_review,
     temporary,
 )
-from search.operations.shared import source_artifact
 
 WILDCARD = re.compile(r"[*?\[\]{}|]")
 INLINE = re.compile(
@@ -202,6 +202,13 @@ def audit_entries(
         yield entry
 
 
+# GitHub runs these checks itself, so make ci-dev cannot repeat them.
+PLATFORM_ACTIONS = {
+    "dependency-review": "uses: actions/dependency-review-action@",
+    "publish": "uses: github/codeql-action/upload-sarif@",
+}
+
+
 def platform_entries(
     repo: Repository,
     source: Source,
@@ -209,13 +216,17 @@ def platform_entries(
     strict: bool,
     base: str | None,
 ) -> Iterator[Entry]:
-    jobs = tomllib.loads(repo.text(source.path))["jobs"]
-    expected = {"codeql-default", "dependency-review", "publish"}
+    workflows = "".join(
+        repo.text(path)
+        for path in repo.paths
+        if path.startswith(".github/workflows/")
+    )
+    expected = {"codeql-default", *PLATFORM_ACTIONS}
     require(source.reviews.keys() == expected, "review each platform check")
     previous = previous_reviews(repo, base, source.name)
     for key, review in source.reviews.items():
-        if key != "codeql-default":
-            require("hosted" in jobs[key], f"{key}: no hosted exception")
+        action = PLATFORM_ACTIONS.get(key, "")
+        require(action in workflows, f"{key}: no workflow uses it; remove it")
         row = {**review, "issue": source.issue}
         yield temporary(key, row, today, strict=strict)
         check_renewal(row, previous.get(key, {}))
@@ -274,7 +285,7 @@ def public_text_entries(repo: Repository, source: Source) -> Iterator[Entry]:
 def gitleaks_entries(repo: Repository, source: Source) -> Iterator[Entry]:
     # The native validator checks the reason code, historical object, path and
     # exact line. A review of an old commit remains valid after a source edit.
-    entries, _ = source_artifact._reviewed_entries(
+    entries, _ = secret_scan._reviewed_entries(
         repo.root,
         "HEAD",
         {source.path},
@@ -845,7 +856,7 @@ def collect(
             OSError,
             TypeError,
             subprocess.SubprocessError,
-            source_artifact.ArtifactError,
+            secret_scan.ScanError,
             yaml.YAMLError,
         ):
             errors.append(f"{source.name}: invalid or stale source; review it")

@@ -10,8 +10,8 @@ from urllib.parse import quote, urlencode
 import pytest
 
 from scripts.ci import verify_main_tree
+from scripts.ci.main_workflows import FULL_PUSH_GATES
 
-pytestmark = pytest.mark.unit
 MERGE = "a" * 40
 HEAD = "b" * 40
 TREE = "c" * 40
@@ -32,12 +32,10 @@ HEAD_COMMIT = f"git/commits/{HEAD}"
 MERGE_REF = f"git/commits/{TESTED}"
 COMPARE = f"compare/{BASE}...{MERGE}?per_page=1"
 LOG = f"T ##[group]Run bash scripts/ci/ci.sh\nT   EXPECTED_SHA: {TESTED}\n"
-CORE = ("validate", "private-website")
+CORE = ("validate", *sorted(FULL_PUSH_GATES["ci.yml"] - {"validate"}))
 # The jobs that a light push run skips in the other workflows.
 OTHER_GATES = {
     43: ("container-images", "Container image security"),
-    44: ("dependency-security", "Python lock audit"),
-    45: ("observability-offline", "observability-offline"),
 }
 
 

@@ -3,7 +3,6 @@
 import io
 import json
 import subprocess
-import sys
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -12,12 +11,6 @@ from unittest.mock import patch
 
 from search.operations.deployment import k3s_affinity as affinity
 from search.operations.deployment import k3s_preflight as preflight
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 
 class PodAffinityTests(unittest.TestCase):

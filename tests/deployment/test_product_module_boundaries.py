@@ -11,16 +11,12 @@ import unittest
 from pathlib import Path
 from urllib.parse import unquote
 
-import pytest
-
 from scripts.ci.source_imports import (
     dependencies,
     from_import_module,
     module_context,
     source_dependencies,
 )
-
-pytestmark = pytest.mark.integration
 
 ROOT = next(
     parent
@@ -91,7 +87,6 @@ K3S_ENTRY_POINTS = (
     (
         "k3s refresh timer and rollback",
         (
-            "scripts/k3s_refresh.py",
             "search/operations/deployment/k3s_refresh.py",
             "search/operations/refresh_policy.py",
         ),
@@ -99,10 +94,7 @@ K3S_ENTRY_POINTS = (
     ),
     (
         "k3s visibility timer and withdrawal",
-        (
-            "scripts/k3s_visibility.py",
-            "search/operations/deployment/k3s_visibility.py",
-        ),
+        ("search/operations/deployment/k3s_visibility.py",),
         (),
     ),
     (
@@ -119,14 +111,8 @@ K3S_ENTRY_POINTS = (
 
 # Public-entry assets and the office VM have later cutovers.
 COMPOSE_OPERATOR_MODULES = (
-    "search.operations.deployment.edge_tls_config",
-    "search.operations.deployment.inference",
     "search.operations.deployment.public_entry.profile",
-    "search.operations.deployment.runtime_docker",
-    "search.operations.doctor",
     "search.operations.lifecycle",
-    "search.operations.local_status",
-    "search.operations.model_volume",
     "search.operations.state",
 )
 
@@ -538,8 +524,6 @@ class K3sEntryPointBoundaryTests(unittest.TestCase):
         )
         forbidden = COMPOSE_OPERATOR_MODULES + (
             "search.operations.catalog.backend",
-            "search.operations.deployment.images",
-            "search.operations.deployment.source_bundle",
         )
         self.assertEqual([], compose_import_chains(sources, forbidden))
 
@@ -615,147 +599,6 @@ class HostToolBoundaryTests(unittest.TestCase):
                 self.assertEqual(0, completed.returncode, completed.stderr)
                 self.assertEqual("", completed.stdout)
                 self.assertEqual("", completed.stderr)
-
-
-class RuntimeDockerBoundaryTests(unittest.TestCase):
-    def test_runtime_client_does_not_import_reverse_orchestration_or_models(
-        self,
-    ):
-        forbidden = (
-            "search.operations.deployment.inference",
-            "search.operations.lifecycle",
-            "search.operations.doctor",
-            "search.operations.models.preparation",
-            "scripts.search_model_source",
-            "search.api",
-            "search.planning.model",
-            "search.scope",
-            "search.reranker",
-            "search.evaluation",
-            "torch",
-            "transformers",
-        )
-        for source in (
-            "import torch",
-            "from transformers import AutoModel",
-            "def later():\n    import torch",
-        ):
-            with self.subTest(source=source):
-                self.assertTrue(
-                    forbidden_dependencies(
-                        dependencies(
-                            ast.parse(source), "search.operations.deployment"
-                        ),
-                        forbidden,
-                    )
-                )
-        self.assertEqual(
-            [],
-            forbidden_dependencies(
-                source_dependencies(
-                    ROOT / "search/operations/deployment/runtime_docker.py"
-                ),
-                forbidden,
-            ),
-        )
-
-    def test_client_parser_rejects_legacy_aliases_and_allows_builds(
-        self,
-    ):
-        package = "search.operations.deployment"
-        forbidden = (package + ".inference._Docker",)
-        for source in (
-            "import search.operations.deployment.inference\n"
-            "client = search.operations.deployment.inference._Docker",
-            "from . import inference as legacy\nclient = legacy._Docker",
-            "from .inference import _Docker as Client",
-            "def later():\n    from . import inference as legacy\n"
-            "    return legacy._Docker",
-        ):
-            with self.subTest(source=source):
-                tree = ast.parse(source)
-                found = dependencies(tree, package) | imported_attributes(
-                    tree, package
-                )
-                self.assertTrue(forbidden_dependencies(found, forbidden))
-        tree = ast.parse("from .images import build\nclient = build._Docker")
-        found = dependencies(tree, package) | imported_attributes(
-            tree, package
-        )
-        self.assertEqual([], forbidden_dependencies(found, forbidden))
-
-    def test_external_runtime_controllers_use_canonical_client(self):
-        for name in ("inference",):
-            relative = Path(f"search/operations/deployment/{name}.py")
-            _, package = module_context(relative)
-            tree = ast.parse((ROOT / relative).read_text(encoding="utf-8"))
-            imports = dependencies(tree, package)
-            references = imports | imported_attributes(tree, package)
-            with self.subTest(controller=name):
-                self.assertEqual(
-                    [],
-                    forbidden_dependencies(
-                        references,
-                        ("search.operations.deployment.inference._Docker",),
-                    ),
-                )
-                self.assertIn(
-                    "search.operations.deployment.runtime_docker", imports
-                )
-
-
-class ImageAuthorityBoundaryTests(unittest.TestCase):
-    def test_completed_image_reader_does_not_import_controllers_or_models(
-        self,
-    ):
-        package = "search.operations.deployment"
-        forbidden = tuple(package + "." + name for name in ("inference",)) + (
-            "search.operations.lifecycle",
-            "search.operations.doctor",
-            "search.operations.models.preparation",
-            "scripts.search_model_source",
-            "search.api",
-            "search.planning.model",
-            "search.scope",
-            "search.reranker",
-            "search.evaluation",
-            "torch",
-            "transformers",
-        )
-        self.assertEqual(
-            [],
-            forbidden_dependencies(
-                source_dependencies(
-                    ROOT / "search/operations/deployment/images/authority.py"
-                ),
-                forbidden,
-            ),
-        )
-
-    def test_image_reader_parser_resolves_legacy_and_canonical_aliases(self):
-        package = "search.operations.deployment"
-        legacy = package + ".inference._image_authority"
-        for source in (
-            "from . import inference as old\nreader = old._image_authority",
-            "from .inference import _image_authority as reader",
-            "def later():\n"
-            "    import search.operations.deployment.inference as old\n"
-            "    return old._image_authority",
-        ):
-            with self.subTest(source=source):
-                tree = ast.parse(source)
-                found = dependencies(tree, package) | imported_attributes(
-                    tree, package
-                )
-                self.assertIn(legacy, found)
-        tree = ast.parse(
-            "from .images import authority as image_evidence\n"
-            "image_evidence.read_completed_images(config, store, plan)"
-        )
-        self.assertIn(
-            package + ".images.authority.read_completed_images",
-            imported_attributes(tree, package),
-        )
 
 
 class RetiredPackageBoundaryTests(unittest.TestCase):

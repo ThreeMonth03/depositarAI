@@ -8,13 +8,18 @@ case $command in
     ;;
   'git merge-base --is-ancestor HEAD origin/main') exit "${NOT_ON_MAIN:-0}" ;;
   'git rev-parse HEAD') echo "${REVISION:?}" ;;
+  'git archive '*) tar -c -T /dev/null ;;
   *image_registry)
     echo '{"images": {"web": "web@sha256:new", "reranker": "reranker@sha256:same"}}'
     exit "${NOT_PUBLISHED:-0}"
     ;;
   'helm get values '*)
-    [[ -z ${NOT_INSTALLED-} ]] || exit 1
-    printf '{"images": {%s, %s, %s}}\n' '"web": "web@sha256:old"' \
+    if [[ -n ${NO_VALUES-} ]]; then
+      echo "Error: $NO_VALUES" >&2
+      exit 1
+    fi
+    printf '{"sourceRevision": "%s", "images": {%s, %s, %s, %s}}\n' \
+      "${INSTALLED:?}" '"web": "web@sha256:old"' '"antibot": "old@sha256:pin"' \
       '"reranker": "reranker@sha256:same"' '"office-origin": "own@sha256:pin"'
     ;;
   *--check-refresh-units*) exit "${REFRESH_RUNS:-0}" ;;
@@ -36,6 +41,19 @@ case $command in
     [[ ! -e $COMMAND_LOG.pod ]] || exit "${CLEANUP_FAILS:-0}"
     ;;
   'kubectl wait '*) exit "${PULL_FAILS:-0}" ;;
-  *k3s_release\ shadow*) printf '%s\n' "${K3S_RELEASE_REVISION:-not exported}" ;;
+  *k3s_release\ shadow*)
+    cp -- "${11}" "$COMMAND_LOG.values"
+    printf '%s\n' "${K3S_RELEASE_REVISION-} after ${K3S_INCUMBENT_REVISION-}" \
+      "${KUBECONFIG-}"
+    ;;
+  'id -u') echo "${CALLER_UID:-1000}" ;;
+  *k3s_release_account\ *) PYTHONPATH=$PWD exec "${REAL_PYTHON:?}" "$@" ;;
+  'sudo '*) exec "$@" ;;
+  'stat '*) echo refresh-account ;;
+  'git clone '*) mkdir -p "${4%/*}" && ln -s "$PWD" "$4" ;;
+  'systemd-run '*' --uid='*)
+    while [[ $1 != /bin/bash ]]; do shift; done
+    CREDENTIALS_DIRECTORY=/credentials exec "${@//\$\$/\$}"
+    ;;
   *) ;; # The other commands only have to be logged.
 esac

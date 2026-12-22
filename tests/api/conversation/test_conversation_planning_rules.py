@@ -3,7 +3,6 @@
 import unittest
 from unittest.mock import patch
 
-import pytest
 from pydantic import ValidationError
 
 from search.api.conversation.check import language as language_check
@@ -25,8 +24,6 @@ from tests.support.dataset_fixtures import (
     include,
     report,
 )
-
-pytestmark = pytest.mark.image
 
 TOPIC = "河堤接縫巡查"
 FILE_QUERY = "找可下載 PDF 檔"

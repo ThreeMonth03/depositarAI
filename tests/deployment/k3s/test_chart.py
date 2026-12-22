@@ -5,7 +5,6 @@ import os
 import shlex
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -26,6 +25,7 @@ from search.catalog.index_name import catalog_index
 from search.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from search.operations.deployment import (
     k3s_assets,
+    k3s_certificates,
     k3s_release,
     redis_session_assets,
     tls,
@@ -41,15 +41,8 @@ from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web import site_notice
 from search.web.origin import validate_origin
 
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
-
 ROOT = repository_root()
 DEPLOY = ROOT / "deploy"
-WEBSITE_FIXTURE = ROOT / "tests/fixtures/website/compose.yaml"
 CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
@@ -637,7 +630,12 @@ CONTAINER_MOUNTS = {
     },
     "web-nginx": {
         "config test-gateway-settings": {"/etc/nginx/k3s": None},
-        "secret test-gateway-tls": {"/run/secrets/local-tls": None},
+        "secret test-gateway-tls": files(
+            "/run/secrets/local-tls",
+            "ca.pem",
+            "native-gateway.key",
+            "native-gateway.pem",
+        ),
     },
     "session-redis": {
         "config test-sessions-settings": {"/run/session-store": None},
@@ -1039,10 +1037,7 @@ class HelmTests(unittest.TestCase):
                 )
 
     def test_services_use_the_expected_images_devices_and_mounts(self):
-        from search.operations.deployment.public_entry.profile import (
-            APISIX_IMAGE,
-        )
-        from search.operations.image_recipes import ANUBIS_IMAGE
+        from search.operations.image_recipes import ANUBIS_IMAGE, APISIX_IMAGE
 
         images = {
             **yaml.safe_load(FIXTURE.read_text())["images"],
@@ -1206,9 +1201,7 @@ class HelmTests(unittest.TestCase):
             with self.subTest(option=option):
                 self.assertNotEqual(0, helm("--set", option).returncode)
 
-    def test_external_office_boundary_and_legacy_website_coverage(self):
-        standalone = yaml.safe_load(WEBSITE_FIXTURE.read_text())["services"]
-        self.assertLessEqual(set(standalone), set(self.containers))
+    def test_external_office_boundary(self):
         external = DEPLOY / "edge-tls"
         for name in (
             "vm.compose.json",
@@ -1232,12 +1225,9 @@ class HelmTests(unittest.TestCase):
             "driver": "local",
             "options": {"max-size": "10m", "max-file": "3"},
         }
-        for compose in (WEBSITE_FIXTURE, DEPLOY / "edge-tls/vm.compose.json"):
-            with self.subTest(compose=compose):
-                for service in yaml.safe_load(compose.read_text())[
-                    "services"
-                ].values():
-                    self.assertEqual(service["logging"], expected)
+        office = json.loads((DEPLOY / "edge-tls/vm.compose.json").read_text())
+        for service in office["services"].values():
+            self.assertEqual(service["logging"], expected)
 
     def test_idle_expiry_is_scheduled_independently_of_writers(self):
         units = DEPLOY / "systemd"
@@ -1257,7 +1247,7 @@ class HelmTests(unittest.TestCase):
             (units / "depositarai-trace-expiry.service.example").read_text(),
         )
         self.assertIn(
-            "scripts/search_traces.py prune --root ",
+            "scripts/depositarai.py search-traces prune --root ",
             (units / "depositarai-trace-expiry.service.example").read_text(),
         )
 
@@ -1755,47 +1745,24 @@ class CPUShadowTests(unittest.TestCase):
         self.assertEqual(set(), rolling)
         self.assertEqual({"web", "web-nginx", "public-edge"}, recreated)
 
-    def test_cpu_rehearsal_uses_the_prepared_public_refs(self):
-        images = {
-            name: f"example.test/{name}@sha256:{i:064x}"
-            for i, name in enumerate(
-                (
-                    "public-edge",
-                    "public-entry",
-                    "antibot",
-                    "session-redis",
-                    "quota-redis",
-                ),
-                1,
-            )
+    def test_images_name_only_what_the_chart_reads(self):
+        schema = json.loads((CHART / "values.schema.json").read_text())
+        names = schema["properties"]["images"]["propertyNames"]["enum"]
+        workloads = yaml.safe_load((CHART / "workloads.yaml").read_text())
+        read = {
+            workload.get("imageKey", name)
+            for name, workload in workloads.items()
+            if "image" not in workload
         }
-        refs = [
-            item
-            for name, ref in images.items()
-            for item in ("--set-string", f"images.{name}={ref}")
-        ]
-        shadow = helm("-f", str(CPU_VALUES), *refs)
-        self.assertEqual(0, shadow.returncode, shadow.stderr)
-        containers = {
-            c["name"]: c["image"]
-            for obj in yaml.safe_load_all(shadow.stdout)
-            if obj["kind"] in {"Deployment", "StatefulSet"}
-            for c in obj["spec"]["template"]["spec"]["containers"]
-        }
-        self.assertEqual(images, {name: containers[name] for name in images})
-        ordinary = helm(*refs)
-        self.assertEqual(0, ordinary.returncode, ordinary.stderr)
-        containers = {
-            c["name"]: c["image"]
-            for obj in yaml.safe_load_all(ordinary.stdout)
-            if obj["kind"] in {"Deployment", "StatefulSet"}
-            for c in obj["spec"]["template"]["spec"]["containers"]
-        }
-        self.assertEqual(images["session-redis"], containers["session-redis"])
-        self.assertEqual(images["session-redis"], containers["quota-redis"])
-        self.assertEqual(images["public-edge"], containers["public-edge"])
-        for role in ("antibot", "public-entry"):
-            self.assertNotEqual(images[role], containers[role])
+        self.assertEqual({*read, "office-origin"}, set(names))
+        # A stored digest that no container runs would mislead the operator.
+        for profile in ((), ("-f", str(CPU_VALUES))):
+            for name in ("antibot", "quota-redis"):
+                with self.subTest(name=name, profile=profile):
+                    pin = f"images.{name}=example.test/a@sha256:{'a' * 64}"
+                    result = helm(*profile, "--set-string", pin)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn(name, result.stderr)
 
     def test_cpu_rehearsal_renders_without_an_embedding_manifest(self):
         values = yaml.safe_load(FIXTURE.read_text())
@@ -2027,6 +1994,33 @@ class CutoverChartTests(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stderr)
         return result.stdout
+
+    def test_release_check_names_every_entry_certificate(self):
+        required = k3s_certificates.references(
+            filter(None, yaml.safe_load_all(self.render_office()))
+        )
+        self.assertEqual(
+            {
+                "server.crt",
+                "vm-ca.crt",
+                "office-hop-ca.pem",
+                "office-origin-hop.pem",
+            },
+            required["office-tls"],
+        )
+        self.assertEqual(
+            {
+                "ca.pem",
+                "public-edge.pem",
+                "public-edge-hop.pem",
+                "public-entry.pem",
+                "office-hop-ca.pem",
+            },
+            required["test-entry-tls"],
+        )
+        self.assertEqual(
+            {"ca.pem", "native-gateway.pem"}, required["test-gateway-tls"]
+        )
 
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
         from search.operations.deployment import k3s_refresh

@@ -37,11 +37,6 @@ from search.transport.http import (
     UrllibTransport,
 )
 
-SCOPE_SYSTEM_PROMPT_SHA256 = (
-    "dea6ce9be8f7375f52de1e8f4e859d92e3f13f128dc8eb50606612ba26c6601a"
-)
-
-
 MAX_QUERY_CHARACTERS = 512
 
 

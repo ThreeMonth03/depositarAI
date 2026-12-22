@@ -4,11 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 
-import pytest
-
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 COMMON = ROOT / "scripts/ci/install-common.sh"

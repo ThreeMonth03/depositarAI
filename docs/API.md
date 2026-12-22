@@ -914,13 +914,15 @@ available and falls back to `query`.
 
 ### Test-site overview validation counts
 
-On the test site, identify the `conversation-api` container serving the
-turn and set `api_container` to its name. Test one query at a time. Set
-`start_utc` and `end_utc` to the UTC times immediately before the overview
-request and after its reply, then read the server log for that interval.
+On the test site, set `api_deployment` to the active API Deployment
+(`conversation-api` or `conversation-api-<slot>`) and `SITE_NAMESPACE` to the
+namespace of the site. Test one query at a time. Set `start_utc` to the UTC
+time immediately before the overview request, in RFC 3339 format. Read the
+server log right after the reply.
 
 ```sh
-docker logs --since "$start_utc" --until "$end_utc" "$api_container" 2>&1 \
+kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api_deployment" \
+  --container conversation-api --since-time "$start_utc" \
   | sed -n 's/^[^{]*\({"event":"overview_validation",.*\)$/\1/p'
 ```
 

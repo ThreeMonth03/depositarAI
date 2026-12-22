@@ -8,10 +8,6 @@ import sys
 import unittest
 from pathlib import Path
 
-import pytest
-
-pytestmark = pytest.mark.integration
-
 ROOT = next(
     parent
     for parent in Path(__file__).resolve().parents
@@ -27,8 +23,6 @@ PACKAGE_PATHS = (
     "search/operations",
     "search/operations/catalog",
     "search/operations/deployment",
-    "search/operations/deployment/images",
-    "search/operations/deployment/frontend",
     "search/operations/deployment/public_entry",
     "search/operations/metadata",
     "search/operations/documents",
@@ -39,23 +33,8 @@ PACKAGE_PATHS = (
     "search/api/shared",
 )
 MODULE_MOVES = {
-    "search/operations/deployment/image_authority.py": (
-        "search/operations/deployment/images/authority.py"
-    ),
-    "search/operations/deployment/image_build.py": (
-        "search/operations/deployment/images/build.py"
-    ),
-    "search/operations/deployment/image_staging.py": (
-        "search/operations/deployment/images/staging.py"
-    ),
     "search/operations/deployment/shared_batch_capture.py": (
         "search/quality/capture.py"
-    ),
-    "search/operations/deployment/frontend_policy.py": (
-        "search/operations/deployment/frontend/policy.py"
-    ),
-    "search/operations/deployment/intranet_access.py": (
-        "search/operations/deployment/frontend/access.py"
     ),
     "search/customer_service.py": "search/api/retrieval/results.py",
     "search/customer_service_ollama.py": "search/scope.py",

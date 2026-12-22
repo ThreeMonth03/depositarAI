@@ -19,10 +19,11 @@ from threading import Thread
 
 import pytest
 
-from search.operations.deployment import edge_tls_ssh
+from search.operations.deployment import (
+    edge_tls_ssh,
+    edge_tls_ssh_stdio,
+)
 from search.operations.deployment.edge_tls_assets import ASSETS, LOOPBACK
-
-pytestmark = pytest.mark.integration
 
 SSHD = "/usr/sbin/sshd"
 
@@ -151,7 +152,7 @@ class ReverseSSHTests(unittest.TestCase):
                 f"HOME={self.root}",
                 sys.executable,
                 "-B",
-                str(ASSETS.parents[1] / "scripts/edge_tls_ssh_stdio.py"),
+                edge_tls_ssh_stdio.__file__,
             ]
         )
         (self.root / "outer_keys").write_text(

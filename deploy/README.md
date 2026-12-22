@@ -3,13 +3,12 @@
 Deploy the reviewed release with the [k3s Helm chart](k3s/chart/) and pinned
 image and model digests. Follow the [Helm prerequisites](../docs/guide/operations.md#k3s-offline-prep)
 and keep the [site recovery record](../docs/guide/operations.md#k3s-recovery)
-with the release. The legacy Compose assets below describe the earlier site
-and the isolated development and catalog tooling.
+with the release.
 
 For office HTTPS, follow the
 [VM edge setup](../docs/guide/operations.md#office-edge-tls) to forward traffic
-to the product host. For frontend development, use the
-[website test fixtures](../docs/SEARCH_WEBSITE.md#website-fixtures).
+to the product host. For frontend development, run the
+[website tests](../docs/SEARCH_WEBSITE.md#website-tests).
 
 ## Deployment components
 
@@ -22,13 +21,13 @@ The [k3s chart](k3s/chart/) runs the site. The commands that sync metadata and
 build a catalog read their settings from a product.json file. Start from the
 [example](env/product.example.json).
 
-| Component | Image recipe | Compose and configuration | Operator code |
+| Component | Image recipe | Workload and configuration | Operator code |
 |---|---|---|---|
 | Conversation API | [API Dockerfile](docker/api/Dockerfile) | [k3s chart](k3s/chart/) | [API configuration](../search/api/shared/config.py) |
-| `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | [k3s chart](k3s/chart/) and [website test fixtures](../tests/fixtures/website/) | [validate_search_web.py](../scripts/validate_search_web.py) validates the website fixture |
+| `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | [k3s chart](k3s/chart/) | [WebSettings](../search/web/upstream.py) |
 | `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) | [k3s chart](k3s/chart/) | [Nginx configuration](config/web-nginx/) |
-| Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | [k3s workload](k3s/chart/workloads.yaml) | [Model volume preparation](../search/operations/model_volume.py) |
-| Ollama model service | Pinned upstream image | [k3s workloads](k3s/chart/workloads.yaml), with [model manifests](models/ollama/) | [Model volume preparation](../search/operations/model_volume.py) |
+| Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | [k3s workload](k3s/chart/workloads.yaml) | [Obtain the model files](../docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-the-nvidia-reranker) |
+| Ollama model service | Pinned upstream image | [k3s workloads](k3s/chart/workloads.yaml), with [model manifests](models/ollama/) | [models/preparation.py](../search/operations/models/preparation.py) downloads, copies and checks the model files |
 | OpenSearch | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) and [OpenSearch configuration](config/opensearch/) | [Rebuild from empty storage](../docs/guide/operations.md#k3s-catalog-bootstrap) |
 | Document extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | One-off container job with job arguments and [logging configuration](docker/extractor/log4j2.xml) | [documents/extractor.py](../search/operations/documents/extractor.py) builds and runs extraction |
 | Website session Redis | [Redis Dockerfile](docker/redis/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) | [Redis settings](config/session-redis/) |
@@ -76,5 +75,5 @@ v1.28.1 and v1.29.0. Regenerate public routes when updating the website image.
 
 If the brand icon or name changes, install librsvg's `rsvg-convert` and
 DejaVu Sans. From the repository root, run
-`python3 scripts/generate_social_preview.py` and commit the regenerated
+`python3 scripts/data/generate_social_preview.py` and commit the regenerated
 `web/public/social-preview.png`.

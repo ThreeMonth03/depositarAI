@@ -5,8 +5,6 @@ import unittest
 from collections import deque
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation import engine, worker
 from search.operations.shared.paths import repository_root
 from tests.support.conversation_http import with_slot_reply
@@ -15,8 +13,6 @@ from tests.support.dataset_fixtures import (
     ConversationHTTPFixture,
     browse_bundle,
 )
-
-pytestmark = pytest.mark.image
 
 
 class CapturedPlanHTTPTests(unittest.TestCase):

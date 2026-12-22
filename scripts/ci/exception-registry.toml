@@ -1,7 +1,7 @@
 # Source IDs select readers in exception_lifecycle.py.
 [[source]]
 name = "ci-platform"
-path = "scripts/ci/jobs.toml"
+path = "."
 kind = "temporary risk acceptance"
 issue = 975
 [source.reviews]
@@ -98,8 +98,6 @@ issue = 913
 "search/http/app_events.py BLE001 955c8cd08fb14e8bfb43c87910aa759b9234598d081ebc5dee389b03719e5087" = "Account for event failures and keep draining the queue."
 "search/http/application.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "The ASGI lifespan reports all startup and shutdown failures."
 "search/operations/deployment/k3s_refresh.py BLE001 482b6f054c54ea4a552b1f3e1833bef777a0c1ef2541d5ab952d20f0359d4368" = "The CLI reports unexpected failures with a fixed result schema."
-"search/operations/heartbeat/runner.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Report unexpected heartbeat worker and VM failures with fixed result codes."
-"search/operations/heartbeat/units.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "The remote entry point emits a fixed failure exit message."
 "search/operations/models/preparation.py BLE001 d20ec145e97d1a0d64ab79a4fdcf8e9eb677ff592019e48427168ab49462fc61" = "Deliver resolver failures to the caller waiting on the future."
 "search/quality/capture.py BLE001 433f443501bdcea256e1bc679e8bd9567e2dce982876ab21754e0b9f359d2039" = "Discard partial captures after any failure in the managed block."
 "search/reranker/server.py BLE001 4fa14b16e65eb539053cfd003038bfb4adbe50645601e5fb256c974bf847ee36" = "Return fixed HTTP status and body for unexpected model failures."
@@ -215,29 +213,15 @@ reason = "The checkout action writes only a fixed runner-owned directory to GITH
 ".github/actions/checkout-tests/action.yml github-env 3348c183d9bcde45a90313eef5ee4eeeabcd0253a242d9ffe31b9d1523c96f3e" = 1
 ".github/workflows/ci.yml self-repository 029d2b8b44faa4909a8f4c4f1137826f62a8d6880b9bb22dc02f992c8215efb1" = 1
 ".github/workflows/ci.yml self-repository 7da7708a139615110b7ceb45355e3f5a6f9f6a6cc31908826db25761456c0798" = 1
-".github/workflows/ci.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 2
-".github/workflows/ci.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 2
+".github/workflows/ci.yml self-repository b7187cc3cba3a9938893edaa5dd4a37f7d83235359faca1092c2b48bf85504be" = 2
+".github/workflows/ci.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
+".github/workflows/ci.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
 ".github/workflows/container-images.yml self-repository 7da7708a139615110b7ceb45355e3f5a6f9f6a6cc31908826db25761456c0798" = 1
-".github/workflows/contribution.yml self-repository 029d2b8b44faa4909a8f4c4f1137826f62a8d6880b9bb22dc02f992c8215efb1" = 1
-".github/workflows/contribution.yml self-repository fdbb3553b2a056ab4b653aaf8ccdc2cc40e287ca09c7b23a5c5316ea9fdd65ee" = 1
-".github/workflows/contribution.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
-".github/workflows/dependency-security.yml self-repository 029d2b8b44faa4909a8f4c4f1137826f62a8d6880b9bb22dc02f992c8215efb1" = 1
-".github/workflows/dependency-security.yml self-repository 7da7708a139615110b7ceb45355e3f5a6f9f6a6cc31908826db25761456c0798" = 1
-".github/workflows/dependency-security.yml self-repository fdbb3553b2a056ab4b653aaf8ccdc2cc40e287ca09c7b23a5c5316ea9fdd65ee" = 1
-".github/workflows/dependency-security.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
-".github/workflows/duplication.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
-".github/workflows/exception-review.yml self-repository 029d2b8b44faa4909a8f4c4f1137826f62a8d6880b9bb22dc02f992c8215efb1" = 1
-".github/workflows/exception-review.yml self-repository fdbb3553b2a056ab4b653aaf8ccdc2cc40e287ca09c7b23a5c5316ea9fdd65ee" = 1
-".github/workflows/exception-review.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
-".github/workflows/main-alert.yml dangerous-triggers ed633a69b6e08644860a2f73f49e961deaab1fb997d148e399bd38c1e7b6bd57" = 1
+".github/workflows/issue-reports.yml dangerous-triggers ed633a69b6e08644860a2f73f49e961deaab1fb997d148e399bd38c1e7b6bd57" = 1
 ".github/workflows/main-push.yml self-repository 029d2b8b44faa4909a8f4c4f1137826f62a8d6880b9bb22dc02f992c8215efb1" = 1
 ".github/workflows/main-push.yml self-repository 7da7708a139615110b7ceb45355e3f5a6f9f6a6cc31908826db25761456c0798" = 1
+".github/workflows/main-push.yml self-repository b7187cc3cba3a9938893edaa5dd4a37f7d83235359faca1092c2b48bf85504be" = 1
 ".github/workflows/main-push.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
-".github/workflows/observability-offline.yml self-repository 029d2b8b44faa4909a8f4c4f1137826f62a8d6880b9bb22dc02f992c8215efb1" = 1
-".github/workflows/observability-offline.yml self-repository 7da7708a139615110b7ceb45355e3f5a6f9f6a6cc31908826db25761456c0798" = 1
-".github/workflows/observability-offline.yml self-repository fdbb3553b2a056ab4b653aaf8ccdc2cc40e287ca09c7b23a5c5316ea9fdd65ee" = 2
-".github/workflows/observability-offline.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
-".github/workflows/package.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
 
 [[source]]
 name = "python-version-forks"

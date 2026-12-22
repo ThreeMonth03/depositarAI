@@ -8,8 +8,6 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-import pytest
-
 from search.operations.config import (
     CONFIG_KEYS,
     ProductConfig,
@@ -17,8 +15,6 @@ from search.operations.config import (
     validate_config,
 )
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.unit
 
 ROOT = repository_root()
 PROJECT = "depositar-ai-catalog-" + "a" * 12 + "-" + "b" * 12

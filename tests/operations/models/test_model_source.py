@@ -12,11 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
-
-from scripts import search_model_source as model_source
-
-pytestmark = pytest.mark.unit
+from search.operations.models import model_source
 
 
 class _TrackedCloses:
@@ -135,17 +131,11 @@ class SearchModelSourceTests(unittest.TestCase):
         ):
             yield
 
-    def read(self, **options):
-        """Check one file the way the model cache does."""
+    def read(self, relative="blobs/pinned-artifact"):
+        """Find one file the way the model preparation does."""
         with model_source.open_source_root(self.source) as root:
-            parent, name = root.relative_parent(
-                options.get("relative", self.relative)
-            )
-            model_source._source_file_policy(
-                os.stat(name, dir_fd=parent, follow_symlinks=False),
-                root.uid,
-                options.get("size", len(self.content)),
-            )
+            parent, name = root.relative_parent(relative)
+            return os.stat(name, dir_fd=parent, follow_symlinks=False)
 
     @contextmanager
     def tracked_closes(self, failures):
@@ -298,32 +288,6 @@ class SearchModelSourceTests(unittest.TestCase):
                     folder.mkdir(mode=0o700)
                 folder.rmdir()
                 saved.rename(folder)
-
-    def test_files_keep_their_owner_mode_link_count_and_size(self):
-        duplicate = self.source / "duplicate"
-        with self.shared_metadata():
-            self.read()
-            for mutation in ("group-write", "hardlink", "size"):
-                with self.subTest(mutation=mutation):
-                    size = len(self.content)
-                    if mutation == "group-write":
-                        self.artifact.chmod(0o420)
-                    elif mutation == "hardlink":
-                        os.link(self.artifact, duplicate)
-                    else:
-                        size += 1
-                    with self.assertRaisesRegex(
-                        model_source.ModelSourceError, "file_unsafe"
-                    ):
-                        self.read(size=size)
-                    self.artifact.chmod(0o400)
-                    duplicate.unlink(missing_ok=True)
-            self.artifact.unlink()
-            os.mkfifo(self.artifact, 0o400)
-            with self.assertRaisesRegex(
-                model_source.ModelSourceError, "file_unsafe"
-            ):
-                self.read()
 
     def test_source_and_relative_paths_cannot_follow_links_or_escape(self):
         alias = self.root / "source-alias"

@@ -245,7 +245,9 @@ def scope_errors(project, ruff, paths):
         "basedpyright.strict": typecheck["strict"],
         "coverage.include": tool["coverage"]["report"]["include"],
         "ruff.per-file-ignores": ruff["lint"]["per-file-ignores"],
-        "ruff.per-file-target-version": ruff["per-file-target-version"],
+        "ruff.per-file-target-version": ruff.get(
+            "per-file-target-version", ()
+        ),
     }
     for scope, patterns in scopes.items():
         for pattern in patterns:

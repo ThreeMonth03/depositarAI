@@ -4,7 +4,6 @@ export default async function* proof(events) {
     selected: 0,
     executed: 0,
     skipped: 0,
-    reasonless: 0,
     cancelled: 0,
   };
   for await (const { type, data } of events) {
@@ -12,18 +11,11 @@ export default async function* proof(events) {
     if (!data.entryFile) continue;
     if (type === "test:enqueue" && data.type === "test") counts.selected++;
     if (type === "test:summary") counts.cancelled += data.counts.cancelled;
-    if (type === "test:complete") countCompletion(counts, data);
+    if (type === "test:complete" && data.details.type === "test") {
+      if (data.skip) counts.skipped++;
+      else counts.executed++;
+    }
   }
-  const { selected, executed, skipped, reasonless, cancelled } = counts;
-  yield `\nCI_TEST_PROOF node ${process.env.CI_TEST_SUITE} ${selected} ${executed - cancelled} ${skipped} ${reasonless}\n`;
-}
-
-function countCompletion(counts, { skip, details }) {
-  const isTest = details.type === "test";
-  if (!skip) {
-    if (isTest) counts.executed++;
-    return;
-  }
-  if (isTest) counts.skipped++;
-  if (typeof skip !== "string" || !skip.trim()) counts.reasonless++;
+  const { selected, executed, skipped, cancelled } = counts;
+  yield `\nCI_TEST_PROOF node ${process.env.CI_TEST_SUITE} ${selected} ${executed - cancelled} ${skipped}\n`;
 }

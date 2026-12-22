@@ -19,14 +19,11 @@ import yaml
 
 from search.operations.shared.paths import repository_root
 
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
-
 ROOT = repository_root()
-MODULE = "tests.ci.test_python_lint_gate"
+
+
+LINT = ("bash", "scripts/ci/python-lint.sh", "check")
+FORMAT = ("bash", "scripts/ci/python-lint.sh", "format")
 
 
 class PythonLintGateTests(unittest.TestCase):
@@ -37,7 +34,6 @@ class PythonLintGateTests(unittest.TestCase):
         self.root = self.directory / "source"
         self.root.mkdir()
         for relative in (
-            "Makefile",
             "conftest.py",
             "ruff.toml",
             "scripts/ci/python-lint.sh",
@@ -73,8 +69,6 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/scope.py", "")
         self.write("search/operations/cli.py", "")
         self.write("search/operations/config.py", "")
-        self.write("search/operations/doctor.py", "")
-        self.write("search/operations/local_status.py", "")
         self.write("search/operations/state.py", "")
         self.write("search/operations/shared/runtime_probe.py", "")
         self.write("search/operations/shared/bounded_process.py", "")
@@ -110,15 +104,6 @@ class PythonLintGateTests(unittest.TestCase):
             "search/operations/documents/__init__.py", '"""Fixtures."""\n'
         )
         self.write("search/operations/metadata/sync.py", "")
-        self.write("scripts/search_model_source.py", "")
-        self.write("search/operations/deployment/frontend/policy.py", "")
-        self.write("search/operations/deployment/frontend/traces.py", "")
-        self.write("search/operations/deployment/images/build.py", "")
-        self.write("search/operations/deployment/source_bundle.py", "")
-        self.write("search/operations/deployment/inference.py", "")
-        self.write("search/operations/deployment/runtime_docker.py", "")
-        self.write("search/operations/deployment/inference_runtime.py", "")
-        self.write("tests/deployment/gateway/test_activation.py", "")
         self.write("search/operations/deployment/public_entry/host.py", "")
         self.write("search/operations/deployment/public_entry/profile.py", "")
         self.environment = {
@@ -128,7 +113,7 @@ class PythonLintGateTests(unittest.TestCase):
             + os.environ["PATH"],
             "PYTHONDONTWRITEBYTECODE": "1",
         }
-        result = self.run_command("make", "format")
+        result = self.run_command(*FORMAT)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def write(self, relative, source):
@@ -173,7 +158,7 @@ class PythonLintGateTests(unittest.TestCase):
         marker = self.shadow_tool("ruff", package=package)
         self.write("search/example.py", "import os\n")
         before = self.snapshot()
-        result = self.run_command("make", "lint")
+        result = self.run_command(*LINT)
         self.assertNotEqual(0, result.returncode)
         self.assertIn("F401", result.stdout)
         self.assertFalse(marker.exists())
@@ -182,14 +167,14 @@ class PythonLintGateTests(unittest.TestCase):
         # Passes the rule check, so only the format check can refuse it.
         self.write("search/example.py", "value=1\n")
         before = self.snapshot()
-        result = self.run_command("make", "lint")
+        result = self.run_command(*LINT)
         self.assertNotEqual(0, result.returncode)
         self.assertIn("search/example.py", result.stdout)
         self.assertIn("would be reformatted", result.stdout.lower())
         self.assertFalse(marker.exists())
         self.assertEqual(before, self.snapshot())
 
-        result = self.run_command("make", "format")
+        result = self.run_command(*FORMAT)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         after = self.snapshot()
         self.assertEqual(
@@ -235,7 +220,7 @@ class PythonLintGateTests(unittest.TestCase):
                 f"Metadata-Version: 2.1\nName: {name}\nVersion: 0\n",
             )
         before = self.snapshot()
-        result = self.run_command("make", "lint")
+        result = self.run_command(*LINT)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual(before, self.snapshot())
 
@@ -276,7 +261,7 @@ class PythonLintGateTests(unittest.TestCase):
             str(interpreter.parent) + os.pathsep + self.environment["PATH"]
         )
         for command in (
-            ("make", "lint"),
+            LINT,
             (
                 "bash",
                 "scripts/ci/python-lint.sh",
@@ -290,14 +275,14 @@ class PythonLintGateTests(unittest.TestCase):
 
         shutil.copy2(Path(sys.executable).parent / "ruff", ruff)
         before = self.snapshot()
-        result = self.run_command("make", "lint")
+        result = self.run_command(*LINT)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertFalse(list(environment.rglob("__pycache__")))
         self.assertEqual(before, self.snapshot())
 
     def test_lint_accepts_valid_source_without_mutation(self):
         before = self.snapshot()
-        result = self.run_command("make", "lint")
+        result = self.run_command(*LINT)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("Python unused-code checks passed.", result.stdout)
         self.assertEqual(before, self.snapshot())
@@ -316,7 +301,7 @@ class PythonLintGateTests(unittest.TestCase):
             with self.subTest(diagnostic=diagnostic):
                 self.write("search/example.py", source)
                 before = self.snapshot()
-                result = self.run_command("make", "lint")
+                result = self.run_command(*LINT)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(diagnostic, result.stdout + result.stderr)
                 self.assertEqual(before, self.snapshot())
@@ -325,7 +310,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/example.py", "value=1\n")
         self.write("search/catalog/bundle.py", "pinned=1\n")
         before = self.snapshot()
-        result = self.run_command("make", "format")
+        result = self.run_command(*FORMAT)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         after = self.snapshot()
         changed = {name for name in before if before[name] != after[name]}
@@ -341,7 +326,7 @@ class PythonLintGateTests(unittest.TestCase):
             for index in range(10)
         )
         self.write("search/legacy.py", source + "    return -1\n")
-        formatted = self.run_command("make", "format")
+        formatted = self.run_command(*FORMAT)
         self.assertEqual(0, formatted.returncode, formatted.stderr)
         for relative in (
             "search/operations/deployment/gateway/new_step.py",
@@ -355,7 +340,7 @@ class PythonLintGateTests(unittest.TestCase):
                 if path != self.root / "search/legacy.py":
                     shutil.move(self.root / "search/legacy.py", path)
                 before = self.snapshot()
-                result = self.run_command("make", "lint")
+                result = self.run_command(*LINT)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(relative + ":1:5", result.stdout)
                 self.assertIn("C901", result.stdout)
@@ -426,7 +411,7 @@ class PythonLintGateTests(unittest.TestCase):
                     )
                 self.substitute_lint_export(source)
                 before = self.snapshot()
-                commands = [("make", "lint")]
+                commands = [LINT]
                 commands.extend(
                     (
                         "bash",
@@ -461,110 +446,11 @@ class PythonLintGateTests(unittest.TestCase):
                 f"Metadata-Version: 2.1\nName: {name}\nVersion: {pinned}\n",
             )
         before = self.snapshot()
-        result = self.run_command("make", "lint")
+        result = self.run_command(*LINT)
         self.assertNotEqual(0, result.returncode)
         self.assertIn("make ci-dev LANES=lint", result.stderr)
         self.assertNotIn("All checks passed!", result.stdout)
         self.assertEqual(before, self.snapshot())
-
-
-class PythonLintWorkflowTests(unittest.TestCase):
-    def test_required_gate_rejects_every_unsuccessful_lint_outcome(self):
-        source = (ROOT / ".github/workflows/ci.yml").read_text()
-        jobs = dict(
-            re.findall(
-                r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
-                source.split("\njobs:\n", 1)[1],
-                re.S,
-            )
-        )
-        lint = jobs["lint"]
-        validate = jobs["validate"]
-        self.assertIn("run: bash scripts/ci/ci.sh lint", lint)
-        makefile = (ROOT / "Makefile").read_text()
-        lint_target = makefile.split("static-lint:\n", 1)[1].split("\n\n", 1)[
-            0
-        ]
-        self.assertLess(
-            lint_target.index(MODULE), lint_target.index("$(MAKE) lint")
-        )
-        self.assertIn("needs: prepare-ci-image", lint)
-        self.assertIn("scripts/ci/ci-image-env.sh", lint)
-        self.assertIn("persist-credentials: false", lint)
-        self.assertIn(
-            "needs: [lint, core-source, core-host, "
-            "core-host-contracts, core-host-docker, core-api, "
-            "web-static, image-policy, k3s-offline, python-coverage, "
-            "prepare-ci-image]",
-            validate,
-        )
-        self.assertIn("      always() &&", validate)
-        self.assertIn("LINT_RESULT: ${{ needs.lint.result }}", validate)
-        command = 'test "$LINT_RESULT" = success'
-        block = re.search(
-            r"(?m)^        run: \|\n((?:          [^\n]*\n)+)", validate
-        )
-        self.assertIsNotNone(block)
-        script = "\n".join(line[10:] for line in block.group(1).splitlines())
-        self.assertIn(command, script)
-        self.assertLess(
-            validate.index(command),
-            validate.index("*checkout-ci-image-source"),
-        )
-        for outcome in ("success", "failure", "cancelled", "skipped", ""):
-            with self.subTest(outcome=outcome):
-                result = subprocess.run(
-                    ["bash", "-c", script],
-                    env={
-                        **os.environ,
-                        "LINT_RESULT": outcome,
-                        "SOURCE_RESULT": "success",
-                        "HOST_RESULT": "success",
-                        "HOST_CONTRACTS_RESULT": "success",
-                        "HOST_DOCKER_RESULT": "success",
-                        "API_RESULT": "success",
-                        "WEB_STATIC_RESULT": "success",
-                        "IMAGE_POLICY_RESULT": "success",
-                        "K3S_RESULT": "success",
-                        "COVERAGE_RESULT": "success",
-                    },
-                    capture_output=True,
-                    timeout=5,
-                )
-                self.assertEqual(outcome == "success", result.returncode == 0)
-        self.assertIn(
-            "run: bash scripts/ci/ci.sh core-source", jobs["core-source"]
-        )
-        self.assertIn(
-            "run: bash scripts/ci/ci.sh core-host-tests", jobs["core-host"]
-        )
-        self.assertIn(
-            "run: bash scripts/ci/ci.sh core-host-runtime",
-            jobs["core-host-contracts"],
-        )
-        self.assertIn("run: bash scripts/ci/ci.sh core-api", jobs["core-api"])
-        self.assertIn("permissions:\n  contents: read", source)
-        for job in (
-            "private-website-oss-policy",
-            "private-website-oss-gateway",
-            "private-website-browser",
-            "private-website",
-        ):
-            self.assertIn(job, jobs)
-
-    def test_shell_entry_is_registered_with_existing_syntax_and_shellcheck(
-        self,
-    ):
-        source = (ROOT / "scripts/ci/check-core-shell.sh").read_text()
-        shell_files = source.split("shell_files=(", 1)[1].split(")", 1)[0]
-        self.assertIn("scripts/ci/python-lint.sh", shell_files)
-        self.assertIn('bash -n "$script"', source)
-        result = subprocess.run(
-            ["bash", "-n", str(ROOT / "scripts/ci/python-lint.sh")],
-            capture_output=True,
-            timeout=5,
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
 
 
 if __name__ == "__main__":

@@ -15,13 +15,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
-import pytest
-
 from search.catalog import spatial
 from search.operations.metadata import source, sync
 from tests.metadata_sync.fixtures import keyset_page
-
-pytestmark = pytest.mark.unit
 
 
 def dataset(number=1, **changes):
@@ -168,7 +164,6 @@ class LoopbackTransportTests(unittest.TestCase):
         ):
             sync._Download(time.monotonic() + 5, retry=True).acquire(None)
         self.assertEqual("source_connection_failed", caught.exception.code)
-        self.assertEqual(2, caught.exception.retry_count)
         self.assertEqual(3, len(requests))
         self.assertEqual(1, len(set(requests)))
 

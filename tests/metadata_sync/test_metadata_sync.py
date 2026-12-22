@@ -8,7 +8,6 @@ import gzip
 import hashlib
 import json
 import os
-import sys
 import tempfile
 import unittest
 from copy import deepcopy
@@ -29,10 +28,6 @@ from search.operations.metadata import sync as syncer
 from tests.metadata_sync.fixtures import keyset_page
 
 # The production catalog-staging probe imports fixtures from this module.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.unit
 
 
 def dataset(number=1, **changes):
@@ -529,7 +524,6 @@ class CatalogSyncTests(unittest.TestCase):
             )
 
         self.assertEqual("source_count_changed", caught.exception.code)
-        self.assertEqual(0, caught.exception.retry_count)
         self.assertFalse(self.pointer().exists())
         sleep.assert_not_called()
 

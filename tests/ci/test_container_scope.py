@@ -13,12 +13,6 @@ from unittest.mock import patch
 
 from scripts.ci import container_inventory, container_scan, container_scope
 
-# This module also runs under unittest in an environment without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
-
 
 class ScopeTests(unittest.TestCase):
     @classmethod
@@ -63,6 +57,15 @@ class ScopeTests(unittest.TestCase):
             ),
             ("deploy/docker/opensearch/.dockerignore", {"opensearch-search"}),
             ("deploy/docker/extractor/log4j2.xml", {"resource-extractor"}),
+            (
+                "tests/integration/documents/test_extractor.py",
+                {"resource-extractor"},
+            ),
+            # The extractor client imports this shared module.
+            (
+                "search/operations/shared/bounded_process.py",
+                {"resource-extractor"},
+            ),
             (
                 str(container_inventory.OBSERVABILITY),
                 {

@@ -3,8 +3,6 @@
 import unittest
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation.wire_types import SearchState
 from search.planning.conditions import validate_conditions
 from tests.support.dataset_fixtures import (
@@ -14,8 +12,6 @@ from tests.support.dataset_fixtures import (
     include,
 )
 from tests.support.dataset_fixtures import formats as format_state
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class CalendarCommitTests(unittest.TestCase):

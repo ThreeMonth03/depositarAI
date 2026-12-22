@@ -1,4 +1,4 @@
-"""Private product CLI. Credentials and raw Docker output are never printed."""
+"""Private product CLI. Credentials are never printed."""
 
 from __future__ import annotations
 
@@ -6,9 +6,41 @@ import argparse
 import json
 import subprocess
 import sys
+from importlib import import_module
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# These commands read their own options. A module loads only when it is chosen.
+MODULES = {
+    "check-search-quality": (
+        "search.operations.evaluation.quality",
+        "check captured search replies",
+    ),
+    "edge-tls": (
+        "search.operations.deployment.edge_tls_cli",
+        "configure the HTTPS proxy and the tunnel of the office VM",
+    ),
+    "k3s-refresh": (
+        "search.operations.deployment.k3s_refresh",
+        "refresh the catalog of the k3s site or roll it back",
+    ),
+    "k3s-visibility": (
+        "search.operations.deployment.k3s_visibility",
+        "withdraw datasets that are no longer public",
+    ),
+    "measure-search-capacity": (
+        "search.operations.capacity",
+        "measure how many searches a test site can serve",
+    ),
+    "prepare-search-models": (
+        "search.operations.models.cli",
+        "fetch, copy or verify the pinned search models",
+    ),
+    "search-traces": (
+        "search.trace.cli",
+        "inspect, export, replay or delete recorded searches",
+    ),
+}
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.
 
@@ -97,50 +129,10 @@ def _lifecycle_error_policy(_owner):
     return lifecycle_errors.ProductLifecycleError, lifecycle_errors.ERROR_CODES
 
 
-def _model_error_policy(owner):
-    if owner == "search.operations.model_cache":
-        from search.operations import model_cache
-
-        return model_cache.ModelCacheError, model_cache.ERROR_CODES
-    from search.operations import model_integrity
-
-    return model_integrity.ModelIntegrityError, model_integrity.ERROR_CODES
-
-
-def _state_error_policy(owner):
-    if owner == "search.operations.config":
-        from search.operations.config import ProductStorageError
-
-        return ProductStorageError, frozenset(
-            {"product_model_cache_storage_not_local"}
-        )
+def _state_error_policy(_owner):
     from search.operations import state
 
     return state.ProductStateError, state.ERROR_CODES
-
-
-def _heartbeat_error_policy(owner):
-    if owner == "search.operations.heartbeat.settings":
-        from search.operations.heartbeat import settings
-
-        return settings.HeartbeatSettingsError, settings.ERROR_CODES
-    from search.operations.heartbeat import operator
-
-    return operator.HeartbeatOperationError, operator.ERROR_CODES
-
-
-# Commands that take one option: lifecycle function, its keyword and the
-# option that supplies it.
-_NAMED_TARGETS = {
-    "withdraw-dataset": ("withdraw_dataset", "dataset_id", "dataset_id"),
-    "restore-dataset": ("restore_dataset", "dataset_id", "dataset_id"),
-}
-
-
-def _withdrawal_error_policy(_owner):
-    from search.operations import withdrawals
-
-    return withdrawals.WithdrawalError, withdrawals.ERROR_CODES
 
 
 def _public_entry_error_policy(_owner):
@@ -182,19 +174,7 @@ _ERROR_POLICIES = {
     "search.operations.catalog.access": (None, _catalog_error_policy),
     "search.operations.catalog.projection": (None, _catalog_error_policy),
     "search.operations.lifecycle_errors": (None, _lifecycle_error_policy),
-    "search.operations.config": (None, _state_error_policy),
-    "search.operations.heartbeat.settings": (None, _heartbeat_error_policy),
-    "search.operations.heartbeat.operator": (None, _heartbeat_error_policy),
     "search.operations.state": (None, _state_error_policy),
-    "search.operations.model_integrity": (None, _model_error_policy),
-    "search.operations.model_cache": (
-        frozenset({"sync-model-cache"}),
-        _model_error_policy,
-    ),
-    "search.operations.withdrawals": (
-        frozenset({"check-visibility", "withdraw-dataset", "restore-dataset"}),
-        _withdrawal_error_policy,
-    ),
     "search.operations.deployment.public_entry.profile": (
         None,
         _public_entry_error_policy,
@@ -216,12 +196,7 @@ _ERROR_POLICIES = {
         _document_error_policy,
     ),
     "search.operations.documents.sets": (
-        frozenset(
-            {
-                "profile-resources",
-                "sync",
-            }
-        ),
+        frozenset({"profile-resources", "sync"}),
         _document_error_policy,
     ),
     "search.operations.documents.enrichment": (
@@ -275,42 +250,6 @@ def _profile_selection(arguments):
     )
 
 
-def _tls_inventory_options(command):
-    command.add_argument(
-        "--vm-tls-dir", type=Path, help="local copy of public VM certificates"
-    )
-    command.add_argument(
-        "--vm-local-tls-dir",
-        type=Path,
-        help="actual VM TLS generation on this host, including key metadata",
-    )
-
-
-def _model_commands(commands):
-    sync = commands.add_parser(
-        "sync-model-cache", help="publish a verified local model volume"
-    )
-    sync.add_argument("--destination", type=Path, help="legacy host cache")
-
-
-def _heartbeat_parser(commands):
-    parser = commands.add_parser(
-        "heartbeat", help="manage external heartbeats"
-    )
-    actions = parser.add_subparsers(dest="heartbeat_action", required=True)
-    for action in ("run-host", "install-host", "disable-host", "remove-host"):
-        actions.add_parser(action)
-    for action in (
-        "install-office-vm",
-        "disable-office-vm",
-        "remove-office-vm",
-    ):
-        office = actions.add_parser(action)
-        office.add_argument("--ssh-target", required=True)
-        if action == "install-office-vm":
-            office.add_argument("--office-ca", type=Path)
-
-
 def _index_tls_parser(commands):
     # Defined here so CLI startup does not import the deployment package.
     parser = commands.add_parser(
@@ -358,10 +297,10 @@ def parser():
         help="operator-owned 0600 product JSON; required for runtime commands",
     )
     commands = result.add_subparsers(dest="command", required=True)
-    _heartbeat_parser(commands)
+    for name, (_, description) in MODULES.items():
+        commands.add_parser(name, help=description)
     _notice_parser(commands)
     _index_tls_parser(commands)
-    _model_commands(commands)
     profiles = commands.add_parser(
         "profile-resources",
         help="prepare, process, derive or inspect offline CSV/PDF profiles",
@@ -411,22 +350,6 @@ def parser():
     )
     status.add_argument("--state-root", type=Path, required=True)
     status.add_argument("--expected-plan-sha256", required=True)
-    doctor = commands.add_parser(
-        "doctor", help="read-only storage, GPU, model and certificate checks"
-    )
-    doctor.add_argument(
-        "--deep", action="store_true", help="SHA256-check all model blobs"
-    )
-    doctor.add_argument(
-        "--heartbeat-only",
-        action="store_true",
-        help="read heartbeat status only",
-    )
-    doctor.add_argument(
-        "--heartbeat-office-ssh",
-        help="read the office receipt over an existing SSH management target",
-    )
-    _tls_inventory_options(doctor)
     sync = commands.add_parser(
         "sync", help="cache public metadata; never alter the live index"
     )
@@ -439,24 +362,6 @@ def parser():
     _profile_selection(sync)
     sync.add_argument("--baseline-bundle", type=Path)
     sync.add_argument("--baseline-manifest-sha256")
-    status = commands.add_parser(
-        "status", help="local staging receipts and TLS inventory"
-    )
-    _tls_inventory_options(status)
-    commands.add_parser(
-        "check-visibility",
-        help=(
-            "withdraw catalogued datasets that the public source no longer "
-            "shows and restore those public again; an anomaly changes "
-            "nothing and exits 1"
-        ),
-    )
-    for name, text in (
-        ("withdraw-dataset", "withdraw one catalogued dataset until restored"),
-        ("restore-dataset", "return one withdrawn dataset to results"),
-    ):
-        command = commands.add_parser(name, help=text)
-        command.add_argument("--dataset-id", required=True)
     stage = commands.add_parser(
         "stage-catalog", help="stage a catalog through an existing service"
     )
@@ -483,7 +388,11 @@ def _selected_profiles(options):
     }
 
 
-def _sync_report(lifecycle, config, options):
+def _sync_report(options):
+    from search.operations import config as product_config
+    from search.operations import lifecycle
+
+    config = product_config.load_config(options.config, repo_root=ROOT)
     if bool(options.baseline_bundle) != bool(options.baseline_manifest_sha256):
         raise ValueError("baseline_requires_path_and_manifest")
     baseline = (
@@ -498,69 +407,6 @@ def _sync_report(lifecycle, config, options):
         baseline=baseline,
         **_selected_profiles(options),
     )
-
-
-_CATALOG_REPORTS = {
-    "sync": _sync_report,
-}
-
-
-def _inventory_report(config, options):
-    vm = {
-        "vm_tls_dir": options.vm_tls_dir,
-        "vm_local_tls_dir": options.vm_local_tls_dir,
-    }
-    if options.command == "doctor":
-        from search.operations import doctor
-
-        return doctor.run_doctor(
-            config,
-            repo_root=ROOT,
-            deep_verify=options.deep,
-            **vm,
-        )
-    from search.operations import lifecycle
-
-    return lifecycle.status(config, **vm)
-
-
-def _runtime_report(options):
-    from search.operations import config as product_config
-
-    config = _load_runtime_config(product_config, options)
-    if options.command in {"doctor", "status"}:
-        return _inventory_report(config, options)
-    from search.operations import lifecycle
-
-    if options.command in _CATALOG_REPORTS:
-        return _CATALOG_REPORTS[options.command](lifecycle, config, options)
-    if options.command in _NAMED_TARGETS:
-        action, keyword, option = _NAMED_TARGETS[options.command]
-        return getattr(lifecycle, action)(
-            config, **{keyword: getattr(options, option)}
-        )
-    return lifecycle.check_visibility(config)
-
-
-def _load_runtime_config(product_config, options):
-    if options.command in {"doctor", "status"}:
-        return product_config.load_config(
-            options.config, repo_root=ROOT, inspect_tls=False
-        )
-    return product_config.load_config(options.config, repo_root=ROOT)
-
-
-def _model_report(options):
-    from search.operations.config import load_config
-
-    config = load_config(options.config, repo_root=ROOT, inspect_models=False)
-    if options.destination is None or config.model_volume is not None:
-        from search.operations import model_volume
-
-        return model_volume.sync(config)
-    from search.operations.model_cache import sync_model_cache
-
-    return sync_model_cache(config, options.destination)
 
 
 def _profile_report(options):
@@ -603,48 +449,10 @@ def _profile_report(options):
     return batches.status(options.state_root, options.expected_plan_sha256)
 
 
-def _heartbeat_only(options):
-    return options.command == "doctor" and options.heartbeat_only
-
-
-def _heartbeat_report(options):
-    from search.operations.heartbeat import configuration, operator
-
-    if _heartbeat_only(options):
-        config = configuration.load(options.config)
-        heartbeat = operator.heartbeat_report(
-            config, options.heartbeat_office_ssh
-        )
-        status = (
-            "blocked" if heartbeat["configuration"] == "incomplete" else "ok"
-        )
-        return {"schema_version": 1, "status": status, "heartbeat": heartbeat}
-    if options.heartbeat_action == "run-host":
-        return operator.command(
-            configuration.load(options.config, inspect_office=False),
-            options,
-        )
-
-    from search.operations.config import load_config
-
-    return operator.command(
-        load_config(options.config, repo_root=ROOT, inspect_models=False),
-        options,
-    )
-
-
 def _command_report(options):
-    if options.command == "heartbeat" or _heartbeat_only(options):
-        return _heartbeat_report(options)
     if options.command == "profile-resources":
         return _profile_report(options)
-    if options.command == "sync-model-cache":
-        return _model_report(options)
-    return _runtime_report(options)
-
-
-# Outcomes that change nothing yet need a person; the exit code shows them.
-_ATTENTION = {"check-visibility": "anomaly"}
+    return _sync_report(options)
 
 
 def _exit_status(options, report):
@@ -654,12 +462,12 @@ def _exit_status(options, report):
         return 0
     if report.get("status") == "checkpoint":
         return 2
-    if options.command in _ATTENTION:
-        return 1 if report.get("status") == _ATTENTION[options.command] else 0
-    return 1 if report.get("status") in {"blocked", "recovery_required"} else 0
+    return int(report.get("status") == "blocked")
 
 
 def _validate_config_options(arguments, options):
+    if options.command in MODULES:
+        arguments.error(f"put {options.command} before all options")
     if options.command == "notice" and not (
         options.kubeconfig and options.namespace
     ):
@@ -678,22 +486,13 @@ def _validate_config_options(arguments, options):
 
 
 def _validate_options(arguments, options):
-    if options.command == "doctor":
-        _validate_heartbeat_options(arguments, options)
     _validate_config_options(arguments, options)
     if (
-        options.command in _CATALOG_REPORTS
-        and getattr(options, "profile_baseline_bundle", None) is not None
+        options.command == "sync"
+        and options.profile_baseline_bundle is not None
         and options.profile_set is None
     ):
         arguments.error("--profile-baseline-bundle requires --profile-set")
-
-
-def _validate_heartbeat_options(arguments, options):
-    if options.heartbeat_office_ssh and not options.heartbeat_only:
-        arguments.error("--heartbeat-office-ssh requires --heartbeat-only")
-    if options.heartbeat_only and options.deep:
-        arguments.error("--heartbeat-only uses only the product configuration")
 
 
 def _handled_error(error):
@@ -709,9 +508,7 @@ def _handled_error(error):
 
 
 def _metadata_diagnostic(error, command):
-    if command not in {
-        "sync",
-    }:
+    if command != "sync":
         return {}
     from search.operations.metadata.sync import known_failure_diagnostic
 
@@ -765,10 +562,7 @@ def _legacy_state_diagnostic(error):
     from search.operations import state
 
     name = error.__dict__.get("legacy_state_file")
-    if type(name) is str and name in (
-        *state.RETIRED_BINDING_MARKERS,
-        state.LEGACY_BOOTSTRAP_FILE,
-    ):
+    if type(name) is str and name in state.RETIRED_BINDING_MARKERS:
         return {"legacy_state_file": name}
     return {}
 
@@ -808,7 +602,15 @@ def _existing_service_report(options):
     )
 
 
+def _run_module(command, arguments):
+    sys.argv = [f"{sys.argv[0]} {command}", *arguments]
+    return import_module(MODULES[command][0]).main()
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in MODULES:
+        return _run_module(argv[0], argv[1:])
     arguments = parser()
     options = arguments.parse_args(argv)
     _validate_options(arguments, options)

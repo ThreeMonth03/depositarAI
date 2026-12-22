@@ -36,16 +36,6 @@ def recording():
         _CURRENT.reset(token)
 
 
-def include(timings: dict[str, PhaseTiming]):
-    """Include phase totals from a subordinate operation or worker."""
-    current = _CURRENT.get()
-    if current is not None:
-        for name, observed in timings.items():
-            row = current.setdefault(name, {"count": 0, "ms": 0})
-            row["count"] += observed["count"]
-            row["ms"] += observed["ms"]
-
-
 @contextlib.contextmanager
 def phase(name: str):
     timings = _CURRENT.get()

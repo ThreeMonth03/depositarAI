@@ -5,7 +5,6 @@ import io
 import json
 import os
 import socket
-import sys
 import tarfile
 import tempfile
 import time
@@ -27,17 +26,12 @@ from search.operations.catalog import (
     writer,
 )
 from search.operations.deployment import k3s_refresh as refresh
+from search.operations.shared import source_identity
 from search.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_direct_writer import SHARDS, VECTOR, Index
 from tests.catalog.test_transport import Response
 from tests.support.language_fixture import language_bundle
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
-
-# This module also runs under unittest in an environment without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.image, pytest.mark.dedicated]
 
 
 class ShadowIndex(Index):
@@ -533,6 +527,24 @@ class StagingTests(unittest.TestCase):
             "catalog_shadow_source_mismatch", report["error_code"]
         )
         self.assertEqual([], self.index.calls + self.responses)
+
+    def test_archive_member_without_a_data_stream_is_refused(self):
+        revision = "a" * 40
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            (root / "source.txt").touch()
+            archive = root / ".source.tar"
+            with tarfile.open(
+                archive, "w", pax_headers={"comment": revision}
+            ) as stream:
+                stream.add(root / "source.txt", arcname="source.txt")
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            verify = source_identity.verify_archive_revision
+            self.assertTrue(verify(root, revision, digest))
+            with patch.object(
+                tarfile.TarFile, "extractfile", return_value=None
+            ):
+                self.assertFalse(verify(root, revision, digest))
 
     def test_completion_requires_matching_counts_hit_and_read_back_block(self):
         for issue, error in (

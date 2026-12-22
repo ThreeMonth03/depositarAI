@@ -20,7 +20,7 @@ STAGED_FILES = (
     "deploy/config/opensearch/dictionary/en/stemmer_override.txt",
     "deploy/config/opensearch/dictionary/ja/mapping.txt",
     "deploy/config/opensearch/dictionary/SHA256SUMS",
-    "scripts/search_model_source.py",
+    "search/operations/models/model_source.py",
     "deploy/config/opensearch/opensearch.yml",
     "deploy/config/opensearch/internal_users.yml.in",
     "deploy/config/opensearch/roles.yml",

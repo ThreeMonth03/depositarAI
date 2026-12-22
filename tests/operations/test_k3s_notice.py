@@ -13,14 +13,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import pytest
-
 from search.operations.cli import main
 from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json
 from search.web import site_notice
-
-pytestmark = pytest.mark.unit
 
 KUBECTL_FIXTURE = Path(__file__).with_name("notice_kubectl_fixture.py")
 
@@ -174,26 +170,21 @@ class K3sNoticeTests(unittest.TestCase):
             pending.symlink_to(revision)
             pending.replace(projection / "..data")
 
-        private = self.root / "private-notice"
         project_config_map("initial")
-        self.assertIsNone(
-            site_notice.public_notice(private, projected_root=projection)
-        )
+        self.assertIsNone(site_notice.public_notice(projection))
         status, report = self.run_notice("set")
         self.assertEqual(0, status)
         project_config_map("set")
         self.assertEqual(
             report["notice"],
-            site_notice.public_notice(private, projected_root=projection),
+            site_notice.public_notice(projection),
         )
         self.assertEqual((0, report), self.run_notice("show"))
         self.assertEqual(
             (0, site_notice.report(None)), self.run_notice("clear")
         )
         project_config_map("cleared")
-        self.assertIsNone(
-            site_notice.public_notice(private, projected_root=projection)
-        )
+        self.assertIsNone(site_notice.public_notice(projection))
         self.assert_calls(
             "get deployment/web",
             "patch configmap/custom-notice",

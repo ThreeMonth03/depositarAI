@@ -33,8 +33,6 @@ from search.api.shared.dates import Interval
 from search.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from tests.support.conversation_http import ConversationHTTPCase
 
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
-
 
 def role_map(*roles):
     return {str(index): {"role": role} for index, role in enumerate(roles, 1)}

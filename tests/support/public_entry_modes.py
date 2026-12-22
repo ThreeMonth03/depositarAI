@@ -16,6 +16,7 @@ SELECTIONS = (*MODES, "status", "previous")
 STATE_DIRECTORY = "public-entry-mode"
 ENABLED_MARKER = ".public-entry-modes-enabled"
 MOUNT = MODE_MOUNT
+HISTORY_BYTES = 4 * 1024**2
 CHANGE = re.compile(r"change-[0-9a-f]{32}")
 PENDING_CHANGE = ".pending-change"
 LEGACY_FIELDS = frozenset(
@@ -124,13 +125,20 @@ def _publish(directory, mode, prior):
     return record
 
 
+def _publication_bytes(fd, *sizes):
+    """Allow file block rounding and two metadata blocks per publication."""
+    # A network filesystem can report its preferred transfer size here.
+    block = min(os.fstatvfs(fd).f_bsize, 64 * 1024)
+    return 2 * block + sum((n + block - 1) // block * block for n in sizes)
+
+
 def _history_has_room(directory, mode):
     used = persistent_usage.directory_bytes(directory, allocated=True)
-    reserve = persistent_usage.publication_bytes(directory, 2048, 16)
+    reserve = _publication_bytes(directory, 2048, 16)
     # One record remains available to reopen the entrance after maintenance.
     if mode == "maintenance":
-        reserve += persistent_usage.publication_bytes(directory, 2048)
-    return used + reserve <= persistent_usage.MODE_HISTORY_BYTES
+        reserve += _publication_bytes(directory, 2048)
+    return used + reserve <= HISTORY_BYTES
 
 
 def _protected_changes(prior):
@@ -211,8 +219,8 @@ def initialize(state_root, *, existing=False):
             used = persistent_usage.directory_bytes(
                 root, abandoned, allocated=True
             )
-            reserve = persistent_usage.publication_bytes(root, 2048, 16)
-            if used + reserve > persistent_usage.MODE_HISTORY_BYTES:
+            reserve = _publication_bytes(root, 2048, 16)
+            if used + reserve > HISTORY_BYTES:
                 raise ModeError("public_entry_mode_capacity")
             staging = ".entry-mode-" + uuid.uuid4().hex
             directory = private_io.open_child_directory(

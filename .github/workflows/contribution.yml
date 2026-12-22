@@ -13,7 +13,6 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: >-
@@ -26,15 +25,8 @@ jobs:
   description:
     if: github.event.pull_request.draft != true
     name: Check work description
-    needs: prepare-ci-image
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    container:
-      image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-      options: --user 0
     steps:
       - name: Check out source without stored credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,7 +34,6 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/ci-image-env # zizmor: ignore[self-repository]
       - name: Read Dependabot commit authors
         if: >-
           github.event.pull_request.user.login == 'dependabot[bot]' &&
@@ -58,13 +49,8 @@ jobs:
             "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA?per_page=100" \
             | jq -sc -f scripts/ci/dependabot-commits.jq \
             > "$RUNNER_TEMP/dependabot-commits.json"
-      - name: Test bounded validation and scan PR metadata
-        id: contribution
+      - name: Check the pull request metadata
         env:
           DEPENDABOT_COMMITS_PATH: ${{ runner.temp }}/dependabot-commits.json
           REQUIRE_PR_COMMIT_RANGE: '1'
         run: bash scripts/ci/ci.sh contribution
-
-  prepare-ci-image:
-    if: github.event.pull_request.draft != true
-    uses: ./.github/workflows/ci-image.yml # zizmor: ignore[self-repository]

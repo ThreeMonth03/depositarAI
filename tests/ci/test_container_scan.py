@@ -1,7 +1,6 @@
 """Coverage and policy fixtures for the container scan."""
 
 import json
-import sys
 import tempfile
 import unittest
 from datetime import date
@@ -10,12 +9,6 @@ from pathlib import Path
 import yaml
 
 from scripts.ci import container_inventory, container_scan
-
-# This module also runs under unittest in an environment without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 
 class InventoryTests(unittest.TestCase):

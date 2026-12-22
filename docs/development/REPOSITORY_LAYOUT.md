@@ -51,11 +51,13 @@ depositarAI/
 │   │   ├── metadata/          公開來源、同步、快取與收據
 │   │   └── shared/            私有 IO、有界 process 與 source identity
 │   └── tests/                 搜尋、API、BFF 及 planning 測試
-├── scripts/                   薄產品 CLI、模型準備及設定檢查工具
-│   └── ci/                    可獨立執行的 CI helpers
+├── scripts/                   產品 CLI、CI 程式、主機工具及資料建置工具
+│   ├── ci/                    可獨立執行的 CI helpers
+│   ├── data/                  產生地圖、地名與社群圖片的工具
+│   └── operations/            發行與主機上的排程工具
 ├── tests/
 │   ├── unit/                  quality、operations、catalog、deployment 政策與失敗案例
-│   └── integration/           隔離 Compose／真實 OSS 案例
+│   └── integration/           以隔離容器執行的真實 OSS 案例
 ├── .github/workflows/         CI、文件建置與原始碼打包
 └── docs/
     ├── guide/                 使用、部署、架構與開發指南
@@ -66,7 +68,7 @@ depositarAI/
 各 domain 的短導覽見 [search](../../search/README.md)、[API](../../search/api/README.md)、
 [catalog](../../search/catalog/README.md)及 [operations](../../search/operations/README.md)。
 產品 CLI、辦公室 HTTPS 與開發前端的入口見[部署資產](../../deploy/README.md)。各服務的
-映像配方、Compose、設定與維護入口見[部署元件對照表](../../deploy/README.md#deployment-components)。
+映像配方、設定與維護入口見[部署元件對照表](../../deploy/README.md#deployment-components)。
 
 ## 新檔案放哪裡
 
@@ -86,7 +88,7 @@ depositarAI/
 | 產品 CLI 參數、dispatch 與退出碼 | `search/operations/cli.py`；`scripts/depositarai.py` 為薄執行入口 |
 | 資料準備及部署政策 | 所屬 operations domain |
 | 產品映像及 ignore | `deploy/docker/<service>/`，明確指定 repository-root build context |
-| 產品非私密設定 | `deploy/config/`、`deploy/env/`；runtime Compose 由工具產生 |
+| 產品非私密設定 | `deploy/config/`、`deploy/env/` |
 | 文件 | 操作／使用指南放 `docs/guide/`，詳細參考由 `docs/REFERENCE.md` 導覽 |
 | 原始量測及操作收據 | Git 外的私有儲存；保留來源版本、資料及比較條件 |
 
@@ -116,8 +118,7 @@ image 內 import。Catalog 資料配方另做[相容性核對](CATALOG_CACHE.md)
   操作文件描述目前怎麼做，不堆疊逐輪驗收紀錄。
 
 CI 入口與選取見 [CI scope](../guide/development.md#ci-scope)。原始碼交接使用
-[source package](SOURCE_PACKAGE.md)；模型／metadata／映像素材由
-[產品包](PRODUCT_RESTORE.md)管理，完整產品更新及回退的範圍見
+Git revision；模型／metadata／映像素材由[產品包](PRODUCT_RESTORE.md)管理，完整產品更新及回退的範圍見
 [產品 CLI](PRODUCT_LIFECYCLE.md)。
 
 ## Git 外的資料

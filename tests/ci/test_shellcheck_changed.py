@@ -2,19 +2,12 @@
 
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from shutil import which
 
 from search.operations.shared.paths import repository_root
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 SHELL_SOURCE = """#!/usr/bin/env bash
@@ -83,17 +76,12 @@ class ShellCheckChangedTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_whole_tree_check_rejects_missing_defaults_and_brackets(self):
-        command = next(
-            line.strip()
-            for line in (ROOT / "Makefile").read_text().splitlines()
-            if "xargs -0 -r shellcheck" in line
-        )
         source = '[ "$1" = a ]\ncase "$1" in a) echo ;; esac\n'
         for text, codes in ((source, {"SC2249", "SC2292"}), ("true\n", {})):
             (self.repo / "tree.sh").write_text("#!/bin/bash\n" + text)
             self.git("add", ".")
             result = subprocess.run(
-                ["bash", "-c", command],
+                ["bash", ROOT / "scripts/ci/static-check.sh", "shell-tree"],
                 cwd=self.repo,
                 capture_output=True,
                 text=True,

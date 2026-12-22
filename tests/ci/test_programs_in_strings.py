@@ -10,12 +10,6 @@ from unittest import TestCase
 from scripts.ci import programs_in_strings as programs
 from search.operations.shared.paths import repository_root
 
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
-
 ROOT = repository_root()
 PYTHON = "\n".join(f"value_{n} = {n}" for n in range(6))
 SHELL = "\n".join(f"echo fixture-{n}" for n in range(6))

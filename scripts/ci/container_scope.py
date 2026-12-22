@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 from fnmatch import fnmatchcase
+from modulefinder import ModuleFinder
 from pathlib import Path
 
 import yaml
@@ -39,6 +40,8 @@ PYTHON_LOCK_PATHS = {
     "scripts/ci/install_python_profile.py",
     str(image_python_lock.REGISTRY),
 }
+# The scan job of the extractor image also runs the tests of its client.
+EXTRACTOR_TESTS = "tests/integration/documents/test_extractor.py"
 SHA = re.compile(r"[a-f0-9]{40}")
 
 
@@ -67,16 +70,29 @@ def image_changed(image, paths, old_pins, recipes):
     return image["path"] in paths
 
 
+def extractor_test_paths():
+    """Return the tests and every module of the checkout that they import."""
+    checkout = Path.cwd()
+    finder = ModuleFinder(path=[str(checkout)])
+    finder.run_script(EXTRACTOR_TESTS)
+    files = [vars(module)["__file__"] for module in finder.modules.values()]
+    return {
+        str((checkout / file).relative_to(checkout)) for file in files if file
+    }
+
+
 def required_images(images, paths, old_pins=None):
     """Return the inventory rows with changed build or registry inputs."""
     if paths is None or not FULL_SCAN_PATHS.isdisjoint(paths):
         return images
     recipes = image_recipes.reviewed_recipes()
     lock_changed = not PYTHON_LOCK_PATHS.isdisjoint(paths)
+    extractor_changed = not extractor_test_paths().isdisjoint(paths)
     return [
         image
         for image in images
         if (lock_changed and image["name"] in image_python_lock.PROFILES)
+        or (extractor_changed and image["name"] == "resource-extractor")
         or image_changed(image, paths, old_pins, recipes)
     ]
 
@@ -129,11 +145,16 @@ def select_images(images, environment, *, cwd, merge_commit=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local-comparison", action="store_true")
+    parser.add_argument(
+        "--skipped-sarif",
+        type=Path,
+        help="write empty scan results for the images that are not selected",
+    )
     args = parser.parse_args()
     checkout = Path.cwd()
     missing = sorted(
         path
-        for path in FULL_SCAN_PATHS | PYTHON_LOCK_PATHS
+        for path in FULL_SCAN_PATHS | PYTHON_LOCK_PATHS | {EXTRACTOR_TESTS}
         if not (checkout / path).is_file()
     )
     if missing:
@@ -146,6 +167,8 @@ def main():
         merge_commit=not args.local_comparison,
     )
     skipped = [image["name"] for image in images if image not in selected]
+    if args.skipped_sarif:
+        container_scan.skipped_sarif(args.skipped_sarif, skipped)
     print("images=" + json.dumps(selected, separators=(",", ":")))
     print("skipped=" + json.dumps(skipped, separators=(",", ":")))
 

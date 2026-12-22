@@ -11,12 +11,9 @@ import pytest
 
 from scripts.ci import public_text
 from search.operations import dockerfile, image_recipes, recipe_hash
-from search.operations.deployment import source_bundle
-from tests.deployment.images.fixtures import ROOT, blob
+from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.integration
-
-REVISION = "a" * 40
+ROOT = repository_root()
 REDIS = "deploy/docker/redis/Dockerfile"
 INSTALLER = "scripts/ci/install-os-packages.sh"
 LOCAL_DATA = re.compile(
@@ -29,30 +26,6 @@ def published_files():
     sealed = image_recipes.reviewed_recipes()
     names = bake["group"]["k3s"]["targets"]
     return {name: recipe_hash.build_files(name, sealed) for name in names}
-
-
-def test_sealed_images_keep_their_release_source_identity():
-    listing = subprocess.check_output(
-        ["git", "ls-files", "-s", "-z"], cwd=ROOT, text=True
-    )
-    modes = {
-        path: entry.split()[0]
-        for entry, _, path in (
-            row.partition("\t") for row in listing.split("\0")[:-1]
-        )
-    }
-    files = published_files()
-    paths = set().union(*(files[name] for name in image_recipes.RECIPES))
-    sources = {path: (ROOT / path).read_bytes() for path in paths}
-    tree = {
-        path: {"mode": modes[path], "type": "blob", "object": blob(raw)}
-        for path, raw in sources.items()
-    }
-    plan = source_bundle.plan_source_bundle(REVISION, tree, sources)
-    for name, service in plan["services"].items():
-        assert (
-            recipe_hash.source_sha256(files[name]) == service["source_sha256"]
-        )
 
 
 @pytest.fixture

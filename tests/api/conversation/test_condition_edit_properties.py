@@ -1,6 +1,5 @@
 """Generated contracts for structured edits to a committed search."""
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -15,8 +14,6 @@ from search.api.retrieval.schemas import ExtensionCondition, FormatCondition
 from search.api.shared.dates import Interval
 from search.catalog.spatial import areas
 from search.planning.predicates import FORMATS
-
-pytestmark = pytest.mark.integration
 
 YEARS = st.integers(min_value=MIN_CONDITION_YEAR, max_value=MAX_CONDITION_YEAR)
 TOPICS = st.sampled_from(("rainfall", "河川水質", "地形圖"))

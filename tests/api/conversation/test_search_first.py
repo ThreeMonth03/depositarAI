@@ -3,8 +3,6 @@
 import unittest
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation import engine
 from search.api.retrieval.engine import RetrievalEngine
 from tests.support.dataset_fixtures import (
@@ -18,8 +16,6 @@ from tests.support.dataset_fixtures import (
 from tests.support.dataset_fixtures import (
     formats as file_group,
 )
-
-pytestmark = pytest.mark.image
 
 FOLLOWUP_STATE = {
     "topic": "stream ecology",

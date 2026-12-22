@@ -13,29 +13,16 @@ from urllib.parse import SplitResult, urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import (
-    edge_assets,
-    edge_tls_config,
+    edge_tls_assets,
     tls,
 )
-from search.operations.shared import (
-    network_pool,
-    private_io,
-)
+from search.operations.shared import private_io
 from search.operations.shared.paths import repository_root
 from search.serialization import strict_json
 
-from .antibot import NETWORK
 from .policy import QUOTA_DEFAULTS, EntryQuotas, normalize_trusted_proxies
 from .quota import CEILINGS
 
-APISIX_IMAGE = (
-    "apache/apisix:3.21.0-debian@sha256:"
-    "1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380"
-)
-_json = edge_assets.asset_json
-APISIX_AUDIT_HTTP = edge_assets.APISIX_AUDIT_HTTP
-REDIS_CONFIG = edge_assets.REDIS_CONFIG
-PROJECT = "depositar-ai-public-entry"
 MAX_CONFIG_BYTES = 16384
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 PRIVATE_IPV4 = tuple(
@@ -188,22 +175,6 @@ class PublicEntryConfig:
             observability_access=bool(self.observability_access),
         )
 
-    def publishing_subnet(self) -> ipaddress.IPv4Network:
-        """Reserve the deterministic publishing subnet for a new profile."""
-        if (subnets := self.network_subnets) is None:
-            raise PublicEntryError("public_entry_network_subnets_required")
-        reserved = (self.native_gateway_subnet, self.edge_tls_subnet)
-        peers = (*subnets.values(), *reserved)
-        try:
-            return network_pool.publishing_subnet(
-                subnets[NETWORK],
-                (subnet for subnet in peers if subnet is not None),
-            )
-        except network_pool.NetworkPoolError:
-            raise PublicEntryError(
-                "public_entry_network_subnets_overlap"
-            ) from None
-
     def input_paths(self, config_file):
         """Return the private configuration, state and material paths."""
         return (Path(os.path.normpath(config_file)),) + tuple(
@@ -230,7 +201,7 @@ def _require(condition, code):
         raise PublicEntryError("public_entry_" + code)
 
 
-def _path(raw, repo_root, *, inspect=True):
+def _path(raw, repo_root):
     _require(
         type(raw) is str and raw and not any(c in raw for c in "\x00\r\n,"),
         "path_invalid",
@@ -247,8 +218,7 @@ def _path(raw, repo_root, *, inspect=True):
         "path_in_repository",
     )
     _require(
-        not inspect
-        or all(not item.is_symlink() for item in (path, *path.parents)),
+        all(not item.is_symlink() for item in (path, *path.parents)),
         "path_symlink",
     )
     return path
@@ -534,7 +504,7 @@ def _parse_abuse_settings(value, parsed):
     parsed["abuse_allowlist"] = tuple(networks)
 
 
-def _native_config(value, parsed, repo_root, uid, inspect_tls):
+def _native_config(value, parsed, repo_root, uid):
     if "native_gateway_subnet" not in value:
         _require("native_gateway_tls" not in value, "native_tls_unexpected")
         return
@@ -545,19 +515,16 @@ def _native_config(value, parsed, repo_root, uid, inspect_tls):
     parsed["native_gateway_subnet"] = str(
         native_gateway_network(value["native_gateway_subnet"])
     )
-    directory = _path(
-        value["native_gateway_tls"], repo_root, inspect=inspect_tls
-    )
-    if inspect_tls:
-        for filename in tls.generation_files(*tls.NATIVE_PEERS):
-            _read_private(directory / filename, uid=uid, maximum=16384)
+    directory = _path(value["native_gateway_tls"], repo_root)
+    for filename in tls.generation_files(*tls.NATIVE_PEERS):
+        _read_private(directory / filename, uid=uid, maximum=16384)
     parsed["native_gateway_tls"] = directory
 
 
 def _parse_edge_tls(value, parsed):
     native_subnet = parsed.get("native_gateway_subnet")
     _require(native_subnet is not None, "edge_tls_native_gateway_required")
-    network = edge_tls_config.link_network(value["edge_tls_subnet"])
+    network = native_gateway_network(value["edge_tls_subnet"])
     peers = (native_subnet, *parsed.get("network_subnets", {}).values())
     _require(
         all(
@@ -566,17 +533,12 @@ def _parse_edge_tls(value, parsed):
         "edge_tls_subnet_overlap",
     )
     _require(not parsed["trusted_proxy_cidrs"], "edge_tls_proxy_conflict")
-    edge_tls_config.public_authority(parsed["public_origin"])
+    edge_tls_assets.public_authority(parsed["public_origin"])
     return str(network)
 
 
-def validate_public_entry_config(
-    value, *, repo_root=None, uid=None, inspect_tls=True
-):
-    """Validate existing private inputs, including bounded secret-file formats.
-
-    Read-only reports can defer native TLS files to the expiry inventory.
-    """
+def validate_public_entry_config(value, *, repo_root=None, uid=None):
+    """Validate existing private inputs and bounded secret-file formats."""
     repo_root = ROOT if repo_root is None else Path(repo_root).resolve()
     uid = os.geteuid() if uid is None else uid
     try:
@@ -604,7 +566,7 @@ def validate_public_entry_config(
         _validate_access(value)
         _parse_abuse_settings(value, parsed)
         validate_public_origin(value["public_origin"])
-        _native_config(value, parsed, repo_root, uid, inspect_tls)
+        _native_config(value, parsed, repo_root, uid)
         _read_secrets(value, parsed, repo_root=repo_root, uid=uid)
         _validate_quota_limits(value)
         _validate_quota_modes(value)
@@ -629,9 +591,7 @@ def validate_public_entry_config(
         raise PublicEntryError("public_entry_configuration_invalid") from None
 
 
-def load_public_entry_config(
-    path, *, repo_root=None, uid=None, inspect_tls=True
-):
+def load_public_entry_config(path, *, repo_root=None, uid=None):
     uid = os.geteuid() if uid is None else uid
     try:
         path = Path(path)
@@ -648,7 +608,7 @@ def load_public_entry_config(
                 raise PublicEntryError("public_entry_duplicate_key") from None
             raise
         return validate_public_entry_config(
-            value, repo_root=repo_root, uid=uid, inspect_tls=inspect_tls
+            value, repo_root=repo_root, uid=uid
         )
     except PublicEntryError:
         raise

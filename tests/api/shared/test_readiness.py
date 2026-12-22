@@ -8,8 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-import pytest
-
 from search.api import worker
 from search.api.conversation.app import create_app
 from search.api.shared import catalog
@@ -22,8 +20,6 @@ from search.reranker.contract import MODEL_REVISION
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import KEY, formats, report
 from tests.support.language_fixture import language_bundle
-
-pytestmark = [pytest.mark.image, pytest.mark.host_search]
 
 
 class Backend:

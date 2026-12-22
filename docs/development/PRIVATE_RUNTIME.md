@@ -127,7 +127,7 @@ Conversation API 的 readiness 實作：成功結果最多快取30秒，backend 
 
 站台經 Helm release 交易與 refresh slot 驗證現役 API、目錄身分及入口。
 舊 Compose 封存與啟用的責任見[原始版本的交付邊界](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRIVATE_RUNTIME.md#入口與交付邊界)。
-前端測試使用[網站測試環境](../SEARCH_WEBSITE.md#website-fixtures)。
+前端測試見[網站測試](../SEARCH_WEBSITE.md#website-tests)。
 
 目前的站台交接依[站台回復與交接](../guide/operations.md#k3s-recovery)。
 既有 Compose 素材包的核對與還原見[產品包還原](PRODUCT_RESTORE.md)。

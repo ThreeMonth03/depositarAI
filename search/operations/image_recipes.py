@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import fnmatch
-import hashlib
 import json
 import os
 import re
@@ -219,57 +218,11 @@ def _context_files(rules, tracked):
     return frozenset(selected)
 
 
-def _check_listed_inputs(recipe, tracked):
-    """Refuse a file that an old recipe's patterns admit but it omits."""
-    for path in tracked:
-        if path not in recipe["inputs"] and any(
-            path.count("/") == pattern.count("/")
-            and fnmatch.fnmatchcase(path, pattern)
-            for pattern in recipe["patterns"]
-        ):
-            raise ImageRecipeError("unreviewed_copy_input")
-
-
-def _resolve_recipe(recipe, read_source, tracked):
-    path = recipe["dockerfile"]
-    ignore = path + ".dockerignore"
-    raw = read_source(path)
-    raw_ignore = read_source(ignore)
-    digests = {
-        path: hashlib.sha256(raw).hexdigest(),
-        ignore: hashlib.sha256(raw_ignore).hexdigest(),
-    }
-    # Honor the byte pins and input lists in historical recipe revisions.
-    for file, key in (
-        (path, "dockerfile_sha256"),
-        (ignore, "dockerignore_sha256"),
-    ):
-        if key in recipe and digests[file] != recipe[key]:
-            raise ImageRecipeError("recipe_unreviewed")
-    if "inputs" in recipe:
-        _check_listed_inputs(recipe, tracked)
-    else:
-        rules = _context_rules(raw_ignore)
-        recipe = {
-            **recipe,
-            "inputs": _context_files(rules, tracked),
-            "patterns": tuple(
-                pattern
-                for admitted, pattern in rules
-                if admitted and "*" in pattern
-            ),
-        }
-    if "base_stages" in recipe:
-        recipe = {**recipe, "bases": _reviewed_bases(raw, recipe)}
-    return {**recipe, "recipe_digests": digests}
-
-
-def _reviewed_bases(raw, recipe):
+def _check_stages(source, recipe, inputs):
     try:
-        source = raw.decode("utf-8")
         stages = dockerfile.external_stages(source)
         dockerfile.check_run_mount_sources(source)
-        dockerfile.check_copy_sources(source, recipe["inputs"])
+        dockerfile.check_copy_sources(source, inputs)
     except ValueError:
         raise ImageRecipeError("recipe_unreviewed") from None
     identities = tuple(
@@ -277,28 +230,31 @@ def _reviewed_bases(raw, recipe):
     )
     if identities != recipe["base_stages"]:
         raise ImageRecipeError("recipe_bases_changed")
-    return tuple(stage.image for stage in stages)
 
 
-def _checkout_source(path):
-    return (dockerfile.ROOT / path).read_bytes()
-
-
-def reviewed_recipes(recipes=None, *, read_source=None, tracked=None):
-    """Resolve recipe inputs and verify the Dockerfile against its policy.
-
-    The checkout supplies the sources and tracked paths by default. A caller
-    planning another revision passes both from that revision's Git tree.
-    """
-    if recipes is None:
-        recipes = RECIPES
-    if read_source is None:
-        read_source = _checkout_source
-    if tracked is None:
-        tracked = tracked_files()
+def _resolve_recipe(recipe, tracked):
+    path = dockerfile.ROOT / recipe["dockerfile"]
+    ignore = path.with_name(path.name + ".dockerignore")
+    rules = _context_rules(ignore.read_bytes())
+    inputs = _context_files(rules, tracked)
+    _check_stages(path.read_text(encoding="utf-8"), recipe, inputs)
     return {
-        name: _resolve_recipe(recipe, read_source, tracked)
-        for name, recipe in recipes.items()
+        **recipe,
+        "inputs": inputs,
+        "patterns": tuple(
+            pattern
+            for admitted, pattern in rules
+            if admitted and "*" in pattern
+        ),
+    }
+
+
+def reviewed_recipes():
+    """List each sealed image's inputs and check its Dockerfile stages."""
+    tracked = tracked_files()
+    return {
+        name: _resolve_recipe(recipe, tracked)
+        for name, recipe in RECIPES.items()
     }
 
 

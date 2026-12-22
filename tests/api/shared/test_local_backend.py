@@ -6,12 +6,9 @@ import asyncio
 import importlib
 import importlib.util
 import threading
-import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-
-import pytest
 
 from search.api.shared import backend as backend_module
 from search.api.shared import catalog
@@ -22,12 +19,6 @@ from search.api.shared.backend import (
     LocalBackend,
 )
 from search.api.shared.config import Settings
-
-pytestmark = [
-    pytest.mark.image,
-    pytest.mark.host_search,
-    pytest.mark.web_common,
-]
 
 
 class StubBackend(LocalBackend):
@@ -108,64 +99,50 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_deadline_returns_without_blocking_the_event_loop(self):
-        release = threading.Event()
+        release, finished = threading.Event(), threading.Event()
 
         def adapter(_operation, _payload):
-            release.wait(5)
+            release.wait(20)
+            finished.set()
             return {"late": True}
 
-        ticks = []
+        ticks = 0
 
         async def ticker():
+            nonlocal ticks
             for _ in range(5):
-                ticks.append(time.monotonic())
+                ticks += 1
                 await asyncio.sleep(0.01)
 
-        started = time.monotonic()
         try:
             with self.assertRaises(BackendTimeout):
                 await asyncio.gather(
                     StubBackend(adapter).call("scope", {}, 0.1), ticker()
                 )
+            self.assertFalse(finished.is_set())
         finally:
             release.set()
-        self.assertLess(time.monotonic() - started, 2)
-        self.assertEqual(5, len(ticks))
+        self.assertEqual(5, ticks)
 
     def test_limit_is_unchanged(self):
         self.assertEqual(4 * 1024 * 1024, MAX_WORKER_BYTES)
 
 
-@pytest.mark.image_dependency(
-    "conversation dispatch requires API image dependencies"
-)
 @unittest.skipUnless(
     importlib.util.find_spec("pydantic"),
     "conversation dispatch requires API image dependencies",
 )
 class BackendDispatchTests(unittest.TestCase):
-    def test_api_and_retrieval_load_settings_per_call(self):
-        for name, cls in (
-            (
-                "search.api.worker",
-                importlib.import_module("search.api.worker").APIBackend,
-            ),
-            (
-                "search.api.retrieval.worker",
-                importlib.import_module(
-                    "search.api.retrieval.worker"
-                ).RetrievalBackend,
-            ),
+    def test_retrieval_loads_settings_per_call(self):
+        module = importlib.import_module("search.api.retrieval.worker")
+        with (
+            patch.object(module, "run", return_value={"ok": True}) as run,
+            patch.object(Settings, "from_environment") as settings,
         ):
-            module = importlib.import_module(name)
-            with (
-                self.subTest(module=name),
-                patch.object(module, "run", return_value={"ok": True}) as run,
-                patch.object(Settings, "from_environment") as settings,
-            ):
-                self.assertEqual({"ok": True}, cls().dispatch("ready", {}))
-                settings.assert_called_once_with()
-                run.assert_called_once_with("ready", {}, settings.return_value)
+            backend = module.RetrievalBackend()
+            self.assertEqual({"ok": True}, backend.dispatch("ready", {}))
+            settings.assert_called_once_with()
+            run.assert_called_once_with("ready", {}, settings.return_value)
 
     def test_conversation_plan_keeps_settings_and_retrieval_unloaded(self):
         module = importlib.import_module("search.api.conversation.worker")

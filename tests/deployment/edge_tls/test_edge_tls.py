@@ -14,15 +14,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import pytest
-
+from search.operations.deployment import edge_tls_assets as edge
 from search.operations.deployment import edge_tls_cli, edge_tls_ssh
-from search.operations.deployment import edge_tls_config as edge
 from search.operations.deployment import office_edge_config as vm
 from search.operations.shared.paths import repository_root
 from tests.support.public_entry_images import WEB_COMMAND
-
-pytestmark = pytest.mark.integration
 
 
 class EdgeTransportTests(unittest.TestCase):
@@ -53,7 +49,8 @@ class EdgeTransportTests(unittest.TestCase):
                 sys.executable,
                 "-S",
                 "-B",
-                str(edge.ASSETS.parents[1] / "scripts/edge_tls.py"),
+                str(edge.ASSETS.parents[1] / "scripts/depositarai.py"),
+                "edge-tls",
                 "run-reverse",
                 "--settings",
                 settings,
@@ -171,7 +168,8 @@ class EdgeTransportTests(unittest.TestCase):
     def test_render_vm_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
         python = [sys.executable, "-I", "-S", "-B"]
         cli = [
-            str(edge.ASSETS.parents[1] / "scripts/edge_tls.py"),
+            str(edge.ASSETS.parents[1] / "scripts/depositarai.py"),
+            "edge-tls",
             "render-vm",
             "--public-origin",
             self.entry.public_origin,
@@ -192,8 +190,6 @@ class EdgeTransportTests(unittest.TestCase):
         render = subprocess.run(
             [
                 *python,
-                "-X",
-                "importtime",
                 *cli,
                 "--origin-address",
                 "192.0.2.10",
@@ -202,17 +198,6 @@ class EdgeTransportTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        modules = {
-            line.rsplit("|", 1)[-1].strip()
-            for line in render.stderr.splitlines()
-        }
-        for suffix in (
-            "edge_tls",
-            "edge_tls_config",
-            "cutover",
-            "runtime_docker",
-        ):
-            self.assertNotIn(f"search.operations.deployment.{suffix}", modules)
         direct = render.stdout
         self.assertIn("listen 8443 backlog=64;", direct)
         self.assertIn(
@@ -250,7 +235,7 @@ class EdgeTransportTests(unittest.TestCase):
         output = io.BytesIO()
         with (
             patch.object(
-                sys, "argv", [*reverse, "--origin-address", edge.LOOPBACK]
+                sys, "argv", [*reverse[1:], "--origin-address", edge.LOOPBACK]
             ),
             io.TextIOWrapper(output, encoding="utf-8") as stdout,
             redirect_stdout(stdout),

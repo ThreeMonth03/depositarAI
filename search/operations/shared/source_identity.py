@@ -17,10 +17,6 @@ SOURCE_PATHS = (
     "web",
     "deploy",
     "scripts/depositarai.py",
-    "scripts/k3s_refresh.py",
-    "scripts/search_model_source.py",
-    "scripts/validate_search_web.py",
-    "scripts/prepare_search_models.py",
 )
 
 
@@ -53,10 +49,9 @@ def _output(runner, argv):
 def require_clean_revision(repo_root: Path, runner=None) -> str:
     """Return one exact clean Git revision; no mutation, shell, or raw errors.
 
-    runner(argv, *, timeout) returns CompletedProcess, matching doctor
-    injection. Secrets/runtime mounts are ignored and never read; untracked
-    production source is intentionally included rather than silently omitted
-    from release.
+    runner(argv, *, timeout) returns CompletedProcess. Secrets/runtime mounts
+    are ignored and never read; untracked production source is intentionally
+    included rather than silently omitted from release.
     """
     runner = run_captured_command if runner is None else runner
     prefix = ["git", "-C", str(Path(repo_root))]

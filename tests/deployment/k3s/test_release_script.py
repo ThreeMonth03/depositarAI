@@ -1,48 +1,66 @@
 """Run the release script with stand-ins for Git, Helm, kubectl and Python."""
 
+import fcntl
 import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
-
 SCRIPT = repository_root() / "scripts/operations/k3s-release.sh"
 TOOLS = Path(__file__).with_name("fixtures") / "release_tools.sh"
+COMMANDS = (
+    "git",
+    "helm",
+    "id",
+    "kubectl",
+    "python3",
+    "stat",
+    "sudo",
+    "systemctl",
+    "systemd-run",
+)
 REVISION = "a" * 40
+INSTALLED = "b" * 40
 SLOT = "cutover.refreshSlot=0123456789abcdef"
 RELEASE = "python3 -B -m search.operations.deployment.k3s_release shadow"
 
 
 @pytest.fixture
 def run(tmp_path):
-    tools = tmp_path / "bin"
-    tools.mkdir()
-    for name in ("git", "helm", "kubectl", "python3"):
+    tools = tmp_path / "release-tools/bin"
+    tools.mkdir(parents=True)
+    for name in COMMANDS:
         (tools / name).symlink_to(TOOLS)
+    (tools / "jq").symlink_to(shutil.which("jq"))
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     log = tmp_path / "commands.log"
     environment = {
-        "PATH": f"{tools}:{Path(shutil.which('jq')).parent}:{os.defpath}",
+        "PATH": f"{tools}:{os.defpath}",
         "TMPDIR": str(scratch),
         "HOME": str(tmp_path),
         "COMMAND_LOG": str(log),
         "REVISION": REVISION,
+        "INSTALLED": INSTALLED,
+        "REAL_PYTHON": sys.executable,
         "KUBECONFIG": "/kubeconfig",
+        "CREDENTIALS_DIRECTORY": "/credentials",
         "K3S_IMAGE_STORE": "/images",
-        "REFRESH_PYTHON": "/refresh/python",
-        "REFRESH_CONFIG": "/refresh/config.json",
     }
+    # Measure the launcher too, which runs in its own process.
+    for name, value in os.environ.items():
+        if name.startswith("COVERAGE_"):
+            environment[name] = value
 
-    def release(*arguments, root="/refresh", **changes):
+    def release(*arguments, root="/refresh", last=(), **changes):
         log.write_text("")
-        options = ("shadow", "site", root, "-f", "private.yaml")
+        options = ("shadow", "site", root, "-f", "private.yaml", *last)
         result = subprocess.run(
             ["bash", str(SCRIPT), *arguments, *options],
             env=environment | changes,
@@ -56,7 +74,7 @@ def run(tmp_path):
     return release
 
 
-def test_a_release_pulls_the_images_before_it_changes_the_site(run):
+def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
     # A Pod that stays behind doesn't fail the release.
     result, commands = run(CLEANUP_FAILS="1")
     assert result.returncode == 0, result.stderr
@@ -65,9 +83,10 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run):
         "git merge-base",
         "git rev-parse",
         "image_registry",
-        "--check-refresh-units /refresh/python /refresh/config.json",
-        "--active-refresh-slot /refresh",
         "helm get values",
+        "k3s_release --check-refresh-units",
+        f"git archive {INSTALLED} deploy/k3s/chart",
+        "--active-refresh-slot /refresh",
         "kubectl delete pod/image-pull --namespace site",
         "image-filesystem.py guard /images kubectl create",
         "kubectl create --namespace site",
@@ -82,14 +101,77 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run):
     for command, text in zip(commands, order, strict=True):
         assert text in command
     # Helm uses the last file, and the last --set option.
-    commit = f"--set-string sourceRevision={REVISION} -f private.yaml -f "
-    assert commit in commands[-2]
+    assert f"--set-string sourceRevision={REVISION} -f " in commands[-2]
+    assert "values.json -f private.yaml -f " in commands[-2]
+    values = json.loads((tmp_path / "commands.log.values").read_text())
+    assert values["images"] == {"office-origin": "own@sha256:pin"}
     assert commands[-2].endswith(f"images.json --set-string {SLOT}")
     assert [line for line in result.stdout.splitlines() if "web" in line] == [
         '<   "web": "web@sha256:old"',
         '>   "web": "web@sha256:new"',
     ]
-    assert result.stdout.endswith(f"\n{REVISION}\n")
+    assert f"\n{REVISION} after {INSTALLED}\n/kubeconfig\n" in result.stdout
+
+
+@pytest.fixture
+def launch(run, tmp_path):
+    root = tmp_path / "refresh"
+    root.mkdir()
+
+    def launch(*arguments, **changes):
+        return run(*arguments, root=root, CREDENTIALS_DIRECTORY="", **changes)
+
+    return launch
+
+
+def test_the_refresh_account_releases_from_its_own_checkout(launch, tmp_path):
+    result, commands = launch(last=("--set", "note=$HOME"))
+    assert result.returncode == 0, result.stderr
+    # Nothing that the account can change runs as root.
+    as_root = {line.split()[1] for line in commands if line[:5] == "sudo "}
+    assert as_root == {"stat", "systemd-run", "systemctl"}
+    [unit] = [line for line in commands if "sudo" in line and "uid" in line]
+    assert "--uid=refresh-account " in unit
+    assert "RuntimeMaxSec=80min" in unit
+    assert "=kubeconfig:/etc/rancher/k3s/k3s.yaml " in unit
+    assert (tmp_path / "releases" / REVISION).is_dir()
+    [release] = [line for line in commands if line.startswith(RELEASE)]
+    assert "--set note=$HOME -f " in release
+    assert "\n/credentials/kubeconfig\n" in result.stdout
+    # The command ends with the status of the unit.
+    result, commands = launch(PENDING="1")
+    assert result.returncode == 1
+    # An old checkout may lack the commit that runs now.
+    assert "git fetch --quiet" in commands
+    assert not any(line.startswith("git clone") for line in commands)
+
+
+def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path):
+    flock = tmp_path / "release-tools/bin/flock"
+    flock.write_text('#!/bin/sh\nshift\nexec /usr/bin/flock --nonblock "$@"\n')
+    flock.chmod(0o755)
+    descriptor = os.open(tmp_path / "refresh", os.O_RDONLY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        result, commands = launch(last=("--description", "--pull-only"))
+        assert "The refresh probably runs" in result.stderr
+        assert not any(line.startswith("helm") for line in commands)
+        assert launch("--pull-only")[0].returncode == 0
+    finally:
+        os.close(descriptor)
+
+
+def test_root_does_not_start_a_release(launch):
+    result, commands = launch(CALLER_UID="0")
+    assert "not as root" in result.stderr
+    assert (result.returncode, commands) == (1, ["id -u"])
+
+
+def test_a_failed_read_of_the_values_is_not_a_first_installation(run):
+    result, commands = run(root="", NO_VALUES="cluster unreachable")
+    assert "can't read the installed values. Error: cluster" in result.stderr
+    assert result.returncode == 1
+    assert "helm get values" in commands[-1]
 
 
 def test_the_pod_only_downloads_the_published_images(run, tmp_path):
@@ -109,7 +191,7 @@ def test_the_pod_only_downloads_the_published_images(run, tmp_path):
 
 
 def test_a_site_without_refresh_needs_no_slot(run):
-    result, commands = run(root="", REFRESH_CONFIG="", NOT_INSTALLED="1")
+    result, commands = run(root="", NO_VALUES="release: not found")
     assert result.returncode == 0, result.stderr
     assert not any("-refresh" in line for line in commands)
     assert '>   "reranker": "reranker@sha256:same",' in result.stdout

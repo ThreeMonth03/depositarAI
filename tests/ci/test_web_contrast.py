@@ -6,11 +6,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import pytest
-
 from scripts.ci import web_contrast
-
-pytestmark = pytest.mark.integration
 
 
 class WebContrastTests(unittest.TestCase):

@@ -1,18 +1,17 @@
 """Test the CI image inputs and command line without a Docker daemon."""
 
 import os
-import re
 import shutil
 import stat
 import subprocess
+from itertools import chain
 from pathlib import Path
 
 import pytest
+import tomllib
 import yaml
 
 from scripts.ci import ci_image
-
-pytestmark = pytest.mark.unit
 
 
 def put(root: Path, relative: Path, text: str) -> None:
@@ -92,6 +91,23 @@ def test_lock_changes_environment_key_only(tmp_path):
     assert ci_image.environment_key(tmp_path) != before
 
 
+def test_only_install_settings_of_pyproject_change_the_environment_key():
+    source = (ci_image.ROOT / ci_image.PYPROJECT).read_bytes()
+    settings = ci_image.install_settings(source)
+    document = tomllib.loads(source.decode())
+    assert tomllib.loads(settings.decode()) == {
+        "build-system": document["build-system"],
+        "project": document["project"],
+        "tool": {"setuptools": document["tool"]["setuptools"]},
+    }
+    markers = source.replace(b"markers = [", b"markers = [ 'new',")
+    assert source != markers
+    assert ci_image.install_settings(markers) == settings
+    scripts = b"[project.scripts]"
+    script = source.replace(scripts, scripts + b"\nx = 'y'")
+    assert ci_image.install_settings(script) != settings
+
+
 def test_environment_key_binds_the_image_recipe(tmp_path, monkeypatch):
     image_inputs(tmp_path)
     environment_inputs(tmp_path)
@@ -140,6 +156,7 @@ def test_only_listed_jobs_can_write_packages():
         ("ci", "prepare-ci-image"),
         ("container-images", "release-images"),
         ("main-push", "prepare-ci-image"),
+        ("old-images", "old-images"),
     }
 
 
@@ -162,114 +179,86 @@ def test_workflow_key_step_matches_local_image_and_environment(tmp_path):
 
 
 WORKFLOW = ci_image.ROOT / ".github/workflows/ci.yml"
-PROVISION_STEP = "Provision or link the lock environment"
+SETUP_ACTION = ci_image.ROOT / ".github/actions/ci-image-env/action.yml"
 
 
 def ci_image_jobs():
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
-    return sorted(
-        name
+    return {
+        name: job
         for name, job in jobs.items()
         if job.get("container", {}).get("env", {}).get("CI_ENV")
         == str(ci_image.ENVIRONMENT)
-    )
+    }
 
 
-def test_ci_image_jobs_include_the_migrated_checks():
-    assert {
-        "lint",
-        "web-static",
-        "image-policy",
-        "core-source",
-        "core-host",
-        "core-host-contracts",
-        "python-coverage",
-    } <= set(ci_image_jobs())
-
-
-@pytest.mark.parametrize("job", ci_image_jobs())
-def test_container_jobs_run_git_only_after_marking_the_workspace_safe(job):
+def test_container_jobs_prepare_the_environment_right_after_the_checkout():
     # The job container runs as root on a runner-owned workspace, so git
     # rejects the checkout until provisioning adds it to safe.directory.
-    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
-    names = [step.get("name") for step in steps]
-    early = [
-        step.get("name")
-        for step in steps[: names.index(PROVISION_STEP)]
-        if re.search(r"(?:^|[\s;&|($])git\s", step.get("run", ""))
-    ]
-    assert early == []
+    jobs = ci_image_jobs()
+    assert {"lint", "web-static", "core-tests", "python-coverage"} <= set(jobs)
+    for name, job in jobs.items():
+        names = [step.get("name") for step in job["steps"]]
+        early = names[: names.index("Prepare the lock environment")]
+        assert set(early) <= {
+            "Require the jobs before this check",
+            "Check out the exact source",
+        }, name
 
 
-@pytest.mark.parametrize("job", ci_image_jobs())
-def test_workflow_provisioning_matches_local_probe(job):
-    definition = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]
+def test_only_one_job_on_main_saves_the_environment():
+    saves = {
+        name: step["with"]["save"]
+        for name, job in ci_image_jobs().items()
+        for step in job["steps"]
+        if "save" in step.get("with", {})
+    }
+    assert saves == {"lint": "${{ github.ref == 'refs/heads/main' }}"}
+
+
+def test_hosted_provisioning_matches_the_local_probe():
+    steps = yaml.safe_load(SETUP_ACTION.read_text())["runs"]["steps"]
+    restore, provision, save = steps
     prefix = str(ci_image.ENVIRONMENT)
-    assert definition["container"]["env"]["CI_ENV"] == prefix
-    steps = {step.get("name"): step for step in definition["steps"]}
-    assert steps["Restore the lock environment"]["with"]["path"] == prefix
-    provision = steps[PROVISION_STEP]
+    assert {restore["with"]["path"], save["with"]["path"]} == {prefix}
     command = (
         'bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"'
     )
     assert command in ci_image.PROVISION_CHECK.read_text().splitlines()
     assert provision["run"] == command
     assert provision["env"]["ENV_CACHE_HIT"] == (
-        "${{ steps.ci-env-cache.outputs.cache-hit }}"
+        f"${{{{ steps.{restore['id']}.outputs.cache-hit }}}}"
     )
 
 
-@pytest.mark.parametrize("job", ci_image_jobs())
-def test_container_jobs_keep_tmp_on_local_disk(job):
-    # Like the disk-backed /tmp of local lanes: the model-volume tests admit
-    # /tmp through the product's local-storage check, which rejects overlay.
-    container = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["container"]
-    assert container["volumes"] == ["/tmp"]
+def test_container_jobs_keep_tmp_on_local_disk():
+    # Local lanes also keep the temporary files of tests on disk.
+    for name, job in ci_image_jobs().items():
+        assert job["container"]["volumes"] == ["/tmp"], name
 
 
-RUNTIME_TEMP = "${{ steps.source.outputs.runner_temp }}"
+def test_each_measured_job_uploads_its_coverage_shard():
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    measured = {
+        name: job["steps"]
+        for name, job in jobs.items()
+        if "CI_COVERAGE" in str(job)
+    }
+    assert measured.keys() == set(jobs["python-coverage"]["needs"]) - {
+        "prepare-ci-image"
+    }
+    for name, steps in measured.items():
+        run, upload = steps[-2:]
+        event = "github.event_name == 'pull_request'"
+        assert run["env"]["CI_COVERAGE"] == f"${{{{ {event} }}}}", name
+        assert upload["if"] == event
+        assert upload["with"]["path"] == ("${{ runner.temp }}/python-coverage")
 
 
-@pytest.mark.parametrize(
-    "job", ["core-host", "core-host-contracts", "core-host-docker"]
-)
-def test_coverage_shards_use_the_runtime_runner_temp(job):
-    # runner.temp names the host path even in a container job. A shard upload
-    # that named it on two lines lost `source` and nested the coverage files.
-    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
-    ids = [step.get("id") for step in steps]
-    source = steps[ids.index("source")]
-    record = 'printf \'runner_temp=%s\\n\' "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"'
-    assert record in source["run"].splitlines()
-    measured = [
-        index
-        for index, step in enumerate(steps)
-        if "COVERAGE_FILE" in step.get("env", {})
-    ]
-    assert measured
-    assert ids.index("source") < measured[0]
-    for index in measured:
-        assert steps[index]["env"]["COVERAGE_FILE"] == (
-            "${{ github.event_name == 'pull_request' && "
-            "format('{0}/python-coverage/coverage', "
-            "steps.source.outputs.runner_temp) || '' }}"
-        )
-    upload = next(
-        step
-        for step in steps
-        if step.get("name") == "Upload Python coverage data"
-    )
-    assert upload["with"]["path"].splitlines() == [
-        f"{RUNTIME_TEMP}/python-coverage/coverage.*",
-        f"{RUNTIME_TEMP}/python-coverage/source",
-    ]
-
-
-@pytest.mark.parametrize("job", ci_image_jobs())
-def test_container_jobs_name_runner_temp_only_in_single_line_values(job):
+def test_container_jobs_name_runner_temp_only_in_single_line_values():
     # The runner maps the host runner.temp prefix once per value, so a later
     # line of a multi-line input or variable keeps a path the container lacks.
-    for step in yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]:
+    for step in chain(*(job["steps"] for job in ci_image_jobs().values())):
         inputs, variables = step.get("with", {}), step.get("env", {})
         for value in (*inputs.values(), *variables.values()):
             if isinstance(value, str) and "runner.temp" in value:
@@ -329,34 +318,13 @@ def test_workflow_registry_step(tmp_path, pull, may_push, expected):
         [],
         ["unknown"],
         ["tag", "extra"],
-        ["env", "--", "extra"],
-        ["run"],
-        ["run", "private-website-typo"],
-        ["run", "scan-../redis"],
-        ["run", "lint", "make"],
-        ["run", "lint", "--"],
-        ["run", "network-probe", "--", "true"],
+        ["run", "lint"],
     ],
 )
 def test_invalid_arguments(argv):
     with pytest.raises(SystemExit) as error:
         ci_image.arguments(argv)
     assert error.value.code == 2
-
-
-def test_run_keeps_argument_boundaries():
-    args = ci_image.arguments(["run", "lint", "--", "echo", "a b", "--"])
-    assert args.lane == "lint"
-    assert args.command == ["echo", "a b", "--"]
-
-
-def test_container_lane_classification():
-    assert ci_image.container_lane("core-host-runtime-docker")
-    assert not ci_image.container_lane("core-host-contracts")
-    assert ci_image.container_lane("private-website-browser")
-    assert ci_image.container_lane("scan-web")
-    assert not ci_image.container_lane("private-website")
-    assert not ci_image.container_lane("network-probe")
 
 
 @pytest.mark.parametrize("snapshot", [True, False])
@@ -372,18 +340,14 @@ def test_network_probe_mounts_have_no_nested_targets(monkeypatch, snapshot):
         "check_output",
         lambda *_args, **_options: f"{git_dir}\n{git_dir}\n{checkout}\n",
     )
-    lane = "network-probe"
-    command = ci_image.default_command(checkout, lane)
     argv = ci_image.run_command(
         checkout,
         Path("/environment"),
         scratch,
         "image",
-        lane,
-        command,
+        "network-probe",
+        ci_image.NETWORK_PROBE,
         temporary=temporary,
-        disk_tmp=True,
-        offline=True,
     )
     binds = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--mount"]
     source = runner / "scripts/ci/ci_image_probe.py"
@@ -394,18 +358,6 @@ def test_network_probe_mounts_have_no_nested_targets(monkeypatch, snapshot):
     targets = {Path(bind.split(",dst=")[1].split(",")[0]) for bind in binds}
     for target in targets:
         assert targets.isdisjoint(target.parents)
-
-
-@pytest.mark.skipif(
-    os.environ.get("CI_IMAGE_PROBE") != "1",
-    reason="requires the locally built CI image and lock environment",
-)
-def test_non_container_lane_has_no_network():
-    subprocess.run(
-        [ci_image.ROOT / "scripts/ci/ci-image.sh", "run", "network-probe"],
-        check=True,
-        timeout=60,
-    )
 
 
 def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):
@@ -421,6 +373,7 @@ def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):
         path = Path(bind.removeprefix("type=bind,src=").split(",dst=")[0])
         put(path, Path("inventory.json"), "{}")
 
+    monkeypatch.setattr(ci_image, "git_mounts", lambda _checkout: [])
     monkeypatch.setattr(ci_image.subprocess, "run", install)
     cache = tmp_path / "cache"
     identity = "sha256:" + "1" * 64
@@ -433,28 +386,6 @@ def test_bootstrap_publishes_a_frozen_environment(tmp_path, monkeypatch):
     assert ci_image.bootstrap(tmp_path, cache, identity) == destination
     # Let pytest unlink the inventory when it cleans up the temporary path.
     destination.chmod(0o755)
-
-
-def test_short_temp_path_is_bound_at_same_location(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        ci_image, "docker_run", lambda _network, **_options: []
-    )
-    monkeypatch.setattr(
-        ci_image, "checkout_mount", lambda _checkout, **_options: []
-    )
-    scratch, temporary = tmp_path / "receipts", tmp_path / "t"
-    argv = ci_image.run_command(
-        tmp_path,
-        tmp_path / "env",
-        scratch,
-        "image",
-        "lint",
-        ["true"],
-        temporary,
-    )
-    assert f"type=bind,src={temporary},dst={temporary}" in argv
-    assert f"RUNNER_TEMP={scratch}" in argv
-    assert f"TMPDIR={temporary}" in argv
 
 
 def test_disk_tmp_replaces_the_tmpfs(tmp_path):

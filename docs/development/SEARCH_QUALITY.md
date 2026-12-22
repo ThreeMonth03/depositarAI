@@ -1,7 +1,7 @@
 # 搜尋正確性與排序檢視
 
 依[開發指南](../guide/development.md)安裝目前 checkout，再使用
-`check-search-quality` 離線核對已取得的搜尋回應。工具重用產品的
+`depositarai check-search-quality` 離線核對已取得的搜尋回應。工具重用產品的
 日期與條件判定，不呼叫 HTTP、模型或 Docker，也不建立索引。適合在修改對話、
 metadata 或排序程式前，保存同一組查詢的可重跑基準。
 
@@ -21,8 +21,8 @@ metadata 或排序程式前，保存同一組查詢的可重跑基準。
 將 `private_dir` 設為存放品質擷取、題組與報告的私有目錄。
 
 ```bash
-check-search-quality --plan tests/fixtures/search-quality.json
-check-search-quality \
+depositarai check-search-quality --plan tests/fixtures/search-quality.json
+depositarai check-search-quality \
   --plan tests/fixtures/search-quality.json --input "$private_dir/search-capture.json"
 ```
 
@@ -41,7 +41,7 @@ check-search-quality \
 也可以只核對一份自行擷取的回應：
 
 ```bash
-check-search-quality --input "$private_dir/search-capture.json"
+depositarai check-search-quality --input "$private_dir/search-capture.json"
 ```
 
 JSON 報告寫到 stdout。退出碼 `0` 表示計畫格式有效或回應檢查通過，
@@ -153,7 +153,7 @@ case 原樣內容的單案例計畫與對應 sealed bundle。盲評最終卡片�
 }
 ```
 
-用 `check_search_quality.py --plan … --input … --bundle … --manifest …` 讀取已判讀
+用 `depositarai check-search-quality --plan … --input … --bundle … --manifest …` 讀取已判讀
 的副本與同一 sealed bundle。多個同 manifest 的案例可合併擷取的 `cases`，再提供
 對應的完整計畫。`relevance` 逐輪列出下列結果，並由
 `relevance_summary` 彙整已取得的判讀和證據。

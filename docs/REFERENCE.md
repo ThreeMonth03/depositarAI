@@ -16,7 +16,7 @@ component contracts. Each procedure and contract has one primary reference.
 | Data freshness, removals, and scheduled checks | [Data freshness and removals](development/DATA_FRESHNESS.md) |
 | Offline CSV and PDF extraction and caching | [Resource profiles](development/RESOURCE_PROFILES.md) |
 | Building the catalog and recovering from failures | [Nightly refresh](guide/operations.md#k3s-refresh-retention), [rebuild from empty storage](guide/operations.md#k3s-catalog-bootstrap) |
-| Product packages and source handoff | [Product restore](development/PRODUCT_RESTORE.md), [source package](development/SOURCE_PACKAGE.md) |
+| Product packages | [Product restore](development/PRODUCT_RESTORE.md) |
 | Model and index storage | [Model storage and recovery](MODEL_STORAGE_AND_RECOVERY.md) |
 | Visitor verification and public ingress | [Public access](development/PUBLIC_ACCESS.md) |
 | Search capacity, queuing, and load testing | [Search capacity](development/SEARCH_CAPACITY.md) |

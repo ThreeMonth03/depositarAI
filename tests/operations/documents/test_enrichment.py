@@ -13,8 +13,6 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 from search.catalog import metadata
 from search.catalog.build import identity, normalize
 from search.catalog.bundle import RESOURCE_CONTEXT_NAME, CatalogBundle
@@ -32,12 +30,8 @@ from search.operations.shared import private_io
 from tests.metadata_sync.fixtures import keyset_page
 from tests.support.product_config import product
 
-pytestmark = pytest.mark.unit
-
 DATASET = "00000000-0000-4000-8000-000000000001"
 RESOURCE = "11111111-1111-4111-8111-111111111111"
-OTHER_DATASET = "00000000-0000-4000-8000-000000000002"
-OTHER_RESOURCE = "22222222-2222-4222-8222-222222222222"
 
 
 class ResourceEnrichmentTests(unittest.TestCase):
@@ -140,24 +134,6 @@ class ResourceEnrichmentTests(unittest.TestCase):
             baseline=(baseline["bundle_path"], baseline["manifest_sha256"]),
             carry_profiles=True,
         )
-
-    def add_other_dataset(self):
-        other = deepcopy(self.rows[0])
-        other.update(id=OTHER_DATASET, name="other", language=["eng"])
-        other["resources"][0].update(
-            id=OTHER_RESOURCE, url="https://data.depositar.io/other.csv"
-        )
-        self.rows.append(other)
-        return other
-
-    def all_sealed_profiles(self, report):
-        path = Path(report["bundle_path"])
-        with gzip.open(path / RESOURCE_CONTEXT_NAME, "rt") as artifact:
-            return {
-                (row["dataset_id"], entry["context"]["resource_id"]): entry
-                for row in map(json.loads, artifact)
-                for entry in row["resources"]
-            }
 
     def test_unchanged_resource_keeps_sealed_profile_and_document_digest(self):
         # Explicit admission normalizes twice, leaving a literal HTML entity

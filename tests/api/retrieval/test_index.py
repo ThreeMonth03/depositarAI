@@ -11,8 +11,6 @@ from time import monotonic, sleep
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import Mock, patch
 
-import pytest
-
 from search import eligibility
 from search.api.retrieval import index
 from search.api.retrieval.query import retrieval_query
@@ -41,9 +39,8 @@ from tests.support.dataset_fixtures import (
     report,
 )
 from tests.support.language_fixture import language_bundle, language_report
+from tests.support.recall_fixture import retrieve
 from tests.support.sealed_catalog_fixture import evaluate
-
-pytestmark = [pytest.mark.image, pytest.mark.host_search]
 
 INDEX = "fess.20260917120000"
 
@@ -803,8 +800,6 @@ class WithdrawnRecallTests(unittest.TestCase):
                 self.assertEqual(self.ids[:21], self.recall(client, branch))
 
     def test_fusion_reserves_area_matches_at_small_limits(self):
-        from search.api.retrieval import pipeline
-
         client = self.area_client(unknown=20, inside=10)
         for inside in (1, 10):
             with (
@@ -820,7 +815,7 @@ class WithdrawnRecallTests(unittest.TestCase):
                     (20, 5),
                     (40, 10),
                 ):
-                    fused, _ = pipeline.retrieve(
+                    fused, _ = retrieve(
                         client,
                         ["降雨"],
                         {"place": "region:北部"},
@@ -836,13 +831,11 @@ class WithdrawnRecallTests(unittest.TestCase):
                         )
 
     def test_fusion_keeps_the_unknown_hit_ahead_of_twenty_in_area_hits(self):
-        from search.api.retrieval import pipeline
-
         client = self.area_client(unknown=1, inside=20)
         with patch.object(client, "_search", side_effect=self.search_response):
             for limit in (5, 10, 20, 40):
                 with self.subTest(limit=limit):
-                    fused, branches = pipeline.retrieve(
+                    fused, branches = retrieve(
                         client,
                         ["降雨"],
                         {"place": "region:北部"},
@@ -894,8 +887,6 @@ class WithdrawnRecallTests(unittest.TestCase):
         return self.opensearch(None, None, body, authorization="fixture")
 
     def test_four_slow_query_forms_fit_the_retrieval_deadline(self):
-        from search.api.retrieval import pipeline
-
         def slow_search(body):
             sleep(1.7)
             return self.search_response(body)
@@ -912,7 +903,7 @@ class WithdrawnRecallTests(unittest.TestCase):
             ) as mock:
                 start = monotonic()
                 backend_contract.CallDeadline(backend.RETRIEVAL_TIMEOUT_S).run(
-                    pipeline.retrieve,
+                    retrieve,
                     client,
                     queries,
                     {},
@@ -928,8 +919,6 @@ class WithdrawnRecallTests(unittest.TestCase):
 
     def test_optional_recall_cannot_consume_primary_deadline(self):
         release = Event()
-        from search.api.retrieval import pipeline
-
         client = self.area_client(unknown=1, inside=1)
 
         def recall(query, conditions, branch, vector, *, in_area_only=False):
@@ -941,7 +930,7 @@ class WithdrawnRecallTests(unittest.TestCase):
         with patch.object(client, "_recall", side_effect=recall):
             self.addCleanup(release.set)
             fused, branches = backend_contract.CallDeadline(1).run(
-                pipeline.retrieve,
+                retrieve,
                 client,
                 ["rain"],
                 {"place": "region:北部"},

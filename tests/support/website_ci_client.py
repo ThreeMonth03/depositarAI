@@ -1,16 +1,17 @@
 """Track commands and child processes in isolated website CI tests."""
 
-#!
 import json
 import os
+import signal
 import sys
 import time
 from pathlib import Path
 
 root = Path(os.environ["DEPOSITAR_WEB_CI_TEST_ROOT"])
 mode = os.environ["DEPOSITAR_WEB_CI_TEST_MODE"]
-suite = os.environ["DEPOSITAR_WEB_CI_TEST_SUITE"]
+job = os.environ["DEPOSITAR_WEB_CI_TEST_JOB"]
 arguments = sys.argv[1:]
+SIGNALS = {"signal-term": signal.SIGTERM, "signal-int": signal.SIGINT}
 
 
 def wait_for_marker(name, process=None):
@@ -25,6 +26,22 @@ def wait_for_marker(name, process=None):
         if time.monotonic() >= deadline:
             raise TimeoutError(f"fixture did not write {name}")
         time.sleep(0.02)
+
+
+def start_work():
+    """Overlap the job's first work with its background image pull."""
+    (root / "work-started").touch()
+    if mode not in {"cached", "redis-client"}:
+        wait_for_marker("pull-pid")
+
+
+def fail_here():
+    """Fail or interrupt the job as the test mode asks."""
+    if mode == "early-failure":
+        sys.exit(19)
+    if mode in SIGNALS:
+        os.kill(os.getppid(), SIGNALS[mode])
+        sys.exit(0)
 
 
 def record(kind):

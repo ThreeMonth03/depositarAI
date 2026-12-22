@@ -1,16 +1,17 @@
 name: Prepare the CI image lock environment
-description: Mark the checkout safe and optionally prepare the lock environment
+description: Restore or build the lock environment for the checkout
 inputs:
   environment-key:
     description: Source-bound lock environment key
+    required: true
+  save:
+    description: Save a newly built environment in the cache when this is true
+    default: 'false'
 runs:
   using: composite
   steps:
-    - shell: bash
-      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: cache
-      if: inputs.environment-key != ''
       with:
         path: /opt/ci-env
         key: ci-env-${{ inputs.environment-key }}
@@ -18,7 +19,12 @@ runs:
       env:
         SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
     - shell: bash
-      if: inputs.environment-key != ''
       env:
         ENV_CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
       run: bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
+      with:
+        path: /opt/ci-env
+        key: ci-env-${{ inputs.environment-key }}
+      continue-on-error: true

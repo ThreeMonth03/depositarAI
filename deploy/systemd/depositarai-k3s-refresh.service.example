@@ -4,7 +4,7 @@ Description=Refresh the routed depositarAI k3s catalog
 [Service]
 Type=oneshot
 WorkingDirectory=/absolute/pinned/operator-source
-ExecStart=/usr/bin/python3.13 -I -B /absolute/pinned/operator-source/scripts/k3s_refresh.py /absolute/private/k3s-refresh.json --scheduled
+ExecStart=/usr/bin/python3.13 -I -B /absolute/pinned/operator-source/scripts/depositarai.py k3s-refresh /absolute/private/k3s-refresh.json --scheduled
 Nice=19
 CPUAffinity=30 31
 # An on-time start leaves one minute after the 20:45 UTC deadline.

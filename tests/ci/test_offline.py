@@ -13,7 +13,6 @@ import pytest
 from scripts.ci import offline
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
 ROOT = repository_root()
 PROBE = Path(__file__).with_name("fixtures") / "socket_probe.py"
 SOCKET_SYSCALL = 41

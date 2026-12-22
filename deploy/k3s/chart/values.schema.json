@@ -7,6 +7,23 @@
       "type": "string",
       "pattern": "^(development|[0-9a-f]{40})$"
     },
+    "images": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "conversation-api",
+          "filtered-embedding",
+          "office-origin",
+          "opensearch-search",
+          "public-edge",
+          "reranker",
+          "scope-model",
+          "session-redis",
+          "web",
+          "web-nginx"
+        ]
+      }
+    },
     "refresh": {
       "type": "object",
       "additionalProperties": false,

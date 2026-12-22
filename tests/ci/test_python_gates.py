@@ -8,15 +8,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts.ci import search_syntax
 from scripts.ci.python_size import cognitive_scores
 from search.operations.shared.paths import repository_root
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 COGNITIVE = "cognitive-complexity"
@@ -226,20 +219,6 @@ class PythonGateTests(unittest.TestCase):
         self.assertEqual(scores["outer::calculate"], 21)
 
     def test_new_module_at_limit_and_over_limit(self):
-        for script in search_syntax.SCRIPTS:
-            self.write(script, "# Staged syntax fixture.\n")
-        self.write(SOURCE, "# Source syntax fixture.\n")
-        syntax = [sys.executable, str(Path(search_syntax.__file__))]
-        result = subprocess.run(syntax, cwd=self.repo, capture_output=True)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn(b"No Python source in: deploy/docker", result.stderr)
-        self.write("deploy/docker/probe.py", "# Deployment syntax fixture.\n")
-        result = subprocess.run(syntax, cwd=self.repo, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        (self.repo / "deploy/docker/untracked.py").write_text("bad syntax!\n")
-        result = subprocess.run(syntax, cwd=self.repo, capture_output=True)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn(b"untracked.py", result.stderr)
         self.write("tests/test_large.py", "# fixture\n" * 1001)
         self.write(SOURCE, "# line\n" * 999 + "# final line without newline")
         self.assertEqual(self.run_gate(LENGTH).returncode, 0)

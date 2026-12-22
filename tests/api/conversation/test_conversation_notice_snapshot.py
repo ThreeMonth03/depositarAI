@@ -14,8 +14,6 @@ from tests.support import compare_conversation, conversation_regressions
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import formats
 
-pytestmark = pytest.mark.image
-
 _FIXTURES = repository_root() / "tests/support"
 _FACETS = ("topic", "time", "formats", "extensions", "place", "unapplied_time")
 # The historical comparison corpus keeps private narratives outside the repo.

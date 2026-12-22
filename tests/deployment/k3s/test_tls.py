@@ -19,8 +19,6 @@ from search.operations.deployment import (
 )
 from search.operations.shared import tls
 
-pytestmark = [pytest.mark.image, pytest.mark.api_checkout]
-
 DNS = "index.depositarai.test"
 LOOPBACK = str(IPv4Address(0x7F000001))
 
@@ -181,6 +179,19 @@ def test_unreadable_secret_names_mounted_keys():
     assert report["findings"] == [
         {
             "code": "secret_unavailable",
+            "secret": "fixture-index-tls",
+            "key": "root-ca.pem",
+        }
+    ]
+
+
+def test_missing_certificate_blocks_the_release():
+    get = Mock(return_value=as_secret(**{"other.pem": b"not mounted"}))
+    report = k3s_certificates.inspect([pod()], get)
+    assert report["status"] == "blocked"
+    assert report["findings"] == [
+        {
+            "code": "certificate_input_invalid",
             "secret": "fixture-index-tls",
             "key": "root-ca.pem",
         }

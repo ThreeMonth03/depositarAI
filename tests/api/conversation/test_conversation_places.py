@@ -2,8 +2,6 @@
 
 from unittest.mock import patch
 
-import pytest
-
 from search.api.conversation import places as area_planning
 from search.api.conversation.public_replies import MESSAGES
 from search.api.conversation.turn_replies import TurnResponse
@@ -22,8 +20,6 @@ from tests.support.dataset_fixtures import (
     include,
 )
 from tests.support.dataset_fixtures import formats as format_state
-
-pytestmark = [pytest.mark.web, pytest.mark.web_common]
 
 
 class ConversationHTTPTests(ConversationHTTPCase):

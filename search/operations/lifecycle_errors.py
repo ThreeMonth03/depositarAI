@@ -1,7 +1,6 @@
 """Closed diagnostics for product lifecycle commands.
 
-The CLI reports these codes verbatim; they never carry state bytes, paths or
-Docker output.
+The CLI reports these codes verbatim; they never carry state bytes or paths.
 """
 
 ERROR_CODES = frozenset(

@@ -16,7 +16,7 @@ on 2026-12-10 UTC.
 Rebuild the derived table from the repository root using the original files.
 
 ```sh
-python3 scripts/build_region_gazetteer.py /path/to/csvs \
+python3 scripts/data/build_region_gazetteer.py /path/to/csvs \
   search/catalog/region_data/places.tsv
 ```
 

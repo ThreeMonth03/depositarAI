@@ -26,7 +26,7 @@ environment=() paths=()
 while IFS= read -r line; do
   case "$line" in
     PATH=/*) paths+=("${line#PATH=}") ;;
-    DOCKER_CONFIG=/*|GITLEAKS_BINARY=/*|K3S_STAGING_SCHEMAS=/*|LD_LIBRARY_PATH=/*|OBSERVABILITY_FIXTURE_MMDB=/*)
+    DOCKER_CONFIG=/*|K3S_STAGING_SCHEMAS=/*|LD_LIBRARY_PATH=/*|OBSERVABILITY_FIXTURE_MMDB=/*)
       environment+=("$line") ;;
     '') ;;
     *) echo 'Expected installer environment assignments.' >&2; exit 1 ;;

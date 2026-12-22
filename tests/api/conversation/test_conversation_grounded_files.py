@@ -1,14 +1,10 @@
 """Exercise grounding and disclosure through the conversation endpoint."""
 
-import pytest
-
 from search.api.conversation.notices import omitted_notice
 from tests.support.conversation_http import (
     ConversationHTTPCase,
     slot_replies,
 )
-
-pytestmark = pytest.mark.image
 
 
 def group(*included, exclude=(), mode="any"):

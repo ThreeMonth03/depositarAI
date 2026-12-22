@@ -19,26 +19,23 @@ from types import SimpleNamespace
 
 import pytest
 
-from search.operations.deployment.public_entry.antibot import (
+from search.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
+from tests.integration.network_fixture import retry_networks
+from tests.integration.public_entry import test_runtime as runtime_fixture
+from tests.support.public_entry.fixture import BROWSER_HEADERS
+from tests.support.public_entry_antibot import (
     INGRESS,
     NETWORK,
     pinned_edge,
+    render_antibot,
 )
-from search.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
-from tests.integration.public_entry import test_runtime as runtime_fixture
-from tests.support.public_entry.fixture import BROWSER_HEADERS
-from tests.support.public_entry_antibot import render_antibot
 from tests.support.public_entry_images import PROBE_IMAGE
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_anubis]
+pytestmark = pytest.mark.docker(job="private-website-oss-policy")
 
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_ANTIBOT_RUNTIME") == "1",
-    "real Anubis acceptance requires explicit isolated CPU test opt-in",
-)
 class AntibotRuntimeTests(unittest.TestCase):
     def command(self, *argv, timeout=45):
         result = subprocess.run(
@@ -92,9 +89,7 @@ class AntibotRuntimeTests(unittest.TestCase):
         )
 
     def check_browser_assets(self):
-        image = os.environ.get("DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE")
-        if not image:
-            return
+        image = os.environ["DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE"]
         web = runtime_fixture.ROOT / "web"
         script = Path(__file__).with_name("anubis_assets.cjs").read_text()
         container = self.project + "-browser"
@@ -106,9 +101,7 @@ class AntibotRuntimeTests(unittest.TestCase):
                 "--name",
                 container,
                 "--pull",
-                os.getenv(
-                    "DEPOSITAR_TEST_ANUBIS_BROWSER_PULL_POLICY", "missing"
-                ),
+                "never",
                 "--network",
                 f"{self.project}_{NETWORK}",
                 "--user",
@@ -144,6 +137,7 @@ class AntibotRuntimeTests(unittest.TestCase):
                 "isolated Chromium fixture timed out"
             ) from None
 
+    @retry_networks
     def test_real_challenge_gate_keeps_json_and_post_boundaries_across_restart(
         self,
     ):

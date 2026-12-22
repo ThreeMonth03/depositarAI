@@ -15,12 +15,7 @@ from threading import Event, Timer
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, Mock, patch
 
-import pytest
-
-from search.operations import doctor
 from search.operations.models import preparation as models
-
-pytestmark = pytest.mark.integration
 
 
 class BlobResponse(io.BytesIO):
@@ -169,12 +164,16 @@ class ModelFetchTests(unittest.TestCase):
                 models.import_embedding(source, self.stage)
             self.assertFalse((self.stage / "manifests").exists())
             source.write_bytes(self.weights)
-            models.import_embedding(source, self.stage)
-            doctor._embedding_model(self.stage, deep=True)
-            v2 = self.stage / models.embedding_manifest_paths(self.model)[1]
-            v2.unlink()
-            with self.assertRaises(FileNotFoundError):
-                doctor._embedding_model(self.stage, deep=True)
+            staged = models.import_embedding(source, self.stage)
+        self.assertEqual(staged["models"], {self.model: expected})
+        self.assertLessEqual(
+            set(models.embedding_manifest_paths(self.model)),
+            staged["files"].keys(),
+        )
+        for name, item in staged["files"].items():
+            models.checked_file(
+                self.stage / name, item["sha256"], item["bytes"]
+            )
 
     def test_bad_blob_leaves_no_temporary_file_or_manifest(self):
         for data, reason in (
@@ -648,7 +647,7 @@ class ModelStoreTests(unittest.TestCase):
     def test_existing_unsafe_or_symlink_parent_is_not_repaired_or_followed(
         self,
     ):
-        create = models.search_model_source.create_private_root
+        create = models.model_source.create_private_root
         outside = self.root / "outside"
         outside.mkdir(mode=0o700)
         for case in ("group-writable", "symlink"):
@@ -680,7 +679,7 @@ class ModelStoreTests(unittest.TestCase):
 
                 with (
                     patch.object(
-                        models.search_model_source,
+                        models.model_source,
                         "create_private_root",
                         injected,
                     ),
@@ -775,7 +774,7 @@ class ModelStoreTests(unittest.TestCase):
         )
 
     def test_existing_artifact_is_never_overwritten(self):
-        create = models.search_model_source.create_private_root
+        create = models.model_source.create_private_root
         sentinel = b"do not overwrite"
 
         @contextmanager
@@ -795,9 +794,7 @@ class ModelStoreTests(unittest.TestCase):
                 yield root
 
         with (
-            patch.object(
-                models.search_model_source, "create_private_root", injected
-            ),
+            patch.object(models.model_source, "create_private_root", injected),
             self.assertRaises(FileExistsError),
         ):
             models.prepare(self.source, self.dest)

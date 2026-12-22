@@ -15,9 +15,9 @@ before editing and make style improvements in focused batches.
   for their purpose.
 - Keep filenames required by tools, including `__init__.py`, `Dockerfile`,
   matching `Dockerfile.dockerignore` files, and dependency locks.
-- Name flat CLI entries under `scripts/` so their purpose is clear at the
-  command line, as in `prepare_search_models.py`. When renaming an entry,
-  update imports, test entry points, and source packaging together.
+- Keep `depositarai.py` the only file directly in `scripts/`. Add an operator
+  command as its subcommand. Put CI programs in `scripts/ci/`, host tools in
+  `scripts/operations/` and data builders in `scripts/data/`.
 
 ## Python
 
@@ -60,9 +60,8 @@ The `lint` lane runs the Ruff lint and formatter checks, Vulture, and the
 complexity checks. It also lints shell, Dockerfiles, YAML, Lua and workflows.
 To apply the formatter, run `make format` and inspect the diff. See
 [Check your changes](docs/guide/development.md#check-your-changes) for the
-other lanes and [Format code](docs/guide/development.md#format-code) for the
-environment that `make format` needs. Website and calendar checks must
-include `ruff.toml` even when they mount only part of the source tree.
+other lanes. Website and calendar checks must include `ruff.toml` even when
+they mount only part of the source tree.
 
 Every function under `search`, `scripts`, `tests`, and `deploy/docker` must
 pass the McCabe complexity limit of 10 (Ruff `C901`). The check includes new
@@ -155,8 +154,8 @@ are still needed by checking their callers.
 
 Separate formatting, refactoring, and behavior changes. Explain each batch's
 purpose and list the checks you ran. Start with affected tests, then complete
-the required checks before merging. `make test`, `make test-integration`, and
-`make test-image` run the core tests used by the `validate` gate. Use the [CI workflow](.github/workflows/ci.yml) to check
+the required checks before merging. The development guide lists the
+[test commands](docs/guide/development.md#run-tests-while-you-edit). Use the [CI workflow](.github/workflows/ci.yml) to check
 the separate website OSS and browser jobs, their selection rules, and their
 combined result. Test behavior, contracts, or meaningful evidence. Avoid
 assertions on incidental layout or duplication in documentation.

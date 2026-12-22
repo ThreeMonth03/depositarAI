@@ -12,10 +12,6 @@
     "groups": ["checkout", "coverage-report"], "python": "==3.13",
     "artifacts": "wheels", "export": "requirements.txt"
   },
-  "checkout-lint": {
-    "groups": ["checkout", "lint-ci"], "python": "==3.13",
-    "artifacts": "wheels", "export": "requirements.txt"
-  },
   "checkout-typecheck": {
     "groups": ["checkout", "typecheck"], "python": "==3.13",
     "artifacts": "wheels", "export": "requirements.txt"
@@ -27,5 +23,6 @@
   "lint": {"groups": ["lint"], "python": ">=3.9", "artifacts": "wheels"},
   "lint-ci": {
     "groups": ["lint", "lint-ci"], "python": ">=3.11", "artifacts": "wheels"
-  }
+  },
+  "release": {"groups": ["api-test"], "python": "==3.13", "artifacts": "wheels"}
 }

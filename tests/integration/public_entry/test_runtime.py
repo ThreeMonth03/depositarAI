@@ -22,12 +22,15 @@ from typing import ClassVar
 import pytest
 
 from search.operations.deployment.public_entry.profile import (
-    APISIX_IMAGE,
     validate_public_entry_config,
 )
-from search.operations.image_recipes import NGINX_BASE, REDIS_BASE
+from search.operations.image_recipes import (
+    APISIX_IMAGE,
+    NGINX_BASE,
+    REDIS_BASE,
+)
 from search.operations.shared.paths import repository_root
-from tests.integration.network_fixture import compose_networks
+from tests.integration import network_fixture
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
     stage_entry,
@@ -38,7 +41,7 @@ from tests.integration.public_entry.session_fixture import (
     session_failure,
 )
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
+pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 
 
 ROOT = repository_root()
@@ -100,10 +103,6 @@ return values"""
     }
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME") == "1",
-    "real public-entry runtime requires an explicit isolated test opt-in",
-)
 class PublicEntryRuntimeFixture(unittest.TestCase):
     quota_per_guest = 1
     quota_per_network = 2
@@ -173,7 +172,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
     def networks(
         cls, *, extra=(), default_pool="198.18.0.0/15", allocation_prefix=28
     ):
-        return compose_networks(
+        return network_fixture.compose_networks(
             cls.command,
             ("website", "quota", "outbound", "antibot-gateway", *extra),
             default_pool=default_pool,
@@ -181,6 +180,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
         )
 
     @classmethod
+    @network_fixture.retry_networks
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(
             prefix="depositar-public-runtime-"
@@ -640,7 +640,6 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
             self.assertEqual(trace["capture_status"], "disabled")
             self.assertEqual(trace["deletion_status"], "none")
         self.assertEqual(status["value"], withdrawn["value"])
-        return {"GET": status["status"], "PATCH": withdrawn["status"]}
 
     def management_accounts(self):
         owners = ["management-guest", "management-other"]
@@ -687,7 +686,6 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
         self.assertEqual(now, expected)
 
     def exhaust_turn_allowances(self, owners):
-        exhausted = {}
         for account, allowance in owners:
             self.assertEqual(
                 self.probe("verify", account, {"renew": True})["status"], 200
@@ -705,8 +703,6 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
             self.assertEqual(
                 response["value"]["error"]["code"], "guest_quota_exceeded"
             )
-            exhausted[account] = response["value"]["error"]["code"]
-        return exhausted
 
     def assert_management_denials(self, owner, other):
         for action in ("session-status", "session-withdraw"):
@@ -740,10 +736,8 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
 
     def expired_challenge_management(self, owners):
         time.sleep(11)
-        results = {
-            account: self.assert_disabled_management(account)
-            for account, _ in owners
-        }
+        for account, _ in owners:
+            self.assert_disabled_management(account)
         owner, allowance = owners[0]
         for action, payload in (
             ("session", None),
@@ -754,20 +748,15 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
             self.assertEqual(
                 response["value"]["error"]["code"], "challenge_required"
             )
-            results[owner][action] = response["status"]
         deleted = self.management("session-delete", owner)
         self.assertEqual(deleted["status"], 200, deleted)
-        results[owner]["DELETE"] = deleted["status"]
         self.assertEqual(self.probe("verify", owner)["status"], 200)
         self.assertEqual(self.probe("session", owner)["status"], 200)
-        return results
 
     def redis_down_management(self, owners):
         self.compose("stop", "--timeout", "2", "quota-redis", timeout=15)
-        results = {
-            account: self.assert_disabled_management(account)
-            for account, _ in owners
-        }
+        for account, _ in owners:
+            self.assert_disabled_management(account)
         owner, allowance = owners[0]
         for action, payload in (
             ("session", None),
@@ -781,64 +770,30 @@ class PublicEntrySessionManagementTests(PublicEntryRuntimeFixture):
         self.assertEqual(
             self.management("session-delete", owner)["status"], 200
         )
-        return results
 
     def test_session_management_keeps_identity_and_quota_boundaries(self):
-        composition = json.loads(self.compose_file.read_text())
         owners = self.management_accounts()
         owner = owners[0][0]
-        report = {
-            "project": self.project,
-            "antibot": True,
-            "images": {
-                name: service["image"]
-                for name, service in composition["services"].items()
-            },
-            "initial": {owner: self.assert_disabled_management(owner)},
-        }
+        self.assert_disabled_management(owner)
         self.assertEqual(
             self.management("session-delete", owner)["status"], 200
         )
         self.assertEqual(self.probe("session", owner)["status"], 200)
         for account, _ in owners[1:]:
-            report["initial"][account] = self.assert_disabled_management(
-                account
-            )
-        report["quota_exhausted"] = self.exhaust_turn_allowances(owners)
+            self.assert_disabled_management(account)
+        self.exhaust_turn_allowances(owners)
         before = self.counter_snapshot()
-        report["healthy_counter_before"] = before
-        type(self).session_management_evidence = report
-        self.assertTrue(
-            any(
-                key.startswith("plugin-limit-count:v1:/routes/turn:")
-                for key in before
-            )
-        )
-        self.assertTrue(
-            any(
-                key.startswith("plugin-limit-count:v1:/routes/session-create:")
-                for key in before
-            )
-        )
+        for route in ("turn", "session-create"):
+            prefix = f"plugin-limit-count:v1:/routes/{route}:"
+            self.assertTrue(any(key.startswith(prefix) for key in before))
         calls = self.calls()
-        report["exhausted_management"] = {
-            account: self.assert_disabled_management(account)
-            for account, _ in owners
-        }
+        for account, _ in owners:
+            self.assert_disabled_management(account)
         self.assert_management_denials(owner, owners[-1][0])
-        after = self.counter_snapshot()
-        self.assertEqual(after, before)
+        self.assertEqual(self.counter_snapshot(), before)
         self.assertEqual(self.calls(), calls)
-        report["healthy_counter_before"] = before
-        report["healthy_counter_after"] = after
-        if self.challenge_lifetime == "10s":
-            report["expired_challenge"] = self.expired_challenge_management(
-                owners
-            )
-        report["redis_down"] = self.redis_down_management(owners)
+        self.redis_down_management(owners)
         self.assertEqual(self.calls(), calls)
-        report["upstream_calls"] = calls
-        type(self).session_management_evidence = report
 
 
 class PublicEntryRuntimeTests(PublicEntryRuntimeFixture):

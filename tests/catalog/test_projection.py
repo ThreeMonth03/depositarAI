@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import copy
 import json
-import sys
 import tempfile
 import unittest
 from dataclasses import replace
@@ -22,10 +21,6 @@ from search.planning.predicates import project
 from tests.metadata_sync.test_metadata_sync import dataset
 
 # The production catalog-staging probe imports fixtures from this module.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.unit
 
 INDEX = "fess.20261008120000"
 

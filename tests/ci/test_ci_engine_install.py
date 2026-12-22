@@ -7,7 +7,6 @@ import pytest
 
 from search.operations.shared.paths import repository_root
 
-pytestmark = pytest.mark.unit
 INSTALLER = repository_root() / "scripts/ci/install-test-engine.sh"
 
 

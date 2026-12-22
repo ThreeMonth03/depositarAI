@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-import sys
 import unittest
 from contextlib import redirect_stdout
 from datetime import date
@@ -20,12 +19,6 @@ from scripts.ci import (
     tool_policy,
 )
 from search.operations.shared.paths import repository_root
-
-# This module is also imported under unittest without pytest.
-if "pytest" in sys.modules:
-    import pytest
-
-    pytestmark = pytest.mark.integration
 
 TODAY = date(2026, 12, 18)
 

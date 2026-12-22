@@ -7,7 +7,6 @@ state. The full gateway path is covered by the public-entry runtime tests.
 import hashlib
 import hmac
 import json
-import os
 import re
 import subprocess
 import unittest
@@ -17,14 +16,11 @@ from types import SimpleNamespace
 import pytest
 
 from search.operations.deployment.public_entry import redis_disk
-from search.operations.deployment.public_entry.profile import (
-    APISIX_IMAGE,
-)
 from search.operations.deployment.public_entry.quota import render_refund
-from search.operations.image_recipes import REDIS_BASE
+from search.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
 from search.operations.shared.paths import repository_root
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
+pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 
 
 ROOT = repository_root()
@@ -73,10 +69,6 @@ def run(arguments):
     )
 
 
-@unittest.skipUnless(
-    os.environ.get("DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME") == "1",
-    "explicit isolated Docker opt-in required",
-)
 class QuotaRefundRuntimeTests(unittest.TestCase):
     def test_real_lua_releases_only_proven_busy_reservations(self):
         config = SimpleNamespace(

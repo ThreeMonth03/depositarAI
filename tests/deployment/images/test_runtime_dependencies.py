@@ -7,15 +7,12 @@ import re
 import shlex
 import unittest
 
-import pytest
 import tomllib
 
 from scripts.ci.image_context import api_import_files
 from search.operations import dockerfile as dockerfile_parser
 from search.operations import image_recipes
 from search.operations.shared.paths import repository_root
-
-pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
 API_DOCKERFILE = "deploy/docker/api/Dockerfile"

@@ -49,7 +49,7 @@ kubectl --namespace "$SITE_NAMESPACE" get endpointslices \
 
 從具認證的私有入口讀取 `/v1/version` 和 `/readyz`，用實際 API revision、
 catalog manifest 與 Service endpoint 核對交接紀錄。用[辦公室入口驗收](#office-entry-smoke)
-核對 HTTPS 和搜尋，並確認[兩條外部心跳](#external-heartbeat)。
+核對 HTTPS 和搜尋，並確認[兩條外部心跳](#heartbeat-verify)的 `code` 都是 `ok`。
 從交接記錄的 Git revision 在 repository 根目錄執行後續指令。
 
 新站或新版本依 [Helm 與儲存前置條件](#k3s-offline-prep)準備映像、模型與站台
@@ -275,8 +275,9 @@ A push to `main` builds and scans each image whose recipe changed, and then
 publishes it to GitHub's container registry. The
 [release command](#k3s-release-transaction) looks up the published digests for
 the checked-out commit and fills in `images`. Only `images.office-origin` is
-yours to pin, so that an edge release doesn't restart the office listener.
-Never delete a published version that the Helm history still uses. The table
+yours to pin, so that an edge release doesn't restart the office listener. The
+chart refuses a name that no container reads.
+A weekly workflow lists or deletes the [old versions](#k3s-old-images). The table
 shows where some of these images are built.
 
 | `images` 欄位 | Dockerfile | Build target |
@@ -325,7 +326,7 @@ Prometheus 以 Pod loopback 抓取 `depositar_image_filesystem_used_percent`。
 #### 在匯入映像與執行 Helm 前檢查容量
 
 On the node that holds the images, set `K3S_IMAGE_STORE` to the verified
-containerd image-store directory. The [release command](#k3s-release-transaction)
+containerd image-store directory. The [release command](#k3s-release-tools)
 measures the usage before it pulls images and before it runs Helm. It stops at
 80% or higher, or when it can't measure. Run the same check before you import
 any other image:
@@ -421,9 +422,8 @@ affinity 與雙向預綁。以 `findmnt`、`df`、`df -i` 及實際配額確認�
 交接記錄保存核可的 Git revision、Helm revision 和私有 values、映像與模型
 digest、Service selector、catalog 與查詢 binding、Redis 與 PV/PVC 身分、
 站台 lease 和 refresh 設定。部署前和每次回復後用
-[現役身分](#k3s-serving-identity)與實際路由核對。從
-[原始碼交接](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SOURCE_PACKAGE.md#在本機打包與還原)
-可還原指定 Git checkout。模型來源、資料重建與保存範圍見
+[現役身分](#k3s-serving-identity)與實際路由核對。原始碼從公開的
+Git repository clone，再切換到紀錄中的 revision。模型來源、資料重建與保存範圍見
 [模型與復原](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md)。
 
 回復期間由辦公室入口管理者在[現役 VM 世代](#office-vm-start-gate)設定
@@ -449,8 +449,8 @@ digest、Service selector、catalog 與查詢 binding、Redis 與 PV/PVC 身分�
    `images.conversation-api` 的 digest-pinned 映像和交接紀錄比對後設為
    `GOOD_API_IMAGE`，並確認等於目標 manifest 中 API 容器的映像。確認目標 manifest 中 `conversation-api` Service 的完整 selector
    和現役 Service 一致。已啟用 refresh 時，用
-   `python3 -B -m search.operations.deployment.k3s_preflight --active-refresh-slot "$REFRESH_ROOT"`
-   取得已提交的 slot，與兩份 selector 的 `depositarai-catalog-slot` 核對。
+   `as_refresh python3 -B -m search.operations.deployment.k3s_preflight --active-refresh-slot "$REFRESH_ROOT"`
+   取得已提交的 slot（`as_refresh` 見[發行步驟](#k3s-release-transaction)的 Prepare），與兩份 selector 的 `depositarai-catalog-slot` 核對。
    若不一致，停止人工回退，改走上述 release 交易或先復原相容的 catalog。
 2. 若 slot 為已 promotion 的非 `seed` slot，先記錄 Service 與現役 API Deployment 的
    UID，核對 Pod template labels 符合 Service selector。將 `ACTIVE_SLOT` 設為已核對的
@@ -487,7 +487,7 @@ digest、Service selector、catalog 與查詢 binding、Redis 與 PV/PVC 身分�
    重新讀取 Deployment，核對映像等於 `GOOD_API_IMAGE`、`readyReplicas` 達到
    `spec.replicas`，並核對 Service selector、Deployment labels 及 EndpointSlices
    仍指向預期 slot，Service 與 promoted Deployment 的 UID 仍相符。依[現役身分](#k3s-serving-identity)驗證具認證的 readiness、
-   API release、catalog manifest、辦公室 HTTPS 與瀏覽器搜尋及兩條心跳。
+   API release、catalog manifest、辦公室 HTTPS 與瀏覽器搜尋，以及[兩條心跳](#heartbeat-verify)的 `code` 都是 `ok`。
    任一步失敗時維持入口維護和停排程。全部通過後解除維護、啟用單一 k3s refresh 排程。
 
 <a id="retire-catalog-slots"></a>
@@ -1029,13 +1029,230 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 
 <a id="k3s-release-transaction"></a>
 
+#### Release the site
+
+Release outside 19:25–20:48 UTC, when the nightly refresh runs. Before the
+first release on a host, [install the release tools](#k3s-release-tools).
+
+| Who decides | What |
+| --- | --- |
+| The command | Whether the release may start: published images, a commit on `main`, disk space, a stopped refresh, certificates, and room for the new Pods. Afterwards, whether the Pods are ready and the API serves the new commit with the right catalog. If not, it goes back by itself. |
+| **You, with your own eyes** | Whether the listed images are the ones that you expect to change (step 1), whether the models still answer the same (step 4), and whether a search through the office entry shows results (step 5). |
+
+**Prepare.** On the k3s node, use your own account and your own checkout, not a
+root shell. The commands ask `sudo` for what they need. Work in `tmux`, because
+the site lease belongs to the shell that takes it. Check out a commit of `main`
+whose `Container image security` run has passed. Then set these names. Type the
+refresh root from your own notes and don't read it from the refresh
+configuration: the refresh account can change that file, and your shell
+evaluates these names.
+
+```sh
+REFRESH_ROOT=    # the directory of the refresh record
+SITE="$HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT"
+COMMIT=$(git rev-parse HEAD)
+as_refresh() { # in the checkout that step 1 makes for the refresh account
+  sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c 'cd ~/releases/"$0" &&
+    export PATH=~/release-tools/bin:/usr/local/bin:/usr/bin &&
+    XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "$COMMIT" "$@"
+}
+```
+
+**1. Pull** the images. This changes nothing on the site, and the refresh timer
+can stay on. The command lists the images that change. If one of them runs a
+model, record the model's outputs for a fixed set of inputs now. For
+`filtered-embedding`, read [how to compare the vectors](#k3s-embedding-comparison)
+first. **Look:** does the list contain only images that you expect?
+
+```sh
+make release ARGS="--pull-only $SITE"
+```
+
+**2. Page on.** Take the site lease in this shell. On the office VM, set `EDGE_TLS_VM_DIR` to
+the active generation and show the maintenance page:
+
+```sh
+echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
+```
+
+**3. Release.** Stop the refresh timer and release:
+
+```sh
+as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
+make release ARGS="$SITE"
+```
+
+The site keeps its installed values. To change one, add a Helm option such as
+`--set` to `ARGS`. The release goes on if your shell ends, but the lease doesn't.
+Then [reconnect](#k3s-release-reconnect) before you do anything else.
+
+| Last result in the output | The site runs | What to do |
+| --- | --- | --- |
+| `release_receipt` | the new release | Go on with step 4. |
+| An error without any line below | the previous release | Page off, timer on, give back the lease. |
+| `release_slot_sync=failed` | the previous release, with an unfinished Helm revision | Page, timer and lease stay as they are. Don't run `helm rollback`. Run step 3 again, which resumes the slot sync. |
+| `release_rollback=ok` | the previous release | Page off, then search through the office entry. With results: timer on, give back the lease. Without: page on, and [go back by hand](#k3s-release-rollback). |
+| `refresh binding update failed` | the new release | Page, timer and lease stay as they are. Run step 3 again. |
+| Any other `release_rollback`, or `timeout` after 80 minutes | unknown | Page, timer and lease stay as they are. [Go back by hand](#k3s-release-rollback). |
+
+"Timer on" without a new release is this command:
+
+```sh
+as_refresh systemctl --user enable --now depositarai-k3s-refresh.timer
+```
+
+**4. Compare.** If a model image changed, record the outputs for the same inputs
+again and compare them. **Look:** read the result yourself, because step 6 only
+checks that the file names both embedding images. If the outputs differ, roll
+back.
+
+**5. Page off.** On the office VM, remove the page:
+
+```sh
+rm -- "$EDGE_TLS_VM_DIR/maintenance"
+```
+
+**Look:** search through the office entry in a browser. If no results appear,
+put the page back and roll back.
+
+**6. Accept.** This starts the refresh timer and prints the time of the next
+run. After a change of the embedding image, add the
+[file with the comparison](#k3s-embedding-comparison):
+
+```sh
+as_refresh python3 -B -m search.operations.deployment.k3s_release --refresh-units
+```
+
+It also moves the hourly visibility check to the new release. The unit that
+deletes expired search traces belongs to another account, so move that one
+yourself. It needs a checkout of the same commit that its account can read.
+These commands are for a system unit in `/etc/systemd/system`. If you installed
+it as a user unit in `~/.config/systemd/user`, run the same `sed` on that file
+and use `systemctl --user`, both as its account and without `sudo`:
+
+```sh
+TRACE_SOURCE=    # the absolute path of that checkout
+sudo sed -Ei "s#[^ ]+/scripts/.* prune #$TRACE_SOURCE/scripts/depositarai.py search-traces prune #" \
+  /etc/systemd/system/depositarai-trace-expiry.service
+sudo systemctl daemon-reload && sudo systemctl start depositarai-trace-expiry
+```
+
+Delete an old checkout only when no unit names it.
+
+Then give back the lease, and record the release:
+
+```sh
+gh api 'repos/{owner}/{repo}/deployments' -f "ref=$COMMIT" -f environment=live \
+  -F auto_merge=false -F 'required_contexts[]' --jq .id
+```
+
+The record is public, and it tells the [weekly cleanup](#k3s-old-images) which
+images the site can still use.
+
+**Roll back** with the same steps and the older commit, and record that release
+too. If the older checkout still has the file `scripts/k3s_visibility.py`, its
+`--refresh-units` restores only the refresh units, and the `sed` command above
+doesn't fit it. Put back the units `depositarai-k3s-visibility` and
+`depositarai-trace-expiry` by hand, from the `.service.example` files in
+`deploy/systemd` of that checkout, and reload systemd.
+
+<a id="k3s-release-reconnect"></a>
+
+**If your shell was closed,** first wait until the unit has finished. Then the
+first command prints `inactive`, and the second one shows how it ended:
+
+```sh
+systemctl is-active depositarai-k3s-release
+sudo journalctl -eu depositarai-k3s-release
+```
+
+Take the lease again, repeat "Prepare", and go on with the table in step 3.
+
+<a id="k3s-release-tools"></a>
+
+#### Release tools and requirements
+
+Only root may read the administrator's kubeconfig, and the refresh record
+accepts only the refresh account. So `make release` starts the systemd unit
+`depositarai-k3s-release` as the owner of the refresh root, and systemd lends it
+the kubeconfig. The unit makes its own checkout of your commit in
+`~/releases`. It takes its Python, its settings and the API key from the
+installed refresh service. Root runs nothing that the refresh account can
+change. One limit is known: that account can read the kubeconfig while the
+release runs.
+
+The account needs Helm and PyYAML in its own `~/release-tools`. Install them as
+that account. To update them later, delete the directory and repeat this.
+
+```sh
+sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash
+cd "$(mktemp -d)"
+git clone --quiet --depth 1 https://github.com/ThreeMonth03/depositarAI.git .
+PYTHON=    # the Python of the refresh service
+bash scripts/ci/install-uv.sh "$PWD/uv"
+PATH="$PWD/uv:$PATH" bash scripts/ci/install-python-profile.sh \
+  --profile release --python "$PYTHON" --prefix ~/release-tools
+bash scripts/ci/install-helm.sh ~/release-tools/bin
+rm -rf -- "$PWD"
+exit
+```
+
+The host also needs jq, `kubectl` in `/usr/local/bin`, and direct access to
+ClusterIP addresses. The kubeconfig is `/etc/rancher/k3s/k3s.yaml`. The disk
+check looks at `/var/lib/rancher/k3s`. If the
+[image filesystem](#k3s-image-filesystem) is somewhere else, export
+`K3S_IMAGE_STORE` with a directory on it that the refresh account can open.
+
+A 403 answer from the registry means that a package doesn't exist yet or isn't
+public. All images together are about 12 GB, but the node downloads only the
+layers that it lacks.
+
+On a host without a refresh timer, the refresh root is empty and the release
+runs as the calling account. Export `K3S_IMAGE_STORE` there, and a `KUBECONFIG`
+that can read nodes and Secrets, list Pods in every namespace, and create and
+delete Pods in the site's namespace. `make` drops an empty argument, so run the
+script itself. The first installation also needs the site's values:
+
+```sh
+bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
+```
+
+<a id="k3s-old-images"></a>
+
+#### Old images in the registry
+
+The `Old images` workflow runs every week and lists the versions that nobody
+needs. It deletes them only if the repository variable `DELETE_OLD_IMAGES` is
+`true`. Before you set that, run the workflow by hand and read its list. It
+names digests, and none of them may belong to a running Pod.
+
+```sh
+gh workflow run old-images.yml
+gh run watch    # choose the run
+gh run view --log    # choose it again
+gh variable set DELETE_OLD_IMAGES --body true
+```
+
+The workflow keeps:
+
+- every version that is younger than 14 days or has no tag
+- the newest five versions of each package
+- every image of a commit on `main` since the oldest release that the site can
+  still use. Those are the releases of the last 30 days, and always the current
+  one and the one before.
+- every version of `public-edge`, because `images.office-origin` can stay on an
+  old one for months
+- the CI image that `main` uses
+
+It learns about releases only from the records of step 6. A missing record keeps
+more images, except after a rollback: record that one at once.
+
 #### Release 交易與 refresh 憑證預檢
 
-1. 已啟用 refresh 的站台，發行須避開每日 19:25–20:48 UTC。先停用 timer，
-   確認 refresh service 已結束，再取得站台 lease 和同一 refresh root 的
-   目錄鎖，持有到發行收尾完成。以 refresh 帳號在目標 checkout 執行下方的發行指令。
-   service 仍在執行或 timer 仍啟用時，指令會拒絕發行。接著比對已安裝的
-   service 和 timer，內容不同的 unit 列在 `refresh_unit_drift`，附上不同的
+1. 已啟用 refresh 的站台，發行須避開每日 19:25–20:48 UTC。先取得站台 lease，
+   再停用 timer。發行指令在執行期間持有 refresh root 的目錄鎖。
+   目錄鎖被占用、service 仍在執行或 timer 仍啟用時，指令會拒絕發行。接著比對已安裝的
+   refresh 與 visibility unit，內容不同的 unit 列在 `refresh_unit_drift`，附上不同的
    `OnCalendar`、`TimeoutStartSec`、`WorkingDirectory` 或 `ExecStart` 及
    `bytes`。這項比對只回報差異，不修改 unit，也不中止發行。
 2. Release 的 `cutover.refreshSlot` 須與 refresh 紀錄的 `.active.slot` 及
@@ -1061,15 +1278,14 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    requests 計入餘量。這些預檢的拒絕會保留現有 Helm revision、Deployment
    與 Service selector。
 4. 預檢通過後，比對 Helm dry run 與已檢查的 manifest。若現役 Helm revision
-   記錄的 slot 與 refresh journal 不同，先用 `K3S_INCUMBENT_CHART` 指定發行包
-   保留的現役 chart，搭配現役 values 建立 slot-sync revision。只修改
+   記錄的 slot 與 refresh journal 不同，先從現役 commit 取出 chart，
+   搭配現役 values 建立 slot-sync revision。只修改
    `cutover.refreshSlot`，渲染結果只允許改動 API Service 的 slot selector
    和 seed replicas。#1093 AC-3 的容量預算按渲染結果計算。Helm 選擇
    refresh slot 時，seed API 為零副本，釋出 2,000 mCPU 與 2 GiB 的
    requests。若須復原至 seed，先啟動並驗證，再切回路由。
    讀回新的 `deployed` revision，確認現役 Service selector 維持原值，
-   再以此 revision 作為回滾目標。缺少現役 chart 時
-   會拒絕 slot-sync。輸出 `release_slot_sync=ok|resumed|failed`。失敗或
+   再以此 revision 作為回滾目標。輸出 `release_slot_sync=ok|resumed|failed`。失敗或
    中斷時不要執行 `helm rollback <現役 revision>`，那會把 Service 改回舊
    slot。保持 lease 並重新執行發行指令：最新 revision 為 `failed` 或
    `pending-upgrade`、前一個 `deployed` 是現役，且 values 與渲染結果等於
@@ -1102,50 +1318,6 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    讀回映像、commit、preStop、grace 和 ready replicas。各步驟的錯誤會在完成其餘步驟後回報。
    初次安裝由 Helm 的 atomic install 復原。
 
-Run `make release` from the root of a clean checkout of a commit on
-`origin/main`. `ARGS` takes the release name, the namespace, the refresh root,
-which is `root` in the refresh configuration, and then the values files and
-`--set` options of the deployment. The command:
-
-1. looks up the published images without signing in. If one is missing, it
-   names the image and stops. Check the `Container image security` workflow on
-   `main` in that case. A 403 answer means that the package doesn't exist yet
-   or isn't public.
-2. lists the images that change, and downloads them to the node with a
-   short-lived Pod named `image-pull`.
-3. runs the release steps above.
-
-Run it with `--pull-only` first, while the refresh timer is still on. That
-downloads the images and changes nothing else, so the maintenance window
-doesn't include the download. The Pod is pending while it downloads, so keep
-this run outside 19:25–20:48 UTC too.
-
-```sh
-make release ARGS="--pull-only $HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT -f $SITE_VALUES"
-# Stop the timer, wait for the refresh service to end, and take both locks.
-make release ARGS="$HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT -f $SITE_VALUES"
-```
-
-Without a refresh timer on the host, the refresh root is empty. `make` drops an
-empty argument, so run the script itself:
-
-```sh
-bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
-```
-
-Set these variables:
-
-| Variable | Value |
-| --- | --- |
-| `KUBECONFIG` | A kubeconfig that can read nodes, list Pods in every namespace, and create and delete Pods in the site's namespace |
-| `K3S_IMAGE_STORE` | The [image store directory](#k3s-image-filesystem) |
-| `REFRESH_PYTHON`, `REFRESH_CONFIG` | The absolute paths of the Python and the configuration file that the refresh service uses |
-| `K3S_INCUMBENT_REVISION` | The full commit of the running release |
-| `API_KEY_FILE` | The existing API key file |
-
-The host needs PyYAML and jq. If the site has an active refresh slot, it must
-also reach ClusterIP addresses directly.
-
 憑證預檢依同一 chart
 render 讀取有掛載憑證 key 的 Secret，以及未指定 `items` 的整卷 Secret。
 辨識副檔名 `.pem`、
@@ -1166,9 +1338,16 @@ seed 的 `revision`。確認連得上 user manager 後，才替換內容不同�
 收據。修正原因後重跑同一指令。若 Helm 已回復，先驗證原紀錄與路由，再從現役
 版本的 checkout 執行同一指令，恢復原排程。
 
+The command installs and checks the visibility service and its timer in the same
+way. If that timer is enabled, it stops during the change and starts again after
+the check. If the check fails, both timers stay off until you fix the cause and
+run the command again.
+
+指令沿用已安裝 service 的 Python 與設定檔。首次安裝 unit 時，在指令後面依序加上
+這兩個檔案的路徑。
+
 ```sh
-python3 -B -m search.operations.deployment.k3s_release --refresh-units \
-  "$REFRESH_PYTHON" "$REFRESH_CONFIG"
+as_refresh python3 -B -m search.operations.deployment.k3s_release --refresh-units
 ```
 
 <a id="k3s-embedding-comparison"></a>
@@ -1176,19 +1355,22 @@ python3 -B -m search.operations.deployment.k3s_release --refresh-units \
 **After a change of the embedding image.** The file `compared-embedding-digest`
 in the refresh root names the image that computed the vectors of the index.
 While another image runs, the finishing command refuses to start the timer.
-Embed the same texts with both images, compare the vectors, and write the
-result and both full digests to one file. Then pass that file to the command:
+Embed the same texts before and after the release, compare the vectors, and
+write the result and both full digests to one file. The refresh account must be
+able to read it, so put it in `/var/tmp`. Then add it to the command:
 
 ```sh
-python3 -B -m search.operations.deployment.k3s_release --refresh-units \
-  "$REFRESH_PYTHON" "$REFRESH_CONFIG" "$COMPARISON_RESULT"
+COMPARISON_RESULT=/var/tmp/embedding-comparison-$COMMIT.txt
+chmod 0644 "$COMPARISON_RESULT"
+as_refresh python3 -B -m search.operations.deployment.k3s_release --refresh-units \
+  "$COMPARISON_RESULT"
 ```
 
 It checks only that the file names both digests, and then records the new one.
-If the vectors differ, go back to the previous image, which needs no comparison.
+If the vectors differ, go back to the previous image. That needs no comparison,
+unless you have already accepted the new one.
 
-On a new site, and before the first release from the registry, record the
-running image yourself:
+On a new site, record the running image yourself:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output json |
@@ -1196,9 +1378,9 @@ kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output
   >"$REFRESH_ROOT/compared-embedding-digest"
 ```
 
-如果 Helm 升級已成功但紀錄更新失敗，保持排程停用及 lease 和鎖，核對現役
-路由與紀錄，再重跑同一發行交易。若在成功收尾後回退，在相同鎖下核對路由，
-依發行前的紀錄還原 `.active.revision`，再執行現役 checkout 的收尾指令。
+如果 Helm 升級已成功但紀錄更新失敗，保持排程停用及 lease，核對現役
+路由與紀錄，再重跑同一發行交易。若在成功收尾後以 `helm rollback` 人工回退，
+先取得 refresh root 的目錄鎖並核對路由，再依發行前的紀錄還原 `.active.revision`，再執行現役 checkout 的收尾指令。
 若該 checkout 尚無收尾指令，依其 unit 核對並安裝 service 和 timer。重新載入
 user manager，確認 `FragmentPath`、`DropInPaths`、`ExecStart`、`WorkingDirectory`、
 `TimeoutStartUSec` 及 calendar 與現役 checkout 相符，再啟用 timer 並核對下次觸發時間。
@@ -1213,62 +1395,15 @@ refresh service 使用的 CPython 3.13 執行檔路徑。
 
 ```sh
 PATH=/usr/local/bin:/usr/bin:/bin \
-  "$REFRESH_PYTHON" -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --preflight
+  "$REFRESH_PYTHON" -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --preflight
 ```
-
-<a id="k3s-first-registry-release"></a>
-
-#### The first release from the registry
-
-This release restarts every Pod, so the site is briefly unavailable. The
-previous images exist only on the node, and a refresh would create a slot that
-can't go back to them. Keep the refresh timer off until you accept the release,
-and don't import other images until then. The kubelet deletes unused images
-once the filesystem reaches 85%. Later releases roll back with `make release`
-from the older commit. Remove this section after the release is accepted.
-
-1. Run `python3 -B -m search.operations.image_registry`. It doesn't sign in,
-   so it lists the nine images only if all their packages are public. If the
-   answer is 403, the owner opens the package on GitHub and selects **Package
-   settings**, **Change visibility** and **Public**.
-2. Run the release command with `--pull-only`, which downloads about 9 GB. Keep
-   the list of old and new digests, and check that the image filesystem is
-   still below 80%.
-3. In the private values, set `images.office-origin` to the new name of
-   `public-edge` from that list. Later releases leave this listener alone.
-4. [Record the running embedding image](#k3s-embedding-comparison). Also record
-   the output of the GPU models and of the embedding model for a fixed set of
-   inputs.
-5. On the office VM, set `EDGE_TLS_VM_DIR` to the active generation, and show
-   the maintenance page with `echo unknown >"$EDGE_TLS_VM_DIR/maintenance"`.
-   Then stop the refresh timer on the k3s node, and run the release command.
-6. The refresh copies the pull policy of the live API to each new slot. Unless
-   the slot is `seed`, allow downloads there:
-
-   ```sh
-   ACTIVE_SLOT=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-     jq -er .cutover.refreshSlot)
-   kubectl --namespace "$SITE_NAMESPACE" patch "deployment/conversation-api-$ACTIVE_SLOT" --patch '
-   {"spec": {"template": {"spec": {
-     "initContainers": [{"name": "private-files", "imagePullPolicy": "IfNotPresent"}],
-     "containers": [{"name": "conversation-api", "imagePullPolicy": "IfNotPresent"}]}}}}'
-   kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/conversation-api-$ACTIVE_SLOT"
-   ```
-
-7. Record the same outputs again and compare them.
-8. On the office VM, remove the page with
-   `rm -- "$EDGE_TLS_VM_DIR/maintenance"`, also after a rollback. Then test the
-   search through the office entry.
-9. Accept the release or [roll it back](#k3s-release-rollback). To accept it,
-   pass the vector comparison to the [finishing command](#k3s-embedding-comparison),
-   which starts the timer.
 
 <a id="k3s-helm-restart"></a>
 
 #### Restart a Helm-managed Deployment
 
-Follow the release maintenance window, timer pause, site lease and refresh root
-lock above. Confirm the installed release is `deployed` and use its exact chart
+Take the site lease, stop the timer as for a [release](#k3s-release-transaction),
+and hold the lock on the refresh root with `flock`. Confirm the installed release is `deployed` and use its exact chart
 with `restartNonce` support. On a refresh-enabled site, confirm the Helm revision's
 `cutover.refreshSlot` matches the journal's active slot and the live Service
 selector. If they differ, use the release procedure above to sync the slot first.
@@ -1851,8 +1986,7 @@ reranker health 只能在 GPU 暖機成功後出現。記錄每張卡的 VRAM �
   `configz` 的 `containerLogMaxSize=10Mi` 與 `containerLogMaxFiles=3`。
   在隔離 namespace 以合成輸出超過 30 MiB，核對實際輪替與檔數，移除測試 Pod。
   繼續執行上節限定 namespace 的 archive 清除。閒置的現用 CRI 檔仍按大小輪替。
-- 保留復原用 Compose 的原始日誌策略與封存至 AC-5 退役。Office listener
-  的輪替另依 #714 驗收。依 [來源與應用程式保存期限](#source-data-expiry)
+- Office listener 的輪替另依 #714 驗收。依 [來源與應用程式保存期限](#source-data-expiry)
   核對 k3s Redis rewrite。啟用搜尋紀錄前，執行
   [k3s 搜尋紀錄保存檢查](#k3s-trace-retention)。
 - Collector 沿用 [#833 觀測資料保存規則](#observability-retention)。節點來源
@@ -1932,7 +2066,7 @@ and require its mount before starting the refresh service.
   變更重建與路由讀回，由切換前現役或切換後 k3s 首次成功取得該證據的排程
   refresh 驗收。
 - 如果留下 `pending`，保持排程停用並從相同 checkout 執行
-  `python3.13 -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --rollback`。
+  `python3.13 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback`。
   原 API 若為零副本，先啟動並驗證它，再切回路由。
   清除 `pending` 前須確認 Service 只有原 API endpoint，且原 release、
   manifest 與具認證的 readiness 皆通過。
@@ -1944,20 +2078,13 @@ and require its mount before starting the refresh service.
 k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步驟](#k3s-admin-steps)
 準備，站台輸入依 [Helm 與隔離資源](#k3s-helm-inputs)提供。
 
-產品 CLI 是 `scripts/depositarai.py`。它在主機上提供 `status`、`doctor`、心跳、
-站台公告與索引憑證等命令，也負責離線的 metadata 同步及模型 volume 同步。這些命令多半讀取一份私有產品設定，執行前先備妥下列條件：
+產品 CLI 是 `scripts/depositarai.py`。它提供站台公告、索引憑證與資源摘要等命令，
+也負責離線的 metadata 同步。`sync` 讀取一份私有產品設定，執行前先備妥下列條件：
 
 - CLI 使用主機的 Python。請使用 Python 3.13，並以 `python3 --version` 確認下列
   指令使用的版本。若預設 `python3` 是舊版，可將範例中的 `python3` 換成已驗證的直譯器
   絕對路徑。Python 3.9 上的 `product_operation_failed` 搭配 `TypeError` 時，先確認
   直譯器版本。隔離演練也須確認其實際執行檔及標準函式庫來自獨立的環境。
-- `doctor` 仍會檢查本機 Docker、Compose 2.38.0 以上及 NVIDIA container runtime。
-  操作帳號須能使用 Docker，並用 `docker compose version` 核對版本。
-- 依[模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)
-  準備專用模型目錄。主機檔案系統要容納下載暫存、模型副本與 metadata；Docker daemon
-  的本機檔案系統另外要容納映像與索引。兩處都要確認操作者的配額及可用空間。
-  共用儲存回報的可用空間不代表個人配額。空間不足時，在可持久保留且由本機 Docker
-  daemon 看得到的儲存新建私有目錄，再用新路徑製作設定。
 - 使用已提交且沒有未提交修改的 checkout；整個準備流程使用同一版本與設定。
 
 從 `deploy/env/product.example.json` 複製設定到 Git 外，替換所有路徑與 GPU UUID，
@@ -1972,12 +2099,9 @@ k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步
 `product_state_configuration_mismatch`。需要變更時，保留原設定及收據，改用新的私有
 `state_root`。已核對的 metadata 快照可用 `sync --snapshot` 離線匯入。
 
-備妥模型後，`doctor` 核對主機、儲存與模型條件，`--deep` 另外讀取大型模型的 SHA256。
-Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的容器。
-若主機限制建立或啟動容器，執行前先取得運行這些探針的權限。
-回報 `blocked` 時，先修正列出的條件；它不會代為下載模型或調整主機設定。
-`state_root` 可使用 NFS 等網路檔案系統。`doctor` 在 `state_storage` 檢查回報
-`state_storage_network_filesystem` 警告，其他檢查通過時整體仍為 `ok`。
+`sync` 不讀取模型。模型檔案的核對指令見
+[模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)。
+`state_root` 可使用 NFS 等網路檔案系統。
 建議將 state 放在本機持久儲存，避免網路延遲或中斷拖慢操作，以及遇到檔案鎖定
 或收據寫入失敗。
 
@@ -1997,31 +2121,21 @@ Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的
 
 ### 持久化用量
 
-以同一份產品設定執行 `doctor`，在 `persistent_usage` 查看每類資料的
-`used_bytes`、`limit_bytes` 和 `remaining_ratio`。剩餘比例從 1 到 0。
-超過上限的 80% 時回報 `warning`，超過 95% 時回報 `blocked`。
-配置了 native 公開入口或私有 trace 時，也會檢查它們的目錄。公開入口和產品
-可以使用不同的 state root。每類用量掃描各有 5 秒時限。遇到
-`persistent_usage_unavailable`，其他類別的結果仍會顯示。先確認該儲存可讀且回應
-正常，再重跑 `doctor`。
+To see how much space the data uses, run these commands as root on the k3s
+host. Set `data_path` to the local folder of the volume.
 
-| 資料 | 上限 | 容量不足時 |
+```sh
+du -sh "$data_path"
+df -h "$data_path"
+```
+
+| Data | Limit | What happens when it is full |
 |---|---:|---|
-| 公開額度 Redis AOF、RDB 與重寫遺留檔 | 512 MiB 啟動及重寫預算，每檔 112 MiB 上限 | 舊資料與重寫所需空間超過預算時拒絕啟動。AOF 無法繼續寫入時，公開額度檢查拒絕新請求。 |
-| 共用 session Redis AOF、RDB 與重寫暫存 | 512 MiB 維運預算 | 檢查自動重寫與剩餘磁碟空間，安排維護。 |
-| 模型快取的已發布世代與同步暫存 | 64 GiB 維運預算 | 檢查容器引用與回退需求，安排清理。 |
-| 舊版 Anubis 挑戰資料庫 | 256 MiB | 新版使用記憶體。確認新入口啟用後，依[資料退役流程](#source-data-expiry)刪除舊資料庫。 |
-| 公開入口版本封存 | 64 MiB | 拒絕建立新封存，現役入口繼續運行。 |
-| 公開入口準備暫存 | 16 MiB | 拒絕新的準備。 |
-| 公開入口模式歷史、首次準備暫存 | 各 4 MiB | 進入維護前須同時容納本次和恢復紀錄。退出維護如需騰出空間，會先保留現役及上一筆紀錄並清理其餘歷史。 |
-| 現役操作收據、同步失敗附檔與中斷留下的寫入暫存 | 16 MiB，最多 128 份操作收據 | 拒絕開立新收據，預留當次收據完成所需的容量。 |
-| 退役狀態與收據 | 512 MiB | 拒絕新的本機封存，保留既有收據。 |
-| 同意式私有 trace | 100 MiB | 停止新增 trace，搜尋仍可使用。 |
-
-共用 session Redis 與模型快取的預算用於 `doctor` 告警。需要強制限制時，
-配置獨立儲存的檔案系統配額。對本機目錄型模型快取，`doctor` 盤點目前
-設定所指世代的同層世代及未完成的同步目錄。對 Docker model volume，
-它合計本機 Docker daemon 上的產品模型世代及 staging volumes。
+| Quota Redis: AOF, RDB and files left by a rewrite | 512 MiB to start and rewrite, 112 MiB for each file | Redis refuses to start if the old data and a rewrite don't fit. If it can't write the AOF, the quota check refuses new requests. |
+| Session Redis: AOF, RDB and rewrite files | 512 MiB (a guideline, nothing enforces it) | Check the automatic rewrite and the free disk space, and plan maintenance. |
+| Model cache | 64 GiB | The [preflight](#k3s-preflight) refuses a copy above 95% and warns above 80%. |
+| Receipts of `sync` in `state_root` | 16 MiB and 128 receipts | `sync` stops with `product_operation_failed` and the `error_type` `ValueError`. Other faults give the same output, so count the `op-*` files in `state_root`. |
+| Private search traces | 100 MiB | New traces stop. Search still works. |
 
 入口 Redis 維持同步 AOF 和自動重寫。重寫至少等到 AOF 合計 64 MiB，
 且相對上次重寫後增加 100%。啟動預算計入現有檔案、現役增量檔剩餘空間、
@@ -2036,77 +2150,8 @@ Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的
 base 大小及尖峰流量更新估算，並確認檔案系統有足夠可用空間。
 
 若舊檔超過啟動預算，安排維護並在隔離的私人儲存上重寫 Redis 備份副本。
-核對計數和到期時間，在入口停止時還原整組資料。Anubis 則應在停止後壓縮
-或依站台保留政策退役舊資料庫。
-保留可回復的副本在有獨立容量配額的私人備份。請勿移除使用中的 Redis segment、
-Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
-
-退役儲存接近上限時，將已封存且無需留在本機供回復的資料移往私人備份，
-保留現役及未完成的資料。
-
-### Docker 網段容量
-
-`doctor` reports how many Docker network blocks are free on this host. In
-`network_pools`, `docker_default` covers Docker's own ranges. `product` covers the
-range in `DEPOSITARAI_NETWORK_POOL`, a private IPv4 block from /16 to /28. No
-command creates a network from that range any more.
-
-The count leaves out blocks that a Docker network, a host route or the public
-entry already uses. Run `doctor` on the Linux host that runs Docker. It needs the
-`ip` command.
-
-| Code | Meaning |
-|---|---|
-| `network_pool_low_capacity` | A range has no free block left. |
-| `network_pool_invalid` | `DEPOSITARAI_NETWORK_POOL` isn't valid, or it overlaps a Docker range. |
-| `network_pool_inventory_failed` | `doctor` couldn't read the Docker networks or the host routes. |
-
-<a id="local-model-volume"></a>
-
-### 預先同步模型到本機 Docker volume
-
-當操作帳號可寫的目錄都在 NFS 時，讓同一台主機的 Docker daemon 把模型快取
-存入本機持久儲存。先以操作帳號確認 `docker version`、`docker compose version`、
-`docker info --format '{{.DockerRootDir}}'`，再對回報的資料目錄執行
-`findmnt -T` 與 `df -h`。若快取與來源不同，請預留兩份新模型和全部舊快取的空間。
-
-保留原設定和原模型。將以下路徑換成實際值，在同一個 Bash shell 貼上。checkout
-使用已提交的乾淨版本，設定檔設為 0600。先設定現役及目標的設定路徑
-`product_config`、`volume_config`，以及 checkout 路徑 `volume_source`。
-
-```sh
-product_cli() (
-  source_dir=$1
-  config_file=$2
-  shift 2
-  cd "$source_dir" && python3 -I -S -B scripts/depositarai.py --config "$config_file" "$@"
-)
-probe_image=$(cd "$volume_source" && python3 -B -c 'from search.operations.doctor import PROBE_IMAGE; print(PROBE_IMAGE)')
-docker pull "$probe_image"
-umask 077
-sync_report=$(mktemp)
-product_cli "$volume_source" "$product_config" sync-model-cache > "$sync_report" &&
-jq -e --slurpfile cache "$sync_report" '
-  del(.api_model_root, .embedding_model_root, .reranker_model_root)
-  | . + ($cache[0] | {model_volume, model_digests})
-  | select(.model_volume | type == "string")
-' "$product_config" > "$volume_config"
-```
-
-同步成功回報 `published` 或 `reused`。來源列舉、雜湊及兩段複製共用 30 分鐘。
-遇到 `product_model_source_timeout` 時，等來源恢復後重跑同步。若回報
-`product_model_cache_busy`，等同一操作帳號的同步完成後再試。暫存與發布前都會依
-剩餘的待複製量檢查 Docker volume 的可用空間，並保留至少 1 GiB。遇到
-`product_model_volume_insufficient_space` 時，釋放 Docker 資料磁碟空間再重試。
-已核對的檔案會重用，未完成的檔案從暫存位置接續。若回報
-`product_model_cache_file_digest_mismatch`，先核對來源內容再重跑。
-同步不切換產品 marker。正式 volume 使用內容 digest 命名，啟動及封存時核對 label、
-manifest、檔案清單、大小、權限與封存時的檔案身分。保留舊 volume，由操作人員逐一
-確認沒有容器引用後才清理。
-
-舊設定的目錄路徑格式仍可使用。已有本機目錄快取時，可用
-`sync-model-cache --destination "$cache_dir"` 修復舊快取。若舊設定已有
-`model_digests`，同步要求 digest 完全相同。
+核對計數和到期時間，在入口停止時還原整組資料。
+保留可回復的副本在有獨立容量配額的私人備份。請勿移除使用中的 Redis segment。
 
 ## 站台資料的保存與接續
 
@@ -2249,21 +2294,22 @@ deployment operator seed the key with the bytes from
 refresh kubeconfig identity. Verify it can patch only the named eligibility
 ConfigMap and has the existing read access for route verification.
 
-Install the k3s visibility user service and timer alongside the
-[k3s refresh timer](#k3s-refresh-retention). Set the service checkout and
-Python path and reuse the refresh operator's private JSON configuration.
-The timer runs hourly at minute 05 UTC. After one successful check, enable
+The [last step of a release](#k3s-release-transaction) installs the visibility
+service and timer beside those of the refresh, with the same Python and
+settings. The timer runs every hour at minute 05 UTC. To turn it on for the
+first time, start `depositarai-k3s-visibility.service` once as the refresh
+account. If that check succeeds, enable the timer. Then enable
 `scrapeEligibility` in the observability release and set the product chart's
 `eligibility.metricsNamespace` and `eligibility.metricsRelease` to that
 release's namespace and name. Verify both gauges in Prometheus and the
 three-hour freshness rule in Grafana.
 
-Run the manual commands from the pinned visibility checkout using the
-refresh operator account. Set `refresh_config` to its private config file.
+Run the manual commands in the checkout of the live release, as the refresh
+account. Set `refresh_config` to its private config file.
 
 ```sh
-python3.13 -I -B scripts/k3s_visibility.py "$refresh_config" withdraw-dataset --dataset-id "$dataset_id"
-python3.13 -I -B scripts/k3s_visibility.py "$refresh_config" restore-dataset --dataset-id "$dataset_id"
+python3.13 -I -B scripts/depositarai.py k3s-visibility "$refresh_config" withdraw-dataset --dataset-id "$dataset_id"
+python3.13 -I -B scripts/depositarai.py k3s-visibility "$refresh_config" restore-dataset --dataset-id "$dataset_id"
 ```
 
 A manual withdrawal requires a UUID in the routed catalog. It is sticky
@@ -2430,7 +2476,7 @@ bash scripts/ci/install-npm.sh web
 私有目錄。在切換、回退或恢復轉送後，傳入預期可查到資料的查詢：
 
 ```sh
-node scripts/office-smoke.cjs --config "$product_config" --output "$evidence_dir" \
+node scripts/operations/office-smoke.cjs --config "$product_config" --output "$evidence_dir" \
   '找臺灣河川水質監測資料' '找花蓮縣河川水質監測資料'
 ```
 
@@ -2607,32 +2653,48 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
 
 ### 檢查入口憑證到期
 
-`doctor` 在 `checks` 的 `tls_expiry` 項目列出憑證，`status` 直接回傳
-`tls_expiry` 清單。每項包含角色、UTC 到期時間及剩餘整天數。以實際剩餘時間
-判斷，超過 7 天且在 21 天內為 `warning`，7 天內（含 7 天）或已到期為
-`error`。清單逐張列出 bundle 內的憑證。若材料缺失、無法讀取或格式錯誤，
-對應角色會顯示固定診斷碼，到期時間與天數留空。`doctor` 的 TLS 檢查有
-`error` 時會回傳非零結束碼。`status` 的結束碼沿用本機狀態檢查。
+Run both checks. Each one reports an error when an expected file is missing.
 
-在產品主機上執行 `python3 scripts/depositarai.py --config "$product_config" status`
-盤點本機 native 入口的公憑證。叢集內的 origin 憑證依 [k3s TLS 檢查](#k3s-internal-tls)盤點。若使用辦公室 VM，將 VM 現役的
-`server.crt`、`client.crt`、`origin-ca.crt`，以及現役的辦公室入口 CA
-和 VM 用戶端 CA 公憑證（分別命名為 `office-ca.crt` 與 `vm-ca.crt`）
-存入一個私人目錄。
-請在每次輪替後更新副本。未提供副本時，需要 VM 材料的角色會回報
-`tls_vm_inventory_unavailable`。
+**On the office VM.** Set `EDGE_TLS_VM_DIR` to the certificate folder that the
+deployment uses. The folder must also have `office-ca.crt`, the certificate of
+the CA that signed the VM's server certificate. Replace it after a rotation.
+Never copy the CA's private key.
 
 ```sh
-python3 scripts/depositarai.py --config "$product_config" status \
-  --vm-tls-dir "$vm_public_certs"
-python3 scripts/depositarai.py --config "$product_config" doctor \
-  --vm-tls-dir "$vm_public_certs"
+python3 scripts/depositarai.py edge-tls inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 ```
 
-使用私鑰的角色會在同一筆憑證資料列顯示 `key_status` 和 `key_code`。
-盤點只檢查檔案中繼資料。私鑰必須在目前世代中與憑證同目錄，由執行盤點的操作帳號
-擁有，且為沒有其他硬連結的一般檔案。路徑各層須為實際目錄，檔案權限為
-`0600` 或更嚴格。CA 信任套件只列公憑證。
+It prints one row for each certificate, with the expiry time in UTC and the
+full days left. A bundle has one row for each certificate in it. `status` is
+`warning` when 21 days or less are left. It is `error` at 7 days or less, and
+when a file is missing or can't be read. The command exits with 1 if any row is
+an `error`.
+
+**In the cluster.** Run this on the operator host. Set `release` and
+`namespace` to the Helm release and the namespace of the site.
+
+```sh
+manifest=$(mktemp)
+helm get manifest "$release" --namespace "$namespace" > "$manifest" &&
+python3 -B -m search.operations.deployment.k3s_preflight \
+  --release-tls "$manifest" --kubeconfig "$KUBECONFIG" --namespace "$namespace"
+rm -- "$manifest"
+```
+
+It checks every certificate that the installed release uses, including
+`vm-ca.crt`, `public-edge.pem`, `public-entry.pem` and `ca.pem`. `findings`
+lists each certificate with 30 days or less left. `status` is `blocked` at 14
+days or less, and when one of these files is missing or can't be read. Every
+[release](#k3s-release-transaction) runs the same check first. Between releases,
+Grafana warns at 30 and at 7 days about the Secrets in
+`productHealth.secretNames`.
+
+Certificates that need a private key also have a `key_status` and a `key_code`.
+The command looks at the key file's owner, mode and links. It doesn't open the
+key. The key must be in the same folder as its certificate and belong to the
+account that runs the command, with mode `0600` or stricter. It must be a
+regular file with no other hard links, and no folder in its path may be a
+symbolic link.
 
 | `key_code` | 處理方式 |
 | --- | --- |
@@ -2643,24 +2705,13 @@ python3 scripts/depositarai.py --config "$product_config" doctor \
 | `tls_key_unsafe_mode` | 確認檔案與世代正確後，用 `chmod 600` 收緊私鑰權限。 |
 | `tls_key_generation_mismatch` | 檔案有多個硬連結。從受保護的備份還原該世代專用的配對私鑰，或輪替完整世代。 |
 | `tls_key_inventory_missing`、`tls_key_inventory_invalid`、`tls_key_unreadable` | 核對現役世代的選擇紀錄及路徑，確認操作帳號可查詢該目錄與檔案的中繼資料。 |
-| `tls_key_vm_unavailable` | VM 公憑證副本只提供到期資訊。到 VM 上用原操作帳號盤點現役私鑰。 |
-
-在 VM 上將 `EDGE_TLS_VM_DIR` 設成部署時使用的世代目錄，執行本機盤點。
-若 VM 材料與產品設定原本就在同一主機，也可在 `doctor` 或 `status` 使用
-`--vm-local-tls-dir` 傳入該世代目錄。仍可用 `--vm-tls-dir` 提供辦公室入口 CA
-和 VM 用戶端 CA 公憑證。私鑰留在部署主機。
-
-```sh
-python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
-```
 
 若 VM 路徑使用 `current` 選擇世代，盤點從其同層的 `generation-*` 實際目錄
 檢查憑證與私鑰。中繼資料能確認檔案位置、連結與權限，金鑰配對由正常的 TLS
 部署驗證確認。
 
-看到即將到期的警告時，安排維護時段，依角色準備新的憑證與回退材料。
-`native_*` 走[輪替 native 入口憑證](#rotate-native-entry-tls)的停用、準備和重啟流程。
-`vm_*` 走[辦公室入口憑證輪替](#rotate-office-edge-tls)。
+看到即將到期的警告時，安排維護時段，準備新的憑證與回退材料，依
+[辦公室入口憑證輪替](#rotate-office-edge-tls)更換。
 叢集內的 origin 憑證依 [k3s TLS 檢查](#k3s-internal-tls)盤點與輪替。
 完成後驗證 `/healthz`，並重新盤點到期時間。
 
@@ -2738,12 +2789,12 @@ VM 的入口埠只綁私有介面並對核准的辦公室來源開放。
 `origin_dns` 為另一個 DNS 名稱，`edge_certs` 為 Git 外尚未存在的私有目錄。
 
 ```sh
-bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origin_dns"
+bash tests/support/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origin_dns"
 ```
 
 主機操作帳號使用 `origin/`（伺服器憑證及私鑰、VM client CA 公憑證）。VM
 操作帳號使用 `vm/`（辦公室伺服器憑證及私鑰、VM 用戶端憑證及私鑰、origin CA
-公憑證）。驗收客戶端信任 `probe/office-ca.crt`。透過核准的私密管道傳遞材料，
+公憑證、辦公室 CA 公憑證）。驗收客戶端信任 `probe/office-ca.crt`。透過核准的私密管道傳遞材料，
 目錄設 0700、檔案設 0600。各 CA 簽發私鑰留在簽發端，`probe/` 的其他測試
 材料也不傳給正式代理。正式輪替使用獨立 CA 及符合 SNI 的 DNS SAN。
 
@@ -2805,6 +2856,10 @@ HTTPS 回應維護狀態，並在產品主機完成適用的重建後保存期�
 目標世代寫入維護標記。Compose 啟動與保存期限檢查都成功後才移除標記。若任一步驟
 失敗，先排除原因，再用同一世代重試。
 
+停止現役代理前，先確認它回應維護頁。在現役世代目錄寫入內容為 `unknown` 的 `maintenance`
+檔，再執行 `curl --cacert "$office_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/" | grep -Eic '^HTTP/[0-9.]+ 503|^X-DepositAR-Maintenance: planned'`。
+輸出 `2` 才停止代理，代表回應是 503，而且標頭有 `X-DepositAR-Maintenance: planned`。若是其他數字，刪除 `maintenance` 檔恢復服務並排除原因。
+
 ```bash
 office_vm_direct_compose() {
   docker compose -f deploy/edge-tls/vm.compose.json "$@"
@@ -2842,7 +2897,7 @@ office_allow=()
 for cidr in "${office_client_cidrs[@]}"; do
   office_allow+=(--allow-client-cidr "$cidr")
 done
-python3 scripts/edge_tls.py render-vm --public-origin "$public_origin" \
+python3 scripts/depositarai.py edge-tls render-vm --public-origin "$public_origin" \
   --origin-name "$origin_dns" --origin-address "$origin_address" \
   --origin-port "$origin_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
 office_vm_direct_compose pull &&
@@ -3015,7 +3070,7 @@ VM 憑證私鑰才能通過主機驗證。
    vm_ssh="$HOME/.config/depositar-edge-tls"
    install -d -m 0700 "$vm_ssh"
    ssh-keygen -t ed25519 -N '' -f "$vm_ssh/host_key"
-   install -m 0700 scripts/edge_tls_ssh_stdio.py "$vm_ssh/sshd-stdio"
+   install -m 0700 search/operations/deployment/edge_tls_ssh_stdio.py "$vm_ssh/sshd-stdio"
    install -m 0600 deploy/edge-tls/ssh-reverse-sshd.conf "$vm_ssh/sshd.conf"
    printf 'HostKey "%s"\nAllowUsers %s\n' "$vm_ssh/host_key" "$(id -un)" \
      >> "$vm_ssh/sshd.conf"
@@ -3109,7 +3164,7 @@ VM 憑證私鑰才能通過主機驗證。
    umask 077
    export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
    export EDGE_TLS_VM_DIR="$reverse_vm_dir" EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
-   python3 scripts/edge_tls.py render-vm --transport ssh-reverse \
+   python3 scripts/depositarai.py edge-tls render-vm --transport ssh-reverse \
      --public-origin "$public_origin" --vm-bind-address "$EDGE_TLS_VM_BIND" \
      --origin-name "$origin_dns" --origin-address "$loopback_ipv4" \
      --origin-port "$forward_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
@@ -3130,13 +3185,16 @@ VM 憑證私鑰才能通過主機驗證。
    ```sh
    service_dir="$HOME/.local/share/depositar-edge-tls"
    install -d -m 0700 "$service_dir"
-   ln -s "$(pwd -P)" "$service_dir/operator"
+   ln -sfn "$(pwd -P)" "$service_dir/operator"
    install -D -m 0644 deploy/edge-tls/ssh-reverse.service \
      "$HOME/.config/systemd/user/depositar-edge-tls-reverse.service"
    systemctl --user daemon-reload
    ```
 
-   進入維護窗口後，先在 VM 用原本的 Compose 檔與原世代停止現役代理。若原本是
+   Always change the link and the unit together: the unit runs a command that
+   an older checkout may not have.
+
+   進入維護窗口後，先確認現役代理[回應維護頁](#office-vm-start-gate)，再於 VM 用原本的 Compose 檔與原世代停止它。若原本是
    直連，執行 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge`。
    若是原先手動轉送的入口，沿用其部署時的停止命令並保留設定。核對 k3s loopback listener 後，在主機啟動反向轉送服務。
 
@@ -3169,7 +3227,7 @@ VM 憑證私鑰才能通過主機驗證。
 #### 切換或回退辦公室入口的傳輸模式
 
 保留直連與反向模式的 VM 世代目錄。切換前依 [k3s office mTLS 驗證](#k3s-office-mtls-preflight)
-核對目的 listener、來源及憑證。進入維護後使用目標世代與對應的 Compose 設定，
+核對目的 listener、來源及憑證。確認現役代理[回應維護頁](#office-vm-start-gate)後停止它，再使用目標世代與對應的 Compose 設定，
 沿用 [VM 啟動及保存期限檢查](#office-vm-start-gate)。反向模式先核對 VM loopback
 轉送。切換或回退後依[辦公室入口驗收](#office-entry-smoke)驗證 HTTPS、搜尋與配額。
 
@@ -3196,143 +3254,168 @@ VM 憑證私鑰才能通過主機驗證。
 
 <a id="external-heartbeat"></a>
 
-## 外部心跳監控
+## External monitoring
 
-Healthchecks 上有兩個檢查：
+Two checks on Healthchecks.io watch the site from outside the cluster:
 
-| 檢查 | 由誰回報 | 檢查什麼 |
+| Check | Runs on | What it reports |
 | --- | --- | --- |
-| `depositar-office-vm` | 辦公室 VM | 從[辦公室 HTTPS 邊緣入口](#office-edge-tls)讀取 `/healthz`、首頁，以及首頁引用的 JS 和 CSS。 |
-| `depositar-k3s-refresh` | 主機 | 每晚的 catalog 更新是否正常，詳見[更新告警](#refresh-alert)。 |
+| `depositar-office-vm` | Office VM | Whether the website works through the [office HTTPS entry](#office-edge-tls): `/healthz`, the home page, and the scripts and styles on it. |
+| `depositar-k3s-refresh` | Site host | Whether the [nightly catalog refresh](#refresh-alert) did its job. |
 
-網站是否正常，看 `depositar-office-vm`。主機不檢查網站。
+To know if the website is up, look at `depositar-office-vm`. The host doesn't
+check the website.
 
-主機和 VM 各有一個 systemd user timer，預設每 5 分鐘回報一次，失敗時送到 `/fail`。
-Healthchecks 收到失敗、太久沒收到回報，或恢復正常時，都會發出通知。
+Both machines run the same script, `scripts/operations/heartbeat.py`, from a
+systemd user timer every five minutes. A failed check is sent to the `/fail`
+address of its Ping URL. Healthchecks sends a notification when a check fails,
+when it hears nothing for too long, and when the check works again.
 
-### 建立檢查並設定秘密檔
+<a id="heartbeat-verify"></a>
 
-1. 在 Healthchecks.io 建立 `depositar-office-vm` 與 `depositar-k3s-refresh` 兩個檢查。
-   週期都設為 **5 分鐘**，寬限設為 **10 分鐘**，並確認收件人與通知通道。
-   若要改週期，同時改設定檔的 `interval_seconds` 和網站上的週期、寬限，再重裝對應的 timer。
-2. 在主機以操作帳號建立 `~/.config/depositarai/heartbeat-urls`。先設定
-   `umask 077`，以編輯器在私有目錄內建立檔案並確認模式為 **0600**，
-   擁有者是執行 timer 的帳號。路徑的每一層都須是實際目錄或檔案。
-   以兩個不同檢查的 Ping URL 取代以下值。
+### Read both checks
 
-   ```json
-   {"office_vm": "<depositar-office-vm 的 Ping URL>", "refresh": "<depositar-k3s-refresh 的 Ping URL>"}
-   ```
-
-   Ping URL 是可偽造心跳的憑證，保存在秘密檔內。支援精確名稱在允許清單中的
-   HTTPS Ping URL。使用 Healthchecks 的預設 Ping 服務時省略 `allowed_hosts`；
-   自管服務則在此欄位填入其允許的完整 DNS 名稱。
-3. 將產品設定複製成 Git 外的 0600 檔案，保留相同的 `state_root` 與
-   `native_public_entry`，再加入 `heartbeat`。將 `heartbeat_config` 指向此檔，
-   專供 `heartbeat` 和 `doctor --heartbeat-only` 使用。這兩個入口不開啟產品 state
-   marker。原設定繼續供部署與恢復使用，以免變更已初始化的設定身分。
-   下例啟用心跳，`host` 是主機的 timer，`office_vm` 是 VM 的 timer。
-   `urls_file` 可使用絕對路徑或 `~/`。各檢查的 `timeout_seconds` 至少為 5，
-   須小於各自的週期。`name` 對應 Healthchecks 的顯示名稱及本機 systemd 描述，
-   可使用 1 至 64 個英數字、空格、`.`、`_`、`-`，首尾須是英數字。
-
-   ```json
-   {
-     "heartbeat": {
-       "enabled": true,
-       "urls_file": "~/.config/depositarai/heartbeat-urls",
-       "host": {"name": "depositar-k3s-refresh", "interval_seconds": 300, "timeout_seconds": 20},
-       "office_vm": {"name": "depositar-office-vm", "interval_seconds": 300, "timeout_seconds": 20}
-     }
-   }
-   ```
-
-### 安裝和確認
-
-從維護者保留的來源 checkout，以一般操作帳號執行。主機與 VM 需有 Python 3
-及可執行 user unit 的 systemd 使用者管理器。將 `office_ssh` 設為現有管理
-SSH alias 或 `user@host`。沿用該設定的帳號、連接埠和已核對的主機金鑰。
-安裝使用可執行遠端命令的管理連線。邊緣反向轉送使用的專用金鑰只允許轉送。
-
-VM 從產品的 `native_public_entry` 取得 `public_origin`。確認 VM 能解析該名稱
-並連到其 HTTPS 監聽埠。若使用[安裝 VM 入口時的測試 CA](#deploy-office-edge-vm)，
-以 `--office-ca "$office_ca"` 提供 CA 公開憑證。使用系統受信任的憑證時省略此參數。
+Use this after a release, a rollback or a restart. Run it on both machines, as
+the account that owns the timer. On the VM, set `check` to `website`:
 
 ```sh
-python3 scripts/depositarai.py --config "$heartbeat_config" doctor --heartbeat-only
-python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat install-host
-python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat install-office-vm \
-  --ssh-target "$office_ssh" --office-ca "$office_ca"
-python3 scripts/depositarai.py --config "$heartbeat_config" doctor --heartbeat-only \
-  --heartbeat-office-ssh "$office_ssh"
+check=refresh
+systemctl --user start "depositarai-heartbeat@$check.service"
+journalctl --user -u "depositarai-heartbeat@$check.service" -n 5 -o cat
 ```
 
-主機只送出結果，不保存紀錄。VM 會收到探測程式、探測設定及自己的 Ping URL。檔案設為 0600，位於該帳號的
-`~/.config/depositarai-heartbeat-office/` 私有目錄。安裝指令只啟用
-`depositarai-heartbeat-office-vm.timer` 及其對應服務。主機的 timer 是
-`depositarai-heartbeat-host.timer`。核對兩個 timer 的下次執行時間，並在
-Healthchecks 檢查兩邊都收到心跳。若操作帳號登出後仍須監控，確認部署原有的
-user manager 在登出後持續執行。
+A good run prints this line, and `systemctl` exits with 0:
 
-VM 安裝和移除會核對目錄與檔案的管理標記及擁有者。遇到同名檔案衝突時，先確認
-它的歸屬，再由擁有者決定如何遷移。
-
-### 從有 `depositar-host` 的版本升級
-
-舊版主機會讀取網站首頁，回報給 `depositar-host`。新版主機只回報更新狀態。VM 不必重裝。
-如果還沒設定過更新告警，先完成[更新告警](#refresh-alert)的前三個設定步驟。
-下面的前兩步要接著做，中間主機會暫停回報。
-
-1. 更新主機的 checkout，並確認秘密檔裡有 `refresh` 的 Ping URL。
-   把 `heartbeat_config` 裡 `host` 的 `name` 改成 `depositar-k3s-refresh`。
-2. 重跑 `heartbeat install-host`。timer 名稱不變，會直接換成新版。
-   若出現 `heartbeat_urls_invalid`，先檢查秘密檔的格式，以及是否缺少 `refresh`。
-3. 等 `depositar-k3s-refresh` 顯示正常，再到 Healthchecks 刪除 `depositar-host`。
-   之後就算退回舊版，主機也不再回報網站狀態，但 VM 仍會照常檢查網站。
-4. 新版會忽略秘密檔的 `host` 和設定檔的 `host_check`。舊版少了 `host` 就無法執行，
-   確定不會退回舊版後再刪除。主機的 `state_root/heartbeat/` 也不再使用，可以一併刪除。
-
-### 停用、移除與輪替
-
-計畫性停用前，維護者先在 Healthchecks 暫停對應檢查，避免預期中的失聯告警。
-
-```sh
-python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-host
-python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-office-vm \
-  --ssh-target "$office_ssh"
+```json
+{"check": "website", "code": "ok", "delivery": "delivered"}
 ```
 
-要退場，將上述兩個動作改為 `remove-host` 與 `remove-office-vm`。移除會刪除
-各自的 timer 與服務單元，VM 也會刪除心跳程式、探測設定及 URL 副本。主機秘密檔
-仍由維護者管理。VM 的投遞紀錄保留。整體停用時在心跳設定檔設
-`"enabled": false`。`enabled` 控制主機執行與安裝，VM 上的排程透過部署指令停用。
-移除時，`systemctl --user disable --now` 會清除指向即將移除的 timer 的啟用連結，
-包含操作員手動建立的連結。
+Read `code` first. `delivered` only means that the report arrived, and a report
+of a failure arrives too. `systemctl` exits with an error if the check failed or
+if the report didn't arrive.
 
-1. 在 Healthchecks 建立替代檢查，核對週期、寬限、通知通道與收件人。
-2. 以操作帳號將替代檢查的 Ping URL 寫入同一私有目錄中的 0600 JSON 暫存檔，
-   再原子取代主機秘密檔。重跑對應安裝指令，VM 會收到新副本。
-3. 在 Healthchecks 確認替代檢查收到新心跳，並確認預期的通知能送達收件人。
-   兩項都確認後，撤銷舊檢查。
-
-### 故障判讀
-
-| 結果 | 檢查項目 |
+| Result | What to do |
 | --- | --- |
-| `configuration: incomplete` | 確認秘密檔有 `office_vm` 和 `refresh` 兩個網址，再檢查格式、擁有者、0600 權限、允許清單與辦公室 HTTPS 公開 origin。 |
-| `refresh` 不是 `ok` | 依[更新告警](#refresh-alert)處理。 |
-| `last_sent.status: fail` | VM 讀取網站失敗，故障已送到 Healthchecks。檢查 HTTPS、CA、首頁與 `/healthz`。 |
-| `delivery` 為 `dns_error`、`timeout`、`tls_error` 或其他錯誤 | 核對對外 DNS、TLS 信任與網路。VM 可再比較 `last_sent.time` 和本次嘗試時間。暫時性投遞錯誤最多再試一次，兩次共用本次執行的期限。 |
-| `delivery: response_rejected` | 服務回覆缺少 `OK` 確認。核對檢查是否有效、是否已超過服務的頻率上限。 |
-| `heartbeat_state_unavailable` | VM 的狀態目錄故障，本次沒有檢查網站。檢查路徑、擁有者、0700 權限與可寫性。安全重建目錄後會恢復探測。 |
-| `heartbeat_busy` | VM 已有執行中的檢查，本次略過。 |
-| `no_receipt` 或 `receipt_unavailable` | 核對 VM 的排程、操作帳號與私有 state。要讀取 VM 的紀錄，使用上面的 SSH 版 `doctor`；預設的 `doctor` 只顯示 `remote`。 |
-| Healthchecks 顯示失聯 | 確認 timer 是否在跑、主機或 VM 是否離線，以及該端能否出站。若只有 `depositar-office-vm` 失聯，先檢查 VM；兩個都失聯時，也要檢查外部網路。 |
+| `code` starts with `refresh_` | Follow [Nightly refresh alert](#refresh-alert). |
+| `health_failed`, `homepage_failed` or `asset_failed` | The website answered, but not with a working page. Follow [站台回復與交接](#k3s-recovery). |
+| `code` is `StalledError` | The check took longer than a minute. Look for a slow name lookup, network or website. |
+| `code` is `IncompleteRead` | A page was cut off, or it was larger than 4 MiB. |
+| `code` is `KeyError` or `AttributeError` | In the settings file, `HEARTBEAT_SITE` is missing or doesn't start with `https://`. |
+| `code` is another error name, such as `SSLCertVerificationError` | The VM couldn't read the website. Check the name lookup, the certificate, `HEARTBEAT_CA` and the VM's network. |
+| `delivery` is `rejected` | Healthchecks didn't accept the report. Check that the Ping URL still exists and that the check isn't over its rate limit. |
+| `delivery` is `FileNotFoundError`, `PermissionError` or `ValueError` | The file with the Ping URL is missing, other accounts can read it, or it holds something other than one Ping URL. |
+| `delivery` is another error name | The machine couldn't reach Healthchecks. Check its outgoing network. |
+| Healthchecks reports no signal | Check that the timer is on and that the machine is up. If both checks are silent, check the network too. |
 
-SSH 版 `doctor` 以 UTC 顯示 VM 最後一次成功送達的結果和時間，以及最近一次投遞嘗試。
-主機每次送出的結果用 `journalctl --user -u depositarai-heartbeat-host.service` 查看。
-心跳 payload 與 VM 的投遞紀錄只保存固定狀態和診斷代碼所需的資訊。要核對
-Healthchecks 的通知與收件人，使用維護者帳號在服務網頁檢查。
+### Set it up
+
+1. In Healthchecks, create the checks `depositar-office-vm` and
+   `depositar-k3s-refresh`. Set the period to **5 minutes** and the grace time to
+   **10 minutes**, and check who gets the notifications.
+2. On both machines, log in as the account that will own the timer. Name the
+   check, create the folders, and let the timer run while nobody is logged in.
+   On the VM, set `check` to `website`:
+
+   ```sh
+   check=refresh
+   umask 077
+   mkdir -p ~/.config/depositarai ~/.config/systemd/user
+   loginctl enable-linger
+   ```
+
+3. In the same shell, write the Ping URL to its own file. Type the command, paste
+   the URL, press Enter and then Ctrl+D. The URL is a secret, because anyone who
+   has it can send false reports. Keep it out of the settings file, which systemd
+   can copy into its log.
+
+   ```sh
+   cat > ~/.config/depositarai/heartbeat-$check.url
+   ```
+
+   Both forms of Ping URL work: `https://hc-ping.com/<uuid>` and
+   `https://hc-ping.com/<ping-key>/<name>`.
+4. Write the settings file. On the host, `heartbeat-refresh.env` in the same
+   folder needs one line:
+
+   ```sh
+   HEARTBEAT_SCRIPT=/absolute/path/to/checkout/scripts/operations/heartbeat.py
+   ```
+
+   On the VM, copy `scripts/operations/heartbeat.py` from the same source version
+   to a private folder. The website check needs no other file from the checkout.
+   Then write `heartbeat-website.env`. Leave out `HEARTBEAT_CA` if the system
+   already trusts the website's certificate.
+
+   ```sh
+   HEARTBEAT_SCRIPT=/absolute/path/to/heartbeat.py
+   HEARTBEAT_SITE=<public_origin of the site, starting with https://>
+   HEARTBEAT_CA=/absolute/path/to/office-ca.crt
+   ```
+
+5. Copy `depositarai-heartbeat@.service` and `depositarai-heartbeat@.timer` from
+   `deploy/systemd` to `~/.config/systemd/user/`. Then turn on the timer:
+
+   ```sh
+   systemctl --user daemon-reload
+   systemctl --user enable --now "depositarai-heartbeat@$check.timer"
+   ```
+
+6. [Read both checks](#heartbeat-verify), and confirm in Healthchecks that both
+   signals arrived.
+
+To use another Ping URL, write the file again. The next run uses it. To update
+the script on the VM, copy the new file over the old one.
+
+To stop a check on purpose, pause it in Healthchecks first, then run
+`systemctl --user disable --now "depositarai-heartbeat@$check.timer"`.
+
+### Upgrade from the `heartbeat` command
+
+Older versions installed the timers with `depositarai.py heartbeat`. That command
+is gone. The old timer on the host works only as long as its old checkout stays
+as it is, so keep that checkout until step 4.
+
+1. Do steps 2 to 4 of the setup on both machines. Use the same Ping URLs, which
+   are in the old `heartbeat-urls` file.
+2. Stop the old timers first. They use the same Ping URLs, so a signal from an old
+   timer would hide a problem with the new one. On the host:
+
+   ```sh
+   systemctl --user disable --now depositarai-heartbeat-host.timer
+   ```
+
+   On the VM:
+
+   ```sh
+   systemctl --user disable --now depositarai-heartbeat-office-vm.timer
+   ```
+
+3. Do steps 5 and 6 of the setup. If a new timer doesn't work and you can't fix
+   it at once, turn it off and turn the old one on again with `enable --now`.
+4. When both checks work, remove the old files. On the host:
+
+   ```sh
+   systemctl --user stop depositarai-heartbeat-host.service
+   rm -r ~/.config/systemd/user/depositarai-heartbeat-host.*
+   systemctl --user daemon-reload
+   ```
+
+   On the VM:
+
+   ```sh
+   systemctl --user stop depositarai-heartbeat-office-vm.service
+   rm -r ~/.config/systemd/user/depositarai-heartbeat-office-vm.* \
+     ~/.config/depositarai-heartbeat-office
+   systemctl --user daemon-reload
+   ```
+
+5. Delete the old `heartbeat-urls` file and the copy of the product settings that
+   was made for the heartbeat. In Healthchecks, delete `depositar-host` if it
+   still exists.
+
+The product settings no longer accept a `heartbeat` entry. If a file used by
+`sync` still has one, remove it. If `sync` then reports
+`product_state_configuration_mismatch`, give it a new, empty `state_root`.
 
 <a id="refresh-alert"></a>
 
@@ -3346,8 +3429,8 @@ Each scheduled refresh writes its result to
 `/var/lib/depositarai-refresh-status/last-run.json`. The host heartbeat reads
 that file on every run and reports to the refresh check.
 
-**Find the cause.** Run `doctor --heartbeat-only` as the heartbeat account. The
-`refresh` field shows one of these codes:
+**Find the cause.** [Run the refresh check](#heartbeat-verify) on the host.
+`code` in its output is one of these:
 
 | Code | What it means | What to do |
 | --- | --- | --- |
@@ -3391,51 +3474,43 @@ purpose.
    ```
 
 2. The release operator deploys a release that writes the status file.
-3. The maintainer creates the check and adds its Ping URL to `heartbeat-urls`, as
-   described under [external monitoring](#external-heartbeat).
-4. The heartbeat account updates its checkout and runs `heartbeat install-host`
-   with Python 3.12 or later.
-5. The check fails with `refresh_unavailable` until the first scheduled run
+3. The maintainer sets up the `refresh` timer, as described under
+   [external monitoring](#external-heartbeat).
+4. The check fails with `refresh_unavailable` until the first scheduled run
    finishes. Use this to confirm that the alert reaches you, and that the
    recovery message follows after that run.
-
-A heartbeat checkout from before this alert rejects a URL file that contains
-`refresh`. Remove the entry before you go back to one.
 
 <a id="diagnose-operation-failure"></a>
 
 ## 失敗時先看什麼
 
-1. 停止提交後續變更，保留 stderr、使用的 Git revision、私有設定與 state。
-2. 先執行下列本地查詢；它不呼叫 Docker、GPU 或線上服務。
+1. Stop making changes. Keep the error output, the Git revision, the private
+   configuration and the `state_root` folder.
+2. Check that the site itself is fine:
 
    ```sh
-   python3 scripts/depositarai.py --config "$product_config" status
+   cat /var/lib/depositarai-refresh-status/last-run.json
+   kubectl --namespace "$SITE_NAMESPACE" get pods
    ```
 
-3. 核對 `operations` 與 `recovery_reasons`。有 `started` 收據時，同一 state 的產品
-   變更命令都會拒絕；已捕捉的 `failed` 則須依各步驟的
-   native 證據判斷。先依[故障診斷與人工停用](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#故障診斷與人工停用)
-   選擇 checkpoint 續跑、匯入 inventory 核對或人工診斷，不刪狀態後重試。
+   The first command shows how the last nightly refresh ended. If it failed,
+   go to [Nightly refresh alert](#refresh-alert). In the second list, every pod
+   should be `Running` and ready, except those of finished Jobs. If one isn't,
+   go to [站台回復與交接](#k3s-recovery).
+3. Look up the `error_code` from the error output in the
+   [exit codes](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#退出碼與故障處理).
 
-`status` 區分 catalog 準備（`staged`）、部分應用準備（`partially_prepared`）、
-本地啟用已記錄（`active_recorded`）及需要診斷的失敗或中斷（`recovery_required`）。
-`active_release` 只顯示核對過的本地啟用身分；`runtime_verified` 一律為 `false`，
-不代表網頁或模型健康。沒有本地啟用身分也不表示服務一定停止。
-
-若啟用已發布指標，之後卻無法補寫完成收據，錯誤會保留 `active_changed=true`
-並要求恢復診斷；若無法確定指標是否發布，則為 `active_changed=null`。兩種情況都
-須核對實際路由；missing pointer 或 `active_changed=false` 也不表示沒有流量。
+If `sync` stops with `product_operation_recovery_required`, an earlier `sync`
+was interrupted. Its receipt is an `op-*.json` file in `state_root` with the
+status `started`. Don't edit or delete the receipt. Keep the folder, set
+`state_root` in a copy of the configuration to a new folder, and run `sync`
+again. The live site doesn't use this folder.
 
 容器或主機重新啟動後，依[站台回復與交接](#k3s-recovery)操作。從核准的
 kubeconfig 確認節點 Ready，核對工作負載就緒、Redis 與索引 claims 仍綁定原卷。
 依[現役身分](#k3s-serving-identity)讀回 Service selector、catalog 和具認證的
-readiness，確認辦公室搜尋與兩條心跳後才恢復排程。若有 pending，依
+readiness，確認辦公室搜尋正常、[兩條心跳](#heartbeat-verify)的 `code` 都是 `ok` 後才恢復排程。若有 pending，依
 [catalog promotion 復原](#k3s-catalog-recovery)處理。
-
-若 CLI 回報 Docker client 錯誤碼，依
-[錯誤碼說明](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#共用-docker-client-錯誤碼)
-定位失敗類別；服務狀態與恢復方式仍須依 state、操作收據及現場檢查判斷。
 
 查詢參數時使用 `python3 scripts/depositarai.py --help` 或子命令的 `--help`。
 使用搜尋介面請看[搜尋使用說明](using-search.md)；調整程式與文件請看[開發與文件](development.md)。

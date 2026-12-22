@@ -28,13 +28,12 @@ JSON 拒絕重複鍵、未知欄位與以字串代替數字。除上述基本配
 
 | 選項 | 契約 |
 |---|---|
-| `model_digests`、`model_volume` | 選用完整模型摘要。使用 volume 時，由 `model_volume` 取代三個模型根目錄，並必須提供 `model_digests`。依[模型 volume 流程](../guide/operations.md#local-model-volume)準備。 |
+| `model_digests`、`model_volume` | 選用完整模型摘要。使用 volume 時，由 `model_volume` 取代三個模型根目錄，並必須提供 `model_digests`。k3s 站台不讀取這兩欄。 |
 | `session_project` | 同一 daemon 上的 session Redis 專案名，預設 `depositar-search-sessions`。見[第二套產品](../guide/operations.md#second-product-state)。 |
 | `native_public_entry` | 公眾入口設定檔的路徑。使用 native 公開入口時，產品與入口命令指向同一份設定。 |
-| `trace_directory` | 私有搜尋紀錄目錄。權限、同意與移除方式見[搜尋測試紀錄](SEARCH_TRACES.md#配置私有輸出)。 |
-| `heartbeat` | 外部心跳設定。既有部署用[專用設定副本](../guide/operations.md#external-heartbeat)。 |
+| `trace_directory` | 舊站台的私有搜尋紀錄目錄。仍可保留在設定檔，但 k3s 不讀取。站台的設定見[搜尋測試紀錄](SEARCH_TRACES.md#配置私有輸出)。 |
 | `ai_concurrency` | API 與 Ollama 併發。預設全部為 1。欄位、範圍與切換方式見[AI 搜尋併發](../guide/operations.md#ai-concurrency)。 |
-四個 GPU UUID 必須互不重疊，且存在於硬體 inventory；容器內的 GPU 編號不能替代 UUID。
+四個 GPU UUID 必須互不重疊；容器內的 GPU 編號不能替代 UUID。
 設定不會替操作者取得 GPU 獨占權，啟動前仍須確認其他工作的 ownership。
 
 設定檔上限為 16 KiB，須為操作帳號擁有、權限 `0600`、link count 為 1 的 regular file；
@@ -43,32 +42,19 @@ JSON 拒絕重複鍵、未知欄位與以字串代替數字。除上述基本配
 所有 root 使用不含 `..` 的絕對路徑，彼此不能相等或互相包含，也不能與 repository
 重疊、指向 `/`、home 根目錄或 symlink。既有 `state_root` 須由操作帳號擁有且為
 `0700`；若尚未存在，只允許最後一層缺少，其父目錄也須由操作帳號擁有且為 `0700`。
-模型目錄須已存在，可由 root 或操作帳號擁有，不可被 group／world 寫入。
-模型檔案的完整大小與 digest 另由 doctor deep check 及啟動命令核對。
+載入設定只檢查模型目錄的路徑，不讀取其內容。模型檔案的核對方式見
+[模型取得](../MODEL_STORAGE_AND_RECOVERY.md#obtain-models)。
 
 ### Local state
 
-`state_root` holds metadata, receipts and the withdrawal list. The k3s site
-doesn't use it. Keep the same `state_root` for later commands. Don't move the
-directory or edit a receipt to take over old data.
+`state_root` holds metadata and receipts. The k3s site doesn't use it. Keep the
+same `state_root` for later commands. Don't move the directory or edit a
+receipt to take over old data.
 
 ## 現在可用的入口
 
-將 `product_config` 設為私有設定檔路徑。一般產品命令以 `--config` 指定它。
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" doctor --deep
-python3 scripts/depositarai.py --config "$product_config" status
-```
-
-`doctor` 核對 clean Git source、Docker／Compose、GPU inventory、儲存及固定模型條件。
-Compose 至少為 `2.38.0`；NVIDIA runtime 註冊檢查不等於已完成 GPU 推論。
-預設核對 manifest、小型配置 digest 與大型 blob 的存在／大小；`--deep` 才讀取大型
-blob 並校驗 SHA256。它不安裝軟體、pull／build image 或修復主機；Docker visibility
-probe 可能建立有界、無網路／無 GPU 的臨時容器，所需 probe image 必須已在本機。
-
-`status` 讀取本地候選、操作收據、撤下清單與憑證到期資訊。請使用
-[k3s 操作指南](../guide/operations.md#k3s-offline-prep)核對部署狀態。
+將 `product_config` 設為私有設定檔路徑。`sync` 以 `--config` 指定它。
+請使用 [k3s 操作指南](../guide/operations.md#k3s-offline-prep)核對部署狀態。
 
 ### metadata 與候選索引
 
@@ -208,7 +194,7 @@ security settings.
 | `deploy/config/opensearch/dictionary/en/stemmer_override.txt` | 固定 analyzer 字典與其 SHA-256。 |
 | `deploy/config/opensearch/dictionary/ja/mapping.txt` | 固定 content 複製欄位的 MinHash 字元 mapping。 |
 | `deploy/config/opensearch/dictionary/SHA256SUMS` | 固定 analyzer 字典與其 SHA-256。 |
-| `scripts/search_model_source.py` | 驗證固定 embedding 模型的來源檔案。 |
+| `search/operations/models/model_source.py` | 驗證固定 embedding 模型的來源檔案。 |
 | `deploy/config/opensearch/opensearch.yml` | 定義 OpenSearch 節點、儲存與安全設定。 |
 | `deploy/config/opensearch/internal_users.yml.in` | 產生管理帳號的安全設定。 |
 | `deploy/config/opensearch/roles.yml` | 定義索引角色與動作權限。 |
@@ -287,9 +273,11 @@ account.
 
 ### 撤下資料集
 
+以下是 `scripts/depositarai.py k3s-visibility` 的命令。
+
 | 命令 | 效果 |
 |---|---|
-| `check-visibility` | 查證來源已不公開的資料集並加入撤下清單，再次公開的自動項目移出；有變更才寫收據；來源異常時不改清單並以 1 結束 |
+| `check-visibility` | 查證來源已不公開的資料集並加入撤下清單，再次公開的自動項目移出；來源異常時不改清單並以 1 結束 |
 | `withdraw-dataset --dataset-id UUID` | 人工撤下一筆 catalog 中的資料集，直到 `restore-dataset` |
 | `restore-dataset --dataset-id UUID` | 從撤下清單移除一筆資料集 |
 
@@ -350,8 +338,8 @@ manifest SHA256。詳細參數、來源還原與大素材保留規則見
 ## 退出碼與故障處理
 
 CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要寫入 stderr。
-錯誤摘要可附固定的 `error_code` 與受允許的診斷欄位。秘密、catalog 文字、原始 Docker
-output 和上游例外訊息都留在輸出之外，其他錯誤使用 `product_operation_failed`。
+錯誤摘要可附固定的 `error_code` 與受允許的診斷欄位。秘密、catalog 文字
+和上游例外訊息都留在輸出之外，其他錯誤使用 `product_operation_failed`。
 舊 Compose gateway 與 release 的故障碼見[原始版本的退出碼說明](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRODUCT_LIFECYCLE.md#退出碼與故障處理)。
 參數／缺少設定等 argparse 錯誤使用一般 CLI 用法訊息，不是操作結果 JSON。
 
@@ -360,34 +348,15 @@ output 和上游例外訊息都留在輸出之外，其他錯誤使用 `product_
 | `0` | 指定命令完成；`vectors-complete` 表示向量索引驗證完成 |
 | `2` 且 `status=checkpoint` | 向量預算正常停止；確認同一來源／資料與乾淨 checkpoint，再續跑 |
 | `2` 且只有 CLI 用法訊息 | 修正參數；不可當成向量 checkpoint |
-| `1`、`blocked` | 修正列出的主機、模型、儲存或權限條件，再執行檢查 |
-| `1`、`failed`／`recovery_required` | 停止後續操作，保留 stderr、state、intent 與 helper/runtime 證據，先查明原因 |
+| `1`、`blocked` | 修正列出的條件，再執行檢查 |
+| `1`、`failed` | 停止後續操作，保留 stderr 與 `state_root`，先查明原因 |
 | `1`、`anomaly` | k3s visibility 的 `check-visibility` 發現過多缺漏，未改撤下清單；先確認來源狀態 |
-| `1`、`deployment_failed` | 公眾入口部署失敗，未自動回退；確認入口已停止，保留 pending，依[公眾入口指南](PUBLIC_ACCESS.md#更新與人工回退)人工回退或重試首次啟動 |
 
 ### 故障診斷與人工停用
 
 請參考[站台回復與交接](../guide/operations.md#k3s-recovery)。
 
 請依[k3s 預檢](../guide/operations.md#k3s-preflight)操作。
-
-### 共用 Docker client 錯誤碼
-
-本機 CLI 的 Docker client 會回報下列固定碼。保留 state 與操作收據，定位失敗
-步驟，再決定恢復方式。`inference_` 前綴沿用於本機 CPU catalog 操作。
-
-| `error_code` | 含義與下一步 |
-|---|---|
-| `inference_command_budget_invalid` | 呼叫端提供的命令數預算不合法。核對工具版本與呼叫端參數。 |
-| `inference_client_guard_invalid` | 驗證 callback 設定不合法。由維護者檢查呼叫端程式。 |
-| `inference_command_budget` | 本次命令將超過呼叫數上限，或執行前共用 deadline 已耗盡。檢查各步驟的耗時與呼叫累積。 |
-| `inference_command_invalid` | runner 回傳型別不符契約。核對 stdout、stderr、退出碼的型別與 runner 版本。 |
-| `inference_output_limit` | 單次或累積輸出超出限額。於私有環境找出產生大量輸出的步驟。 |
-| `inference_command_timeout` | 命令回傳時已超過共用時限。查明該命令的副作用，再安排後續操作。 |
-| `inference_command_failed` | 非零退出，或 runner 發生 `OSError`、`TimeoutExpired` 等例外。此碼未細分原因；從失敗步驟檢查 Docker 連線、權限與私有執行紀錄。 |
-| `inference_image_inspection_invalid` | 映像查詢回傳結構異常。核對映像身分與 Docker 輸出格式。 |
-| `inference_container_inventory_invalid` | ID 格式、編碼、唯一性或容器數不符合預期。核對該 project 的實際容器與 ownership。 |
-| `inference_network_inventory_invalid` | 網路清單結構、名稱、唯一性或數量不符合預期。核對該 project 的實際網路與 ownership。 |
 
 實作入口是 [CLI parser](../../search/operations/cli.py) 與
 [operations modules](../../search/operations/README.md)。新增或調整命令時，同步維護此頁的

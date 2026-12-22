@@ -346,47 +346,56 @@ def workflow_runs(number, info):
     ]
 
 
-def latest_runs(rows, previous):
-    latest = {}
-    # Draft runs can be skipped even when they sort after the ready run.
-    for row in sorted(
-        rows,
-        key=lambda run: (
-            run.get("conclusion") != "skipped",
-            run["created_at"],
-            run["id"],
-        ),
-    ):
-        if row["id"] not in previous:
-            latest[row["workflow_id"]] = row
+def latest_runs(rows, previous, checks):
+    """Choose each workflow's newest run, but prefer one that checked the PR.
+
+    A draft run skips the required jobs and can still end with success. It can
+    also start in the same second as the ready run.
+    """
+    ran = {check["check_suite"]["id"] for check in checks}
+
+    def order(run):
+        empty = run["conclusion"] == "skipped" or (
+            run["conclusion"] == "success" and run["check_suite_id"] not in ran
+        )
+        return not empty, run["created_at"], run["id"]
+
+    latest = {
+        row["workflow_id"]: row
+        for row in sorted(rows, key=order)
+        if row["id"] not in previous
+    }
     return {row["check_suite_id"]: row for row in latest.values()}
 
 
-def required_results(head, runs, required):
+def executed_checks(head, required):
+    """List the required checks that were not skipped, oldest first."""
     rows = pages(f"commits/{head}/check-runs?per_page=100", "check_runs")
-    latest = {}
-    for row in sorted(rows, key=lambda check: check["id"]):
-        name, app = row["name"], row["app"]
-        if name not in required or row["head_sha"] != head:
-            continue
-        if required[name] not in (None, -1, app["id"]):
-            continue
-        if app["slug"] == "github-actions" and (
-            row["check_suite"]["id"] not in runs
-            or row["conclusion"] == "skipped"
-        ):
-            # Required repository jobs are skipped on drafts.
-            continue
-        latest[name] = row
-    return latest
+    return [
+        row
+        for row in sorted(rows, key=lambda check: check["id"])
+        if row["name"] in required
+        and row["head_sha"] == head
+        and required[row["name"]] in (None, -1, row["app"]["id"])
+        and (row["app"]["slug"], row["conclusion"])
+        != ("github-actions", "skipped")
+    ]
 
 
 def wait_checks(number, info, previous, required):
     head = info["headRefOid"]
     deadline = time.monotonic() + 5400
     while time.monotonic() < deadline:
-        runs = latest_runs(workflow_runs(number, info), previous)
-        checks = required_results(head, runs, required)
+        # Read the runs first. The checks of a finished run then exist.
+        rows = workflow_runs(number, info)
+        executed = executed_checks(head, required)
+        runs = latest_runs(rows, previous, executed)
+        checks = {
+            row["name"]: row
+            for row in executed
+            if row["app"]["slug"] != "github-actions"
+            or row["check_suite"]["id"] in runs
+        }
         for name, row in checks.items():
             if (
                 row["status"] == "completed"
