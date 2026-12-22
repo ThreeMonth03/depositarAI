@@ -18,7 +18,7 @@ from ..civil_dates import (
     stated_years,
 )
 from ..cues import _LATEST
-from ..file_edits import format_word_values
+from ..file_edits import REPLACEMENT, format_word_values
 from ..file_grounding import (
     _ARCHIVE_FORMAT,
     _EXTENSION_WORD,
@@ -603,6 +603,18 @@ def _side_refusal(side, gaps, maybe) -> Literal["", "exclude", "undecided"]:
     may = maybe.search(side)
     doubt = gaps or may and is_connecting(side[: may.start()])
     return "undecided" if doubt else ""
+
+
+_REPLACES = re.compile(
+    rf"(?:{REPLACEMENT}|改用|改?[換换])\s*$"
+    r"|\b(?:switch|change|convert|replace)\b[^,.;]*\b(?:to|with|by)\s+$",
+    re.I,
+)
+
+
+def replaces_others(before):
+    """Whether 改成 or "switch to" leads to a value."""
+    return bool(_REPLACES.search(before))
 
 
 def publishers(query):

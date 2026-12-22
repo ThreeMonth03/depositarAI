@@ -1221,6 +1221,26 @@ def test_the_last_restriction_replaces_the_earlier_formats(
 
 
 @pytest.mark.parametrize(
+    ("query", "roles", "formats"),
+    [
+        ("改成 CSV", ["also"], "CSV-PDF"),
+        ("改用 CSV", ["also"], "CSV-PDF"),
+        ("格式換成 CSV 和 JSON", ["also", "also"], "CSV|JSON-PDF"),
+        ("switch to CSV", ["also"], "CSV-PDF"),
+        ("change the format to CSV", ["also"], "CSV-PDF"),
+        # These replace the format that they name, and no other one.
+        ("把 KML 換成 CSV", ["remove", "also"], "CSV-PDF"),
+        ("把 SHP 換成 CSV", ["unsure", "also"], "KML|CSV-PDF"),
+        ("也要 CSV", ["also"], "KML|CSV-PDF"),
+        ("add CSV", ["also"], "KML|CSV-PDF"),
+    ],
+)
+def test_a_replacement_does_not_add_a_format(query, roles, formats):
+    applied = run(query, roles, state=IBIS)
+    assert conditions(applied.state)["formats"] == formats
+
+
+@pytest.mark.parametrize(
     ("query", "field"),
     [
         ("排除宜蘭", "place"),

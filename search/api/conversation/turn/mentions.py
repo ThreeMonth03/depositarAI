@@ -86,6 +86,7 @@ from .wording import (
     plain_forms,
     publishers,
     refusal,
+    replaces_others,
     tool_operands,
     unknown_limits,
 )
@@ -109,7 +110,8 @@ Cue = Literal[
     "undecided",
     # Asks for this period beside the one in force: 也要 2016.
     "added",
-    # 改成 2016 replaces the whole period, not one end of it.
+    # 改成 2016 replaces the whole period, not one end of it. 改成 CSV
+    # replaces the format.
     "whole",
     "exclude",
     "remove",
@@ -614,11 +616,19 @@ def _files(text, operands):
         file_polarity(text[:a], text[b:]) for a, b in spans
     ]
     refusals = _refusals(text, spans, polarities)
+    end = 0
     for items, polarity, refused in zip(
         lists, polarities, refusals, strict=True
     ):
         for item in items:
             cue = polarity or _group_cue(item, groups) or refused
+            gap = text[end : item.span[0]]
+            # After another value, as in 把 PDF 換成 CSV, 換成 replaces only
+            # that one.
+            first = not end or bool(DATE_CLAUSE.search(gap))
+            if first and item.values and not cue and replaces_others(gap):
+                cue = "whole"
+            end = item.span[1]
             yield _Found(item.span, item.field, item.values, cue)
 
 

@@ -364,6 +364,8 @@ def _settled_role(mention, role, state):
     """Return a role that can be applied, completed by a written bound."""
     if mention.cue == "keep":
         return "keep"
+    if role == "also" and mention.cue == "whole":
+        role = "only"
     if role not in {*allowed_roles(mention, state)} - {"unsure"}:
         return None
     if role == "topic" or mention.cue == "any":
