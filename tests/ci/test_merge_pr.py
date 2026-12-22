@@ -155,6 +155,8 @@ class Commands:
         }
 
     def diff(self, args):
+        if "--raw" in args:
+            return b":100644 100644 old new M\0change.py\0"
         base, head = args[-2].split("..")
         expected = OLD_BASE if self.behind and head == HEAD else self.main_head
         assert base == expected
@@ -187,7 +189,7 @@ class Commands:
         return {
             "diff": "conflicted.py",
             "show": MANIFEST,
-            "log": self.messages,
+            "log": b"base.py\0" if "-z" in args else self.messages,
         }.get(args[0], "")
 
     def api(self, path):
@@ -773,11 +775,18 @@ def test_draft_rebase_requires_receipt_for_new_tree(fake, capsys):
     assert not any(call[:3] == ("gh", "pr", "ready") for call in fake.calls)
 
 
-def test_ready_base_only_rebase_waits_for_exact_head(fake, capsys):
+@pytest.mark.parametrize("case", ["missing", "carried", "disagrees"])
+def test_ready_base_only_rebase_waits_for_exact_head(fake, capsys, case):
     fake.behind = True
     fake.info["isDraft"] = False
     fake.merge_tree = MERGE
     fake.pending_rebased_polls = 1
+    if case != "missing":
+        fake.receipt["base"] = OLD_BASE
+        ci_image_dev.write_receipt(fake.receipt_dir, fake.receipt)
+        fake.hosted["tree"] = MERGE
+        if case == "disagrees":
+            fake.hosted["base"] = OLD_BASE
     assert merge_pr.main([f"42@{HEAD}"]) == 0
     output = capsys.readouterr()
     outcome = json.loads(output.out)
@@ -785,11 +794,15 @@ def test_ready_base_only_rebase_waits_for_exact_head(fake, capsys):
     assert outcome["patch_id_before"] == outcome["patch_id_after"] == PATCH_ID
     assert outcome["head"] == REBASED
     assert outcome["receipt_divergence"] == []
-    assert output.err.count("missing local receipt") == 1
-    assert MERGE in output.err.splitlines()[-1]
+    if case == "missing":
+        assert output.err.count("missing local receipt") == 1
+        assert MERGE in output.err.splitlines()[-1]
+    if case == "disagrees":
+        assert output.err.count("carried receipt disagrees with ready CI") == 1
     assert not fake.comments
     (status,) = fake.statuses
-    assert "state=failure" in status
+    state = "success" if case == "carried" else "failure"
+    assert f"state={state}" in status
     assert not any(call[:2] == ("gh", "variable") for call in fake.calls)
     checks = [
         index
@@ -809,13 +822,19 @@ def test_ready_base_only_rebase_waits_for_exact_head(fake, capsys):
         REBASED,
     )
     message = fake.calls[merge_index][-1]
-    assert verify_main_tree.PARITY_TRAILER not in message
-    request = Mock()
-    assert (
-        verify_main_tree.main_mode(request, MERGE, BASE, message, "false")
-        == "full"
-    )
-    request.assert_not_called()
+    if case == "carried":
+        proof = message.splitlines()[-1].split(": ", 1)[1]
+        assert proof.split()[1:] == [HEAD, TREE, MERGE, OLD_BASE, BASE]
+        description = verify_main_tree.parity_description(42, BASE, proof)
+        assert f"description={description}" in status
+    else:
+        assert verify_main_tree.PARITY_TRAILER not in message
+        request = Mock()
+        assert (
+            verify_main_tree.main_mode(request, MERGE, BASE, message, "false")
+            == "full"
+        )
+        request.assert_not_called()
     assert not any(call[:3] == ("gh", "pr", "ready") for call in fake.calls)
 
 

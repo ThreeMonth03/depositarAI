@@ -7,9 +7,12 @@ import subprocess
 import sys
 import time
 from functools import partial
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+
+from scripts.ci.ci_image import LOCKS
 
 OID = re.compile(r"[a-f0-9]{40}")
 GATES = {"validate", "private-website"}
@@ -19,6 +22,12 @@ LOOKUPS = 3
 RETRY_SECONDS = 10
 PARITY_CONTEXT = "ci/receipt-parity"
 PARITY_TRAILER = "CI-Receipt-Parity"
+PARITY_PROOF = re.compile(
+    rf"{PARITY_TRAILER}: ([a-f0-9]{{32}})((?: {OID.pattern}){{5}})?"
+)
+CHAIN_INPUTS = {b"Makefile", b"ruff.toml", b".pre-commit-config.yaml"} | {
+    path.as_posix().encode() for path in LOCKS
+}
 LOOKUP_ERRORS = (
     KeyError,
     OSError,
@@ -29,7 +38,116 @@ LOOKUP_ERRORS = (
 
 
 def parity_description(number, base, proof):
+    if " " in proof:
+        proof = sha256(proof.encode("ascii")).hexdigest()
     return f"PR #{number} on {base}: {proof}"
+
+
+def chain_git(*args, text=True):
+    output = subprocess.run(
+        ["git", *args], capture_output=True, check=True, timeout=90
+    ).stdout
+    return output.decode("ascii").strip() if text else output
+
+
+def check_chain(git, head, receipt_tree, merge_tree, old_base, new_base):
+    if git("rev-parse", "--verify", f"{head}^{{tree}}") != receipt_tree:
+        raise ValueError("chain receipt tree differs from the approved head")
+    if old_base == new_base or git("merge-base", new_base, head) != old_base:
+        raise ValueError("chain old base differs from the Git merge base")
+    # Raw diffs preserve blob IDs, modes and paths, including binary changes.
+    diff = (
+        "diff",
+        "--no-renames",
+        "--no-relative",
+        "--ignore-submodules=none",
+    )
+    old_patch = git(
+        *diff,
+        "--raw",
+        "--no-abbrev",
+        "-z",
+        old_base,
+        receipt_tree,
+        "--",
+        text=False,
+    )
+    new_patch = git(
+        *diff,
+        "--raw",
+        "--no-abbrev",
+        "-z",
+        new_base,
+        merge_tree,
+        "--",
+        text=False,
+    )
+    if not old_patch or old_patch != new_patch:
+        raise ValueError("chain PR patch differs after rebase")
+    pr_paths = old_patch.split(b"\0")[1::2]
+    base_paths = git(
+        "log",
+        "--format=",
+        "--name-only",
+        "--no-renames",
+        "--no-relative",
+        "--ignore-submodules=none",
+        "--diff-merges=first-parent",
+        "-z",
+        f"{old_base}..{new_base}",
+        "--",
+        text=False,
+    ).split(b"\0")
+    if not set(base_paths).isdisjoint(pr_paths):
+        raise ValueError("chain base touched a PR file")
+    if any(
+        path in CHAIN_INPUTS
+        or path.startswith((b".github/", b"deploy/docker/ci/", b"scripts/ci/"))
+        or path.endswith((b".lock", b"-lock.json", b".lock.json"))
+        for path in base_paths
+    ):
+        raise ValueError("chain base touched a CI input")
+
+
+def verify_chain(commit, base, chain):
+    head, _, merge_tree, _, new_base = chain
+    if (
+        new_base != base
+        or chain_git("rev-parse", "--verify", f"{commit}^{{tree}}")
+        != merge_tree
+    ):
+        raise ValueError("chain merged tree or base differs from the push")
+    # The approved head may no longer be advertised after the force push.
+    fetch = ("fetch", "--no-tags", "--no-recurse-submodules")
+    if chain_git("rev-parse", "--is-shallow-repository") == "true":
+        chain_git(*fetch, "--unshallow", "origin", commit, head)
+    else:
+        try:
+            chain_git("cat-file", "-e", f"{head}^{{commit}}")
+        except subprocess.CalledProcessError:
+            chain_git(*fetch, "origin", head)
+    if chain_git("show", "-s", "--format=%P", commit) != new_base:
+        raise ValueError("chain new base differs from the squash parent")
+    check_chain(chain_git, *chain)
+
+
+def require_parity_status(request, commit, base, proof, sleep):
+    pr = merged_pr(request, commit, sleep)
+    head = pr["head"]["sha"]
+    if not OID.fullmatch(head):
+        raise ValueError("invalid merged PR head commit")
+    statuses = request(f"commits/{head}/statuses?per_page=100", key="")
+    # GitHub returns newest first, including superseded statuses.
+    latest = next(
+        (row for row in statuses if row["context"] == PARITY_CONTEXT), {}
+    )
+    if (
+        latest.get("state") != "success"
+        or latest["created_at"] > pr["merged_at"]
+        or latest["description"]
+        != parity_description(pr["number"], base, proof)
+    ):
+        raise ValueError("no matching pre-merge parity status")
 
 
 def main_mode(
@@ -37,37 +155,35 @@ def main_mode(
 ):
     # An empty variable still counts as set. Only an explicit absence permits
     # a light run. The squash trailer binds the status to this helper merge.
-    if divergence_set != "false" or not OID.fullmatch(base):
-        return "full"
-    proof = (
-        re.fullmatch(
-            rf"{PARITY_TRAILER}: ([a-f0-9]{{32}})", message.splitlines()[-1]
-        )
-        if message
-        else None
-    )
-    if not proof:
-        return "full"
     try:
-        pr = merged_pr(request, commit, sleep)
-        head = pr["head"]["sha"]
-        if not OID.fullmatch(head):
-            raise ValueError("invalid merged PR head commit")
-        statuses = request(f"commits/{head}/statuses?per_page=100", key="")
-        # GitHub returns newest first, including superseded statuses.
-        latest = next(
-            (row for row in statuses if row["context"] == PARITY_CONTEXT), {}
+        if divergence_set != "false":
+            raise ValueError(
+                "divergence flag is present or its state is unknown"
+            )
+        if not OID.fullmatch(base):
+            raise ValueError("invalid push base")
+        proof = (
+            PARITY_PROOF.fullmatch(message.splitlines()[-1])
+            if message
+            else None
         )
-        if (
-            latest.get("state") == "success"
-            and latest["created_at"] <= pr["merged_at"]
-            and latest["description"]
-            == parity_description(pr["number"], base, proof[1])
-        ):
-            return "light"
+        if proof is None:
+            raise ValueError("missing or invalid parity trailer")
+        require_parity_status(
+            request,
+            commit,
+            base,
+            proof[0].removeprefix(f"{PARITY_TRAILER}: "),
+            sleep,
+        )
+        if proof[2]:
+            verify_chain(commit, base, proof[2].split())
     except LOOKUP_ERRORS as error:
-        print(f"Parity lookup failed: {error}", file=sys.stderr)
-    return "full"
+        print(
+            "Full main CI:", " ".join(str(error).splitlines()), file=sys.stderr
+        )
+        return "full"
+    return "light"
 
 
 def api(repo, path, *, key=None):

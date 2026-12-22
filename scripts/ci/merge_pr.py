@@ -425,7 +425,7 @@ def wait_checks(number, info, previous, required):
     raise ValueError(f"timed out waiting for required checks on {head}")
 
 
-def receipt_divergence(local, tree, jobs, runs):
+def receipt_divergence(local, tree, jobs, runs, *, carried_on=None):
     expected = ci_parity.merge_workflows(jobs)
     if not expected:
         raise ValueError("manifest has no pull request receipt workflows")
@@ -445,7 +445,9 @@ def receipt_divergence(local, tree, jobs, runs):
     }
     for path, names in expected.items():
         try:
-            rows = ci_parity.run_rows(local, tree, jobs, by_path[path])
+            rows = ci_parity.run_rows(
+                local, tree, jobs, by_path[path], carried_on=carried_on
+            )
         except (OSError, ValueError, KeyError, TypeError):
             mismatches.update(names)
             mismatches.add(
@@ -489,18 +491,49 @@ def reread_after_push(number, info, head):
     raise ValueError("pushed PR head not visible on GitHub; retry")
 
 
-def publish_parity(number, head, base, tree, *, local_available, mismatches):
-    if not local_available:
+def parity_evidence(approved_head, tree, jobs, base, runs, basis):
+    local = find_receipt(tree, jobs, base)
+    refusal = "missing local receipt" if local is None else None
+    chain = None
+    if local is None and basis == "base_only_rebase":
+        try:
+            old_base = git("merge-base", base, approved_head)
+            old_tree, old_jobs = ci_parity.source(approved_head, read_git=git)
+            chain_data = (approved_head, old_tree, tree, old_base, base)
+            verify_main_tree.check_chain(git, *chain_data)
+            local = find_receipt(old_tree, old_jobs, old_base)
+            if local is None:
+                raise ValueError("missing local receipt for the approved head")
+            chain = " ".join(chain_data)
+            refusal = None
+        except ERRORS as error:
+            refusal = " ".join(detail(error).splitlines())
+    mismatches = receipt_divergence(
+        local, tree, jobs, runs, carried_on=base if chain else None
+    )
+    if chain and mismatches:
+        # Only a receipt for the merged tree can establish a divergence.
+        refusal = "carried receipt disagrees with ready CI: " + ", ".join(
+            mismatches
+        )
+        return [], None, refusal
+    return mismatches, chain, refusal
+
+
+def publish_parity(number, head, base, tree, *, mismatches, chain, refusal):
+    if refusal is not None:
         print(
             f"PR #{number}: no CI receipt parity proof for tree {tree} "
-            "(missing local receipt).",
+            f"({refusal}).",
             file=sys.stderr,
             flush=True,
         )
     elif mismatches:
         record_divergence(number, head, mismatches)
-    has_parity = local_available and not mismatches
+    has_parity = refusal is None and not mismatches
     proof = uuid4().hex
+    if chain:
+        proof = f"{proof} {chain}"
     description = verify_main_tree.parity_description(number, base, proof)
     api(
         f"statuses/{head}",
@@ -543,8 +576,9 @@ def merge(number, approved_head, required, result):
             raise ValueError("PR changed before readiness")
         pr("ready", number)
     runs = wait_checks(number, info, previous, required)
-    local = find_receipt(tree, jobs, base)
-    mismatches = receipt_divergence(local, tree, jobs, runs)
+    mismatches, chain, refusal = parity_evidence(
+        approved_head, tree, jobs, base, runs, result["receipt_basis"]
+    )
     if candidate(number) != (info | {"isDraft": False}):
         raise ValueError("PR metadata changed while waiting for checks")
     if fetch_main() != base or required_checks() != required:
@@ -556,8 +590,9 @@ def merge(number, approved_head, required, result):
         head,
         base,
         tree,
-        local_available=local is not None,
         mismatches=mismatches,
+        chain=chain,
+        refusal=refusal,
     )
     return squash(number, info, head, tree, proof=proof)
 

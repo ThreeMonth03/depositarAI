@@ -104,12 +104,19 @@ def source(commit: str, *, read_git=None) -> tuple[str, dict]:
 
 
 def identity_rows(
-    local: dict, hosted: list[dict], tree: str, *, at_merge: bool = False
+    local: dict,
+    hosted: list[dict],
+    tree: str,
+    *,
+    at_merge: bool = False,
+    carried_on: str | None = None,
 ) -> list[Row]:
     rows = []
-    for number, report in enumerate([local, *hosted]):
+    sources = [(local, local["tree"] if carried_on else tree)]
+    sources.extend((report, tree) for report in hosted)
+    for number, (report, expected_tree) in enumerate(sources):
         try:
-            validate_receipt(report, tree=tree, allow_failures=True)
+            validate_receipt(report, tree=expected_tree, allow_failures=True)
         except ValueError as error:
             side = f"Hosted {number}" if number else "Local"
             rows.append((f"{side} tree", "mismatch", str(error)))
@@ -119,6 +126,7 @@ def identity_rows(
     # the gate already pins the run to the reviewed head and checks the tree.
     values = {field: local[field] for field in IDENTITIES}
     if at_merge:
+        values["base"] = carried_on or values["base"]
         values["commit"] = hosted[0]["commit"]
         rows.append(_registry_image_row(local, hosted))
         del values["image_digest"]
@@ -314,7 +322,14 @@ def merge_workflows(jobs: dict) -> dict[str, set[str]]:
     return workflows
 
 
-def run_rows(local: dict, tree: str, jobs: dict, run: dict) -> list[Row]:
+def run_rows(
+    local: dict,
+    tree: str,
+    jobs: dict,
+    run: dict,
+    *,
+    carried_on: str | None = None,
+) -> list[Row]:
     """Compare receipts from the exact completed ready run attempt."""
     with TemporaryDirectory(prefix="ci-parity-", dir=TEMP_ROOT) as tmp:
         directory = Path(tmp)
@@ -326,7 +341,9 @@ def run_rows(local: dict, tree: str, jobs: dict, run: dict) -> list[Row]:
     ):
         raise ValueError("receipt does not identify the ready workflow")
     return [
-        *identity_rows(local, reports, tree, at_merge=True),
+        *identity_rows(
+            local, reports, tree, at_merge=True, carried_on=carried_on
+        ),
         *check_rows(local, hosted, jobs, strict=True),
     ]
 

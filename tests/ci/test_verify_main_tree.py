@@ -353,9 +353,8 @@ def test_main_reports_failures(
         monkeypatch.setenv("GITHUB_SHA", OTHER)
     stub_verify_tree(monkeypatch, verify_tree)
     assert verify_main_tree.main() == 1
-    assert (
-        capsys.readouterr().err
-        == f"Main tree verification failed: {message}\n"
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        f"Main tree verification failed: {message}"
     )
 
 
@@ -397,6 +396,7 @@ def test_git_revision_resolves_one_revision(monkeypatch):
         ("pending-status", "full"),
         ("late-status", "full"),
         ("wrong-base", "full"),
+        ("invalid-base", "full"),
         ("wrong-head", "full"),
         ("invalid-head", "full"),
         ("unidentified-merge", "full"),
@@ -438,8 +438,8 @@ def test_main_mode_requires_positive_evidence(github, case, expected):
         )
     elif case == "late-status":
         success["created_at"] = LATER
-    elif case == "wrong-base":
-        base = OTHER
+    elif case in {"wrong-base", "invalid-base"}:
+        base = OTHER if case == "wrong-base" else "invalid"
     elif case in {"wrong-head", "invalid-head"}:
         github[PRS][0]["head"]["sha"] = (
             OTHER if case == "wrong-head" else "invalid"
@@ -466,6 +466,110 @@ def test_main_mode_requires_positive_evidence(github, case, expected):
         )
         == expected
     )
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("shallow", None),
+        ("full-checkout", None),
+        ("patch", "chain PR patch differs"),
+        ("overlap", "chain base touched a PR file"),
+        ("scripts/ci/example.py", "chain base touched a CI input"),
+        ("dependencies/uv.lock", "chain base touched a CI input"),
+        ("deploy/docker/ci/Dockerfile", "chain base touched a CI input"),
+        ("old-tree", "chain receipt tree differs"),
+        ("new-tree", "chain merged tree or base differs"),
+        ("old-base", "chain old base differs"),
+        ("new-base", "chain new base differs from the squash parent"),
+        ("unbound", "no matching pre-merge parity status"),
+    ],
+)
+def test_main_mode_checks_rebase_chain(
+    push_checkout, github, tmp_path, monkeypatch, capsys, case, reason
+):
+    git = verify_main_tree.chain_git
+
+    def commit_file(path, content):
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content, encoding="utf-8")
+        git("add", "--", path)
+        git(
+            "-c",
+            "user.name=CI fixture",
+            "-c",
+            "user.email=ci@example.test",
+            "commit",
+            "-qm",
+            "Fixture change",
+        )
+        return git("rev-parse", "HEAD")
+
+    old_base = commit_file("app.py", "value = 1\n")
+    approved = commit_file("app.py", "value = 2\n")
+    git("checkout", "--detach", old_base)
+    if case == "overlap":
+        commit_file("app.py", "value = 0\n")
+        commit_file("app.py", "value = 1\n")
+    base = commit_file(case if "/" in case else "base.txt", "base change\n")
+    merge = commit_file(
+        "app.py", "value =  2\n" if case == "patch" else "value = 2\n"
+    )
+    old_tree = git("rev-parse", f"{approved}^{{tree}}")
+    tree = git("rev-parse", "HEAD^{tree}")
+    proof = f"{'1' * 32} {approved} {old_tree} {tree} {old_base} {base}"
+    trailer = proof
+    if case in {"old-tree", "unbound"}:
+        trailer = proof.replace(old_tree, tree)
+    if case == "new-tree":
+        trailer = proof.replace(tree, old_tree)
+    if case == "old-base":
+        trailer = proof.replace(old_base, push_checkout[0])
+    if case == "new-base":
+        base = old_base
+        trailer = f"{proof.rsplit(' ', 1)[0]} {base}"
+
+    pr = github[PRS][0] | {"merge_commit_sha": merge}
+    github[f"commits/{merge}/pulls?per_page=100"] = [pr]
+    github[f"commits/{HEAD}/statuses?per_page=100"] = [
+        {
+            "context": verify_main_tree.PARITY_CONTEXT,
+            "state": "success",
+            "created_at": COMPLETED,
+            "description": verify_main_tree.parity_description(
+                pr["number"], base, proof if case == "unbound" else trailer
+            ),
+        }
+    ]
+    if case in {"shallow", "full-checkout"}:
+        clone = tmp_path / "clone"
+        if case == "shallow":
+            git("clone", "-q", "--depth=1", tmp_path.as_uri(), str(clone))
+        else:
+            bundle = str(tmp_path / "push.bundle")
+            git("branch", "pushed", merge)
+            git("bundle", "create", bundle, "pushed")
+            git("clone", "-q", "--branch", "pushed", bundle, str(clone))
+        monkeypatch.chdir(clone)
+        git("remote", "set-url", "origin", tmp_path.as_uri())
+        with pytest.raises(subprocess.CalledProcessError):
+            git("cat-file", "-e", approved)
+
+    mode = verify_main_tree.main_mode(
+        lambda path, **_kwargs: github[path],
+        merge,
+        base,
+        f"{verify_main_tree.PARITY_TRAILER}: {trailer}",
+        "false",
+    )
+    lines = capsys.readouterr().err.splitlines()
+    assert mode == ("full" if reason else "light")
+    if reason:
+        (line,) = lines
+        assert reason in line
+    else:
+        assert lines == []
 
 
 def test_main_mode_only_emits_even_without_tree_proof(

@@ -169,9 +169,13 @@ synthetic PR merge commit can have a different SHA for the same tree.
 Declared local command variants, hosted-only checks, and scope skips
 retain their manifest semantics.
 
-The verification script selects the reduced run only when
+<!-- claude: rewrite -->
+The verification script selects the light run only when
 `CI_RECEIPT_DIVERGENCE` is absent and the merged PR head has a successful
-`ci/receipt-parity` status bound to this squash and base. Merges from the
+`ci/receipt-parity` status bound to this squash and base. A base-only rebase
+can carry the approved head's receipt when the hosted results agree. The
+verifier checks both trees, the base pair, the exact PR diff, and that the
+base touched neither a PR file nor shared CI inputs. Merges from the
 GitHub UI, direct CLI merges, reverts and missing or failed parity evidence
 select the full CI, dependency audit, observability and image scan graph.
 Any value of the variable, including an empty value, selects the full graph.
@@ -526,15 +530,16 @@ SHA from its JSON `head` field. The patch ID and changed paths have already
 been checked, so you can reuse the review. For any other head change, review
 the new head and run local CI before retrying with its SHA.
 
+<!-- claude: rewrite -->
 The helper waits for the required hosted checks on the verified head,
 records any receipt divergence, pins the squash merge to that SHA, and
 confirms the merge tree. The JSON line
 for each PR records `patch_id_before` and `patch_id_after` as they become
 available. It records the accepted `receipt_basis` as `head` when the helper
 checks a draft receipt or the ready head is already current. A ready PR
-rebased with the same change reports `base_only_rebase`. Produce a fresh
-local receipt for the new tree and base while hosted checks run. The helper
-looks up the receipt after the hosted run finishes.
+rebased with the same change reports `base_only_rebase`. After the hosted
+run finishes, the helper prefers a fresh receipt for the new tree and base
+and tries to carry the approved receipt when a fresh one is unavailable.
 After merging, verify the closing references and the merge commit's workflow
 results. Check the results for that exact commit SHA and confirm the required
 workflows that run on `main` have passed.
