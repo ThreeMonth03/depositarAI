@@ -143,6 +143,20 @@ than five lines in files. For example, `deploy/docker/api/Dockerfile`
 starts with the pinned frontend and ends with the `production` stage.
 Context and target come from the build recipe.
 
+`deploy/docker/bake.json` lists the image targets. The API checks, website
+fixtures, container scans and on-demand extractor build each select their
+targets from this file. Run `make images` to build and load the images that
+k3s runs. `scripts/ci/bake_policy.py` checks the file against the build
+recipes in `search/operations/image_recipes.py`.
+
+`ci-image.sh build` reads its inputs from the `ci` target and then runs
+`docker build`. Bake has no option for the parent cgroup that limits the
+CPUs of this build.
+
+Bake needs `--allow fs.read=DIR` or `--allow fs.write=DIR` for a directory
+outside the checkout. Create the directory first. For a missing directory,
+Bake asks for access to its parent instead and the build stops.
+
 | Template | Current rule | 目前規則 |
 | --- | --- | --- |
 | Base image | Put the tag and digest in a literal `FROM … AS name-base`. Later stages refer to that alias, as the API's `runtime` stage refers to `python-base`. | 在字面 `FROM … AS name-base` 指令中指定標籤與摘要。後續階段引用該別名，例如 API 的 `runtime` 使用 `python-base`。 |
@@ -204,8 +218,6 @@ The Python image lock check compares distributions on the isolated import path
 of the interpreter used by the service or probe. Trivy inventories the whole
 image, including OS packages and packages outside that interpreter's path.
 
-A Bake definition is planned for [#1019 phase 4](https://github.com/ThreeMonth03/depositarAI/issues/1019).
-
 ## Entry points
 
 ### Make
@@ -222,7 +234,7 @@ to `scripts/ci/python-lint.sh format`.
 | Static checks | `static`, `static-lint`, `static-types`, `static-public-diff`, `static-contribution`, `static-contribution-fixtures`, `static-source`, `static-duplication`, `static-web`, `static-docs` |
 | Static deployment checks | `static-k3s-lint`, `static-k3s-fixtures`, `static-observability-lint`, `static-observability-fixtures`, `static-image-policy`, `static-chart-config`, `static-chart-scan`, `static-chart-policy` |
 | Product status and inputs | `product-doctor`, `product-status`, `product-sync`, `product-prepare-index`, `product-start-index`, `product-build-vectors`, `product-prepare-query` |
-| Product images and operations | `product-build-catalog-images` |
+| Product images and operations | `images`, `product-build-catalog-images` |
 
 ### CI runner and operator CLI
 
@@ -508,9 +520,9 @@ pass.
   `lint`.
 - **Image.** Add a Dockerfile and its context allowlist. Declare the base
   stages, add the Dockerfile directory to Dependabot, and update the build
-  recipe and scan inventory if the image is shipped. Run `image-policy`
-  and the affected recipe tests. Check the corresponding hosted build and
-  scan when the PR runs.
+  recipe, `deploy/docker/bake.json` and the scan inventory if the image is
+  shipped. Run `image-policy` and the affected recipe tests. Check the
+  corresponding hosted build and scan when the PR runs.
 - **CI check.** Put the program in a file and add an ID to
   `scripts/ci/jobs.toml`. Set scope, inputs, and any hosted dependency.
   Call the ID once per workflow check step and run the manifest test and
