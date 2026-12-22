@@ -1072,6 +1072,51 @@ def test_the_subject_loses_the_area_that_ends(topic, area, left):
     assert without_area(topic, area) == left
 
 
+@pytest.mark.parametrize(
+    ("query", "phrase"),
+    [
+        ("第二筆附近的自行車道", "附近"),
+        ("第一張卡片附近的步道", "附近"),
+        ("想找學校附近的步道", "附近"),
+        ("淡水河附近有什麼", "附近"),
+        ("bicycle routes near the second dataset", "near the second dataset"),
+        ("trails near the river", "near the river"),
+    ],
+)
+def test_near_something_else_is_not_near_the_area_in_force(query, phrase):
+    for kind, topic in (("refine", None), ("new_search", "步道")):
+        result = near(query, kind, topic)
+        assert result.state.place in {None, f"prefer:{YILAN}"}
+        assert phrase in "".join(result.notices)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "那附近的步道",
+        "想看附近的步道",
+        "雨量資料，附近的",
+        "這附近的步道",
+        "想看那邊附近的步道",
+        "這個地區附近的步道",
+        "trails near there",
+        "trails nearby",
+        "trails near the area",
+    ],
+)
+def test_near_nothing_named_is_near_the_area_in_force(query):
+    for kind, topic in (("refine", None), ("new_search", "步道")):
+        result = near(query, kind, topic)
+        assert result.state.place == f"near:{YILAN}"
+        assert result.notices == ()
+
+
+def near(query, kind, topic):
+    state = SearchState(topic="dune", place=f"prefer:{YILAN}")
+    mentions = read_mentions(query, CLOCK, None)
+    return apply_roles(state, mentions, {"1": "include"}, topic, kind)
+
+
 def test_a_named_place_stays_in_the_subject():
     area = f"county:{HUALIEN}"
     assert without_area("花蓮 潮間帶", area, ("花蓮",)) == "花蓮 潮間帶"

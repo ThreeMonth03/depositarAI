@@ -124,7 +124,8 @@ _ORDINALS = ("first", "second", "third", "fourth", "fifth")
 # The position of one dataset. 第一個檔案 is a file of a dataset instead.
 _RESULT_RANK = re.compile(
     rf"第\s*(?P<han>{NUMBER_WORD})\s*"
-    r"(?:[筆笔張张]|[個个份項项]\s*(?:結果|结果|資料|资料))"
+    r"(?:[筆笔張张]"
+    r"|[個个份項项]\s*(?:結果|结果|資料|资料|(?=[是的有呢在誰谁]|[^\w\s]|$)))"
     rf"|\b(?P<word>{'|'.join(_ORDINALS)})\s+(?:one\b|{_RESULT})"
     rf"|\b(?P<nth>\d{{1,2}})(?:st|nd|rd|th)\s+(?:one\b|{_RESULT})"
     rf"|\b{_RESULT}\s*(?:#|no\.|number\b)?\s*(?P<number>\d{{1,2}})\b",

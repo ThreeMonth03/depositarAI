@@ -122,6 +122,8 @@ Cue = Literal[
     "latest",
     # Around the named place, or around the area in force, as in 那附近.
     "nearby",
+    # Around something that no area describes: 學校附近.
+    "beside",
     # Lifts the whole restriction on the field, or keeps it.
     "any",
     "keep",
@@ -129,6 +131,10 @@ Cue = Literal[
 
 
 MAX_MENTIONS = 12
+_BEFORE_NEAR = re.compile(
+    r"(?P<other>\w*?)"
+    r"(?:[這这那](?:[裡裏里兒儿邊边]|[個个]?地[區区方點点])?的?)?$"
+)
 _QUOTED_VALUE = re.compile(r"\s*[「『“\"][^」』”\"]{1,16}[」』”\"]")
 # A distance or a coordinate, and not only 附近.
 _MEASURED = re.compile(r"\d|公[里尺]|km|met(?:er|re)|mile", re.I)
@@ -712,8 +718,19 @@ def _distances(text, named, area, omission):
             if (match := pattern.search(text))
         ][:1]
     for match in spatial:
-        cue: Cue = "" if _MEASURED.search(match[0]) else "nearby"
-        yield _Found(_phrase(match), "place", cue=cue)
+        yield _Found(_phrase(match), "place", cue=_distance_cue(text, match))
+
+
+def _distance_cue(text, match) -> Cue:
+    """Say whether 附近 means the area in force, as in 那附近.
+
+    學校附近 and "near the second result" are near something else.
+    """
+    if _MEASURED.search(match[0]):
+        return ""
+    before = _BEFORE_NEAR.search(text[: match.start()])
+    other = match[1] if match.re is places._EN_NEAR else before["other"]
+    return "nearby" if is_connecting(other) else "beside"
 
 
 def _phrase(match):

@@ -323,6 +323,8 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         for query in (
             "第二筆是什麼格式？",
             "第 2 個資料集有圖嗎",
+            "第二個是什麼格式？",
+            "第2個有圖嗎",
             "Which format does the second dataset have?",
             "format of result #2",
         ):
