@@ -320,7 +320,7 @@ _CONNECTING = re.compile(
     r"|即可|可以|而?且|不過|不过|但是?|如果|[還还]是|或者?|以及|[和與与及跟並并]"
     r"|再|先|[另此]外|[請请麻]煩?|[幫帮]我|給我|给我|我(?=[想要])|想?要|想|需要"
     r"|[有是](?:沒有|没有|什[麼么]|哪些)?|[會会]|能|[找查看](?:一下|看)?"
-    r"|搜[尋寻索]|查[詢询找]|[顯显]示|列出"
+    r"|搜[尋寻索]|查[詢询找]|[顯显]示|[列調调]出|[瀏浏][覽览]"
     r"|[改換换變变](?:成|[為为]|用|找|查|看|到)?|加[上入]?|限[定於于制]*|[設设]定?"
     r"|[縮缩](?:小|短)?|[擴扩]大|放[寬宽]|到|在|[從从]|自|於|于|把|用|以"
     r"|[這这那]?(?:之)?(?:前|[後后]|[內内]|[間间]|外|[來来]|起|止|中|[裡里])"
@@ -339,7 +339,7 @@ _CONNECTING = re.compile(
     r"|between|through|near|around|close|onwards?|later|earlier|newer|older"
     r"|data(?:sets?)?|files?|formats?|types?|versions?|results?|records?"
     r"|years?|dates?|periods?|times?|range|place|area|region|location"
-    r"|availab(?:le|ility)|published|covering|dated)\b)",
+    r"|availab(?:le|ility)|published|cover(?:s|ing|age)?|dated|browse)\b)",
     re.I,
 )
 _PUBLISHER = re.compile(

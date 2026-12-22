@@ -1165,6 +1165,11 @@ def test_a_bound_after_the_date_still_reads():
 @pytest.mark.parametrize(
     "query",
     [
+        "找砂洲分布，2022 筆資料",
+        "找砂洲分布，2022筆資料",
+        "Show sandbar distribution, 2022 records",
+        "2021 個測站的雨量",
+        "2020 公尺以上的山",
         "2024號測站的雨量",
         "2010 號公車的班次",
         "編號 2015 的水井",
@@ -1172,5 +1177,5 @@ def test_a_bound_after_the_date_still_reads():
         "record #2020",
     ],
 )
-def test_the_number_of_a_thing_is_no_year(query):
+def test_a_count_or_a_number_of_a_thing_is_no_year(query):
     assert read_mentions(query) == ()

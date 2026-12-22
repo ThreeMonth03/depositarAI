@@ -385,8 +385,9 @@ class ConversationEngine:
             return await answer_record_question(turn, request, records, rank)
         if reply.kind == "unsafe":
             return _rejected(turn, reply.kind)
-        if edits_only and state.has_search and not _names_topic(reply):
-            reply = replace(reply, kind="refine", topic=None)
+        if edits_only and not _names_topic(reply):
+            kind = "refine" if state.has_search else reply.kind
+            reply = replace(reply, kind=kind, topic=None)
         return self._commit(turn, state, mentions, reply)
 
     def _read(self, turn, state):

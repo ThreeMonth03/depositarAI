@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 from search.api.conversation.wire_types import SearchState
+from search.api.retrieval.engine import RetrievalEngine
 from search.api.shared.backend import BackendTimeout
 from tests.support.conversation_http import ConversationHTTPCase
 
@@ -30,8 +31,8 @@ YEARS = (
 
 
 class ConditionMessageTests(ConversationHTTPCase):
-    def outcome(self, query, state=None):
-        value = self.send(query=query, state=state or SEARCH).json()
+    def outcome(self, query, state=SEARCH):
+        value = self.send(query=query, state=state).json()
         return value["status"], value["reason"], value
 
     def test_a_year_alone_keeps_the_subject_and_the_formats(self):
@@ -104,6 +105,45 @@ class ConditionMessageTests(ConversationHTTPCase):
         self.assertEqual(
             SearchState(topic="1984").model_dump(), value["state"]
         )
+
+    @patch.object(RetrievalEngine, "supports_place", True)
+    def test_a_named_feature_keeps_its_name(self):
+        """雲林溪流域 is a basin, also when Yunlin is the area in force."""
+        for topic, area in (
+            ("雲林溪流域魚類", 10009),
+            ("Yilan River basin fish", 10002),
+            ("花蓮港船班", 10015),
+        ):
+            for query, field in (
+                ("只要 KML", "formats"),
+                ("KML only", "formats"),
+                ("改成台南", "place"),
+                ("不限地區", "place"),
+            ):
+                with self.subTest(topic, query=query):
+                    state = {"topic": topic, "place": f"prefer:{area}"}
+                    self.backend.plan = {"kind": "refine"}
+                    status, _, value = self.outcome(query, state)
+                    self.assertEqual("ok", status, value)
+                    self.assertEqual(topic, value["state"]["topic"])
+                    self.assertEqual(topic, value["retrieval_text"]["query"])
+                    changed = value["state"].get(field)
+                    self.assertNotEqual(state.get(field), changed)
+
+    def test_conditions_alone_browse_the_catalog(self):
+        """The planner can take a word of asking for the subject."""
+        for query, topic in (
+            ("調出 2018 年的 PDF 資料", "調出"),
+            ("Browse records with coverage in 2018, PDF only", "records"),
+            ("2018 年 PDF 有哪些", "有哪些"),
+        ):
+            with self.subTest(query):
+                self.backend.plan = {"kind": "new_search", "topic": topic}
+                status, _, value = self.outcome(query, {})
+                self.assertEqual("ok", status, value)
+                self.assertTrue(value["state"]["browse"])
+                self.assertEqual("", value["state"]["topic"])
+                self.assertEqual(["PDF"], value["state"]["formats"]["include"])
 
     def test_a_new_search_without_a_subject_asks_for_one(self):
         """The old search is no answer to a message that ended it."""
