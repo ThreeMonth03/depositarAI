@@ -248,8 +248,11 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.backend.plan = {**PLAN, "topic": "潮汐觀測"}
         with patch.object(RetrievalEngine, "supports_place", True):
             value = self.send(query="查潮汐觀測，只限台灣北部").json()
+            self.backend.plan = {"kind": "refine"}
+            later = self.send(query="只要 CSV", state=value["state"]).json()
         self.assertEqual("ok", value["status"])
         self.assertEqual("region:北部", value["state"]["place"])
+        self.assertIn("宜蘭縣", later["applied_place_label"])
         self.assertEqual(
             "region:北部", value["search"]["applied_conditions"]["place"]
         )

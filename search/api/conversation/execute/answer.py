@@ -30,7 +30,8 @@ async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
         return reply
     # A list is already in its final order.
     listed = reply.search.ranking == "catalog-selection"
-    reply = _with_place_label(reply)
+    if isinstance(turn.request, TurnRequest):
+        reply = _with_place_label(reply)
     if listed:
         return reply
     return await _ordered(turn, reply)
@@ -59,11 +60,10 @@ def _with_file_notice(request, reply):
 
 
 def _with_place_label(reply):
-    """Name the area that this turn set, once the search has used it."""
+    """Name the area in force, once the search has used it."""
     place, applied = reply.state.place, reply.search.applied_conditions
     if (
         isinstance(reply.plan, TurnPlan)
-        and reply.plan.place
         and place
         and (is_area_preference(place) or (applied and applied.place))
     ):
