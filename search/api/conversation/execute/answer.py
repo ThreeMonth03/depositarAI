@@ -30,8 +30,7 @@ async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
         return reply
     # A list is already in its final order.
     listed = reply.search.ranking == "catalog-selection"
-    if isinstance(turn.request, TurnRequest) or reply.plan.place:
-        reply = _with_place_label(reply)
+    reply = _with_place_label(turn.request, reply)
     if listed:
         return reply
     return await _ordered(turn, reply)
@@ -59,14 +58,14 @@ def _with_file_notice(request, reply):
     )
 
 
-def _with_place_label(reply):
-    """Name the area in force, once the search has used it."""
+def _with_place_label(request, reply):
+    """Name the area that a message uses or that an edit has changed."""
     place, applied = reply.state.place, reply.search.applied_conditions
-    if (
-        isinstance(reply.plan, TurnPlan)
-        and place
-        and (is_area_preference(place) or (applied and applied.place))
-    ):
+    if not isinstance(reply.plan, TurnPlan) or not place:
+        return reply
+    if not (isinstance(request, TurnRequest) or reply.plan.place):
+        return reply
+    if is_area_preference(place) or (applied and applied.place):
         label = area_label(place)
         return reply.model_copy(update={"applied_place_label": label})
     return reply

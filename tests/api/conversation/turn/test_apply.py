@@ -1078,6 +1078,19 @@ def test_a_named_place_stays_in_the_subject():
 
 
 @pytest.mark.parametrize(
+    ("topic", "left"),
+    [
+        ("雲林溪與花蓮港的船班", "雲林溪與花蓮港的船班"),
+        ("臺中港和花蓮港的船班", "臺中港和花蓮港的船班"),
+        ("Yilan River and Hualien Harbor ferries", None),
+    ],
+)
+def test_a_topic_can_name_several_features(topic, left):
+    for area in (f"prefer:{HUALIEN}", f"county:{YILAN}", None):
+        assert without_area(topic, area) == (left or topic)
+
+
+@pytest.mark.parametrize(
     ("query", "roles", "years"),
     [
         ("再加上 2010 年", ["include"], "2004/2010"),

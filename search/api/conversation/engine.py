@@ -366,11 +366,31 @@ class ConversationEngine:
             catalog_answers.shown_records, self.settings, request
         )
         try:
+            if edits_only:
+                reply = await self._edit_reply(turn, state, mentions, records)
+            else:
+                reply = await self._propose(turn, state, mentions, records)
+        except PlanUnavailableError:
+            if doubted:
+                return _rejected(turn, verdict.decision)
+            raise
+        if reply.kind == "record_question":
+            # The planner may take another card than the one in 第二筆.
+            rank = cues.stated_rank(request.query) or reply.record
+            return await answer_record_question(turn, request, records, rank)
+        if reply.kind == "unsafe":
+            return _rejected(turn, reply.kind)
+        return self._commit(turn, state, mentions, reply)
+
+    async def _edit_reply(self, turn, state, mentions, records) -> Reply:
+        """Read a message that has only conditions as an edit of the search.
+
+        Such an edit does not depend on the planner.
+        """
+        try:
             reply = await self._propose(turn, state, mentions, records)
         except PlanUnavailableError as error:
-            if not (edits_only and state.has_search):
-                if doubted:
-                    return _rejected(turn, verdict.decision)
+            if not state.has_search:
                 raise
             LOGGER.warning(
                 "conversation_unplanned request_id=%s cause=%s",
@@ -378,17 +398,11 @@ class ConversationEngine:
                 error,
             )
             roles = plain_roles(mentions[:MAX_MENTIONS], state)
-            reply = Reply("refine", roles=roles)
-        if reply.kind == "record_question":
-            # The planner may take another card than the one in 第二筆.
-            rank = cues.stated_rank(request.query) or reply.record
-            return await answer_record_question(turn, request, records, rank)
-        if reply.kind == "unsafe":
-            return _rejected(turn, reply.kind)
-        if edits_only and not _names_topic(reply):
-            kind = "refine" if state.has_search else reply.kind
-            reply = replace(reply, kind=kind, topic=None)
-        return self._commit(turn, state, mentions, reply)
+            return Reply("refine", roles=roles)
+        if reply.kind in {"record_question", "unsafe"} or _names_topic(reply):
+            return reply
+        kind = "refine" if state.has_search else reply.kind
+        return replace(reply, kind=kind, topic=None)
 
     def _read(self, turn, state):
         request = turn.request

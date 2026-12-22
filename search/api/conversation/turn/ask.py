@@ -298,7 +298,8 @@ def _with_both_parts(topic, query, mentions):
     start = query.casefold().find(topic.casefold())
     if start < 0:
         return topic
-    whole = start, end = start, start + len(topic)
+    end = start + len(topic)
+    whole = start, end
     before = _PART_BEFORE.search(query[:start])
     after = _PART_AFTER.match(query[end:])
     if before and _is_subject(before["part"], mentions):

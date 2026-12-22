@@ -191,7 +191,15 @@ class ConditionMessageTests(ConversationHTTPCase):
                 wrong = next(replies)
                 call = self.backend.call
 
-                async def answer(operation, payload, timeout, call=call):
+                async def answer(
+                    operation,
+                    payload,
+                    timeout,
+                    *,
+                    call=call,
+                    query=query,
+                    wrong=wrong,
+                ):
                     second = payload.get("second_try")
                     self.backend.plan = (
                         {"kind": "new_search", "topic": query}

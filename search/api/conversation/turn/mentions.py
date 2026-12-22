@@ -571,7 +571,9 @@ def _files(text, operands):
     }
     lists = _lists(text, sorted(operands, key=lambda item: item.span))
     spans = [(items[0].span[0], items[-1].span[1]) for items in lists]
-    polarities = [file_polarity(text[:a], text[b:]) for a, b in spans]
+    polarities: list[Cue | None] = [
+        file_polarity(text[:a], text[b:]) for a, b in spans
+    ]
     doubts = _doubts(text, spans, polarities)
     for items, polarity, doubt in zip(lists, polarities, doubts, strict=True):
         for item in items:

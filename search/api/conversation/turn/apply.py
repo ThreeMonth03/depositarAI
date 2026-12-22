@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
@@ -91,14 +92,7 @@ def apply_roles(
     base, applied = _base(state, kind, slots, settled)
     draft, edited = _with_conditions(base, slots, settled)
     loose = {} if draft.has_map_area else _loose_places(slots, settled, edited)
-    named = [key for key, role in settled.items() if role in _NAMED_ROLES]
-    named += loose
-    subject = _without_conditions(
-        topic,
-        [mention for key, mention in slots.items() if key not in named],
-        [slots[key].text for key in named],
-        state.topic,
-    )
+    subject = _subject(topic, slots, settled, loose, state.topic)
     if loose or any(slots[key].field == "place" for key in edited):
         given = [item.text for item in slots.values() if item.field == "place"]
         subject = without_area(subject, state.place, given)
@@ -106,12 +100,36 @@ def apply_roles(
     draft = _with_subject(draft, subject)
     if draft is None:
         return _applied(state, slots, roles, {}, needs_topic=True)
-    kept = _placements(draft, slots, settled, applied + edited, loose)
-    for key in edited:
-        field = slots[key].field
-        if roles.get(key) == "exclude" and field in _NOT_EXCLUDED:
-            kept[key] = "state" if getattr(draft, field) else "ended"
+    in_force = _edited_placements(draft, slots, applied + edited, roles)
+    kept = _placements(draft, slots, settled, in_force, loose)
     return _applied(draft, slots, roles, kept)
+
+
+def _subject(topic, slots, settled, loose, current):
+    """Leave the conditions out of the topic, apart from the named ones."""
+    named = [key for key, role in settled.items() if role in _NAMED_ROLES]
+    named += loose
+    return _without_conditions(
+        topic,
+        [mention for key, mention in slots.items() if key not in named],
+        [slots[key].text for key in named],
+        current,
+    )
+
+
+def _edited_placements(draft, slots, edited, roles) -> dict[str, Placement]:
+    """Say whether an edit set its condition or only ended the limit to it.
+
+    The search cannot exclude 宜蘭, so 不要宜蘭 only ends the limit.
+    """
+    return {
+        key: "ended"
+        if roles.get(key) == "exclude"
+        and slots[key].field in _NOT_EXCLUDED
+        and not getattr(draft, slots[key].field)
+        else "state"
+        for key in edited
+    }
 
 
 def _with_new_place(draft, subject, area, loose):
@@ -133,12 +151,9 @@ def _without_waivers(topic, slots, roles, subject):
     return _without_conditions(topic, waived, (), subject)
 
 
-def _placements(draft, slots, settled, applied, loose):
+def _placements(draft, slots, settled, in_force, loose):
     """Say where the search holds each mention that it uses."""
-    kept: dict[str, Placement] = {
-        **dict.fromkeys(applied, "state"),
-        **dict.fromkeys(loose, "text"),
-    }
+    kept: dict[str, Placement] = {**in_force, **dict.fromkeys(loose, "text")}
     for key, role in settled.items():
         if role == "topic" and _named_in(slots[key].text, draft.topic):
             kept[key] = "topic"
@@ -218,24 +233,34 @@ def _loose_places(slots, settled, edited):
     }
 
 
-def without_area(topic: str, area: str | None, named=()) -> str:
-    """Drop the names of the area that ends, apart from the named ones.
+def without_area(
+    topic: str, area: str | None, given: Collection[str] = ()
+) -> str:
+    """Drop the names of the area that ends, apart from the given ones.
 
     A search without an area can have a place that no filter holds in its
     topic. 台中公廁 becomes 公廁, but 台北港 stays, because 港 is no subject.
     """
-    _, _, code = (area or "").partition(":")
     for mention in read_mentions(topic) if topic else ():
-        codes = {value.partition(":")[2] for value in mention.values}
-        ends = codes == {code} if area else len(codes) != 1
-        if not (ends and names_place(mention)) or mention.text in named:
-            continue
-        for match in reversed([*_occurrences(mention.text, topic)]):
-            before, after = _around(topic, match, "place")
-            named = names_feature(topic, match.span())
-            if not (named or re.match(r"\w(?!\w)", after)):
-                topic = f"{before} {after}"
+        if mention.text not in given and _ends_with(mention, area):
+            topic = _without_name(topic, mention.text)
     return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
+
+
+def _ends_with(mention, area):
+    codes = {value.partition(":")[2] for value in mention.values}
+    ends = codes == {area.partition(":")[2]} if area else len(codes) != 1
+    return ends and names_place(mention)
+
+
+def _without_name(topic, name):
+    for match in reversed([*_occurrences(name, topic)]):
+        before, after = _around(topic, match, "place")
+        if not (
+            names_feature(topic, match.span()) or re.match(r"\w(?!\w)", after)
+        ):
+            topic = f"{before} {after}"
+    return topic
 
 
 def _with_place_names(subject, names):
@@ -373,20 +398,33 @@ def _with_ends(interval, edits):
         return interval
     starts = {mention.values[0] for mention, role in edits if role == "from"}
     ends = {mention.values[1] for mention, role in edits if role == "until"}
-    named = [mention for mention, role in edits if role == "include"]
-    whole = {mention.values for mention in named}
-    if len(whole) > 1 and not {item.cue for item in named} <= _BESIDE:
-        # 近十年，限定 2015 到 2024 年 narrows the first period.
-        raise ValueError("one period does not join the other")
-    if interval and any(mention.cue == "added" for mention, _ in edits):
-        whole.add((interval.start, interval.end))
-    if whole:
+    if whole := _whole_periods(interval, edits):
         start, end = _joined_periods(whole)
         starts.add(start)
         ends.add(end)
     if len(starts) > 1 or len(ends) > 1:
         raise ValueError("one end of the period has two dates")
     start, end = next(iter(starts), None), next(iter(ends), None)
+    return _with_dates(interval, start, end, edits)
+
+
+def _whole_periods(interval, edits):
+    """Collect the periods to join, with the one in force for 再加上 2016 年.
+
+    :raises ValueError: when a period narrows another one, as in 近十年，
+        限定 2015 到 2024 年.
+    """
+    named = [mention for mention, role in edits if role == "include"]
+    whole = {mention.values for mention in named}
+    if len(whole) > 1 and not {item.cue for item in named} <= _BESIDE:
+        raise ValueError("one period does not join the other")
+    if interval and any(mention.cue == "added" for mention, _ in edits):
+        whole.add((interval.start, interval.end))
+    return whole
+
+
+def _with_dates(interval, start, end, edits):
+    """Replace the given ends of the period in force."""
     try:
         return Interval(
             start=start or getattr(interval, "start", None),
