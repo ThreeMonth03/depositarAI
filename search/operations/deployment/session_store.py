@@ -1,6 +1,5 @@
 """Product-owned Redis for private release BFFs on one Docker host."""
 
-import re
 from pathlib import Path
 
 from search.operations.config import DEFAULT_SESSION_PROJECT
@@ -17,8 +16,6 @@ NETWORK_SUFFIX = "_private"
 PROJECT = DEFAULT_SESSION_PROJECT
 NETWORK = PROJECT + NETWORK_SUFFIX
 PASSWORD = "password"
-MAX_RECORD_BYTES = 16384
-CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
 
 
 def web_environment():

@@ -196,6 +196,10 @@ class RuntimeDependencyTests(unittest.TestCase):
         self.assertEqual(
             command[command.index("--limit-concurrency") + 1], "16"
         )
+        self.assertIn("--no-access-log", command)
+        self.assertIn("--no-proxy-headers", command)
+        self.assertIn("WORKDIR /app", source.splitlines())
+        self.assertNotRegex(source, r"(?m)^ENTRYPOINT ")
         self.assertNotIn("search.api.planned.app", source)
         self.assertIn("USER 1000:1000", source)
         self.assertIn(
