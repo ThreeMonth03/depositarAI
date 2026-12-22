@@ -17,6 +17,7 @@ ROLES = {
     "time": _TIME,
     "formats": _FILES,
     "extensions": _FILES,
+    "language": _FILES,
     # A place in the subject is still a place: 台中港 is in 台中.
     "place": ("unsure", "include", "near", "remove", "exclude"),
     "all": ("unsure", "topic", "remove"),
@@ -46,7 +47,7 @@ def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
     ruled_out = set() if holds(state, mention) else {"remove"}
     if mention.cue != "unclear_bound":
         ruled_out |= {"from", "until"}
-    if mention.field in {"formats", "extensions"}:
+    if mention.field in {"formats", "extensions", "language"}:
         held = set(getattr(getattr(state, mention.field), "include", ()))
         # Beside a format in force, include would leave its fate open.
         ruled_out.add("include" if held else "also")

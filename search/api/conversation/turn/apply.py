@@ -6,7 +6,11 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Literal
 
-from ...retrieval.schemas import ExtensionCondition, FormatCondition
+from ...retrieval.schemas import (
+    CatalogCondition,
+    ExtensionCondition,
+    FormatCondition,
+)
 from .. import cues
 from ..calendar_masking import QUOTED_TITLE
 from ..calendar_ranges import open_bound_parts
@@ -22,7 +26,8 @@ from .roles import SEARCH_KINDS, allowed_roles, holds
 from .wording import YEARLESS
 
 _PREPOSITION = re.compile(r"\b(?:around|as|at|for|from|in|of)\s+$", re.I)
-Placement = Literal["state", "topic", "notice"]
+# "order" sorts the results without limiting them.
+Placement = Literal["state", "topic", "order", "notice"]
 _TIME_EDITS = {"include": "single", "from": "start", "until": "end"}
 _FILE_EDITS = {
     "include": "include_add",
@@ -31,10 +36,13 @@ _FILE_EDITS = {
     "exclude": "exclude",
     "remove": "withdraw",
 }
+# The topic keeps the phrase, even when its role is not applied.
+_NAMED_ROLES = {"topic", "unsure"}
 _KEPT_NAMES = {
     "time": ("time", "unapplied_time"),
     "formats": ("formats",),
     "extensions": ("extensions",),
+    "language": ("language",),
     "place": PLACE_FIELDS,
 }
 
@@ -72,7 +80,7 @@ def apply_roles(
     ]
     topic = _without_conditions(topic, waived, (), state.topic)
     settled = _settled_roles(slots, roles, state, topic)
-    named = [key for key, role in settled.items() if role == "topic"]
+    named = [key for key, role in settled.items() if role in _NAMED_ROLES]
     subject = _without_conditions(
         topic,
         [mention for key, mention in slots.items() if key not in named],
@@ -86,8 +94,13 @@ def apply_roles(
         return _applied(state, slots, roles, {}, MESSAGES["missing_topic"])
     kept: dict[str, Placement] = dict.fromkeys(applied + edited, "state")
     for key in named:
-        if any(_occurrences(slots[key].text, draft.topic)):
+        used = any(_occurrences(slots[key].text, draft.topic))
+        if settled[key] == "topic" and used:
             kept[key] = "topic"
+    # A period answers how new the data must be, so it replaces the order.
+    if not (draft.time or draft.unapplied_time):
+        latest = (key for key, item in slots.items() if item.cue == "latest")
+        kept = {**dict.fromkeys(latest, "order"), **kept}
     return _applied(draft, slots, roles, kept)
 
 
@@ -137,11 +150,14 @@ def _with_subject(draft, subject):
     """Search for the subject, or browse by the conditions alone."""
     if subject:
         return _updated(draft, {"topic": subject, "browse": False})
-    if draft.has_search:
+    if draft.topic:
         return draft
     if draft == SearchState():
         return None
-    return _updated(draft, {"browse": True})
+    draft = _updated(draft, {"browse": True})
+    kind, _, code = (draft.place or "").partition(":")
+    # A list without a subject has no order of relevance to prefer a place.
+    return draft.with_place(f"county:{code}") if kind == "prefer" else draft
 
 
 def _with_conditions(state, slots, settled):
@@ -151,7 +167,7 @@ def _with_conditions(state, slots, settled):
         chosen = {
             key: (slots[key], role)
             for key, role in settled.items()
-            if slots[key].field == field and role != "topic"
+            if slots[key].field == field and role not in _NAMED_ROLES
         }
         edits = [edit for edit in chosen.values() if edit[1] != "keep"]
         if not edits:
@@ -192,10 +208,8 @@ def _settled_roles(slots, roles, state, topic):
             "topic" in allowed_roles(mention, state)
             and any(_copied(mention, topic, texts, state.topic, inside=True))
         ):
-            if settled.get(key, "topic") == "topic":
-                settled[key] = "topic"
-            else:
-                del settled[key]
+            agrees = settled.get(key, "topic") == "topic"
+            settled[key] = "topic" if agrees else "unsure"
             texts.append(mention.text)
     return settled
 
@@ -299,6 +313,7 @@ _EDITS = {
     "time": _edit_time,
     "formats": partial(_edit_files, "formats", FormatCondition),
     "extensions": partial(_edit_files, "extensions", ExtensionCondition),
+    "language": partial(_edit_files, "language", CatalogCondition),
     "place": _edit_place,
 }
 

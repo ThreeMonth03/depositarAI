@@ -548,14 +548,11 @@ def test_reading_a_repeated_word_takes_linear_time(phrase):
 @pytest.mark.parametrize(
     ("query", "expected"),
     [
-        ("最新的蛙類", ["最新"]),
-        ("英文的資料", ["英文的資料"]),
         ("環保署發布的空污資料", ["環保署發布"]),
         (
             "data published by the Forestry Bureau",
             ["published by the Forestry Bureau"],
         ),
-        ("取消語言限制", ["取消語言限制"]),
         ("clear the publisher filter", ["clear the publisher filter"]),
         ("speed limit signs", []),
         ("土地使用限制", []),
@@ -563,6 +560,27 @@ def test_reading_a_repeated_word_takes_linear_time(phrase):
 )
 def test_reads_conditions_that_the_state_cannot_hold(query, expected):
     assert read(query) == [("other", text, (), "") for text in expected]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("英文的資料", [("英文的資料", ("eng",), "")]),
+        ("找中文的地圖", [("中文", ("zho",), "")]),
+        ("datasets in English", [("datasets in English", ("eng",), "")]),
+        # The catalog has no code for this one.
+        ("日文資料", [("日文資料", (), "")]),
+        ("取消語言限制", [("取消語言限制", (), "any")]),
+        ("英文能力測驗", []),
+    ],
+)
+def test_reads_the_language_of_a_dataset(query, expected):
+    assert read(query) == [("language", *item) for item in expected]
+
+
+@pytest.mark.parametrize("query", ["最新的蛙類", "最新蛙類資料"])
+def test_reads_a_wish_for_the_newest_data_as_an_order(query):
+    assert read(query) == [("other", "最新", (), "latest")]
 
 
 def test_phrases_read_together_as_they_read_alone():

@@ -1,7 +1,4 @@
-"""Recognize condition wording that the shared readers do not cover.
-
-Live turns use the shared readers, so additions stay here until the switch.
-"""
+"""Recognize condition wording that the other readers do not cover."""
 
 import re
 from collections.abc import Iterator
@@ -9,7 +6,10 @@ from typing import Literal
 
 from ..calendar_masking import DATE_CLAUSE, without_titles
 from ..calendar_ranges import _MONTH_WORD
-from ..check.language_cues import _LANGUAGE_CONDITION
+from ..check.language_cues import (
+    _DATASET_LANGUAGE_PREFIX,
+    _LANGUAGE_CONDITION,
+)
 from ..choice_grounding import _RETAIN_CONDITIONS
 from ..civil_dates import (
     _RANGE_LINK,
@@ -225,12 +225,15 @@ _EVERY = (
 )
 # 限制都取消 lifts every limit, but 格式限制都取消 lifts only one.
 _EACH = rf"(?:{_LIMIT}\s*(?:全部|全都|都)|\bno\s+{_LIMIT})"
-LimitField = Literal["time", "formats", "extensions", "place", "all"]
+LimitField = Literal[
+    "time", "formats", "extensions", "place", "language", "all"
+]
 _NAMES: dict[LimitField, str] = {
     "time": rf"(?:{_TIME_SCOPE}|什[麼么][時时][候间間]|哪一?年"
     r"|\b(?:periods?|anytime)\b)",
     "formats": _FORMAT_SCOPE,
     "extensions": _EXTENSION_WORD,
+    "language": r"(?:[語语]言|\blanguages?\b)",
     "place": rf"(?:{_WHOLE}|不限[範范][圍围]|(?<!\w)[範范][圍围](?=不限)"
     r"|地[區区點点方]|[區区]域|[縣县]市|哪[裡里兒儿]"
     r"|\b(?:areas?|regions?|locations?|places?|count(?:y|ies)|anywhere)\b)",
@@ -283,18 +286,18 @@ _LIFTED_VALUE = re.compile(
     re.I,
 )
 
-_OTHER = (
-    _LATEST,
-    _LANGUAGE_CONDITION,
-    # A publisher.
-    re.compile(
-        r"(?:由\s*)?[^\s,;。、的]{1,16}?(?:[局署部處处院所館馆]|中心|政府"
-        r"|公司|大[學学]|[協协學学]?[會会])所?(?:[發发][布佈]|提供|出版)"
-        r"|\b(?:published|released|issued|provided)\s+by\s+[^,;.]+?"
-        r"(?=\s+(?:since|from|in|after|before|on|about)\b|[,;.]|$)",
-        re.I,
-    ),
+_PUBLISHER = re.compile(
+    r"(?:由\s*)?[^\s,;。、的]{1,16}?(?:[局署部處处院所館馆]|中心|政府"
+    r"|公司|大[學学]|[協协學学]?[會会])所?(?:[發发][布佈]|提供|出版)"
+    r"|\b(?:published|released|issued|provided)\s+by\s+[^,;.]+?"
+    r"(?=\s+(?:since|from|in|after|before|on|about)\b|[,;.]|$)",
+    re.I,
 )
+# The catalog records these two languages; others only reach a notice.
+_LANGUAGE_CODES = {
+    "zho": re.compile(r"中文|[華华漢汉][語语]|chinese|mandarin", re.I),
+    "eng": re.compile(r"英[文語语]|english", re.I),
+}
 _UNKNOWN_LIMIT = re.compile(
     rf"(?:{_CANCEL})[^\s,;。]{{1,12}}?{_LIMIT}"
     rf"|\b(?:clear|remove|drop|lift)\s+(?:\w+\s+){{1,3}}?{_LIMIT}",
@@ -415,10 +418,28 @@ def _named_fields(text) -> list[LimitField]:
     return named
 
 
-def other_conditions(query):
-    """Find conditions that the committed state cannot hold yet."""
-    for pattern in _OTHER:
-        yield from (match.span() for match in pattern.finditer(query))
+def language_values(query):
+    """Yield each dataset language with the code that the catalog uses."""
+    prefix = _DATASET_LANGUAGE_PREFIX.match(query)
+    spans = [prefix.span(2)] if prefix else []
+    spans += (match.span() for match in _LANGUAGE_CONDITION.finditer(query))
+    for start, end in spans:
+        codes = tuple(
+            code
+            for code, name in _LANGUAGE_CODES.items()
+            if name.search(query, start, end)
+        )
+        yield (start, end), codes
+
+
+def latest_words(query):
+    """Find the words that ask for the newest data first."""
+    return (match.span() for match in _LATEST.finditer(query))
+
+
+def publishers(query):
+    """Find publishers, which the committed state cannot hold yet."""
+    return (match.span() for match in _PUBLISHER.finditer(query))
 
 
 def unknown_limits(query):

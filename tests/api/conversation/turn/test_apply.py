@@ -55,7 +55,7 @@ def conditions(state):
         short["time"] = f"{state.time.start}/{state.time.end}"
     if state.unapplied_time:
         short["lunar"] = state.unapplied_time.text
-    for field in ("formats", "extensions"):
+    for field in ("formats", "extensions", "language"):
         if group := getattr(state, field):
             joiner = "&" if group.mode == "all" else "|"
             short[field] = joiner.join(group.include) + "".join(
@@ -95,11 +95,20 @@ def conditions(state):
         ("只看宜蘭", ["include"], {"place": f"county:{YILAN}"}),
         ("near Yilan", ["near"], {"place": f"near:{YILAN}"}),
         ("南部", ["include"], {"place": "region:南部"}),
+        ("英文資料", ["include"], {"language": "eng"}),
+        (
+            "中文的資料，不要英文資料",
+            ["include", "exclude"],
+            {"language": "zho-eng"},
+        ),
     ],
 )
 @pytest.mark.parametrize("topic", ["朱鷺", None])
 def test_first_search_commits_expressible_roles(query, roles, expected, topic):
     applied = run(query, roles, topic, "new_search")
+    if topic is None and query == "宜蘭":
+        # A list has no order of relevance in which to prefer a place.
+        expected = {"place": f"county:{YILAN}"}
     assert conditions(applied.state) == expected
     assert applied.state.topic == (topic or "")
     assert applied.state.browse == (topic is None)
@@ -209,7 +218,7 @@ def test_refinement_changes_only_the_named_field(query, roles, change):
         ("SPSS 檔", ["include"], "SPSS"),
         ("桃竹苗", ["include"], "桃竹苗"),
         ("近幾年", ["include"], "近幾年"),
-        ("最新的英文資料", ["include", "include"], "最新、英文資料"),
+        ("最新的日文資料", ["include", "include"], "最新、日文資料"),
         # Cancelling a year that is not in force must not apply it.
         ("取消 2016 年的時間限制", ["include"], "2016 年"),
         ("取消花蓮限制", ["include"], "花蓮"),
@@ -521,6 +530,7 @@ CUES = {
     "formats": ("", "exclude", "remove", "together"),
     "extensions": ("", "exclude", "remove", "together"),
     "place": ("", "exclude", "only"),
+    "language": ("",),
 }
 OTHERS = {
     "time": (
@@ -543,13 +553,21 @@ OTHERS = {
         Mention("all", "取消所有條件", cue="any"),
         Mention("all", "其他不變", cue="keep"),
     ),
-    "other": (Mention("other", "最新"), Mention("other", "英文資料")),
+    "language": (
+        Mention("language", "日文資料"),
+        Mention("language", "不限語言", cue="any"),
+    ),
+    "other": (
+        Mention("other", "最新", cue="latest"),
+        Mention("other", "環保署發布"),
+    ),
 }
 VALUES = {
     "time": TIMES,
     "formats": FILES,
     "extensions": SUFFIXES,
     "place": PLACES,
+    "language": (("英文資料", ("eng",)), ("中文的資料", ("zho",))),
 }
 
 
@@ -707,9 +725,17 @@ def check_kept(applied, slots, number, before):
         if applied.placed[n] == "state" and mention.cue != "keep"
     }
     field = slots[number].field
-    fields = {"time", "formats", "extensions", "place"}
+    fields = {"time", "formats", "extensions", "language", "place"}
     for name in (fields if field == "all" else {field}) - edited:
-        assert getattr(applied.state, name) == getattr(before, name)
+        assert held(applied.state, name) == held(before, name)
+
+
+def held(state, name):
+    """Read a condition; a list may only name the area it preferred."""
+    value = getattr(state, name)
+    if name == "place" and value:
+        return value.replace("prefer:", "county:")
+    return value
 
 
 def separate_ends(slots, roles, placed):
@@ -814,6 +840,9 @@ def test_every_mention_has_exactly_one_place(turn):
     for number, mention in slots.items():
         if applied.placed[number] == "state":
             check_committed(applied, slots, roles, number, state)
+        if applied.placed[number] == "order":
+            assert mention.cue == "latest"
+            assert not (applied.state.time or applied.state.unapplied_time)
         if applied.placed[number] == "topic":
             assert roles.get(number) == "topic" or runs_on(mention, topic)
             assert mention.text in applied.state.topic
@@ -825,6 +854,7 @@ def test_state_follows_from_the_placed_mentions_alone(turn):
     state, mentions, roles, topic, kind = turn
     applied = apply_roles(state, mentions, roles, topic, kind)
     kept = {n: r for n, r in roles.items() if applied.placed[n] != "notice"}
+    fields = {"time", "formats", "extensions", "language", "place"}
     assert (
         apply_roles(state, mentions, kept, topic, kind).state == applied.state
     )
@@ -841,8 +871,8 @@ def test_state_follows_from_the_placed_mentions_alone(turn):
     if edited.get("all") == "keep":
         base = state
     if applied.state != state:
-        for field in {"time", "formats", "extensions", "place"} - {*edited}:
-            assert getattr(applied.state, field) == getattr(base, field)
+        for field in fields - {*edited}:
+            assert held(applied.state, field) == held(base, field)
 
 
 @EXAMPLES

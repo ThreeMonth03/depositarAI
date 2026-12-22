@@ -64,16 +64,20 @@ from .wording import (
     bound_noun,
     era_forms,
     kept_fields,
+    language_values,
+    latest_words,
     lifted_fields,
     lifts_value,
-    other_conditions,
     plain_forms,
+    publishers,
     tool_operands,
     unknown_limits,
 )
 
 # "all" lifts every limit; "other" has no field in the committed state.
-Field = Literal["time", "formats", "extensions", "place", "all", "other"]
+Field = Literal[
+    "time", "formats", "extensions", "place", "language", "all", "other"
+]
 # What the wording around a mention settles without the planner.
 Cue = Literal[
     "",
@@ -93,6 +97,8 @@ Cue = Literal[
     # Data with or without it is fine: 不論有沒有 CSV.
     "optional",
     "lunar",
+    # Asks for the newest data first, which is an order and no limit.
+    "latest",
     # Around the named place, or around the area in force, as in 那附近.
     "nearby",
     # Lifts the whole restriction on the field, or keeps it.
@@ -170,12 +176,21 @@ def _found(text, context):
     # 沿用原本的年份 names the period in force, and no year.
     found = [*times, *_files(text, files)]
     found = [item for item in found if item.values or _unread([item], kept)]
-    found += _without_values(other_conditions(unquoted), found, "other")
+    found += _unread(_other_conditions(unquoted), found)
     named = _unread(_named_places(text, unquoted), found)
     lifted = lifted_fields(unquoted, [item.span for item in named])
     found += [*named, *(_Found(*item, cue="any") for item in lifted)]
     found += kept
     return found + _without_values(unknown_limits(unquoted), found, "other")
+
+
+def _other_conditions(text):
+    for span in latest_words(text):
+        yield _Found(span, "other", cue="latest")
+    for span, codes in language_values(text):
+        yield _Found(span, "language", codes)
+    for span in publishers(text):
+        yield _Found(span, "other")
 
 
 def _named_places(text, unquoted):
