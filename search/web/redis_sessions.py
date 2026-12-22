@@ -8,15 +8,12 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError, ResponseError
 
-from search.api.conversation.condition_edits import ConditionChoice
-from search.api.conversation.file_edits import MAX_FORMAT_VALUES
-from search.api.conversation.planner_models import ClarificationOptions
 from search.api.conversation.public_replies import OverviewRequest
 from search.api.conversation.wire_types import (
     PLACE_FIELDS,
@@ -51,7 +48,8 @@ from search.web.sessions import (
 
 KEY_PREFIX = "depositar:session:"
 SCHEMA = 2
-CHOICE_SCHEMA = 3
+# Records with an open question, which older websites wrote.
+QUESTION_SCHEMA = 3
 CATALOG_SCHEMA = 4
 SNAPSHOT_QUEUE = KEY_PREFIX + "snapshots"
 # A single durable allocator keeps reset and session creation ordered. Each
@@ -278,21 +276,29 @@ class _RecordIdentity(StrictModel):
 class _Record(_RecordIdentity):
     schema_version: int
     state: SearchState
-    pending: str | None = Field(max_length=512)
-    pending_choice: ClarificationOptions | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    condition_choices: list[ConditionChoice] = Field(
-        default_factory=list,
-        max_length=MAX_FORMAT_VALUES,
-        exclude_if=lambda value: not value,
-    )
+    # Always null. An older website cannot read a record without it.
+    pending: None = None
     version: int = Field(ge=0, le=20)
     overview: OverviewRequest | None
     overview_version: int | None
     client: TurnId
     last_attempt: TurnId | None
     snapshot_id: TurnId | None
+
+    @model_validator(mode="before")
+    @classmethod
+    def without_question(cls, data):
+        """Open an older record and drop the question it was waiting on."""
+        if not isinstance(data, dict):
+            return data
+        data = {**data, "pending": None}
+        data.pop("condition_choices", None)
+        if (
+            data.pop("pending_choice", None)
+            and data.get("schema_version") == QUESTION_SCHEMA
+        ):
+            data["schema_version"] = SCHEMA
+        return data
 
 
 class _PreviousResults(StrictModel):
@@ -337,9 +343,13 @@ def _encode_previous_results(session):
 class _TurnMetadata(StrictModel):
     version: int = Field(ge=1, le=20)
     retrieval_text: RetrievalText | None
-    condition_choices: list[ConditionChoice] = Field(
-        max_length=MAX_FORMAT_VALUES
-    )
+    # Always empty. An older website cannot read metadata without it.
+    condition_choices: list[None] = Field(default_factory=list, max_length=0)
+
+    @field_validator("condition_choices", mode="before")
+    @classmethod
+    def without_choices(cls, _choices):
+        return []
 
 
 class _CatalogState(StoredConditions):
@@ -349,9 +359,14 @@ class _CatalogState(StoredConditions):
     commit_id: TurnId
     visible_digest: Digest
     formats: FormatCondition | None = None
-    condition_choices: list[ConditionChoice] = Field(
-        default_factory=list, max_length=MAX_FORMAT_VALUES
-    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def without_choices(cls, data):
+        if isinstance(data, dict):
+            data = {**data}
+            data.pop("condition_choices", None)
+        return data
 
 
 def _legacy_formats(formats):
@@ -362,10 +377,6 @@ def _legacy_formats(formats):
     if not include and not exclude:
         return None
     return FormatCondition(mode=formats.mode, include=include, exclude=exclude)
-
-
-def _legacy_choices(choices):
-    return [choice for choice in choices if choice.format in ROLLBACK_FORMATS]
 
 
 def _visible_digest(state):
@@ -388,10 +399,7 @@ def _encode_catalog(session, claim, generation):
     formats = state.formats
     if formats == _legacy_formats(formats):
         formats = None
-    choices = session.condition_choices
-    if len(choices) == len(_legacy_choices(choices)):
-        choices = []
-    if not (facets or formats or choices or state.place or state.place_anchor):
+    if not (facets or formats or state.place or state.place_anchor):
         return b""
     return (
         _CatalogState(
@@ -402,7 +410,6 @@ def _encode_catalog(session, claim, generation):
             visible_digest=_visible_digest(_legacy_state(state)),
             **state.model_dump(include=set(PLACE_FIELDS)),
             formats=formats,
-            condition_choices=choices,
             **facets,
         )
         .model_dump_json()
@@ -431,25 +438,15 @@ def _restore_catalog(session, raw, generation):
         additions["formats"] = extra.formats
     session.state = session.state.model_copy(update=additions)
     session.topic_generation = extra.generation
-    if extra.condition_choices:
-        session.condition_choices = extra.condition_choices
     return True
 
 
 def _encode_metadata(session):
-    choices = _legacy_choices(session.condition_choices)
     text = session.retrieval_text
-    if text is None and not choices:
+    if text is None:
         return b""
-    return (
-        _TurnMetadata(
-            version=session.version,
-            retrieval_text=text,
-            condition_choices=choices,
-        )
-        .model_dump_json()
-        .encode()
-    )
+    metadata = _TurnMetadata(version=session.version, retrieval_text=text)
+    return metadata.model_dump_json().encode()
 
 
 def _restore_metadata(session, raw):
@@ -461,7 +458,6 @@ def _restore_metadata(session, raw):
         raise SessionError(410, "session_expired") from None
     if metadata.version == session.version:
         session.retrieval_text = metadata.retrieval_text
-        session.condition_choices = metadata.condition_choices
 
 
 def _legacy_state(state):
@@ -491,24 +487,15 @@ def _restore_overview_sources(session, raw):
 
 
 def _encode(session, *, preserve_schema_4=False):
-    schema = CHOICE_SCHEMA if session.pending_choice else SCHEMA
-    state = _legacy_state(session.state)
-    choices = _legacy_choices(session.condition_choices)
+    schema, state = SCHEMA, _legacy_state(session.state)
     if preserve_schema_4 and state != session.state:
-        schema, state, choices = (
-            CATALOG_SCHEMA,
-            session.state,
-            session.condition_choices,
-        )
+        schema, state = CATALOG_SCHEMA, session.state
     value = (
         _Record(
             schema_version=schema,
             owner=session.owner,
             network=session.network,
             state=state,
-            pending=session.pending,
-            pending_choice=session.pending_choice,
-            condition_choices=choices,
             version=session.version,
             overview=session.overview,
             overview_version=session.overview_version,
@@ -528,13 +515,15 @@ def _encode(session, *, preserve_schema_4=False):
 def _decode(raw):
     try:
         record = _Record.model_validate(strict_json(raw))
-        expected = CHOICE_SCHEMA if record.pending_choice else SCHEMA
         # A previous writer stored the extended state in the primary record.
-        if _legacy_state(record.state) != record.state:
-            expected = CATALOG_SCHEMA
-        if record.schema_version != expected:
+        extended = _legacy_state(record.state) != record.state
+        if record.schema_version != (CATALOG_SCHEMA if extended else SCHEMA):
             raise ValueError("incompatible session schema")
-        value = {key: item for key, item in record if key != "schema_version"}
+        value = {
+            key: item
+            for key, item in record
+            if key not in {"schema_version", "pending"}
+        }
         return Session(expires=0, **value)
     except (ValueError, TypeError, RecursionError):
         raise SessionError(410, "session_expired") from None
@@ -917,7 +906,6 @@ class RedisSessions(Sessions):
         record = _encode(
             replace(
                 value,
-                condition_choices=[],
                 snapshot_id=claim if catalog_state else value.snapshot_id,
             )
             if claim

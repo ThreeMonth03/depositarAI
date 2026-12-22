@@ -105,7 +105,7 @@ def _browser_search(search, key_file):
 
 def _browser_notices(result):
     details = result.pop("notice_details", None) or {}
-    for name in ("message", "followup_notice", "condition_warning"):
+    for name in ("message", "followup_notice"):
         if name in result:
             if name == "message" and result.get("reason") in {
                 "off_topic",

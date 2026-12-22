@@ -280,7 +280,7 @@ class SearchTrace:
             "context": dict(data["context"]),
             "input": {"query": data["query"], "top_k": data["top_k"]},
             "state_before": session.state.model_dump(),
-            "pending_before": session.pending,
+            "pending_before": None,
         }
 
     def gap(self, session, code):
@@ -393,14 +393,10 @@ class SearchTrace:
             **snapshot,
             "upstream_request_id": search["request_id"] if search else None,
             "state_after": session.state.model_dump(),
-            "pending_after": session.pending,
+            "pending_after": None,
             "execution": {
                 "kind": "condition_edits",
-                # Translation is only a retrieval hint. The condition plan
-                # can still be applied without storing that wording.
-                "plan": {**plan.model_dump(), "topic_zh": None}
-                if plan is not None
-                else None,
+                "plan": plan.model_dump() if plan is not None else None,
                 "parsed_conditions": search["parsed_conditions"]
                 if search
                 else None,

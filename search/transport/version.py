@@ -25,7 +25,9 @@
 # 19: search state carries typed versus map area provenance.
 # 20: localized file conflict and open coverage omission labels.
 # 21: cards can carry a private publisher ID when the website asks for it.
-CONVERSATION_CONTRACT_VERSION = 21
+# 22: a turn carries no pending question and offers no choices or condition
+#     pairs. Its plan has only the edits that the API applied.
+CONVERSATION_CONTRACT_VERSION = 22
 
 
 def verify_ready(value, documents):

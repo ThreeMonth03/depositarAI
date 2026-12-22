@@ -112,14 +112,9 @@ class AddCondition(SetCondition):
     op: Literal["add"]
 
 
-class ChooseById(StrictModel):
-    op: Literal["choose"]
-    id: str = Field(pattern=r"^[0-9a-f]{64}$")
-
-
 class UserConditionTurn(TurnSettings):
     edit: Annotated[
-        RemoveById | UpdateById | AddCondition | ChooseById | RepeatCondition,
+        RemoveById | UpdateById | AddCondition | RepeatCondition,
         Field(discriminator="op"),
     ]
 
@@ -131,8 +126,7 @@ def _user_turn(data):
         return UserConditionTurn.model_validate(data)
     except ValidationError as error:
         invalid_id = any(
-            entry["loc"]
-            in {("edit", op, "id") for op in ("remove", "update", "choose")}
+            entry["loc"] in {("edit", op, "id") for op in ("remove", "update")}
             for entry in error.errors()
         )
         code = (
@@ -156,13 +150,6 @@ def _condition_edit(edit, ids):
     return edit.model_dump(exclude={"id"})
 
 
-def _condition_choice(edit, session, sessions):
-    choice = sessions.condition_choice_ids(session).get(edit.id)
-    if choice is None:
-        raise SessionError(422, "invalid_condition_id")
-    return {"op": "choose", "choice": choice}
-
-
 def _upstream_turn(payload, session, sessions, context):
     fields = {
         "state": session.state,
@@ -179,23 +166,15 @@ def _upstream_turn(payload, session, sessions, context):
             query=payload.query,
             map_area=payload.map_area,
             scope_override=payload.search_anyway is not None,
-            pending=session.pending,
             previous_search=session.retrieval_text
             if session.has_previous_results
             else None,
             previous_dataset_ids=list(session.previous_dataset_ids),
-            relevant_dataset_ids=session.overview.dataset_ids
-            if session.can_overview(session.version)
-            else [],
             focused_dataset_id=session.focused_dataset_id,
             record_question=session.record_question,
             **fields,
         )
-    edit = (
-        _condition_choice(payload.edit, session, sessions)
-        if isinstance(payload.edit, ChooseById)
-        else _condition_edit(payload.edit, sessions.condition_ids(session))
-    )
+    edit = _condition_edit(payload.edit, sessions.condition_ids(session))
     try:
         return ConditionEditRequest.model_validate(
             {"edit": edit, "retrieval_text": session.retrieval_text, **fields}
@@ -207,10 +186,8 @@ def _upstream_turn(payload, session, sessions, context):
 def _condition_tools(session, sessions):
     return {
         "ids": sessions.condition_ids(session),
-        "choices": [
-            {"id": key, "label": choice.label()}
-            for key, choice in sessions.condition_choice_ids(session).items()
-        ],
+        # The published schema keeps the field; nothing offers a choice now.
+        "choices": [],
         "formats": list(FORMATS),
         "max_formats": MAX_FORMAT_VALUES,
         "max_catalog_values": MAX_CATALOG_VALUES,
