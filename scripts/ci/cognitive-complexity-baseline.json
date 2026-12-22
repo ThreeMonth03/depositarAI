@@ -204,7 +204,6 @@
       "bounded_runner": 17
     },
     "search/operations/deployment/gpu/snapshot.py": {
-      "_local_volume_names": 16,
       "_container": 17,
       "_containers": 16,
       "validate_gpu_ownership": 20,

@@ -106,7 +106,6 @@ search/tests/web_fixture.py	tests/support/web_fixture.py
 search/tests/web_support.py	tests/support/web_support.py
 tests/fixtures/lint_scope_docker.py	tests/ci/fixtures/lint_scope_docker.py
 tests/integration/test_bounded_json_performance.py	tests/operations/shared/test_bounded_json_performance.py
-tests/integration/test_gpu_local_volume.py	tests/deployment/gpu/test_gpu_local_volume.py
 tests/integration/test_intranet_web_runtime.py	tests/website_backend/test_intranet_web_runtime.py
 tests/integration/test_model_volume.py	tests/operations/models/test_model_volume_runtime.py
 tests/test_catalog_bootstrap.py	tests/catalog/test_catalog_bootstrap.py

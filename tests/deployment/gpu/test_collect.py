@@ -1,17 +1,13 @@
 """Test bounded process and metadata helpers used by integration fixtures."""
 
 import sys
-import tempfile
 import unittest
-from functools import partial
-from pathlib import Path
 from unittest import mock
 
 import pytest
 
 from search.operations.deployment.gpu import collect as gpu_collect
 from search.operations.deployment.gpu import contract as gpu_contract
-from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.integration
 
@@ -32,45 +28,6 @@ class MetadataCollectionTests(unittest.TestCase):
             'index .HostConfig "Annotations"', gpu_collect.INSPECT_FORMAT
         )
         self.assertIn('index .HostConfig "Mounts"', gpu_collect.INSPECT_FORMAT)
-
-    def test_actual_mount_probe_reads_metadata_only(self):
-        def measured_runner(argv, **limits):
-            coverage = sys.modules.get("coverage")
-            active = coverage.Coverage.current() if coverage else None
-            if active is not None:
-                site = Path(coverage.__file__).resolve().parents[1]
-                entry = repository_root() / "tests/support"
-                argv = [
-                    sys.executable,
-                    *argv[1:4],
-                    str(entry / "isolated_coverage.py"),
-                    str(site),
-                    active.config.data_file,
-                    *argv[4:],
-                ]
-            return gpu_collect.bounded_runner(argv, **limits)
-
-        probe = partial(gpu_collect.probe_bind_source, runner=measured_runner)
-        with tempfile.TemporaryDirectory(
-            prefix="depositar-gpu-source."
-        ) as directory:
-            source = Path(directory)
-            file = source / "private"
-            file.write_text("SECRET_DO_NOT_READ")
-            probe(str(file))
-            probe(str(source))
-            link = source / "alias"
-            link.symlink_to(file)
-            with self.assertRaisesRegex(
-                gpu_contract.GPUOwnershipError,
-                "^gpu_ownership_mount_source_alias$",
-            ):
-                probe(str(link))
-            with self.assertRaisesRegex(
-                gpu_contract.GPUOwnershipError,
-                "^gpu_ownership_mount_source_unverified$",
-            ):
-                probe(str(source / "missing"))
 
     def test_real_bounded_runner_output_and_timeout(self):
         result = gpu_collect.bounded_runner(
