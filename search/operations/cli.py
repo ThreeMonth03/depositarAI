@@ -6,9 +6,41 @@ import argparse
 import json
 import subprocess
 import sys
+from importlib import import_module
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# These commands read their own options. A module loads only when it is chosen.
+MODULES = {
+    "check-search-quality": (
+        "search.operations.evaluation.quality",
+        "check captured search replies",
+    ),
+    "edge-tls": (
+        "search.operations.deployment.edge_tls_cli",
+        "configure the HTTPS proxy and the tunnel of the office VM",
+    ),
+    "k3s-refresh": (
+        "search.operations.deployment.k3s_refresh",
+        "refresh the catalog of the k3s site or roll it back",
+    ),
+    "k3s-visibility": (
+        "search.operations.deployment.k3s_visibility",
+        "withdraw datasets that are no longer public",
+    ),
+    "measure-search-capacity": (
+        "search.operations.capacity",
+        "measure how many searches a test site can serve",
+    ),
+    "prepare-search-models": (
+        "search.operations.models.cli",
+        "fetch, copy or verify the pinned search models",
+    ),
+    "search-traces": (
+        "search.trace.cli",
+        "inspect, export, replay or delete recorded searches",
+    ),
+}
 # Only exact operator-owned exception classes and fixed literals may add a
 # diagnostic. Error owners are loaded only when their failure is encountered.
 
@@ -265,6 +297,8 @@ def parser():
         help="operator-owned 0600 product JSON; required for runtime commands",
     )
     commands = result.add_subparsers(dest="command", required=True)
+    for name, (_, description) in MODULES.items():
+        commands.add_parser(name, help=description)
     _notice_parser(commands)
     _index_tls_parser(commands)
     profiles = commands.add_parser(
@@ -432,6 +466,8 @@ def _exit_status(options, report):
 
 
 def _validate_config_options(arguments, options):
+    if options.command in MODULES:
+        arguments.error(f"put {options.command} before all options")
     if options.command == "notice" and not (
         options.kubeconfig and options.namespace
     ):
@@ -566,7 +602,15 @@ def _existing_service_report(options):
     )
 
 
+def _run_module(command, arguments):
+    sys.argv = [f"{sys.argv[0]} {command}", *arguments]
+    return import_module(MODULES[command][0]).main()
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in MODULES:
+        return _run_module(argv[0], argv[1:])
     arguments = parser()
     options = arguments.parse_args(argv)
     _validate_options(arguments, options)

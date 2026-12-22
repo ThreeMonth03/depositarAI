@@ -29,7 +29,7 @@ verification and quotas.
 From the repository root, run
 `make test TESTS=tests/website_backend` to check the website backend and its
 configuration without containers. The `private-website-*` CI jobs run
-`scripts/test-search-web.sh`, which needs Docker. Use the reviewed
+`scripts/ci/test-search-web.sh`, which needs Docker. Use the reviewed
 [k3s deployment](guide/operations.md#k3s-offline-prep) for a site.
 
 ## Browser acceptance for the standalone frontend

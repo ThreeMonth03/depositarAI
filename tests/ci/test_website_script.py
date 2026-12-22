@@ -1,4 +1,4 @@
-"""Run scripts/test-search-web.sh with fake clients and real child groups."""
+"""Run test-search-web.sh with fake clients and real child groups."""
 
 import json
 import os
@@ -122,7 +122,7 @@ class WebsiteScriptTests(unittest.TestCase):
             result = subprocess.run(
                 [
                     "bash",
-                    "scripts/test-search-web.sh",
+                    "scripts/ci/test-search-web.sh",
                     *([job] if arguments is None else arguments),
                 ],
                 cwd=ROOT,

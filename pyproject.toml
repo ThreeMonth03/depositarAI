@@ -11,16 +11,6 @@ requires-python = ">=3.12"
 
 [project.scripts]
 depositarai = "search.operations.cli:main"
-build-search-catalog = "search.catalog.build.cli:main"
-prepare-search-models = "search.operations.models.cli:main"
-search-traces = "search.trace.cli:main"
-
-# Offline search evaluation.
-check-search-quality = "search.operations.evaluation.quality:main"
-
-# Deployment and k3s.
-edge-tls = "search.operations.deployment.edge_tls_cli:main"
-k3s-refresh = "search.operations.deployment.k3s_refresh:main"
 
 [tool.basedpyright]
 include = ["search", "scripts"]
@@ -90,10 +80,6 @@ name = "Operations cannot import runnable scripts"
 type = "forbidden"
 source_modules = ["search.operations"]
 forbidden_modules = ["scripts"]
-# Remove these edges when #740 updates the byte-pinned catalog recipe.
-ignore_imports = [
-    "search.operations.models.preparation -> scripts.search_model_source",
-]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

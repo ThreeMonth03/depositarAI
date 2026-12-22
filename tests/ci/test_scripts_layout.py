@@ -1,6 +1,6 @@
-"""Keep new scripts grouped and limit the amount of shell glue.
+"""Keep scripts grouped and limit the amount of shell glue.
 
-The merge base supplies the allowed top-level files and longer shell scripts.
+A shell script that is longer on the merge base may keep its length.
 """
 
 import os
@@ -13,6 +13,7 @@ import pytest
 from scripts.ci.duplication import renamed_paths
 from search.operations.shared.paths import repository_root
 
+ENTRY_POINT = "scripts/depositarai.py"
 SHELL_LIMIT = 100
 SHELL_SHEBANG = re.compile(
     rb"#![ \t]*(?:(?:\S*/)?env[ \t]+(?:-S[ \t]+)?)?"
@@ -68,10 +69,8 @@ def _violations(root: Path, ref: str) -> list[str]:
     failures = []
     for name, mode in sorted(_tracked_scripts(root).items()):
         old = old_names.get(name, name)
-        if name.count("/") == 1 and (
-            old not in inherited or old.count("/") != 1
-        ):
-            failures.append(f"{name} is a new top-level file. {GUIDANCE}")
+        if name.count("/") == 1 and name != ENTRY_POINT:
+            failures.append(f"{name} is a top-level file. {GUIDANCE}")
         path = root / name
         if path.resolve() != path or not path.is_file():
             continue
@@ -116,38 +115,20 @@ def _write(root, name, content, *, executable=False):
     return path
 
 
-def test_new_top_level_file_requires_tracking_to_fail(script_repo):
-    existing = "scripts/existing.py"
+def test_only_the_entry_point_is_at_the_top_level(script_repo):
     added = "scripts/new helper.py"
-    _write(script_repo, existing, b"")
-    _git(script_repo, "add", "--", existing)
+    _write(script_repo, ENTRY_POINT, b"")
+    _git(script_repo, "add", "--all")
     base = _commit(script_repo)
     _write(script_repo, added, b"")
     _write(script_repo, "scripts/ci/untracked.sh", b":\n" * 101)
     assert _violations(script_repo, base) == []
 
+    # A file that the merge base already has fails too.
     _git(script_repo, "add", "--", added)
-    failure = [f"{added} is a new top-level file. {GUIDANCE}"]
-    assert _violations(script_repo, base) == failure
-    # Removing one top-level file does not make room for another.
-    _git(script_repo, "rm", "--quiet", "--", existing)
-    assert _violations(script_repo, base) == failure
-
-
-def test_only_a_top_level_file_can_be_renamed_to_the_top_level(script_repo):
-    content = "".join(f"VALUE_{index} = {index}\n" for index in range(20))
-    _write(script_repo, "scripts/old.py", content.encode())
-    _write(script_repo, "scripts/ci/nested.py", content.encode() * 2)
-    _git(script_repo, "add", "--all")
     base = _commit(script_repo)
-    _git(script_repo, "mv", "scripts/old.py", "scripts/new.py")
-    _commit(script_repo)
-    assert _violations(script_repo, base) == []
-
-    _git(script_repo, "mv", "scripts/ci/nested.py", "scripts/nested.py")
-    _commit(script_repo)
     assert _violations(script_repo, base) == [
-        f"scripts/nested.py is a new top-level file. {GUIDANCE}"
+        f"{added} is a top-level file. {GUIDANCE}"
     ]
 
 

@@ -11,7 +11,7 @@ import pytest
     ("record", "shape"), [(None, object()), ({"COUNTYID": "A"}, None)]
 )
 def test_incomplete_shape_record(tmp_path, monkeypatch, record, shape):
-    from scripts import build_area_boundaries as builder
+    from scripts.data import build_area_boundaries as builder
 
     prefix = "county"
     source = tmp_path / "source.zip"

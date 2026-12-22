@@ -19,10 +19,14 @@ from search.serialization import strict_json
 
 SERVICE = "depositarai-k3s-refresh.service"
 TIMER = "depositarai-k3s-refresh.timer"
+VISIBILITY = "depositarai-k3s-visibility.service"
 _SYSTEMD = "org.freedesktop.systemd1"
 UNIT_FIELDS = {
-    SERVICE: ("Service", ("TimeoutStartSec", "WorkingDirectory", "ExecStart")),
-    TIMER: ("Timer", ("OnCalendar",)),
+    "service": (
+        "Service",
+        ("TimeoutStartSec", "WorkingDirectory", "ExecStart"),
+    ),
+    "timer": ("Timer", ("OnCalendar",)),
 }
 
 
@@ -39,34 +43,42 @@ def _exec_path(path):
     return json.dumps(_path_value(path).replace("$", "$$"), ensure_ascii=False)
 
 
+def _timer(service):
+    return service.replace(".service", ".timer")
+
+
 def render_units(checkout, python, config):
-    """Render both repository units while retaining their other directives."""
+    """Render the repository units while retaining their other directives."""
     source = checkout / "deploy/systemd"
-    template = (source / f"{SERVICE}.example").read_bytes().decode("utf-8")
     directory = _path_value(checkout)
     _require(
         directory.rstrip() == directory and not directory.endswith("\\"),
         "invalid refresh working directory",
     )
     values = {
-        "/absolute/pinned/operator-source/scripts/k3s_refresh.py": _exec_path(
-            checkout / "scripts/k3s_refresh.py"
+        "/absolute/pinned/operator-source/scripts/depositarai.py": _exec_path(
+            checkout / "scripts/depositarai.py"
         ),
         "/absolute/pinned/operator-source": directory,
         "/usr/bin/python3.13": _exec_path(python),
         "/absolute/private/k3s-refresh.json": _exec_path(config),
     }
-    _require(
-        all(placeholder in template for placeholder in values),
-        "refresh service template placeholders",
-    )
     pattern = "|".join(map(re.escape, values))
-    service = re.sub(pattern, lambda match: values[match[0]], template)
-    return {SERVICE: service.encode(), TIMER: (source / TIMER).read_bytes()}
+    units = {}
+    for name in (SERVICE, VISIBILITY):
+        template = (source / f"{name}.example").read_bytes().decode("utf-8")
+        _require(
+            all(placeholder in template for placeholder in values),
+            f"{name} template placeholders",
+        )
+        service = re.sub(pattern, lambda match: values[match[0]], template)
+        units[name] = service.encode()
+        units[_timer(name)] = (source / _timer(name)).read_bytes()
+    return units
 
 
 def _properties(name, data):
-    section, fields = UNIT_FIELDS[name]
+    section, fields = UNIT_FIELDS[name.rpartition(".")[2]]
     unit = ConfigParser(interpolation=None, strict=False)
     try:
         unit.read_string(data.decode("utf-8"))
@@ -173,12 +185,13 @@ def _loaded(name, unit_dir, *fields):
     return live
 
 
-def _exec_matches(argv):
+def _exec_matches(name, argv):
     # systemctl flattens argv[]. The structured property preserves paths with
     # spaces as single arguments.
+    unit = name.replace("-", "_2d").replace(".", "_2e")
     args = (
         _SYSTEMD,
-        "/org/freedesktop/systemd1/unit/depositarai_2dk3s_2drefresh_2eservice",
+        f"/org/freedesktop/systemd1/unit/{unit}",
         _SYSTEMD + ".Service",
         "ExecStart",
     )
@@ -187,21 +200,21 @@ def _exec_matches(argv):
     return len(rows) == 1 and rows[0][:3] == [argv[0], argv, False]
 
 
-def _verify_loaded(unit_dir, rendered):
+def _verify_loaded(unit_dir, rendered, name):
     service = _loaded(
-        SERVICE, unit_dir, "ExecStart", "WorkingDirectory", "TimeoutStartUSec"
+        name, unit_dir, "ExecStart", "WorkingDirectory", "TimeoutStartUSec"
     )
-    expected = _properties(SERVICE, rendered[SERVICE])
+    expected = _properties(name, rendered[name])
     argv = shlex.split(expected["ExecStart"].replace("%%", "%"))
     command = f"{{ path={argv[0]} ; argv[]={' '.join(argv)} ; "
     _require(
-        service["ExecStart"].startswith(command) and _exec_matches(argv),
-        f"{SERVICE} ExecStart mismatch",
+        service["ExecStart"].startswith(command) and _exec_matches(name, argv),
+        f"{name} ExecStart mismatch",
     )
     _require(
         service["WorkingDirectory"]
         == expected["WorkingDirectory"].replace("%%", "%"),
-        f"{SERVICE} WorkingDirectory mismatch",
+        f"{name} WorkingDirectory mismatch",
     )
     timing = _systemd(
         "systemd-analyze", (), "timespan", (expected["TimeoutStartSec"],)
@@ -209,10 +222,11 @@ def _verify_loaded(unit_dir, rendered):
     _require(
         timing.decode().splitlines()[-1].strip()
         == f"Human: {service['TimeoutStartUSec']}",
-        f"{SERVICE} TimeoutStartUSec mismatch",
+        f"{name} TimeoutStartUSec mismatch",
     )
-    timer = _loaded(TIMER, unit_dir, "TimersCalendar")
-    calendar = _properties(TIMER, rendered[TIMER])["OnCalendar"]
+    name = _timer(name)
+    timer = _loaded(name, unit_dir, "TimersCalendar")
+    calendar = _properties(name, rendered[name])["OnCalendar"]
     _require(
         re.fullmatch(
             r"\{ OnCalendar="
@@ -220,7 +234,7 @@ def _verify_loaded(unit_dir, rendered):
             + r" ; next_elapse=[^{}]+ \}",
             timer["TimersCalendar"],
         ),
-        f"{TIMER} TimersCalendar mismatch",
+        f"{name} TimersCalendar mismatch",
     )
 
 
@@ -240,15 +254,26 @@ def _next_elapse():
 
 
 def install_units(unit_dir, rendered):
-    """Check the manager, publish changes and verify the effective schedule."""
+    """Check the manager, publish changes and verify the effective schedule.
+
+    This always starts the refresh timer. The visibility timer pauses during
+    the change if an operator has enabled it, and stays off after a failure.
+    """
     drift = unit_drift(unit_dir, rendered)
     _systemctl("show-environment")
+    hourly = _timer(VISIBILITY)
+    enabled = _show(hourly, "UnitFileState")["UnitFileState"] == "enabled"
+    if enabled:
+        _systemctl("stop", hourly)
     if drift:
         unit_dir.mkdir(parents=True, exist_ok=True)
         for name in drift:
             _replace_file(unit_dir / name, rendered[name])
     _systemctl("daemon-reload")
-    _verify_loaded(unit_dir, rendered)
+    for service in (SERVICE, VISIBILITY):
+        _verify_loaded(unit_dir, rendered, service)
+    if enabled:
+        _systemctl("start", hourly)
     _systemctl("enable", "--no-reload", "--now", TIMER)
     try:
         next_elapse = _next_elapse()

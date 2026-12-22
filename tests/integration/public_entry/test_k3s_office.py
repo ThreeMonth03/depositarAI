@@ -201,7 +201,7 @@ def issue_certificates(certs):
     subprocess.run(
         [
             "bash",
-            str(ROOT / "scripts/generate-edge-tls-test-certs.sh"),
+            str(ROOT / "tests/support/generate-edge-tls-test-certs.sh"),
             str(certs),
             OFFICE_HOST,
             ORIGIN_HOST,

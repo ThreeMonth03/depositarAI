@@ -647,7 +647,7 @@ class ModelStoreTests(unittest.TestCase):
     def test_existing_unsafe_or_symlink_parent_is_not_repaired_or_followed(
         self,
     ):
-        create = models.search_model_source.create_private_root
+        create = models.model_source.create_private_root
         outside = self.root / "outside"
         outside.mkdir(mode=0o700)
         for case in ("group-writable", "symlink"):
@@ -679,7 +679,7 @@ class ModelStoreTests(unittest.TestCase):
 
                 with (
                     patch.object(
-                        models.search_model_source,
+                        models.model_source,
                         "create_private_root",
                         injected,
                     ),
@@ -774,7 +774,7 @@ class ModelStoreTests(unittest.TestCase):
         )
 
     def test_existing_artifact_is_never_overwritten(self):
-        create = models.search_model_source.create_private_root
+        create = models.model_source.create_private_root
         sentinel = b"do not overwrite"
 
         @contextmanager
@@ -794,9 +794,7 @@ class ModelStoreTests(unittest.TestCase):
                 yield root
 
         with (
-            patch.object(
-                models.search_model_source, "create_private_root", injected
-            ),
+            patch.object(models.model_source, "create_private_root", injected),
             self.assertRaises(FileExistsError),
         ):
             models.prepare(self.source, self.dest)

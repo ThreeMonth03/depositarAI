@@ -19,22 +19,20 @@ CLI_PROBE = Path(__file__).resolve().with_name("fixtures") / "cli_startup.py"
 
 class CLIStartupTests(unittest.TestCase):
     def test_launcher_help_leaves_checkout_without_bytecode(self):
-        for launcher in (LAUNCHER, ROOT / "scripts/edge_tls.py"):
-            with self.subTest(launcher=launcher.name):
-                checkout = Path(
-                    self.enterContext(tempfile.TemporaryDirectory())
-                )
-                scripts = checkout / "scripts"
-                scripts.mkdir()
-                copied_launcher = shutil.copy(launcher, scripts)
-                shutil.copytree(
-                    ROOT / "search",
-                    checkout / "search",
-                    ignore=shutil.ignore_patterns("__pycache__"),
-                )
+        checkout = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        scripts = checkout / "scripts"
+        scripts.mkdir()
+        launcher = shutil.copy(LAUNCHER, scripts)
+        shutil.copytree(
+            ROOT / "search",
+            checkout / "search",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        for command in ([], ["edge-tls"]):
+            with self.subTest(command=command):
                 # Isolate Python from parent environment settings.
                 result = subprocess.run(
-                    [sys.executable, "-I", "-S", copied_launcher, "--help"],
+                    [sys.executable, "-I", "-S", launcher, *command, "--help"],
                     cwd=checkout,
                     capture_output=True,
                     text=True,
@@ -88,6 +86,8 @@ class CLIStartupTests(unittest.TestCase):
             (["up-private"], 2),
             (["--config", "/unused/product.json", "notice", "show"], 2),
             (["profile-resources", "derive"], 2),
+            (["--config", "/unused/product.json", "edge-tls"], 2),
+            (["--", "edge-tls"], 2),
         ):
             with self.subTest(arguments=arguments):
                 report = self.run_isolated("launcher_help", *arguments)
@@ -108,6 +108,18 @@ class CLIStartupTests(unittest.TestCase):
                 else:
                     self.assertEqual("", report["out"])
                     self.assertIn("usage: depositarai.py", report["err"])
+
+    def test_a_command_with_its_own_options_explains_them(self):
+        from search.operations import cli
+
+        for command in cli.MODULES:
+            with self.subTest(command=command):
+                output = subprocess.check_output(
+                    [sys.executable, "-I", "-B", LAUNCHER, command, "--help"],
+                    text=True,
+                )
+                usage = f"usage: depositarai.py {command} "
+                self.assertEqual(usage, output[: len(usage)])
 
     def test_importing_launcher_does_not_expose_a_second_cli_interface(self):
         report = self.run_isolated("import_launcher")

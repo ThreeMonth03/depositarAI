@@ -112,14 +112,14 @@ separate directories shown here, then run the commands in order.
 
 ```sh
 install -d -m 0700 -- "$ollama_download_root" "$embedding_model_root"
-python3 -m scripts.prepare_search_models fetch \
+python3 scripts/depositarai.py prepare-search-models fetch \
   --source "$scope_gguf" --destination "$ollama_download_root"
-python3 -m scripts.prepare_search_models fetch --model-set embedding \
+python3 scripts/depositarai.py prepare-search-models fetch --model-set embedding \
   --source "$embedding_gguf" \
   --destination "$embedding_model_root"
-python3 -m scripts.prepare_search_models copy \
+python3 scripts/depositarai.py prepare-search-models copy \
   --source "$ollama_download_root" --destination "$api_model_root"
-python3 -m scripts.prepare_search_models verify --destination "$api_model_root"
+python3 scripts/depositarai.py prepare-search-models verify --destination "$api_model_root"
 ```
 
 If a download is interrupted, rerun its `fetch` in the same directory.
@@ -157,7 +157,7 @@ To evaluate C1, import the verified C1 Q8_0 GGUF into a fresh cache directory
 with mode `0700`.
 
 ```sh
-python3 -m scripts.prepare_search_models fetch --model-set embedding-c1 \
+python3 scripts/depositarai.py prepare-search-models fetch --model-set embedding-c1 \
   --source "$c1_gguf" --destination "$c1_embedding_root"
 ```
 
@@ -184,7 +184,7 @@ complete file again, even if its size is correct.
 ## Storage layout
 
 - Mount models read-only into their services and pin the manifest and blob
-  digests. Use `scripts/prepare_search_models.py` to copy them. Check its
+  digests. Use `depositarai prepare-search-models` to copy them. Check its
   `--help` and select a fresh destination.
 - Keep source identities for metadata snapshots, sealed bundles, indexes
   and vectors, and operator receipts. Keep the model cache, catalog cache,

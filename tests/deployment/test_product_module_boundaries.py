@@ -87,7 +87,6 @@ K3S_ENTRY_POINTS = (
     (
         "k3s refresh timer and rollback",
         (
-            "scripts/k3s_refresh.py",
             "search/operations/deployment/k3s_refresh.py",
             "search/operations/refresh_policy.py",
         ),
@@ -95,10 +94,7 @@ K3S_ENTRY_POINTS = (
     ),
     (
         "k3s visibility timer and withdrawal",
-        (
-            "scripts/k3s_visibility.py",
-            "search/operations/deployment/k3s_visibility.py",
-        ),
+        ("search/operations/deployment/k3s_visibility.py",),
         (),
     ),
     (

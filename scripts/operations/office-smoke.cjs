@@ -6,7 +6,7 @@ const path = require("node:path");
 const { parseArgs } = require("node:util");
 
 const usage = [
-  "node scripts/office-smoke.cjs (--config FILE | --entry URL)",
+  "node scripts/operations/office-smoke.cjs (--config FILE | --entry URL)",
   "  --output DIRECTORY [--temp-base DIRECTORY] QUERY [QUERY ...]",
 ].join("\n");
 const localFilesystems = new Set([
@@ -357,7 +357,7 @@ async function run(options, output, summary) {
       XDG_CONFIG_HOME: path.join(scratch, "config"),
     };
     const requireWeb = createRequire(
-      path.join(__dirname, "..", "web", "package.json"),
+      path.join(__dirname, "../..", "web", "package.json"),
     );
     const { chromium } = requireWeb("@playwright/test");
     for (const [index, query] of options.queries.entries()) {

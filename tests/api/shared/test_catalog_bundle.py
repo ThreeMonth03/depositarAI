@@ -3008,7 +3008,7 @@ class AreaMembershipTests(unittest.TestCase):
         self.assertIn("10002110", extent["codes"])
 
     def test_membership_command_requires_the_complete_snapshot(self):
-        from scripts import check_area_membership
+        from scripts.data import check_area_membership
 
         for geometries, lost, status in (
             (700, 0, 0),
@@ -3028,7 +3028,7 @@ class AreaMembershipTests(unittest.TestCase):
                 self.assertEqual(status, check_area_membership.main())
 
     def test_membership_comparison_counts_budget_fallbacks_separately(self):
-        from scripts import check_area_membership
+        from scripts.data import check_area_membership
 
         point = {"type": "Point", "coordinates": [121.30, 24.57]}
         line = {

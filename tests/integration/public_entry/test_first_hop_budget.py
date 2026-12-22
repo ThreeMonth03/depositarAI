@@ -126,7 +126,7 @@ class NativeFirstHopBudgetTests(unittest.TestCase):
         subprocess.run(
             [
                 "bash",
-                ROOT / "scripts/generate-edge-tls-test-certs.sh",
+                ROOT / "tests/support/generate-edge-tls-test-certs.sh",
                 certs,
                 NAME,
                 "origin.example.test",

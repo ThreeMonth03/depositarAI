@@ -3,6 +3,6 @@ Description=Expire consented product trace sessions independently of the writer
 
 [Service]
 Type=oneshot
-ExecStart=/absolute/private/trace-venv/bin/python -I -B /absolute/pinned/operator-source/scripts/search_traces.py prune --root /absolute/private/search-traces
+ExecStart=/absolute/private/trace-venv/bin/python -I -B /absolute/pinned/operator-source/scripts/depositarai.py search-traces prune --root /absolute/private/search-traces
 UMask=0077
 NoNewPrivileges=yes

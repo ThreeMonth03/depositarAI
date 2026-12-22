@@ -158,14 +158,14 @@ symlink。命令只輸出狀態、隨機測試 ID 與計數等有限中繼資訊
 明確指定的新私有輸出目錄。
 
 ```bash
-python3 scripts/search_traces.py inspect --root "$trace_root"
-python3 scripts/search_traces.py inspect --root "$trace_root" \
+python3 scripts/depositarai.py search-traces inspect --root "$trace_root"
+python3 scripts/depositarai.py search-traces inspect --root "$trace_root" \
   --session 00000000000000000000000000000000
-python3 scripts/search_traces.py export --root "$trace_root" \
+python3 scripts/depositarai.py search-traces export --root "$trace_root" \
   --session 00000000000000000000000000000000 --output "$private_dir/raw-export"
-python3 scripts/search_traces.py delete --root "$trace_root" \
+python3 scripts/depositarai.py search-traces delete --root "$trace_root" \
   --session 00000000000000000000000000000000
-python3 scripts/search_traces.py prune --root "$trace_root"
+python3 scripts/depositarai.py search-traces prune --root "$trace_root"
 ```
 
 若部署使用自訂預算，為各子命令加上 `--limits "$private_dir/trace-limits.json"`，使用
@@ -192,8 +192,8 @@ Raw `export` 和 `quality` 輸出都沿用來源 session 的 `expires_at`（UTC 
 ## 離線判讀首個失敗階段
 
 ```bash
-python3 scripts/search_traces.py replay --export "$trace_export"
-python3 scripts/search_traces.py replay --root "$trace_root" \
+python3 scripts/depositarai.py search-traces replay --export "$trace_export"
+python3 scripts/depositarai.py search-traces replay --root "$trace_root" \
   --session 00000000000000000000000000000000
 ```
 
@@ -212,7 +212,7 @@ sealed bundle。adapter 從 bundle 的 `condition_metadata` 取條件證據，�
 詳見[搜尋品質指南](SEARCH_QUALITY.md)。
 
 ```bash
-python3 scripts/search_traces.py quality --root "$trace_root" \
+python3 scripts/depositarai.py search-traces quality --root "$trace_root" \
   --session 00000000000000000000000000000000 --output "$private_dir/quality-export" \
   --plan "$private_dir/independent-plan.json" --case example-two-turns \
   --bundle "$private_dir/sealed-bundle" \

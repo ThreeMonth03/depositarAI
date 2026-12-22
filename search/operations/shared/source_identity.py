@@ -17,9 +17,6 @@ SOURCE_PATHS = (
     "web",
     "deploy",
     "scripts/depositarai.py",
-    "scripts/k3s_refresh.py",
-    "scripts/search_model_source.py",
-    "scripts/prepare_search_models.py",
 )
 
 

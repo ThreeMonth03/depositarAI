@@ -14,7 +14,7 @@ def _full_boundary_memberships(town_archive):
     from shapely import STRtree
     from shapely.geometry import shape
 
-    from scripts.build_area_boundaries import boundary_rows
+    from scripts.data.build_area_boundaries import boundary_rows
 
     rows = boundary_rows(town_archive, "TOWN_MOI_1120317")
     codes = [code for code, _ in rows]
