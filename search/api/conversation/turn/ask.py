@@ -248,7 +248,24 @@ def read_reply(
             _words(raw["topic"]), _words(*given), _words(*shown.values())
         ):
             raise ValueError("the topic is not in the message")
+        conditions = _words(*(mention.text for mention in mentions))
+        if raw["kind"] == "new_search" and _continues(
+            _words(raw["topic"]),
+            _words(state.topic),
+            _words(query),
+            conditions,
+        ):
+            raw["kind"] = "refine"
     return Reply(**raw)
+
+
+def _continues(topic, subject, message, conditions):
+    """Whether the topic is the subject in force, which the message omits.
+
+    那宜蘭呢 names no subject of its own, so it cannot start another search.
+    """
+    same = {*topic} - {*conditions} == {*subject} - {*conditions}
+    return same and bool(_new(subject, message))
 
 
 def _matches(value, schema):
@@ -280,9 +297,7 @@ def _taken_from(topic, given, shown):
     Up to half of the words may be new, because the user may switch between
     Chinese and English.
     """
-    new = [
-        word for word in topic if not any(_same_word(word, w) for w in given)
-    ]
+    new = _new(topic, given)
     # The word "in" or a single Han character is in many titles.
     titles = [
         word
@@ -291,6 +306,12 @@ def _taken_from(topic, given, shown):
     ]
     copied = len(titles) > 1 or any(word.isascii() for word in titles)
     return not copied and 2 * len(new) <= len(topic)
+
+
+def _new(topic, given):
+    return [
+        word for word in topic if not any(_same_word(word, w) for w in given)
+    ]
 
 
 def _same_word(word, other):

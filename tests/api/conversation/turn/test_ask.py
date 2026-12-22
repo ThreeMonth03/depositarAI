@@ -298,6 +298,29 @@ def test_a_topic_comes_from_the_message_or_the_search(query, topic, sourced):
 
 
 @pytest.mark.parametrize(
+    ("query", "topic", "kind"),
+    [
+        # The planner took the subject from the search in force.
+        ("只要宜蘭的", "白頭翁", "refine"),
+        ("只要宜蘭的", "宜蘭白頭翁", "refine"),
+        ("不要 PDF", "白頭翁", "refine"),
+        ("no yearbooks, please", "白頭翁", "refine"),
+        # The message names a subject of its own.
+        ("重新找白頭翁", "白頭翁", "new_search"),
+        ("宜蘭的水獺", "水獺", "new_search"),
+        ("宜蘭有什麼 CSV", None, "new_search"),
+    ],
+)
+def test_a_new_search_has_a_subject_of_its_own(query, topic, kind):
+    state = SearchState(topic="白頭翁")
+    roles = {str(n): "unsure" for n, _ in enumerate(read_mentions(query), 1)}
+    reply = replied(
+        query, state, {}, kind="new_search", roles=roles, topic=topic
+    )
+    assert (reply.kind, reply.topic) == (kind, topic)
+
+
+@pytest.mark.parametrize(
     "text", ["", "[]", "null", '{"kind": ', '{"a": 1, "a": 2}']
 )
 def test_unreadable_reply_is_an_error(text):
