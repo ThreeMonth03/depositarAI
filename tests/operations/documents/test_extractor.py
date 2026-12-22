@@ -53,7 +53,7 @@ class FakeDocker:
         self.on_run = None
         self.run_error = None
 
-    def __call__(self, argv, *, timeout, environment):
+    def __call__(self, argv, *, timeout, environment, cwd=None):
         self.calls.append((list(argv), timeout, environment))
         self.assert_isolated_client(argv, environment)
         arguments = argv[5:]
@@ -78,17 +78,19 @@ class FakeDocker:
             return subprocess.CompletedProcess(
                 argv, 0, json.dumps(metadata).encode(), b""
             )
-        if arguments[0] == "build":
+        if arguments[:2] == ["buildx", "bake"]:
             labels = {
-                value.split("=", 1)[0]: value.split("=", 1)[1]
+                value.split("=", 1)[0].removeprefix(
+                    "resource-extractor.labels."
+                ): value.split("=", 1)[1]
                 for index, value in enumerate(arguments)
-                if index and arguments[index - 1] == "--label"
+                if index and arguments[index - 1] == "--set"
             }
             self.image["source_sha256"] = labels[
                 "org.depositarai.extractor.source-sha256"
             ]
             self.exists = True
-            context = Path(arguments[-1])
+            context = Path(cwd)
             self.build_context_files = {
                 str(path.relative_to(context))
                 for path in context.rglob("*")
@@ -725,16 +727,27 @@ class BuildIdentityTests(unittest.TestCase):
         docker = FakeDocker()
         docker.exists = False
         first = extractor.build_image(self.root, runner=docker)
-        builds = sum(call[0][5] == "build" for call in docker.calls)
+        builds = sum(
+            call[0][5:7] == ["buildx", "bake"] for call in docker.calls
+        )
         second = extractor.build_image(self.root, runner=docker)
         self.assertEqual(first, second)
         self.assertEqual(1, builds)
         self.assertEqual(
-            builds, sum(call[0][5] == "build" for call in docker.calls)
+            builds,
+            sum(call[0][5:7] == ["buildx", "bake"] for call in docker.calls),
         )
         self.assertEqual(set(self.recipe_files), docker.build_context_files)
-        build = next(call[0] for call in docker.calls if call[0][5] == "build")
+        build = next(
+            call[0]
+            for call in docker.calls
+            if call[0][5:7] == ["buildx", "bake"]
+        )
         self.assertNotIn("--network", build)
+        self.assertEqual(build[-1], "resource-extractor")
+        self.assertTrue(
+            build[build.index("-f") + 1].endswith("/deploy/docker/bake.json")
+        )
         (self.directory / "Main.java").write_text("changed source")
         docker.exists = False
         changed = extractor.build_image(self.root, runner=docker)
