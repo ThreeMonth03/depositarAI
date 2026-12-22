@@ -1020,6 +1020,8 @@ class RedisSessions(Sessions):
                 break
             sources = await self._call("GET", key + ":overview-sources")
             _restore_overview_sources(session, sources)
+            previous = await self._call("GET", key + ":previous-results")
+            _previous_results(session, previous)
             if await self._update(key, raw, replace(session, overview=None)):
                 return session
         raise SessionError(409, "overview_unavailable")
