@@ -385,47 +385,6 @@ The optional [pre-commit hooks](development.md#format-code) `ruff-check` and
 as the `lint` job does. They read only the changed Python files under
 `search/`, `scripts/`, `tests/` and `deploy/`.
 
-### CI scheduling report
-
-Use Python 3.11 or newer and an authenticated `gh` with Actions and pull
-request read access. Select an inclusive start and exclusive end in UTC
-(or with explicit offsets). Use `--pr 12 34` to capture runs associated
-with specific PRs during their lifetimes.
-
-```sh
-report_dir=$(mktemp -d /var/tmp/ci-schedule.XXXXXXXX)
-python3 -m scripts.ci.ci_schedule_report --repo OWNER/REPO \
-  --window 2026-01-01T12:00:00Z 2026-01-01T18:00:00Z \
-  --snapshot "$report_dir/raw.json" --json "$report_dir/report.json" \
-  > "$report_dir/report.md"
-```
-
-Keep raw snapshots private and outside the checkout. Replay one with
-`--offline --snapshot FILE --json REPORT`. Capture uses paginated GETs,
-waits for quota reset at 50 remaining requests, and caps a capture at
-2,000 requests. Use `--max-requests` to lower the cap or split the window.
-The snapshot embeds the lane manifest used for replay.
-
-Run counts use unique IDs and their visible conclusions. Job counts
-include reruns and skipped records. Runner time sums completed minus
-started timestamps for jobs assigned a runner. Sum seconds before rounding
-each displayed minute total half up. Calculate the cancelled share from
-the unrounded seconds and round to one decimal half up. Queue samples use
-started minus created timestamps for runner-assigned jobs. Round the median
-half up to a second and use nearest-rank p90. Empty rates and queue samples
-display no value.
-
-Draft state uses job start time and the PR's ready and draft timeline events.
-Use the Actions PR association when present, otherwise match repository,
-head branch and PR lifetime. The draft metric covers repository workflows.
-Ready attribution takes the first run per repository workflow within 60
-seconds of a ready event and uses its first attempt. The API exposes the PR
-trigger but omits its activity subtype, so nearby PR updates can affect
-attribution. Match manifest workflow/job IDs and matrix suffixes, with step
-names as a fallback. Show unclassified jobs separately. Failure denominators
-include successful jobs, failures, timeouts and startup failures. A run fails
-a lane type if any of its evaluated jobs of that type fails.
-
 ### Python coverage collection
 
 Hosted CI-image steps that run product tests use `run-as-ci-user.sh` to
