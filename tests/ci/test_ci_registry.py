@@ -168,9 +168,9 @@ class RegistryTests(unittest.TestCase):
             )
 
         self.docker_run.side_effect = docker
-        self.assertEqual(registry.build_image(["."]), 124)
+        self.assertEqual(registry.bake_target("web", []), 124)
         self.assertEqual(remaining, [600, 5])
-        self.assertEqual(self.sleep.call_args_list, [call(5)])
+        self.assertEqual(self.now, 600)
         self.assertTrue(
             self.stderr.getvalue().endswith(registry.TIMEOUT_ERROR + "\n")
         )
@@ -197,17 +197,15 @@ class RegistryTests(unittest.TestCase):
             ),
         ):
             with self.subTest(output=output):
+                started = self.now
                 self.docker_run.reset_mock()
-                self.sleep.reset_mock()
                 self.stderr.seek(0)
                 self.stderr.truncate()
                 self.docker_run.side_effect = [(1, output), (0, "")]
                 self.assertEqual(
-                    registry.build_image(["."]), 0 if retries else 1
+                    registry.bake_target("web", []), 0 if retries else 1
                 )
-                self.assertEqual(
-                    self.sleep.call_args_list, [call(5)] if retries else []
-                )
+                self.assertEqual(self.now - started, 5 if retries else 0)
                 self.assertEqual(
                     self.docker_run.call_count, 2 if retries else 1
                 )
@@ -242,9 +240,9 @@ class RegistryCommandDeadlineTests(unittest.TestCase):
                 budget.deadline = time.monotonic() + 0.5
                 return collect(process, budget)
 
-            for operation, args, command in (
-                (registry.pull_images, [IMAGE], "image"),
-                (registry.build_image, ["."], "build"),
+            for operation, command in (
+                (lambda: registry.pull_images([IMAGE]), "image"),
+                (lambda: registry.bake_target("web", []), "buildx"),
             ):
                 marker.unlink(missing_ok=True)
                 with (
@@ -255,7 +253,7 @@ class RegistryCommandDeadlineTests(unittest.TestCase):
                     ),
                     redirect_stderr(io.StringIO()) as stderr,
                 ):
-                    self.assertEqual(operation(args), 124)
+                    self.assertEqual(operation(), 124)
                     self.assertEqual(marker.read_text(), command)
                     self.assertEqual(
                         stderr.getvalue(), registry.TIMEOUT_ERROR + "\n"
@@ -281,7 +279,7 @@ class RegistryBuildCancellationTests(unittest.TestCase):
 
     def assert_build_stops(self, docker_path, signum):
         with subprocess.Popen(
-            [sys.executable, "-S", "-B", registry.__file__, "build", "."],
+            [sys.executable, "-S", "-B", registry.__file__, "bake", "web"],
             env={**os.environ, "PATH": docker_path},
             stdout=subprocess.PIPE,
             start_new_session=True,

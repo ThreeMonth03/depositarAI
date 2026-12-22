@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 import subprocess
@@ -8,8 +9,6 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from contextlib import redirect_stdout
-from io import StringIO
 from itertools import product
 from pathlib import Path
 from unittest.mock import patch
@@ -725,7 +724,10 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertTrue(raw["with"]["name"].startswith("container-scan-"))
         self.assertIn("container_scan gate", workflow_program(gate["run"]))
         self.assertNotIn("continue-on-error", gate)
-        self.assertTrue(oci["with"]["name"].startswith("release-oci-"))
+        self.assertEqual(
+            "release-oci-${{ github.run_attempt }}-${{ matrix.name }}",
+            oci["with"]["name"],
+        )
         self.assertTrue(receipt["with"]["name"].startswith("release-digest-"))
         aggregate = jobs["release-image-receipt"]
         self.assertEqual("container-image-security", aggregate["needs"])
@@ -1103,23 +1105,23 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
 
     def test_builds_use_each_official_base_from_the_mirror_at_its_pin(self):
         names = set()
-        for dockerfile in sorted(ROOT.glob("deploy/docker/*/Dockerfile")):
+        recipes = json.loads((ROOT / registry.BAKE).read_text())["target"]
+        for target in recipes:
+            recipe = recipes[target]
+            dockerfile = ROOT / recipe["context"] / recipe["dockerfile"]
             with (
-                self.subTest(dockerfile=dockerfile.parent.name),
+                self.subTest(target=target),
                 patch.object(registry, "_docker", return_value=(0, "")) as run,
-                redirect_stdout(StringIO()),
             ):
                 pins = self.official_pins(dockerfile)
                 names.update(name for _, name, _ in pins)
-                self.assertEqual(
-                    0, registry.build_image(["-f", str(dockerfile), "."])
-                )
+                self.assertEqual(0, registry.bake_target(target, []))
                 command = run.call_args.args[0]
-                self.assertEqual(["docker", "build"], command[:2])
+                self.assertEqual(["docker", "buildx", "bake"], command[:3])
                 self.assertEqual(
                     {
                         (
-                            f"{original}=docker-image://"
+                            f"{target}.contexts.{original}=docker-image://"
                             f"mirror.gcr.io/library/{name}@{digest}"
                         )
                         for original, name, digest in pins
@@ -1127,7 +1129,7 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
                     {
                         command[index + 1]
                         for index, arg in enumerate(command)
-                        if arg == "--build-context"
+                        if arg == "--set"
                     },
                 )
         self.assertTrue(

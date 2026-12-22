@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 destination="${RUNNER_TEMP:?}/release-images"
+mkdir -p "$destination"
+python3 -B -m scripts.ci.release_oci bind "$destination" > "$destination/source-binding"
 options=()
 case "${IMAGE_NAME:?}" in
   conversation-api|web|reranker|opensearch-search|resource-extractor)

@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from scripts.ci import registry
@@ -58,46 +59,51 @@ def exported_image(layout):
     return descriptor["digest"], config["digest"]
 
 
-def inspect_registry(reference, option):
-    argv = ["docker", "buildx", "imagetools", "inspect", *option, reference]
-    return subprocess.check_output(argv, timeout=90)
-
-
 def registry_manifest(pin):
     """Resolve and verify the amd64 manifest of an immutable registry pin."""
     reference, digest = pin.rsplit("@", 1)
-    manifest = checked_json(inspect_registry(pin, ["--raw"]), digest)
-    if "manifests" in manifest:
-        (descriptor,) = (
-            entry
-            for entry in manifest["manifests"]
-            if entry.get("platform") == AMD64
-            and entry["mediaType"] in {OCI_MANIFEST, DOCKER_MANIFEST}
-        )
-        digest = valid_digest(descriptor["digest"])
-    reference = f"{reference}@{digest}"
-    config = inspect_registry(reference, ["--format", "{{json .Image}}"])
+    with registry.image_inspections() as inspect:
+        manifest = checked_json(inspect(pin, "--raw"), digest)
+        if "manifests" in manifest:
+            (descriptor,) = (
+                entry
+                for entry in manifest["manifests"]
+                if entry.get("platform") == AMD64
+                and entry["mediaType"] in {OCI_MANIFEST, DOCKER_MANIFEST}
+            )
+            digest = valid_digest(descriptor["digest"])
+        reference = f"{reference}@{digest}"
+        config = inspect(reference, "--format", "{{json .Image}}")
     require_amd64(json.loads(config))
     return reference
 
 
 def source_binding():
-    revision = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], text=True, timeout=10
-    ).strip()
+    revision, tree = subprocess.check_output(
+        ["git", "rev-parse", "HEAD", "HEAD^{tree}"], text=True, timeout=10
+    ).splitlines()
     if revision != os.environ["GITHUB_SHA"]:
         raise ValueError("Image scan checkout does not match GITHUB_SHA")
+    if subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=no"], timeout=10
+    ):
+        raise ValueError("Image scan requires a clean tracked tree")
     bake = registry.BAKE.read_bytes()
     committed = subprocess.check_output(
-        ["git", "show", f"{revision}:{registry.BAKE.as_posix()}"], timeout=10
+        ["git", "show", f"{tree}:{registry.BAKE.as_posix()}"], timeout=10
     )
     if bake != committed:
         raise ValueError(
             "Image scan Bake definition differs from the source commit"
         )
+    workflow, _, _ = os.environ["GITHUB_WORKFLOW_REF"].partition("@")
     return {
         "source_sha": revision,
+        "source_tree_sha": tree,
         "bake_sha256": sha256(bake),
+        "event": os.environ["GITHUB_EVENT_NAME"],
+        "ref": os.environ["GITHUB_REF"],
+        "workflow_path": workflow.split("/", 2)[2],
         "run_id": os.environ["GITHUB_RUN_ID"],
         "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
     }
@@ -109,17 +115,21 @@ def artifact(name):
 
 def scan_input(root, name, pin):
     """Record the immutable input and print the path or pin for Trivy."""
+    binding = source_binding()
     if pin:
         reference = registry_manifest(pin)
         image = {"pin": pin, "amd64_manifest": reference.rsplit("@", 1)[1]}
     else:
+        if json.loads((root / "source-binding").read_bytes()) != binding:
+            raise ValueError("Image scan source differs from the Bake source")
         layout = root / "oci"
         manifest, _ = exported_image(layout)
         reference = f"{layout}@{manifest}"
         image = {"amd64_manifest": manifest, "oci_artifact": artifact(name)}
     root.mkdir(parents=True, exist_ok=True)
+    scan_time = datetime.now(UTC).isoformat(timespec="seconds")
     (root / f"{name}.json").write_text(
-        json.dumps(source_binding() | image) + "\n"
+        json.dumps(binding | image | {"scan_time": scan_time}) + "\n"
     )
     return reference
 
@@ -145,13 +155,19 @@ def receipt(parts):
             if "pin" in row
             else {"oci_artifact": artifact(name)}
         )
-        image = {
-            key: value for key, value in record.items() if key not in binding
-        }
-        if image != reference | {"amd64_manifest": image["amd64_manifest"]}:
+        image = {key: record[key] for key in record.keys() - binding.keys()}
+        if image != reference | {
+            "amd64_manifest": record["amd64_manifest"],
+            "scan_time": record["scan_time"],
+        }:
             raise ValueError(f"{name}: release scan record has another image")
         images[name] = image
-    return {"schema_version": 1, **binding, "images": images}
+    return {
+        "schema_version": 1,
+        **binding,
+        "scan_time": max(image["scan_time"] for image in images.values()),
+        "images": images,
+    }
 
 
 def main(arguments):
@@ -159,6 +175,8 @@ def main(arguments):
     root = Path(directory)
     if mode == "config":
         print(exported_image(root)[1])
+    elif mode == "bind":
+        print(json.dumps(source_binding()))
     elif mode == "scan":
         print(scan_input(root, *options))
     elif mode == "receipt":

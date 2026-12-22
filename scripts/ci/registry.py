@@ -7,8 +7,10 @@ import signal
 import subprocess
 import sys
 import time
-from contextlib import ExitStack, suppress
+from contextlib import ExitStack, contextmanager, suppress
+from functools import partial
 from pathlib import Path
+from tempfile import TemporaryFile
 
 BAKE = Path("deploy/docker/bake.json")
 DOCKER_HUB_MIRROR = "mirror.gcr.io"
@@ -100,12 +102,12 @@ def _collect(process, budget):
         return process.returncode, error or ""
 
 
-def _docker(command, budget, *, environment=None, quiet=False):
+def _docker(command, budget, *, environment=None, quiet=False, stdout=None):
     budget.remaining()
     process = subprocess.Popen(
         command,
         env=environment,
-        stdout=subprocess.DEVNULL if quiet or budget.background else None,
+        stdout=subprocess.DEVNULL if quiet or budget.background else stdout,
         stderr=subprocess.DEVNULL if quiet else subprocess.PIPE,
         text=True,
         errors="replace",
@@ -186,6 +188,40 @@ def pull_images(images, *, docker_command=("docker",), environment=None):
     )
 
 
+def _inspect_image(budget, reference, *options):
+    command = [
+        "docker",
+        "buildx",
+        "imagetools",
+        "inspect",
+        *options,
+        reference,
+    ]
+    with TemporaryFile() as output:
+
+        def attempt():
+            output.seek(0)
+            output.truncate()
+            status, error = _docker(command, budget, stdout=output)
+            sys.stderr.write(error)
+            return status, error
+
+        status = _retry(attempt, budget)
+        if status:
+            raise subprocess.CalledProcessError(status, command)
+        output.seek(0)
+        return output.read()
+
+
+@contextmanager
+def image_inspections():
+    """Share one registry read budget across the pin and its child."""
+    try:
+        yield partial(_inspect_image, _Budget(PULL_TIMEOUT))
+    except _BudgetExpired as error:
+        raise TimeoutError(TIMEOUT_ERROR) from error
+
+
 def _build(command, budget):
     status, output = _docker(command, budget)
     sys.stderr.write(output)
@@ -207,18 +243,6 @@ def mirror_build_contexts(dockerfile):
         OFFICIAL_BASE.findall(dockerfile.read_text(encoding="utf-8"))
     ):
         yield f"{ref}=docker-image://{DOCKER_HUB_MIRROR}/library/{name}@{digest}"
-
-
-def build_image(arguments, *, cancel_on=()):
-    """Retry registry failures within one budget for the whole build."""
-    if "-f" in arguments:
-        dockerfile = Path(arguments[arguments.index("-f") + 1])
-        for context in mirror_build_contexts(dockerfile):
-            print(f"CI build image {context}", flush=True)
-            arguments = ["--build-context", context, *arguments]
-    return _run_build(
-        ["docker", "build", "--progress=plain", *arguments], cancel_on
-    )
 
 
 def bake_target(target, arguments):
@@ -264,8 +288,4 @@ if __name__ == "__main__":
     if action == "bake":
         target, *options = arguments
         sys.exit(bake_target(target, options))
-    if action == "build":
-        sys.exit(
-            build_image(arguments, cancel_on=(signal.SIGTERM, signal.SIGINT))
-        )
     sys.exit(f"Unknown registry operation: {action}")
