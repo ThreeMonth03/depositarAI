@@ -3070,10 +3070,18 @@ VM 憑證私鑰才能通過主機驗證。
 兩邊都送出各自的探測結果，失敗使用 `/fail`。Healthchecks 依各自的
 check 狀態通知故障、失聯與恢復。本機保留首次故障及恢復的狀態，各自跨排程執行保存。
 
-<!-- claude: rewrite -->
-主機啟用 `refresh_check` 後，也會讀取 k3s 排程 refresh 的狀態紀錄。
-兩項檢查各自回報結果，任一項有問題即送出 `/fail`。主機送出的
-`checks.frontend` 及 `checks.refresh` 欄位分別保存兩項結果。
+主機心跳設定 `"refresh_check": true` 後，每次執行除了探測首頁，也讀取
+k3s 排程 refresh 的狀態紀錄。本機的故障與恢復狀態仍只依首頁探測結果。
+兩項結果一起送到 `depositar-host` 檢查：
+
+- 任一項有問題，就送到 `/fail`。
+- payload 的 `checks.frontend` 是首頁探測結果，`checks.refresh` 是 refresh
+  檢查結果。
+- payload 的 `code` 優先採用首頁探測結果。首頁正常時，才採用 refresh
+  檢查結果。
+
+Healthchecks 只在檢查狀態改變時通知。refresh 告警尚未恢復時，首頁再故障
+不會產生新通知。這段期間要從 `checks.frontend` 判讀首頁狀態。
 
 ### 建立檢查並設定秘密檔
 
@@ -3119,20 +3127,46 @@ check 狀態通知故障、失聯與恢復。本機保留首次故障及恢復�
 
 ### 安裝和確認
 
-<!-- claude: rewrite -->
-先以管理者身分建立狀態目錄，使用既有的跨帳號 refresh 群組，或用
-`groupadd -f depositarai-refresh-status && usermod -aG depositarai-refresh-status "$heartbeat_user"`
-建立專用群組並加入主機心跳帳號。設 `refresh_group` 為該群組，並執行
-`install -d -m 2750 -o "$refresh_user" -g "$refresh_group" /var/lib/depositarai-refresh-status`。
-確認心跳的 systemd user manager 已取得新群組。refresh 狀態目錄另行設置，
-原本的 0700 refresh root 繼續保存私有 journal。
+排程 refresh 每次結束時，都把狀態紀錄寫到固定路徑
+`/var/lib/depositarai-refresh-status/last-run.json`，`refresh_status_file`
+須指向這個檔案。目錄不存在，或擁有者、模式不符時，寫入失敗，該次 refresh
+以退出碼 1 結束，stderr 輸出 `refresh_status_write_failed`。因此先由管理者建立目錄，
+再安裝 refresh unit。以下 `refresh_user` 是 refresh 帳號，`heartbeat_user`
+是主機心跳帳號。
 
-<!-- claude: rewrite -->
-用[發行收尾指令](#k3s-release-transaction)安裝新版 refresh unit，並依下例安裝主機心跳。
-首次排程結束後，以心跳帳號確認狀態檔可讀、模式為 0640，且時間與 revision
-符合該次執行。用 `doctor --heartbeat-only` 和 Healthchecks 核對投遞結果。
-在隔離環境可設定一個不存在的紀錄路徑，以 `heartbeat run-host` 核對
-`/fail` 的 `refresh_unavailable` 和獨立的首頁結果。
+1. 選一個讓主機心跳帳號讀取紀錄的群組。可沿用既有的跨帳號 refresh 群組，
+   主機心跳帳號須是成員。也可以建立專用群組，並加入主機心跳帳號：
+
+   ```sh
+   groupadd -f depositarai-refresh-status && usermod -aG depositarai-refresh-status "$heartbeat_user"
+   ```
+
+2. 將 `refresh_group` 設為該群組，再建立目錄：
+
+   ```sh
+   install -d -m 2750 -o "$refresh_user" -g "$refresh_group" /var/lib/depositarai-refresh-status
+   ```
+
+   目錄的擁有者須是 refresh 帳號，模式須正好是 2750。refresh 寫入的紀錄
+   模式為 0640，並繼承目錄的群組。
+3. 確認主機心跳的 systemd user manager 已取得新群組。user manager 須在
+   加入群組後啟動，才會帶有新群組。
+
+這個狀態目錄與 refresh root 分開設置。原本的 0700 refresh root 繼續保存
+私有 journal。
+
+目錄建好後，依序安裝並確認：
+
+1. 用[發行收尾指令](#k3s-release-transaction)安裝新版 refresh unit。
+2. 依下方指令安裝主機心跳。首次排程寫出紀錄前，主機心跳會回報
+   `refresh_unavailable`。
+3. 首次排程結束後，以主機心跳帳號確認狀態檔可讀、模式為 0640，且
+   `started_at`、`ended_at` 與 `revision` 符合該次執行。
+4. 用 `doctor --heartbeat-only` 和 Healthchecks 核對投遞結果。
+
+要在隔離環境演練告警，將 `refresh_status_file` 設為不存在的路徑，再執行
+`heartbeat run-host`。預期結果送到 `/fail`，`checks.refresh` 為
+`refresh_unavailable`，`checks.frontend` 另外列出首頁探測結果。
 
 從維護者保留的來源 checkout，以一般操作帳號執行。主機與 VM 需有 Python 3
 及可執行 user unit 的 systemd 使用者管理器。將 `office_ssh` 設為現有管理
@@ -3188,14 +3222,24 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
 
 ### 故障判讀
 
-<!-- claude: rewrite -->
-`refresh_config` 表示缺少 `refresh_status_file`，`refresh_unavailable`
-表示紀錄不存在、無法讀取或格式錯誤。`refresh_failed`、`refresh_late` 和
-`refresh_lock_busy` 分別表示失敗、遲啟和鎖忙，`refresh_stale` 表示距離
-上次排程開始已逾 26 小時。`refresh_timer` 表示排程無有效的下次 19:30 UTC，
-或該時段直到 20:48 UTC 仍未發佈新紀錄。Timer 在 refresh 執行期間可能
-仍回報本次觸發時間。停止或停用的 timer 若發生在紀錄寫成後，會在下次
-應執行的時段逾期時被偵測到。
+主機心跳的 refresh 檢查回報下列代碼：
+
+- `refresh_config`：已啟用 `refresh_check`，但沒有設定 `refresh_status_file`。
+  `doctor --heartbeat-only` 也會因此顯示 `configuration: incomplete`。
+- `refresh_unavailable`：紀錄不存在、無法讀取或格式錯誤。目錄模式不是
+  2750、紀錄的擁有者與目錄不同，或紀錄模式不是 0640，也回報這個代碼。
+- `refresh_failed`：上次排程以失敗結束。逾時或被訊號中止的執行，由 refresh
+  unit 的 `ExecStopPost` 記為失敗。
+- `refresh_late`：上次排程在 19:30–19:32 UTC 之外啟動。
+- `refresh_lock_busy`：上次排程啟動時，同一 refresh root 的目錄鎖正被其他
+  操作持有。
+- `refresh_stale`：距離上次排程開始已逾 26 小時。
+- `refresh_timer`：排程沒有有效的下次 19:30 UTC，或該時段到 20:48 UTC
+  仍未發佈新紀錄。
+
+refresh 執行期間，timer 可能仍回報本次的觸發時間。檢查已考慮這種情況，
+不會因此告警。timer 狀態只在寫入紀錄時讀取。紀錄寫成後才停止或停用的
+timer，要到下次應執行的時段逾期時才會偵測到。
 
 | 結果 | 檢查項目 |
 | --- | --- |
