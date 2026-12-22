@@ -157,81 +157,50 @@ the checks that need GitHub. They start when the coordinator marks the draft
 ready. If a live-site test blocks container starts, wait for it to finish. You
 can also run `make ci-dev` on the lab machine when it is free from training.
 
-### Compare local and hosted CI receipts
+### What runs after a merge
 
-Run parity from a checkout that contains the receipt's commit. Use Python
-3.11 or newer and authenticated `gh` for a GitHub Actions run ID. For a full
-`main` push, check out the run's exact commit and use its `before` SHA as
-`BASE_SHA`. Set `CI_FULL_MAIN=true` to select the full push graph locally.
-Use the hosted event and comparison base for the local run. Set
-`LOCAL_RECEIPT` to the receipt path printed by `make ci-dev`.
+A push to `main` starts either a light run or a full run. A light run
+publishes the CI image, saves its environment, and scans the product images
+whose inputs changed. It skips the checks that already passed on the PR.
+Documentation, duplication, and CodeQL checks run in both cases.
+
+`scripts/ci/verify_main_tree.py` makes the choice from GitHub's own records.
+It selects a light run when all of these are true:
+
+- The push added one commit to the previous `main`, and GitHub links that
+  commit to one merged PR.
+- The new commit, the PR head, and the commit that the PR's `validate` job
+  checked out contain exactly the same files (the same Git tree).
+- On that PR head, the newest runs of CI, Dependency security, Observability
+  offline, and Container image security passed before the merge. These are the
+  workflows that a light run shortens. An older passing run does not count,
+  and a rerun counts from the time it restarted.
+- The PR is the only one ever opened from its branch, so the runs can only
+  belong to it.
+- The PR always targeted the same base branch. A stacked PR gets a full run,
+  because GitHub moves it to `main` when the PR below it merges.
+
+If the merge helper rebased the PR first, the PR head is the rebased commit.
+Only hosted runs on that commit count. PRs merged on the GitHub website
+follow the same rules.
+
+If a record is missing, unclear, or unavailable, everything runs. A full run
+after a merge is therefore not a failure. The `verify-main-tree` job log
+gives the reason. If that job itself fails, the push stays red until someone
+reruns the failed workflows.
+
+The nightly run always checks everything, including image builds and
+vulnerability scans, because new vulnerabilities can appear without a code
+change. To run the full CI workflow sooner, start it by hand on `main`. To run
+the local part of a full push, check out that commit, set `BASE_SHA` to the
+previous `main` commit, and run this command.
 
 ```sh
 CI_FULL_MAIN=true make ci-dev CI_DEV_EVENT=push CI_DEV_BASE="$BASE_SHA"
-python3 -B -m scripts.ci.ci_parity "$LOCAL_RECEIPT" --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT"
 ```
 
-To compare extracted artifacts offline, use `--hosted-dir "$ARTIFACT_DIR"`
-in place of `--run-id`. Keep each artifact's `receipt.json` in its own
-directory. The tool reads the manifest at the recorded commit, compares the
-source and environment identities and checks that every migrated Docker-free
-ID ran on both sides. The dispatcher records the shell argv, test suites,
-selected environment inputs and lock environment key at execution. Declared
-local command and suite variants are checked against their own manifest
-entries. The table lists hosted-only IDs separately. A failure on both
-sides appears as `local fail, hosted fail` and exits unsuccessfully. Keep
-receipts private and record a sanitized summary.
-
-Both sides record the published registry manifest digest. A local build of
-an unpublished recipe can still produce a receipt for readiness. An
-unpublished image or a receipt without recorded dispatch evidence triggers
-the full post-merge run.
-
-Before reducing post-merge CI, record two consecutive comparable `main`
-pushes on which every selected non-container ID passes locally and on hosted
-CI, with matching commit, tree, image key, environment key and lock digests
-for each pair. Coverage must include every selected non-container ID before
-the reduction. Also record a deliberately failing fixture tree that fails
-the same check on both sides. Cite this evidence in a separate change that
-makes each post-merge run verify the merge tree against the PR head tree
-tested at ready, then run only the light and `main`-only jobs. Keep the full
-graph on a nightly schedule, including image builds and vulnerability scans.
-Keep the hosted container lanes at ready for PRs that change Dockerfiles or
-image inputs.
-
-### Restore reduced post-merge CI
-
-The merge helper compares the passing local receipt for the approved tree
-and base with artifacts from the exact ready workflow attempts. GitHub's
-synthetic PR merge commit can have a different SHA for the same tree.
-Declared local command variants, hosted-only checks, and scope skips
-retain their manifest semantics.
-
-The verification script selects the reduced run only when
-`CI_RECEIPT_DIVERGENCE` is absent and the merged PR head has a successful
-`ci/receipt-parity` status bound to this squash and base. Merges from the
-GitHub UI, direct CLI merges, reverts and missing or failed parity evidence
-select the full CI, dependency audit, observability and image scan graph.
-Any value of the variable, including an empty value, selects the full graph.
-The tree proof runs in both modes.
-
-For each divergence, the helper appends the PR, head and differing checks
-to tracking Issue #975, then sets `CI_RECEIPT_DIVERGENCE` to the comment ID
-before squashing. The helper confirms the write and leaves the switch set
-on subsequent matching comparisons. A failed write holds the merge.
-Comparisons use the exact hosted run attempt. A partial rerun can leave
-receipts in an earlier attempt and trigger the full graph.
-
-After fixing the divergence, run the clear command from a worktree of the
-coordinator's shared clone. It takes the merge lock and checks the latest
-nightly or full push workflow results on the supplied current main SHA.
-For a push, it also checks Main push. It verifies that the required jobs
-ran, rechecks the main SHA and switch, and records the clear on the tracking
-Issue.
-
-```sh
-python3 scripts/ci/merge_pr.py --clear-divergence "$MAIN_SHA"
-```
+A light run trusts the hosted checks. It cannot tell whether a PR weakened
+those checks, so review changes to workflows and CI scripts closely.
 
 ### Format code
 
@@ -467,15 +436,13 @@ SHA from its JSON `head` field. The patch ID and changed paths have already
 been checked, so you can reuse the review. For any other head change, review
 the new head and run local CI before retrying with its SHA.
 
-The helper waits for the required hosted checks on the verified head,
-records any receipt divergence, pins the squash merge to that SHA, and
-confirms the merge tree. The JSON line
+The helper waits for the required hosted checks on the verified head, pins
+the squash merge to that SHA, and confirms the merge tree. The JSON line
 for each PR records `patch_id_before` and `patch_id_after` as they become
 available. It records the accepted `receipt_basis` as `head` when the helper
 checks a draft receipt or the ready head is already current. A ready PR
-rebased with the same change reports `base_only_rebase`. Produce a fresh
-local receipt for the new tree and base while hosted checks run. The helper
-looks up the receipt after the hosted run finishes.
+rebased with the same change reports `base_only_rebase`. It needs no new
+local receipt because the hosted checks run again on the rebased head.
 After merging, verify the closing references and the merge commit's workflow
 results. Check the results for that exact commit SHA and confirm the required
 workflows that run on `main` have passed.
@@ -543,10 +510,10 @@ build. Website tests and handbook edits alone do not rebuild the image.
 Changes to the scan workflow, scanner tools, scope rules, or exceptions
 trigger a full scan, as does an unavailable or untrusted diff.
 
-Pushes to `main`, the nightly run at 05:31 UTC, and manual runs scan all 14
-images. Same-repository PRs upload empty SARIF entries for skipped categories
-using their existing category IDs, including the reranker shards. A full
-scan publishes its actual findings. See the
+Full runs on `main`, scheduled runs, and manual runs scan all 14 images.
+Same-repository PRs upload empty SARIF entries for skipped categories using
+their existing category IDs, including the reranker shards. A full scan
+publishes its actual findings. See the
 [GitHub SARIF category documentation](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file#uploading-more-than-one-sarif-file-for-a-commit).
 
 The extractor build retries Maven connection errors and checksum failures

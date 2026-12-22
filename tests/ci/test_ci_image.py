@@ -298,9 +298,7 @@ def test_workflow_registry_step(tmp_path, pull, may_push, expected):
     else:
         assert result.returncode == 0, result.stderr
         digest = "sha256:" + "b" * 64
-        assert (
-            output.read_text() == f"image={image}@{digest}\ndigest={digest}\n"
-        )
+        assert output.read_text() == f"image={image}@{digest}\n"
 
 
 @pytest.mark.parametrize(

@@ -5,8 +5,6 @@
 # differ. The same runner executes the chosen command in both environments.
 # scope defaults to the workflow's event/path selector. Matrix scopes expand
 # against the selected image inventory. needs lists offline artifact producers.
-# hosted_events lists events allowed by hosted job or step conditions.
-# hosted_event_guard = "job" allows the hosted receipt to omit an excluded job.
 # hosted explains checks that need services, platform actions or job data.
 # suites lists required runner/suite records. local.suites can override it.
 # coverage_exclusions lists exact hosted-only lines by source path and blob.
@@ -109,7 +107,6 @@ step = "Report catalog recipe changes"
 command = "bash -e scripts/ci/report-catalog-recipe.sh"
 container = false
 scope = "pull_request"
-hosted_events = ["pull_request"]
 local = { command = "python3 -I -S -B scripts/ci/catalog_summary.py" }
 
 [jobs.catalog-recipe]
@@ -120,7 +117,6 @@ step = "Verify the catalog recipe version and sample"
 command = "python3 -B -m scripts.ci.catalog_summary --check"
 container = false
 scope = "pull_request"
-hosted_events = ["pull_request"]
 
 [jobs.public-diff]
 environment = "ci-image"
@@ -130,7 +126,6 @@ step = "Scan public text in added PR lines"
 command = "make static-public-diff"
 container = false
 scope = "pull_request"
-hosted_events = ["pull_request"]
 
 [jobs.core-source]
 environment = "ci-image"
@@ -285,8 +280,6 @@ step = "Measure CPU-only checkout tests"
 command = "bash scripts/ci/collect-python-coverage.sh"
 container = false
 scope = "pull_request"
-hosted_events = ["pull_request"]
-hosted_event_guard = "job"
 profile = "coverage-report"
 
 [jobs.python-coverage]
@@ -297,8 +290,6 @@ step = "Publish total and changed-line coverage"
 command = "bash scripts/ci/report-python-coverage.sh"
 container = false
 scope = "pull_request"
-hosted_events = ["pull_request"]
-hosted_event_guard = "job"
 profile = "coverage-report"
 needs = [
   "core-unit",
@@ -592,8 +583,6 @@ job = "report"
 step = "Update the rolling exception review"
 command = "/usr/bin/python3 -B -m scripts.ci.exception_report"
 container = false
-hosted_events = ["schedule"]
-hosted_event_guard = "job"
 hosted = "Scheduled GitHub issue update"
 
 [jobs.verify-main-tree]

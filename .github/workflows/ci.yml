@@ -60,7 +60,6 @@ jobs:
     steps:
       - &checkout-ci-image-source
         name: Check out exact source
-        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -81,7 +80,6 @@ jobs:
         name: Provision or link the lock environment
         env:
           ENV_CACHE_HIT: ${{ steps.ci-env-cache.outputs.cache-hit }}
-          CI_ENVIRONMENT_KEY: ${{ needs.prepare-ci-image.outputs.environment_key }}
         run: bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
       - &save-ci-env
         name: Save the lock environment on main
@@ -107,24 +105,6 @@ jobs:
       - name: Check Python types and baseline
         id: python-types
         run: bash scripts/ci/ci.sh python-types
-      - &write-ci-receipt
-        name: Write CI receipt
-        id: receipt
-        if: "!cancelled() && steps.checkout.outcome == 'success'"
-        env:
-          CI_COMPARISON_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CI_IMAGE_DIGEST: ${{ needs.prepare-ci-image.outputs.digest }}
-          CI_ENVIRONMENT_KEY: ${{ needs.prepare-ci-image.outputs.environment_key }}
-          CI_STEP_RESULTS: ${{ toJSON(steps) }}
-        run: python3 -B -m scripts.ci.ci_image_receipt
-      - &upload-ci-receipt
-        name: Upload CI receipt
-        if: "!cancelled() && steps.receipt.outcome == 'success'"
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ci-receipt-${{ github.job }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ci-receipt/receipt.json
-          if-no-files-found: error
 
   web-static:
     needs: prepare-ci-image
@@ -141,8 +121,6 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh web-static
-      - *write-ci-receipt
-      - *upload-ci-receipt
 
   image-policy:
     needs: prepare-ci-image
@@ -170,8 +148,6 @@ jobs:
       - name: Lint the k3s chart
         id: k3s-lint
         run: bash scripts/ci/ci.sh k3s-lint
-      - *write-ci-receipt
-      - *upload-ci-receipt
 
   k3s-offline:
     needs: prepare-ci-image
@@ -187,8 +163,6 @@ jobs:
         id: k3s-fixtures
         shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh {0}
         run: bash scripts/ci/ci.sh k3s-fixtures
-      - *write-ci-receipt
-      - *upload-ci-receipt
 
   core-source:
     if: github.event.pull_request.draft != true
@@ -246,8 +220,6 @@ jobs:
       - name: Scan selected history and verify source packaging
         id: core-source
         run: bash scripts/ci/ci.sh core-source
-      - *write-ci-receipt
-      - *upload-ci-receipt
 
   core-host:
     needs: &source-and-image [core-source, prepare-ci-image]
@@ -321,8 +293,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
-      - *write-ci-receipt
-      - *upload-ci-receipt
 
   core-host-contracts:
     needs: *source-and-image
@@ -351,8 +321,6 @@ jobs:
         env: *core-coverage
         run: bash scripts/ci/ci.sh core-host-runtime
       - *upload-python-coverage
-      - *write-ci-receipt
-      - *upload-ci-receipt
 
   core-host-docker:
     needs: [core-source]
@@ -479,8 +447,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
-      - *write-ci-receipt
-      - *upload-ci-receipt
 
   validate:
     # Keep the required check pending until the full run.
@@ -545,8 +511,6 @@ jobs:
           EXPECTED_SHA: ${{ steps.source.outputs.sha }}
           EXPECTED_TREE: ${{ steps.source.outputs.tree }}
         run: bash scripts/ci/ci.sh validate
-      - *write-ci-receipt
-      - *upload-ci-receipt
       - name: Reject cancelled workflow
         if: cancelled()
         run: exit 1
@@ -935,14 +899,10 @@ jobs:
           EXPECTED_SHA: ${{ steps.source.outputs.sha }}
           EXPECTED_TREE: ${{ steps.source.outputs.tree }}
         run: bash scripts/ci/ci.sh private-website
-      - *write-ci-receipt
-      - *upload-ci-receipt
       - name: Reject cancelled workflow
         if: cancelled()
         run: exit 1
 
   main-mode:
-    permissions: {actions: read, contents: read, pull-requests: read, statuses: read}
+    permissions: {actions: read, contents: read, pull-requests: read}
     uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
-    with:
-      divergence-set: ${{ contains(toJSON(vars), '"CI_RECEIPT_DIVERGENCE":') }}

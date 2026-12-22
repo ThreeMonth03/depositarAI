@@ -28,7 +28,6 @@ updates:
       - /
       - /.github/actions/checkout-tests
       - /.github/actions/ci-image-env
-      - /.github/actions/ci-image-receipt
     schedule:
       interval: monthly
     cooldown:

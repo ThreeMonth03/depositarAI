@@ -22,19 +22,14 @@ concurrency:
 
 jobs:
   main-mode:
-    permissions: {actions: read, contents: read, pull-requests: read, statuses: read}
+    permissions: {actions: read, contents: read, pull-requests: read}
     uses: ./.github/workflows/verify-main-tree.yml # zizmor: ignore[self-repository]
-    with:
-      divergence-set: ${{ contains(toJSON(vars), '"CI_RECEIPT_DIVERGENCE":') }}
 
   python-audit:
     if: github.event.pull_request.draft != true
     name: Python lock audit
     needs: prepare-ci-image
     runs-on: ubuntu-24.04
-    env:
-      CI_IMAGE_DIGEST: ${{ needs.prepare-ci-image.outputs.digest }}
-      CI_ENVIRONMENT_KEY: ${{ needs.prepare-ci-image.outputs.environment_key }}
     timeout-minutes: 15
     container:
       image: ${{ needs.prepare-ci-image.outputs.image }} # zizmor: ignore[unpinned-images]
@@ -45,8 +40,7 @@ jobs:
       env:
         CI_ENV: /opt/ci-env
     steps:
-      - id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -57,10 +51,6 @@ jobs:
       - name: Audit the locked Python versions
         id: python-audit
         run: bash scripts/ci/ci.sh python-audit
-
-      - uses: ./.github/actions/ci-image-receipt # zizmor: ignore[self-repository]
-        if: "!cancelled() && steps.checkout.outcome == 'success'"
-        with: {step-results: '${{ toJSON(steps) }}'}
 
   dependency-review:
     name: Dependency Review

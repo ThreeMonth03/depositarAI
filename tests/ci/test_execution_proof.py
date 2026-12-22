@@ -17,36 +17,22 @@ ROOT = repository_root()
 RUNNERS = ("pytest", "unittest", "node", "playwright")
 
 
-@pytest.mark.parametrize(
-    "offline", [False, True], ids=["readonly_runner_temp", "offline"]
-)
 def test_dispatch_runs_the_arguments_recorded_in_the_receipt(
-    monkeypatch, tmp_path, offline
+    monkeypatch, tmp_path
 ):
     local = {
         "command": "make test SUITE=fixture",
         "suites": ["pytest/fixture"],
     }
     job = {"command": "make test", "local": local}
-    if not offline:
-        job["environment"] = "ci-image"
-    if offline:
-        monkeypatch.setenv("CI_INVOCATION_DIR", str(tmp_path))
-        folder = tmp_path
-    else:
-        runner_temp = tmp_path / "runner-temp"
-        runner_temp.mkdir(mode=0o555)
-        folder = tmp_path / "ci-runtime" / "ci-invocations"
-        monkeypatch.setattr(ci_invocation, "HOSTED_INVOCATION_DIR", folder)
-        monkeypatch.delenv("CI_INVOCATION_DIR", raising=False)
-        monkeypatch.setenv("GITHUB_ACTIONS", "true")
-        monkeypatch.setenv("RUNNER_TEMP", str(runner_temp))
+    monkeypatch.setenv("CI_INVOCATION_DIR", str(tmp_path))
     monkeypatch.setenv("SUITE", "fixture-override")
     monkeypatch.setenv("CI_ENVIRONMENT_KEY", "loaded-key")
     monkeypatch.setattr(ci_job, "manifest", lambda _: {"fixture": job})
 
     def run(argv, suites):
-        record = ci_invocation.read_invocation(folder, "fixture")["invocation"]
+        evidence = ci_invocation.read_invocation(tmp_path, "fixture")
+        record = evidence["invocation"]
         assert record["argv"] == argv
         assert record["suites"] == suites
         assert record["inputs"]["SUITE"] == "fixture-override"
@@ -54,10 +40,7 @@ def test_dispatch_runs_the_arguments_recorded_in_the_receipt(
         return 0
 
     monkeypatch.setattr(ci_job, "run_job", run)
-    monkeypatch.setattr(
-        ci_job.os, "execvp", lambda _shell, argv: run(argv, [])
-    )
-    assert ci_job.run(Namespace(id="fixture", local=offline)) == 0
+    assert ci_job.run(Namespace(id="fixture", local=True)) == 0
 
 
 @pytest.fixture(params=RUNNERS)
