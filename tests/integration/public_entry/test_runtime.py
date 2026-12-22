@@ -327,19 +327,24 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
                 "NVIDIA_VISIBLE_DEVICES": "void",
             },
         }
+        fixture_mount = {
+            "type": "bind",
+            "source": str(root),
+            "target": "/fixture",
+            "read_only": True,
+        }
+        # The fixture server and probe run from the checkout's test tree.
         mounts = [
-            {
-                "type": "bind",
-                "source": str(ROOT / "search"),
-                "target": "/app/search",
-                "read_only": True,
-            },
-            {
-                "type": "bind",
-                "source": str(root),
-                "target": "/fixture",
-                "read_only": True,
-            },
+            *(
+                {
+                    "type": "bind",
+                    "source": str(ROOT / package),
+                    "target": f"/app/{package}",
+                    "read_only": True,
+                }
+                for package in ("search", "tests")
+            ),
+            fixture_mount,
         ]
         services["fixture"] = {
             **common,
@@ -485,7 +490,7 @@ http {
         services["tls-front"] = {
             **common,
             "image": images["nginx"],
-            "volumes": [mounts[1]],
+            "volumes": [fixture_mount],
             "entrypoint": [
                 "nginx",
                 "-c",

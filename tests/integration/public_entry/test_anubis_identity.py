@@ -516,6 +516,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             "volumes": [
                 f"{root}:/fixture:ro",
                 f"{runtime_fixture.ROOT / 'search'}:/app/search:ro",
+                f"{runtime_fixture.ROOT / 'tests'}:/app/tests:ro",
             ],
             "entrypoint": [
                 "python",
