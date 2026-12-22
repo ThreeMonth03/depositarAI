@@ -62,6 +62,7 @@ from .wording import (
     YEAR_PART,
     YEARLESS,
     bound_noun,
+    era_forms,
     kept_fields,
     lifted_fields,
     lifts_value,
@@ -210,6 +211,7 @@ def _with_civil_dates(query, context, year):
     """
     unchanged = query, range(len(query))
     text, origin = _rewritten(*unchanged, sorted(plain_forms(query)))
+    text, origin = _rewritten(text, origin, era_forms(text, _YEARS))
     text, origin = _rewritten(text, origin, _civil_forms(text, context, year))
     if len(text) > MAX_QUERY_CHARS:
         return unchanged

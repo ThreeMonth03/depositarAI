@@ -7,11 +7,16 @@ import re
 from collections.abc import Iterator
 from typing import Literal
 
-from ..calendar_masking import DATE_CLAUSE
+from ..calendar_masking import DATE_CLAUSE, without_titles
 from ..calendar_ranges import _MONTH_WORD
 from ..check.language_cues import _LANGUAGE_CONDITION
 from ..choice_grounding import _RETAIN_CONDITIONS
-from ..civil_dates import _RANGE_LINK, _YEAR_PART, stated_years
+from ..civil_dates import (
+    _RANGE_LINK,
+    _YEAR_PART,
+    _resolve_short_years,
+    stated_years,
+)
 from ..cues import _LATEST
 from ..file_edits import format_word_values
 from ..file_grounding import (
@@ -39,6 +44,10 @@ _NAMED_YEAR = r"(?:(?:last|this)\s+year|(?:19|20)\d\d)"
 _PAST = (
     r"\b(?:past|last|previous|preceding|prior|trailing|within)\s+(?:the\s+)?"
 )
+_ROC_YEAR = re.compile(r"(?<![\d國国])(?<![國国]\s)1\d\d(?!\d)")
+_ROC_RANGE_START = re.compile(
+    rf"{_ROC_YEAR.pattern}(?:{_RANGE_LINK.pattern})$", re.I
+)
 # Each wording has a plain form that the shared readers know.
 _PLAIN_FORMS = tuple(
     (re.compile(pattern, re.I), form)
@@ -61,6 +70,8 @@ _PLAIN_FORMS = tuple(
         (r"\bpast\s+(?P<unit>year|month)\b", r"past 1 \g<unit>"),
         (r"\b(?:past|last)\s+decade\b", "past 10 years"),
         ("大前年", "三年前"),
+        # 那2016年呢 opens with a particle; 那3年 is a duration.
+        (r"(?<!\w)那(?:[麼么])?(?=\s*[0-9]{3,4}\s*[年/-])", ","),
         # After a written day, the week before it needs no clock.
         (r"(?<![\d日號号])(?<![\d日號号]\s)前\s*[一1]\s*[週周]", "上週"),
         (rf"(?<=[年度前])[\s的(]+(?={YEARLESS.pattern})", " "),
@@ -302,6 +313,21 @@ def plain_forms(query):
                 start < last and first < end for first, last in years
             ):
                 yield (start, end), match.expand(form)
+
+
+def era_forms(query, years):
+    """Yield each year such as 113年 that only the ROC calendar explains.
+
+    With fewer than three digits, 30年 is more often a duration.
+    """
+    inferred, _ = _resolve_short_years(
+        without_titles(query), None, (years[0], years[-1])
+    )
+    for start, _ in inferred:
+        if _ROC_YEAR.match(query, start):
+            if first := _ROC_RANGE_START.search(query[:start]):
+                yield (first.start(), first.start() + 1), "民國1"
+            yield (start, start + 1), "民國1"
 
 
 def bound_noun(before, after):
