@@ -29,7 +29,6 @@
 | 純查詢文字正規化與輸入／結果數限額 | `search.catalog.query` |
 | Catalog 向量與 query 共用的 embedding 模型身分 | `search.catalog.embedding` |
 | 匯入與向量工作 | `search.catalog.importer`、`vectors`、`journal` |
-| Catalog 命令及 stdout 驗證 | `search.operations.catalog.commands` |
 | Metadata／catalog 私有收據 IO | `search.operations.metadata.storage` |
 
 跨 domain 使用明確的 module import。`__init__.py` 保持輕量，不在 import 時讀

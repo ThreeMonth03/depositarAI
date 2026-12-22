@@ -330,21 +330,6 @@ def _verify(client, bundle, index, root, fd, password, user, *, created):
     return _proof(bundle, index, evidence, user, created=created)
 
 
-def verify_access(client, bundle, index, private_root):
-    """Verify a completed binding and permissions without rotating or
-    provisioning."""
-    expected = _binding(bundle, index)
-    root = Path(private_root)
-    fd = private_io.open_directory(root)
-    try:
-        password = _local(fd, root, expected, require_complete=True)
-        return _verify(
-            client, bundle, index, root, fd, password, USER, created=False
-        )
-    finally:
-        os.close(fd)
-
-
 def provision_access(client, bundle, index, private_root, *, scoped=False):
     """Create one query identity, or verify an exact completed no-op rerun.
 

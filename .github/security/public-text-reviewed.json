@@ -47,13 +47,6 @@
         "5395ab63dd1b6e731248322599d04f3e064c21d4fde860295ebb064bcbda0a73"
       ]
     },
-    "search/operations/catalog/connection.py": {
-      "private_ipv4": [
-        "199a11ad6f21b6194566bb6e0d2a454a1e12b486a05e2c2fc0aa122d4946bcd9",
-        "2bac50d574b201c419745bd8191fbd80bbcdac441da771309fe531fe9ca46b0d",
-        "4d06e2810ff1fdefd8d8a369f27e1f9bb49549242d8149c785b38f834b8d7081"
-      ]
-    },
     "search/operations/catalog/transport.py": {
       "private_ipv4": [
         "c7a5f653789125bc4f6df038fee58a1305d628b50f8c3f5cac94a2325e26c20b"
@@ -353,11 +346,6 @@
     "tests/catalog/test_existing_service.py": {
       "private_ipv4": [
         "8053410563f4184e6e6d398d313e23125d8e7b1ff2df7bf2daf7b391f6e5b8d6"
-      ]
-    },
-    "tests/catalog/test_reuse.py": {
-      "private_ipv4": [
-        "c8fde44c5a50903ed1bbeab310300b4eb3534ecfa7d6790f492afc261e04cebe"
       ]
     },
     "tests/catalog/test_transport.py": {

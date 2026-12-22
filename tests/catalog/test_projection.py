@@ -385,7 +385,7 @@ class CatalogResourceProjectionTests(unittest.TestCase):
                     projection.ProjectionError, "resource_context_changed"
                 ),
             ):
-                projection.verify_projection(client, self.bundle, INDEX)
+                projection.verify_vectors(client, self.bundle, INDEX)
             self.assertTrue(
                 all(
                     method == "GET" or path.endswith("/_search")
@@ -410,7 +410,7 @@ class CatalogProjectionTests(unittest.TestCase):
         self.client = ProjectionClient(self.bundle, projected=True)
 
     def provision(self):
-        return projection.verify_projection(self.client, self.bundle, INDEX)
+        return projection.verify_vectors(self.client, self.bundle, INDEX)
 
     def writes(self):
         return [
@@ -419,29 +419,14 @@ class CatalogProjectionTests(unittest.TestCase):
             if method == "PUT" or path.endswith("/_bulk")
         ]
 
-    def test_verified_repeat_never_rewrites_mapping_or_projection(self):
-        first = self.provision()
-        self.client.calls.clear()
-        second = self.provision()
-        self.assertEqual([], self.writes())
-        self.assertEqual(0, second["projection_updated_count"])
-        self.assertEqual(first["vectors_sha256"], second["vectors_sha256"])
-
     def test_doc_order_changes_between_pages_do_not_change_complete_scans(
         self,
     ):
         self.assertGreater(len(self.bundle.documents), projection.PAGE_SIZE)
         self.client.reorder_between_pages = True
         before = projection.verify_vectors(self.client, self.bundle)
-        projected = self.provision()
-        final = projection.verify_projection(self.client, self.bundle, INDEX)
         after = projection.verify_vectors(self.client, self.bundle, INDEX)
         self.assertEqual(before, after)
-        self.assertEqual(
-            {**projected, "projection_updated_count": 0},
-            final,
-        )
-        self.assertEqual(0, projected["projection_updated_count"])
         searches = [
             payload
             for _, path, payload, _ in self.client.calls
@@ -471,19 +456,7 @@ class CatalogProjectionTests(unittest.TestCase):
                 self.client.mapping[INDEX]["mappings"]["properties"][
                     "url"
                 ].update(options)
-                before = projection.verify_vectors(self.client, self.bundle)
-                first = self.provision()
-                self.client.calls.clear()
-                final = projection.verify_projection(
-                    self.client, self.bundle, INDEX
-                )
-                after = projection.verify_vectors(
-                    self.client, self.bundle, INDEX
-                )
-                self.assertEqual(before, after)
-                self.assertEqual(
-                    {**first, "projection_updated_count": 0}, final
-                )
+                self.assertEqual("ready", self.provision()["status"])
                 self.assertEqual([], self.writes())
 
     def test_unsortable_normalized_or_clipped_url_mapping_fails_before_writes(
@@ -529,9 +502,6 @@ class CatalogProjectionTests(unittest.TestCase):
                         self.client, self.bundle
                     ),
                     self.provision,
-                    lambda: projection.verify_projection(
-                        self.client, self.bundle, INDEX
-                    ),
                 ):
                     with self.assertRaisesRegex(
                         projection.ProjectionError,
@@ -618,23 +588,7 @@ class CatalogProjectionTests(unittest.TestCase):
                 self.client.mapping_fault = server_mapping
                 first = self.provision()
                 self.assertEqual("ready", first["status"])
-                self.assertEqual(0, first["projection_updated_count"])
-                self.client.calls.clear()
-                repeated = self.provision()
-                verified = projection.verify_projection(
-                    self.client, self.bundle, INDEX
-                )
-                vectors = projection.verify_vectors(
-                    self.client, self.bundle, INDEX
-                )
-                self.assertEqual(0, repeated["projection_updated_count"])
-                self.assertEqual(0, verified["projection_updated_count"])
                 self.assertEqual([], self.writes())
-                for report in (repeated, verified, vectors):
-                    self.assertEqual("ready", report["status"])
-                    self.assertEqual(
-                        first["vectors_sha256"], report["vectors_sha256"]
-                    )
 
     def test_existing_null_or_nonobject_condition_mapping_fails_before_writes(
         self,
@@ -651,21 +605,6 @@ class CatalogProjectionTests(unittest.TestCase):
                 ):
                     self.provision()
                 self.assertEqual([], self.writes())
-
-    def test_readonly_verify_requires_projection_and_issues_no_writes(self):
-        self.client = ProjectionClient(self.bundle)
-        with self.assertRaises(projection.ProjectionError):
-            projection.verify_projection(self.client, self.bundle, INDEX)
-        self.client = ProjectionClient(self.bundle, projected=True)
-        self.client.calls.clear()
-        projection.verify_projection(self.client, self.bundle, INDEX)
-        self.assertEqual([], self.writes())
-        self.assertTrue(
-            all(
-                path.endswith(("/_mapping", "/_search"))
-                for _, path, _, _ in self.client.calls
-            )
-        )
 
     def test_mapping_rejects_alias_fanout_wrong_dimensions_and_unknown_engine(
         self,
@@ -795,14 +734,14 @@ class CatalogProjectionTests(unittest.TestCase):
                 raise OSError("administrator-password-and-remote-body")
 
         with self.assertRaises(projection.ProjectionError) as error:
-            projection.verify_projection(Broken(), self.bundle, INDEX)
+            projection.verify_vectors(Broken(), self.bundle, INDEX)
         self.assertNotIn("administrator-password", str(error.exception))
         self.assertTrue(error.exception.__suppress_context__)
 
     def test_document_limit_is_checked_before_transport(self):
         bundle = replace(self.bundle, documents=self.bundle.documents * 100)
         with self.assertRaises(projection.ProjectionError):
-            projection.verify_projection(self.client, bundle, INDEX)
+            projection.verify_vectors(self.client, bundle, INDEX)
         self.assertEqual([], self.client.calls)
 
     def test_no_legacy_4000_result_cap(self):
@@ -811,8 +750,7 @@ class CatalogProjectionTests(unittest.TestCase):
         ) as temporary:
             bundle = make_bundle(Path(temporary), count=4001)
             client = ProjectionClient(bundle, projected=True)
-            report = projection.verify_projection(client, bundle, INDEX)
-        self.assertEqual(4001, report["document_count"])
+            report = projection.verify_vectors(client, bundle, INDEX)
         self.assertEqual(4001, report["document_count"])
         self.assertTrue(
             any(

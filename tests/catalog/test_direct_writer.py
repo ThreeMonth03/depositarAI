@@ -1,9 +1,7 @@
 """Exercise the direct schema, chunking, and interrupted bulk readback."""
 
-import io
 import json
 import os
-import runpy
 import subprocess
 import sys
 import tempfile
@@ -11,7 +9,6 @@ import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from search.api.retrieval.index import IndexClient
@@ -19,7 +16,6 @@ from search.catalog import embedding, spatial
 from search.catalog.index_name import catalog_index, valid_catalog_index
 from search.operations.catalog import (
     chunks,
-    embedding_probe,
     execution,
     projection,
     reuse,
@@ -177,11 +173,11 @@ class WriterTests(unittest.TestCase):
         self.index = Index(self.bundle)
         self.inputs = []
 
-    def test_compose_wall_budget_includes_donor_discovery(self):
+    def test_wall_budget_includes_reading_the_routed_vectors(self):
         context = {
             "root": self.intents.parent,
             "bundle": self.bundle,
-            "compose": {},
+            "service": {"bootstrap": True, "allow_routed_bootstrap": True},
         }
         clock = Mock()
         clock.monotonic.return_value = 1000
@@ -190,7 +186,7 @@ class WriterTests(unittest.TestCase):
             clock.monotonic.return_value += 50
             return "fixture-admin", b"fixture-ca"
 
-        def discover_donor(_context):
+        def read_routed(*_args):
             clock.monotonic.return_value += 200
             return Mock()
 
@@ -200,18 +196,19 @@ class WriterTests(unittest.TestCase):
 
         with (
             patch.object(vectors, "time", clock),
-            patch.object(vectors, "_inputs", return_value={}),
+            patch.object(vectors, "_inputs", return_value={"index": ""}),
             patch.object(
                 vectors, "_direct_gate", side_effect=FileNotFoundError
             ),
-            patch.object(execution, "require_runtime", return_value=({}, {})),
-            patch.object(vectors.connection, "peers", return_value={}),
             patch.object(vectors.connection, "materials", load_materials),
-            patch.object(reuse, "donor_lookup", discover_donor),
+            patch.object(vectors, "OpenSearchClient"),
+            patch.object(vectors, "_donor", read_routed),
+            patch.object(vectors, "_admit", return_value=0),
+            patch.object(vectors, "_blocked", return_value=False),
             patch.object(writer, "slot_embedding"),
             patch.object(writer, "write_documents", write_documents),
         ):
-            report = vectors._build(context, 1, 2400, None)
+            report = vectors._build(context, 2400, None)
         self.assertEqual("checkpoint", report["status"])
 
     def test_writer_requires_a_recorded_identity_to_match_its_configuration(
@@ -368,58 +365,17 @@ class WriterTests(unittest.TestCase):
         self.assertEqual("10009", first[county])
         self.assertNotIn(county, second)
         client = IndexProxy(self.index)
-        projection.verify_projection(client, self.bundle, self.index.index)
+        projection.verify_vectors(client, self.bundle, self.index.index)
         del first[county]
         with self.assertRaisesRegex(projection.ProjectionError, "county"):
-            projection.verify_projection(client, self.bundle, self.index.index)
+            projection.verify_vectors(client, self.bundle, self.index.index)
         first[county] = "10013"
         with self.assertRaisesRegex(projection.ProjectionError, "county"):
-            projection.verify_projection(client, self.bundle, self.index.index)
+            projection.verify_vectors(client, self.bundle, self.index.index)
         first[county] = "10009"
         second[county] = "10009"
         with self.assertRaisesRegex(projection.ProjectionError, "county"):
-            projection.verify_projection(client, self.bundle, self.index.index)
-
-    def test_donor_requires_ordered_chunk_equality(self):
-        row = self.bundle.documents[0]
-        original = row["content"]
-        entry = {
-            "dataset_id": row["dataset_id"],
-            "record_sha256": "b" * 64,
-            "content_sha256": reuse._content_sha256(original),
-        }
-        sources = [
-            {
-                "exported": Path("/unused/vector-cache"),
-                "manifest": {"entries": [entry]},
-                "titles": {row["dataset_id"]: row["title"]},
-            }
-        ]
-        context = {
-            "bundle": self.bundle,
-            "compose": {
-                "services": {
-                    "ollama-embedding": {
-                        "image": "fixture",
-                        "environment": {},
-                    },
-                }
-            },
-        }
-        native = {
-            "content": [original],
-            "content_chunk_vector": [{"vector": VECTOR}],
-        }
-        with (
-            patch.object(reuse, "_sources", return_value=sources),
-            patch.object(reuse, "_load_record", return_value=native),
-        ):
-            lookup = reuse.donor_lookup(context)
-            identifier = row["dataset_id"]
-            self.assertIsNone(lookup(identifier, [original[:1], original[1:]]))
-            self.assertEqual(
-                native["content_chunk_vector"], lookup(identifier, [original])
-            )
+            projection.verify_vectors(client, self.bundle, self.index.index)
 
 
 class IndexProxy:
@@ -507,82 +463,6 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mget_source_invalid"):
             list(writer._existing(client, "index", ["id"]))
 
-    def test_running_legacy_receipt_must_match_the_terminal_checkpoint(self):
-        identity = {"bundle_id": "a" * 64, "manifest_sha256": "b" * 64}
-        recipe, image, state = "c" * 64, "sha256:" + "d" * 64, "e" * 64
-        bound = {
-            **identity,
-            "recipe_sha256": recipe,
-            "run_id": "f" * 32,
-        }
-        terminal = {
-            **bound,
-            "status": "completed",
-            "pass_number": 1,
-            "admin_image_id": image,
-            "helper_removed_verified": True,
-            "expected_before_state_sha256": None,
-            "result": {
-                **bound,
-                "status": "complete-clean",
-                "done_count": 1,
-                "pending_count": 0,
-                "document_count": 1,
-                "after_state_sha256": state,
-            },
-        }
-        vectors._verify_legacy_passes(
-            [terminal], terminal, identity, recipe, image, state, 1
-        )
-        terminal["result"]["recipe_sha256"] = "0" * 64
-        with self.assertRaisesRegex(
-            vectors.RuntimeError, "completion_evidence_missing"
-        ):
-            vectors._verify_legacy_passes(
-                [terminal], terminal, identity, recipe, image, state, 1
-            )
-
-    def test_legacy_donor_requires_the_pinned_release_and_document_request(
-        self,
-    ):
-        profile = reuse._direct_profile(
-            {
-                "services": {
-                    "ollama-embedding": {
-                        "image": "ollama",
-                        "environment": {
-                            "DEPOSITAR_EMBEDDING_MODEL": reuse.LEGACY_MODEL
-                        },
-                    }
-                },
-            }
-        )
-        option = "-Dfess.system.content_chunker.embedding.ollama."
-        legacy = {
-            **profile,
-            "schema_version": 1,
-            "fess_sources": reuse.LEGACY_SOURCES,
-            "fess_build_arguments": reuse.LEGACY_BUILD_ARGUMENTS,
-            "fess_environment": {
-                "FESS_PLUGINS": "",
-                "FESS_JAVA_OPTS": " ".join(
-                    option + setting
-                    for setting in (
-                        "document.prefix=",
-                        "query.prefix=",
-                        "model=" + reuse.LEGACY_MODEL,
-                        "api.url=http://127.0.0.1:11434",
-                    )
-                ),
-            },
-        }
-        self.assertTrue(reuse._compatible_profile(profile, legacy))
-        self.assertFalse(
-            reuse._compatible_profile(
-                profile, {**legacy, "fess_build_arguments": {}}
-            )
-        )
-
     def test_exact_names_bind_bundle_and_legacy_names_remain_readable(self):
         bundle = "a" * 64
         self.assertTrue(valid_catalog_index(catalog_index(bundle), bundle))
@@ -607,71 +487,8 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(text, "".join(actual))
             self.assertEqual(lengths, list(map(len, actual)))
 
-    def test_loopback_probe_handles_get_post_and_read_limits(self):
-        for body, status, data, expected in (
-            (b"", 200, b"reply", "GET"),
-            (b"{}", 200, b"reply", "POST"),
-            (b"{}", 503, b"upstream failure", None),
-            (b"{}", 200, b"x" * (2 * 1024**2 + 1), None),
-            (b"x" * (2 * 1024**2 + 1), 200, b"", None),
-        ):
-            received = io.BytesIO()
-            with (
-                self.subTest(size=len(body), status=status, method=expected),
-                patch.object(
-                    sys, "stdin", SimpleNamespace(buffer=io.BytesIO(body))
-                ),
-                patch.object(sys, "stdout", SimpleNamespace(buffer=received)),
-                patch.object(
-                    embedding_probe.http.client, "HTTPConnection"
-                ) as connect,
-            ):
-                client = connect.return_value
-                reply = client.getresponse.return_value
-                reply.status, reply.read.return_value = status, data
-                if expected is None:
-                    with self.assertRaises(SystemExit):
-                        embedding_probe.main("/api/tags", 3)
-                    self.assertEqual(b"", received.getvalue())
-                else:
-                    embedding_probe.main("/api/tags", 3)
-                    connect.assert_called_once_with(
-                        "127.0.0.1", 11434, timeout=3
-                    )
-                    client.request.assert_called_once_with(
-                        expected,
-                        "/api/tags",
-                        body or None,
-                        {"Content-Type": "application/json"},
-                    )
-                    self.assertEqual(data, received.getvalue())
-
-    def test_loopback_probe_entry_point_passes_path_and_timeout(self):
-        script = Path(embedding_probe.__file__)
-        received = io.BytesIO()
-        with (
-            patch.object(sys, "argv", [str(script), "/api/tags", "0.25"]),
-            patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO())),
-            patch.object(sys, "stdout", SimpleNamespace(buffer=received)),
-            patch.object(
-                embedding_probe.http.client, "HTTPConnection"
-            ) as connect,
-        ):
-            client = connect.return_value
-            reply = client.getresponse.return_value
-            reply.status, reply.read.return_value = 200, b"{}"
-            runpy.run_path(str(script), run_name="__main__")
-
-        connect.assert_called_once_with("127.0.0.1", 11434, timeout=0.25)
-        client.request.assert_called_once_with(
-            "GET", "/api/tags", None, {"Content-Type": "application/json"}
-        )
-        self.assertEqual(b"{}", received.getvalue())
-
     def test_document_writer_and_query_api_share_embedding_contract(self):
         calls = []
-
-        container = "a" * 64
 
         def respond(path, payload):
             calls.append((path, payload))
@@ -688,18 +505,13 @@ class ContractTests(unittest.TestCase):
                 else {"model": embedding.MODEL, "embeddings": [VECTOR]}
             )
 
-        def runner(argv, *, timeout, input_text):
-            self.assertEqual(["docker", "exec", "-i", container], argv[:4])
-            self.assertIn('"127.0.0.1", 11434', argv[-3])
+        def post(_transport, url, payload, *, timeout):
             self.assertLessEqual(timeout, 180)
-            payload = json.loads(input_text) if input_text else None
-            body = respond(argv[-2], payload)
-            return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
+            return respond(url.removeprefix("http://127.0.0.1:11434"), payload)
 
+        self.enterContext(patch.object(embedding, "json_request", post))
         embed = writer.slot_embedding(
-            {"runner": runner, "compose": {}},
-            {"container_ids": {"opensearch-search": container}},
-            time.monotonic() + 200,
+            {"service": {}, "compose": {}}, time.monotonic() + 200
         )
         fields = {"dataset_id": "fixture", "title": "水質"}
         documents = list(
@@ -782,7 +594,6 @@ class ContractTests(unittest.TestCase):
         )
         client.embedding_transport = object()
         for expected, mismatched in ((a, c1), (c1, a)):
-            self.assertFalse(reuse._compatible_profile(expected, mismatched))
             manifest = expected["model_manifest_sha256"]
             tags = {
                 "models": [

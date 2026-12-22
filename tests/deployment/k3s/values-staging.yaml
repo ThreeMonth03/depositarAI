@@ -3,13 +3,9 @@ catalogStaging:
   enabled: true
   sourceRevision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   sourceArchiveSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  donorSlot: bbbbbbbbbbbb-aaaaaaaaaaaa
-  donorManifest: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
   documentCount: 8
   vectorChunkCount: 8
   knownID: fixture-101
   sourceClaim: test-catalog-source
-  evidenceClaim: test-catalog-evidence
-  vectorCacheClaim: test-vector-cache
   workClaim: test-catalog-work
   credentials: test-catalog-staging

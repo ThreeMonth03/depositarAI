@@ -222,11 +222,11 @@ class CatalogDiagnosticTests(unittest.TestCase):
                 "code": "product_operation_failed",
                 "error_type": "RuntimeError",
                 "active_changed": False,
-                "error_code": "catalog_runtime_network_peers_changed",
+                "error_code": "catalog_vector_inputs_changed",
             },
             self.run_error(
                 "status",
-                policy.RuntimeError("catalog_runtime_network_peers_changed"),
+                policy.RuntimeError("catalog_vector_inputs_changed"),
             ),
         )
         # This one also needs a valid diagnostic record; tested elsewhere.
@@ -769,7 +769,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
         )
 
         return (
-            (policy.RuntimeError, "catalog_runtime_not_healthy", None),
+            (policy.RuntimeError, "catalog_vector_inputs_changed", None),
             (access.AccessError, "catalog_access_binding_invalid", None),
             (
                 projection.ProjectionError,
@@ -897,7 +897,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
             foreign = type(
                 "RuntimeError", (ValueError,), {"__module__": owner}
             )
-            error = foreign("catalog_runtime_not_healthy")
+            error = foreign("catalog_vector_inputs_changed")
             with (
                 self.subTest(metadata_type=type(owner).__name__),
                 patch.object(

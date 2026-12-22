@@ -14,53 +14,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 _CATALOG_RUNTIME_CODES = frozenset(
     {
-        "catalog_build_source_is_dirty",
-        "catalog_container_inventory_invalid",
-        "catalog_healthcheck_duration_invalid",
-        "catalog_image_build_context_already_used",
-        "catalog_image_id_file_changed",
-        "catalog_image_id_file_name_invalid",
-        "catalog_image_id_file_unsafe",
-        "catalog_image_id_not_immutable",
-        "catalog_image_identity_changed",
-        "catalog_image_identity_invalid",
-        "catalog_image_receipt_invalid",
-        "catalog_image_source_labels_changed",
-        "catalog_image_source_receipt_changed",
-        "catalog_ollama_registry_digest_changed",
-        "catalog_operation_lock_changed",
-        "catalog_operation_lock_unsafe",
-        "catalog_query_peer_changed",
-        "catalog_query_runtime_changed",
-        "catalog_query_runtime_snapshot_invalid",
-        "catalog_query_secret_invalid",
-        "catalog_registry_reference_not_reviewed",
-        "catalog_runtime_command_changed",
-        "catalog_runtime_duplicate_environment",
-        "catalog_runtime_duplicate_ulimit",
-        "catalog_runtime_environment_changed",
-        "catalog_runtime_healthcheck_changed",
-        "catalog_runtime_identity_changed",
-        "catalog_runtime_memory_bytes_invalid",
-        "catalog_runtime_mounts_changed",
-        "catalog_runtime_network_attachments_changed",
-        "catalog_runtime_network_inventory_changed",
-        "catalog_runtime_network_namespace_changed",
-        "catalog_runtime_network_peers_changed",
-        "catalog_runtime_not_healthy",
-        "catalog_runtime_publishes_a_port",
-        "catalog_runtime_receipt_changed",
-        "catalog_runtime_resource_policy_changed",
-        "catalog_runtime_service_inventory_changed",
-        "catalog_runtime_snapshot_option_invalid",
-        "catalog_runtime_ulimits_invalid",
-        "catalog_runtime_volume_binding_changed",
-        "catalog_runtime_volume_driver_changed",
-        "catalog_runtime_volume_options_changed",
-        "catalog_runtime_volume_profile_changed",
-        "catalog_security_material_changed",
-        "catalog_tmpfs_duplicate",
-        "catalog_tmpfs_invalid",
         "catalog_shadow_baseline_mismatch",
         "catalog_shadow_bootstrap_options_invalid",
         "catalog_shadow_cache_miss_limit",
@@ -72,20 +25,8 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_shadow_write_block_unverified",
         "catalog_vector_budget_invalid",
         "catalog_vector_completion_evidence_missing",
-        "catalog_vector_expected_inputs_invalid",
         "catalog_vector_inputs_changed",
         "catalog_vector_reuse_evidence_invalid",
-        "catalog_vector_reuse_export_invalid",
-        "catalog_vector_runtime_changed",
-        "catalog_vector_runtime_receipt_changed",
-        "catalog_volume_helper_identity_changed",
-        "catalog_volume_helper_image_invalid",
-        "catalog_volume_metadata_changed",
-        "catalog_volume_operator_must_be_nonroot",
-        "catalog_volume_profile_changed",
-        "catalog_volume_receipt_changed",
-        "catalog_image_service_invalid",
-        "catalog_legacy_slot_read_only",
     }
 )
 _CATALOG_ACCESS_CODES = frozenset(
@@ -793,8 +734,6 @@ def _failure_report(error, command):
     error_code = _operator_error_code(error, command)
     if error_code is not None:
         report["error_code"] = error_code
-        if error_code == "catalog_projection_transport_failed":
-            report.update(_projection_diagnostic(error))
         if error_code == "legacy_dual_host_state":
             report.update(_legacy_state_diagnostic(error))
     report.update(_public_entry_diagnostic(error, error_code))
@@ -831,21 +770,6 @@ def _legacy_state_diagnostic(error):
         state.LEGACY_BOOTSTRAP_FILE,
     ):
         return {"legacy_state_file": name}
-    return {}
-
-
-def _projection_diagnostic(error):
-    from search.operations.catalog.transport import FAILURE_KINDS
-
-    phase = error.__dict__.get("phase")
-    transport = error.__dict__.get("transport")
-    if (
-        type(phase) is str
-        and phase in {"mapping", "update", "refresh", "verify"}
-        and type(transport) is str
-        and transport in FAILURE_KINDS
-    ):
-        return {"phase": phase, "transport": transport}
     return {}
 
 

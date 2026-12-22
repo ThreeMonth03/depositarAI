@@ -195,19 +195,6 @@ class CatalogAccessTests(unittest.TestCase):
                 ),
             )
 
-    def test_verify_does_not_provision_missing_identity(self):
-        with self.assertRaisesRegex(access.AccessError, "recovery_required"):
-            access.verify_access(self.client, self.bundle, INDEX, self.root)
-        self.assertEqual([], self.client.calls)
-        self.assertEqual([], list(self.root.iterdir()))
-        self.provision()
-        self.client.calls.clear()
-        proof = access.verify_access(
-            self.client, self.bundle, INDEX, self.root
-        )
-        self.assertEqual([], self.client.admin_writes())
-        self.assertIs(proof["created"], False)
-
     def test_secret_without_binding_requires_explicit_recovery_without_http(
         self,
     ):

@@ -108,22 +108,17 @@ route:
 catalogStaging:
   enabled: false
   suspend: true
-  bootstrap: false
   allowRoutedBootstrap: false
   useLiveEmbedding: false
   uid: ""
   gid: ""
   sourceRevision: ""
   sourceArchiveSHA256: ""
-  donorSlot: ""
-  donorManifest: ""
   documentCount: 0
   vectorChunkCount: 0
   knownID: ""
   embeddingCPU: 3
   wallSeconds: 7200
   sourceClaim: ""
-  evidenceClaim: ""
-  vectorCacheClaim: ""
   workClaim: ""
   credentials: ""

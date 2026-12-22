@@ -1,20 +1,16 @@
-"""Catalog recipe lists, dictionary checksums and source file reads."""
+"""Catalog recipe lists and dictionary checksums."""
 
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 import subprocess
 import sys
-import tempfile
 import unittest
-from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
-from search.operations.catalog import backend, commands
+from search.operations.catalog import backend
 from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
@@ -49,11 +45,6 @@ def test_dictionary_files_match_their_recorded_checksums():
 
 
 class CatalogRecipeTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="depositar-recipe-")
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-
     def test_compatibility_documentation_covers_every_recipe_input(self):
         guide = ROOT / "docs/development/PRODUCT_LIFECYCLE.md"
         _, section = guide.read_text(encoding="utf-8").split(
@@ -82,36 +73,6 @@ class CatalogRecipeTests(unittest.TestCase):
             set(identity.SOURCE_FILES),
             {*backend.STAGED_FILES, *backend.BUILD_FILES, *backend.DATA_FILES},
         )
-
-    def test_repository_source_reader_refuses_fifo_before_blocking(self):
-        path = self.root / "repository-source"
-        os.mkfifo(path, 0o600)
-        real_open = os.open
-
-        def guarded_open(name, flags, *args, **kwargs):
-            if Path(name).name == path.name:
-                self.assertTrue(flags & os.O_NONBLOCK)
-            return real_open(name, flags, *args, **kwargs)
-
-        with patch.object(os, "open", side_effect=guarded_open):
-            with self.assertRaisesRegex(commands.BackendError, "unsafe"):
-                backend._source_bytes(path)
-
-    def test_repository_sources_refuse_links_and_writable_files(self):
-        path = self.root / "repository-source"
-        path.write_bytes(b"sealed source\n")
-        path.chmod(0o666)
-        with self.assertRaises(commands.BackendError):
-            backend._source_bytes(path)
-        path.chmod(0o600)
-        linked = self.root / "hardlink"
-        os.link(path, linked)
-        with self.assertRaises(commands.BackendError):
-            backend._source_bytes(path)
-        linked.unlink()
-        linked.symlink_to(path)
-        with self.assertRaises(OSError):
-            backend._source_bytes(linked)
 
 
 if __name__ == "__main__":

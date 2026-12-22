@@ -1,15 +1,15 @@
 {{- if .Values.catalogStaging.enabled }}
 {{- $stage := .Values.catalogStaging }}
-{{- range list $stage.bootstrap $stage.allowRoutedBootstrap $stage.useLiveEmbedding }}
+{{- range list $stage.allowRoutedBootstrap $stage.useLiveEmbedding }}
 {{- if not (kindIs "bool" .) }}
 {{- fail "catalog staging bootstrap switches must be booleans" }}
 {{- end }}
 {{- end }}
-{{- if and $stage.allowRoutedBootstrap (or (not $stage.bootstrap) (eq .Release.Namespace "depositarai-shadow")) }}
-{{- fail "allowRoutedBootstrap requires bootstrap in an isolated namespace" }}
+{{- if and $stage.allowRoutedBootstrap (eq .Release.Namespace "depositarai-shadow") }}
+{{- fail "allowRoutedBootstrap requires an isolated namespace" }}
 {{- end }}
 {{- if and $stage.useLiveEmbedding (not $stage.allowRoutedBootstrap) }}
-{{- fail "useLiveEmbedding requires an isolated bootstrap with allowRoutedBootstrap" }}
+{{- fail "useLiveEmbedding requires allowRoutedBootstrap" }}
 {{- end }}
 {{- $uid := default .Values.identity.uid $stage.uid }}
 {{- $gid := default .Values.identity.gid $stage.gid }}
@@ -43,16 +43,9 @@
 {{- $embeddingCPU := int $stage.embeddingCPU }}
 {{- $bundle := printf "/catalog/sha256-%s" .Values.identity.bundle }}
 {{- $volumes := dict "source" $stage.sourceClaim "work" $stage.workClaim }}
-{{- $claims := list .Values.inputs.catalogBundle .Values.inputs.catalogDictionary $stage.sourceClaim $stage.workClaim }}
+{{- $claims := list .Values.inputs.catalogBundle .Values.inputs.catalogDictionary $stage.sourceClaim $stage.workClaim "data-index-opensearch-search-0" }}
 {{- if not $stage.useLiveEmbedding }}
 {{- $claims = append $claims .Values.inputs.modelCache }}
-{{- end }}
-{{- if $stage.bootstrap }}
-{{- $claims = append $claims "data-index-opensearch-search-0" }}
-{{- else }}
-{{- $claims = concat $claims (list $stage.evidenceClaim $stage.vectorCacheClaim) }}
-{{- $_ := set $volumes "evidence" $stage.evidenceClaim }}
-{{- $_ := set $volumes "vector-cache" $stage.vectorCacheClaim }}
 {{- end }}
 {{- if ne (len (uniq $claims)) (len $claims) }}
 {{- fail "catalog staging requires separate input and work claims" }}
@@ -71,24 +64,11 @@
   "password" "/run/catalog-auth/opensearch_admin_password"
   "document_count" (int $stage.documentCount)
   "vector_chunk_count" (int $stage.vectorChunkCount)
-  "known_id" (required "catalogStaging.knownID is required" $stage.knownID) }}
-{{- if $stage.bootstrap }}
-{{- $_ := set $inputs "bootstrap" true }}
-{{- $_ := set $inputs "allow_routed_bootstrap" $stage.allowRoutedBootstrap }}
+  "known_id" (required "catalogStaging.knownID is required" $stage.knownID)
+  "bootstrap" true
+  "allow_routed_bootstrap" $stage.allowRoutedBootstrap }}
 {{- if $stage.useLiveEmbedding }}
 {{- $_ := set $inputs "embedding_peer" "filtered-embedding.depositarai-shadow.svc.cluster.local" }}
-{{- end }}
-{{- else }}
-{{- $slot := required "catalogStaging.donorSlot is required" $stage.donorSlot }}
-{{- if not (regexMatch "^[a-f0-9]{12}-[a-f0-9]{12}$" $slot) }}
-{{- fail "catalogStaging.donorSlot must identify one catalog slot" }}
-{{- end }}
-{{- if not (regexMatch "^[a-f0-9]{64}$" $stage.donorManifest) }}
-{{- fail "catalog staging requires a donor manifest digest" }}
-{{- end }}
-{{- $_ := set $inputs "donor_manifest_sha256" $stage.donorManifest }}
-{{- $_ := set $inputs "donor_root" (printf "/catalog/evidence/%s" $slot) }}
-{{- $_ := set $inputs "donor_cache" "/catalog/vector-cache" }}
 {{- end }}
 {{- $_ := set $ollama "cpu" $embeddingCPU }}
 apiVersion: v1
@@ -151,10 +131,6 @@ spec:
           volumeMounts:
             - {name: source, mountPath: /catalog/source, readOnly: true}
             - {name: catalog-bundle, mountPath: {{ $bundle | quote }}, readOnly: true}
-            {{- if not $stage.bootstrap }}
-            - {name: evidence, mountPath: /catalog/evidence, readOnly: true}
-            - {name: vector-cache, mountPath: /catalog/vector-cache, readOnly: true}
-            {{- end }}
             - {name: work, mountPath: /catalog/work}
             - {name: settings, mountPath: /run/catalog-stage, readOnly: true}
             - {name: catalog-tls, mountPath: /run/catalog-tls, readOnly: true}

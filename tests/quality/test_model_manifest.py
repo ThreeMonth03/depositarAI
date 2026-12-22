@@ -7,7 +7,6 @@ import yaml
 
 from search import model_policy
 from search.catalog import embedding
-from search.operations.catalog.reuse import LEGACY_MANIFEST, LEGACY_MODEL
 from search.operations.models import preparation
 from search.operations.shared.paths import repository_root
 from search.reranker import contract
@@ -29,7 +28,11 @@ ANSWER = (
     model_policy.PLANNER_MODEL_DIGEST,
 )
 RERANKER = ("reranker", contract.MODEL_ID, contract.MODEL_SHA256)
-ROLLBACK = ("embedding", LEGACY_MODEL, LEGACY_MANIFEST)
+ROLLBACK = (
+    "embedding",
+    "granite-embedding:278m",
+    "1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552",
+)
 EMBEDDING_DIGESTS = (embedding.MODEL_DIGEST, embedding.C1_MODEL_DIGEST)
 
 
@@ -165,7 +168,6 @@ def workloads():
             ],
             {
                 "catalogStaging": {
-                    "bootstrap": True,
                     "allowRoutedBootstrap": True,
                     "useLiveEmbedding": True,
                 }

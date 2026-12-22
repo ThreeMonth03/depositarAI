@@ -4,18 +4,16 @@ import hashlib
 import os
 import time
 from itertools import islice
-from pathlib import Path
 
 from search.catalog import embedding, spatial
 from search.catalog.codec import _json_wire_copy
 from search.catalog.index_name import catalog_index
 from search.catalog.policy import SHA256_RE
-from search.operations.catalog import chunks, commands, projection, schema
+from search.operations.catalog import chunks, projection, schema
 from search.operations.catalog.policy import RuntimeError
 from search.operations.catalog.transport import MAX_REQUEST_BYTES
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
-from search.serialization import strict_json
 from search.transport.http import UrllibTransport
 
 PAGE = 8
@@ -270,49 +268,26 @@ def _write(client, index, documents):
         _bulk(client, index, identifiers, body)
 
 
-def slot_embedding(context, runtime, deadline):
+def slot_embedding(context, deadline):
+    service = context["service"]
+    peer = service.get("embedding_peer", "127.0.0.1")
+
     def request(path, payload):
-        body = (
-            "" if payload is None else private_io.canonical(payload).decode()
-        )
+        body = b"" if payload is None else private_io.canonical(payload)
         seconds = min(180, deadline - time.monotonic())
         _require(
-            seconds > 0 and len(body.encode()) <= 2 * 1024**2,
+            seconds > 0 and len(body) <= 2 * 1024**2,
             "catalog_direct_embedding_request_invalid",
         )
-        if "service" in context:
-            peer = runtime.get("embedding_peer", "127.0.0.1")
-            return embedding.json_request(
-                UrllibTransport(),
-                f"http://{peer}:11434" + path,
-                payload,
-                timeout=seconds,
-            )
-        # The verified OpenSearch container supplies Python and loopback
-        # access to Ollama. Keep the catalog payload on stdin.
-        probe = Path(__file__).with_name("embedding_probe.py")
-        raw = commands.command_output(
-            context["runner"],
-            [
-                "docker",
-                "exec",
-                "-i",
-                runtime["container_ids"]["opensearch-search"],
-                "python3",
-                "-I",
-                "-c",
-                probe.read_text(encoding="utf-8"),
-                path,
-                str(seconds),
-            ],
+        return embedding.json_request(
+            UrllibTransport(),
+            f"http://{peer}:11434" + path,
+            payload,
             timeout=seconds,
-            input_text=body,
         )
-        return strict_json(raw.encode())
 
     manifest = embedding.catalog_manifest(context["compose"])
-    service = context.get("service", {})
-    if "donor_manifest_sha256" in service or service.get("bootstrap") is True:
+    if service.get("bootstrap") is True:
         # Previously rendered staging Jobs give the sidecar one CPU.
         num_thread = service.get("embedding_cpu", 1)
         _require(
