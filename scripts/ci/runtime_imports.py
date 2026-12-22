@@ -162,13 +162,6 @@ def import_runtime(role):
     for name in ROLES[role]:
         importlib.import_module(name)
 
-    if role == "conversation":
-        from search.request_policy import runtime_request_policy_sha256
-
-        assert runtime_request_policy_sha256(Path(PACKAGE_ROOT)), (
-            "unverified request policy"
-        )
-
     if role in {"conversation", "web"}:
         installed = {
             distribution.metadata["Name"].lower()

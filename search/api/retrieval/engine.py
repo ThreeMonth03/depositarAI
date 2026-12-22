@@ -12,7 +12,6 @@ from concurrent.futures import Future
 from contextlib import nullcontext
 from datetime import date
 from itertools import zip_longest
-from pathlib import Path
 from threading import Thread
 
 from search.catalog.errors import BundleError
@@ -29,9 +28,6 @@ from search.planning.conditions import (
     validate_conditions,
 )
 from search.planning.predicates import combine
-from search.request_policy import (
-    runtime_request_policy_sha256,
-)
 from search.reranker.contract import (
     LOCK_WAIT_S,
     MAX_CANDIDATES,
@@ -71,8 +67,7 @@ from .ranking import ordered_rows
 from .results import RANKING, ValidatedSearch, add_card_area
 
 # True while a plain search runs: CPU retrieval in its own slots, never the
-# reranker. A context variable leaves search() in the form the shared
-# request policy reads, and holds only for the task that set it.
+# reranker. A context variable holds only for the task that set it.
 _PLAIN = contextvars.ContextVar("plain_search", default=False)
 
 # Han ideographs; Latin words, kana and Hangul mark other languages.
@@ -537,6 +532,8 @@ class RetrievalEngine:
         self.rerank_slots = (
             None if getattr(backend, "model_slots", None) else Slots(1)
         )
+        # Scores stay in this process. A release that changes how the API
+        # ranks starts a new process, so it starts with an empty cache.
         self.score_cache = OrderedDict()
         self.score_revocations = OrderedDict()
         self.score_revoked_until = 0
@@ -766,14 +763,8 @@ class RetrievalEngine:
     def _score_cache_identity(self, session):
         if not self._score_session_active(session):
             return None
-        policy = runtime_request_policy_sha256(
-            Path(__file__).resolve().parents[3]
-        )
-        if policy is None:
-            return None
         return (
             session.key,
-            policy,
             self.settings.manifest_sha256,
             MODEL_ID,
             MODEL_REVISION,

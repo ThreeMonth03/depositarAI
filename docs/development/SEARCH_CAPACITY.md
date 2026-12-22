@@ -119,11 +119,18 @@ CPU embedding 可與 OpenSearch 關鍵詞檢索重疊。每個 API process 只�
 融合依原查詢文字順序取每個文字的關鍵詞、向量排名。套用條件時先比對封存的欄位值
 （`search_condition_states`），再排序（`search_rerank`）。
 
-每個 API process 的 LRU 最多保存 2,048 個已驗證排序分數，以網站驗證過的 session
-分區。快取鍵綁定執行期驗證的請求策略指紋、catalog manifest、排序模型與版本、完整
-排序查詢及實際送進模型的候選段落。細化條件會重新召回並驗證候選。同一 session
-可在排序器確認支援分數時只計算缺少的段落。排序仍使用原有名額，各批與忙碌重試
-共用 8 秒期限。
+Each API process keeps up to 2,048 validated rerank scores in memory and drops
+the least recently used first. Scores belong to one verified website session
+and expire with it. The cache key also holds the catalog manifest, the reranker
+model and its revision, the full rank query and the exact passage sent to the
+model. Refining a condition retrieves and checks the candidates again. Once the
+reranker has returned scores to the process, later turns in the same session
+send only the passages without a score. Ranking uses the existing rerank slots,
+and all batches and busy retries share the 8-second limit.
+
+The cache ends with its process, so a new API release starts with an empty one.
+Replacing only the reranker leaves the API and its cache running. Restart the
+API as well if the new reranker scores differently for the same model revision.
 
 排序器在同一請求內依序處理每批最多 4 筆段落，每筆截斷至 512 tokens，再向右填充至
 批內最長長度。每個查詢與段落配對各自計分。若多筆批次發生 CUDA 記憶體不足，從該批

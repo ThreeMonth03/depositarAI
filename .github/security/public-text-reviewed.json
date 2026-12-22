@@ -807,12 +807,6 @@
         "a71bb5e01ff8dd1118c5bf1527f8f1f96eb85c19ba2659695089ba72379be157"
       ]
     },
-    "tests/deployment/candidate/test_policy.py": {
-      "host_port": [
-        "a1429483ee95e0f6c05de15c92089ba1cb71916be34a6ce8bba682e0e30c1396",
-        "e3a3a0a53e8b30559fde4781c4549486015540b5f1a60c7527f515cc90b313be"
-      ]
-    },
     "tests/deployment/frontend/test_access.py": {
       "host_port": [
         "52a8c8e34a6497ac1ef47c476091d8e944fcae10abb7395744aaec14ddefc64c"

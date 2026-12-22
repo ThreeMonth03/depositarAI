@@ -388,8 +388,6 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 | API 的重問（`search/api/worker.py`、`search/api/retrieval/engine.py`、`search/api/shared/backend.py`） | conversation API | 依 [k3s release 交易](../guide/operations.md#k3s-release-transaction)核對現役 slot |
 
 同時更換 reranker 映像時，依 release 容量預檢安排 GPU 工作負載交接。
-API 在重用排序分數前會驗證目前的請求策略，包括重問次數、間隔及
-`LOCK_WAIT_S`。
 
 ### 公眾入口
 

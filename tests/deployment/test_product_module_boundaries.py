@@ -34,7 +34,6 @@ NEUTRAL_SOURCES = (
     "search/serialization.py",
     "search/secrets.py",
     "search/model_policy.py",
-    "search/request_policy.py",
     "search/api/shared/admission.py",
 )
 NEUTRAL_MODULES = {
@@ -43,7 +42,6 @@ NEUTRAL_MODULES = {
     "search.serialization",
     "search.secrets",
     "search.model_policy",
-    "search.request_policy",
     "search.api.shared.admission",
 }
 NEUTRAL_PARENTS = {"search", "search.api", "search.api.shared"}
@@ -51,15 +49,12 @@ NEUTRAL_PARENTS = {"search", "search.api", "search.api.shared"}
 # Python 3.9, which predates sys.stdlib_module_names.
 PRIMITIVE_STDLIB = {
     "__future__",
-    "ast",
     "asyncio",
     "collections",
     "contextlib",
     "contextvars",
-    "copy",
     "dataclasses",
     "functools",
-    "hashlib",
     "http",
     "json",
     "math",
@@ -68,7 +63,6 @@ PRIMITIVE_STDLIB = {
     "re",
     "socket",
     "stat",
-    "textwrap",
     "time",
     "typing",
     "urllib",

@@ -214,7 +214,6 @@ tests/unit/ci/test_verify_main_tree.py	tests/ci/test_verify_main_tree.py
 tests/unit/ci/test_web_contrast.py	tests/ci/test_web_contrast.py
 tests/unit/ci/test_yaml_lint.py	tests/ci/test_yaml_lint.py
 tests/unit/deployment/__init__.py	tests/deployment/__init__.py
-tests/unit/deployment/candidate/test_policy.py	tests/deployment/candidate/test_policy.py
 tests/unit/deployment/catalog_fixtures.py	tests/deployment/catalog_fixtures.py
 tests/unit/deployment/fixtures/context_inventory_docker.sh	tests/deployment/images/fixtures/context_inventory_docker.sh
 tests/unit/deployment/fixtures/conversation_version_import.py	tests/deployment/fixtures/conversation_version_import.py
