@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from functools import partial
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -25,6 +26,7 @@ BASE_CHANGES = {"base_ref_changed", "automatic_base_change_succeeded"}
 LOOKUPS = 3
 RETRY_SECONDS = 10
 LOOKUP_ERRORS = (
+    HTTPException,
     KeyError,
     OSError,
     TypeError,

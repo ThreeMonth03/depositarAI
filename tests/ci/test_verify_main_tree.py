@@ -3,6 +3,7 @@
 import io
 import json
 import subprocess
+from http.client import IncompleteRead
 from unittest.mock import Mock
 from urllib.parse import quote, urlencode
 
@@ -383,6 +384,7 @@ def test_job_log_keeps_token_off_redirects(monkeypatch):
         (None, None, "light"),
         (None, ValueError("tree differs"), "full"),
         (None, OSError("log unavailable"), "full"),
+        (None, IncompleteRead(b"partial log"), "full"),
         (None, subprocess.TimeoutExpired("gh", 30), "full"),
         ("GITHUB_SHA", None, "full"),
         ("CI_BASE_SHA", None, "full"),

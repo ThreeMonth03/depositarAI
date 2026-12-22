@@ -57,4 +57,4 @@ if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
   printf 'Registry did not return a valid CI image digest for %s.\n' "$tag" >&2
   exit 1
 fi
-printf 'image=%s@%s\ndigest=%s\n' "$repository" "$digest" "$digest" >> "${GITHUB_OUTPUT:?}"
+printf 'image=%s@%s\n' "$repository" "$digest" >> "${GITHUB_OUTPUT:?}"
