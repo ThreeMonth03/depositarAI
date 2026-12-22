@@ -8,10 +8,14 @@ from datetime import UTC, datetime
 from ..shared.title_matching import TITLE_TERM, distinctive_title
 
 _DATE_IDENTIFIER = re.compile(r"[12][0-9]{3}(?:-[0-9]{2,4}){0,2}")
-_TITLE_WRAPPER = re.compile(
+_SEARCH_VERB = (
     r"^(?:(?:請|请)?(?:幫我|帮我)?(?:尋找|找|搜尋|搜索|查詢|查询)|"
     r"(?:(?:please |can you )?(?:find|locate|show me|search for|look for) )"
     r"(?:the )?)"
+)
+_TITLE_QUOTES = ' "“”《》「」『』«»?？.。!！'
+_TITLE_WRAPPER = re.compile(
+    rf"{_SEARCH_VERB}"
     r"|(?:的?(?:資料集|资料集)| dataset)[?？.。!！]*$"
     # A trailing version exclusion is a filter on the requested title.
     r"|(?:[,;。]\s*|[.!?]\s+|\bbut\s+)"
@@ -113,22 +117,25 @@ def _title_tie(rows, relevant):
 
 def _title_candidate(rows, query, result, relevant):
     terms = _title_terms(query)
-    requested = _TITLE_WRAPPER.sub("", query).strip(
-        ' "“”《》「」『』«»?？.。!！'
-    )
+    # "Atlas Dataset" can be the whole title or ask for the "Atlas" dataset.
+    named = re.sub(_SEARCH_VERB, "", query).strip(_TITLE_QUOTES)
+    requested = _TITLE_WRAPPER.sub("", query).strip(_TITLE_QUOTES)
     by_coverage = {}
     for row in rows:
         if _verified_conditions(result, row["dataset_id"]):
-            coverage = _title_coverage(
-                query, _literal(row["title"]), terms, requested
-            )
+            title = _literal(row["title"])
+            coverage = _title_coverage(query, title, terms, requested)
+            if title == named and distinctive_title(title):
+                coverage = 1.0
             if coverage >= _MIN_TITLE_COVERAGE:
                 by_coverage.setdefault(coverage, []).append(row)
     if not by_coverage:
         return None
     best = by_coverage[max(by_coverage)]
-    literal = [row for row in best if _literal(row["title"]) == requested]
-    return _title_tie(literal or best, relevant)
+    for wanted in (named, requested):
+        if literal := [r for r in best if _literal(r["title"]) == wanted]:
+            return _title_tie(literal, relevant)
+    return _title_tie(best, relevant)
 
 
 def _verified_conditions(result, identifier):

@@ -6,7 +6,11 @@ from search.catalog.bundle import file_years
 from search.eligibility import EligibilityError
 
 from ...shared.catalog import withdrawals
-from .publisher_text import clean_publisher_text, without_contacts
+from .publisher_text import (
+    clean_publisher_label,
+    clean_publisher_text,
+    without_contacts,
+)
 from .sentences import (
     _ADDRESSED,
     _CLAUSE,
@@ -64,21 +68,21 @@ def dataset_input(number, document, conditions):
     return {
         "number": number,
         "title": document["title"],
-        "organization": clean_publisher_text(document["organization_title"]),
+        "organization": clean_publisher_label(document["organization_title"]),
         "description": clean_publisher_text(document["notes"], 600),
         "coverage": {"start": temporal["start"], "end": temporal["end"]},
         "file_years": list(conditions["file_years"])[:MAX_FILE_YEARS],
         "formats": [
-            clean_publisher_text(label)
+            clean_publisher_label(label)
             for label in document["resource_formats"][:12]
         ],
-        "tags": [clean_publisher_text(tag) for tag in document["tags"][:12]],
+        "tags": [clean_publisher_label(tag) for tag in document["tags"][:12]],
         "resources": [
             {
-                "name": clean_publisher_text(resource["name"], 120),
+                "name": clean_publisher_label(resource["name"], 120),
                 "format": resource["format"],
                 "columns": [
-                    clean_publisher_text(column)
+                    clean_publisher_label(column)
                     for column in resource["columns"][:16]
                 ],
                 "excerpt": clean_publisher_text(resource["excerpt"], 200),

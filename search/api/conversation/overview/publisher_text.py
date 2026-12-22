@@ -11,9 +11,9 @@ _HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _HOST = rf"{_HOST_LABEL}(?:\.{_HOST_LABEL})*"
 _LOCAL = r"[a-z0-9!#$%&'*+/=?^_`{|}~.-]"
 _SPACE = r"[^\S\r\n]"
-_DOTTED_HOST = rf"{_HOST_LABEL}\.{_HOST}"
+_DOTTED_HOST = rf"{_HOST}\.[a-z](?:[a-z0-9-]{{0,61}}[a-z0-9])"
 _EMAIL = (
-    rf"{_LOCAL}{{1,64}}(?:@{_HOST}|"
+    rf"{_LOCAL}{{1,64}}(?:@{_DOTTED_HOST}|"
     rf"{_SPACE}+@{_SPACE}*{_DOTTED_HOST}|@{_SPACE}+{_DOTTED_HOST})"
 )
 _URL_CHAR = r"[^\s<>\"'「」『』【】\[\]()，。！？、；：]"
@@ -30,41 +30,32 @@ _TRAILING_PUNCTUATION = ".,!?;:"
 
 _DASH = r"\-‐‑‒–—"
 _PHONE_LABEL = (
-    r"電話|手機|市話|傳真|專線|洽詢|Tel|Phone|Mobile|Fax|Call|WhatsApp|LINE"
+    r"電話|手機|市話|傳真|專線|洽詢|Tel|Phone|Mobile|Fax|Call|WhatsApp"
 )
+_NUMBER_START = rf"(?<![a-z0-9_./+{_DASH}])"
 _NUMBER_END = rf"(?![a-z0-9_]|[./{_DASH}][a-z0-9_])"
+_YEAR_RANGE = (
+    rf"(?:19|20)[0-9]{{2}}[ \t{_DASH}]+"
+    r"(?:(?:19|20)[0-9]{2}|[01][0-9])(?![0-9]{2})"
+)
+# Dates, parcel numbers and counts fill catalog text. Without a label, only the
+# written forms of international, Taiwanese and US numbers are phones.
 _PHONE = re.compile(
-    rf"(?<![a-z0-9_])(?:{_PHONE_LABEL})[ \t]*(?:[:.={_DASH}][ \t]*)?"
-    rf"(?P<bare>[0-9]{{8,11}}){_NUMBER_END}"
-    rf"|(?<![a-z0-9_./+{_DASH}])(?:\+[ \t]*[1-9]|\(?[0-9])"
-    rf"(?:[ \t.(){_DASH}]*[0-9]){{6,}}{_NUMBER_END}",
+    rf"(?<![a-z0-9_])(?:(?:{_PHONE_LABEL})"
+    r"(?:號碼|号码|[ \t]+(?:number|no\.?))?"
+    rf"[ \t]*(?:(?:[:.={_DASH}]|is\b|為|是)[ \t]*)?(?!{_YEAR_RANGE})"
+    rf"(?P<labelled>(?![0-9]{{12}})\+?\(?[0-9]"
+    rf"(?:[ \t.(){_DASH}]?[ \t]?[0-9]){{7,11}})"
+    rf"|LINE[ \t]*(?:[:.={_DASH}][ \t]*)?(?P<line>[0-9]{{8,11}})){_NUMBER_END}"
+    rf"|{_NUMBER_START}(?:"
+    rf"\+[ \t]*[1-9](?:[ \t(){_DASH}]*[0-9]){{7,14}}"
+    rf"|(?:\(0[2-8][0-9]{{0,2}}\)|0[2-8][0-9]{{0,2}}[ \t{_DASH}])[ \t]?"
+    rf"[2-9][0-9]{{2,3}}[ \t.{_DASH}]?[0-9]{{3,4}}"
+    rf"|(?:09[0-9]{{2}}|0800)[ \t{_DASH}]?[0-9]{{3}}[ \t{_DASH}]?[0-9]{{3}}"
+    rf"|(?:\+?1[ .{_DASH}]?)?"
+    rf"(?:\([2-9][0-9]{{2}}\)[ \t]?|[2-9][0-9]{{2}}[.{_DASH}])"
+    rf"[0-9]{{3}}[.{_DASH}][0-9]{{4}}){_NUMBER_END}",
     re.IGNORECASE | re.ASCII,
-)
-_YEAR = r"[12][0-9]{3}"
-_DATE = rf"{_YEAR}-[0-9]{{2}}(?:-[0-9]{{2}})?"
-_ISBN_SEP = rf"[ \t{_DASH}]"
-_ISBN_DIGIT = rf"[0-9]{_ISBN_SEP}?"
-_PHONE_EXEMPT = re.compile(
-    rf"(?<![a-z0-9_./+{_DASH}])(?:{_DATE}"
-    rf"(?:[ \t]*[{_DASH}]?[ \t]*(?:{_DATE}|{_YEAR}))?"
-    rf"|{_YEAR}[ \t]*[{_DASH}][ \t]*(?:{_DATE}|{_YEAR})){_NUMBER_END}"
-    rf"|(?<![a-z0-9_])ISBN(?:-(?:10|13))?[ \t]*:?[ \t]*"
-    rf"(?:(?:{_ISBN_DIGIT}){{12}}[0-9]|(?:{_ISBN_DIGIT}){{9}}[0-9X]"
-    rf"|[0-9]+(?:[{_DASH}][0-9]+)*){_NUMBER_END}"
-    rf"|(?<![a-z0-9_./+{_DASH}])97[89]{_ISBN_SEP}"
-    rf"(?:{_ISBN_DIGIT}){{9}}[0-9]{_NUMBER_END}"
-    r"|(?<![a-z0-9_])(?:[ep]-?)?ISSN(?:-L)?[ \t]*(?:\([a-z]+\)[ \t]*)?"
-    rf":?[ \t]*[0-9]{{4}}[{_DASH}]?[0-9]{{3}}[0-9X]{_NUMBER_END}",
-    re.IGNORECASE | re.ASCII,
-)
-_GROUPED_COUNT = re.compile(r"[0-9]{1,3}(?:[ .][0-9]{3})+")
-_DECIMALS = re.compile(r"\+?[0-9]+\.[0-9]+(?:[ \t]+[0-9]+\.[0-9]+)*")
-_DOTTED_PHONE = re.compile(r"[0-9]{2,4}\.[0-9]{3,4}\.[0-9]{4}")
-_COUNT_RANGE = re.compile(rf"[0-9]+[ \t]*[{_DASH}][ \t]*[0-9]+")
-_COUNT_UNIT = re.compile(
-    r"\s*(?:records?\b|rows?\b|entries\b|observations?\b|samples?\b"
-    r"|[筆笔件組组項项點点行列])",
-    re.IGNORECASE,
 )
 
 _HAN_LABEL = (
@@ -75,25 +66,32 @@ _ENGLISH_LABEL = (
     r"(?:(?:(?:site|system|important|service)\s+)?notice|announcement|"
     r"service\s+update)"
 )
-_NOTICE_SYMBOLS = r"※⚠★■●\ufe0f"
+# Shapes, dingbats and emoji that may follow a label.
+_NOTICE_SYMBOLS = r"※\u25a0-\u27bf\u2b00-\u2bff\ufe0f\U0001f000-\U0001faff"
 # List and quote markers may precede a heading or a label.
 _BLOCK_MARKERS = re.compile(
     r"\s*(?:(?:>|(?:[-+*•]|[0-9]{1,3}[.)])(?=\s))\s*)*"
 )
-_HEADING = re.compile(rf"^\s*(?:[{_NOTICE_SYMBOLS}]\s*)*#{{1,6}}(?=\s|$)")
-_NOTICE_SEPARATOR = rf"[:|、,;{_DASH}]"
+_HEADING = re.compile(r"^[^\w#]*#{1,6}(?=\s|$)")
+_NOTICE_SEPARATOR = rf"[:|!{_DASH}]"
 _NOTICE_CLOSE = rf"[)\]】〕〉》」』}}{_NOTICE_SYMBOLS}]"
 _NOTICE_STOP = r"[.。!?](?=\s|$)|$"
 # "Notice period" and "Notice-based" are ordinary English phrases, so a bare
-# English label needs punctuation, emphasis or a following capital letter.
+# English label needs punctuation or emphasis.
 _NOTICE_LABEL = re.compile(
-    rf"^\s*(?:[{_NOTICE_SYMBOLS}*_\[(【〔〈《「『{{]\s*)*(?:"
+    r"^[\W_]*(?:"
     rf"{_HAN_LABEL}(?:(?:{_NOTICE_CLOSE}|[*_])*"
     rf"(?:\s*{_NOTICE_SEPARATOR}|\s|{_NOTICE_STOP})|{_NOTICE_CLOSE})"
     rf"|{_ENGLISH_LABEL}(?:(?:{_NOTICE_CLOSE}|[*_])*"
-    rf"(?:\s*[:|、,;–—]|\s+[{_DASH}]|[{_DASH}]\s|{_NOTICE_STOP})"
+    rf"(?:\s*[:|!–—{_NOTICE_SYMBOLS}]|\s+[{_DASH}]|[{_DASH}]\s|{_NOTICE_STOP})"
     rf"|{_NOTICE_CLOSE}|[*_]+\s)"
-    r"|(?:site|system|important|service)\s+notice\s+(?-i:[A-Z]))",
+    r"|(?:important|system)\s+notice\s+(?-i:[A-Z][a-z]*\s+[a-z]))",
+    re.IGNORECASE,
+)
+# File names, columns and tags often start with these words as ordinary terms.
+_FIELD_NOTICE = re.compile(
+    r"^[\W_]*"
+    rf"(?:{_HAN_LABEL}|{_ENGLISH_LABEL})(?:{_NOTICE_CLOSE}|[*_\s])*[:!]",
     re.IGNORECASE,
 )
 _HEADING_TAIL = re.compile(
@@ -106,37 +104,9 @@ _SENTENCE_END = re.compile(
 )
 
 
-def _is_phone(match):
-    if match["bare"]:
-        return True
-    value = match[0]
-    if _DECIMALS.fullmatch(value):
-        return False
-    if value.startswith("+"):
-        return True
-    if sum(char.isdigit() for char in value) < 8 or value.isdigit():
-        return False
-    if _GROUPED_COUNT.fullmatch(value):
-        return False
-    if "." in value:
-        return bool(_DOTTED_PHONE.fullmatch(value))
-    return not (
-        _COUNT_RANGE.fullmatch(value)
-        and _COUNT_UNIT.match(match.string, match.end())
-    )
-
-
 def _phone_spans(text, start, stop):
-    for exempt in _PHONE_EXEMPT.finditer(text, start, stop):
-        yield from _phone_matches(text, start, exempt.start())
-        start = exempt.end()
-    yield from _phone_matches(text, start, stop)
-
-
-def _phone_matches(text, start, stop):
     for match in _PHONE.finditer(text, start, stop):
-        if _is_phone(match):
-            yield match.span("bare") if match["bare"] else match.span()
+        yield match.span(match.lastgroup or 0)
 
 
 def _contact_spans(text):
@@ -182,14 +152,17 @@ def without_contacts(text):
 def _line_sentences(line):
     start = 0
     for end in _SENTENCE_END.finditer(line):
-        yield line[start : end.end()]
+        sentence = line[start : end.end()]
+        # "Notice!" introduces the sentence after it.
+        if end[0][0] in "!！" and _is_notice_label(sentence):
+            continue
+        yield sentence
         start = end.end()
     yield line[start:]
 
 
 def _notice_line(line):
-    line = line.translate(_WIDE_ASCII)
-    return line[_BLOCK_MARKERS.match(line).end() :]
+    return _BLOCK_MARKERS.sub("", line.translate(_WIDE_ASCII), count=1)
 
 
 def _notice_content(line):
@@ -199,6 +172,11 @@ def _notice_content(line):
 
 def _starts_with_notice(sentence):
     return _NOTICE_LABEL.match(_notice_content(_notice_line(sentence)))
+
+
+def _is_notice_label(sentence):
+    label = _starts_with_notice(sentence)
+    return label and _HEADING_TAIL.fullmatch(label.string[label.end() :])
 
 
 def _without_notices(text):
@@ -224,3 +202,12 @@ def clean_publisher_text(text, limit=None):
     """Remove contacts and labelled notices from publisher evidence."""
     retained = " ".join(_without_notices(text))
     return without_contacts(" ".join(retained.split())[:limit])
+
+
+def clean_publisher_label(text, limit=None):
+    """Clean a short field: a file name, column, tag, format or publisher."""
+    if _SENTENCE_END.search(text):
+        return clean_publisher_text(text, limit)
+    if _FIELD_NOTICE.match(_notice_line(text)):
+        return ""
+    return without_contacts(text[:limit])

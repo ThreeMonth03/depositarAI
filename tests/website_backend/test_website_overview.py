@@ -319,7 +319,7 @@ class WebOverviewTests(unittest.TestCase):
                 update={
                     "organization_id": "shared" if i < 3 else f"publisher-{i}",
                     "organization_title": f"Display name {i}",
-                    "condition_status": "unknown" if i == 1 else "match",
+                    "condition_status": "unknown" if i == 3 else "match",
                 }
             )
             for i, card in enumerate(search.cards)
@@ -353,11 +353,47 @@ class WebOverviewTests(unittest.TestCase):
                 self.assertEqual(
                     [IDS[i] for i in (0, 1, 3, 4)], request["dataset_ids"]
                 )
-                self.assertEqual([1, 3, 4], request["confirmed_sources"])
+                self.assertEqual([1, 2, 4], request["confirmed_sources"])
                 self.assertEqual(
                     [{"text": text, "sources": [1, 4, 5]}],
                     response.json()["overview"]["sentences"],
                 )
+
+    def test_publisher_cap_prefers_confirmed_records(self):
+        search = self.result.search
+        for version, (statuses, expected, confirmed) in enumerate(
+            (
+                (("unknown", "unknown", "match"), (0, 2), [2]),
+                (("unknown", "match", "match"), (1, 2), [1, 2]),
+            )
+        ):
+            with self.subTest(statuses=statuses):
+                search.cards = [
+                    card.model_copy(
+                        update={
+                            "organization_id": "shared",
+                            "condition_status": status,
+                        }
+                    )
+                    for card, status in zip(
+                        search.cards, statuses, strict=False
+                    )
+                ]
+                search.relevant_count = len(search.cards)
+                self.upstream.sentences = OverviewResponse(
+                    status="ok",
+                    revision="b" * 40,
+                    sentences=[{"text": "Surveys.", "sources": confirmed}],
+                )
+                self.assertEqual(
+                    200, self.turn(version, "Coastal surveys").status_code
+                )
+                self.assertEqual(200, self.overview(version + 1).status_code)
+                request = self.upstream.overviews[-1]
+                self.assertEqual(
+                    [IDS[i] for i in expected], request["dataset_ids"]
+                )
+                self.assertEqual(confirmed, request["confirmed_sources"])
 
     def test_overview_refills_from_relevant_publishers_after_rank_five(self):
         search = self.result.search

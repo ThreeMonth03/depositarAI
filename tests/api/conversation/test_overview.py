@@ -13,6 +13,7 @@ import pytest
 from search import eligibility
 from search.api.conversation import overview
 from search.api.conversation.overview.publisher_text import (
+    clean_publisher_label,
     clean_publisher_text,
 )
 from search.api.shared import catalog
@@ -1513,7 +1514,7 @@ class GenerateTests(unittest.TestCase):
                     "ftp://example.test/river",
                     "www.example.test/river",
                     "(202) 555-0147",
-                    "555-0147-8",
+                    "+1.202.555.0147",
                     "202.555.0147",
                     "+12025550147",
                 ),
@@ -1531,7 +1532,9 @@ class GenerateTests(unittest.TestCase):
                     "ftp://example.test/river",
                     "www.example.test/river",
                     "０２－２３４５－６７８９",
-                    "2345 6789",
+                    "0912 345 678",
+                    "0800-000-123",
+                    "(02) 23456789",
                     "+886 2 2345 6789",
                     "+886223456789",
                 ),
@@ -1690,6 +1693,8 @@ class GenerateTests(unittest.TestCase):
                     "[Notice]",
                     "【Important notice】",
                     "※ **Notice:**",
+                    "📢 Notice:",
+                    "~~ §§ Announcement 🔔",
                     "### **Service notice**",
                     "- Notice:",
                     "> **Notice** —",
@@ -1721,6 +1726,8 @@ class GenerateTests(unittest.TestCase):
                     "> 公告：",
                     "＞ 重要公告：",
                     "★最新消息★",
+                    "📢 公告：",
+                    "✦~【系統公告】🔔",
                     "系統通知：",
                 ),
             ),
@@ -1805,6 +1812,67 @@ class GenerateTests(unittest.TestCase):
                 locale, title, f"{notice} fixture@example.test\n{body}"
             )
             self.assertEqual(body, evidence["description"])
+
+    def test_labelled_contacts_and_exclaimed_notices_are_removed(self):
+        for text, expected in (
+            ("The phone number is 0223456789.", "The phone number is ."),
+            ("Call 202.555-0147.", "Call ."),
+            ("電話號碼 (02) 2345.6789。", "電話號碼 。"),
+            ("Tel: 886-2-2345-6789.", "Tel: ."),
+            ("Fax: +886.2.2345.6789.", "Fax: ."),
+            ("Desk (02) 2345.6789.", "Desk ."),
+            ("Important Notice The site will close.", ""),
+            ("電話號碼:0223456789。", "電話號碼: 。"),
+            (
+                "Records are daily. Notice! It closes soon.",
+                "Records are daily.",
+            ),
+            ("Announcement! The site closes. Rivers.", "Rivers."),
+            ("公告！服務明日暫停。河川資料。", "河川資料。"),
+            ("【公告】!!服務明日暫停。", ""),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(expected, clean_publisher_text(text))
+
+    def test_columns_and_coordinates_are_not_notices_or_phones(self):
+        for text in (
+            "Service Notice ID",
+            "Service Notice Effective Date",
+            "Rainfall range 12.500–1500 mm.",
+            "Line 10 2015-2020",
+            "TWD97 座標 250000 2650000。",
+            "Traffic Counts 20240101–20241231",
+            "地號 0123-0000 地籍圖.csv",
+            "The population ranged from 12500–15000 in surveyed towns.",
+            "Totals range from 1 250 000–1 800 000.",
+            "Mobile 2019–2020 coverage",
+            "Temperature@2m",
+            "The PM2.5@24h field contains daily pollution observations.",
+            "本圖層以 02-0123-0000 表示區碼與母、子地號。",
+            "座標以 TWD97 公尺表示：+250000 +2650000。",
+            "公告、裁罰及訴願資料依年度彙整。",
+            "Notice, comment, and response dates are included.",
+            "System Notice ID is assigned to each outage record.",
+            "Service Notice Effective Date is published for each route.",
+            "Announcements by district",
+            "公告地價",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(text, clean_publisher_text(text))
+
+    def test_short_fields_drop_only_explicit_notices(self):
+        for text, expected in (
+            ("公告", "公告"),
+            ("通知 日期", "通知 日期"),
+            ("【公告】歷年區段地價.csv", "【公告】歷年區段地價.csv"),
+            ("Announcement - Closures 2024.csv",) * 2,
+            ("公告：系統明日關閉", ""),
+            ("【公告】！系統明日關閉", ""),
+            ("Important notice: the site closes", ""),
+            ("Rivers (Tel: 02-2345-6789)", "Rivers (Tel: )"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(expected, clean_publisher_label(text))
 
     def test_long_space_runs_after_a_notice_label_finish(self):
         for label in ("公告：", "Notice:"):
@@ -3389,7 +3457,7 @@ class OverviewHTTPTests(unittest.TestCase):
         ).json()
         self.assertIs(True, version["dataset_overview"])
         self.assertIs(False, version["generated_answers"])
-        self.assertEqual(20, version["conversation_contract_version"])
+        self.assertEqual(21, version["conversation_contract_version"])
 
 
 if __name__ == "__main__":

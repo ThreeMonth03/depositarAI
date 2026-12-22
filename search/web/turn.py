@@ -4,7 +4,6 @@ import asyncio
 import time
 import unicodedata
 from collections import Counter
-from itertools import islice
 
 from rest_framework.response import Response
 
@@ -126,8 +125,11 @@ def _commit_catalog_turn(session, result, query):
 
 
 def _overview_cards(search):
+    relevant = search.cards[: search.relevant_count]
     organizations = Counter()
-    for card in search.cards[: search.relevant_count]:
+    selected = set()
+    # Confirmed records take a publisher's places before unconfirmed ones.
+    for card in sorted(relevant, key=lambda c: c.condition_status != "match"):
         title = unicodedata.normalize("NFKC", card.organization_title)
         organization = (
             ("id", card.organization_id)
@@ -136,11 +138,12 @@ def _overview_cards(search):
         )
         organizations[organization] += 1
         if organizations[organization] <= _MAX_SOURCES_PER_ORGANIZATION:
-            yield card
+            selected.add(card.dataset_id)
+    return [card for card in relevant if card.dataset_id in selected]
 
 
 def _overview_request(search, query, submitted_query):
-    cards = list(islice(_overview_cards(search), MAX_OVERVIEW_DATASETS))
+    cards = _overview_cards(search)[:MAX_OVERVIEW_DATASETS]
     confirmed = None
     # A retrieval reply labels every card for the same applied conditions.
     if cards[0].condition_status != "not_checked":

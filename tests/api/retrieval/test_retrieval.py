@@ -477,6 +477,25 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(IDS[1], result["cards"][0]["dataset_id"])
 
+    async def test_title_ending_in_dataset_beats_the_shorter_title(self):
+        for title, short, query in (
+            (
+                "Coastal Habitat Dataset",
+                "Coastal Habitat",
+                "Find Coastal Habitat Dataset",
+            ),
+            ("沿岸生態資料集", "沿岸生態", "沿岸生態資料集"),
+        ):
+            with self.subTest(query=query):
+                self.backend.retrieval = report(query, count=2)
+                first, second = self.backend.retrieval["results"]
+                first["title"], second["title"] = short, title
+                self.backend.rerank = rank_scores([4.0, -15.0])
+                result = await self.engine.search(
+                    RetrievalRequest(query=query), "test"
+                )
+                self.assertEqual(IDS[1], result["cards"][0]["dataset_id"])
+
     async def test_count_matching_a_slug_does_not_pin_an_ordinary_result(self):
         query = "Find 76576 rainfall measurements"
         self.backend.retrieval = report(query, count=2)
