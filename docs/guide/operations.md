@@ -520,6 +520,18 @@ release、catalog manifest 和具認證的 readiness 後再繼續。
    以[下節的來源與 bundle 指令](#k3s-bootstrap-rehearsal)
    填入 digest、文件數、chunk 數及 known ID。準備 source、bundle、字典、
    OpenSearch 設定與 Secret，另掛唯讀 model cache。
+
+   For the dictionary volume, copy everything in
+   `deploy/config/opensearch/dictionary`, including `SHA256SUMS`. Run this
+   command in the volume's folder before OpenSearch starts:
+
+   ~~~sh
+   sha256sum --strict --check SHA256SUMS
+   ~~~
+
+   Continue only if every file says `OK`. A wrong dictionary file may cause no
+   error later, but it changes how text is split into words.
+
    OpenSearch 用 Git 內的 `deploy/config/opensearch` 設定範本，以新 CA
    簽發 `opensearch-search` 節點憑證（含同名 DNS SAN、`127.0.0.1` IP
    SAN 和設定中的 node DN）。用新產生的 64 位十六進位 admin 密碼及
