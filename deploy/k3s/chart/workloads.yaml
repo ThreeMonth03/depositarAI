@@ -6,6 +6,7 @@ web:
   http: /healthz
   tmp: 64Mi
   env:
+    SOURCE_REVISION: '{{ .Values.sourceRevision }}'
     WEB_ORIGIN: http://127.0.0.1:18083
     WEB_NATIVE_PUBLIC_ORIGIN: https://depositarai.test
     WEB_PROJECTED_NOTICE_ROOT: /run/site-notice
@@ -29,6 +30,7 @@ conversation-api:
   http: /healthz
   tmp: 64Mi
   env:
+    SOURCE_REVISION: '{{ .Values.sourceRevision }}'
     SEARCH_API_RERANK_ENABLED: "1"
     SEARCH_API_RERANK_CANDIDATES: "20"
     SEARCH_API_MANIFEST_SHA256: '{{ .Values.identity.manifest }}'

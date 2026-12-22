@@ -1054,7 +1054,7 @@ class HelmTests(unittest.TestCase):
             with self.subTest(role=role):
                 image = images[SHARED_IMAGES.get(role, role)]
                 self.assertEqual(image, container["image"])
-                self.assertEqual("Never", container["imagePullPolicy"])
+                self.assertEqual("IfNotPresent", container["imagePullPolicy"])
                 count = CONTAINER_GPUS.get(role, 0)
                 for key in ("requests", "limits"):
                     resources = container["resources"][key]
@@ -1117,6 +1117,22 @@ class HelmTests(unittest.TestCase):
                 }
                 self.assertEqual("/tmp/ollama-models", env["OLLAMA_MODELS"])
                 self.assertEqual("1", env["OLLAMA_NOPRUNE"])
+
+    def test_only_the_api_and_website_report_the_release_commit(self):
+        result = helm("--set-string", "sourceRevision=" + "e" * 40)
+        self.assertEqual(0, result.returncode, result.stderr)
+        entry = {"name": "SOURCE_REVISION", "value": "e" * 40}
+        reporting = {
+            container["name"]
+            for item in yaml.safe_load_all(result.stdout)
+            if item["kind"] in {"Deployment", "StatefulSet"}
+            for container in item["spec"]["template"]["spec"]["containers"]
+            if entry in container["env"]
+        }
+        self.assertEqual({"web", "conversation-api"}, reporting)
+        self.assertNotEqual(
+            0, helm("--set-string", "sourceRevision=main").returncode
+        )
 
     def test_release_bindings_match_product_settings(self):
         pod, web = self.containers["web"]
@@ -1351,7 +1367,7 @@ class HelmTests(unittest.TestCase):
                 )
                 (container,) = obj["spec"]["template"]["spec"]["containers"]
                 self.assertEqual(image, container["image"])
-                self.assertEqual("Never", container["imagePullPolicy"])
+                self.assertEqual("IfNotPresent", container["imagePullPolicy"])
 
     def test_redis_rollout_checks_recent_rewrite(self):
         for role in ("session-redis", "quota-redis"):
@@ -1605,7 +1621,7 @@ class CatalogStagingChartTests(unittest.TestCase):
         )
         self.assertEqual("/catalog/source", cli["workingDir"])
         for container in (cli, embed):
-            self.assertEqual("Never", container["imagePullPolicy"])
+            self.assertEqual("IfNotPresent", container["imagePullPolicy"])
             self.assertEqual(
                 container["resources"]["requests"],
                 container["resources"]["limits"],
@@ -2532,7 +2548,6 @@ class CutoverChartTests(unittest.TestCase):
             [c["name"] for c in index["template"]["spec"]["containers"]],
         )
         self.assertNotIn("hostPort", result.stdout)
-        self.assertNotIn("SOURCE_REVISION", result.stdout)
         self.assertEqual(2000, self.active_cpu(objects, "limits"))
         self.assertEqual(2000, self.active_cpu(objects, "requests"))
 

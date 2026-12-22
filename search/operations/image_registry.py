@@ -1,8 +1,10 @@
-"""Find our published images in GitHub's container registry."""
+"""Find our published images in GitHub's container registry.
+
+As a command, print the chart values that release the checked-out commit.
+"""
 
 import hashlib
 import json
-import os
 import sys
 from base64 import b64encode
 from urllib.error import HTTPError
@@ -55,8 +57,8 @@ def fetch(path, **headers):
 
 
 def package(name):
-    owner = os.environ.get("GITHUB_REPOSITORY_OWNER", "ThreeMonth03")
-    return f"{owner.lower()}/depositarai-{name}"
+    # A release trusts this account, whatever its environment says.
+    return f"threemonth03/depositarai-{name}"
 
 
 def says_unknown(error):
@@ -101,3 +103,26 @@ def published(name, recipe, *, login=None):
 
 def reference(name, recipe, digest):
     return f"{HOST}/{package(name)}:{recipe}@{digest}"
+
+
+def release_images():
+    """Name the published image of every recipe in this checkout."""
+    images, missing = {}, []
+    for name, recipe in recipe_hash.published_recipes().items():
+        if digest := published(name, recipe):
+            images[name] = reference(name, recipe, digest)
+        else:
+            missing.append(name)
+    if missing:
+        raise ValueError(
+            f"main has not published {', '.join(missing)} for this commit. "
+            "Check the container image workflow on main."
+        )
+    return images
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps({"images": release_images()}, indent=2))
+    except (OSError, RegistryError, ValueError) as error:
+        sys.exit(f"Can't find the images of this release: {error}")

@@ -45,7 +45,7 @@ VERSION = {
 BASELINE = {**VERSION, "revision": "d" * 40}
 
 
-def deployment(name, image, *, slot="seed", annotations=None):
+def deployment(name, image, *, slot="seed", annotations=None, revision=None):
     labels = {commands.SLOT: slot}
     requests = {"cpu": "2", "memory": "2Gi"}
     container = {
@@ -54,6 +54,8 @@ def deployment(name, image, *, slot="seed", annotations=None):
         "resources": {"requests": requests},
         "env": [{"name": "SEARCH_API_MANIFEST_SHA256", "value": MANIFEST}],
     }
+    if revision:
+        container["env"].append({"name": release.REVISION, "value": revision})
     init = {"name": "private-files", "image": image}
     return {
         "kind": "Deployment",
@@ -106,7 +108,7 @@ class FakeCommands:
         self.mode = mode
         seed = deployment(release.API, OLD)
         self.applied = deployment(
-            release.API, NEW, annotations={"fixture": "new"}
+            release.API, NEW, annotations={"fixture": "new"}, revision=REVISION
         )
         self.render_slot = (
             SLOT if mode == "rendered-non-seed" else slot or "seed"
@@ -520,6 +522,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             properties = {
                 "FragmentPath": str(self.unit_dir / name),
                 "DropInPaths": "",
+                "ActiveState": "inactive",
+                "UnitFileState": "disabled",
                 "ExecStart": (
                     f"{{ path={sys.executable} ; argv[]={command} ; "
                     "ignore_errors=no }"
@@ -597,7 +601,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             },
             json.loads(out[0])["refresh_unit_drift"],
         )
-        ctl.assert_not_called()
+        self.assertEqual({"show"}, {c.args[2] for c in ctl.call_args_list})
         service_path = self.unit_dir / units.SERVICE
         with service_path.open("rb") as previous:
             code, out, err, ctl = self.run_units()
@@ -609,6 +613,21 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assertIn(f'"{self.config}" --scheduled\n', installed)
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "installed")
+
+    def test_a_release_waits_until_the_refresh_is_stopped(self):
+        for name, field, value in (
+            (units.SERVICE, "ActiveState", "activating"),
+            (units.TIMER, "ActiveState", "active"),
+            (units.TIMER, "UnitFileState", "enabled-runtime"),
+        ):
+            with self.subTest(name=name, field=field):
+                self.show_overrides = {name: {field: value}}
+                code, out, err, _ = self.run_units("--check-refresh-units")
+                self.assertEqual((1, []), (code, out))
+                self.assertIn(f"disable --now {units.TIMER}", err)
+        # A refresh that failed last night has ended too.
+        self.show_overrides = {units.SERVICE: {"ActiveState": "failed"}}
+        self.assertEqual(0, self.run_units("--check-refresh-units")[0])
 
     def test_matching_units_are_unchanged_and_timer_is_restored(self):
         self.write_installed(*self.rendered.values())
@@ -838,6 +857,31 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(fake.binding, retry.binding)
         self.assertFalse(retry.binding_replaced)
 
+    def test_a_release_of_the_same_image_changes_the_reported_commit(self):
+        old, new = "d" * 40, "e" * 40
+        before = deployment(ROUTED, NEW, slot=SLOT, revision=old)
+        seed = deployment(release.API, NEW, revision=new)
+        row = deepcopy(before)
+        for restore, commit in ((False, new), (True, old)):
+            patch_arguments = release._routed_patch(
+                row, before, seed, restore=restore
+            )
+            for change in json.loads(patch_arguments[-1])[1:]:
+                FakeCommands.patch_template(row["spec"]["template"], change)
+            self.assertEqual((30, None, commit), release._routed_settings(row))
+            [container] = row["spec"]["template"]["spec"]["containers"]
+            self.assertEqual(
+                "SEARCH_API_MANIFEST_SHA256", container["env"][0]["name"]
+            )
+            self.assertIsNone(
+                release._routed_patch(row, before, seed, restore=restore)
+            )
+        row["spec"]["template"]["spec"]["containers"][0]["env"][-1][
+            "value"
+        ] = "unplanned"
+        with self.assertRaisesRegex(commands.ReleaseError, "or revision"):
+            release._routed_patch(row, before, seed)
+
     def test_unsuccessful_upgrade_preserves_incumbent_binding(self):
         for mode, answers in (("failed", ()), ("helm-first", (503,))):
             with self.subTest(mode=mode):
@@ -976,10 +1020,13 @@ class ReleaseTests(unittest.TestCase):
         rolled, restored = fake.routed_templates
         self.assertEqual(NEW, release._api_image(rolled))
         self.assertEqual(
-            (145, {"sleep": {"seconds": 8}}), release._drain_values(rolled)
+            (145, {"sleep": {"seconds": 8}}, REVISION),
+            release._routed_settings(rolled),
         )
         self.assertEqual(OLD, release._api_image(restored))
-        self.assertEqual((45, None), release._drain_values(restored))
+        self.assertEqual((45, None, None), release._routed_settings(restored))
+        # An empty variable would override the commit that the image reports.
+        self.assertNotIn(release.REVISION, json.dumps(restored))
 
     def test_capacity_refusal_precedes_upgrade(self):
         fake, code, out, _ = self.run_release("low-cpu")

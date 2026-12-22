@@ -140,6 +140,18 @@ def _show(name, *fields):
     return properties
 
 
+def require_stopped_refresh():
+    """Refuse a release while the nightly refresh runs or can start."""
+    for name in (SERVICE, TIMER):
+        live = _show(name, "ActiveState", "UnitFileState")
+        _require(
+            live["ActiveState"] in {"inactive", "failed"}
+            and not live["UnitFileState"].startswith("enabled"),
+            f"run systemctl --user disable --now {TIMER}, and wait until "
+            f"{SERVICE} ends",
+        )
+
+
 def _loaded(name, unit_dir, *fields):
     live = _show(name, "FragmentPath", "DropInPaths", *fields)
     _require(

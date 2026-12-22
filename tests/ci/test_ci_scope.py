@@ -211,6 +211,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "typecheck",
             "verify-api-images",
             "images",
+            "release",
         }
         self.assertFalse(
             targets - allowed,

@@ -36,11 +36,6 @@ TEMPLATE_ANNOTATIONS = re.compile(
     r"[^}]*\bannotations\b"
 )
 FIXTURES = Path(__file__).with_name("fixtures")
-IMAGE_GUARD_STUB = (
-    Path(__file__)
-    .with_name("image_guard_fixture.bash")
-    .read_text(encoding="utf-8")
-)
 
 
 def direct_restart(args):
@@ -102,14 +97,6 @@ def read_fixture(name):
 def handbook_commands(anchor, fence="```"):
     section = HANDBOOK.read_text().split(f'id="{anchor}"', 1)[1]
     return section.split(f"{fence}bash\n", 1)[1].split(fence, 1)[0]
-
-
-def image_guard():
-    return handbook_commands("k3s-image-filesystem")
-
-
-def release_guard():
-    return handbook_commands("k3s-internal-tls")
 
 
 def run_at(now, shell):
@@ -373,41 +360,6 @@ class RunbookTests(unittest.TestCase):
                 )
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual("", result.stdout)
-
-    def test_release_guard_refuses_inside_a_shell_conditional(self):
-        result = run_at(
-            "2026-12-15 18:56:59",
-            "helm() { printf '%s\\n' \"$1\"; }\n"
-            + IMAGE_GUARD_STUB
-            + image_guard()
-            + release_guard()
-            + "k3s_release_conditional_probe\n",
-        )
-        self.assertEqual(0, result.returncode, result)
-        self.assertEqual("", result.stdout)
-
-    def test_release_preserves_the_recorded_slot_or_blocks_upgrade(self):
-        stubs = r"""
-helm() { printf '%s %s\n' "$1" "${@: -1}" >&2; printf '%s\n' "$1"; }
-"""
-        for refusal in (0, 1):
-            with self.subTest(refusal=refusal):
-                result = run_at(
-                    "2026-12-15 19:36:59",
-                    stubs
-                    + IMAGE_GUARD_STUB
-                    + image_guard()
-                    + release_guard()
-                    + f"slot_refusal={refusal}\n"
-                    + "k3s_release fixture fixture fixture-refresh-root "
-                    "--set-string cutover.refreshSlot=seed\n",
-                )
-                self.assertEqual(refusal, result.returncode, result)
-                slot = "cutover.refreshSlot=0123456789abcdef"
-                expected = [f"template {slot}"]
-                if not refusal:
-                    expected.append(f"upgrade {slot}")
-                self.assertEqual(expected, result.stderr.splitlines())
 
     def test_recovery_identity_reads_the_recorded_release_and_route(self):
         section = HANDBOOK.read_text().split('id="k3s-serving-identity"', 1)[1]

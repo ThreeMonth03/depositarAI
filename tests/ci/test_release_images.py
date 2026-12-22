@@ -3,9 +3,11 @@
 import hashlib
 import io
 import json
+import runpy
 import subprocess
 from email.message import Message
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.error import HTTPError
 
 import pytest
@@ -17,7 +19,7 @@ pytestmark = pytest.mark.unit
 
 RECIPE = "a" * 64
 IMAGE = "sha256:" + "b" * 64
-REPOSITORY = "ghcr.io/owner/depositarai-web"
+REPOSITORY = "ghcr.io/threemonth03/depositarai-web"
 TAG = f"{REPOSITORY}:{RECIPE}"
 MISSING = (404, [("MANIFEST_UNKNOWN", "manifest unknown")])
 
@@ -128,6 +130,29 @@ def test_only_ci_signs_in_to_look_up_an_image(fake):
     assert release_images.published("web", RECIPE) == digest
     assert image_registry.published("web", RECIPE) == digest
     assert fake.logins == ["Basic YWN0b3I6am9iLXRva2Vu", None]
+
+
+def test_a_release_names_the_published_image_of_every_recipe(
+    fake, monkeypatch
+):
+    recipes = {"web": RECIPE, "reranker": "c" * 64}
+    monkeypatch.setattr(recipe_hash, "published_recipes", lambda: recipes)
+    web = fake.store(TAG)
+    with pytest.raises(ValueError, match="has not published reranker for"):
+        image_registry.release_images()
+    tag = f"ghcr.io/threemonth03/depositarai-reranker:{'c' * 64}"
+    reranker = fake.store(tag, "c" * 64)
+    assert image_registry.release_images() == {
+        "web": f"{TAG}@{web}",
+        "reranker": f"{tag}@{reranker}",
+    }
+
+
+def test_a_registry_that_does_not_answer_gets_one_line(monkeypatch):
+    silent = Mock(side_effect=TimeoutError("timed out"))
+    monkeypatch.setattr("urllib.request.urlopen", silent)
+    with pytest.raises(SystemExit, match="of this release: timed out"):
+        runpy.run_path(image_registry.__file__, run_name="__main__")
 
 
 def test_an_existing_tag_is_not_written_again(fake):

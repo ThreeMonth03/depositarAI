@@ -244,8 +244,9 @@ network policies.
 
 Container images are built from
 [`deploy/docker/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy/docker)
-and imported into the node's image store. Model files come from a local model
-cache, so serving needs no access to a model registry. The daily refresh and
+by CI, which scans them and publishes them to GitHub's container registry. A
+release downloads them to the node. Model files come from a local model cache,
+so serving needs no access to a model registry. The daily refresh and
 the hourly withdrawal check run as systemd timers on the host.
 
 For installation, upgrades, recovery and the refresh schedule, see
