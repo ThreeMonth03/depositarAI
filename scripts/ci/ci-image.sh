@@ -12,6 +12,20 @@ if [[ ${1:-} == dev ]]; then
       ;;
   esac
 
+  if [[ ${LANES:-} =~ [^[:space:]] ]]; then
+    manifest_python=
+    for candidate in python3 python3.14 python3.13 python3.12 python3.11; do
+      "$candidate" -Ic 'import tomllib' 2>/dev/null || continue
+      manifest_python=$candidate
+      break
+    done
+    if [[ -z $manifest_python ]]; then
+      printf '%s\n' 'ci-dev: LANES requires Python 3.11 or newer' >&2
+      exit 2
+    fi
+    export CI_DEV_MANIFEST_PYTHON=$manifest_python
+  fi
+
   # Share the slots across worktrees on this host, including with a networked home.
   slot_dir=${CI_DEV_SLOT_DIR:-"/var/tmp/depositarai-ci-slots-$UID"}
   (umask 077 && mkdir -p -- "$slot_dir")

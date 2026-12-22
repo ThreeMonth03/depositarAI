@@ -48,6 +48,10 @@ CI_HOME = "/tmp/home"
 CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
 
 
+class LaneSelectionError(ValueError):
+    """An explicit lane request cannot run locally."""
+
+
 def git(checkout: Path, *args: str) -> str:
     return subprocess.check_output(
         ["git", "-C", str(checkout), *args], text=True
@@ -143,13 +147,50 @@ def skipped(reason: str, result: str = "skipped") -> dict:
     return {"result": result, "wall_seconds": None, "reason": reason}
 
 
-def plan(selection: dict) -> tuple[dict, dict]:
+def hosted_only(check: dict) -> bool:
+    return check["container"] or "hosted" in check
+
+
+def requested_lanes(checkout: Path, value: str) -> list[str]:
+    names = value.split()
+    if not names:
+        return names
+    python = os.environ.get("CI_DEV_MANIFEST_PYTHON", sys.executable)
+    argv = [python, "-B", str(ROOT / "scripts/ci/ci_job.py"), "--manifest"]
+    jobs = json.loads(subprocess.check_output(argv, cwd=checkout, text=True))
+    local = {name for name, check in jobs.items() if not hosted_only(check)}
+    seen: set[str] = set()
+    for name in names:
+        if name not in local:
+            kind = "hosted-only" if name in jobs else "unknown"
+            error = f"{kind} lane {name!r}"
+            break
+        if name in seen:
+            error = f"duplicate lane {name!r}"
+            break
+        missing = set(jobs[name].get("needs", ())).difference(names)
+        if missing:
+            error = f"lane {name!r} requires: {' '.join(sorted(missing))}"
+            break
+        seen.add(name)
+    else:
+        return names
+    raise LaneSelectionError(
+        f"{error}\nLocally runnable lanes: {' '.join(sorted(local))}"
+    )
+
+
+def plan(
+    selection: dict, requested: list[str] | None = None
+) -> tuple[dict, dict]:
     local = {"network-probe": {}}
     results = {}
     for name, check in selection["checks"].items():
-        if not check["selected"]:
+        if requested and name not in requested:
+            continue
+        if not requested and not check["selected"]:
             results[name] = skipped("workflow, event or scope filter")
-        elif check["container"] or "hosted" in check:
+        elif hosted_only(check):
             reason = check.get("hosted", "requires Docker")
             results[name] = skipped(reason, "hosted")
         else:
@@ -248,7 +289,7 @@ def coverage_environment(name, producers, revision):
 def run_lanes(checkout, environment, scratch, identity, report, directory):
     selection = select(checkout, environment, scratch, identity, report)
     report["cpu_affinity"] = selection["cpu_affinity"]
-    local, results = plan(selection)
+    local, results = plan(selection, report.get("selected_lanes"))
     env = check_environment(report)
     if "inventory-sarif" in local:
         local["inventory-sarif"]["inputs"] = {
@@ -345,6 +386,7 @@ def receipt(
     return {
         **revision,
         "dirty": False,
+        "partial": False,
         "event": event,
         "image_digest": digest,
         "image_digest_source": "registry" if digest else "unpublished",
@@ -410,13 +452,16 @@ def dev_image(image_tag: str) -> tuple[str, str | None]:
     return require_image(f"{CI_REGISTRY}@{digest}"), digest
 
 
-def run_dev(source: Path, base: str, event: str) -> int:
+def run_dev(source: Path, base: str, event: str, lanes: str = "") -> int:
     started = monotonic()
+    names = requested_lanes(source, lanes)
     revision = clean_revision(source, base)
     identity, digest = dev_image(tag(ROOT))
     directory = Path(mkdtemp(prefix="depositarai-ci-", dir=TEMP_ROOT))
     print(f"CI receipt: {directory / 'receipt.json'}", flush=True)
     report = receipt(source, revision, event, digest)
+    if names:
+        report.update(partial=True, selected_lanes=names)
     try:
         with scratch_directory(report) as scratch:
             checkout = scratch / "source"
@@ -454,7 +499,11 @@ def main() -> int:
     args = parser.parse_args()
     try:
         source = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
-        return run_dev(source, args.base, args.event)
+        return run_dev(
+            source, args.base, args.event, os.environ.get("LANES", "")
+        )
+    except LaneSelectionError as error:
+        parser.error(str(error))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"ci-image.sh dev: {error}", file=sys.stderr)
         return 1

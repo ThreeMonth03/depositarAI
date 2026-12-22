@@ -146,6 +146,8 @@ def validate_receipt(
     Parity can compare recorded failures. The default requires a passing
     receipt for admission. Older receipts came from clean-only producers.
     """
+    if report.get("partial", False) is not False:
+        raise ValueError("partial receipt cannot prove a full run")
     if report.get("dirty", False) is not False:
         raise ValueError("receipt records a dirty tree")
     if report["tree"] != tree:

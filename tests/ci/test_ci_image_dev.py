@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from contextlib import nullcontext
 from pathlib import Path
 from runpy import run_path
@@ -324,9 +325,78 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     assert result.stdout == ""
 
 
-@pytest.mark.parametrize("status", [0, 1])
+@pytest.mark.parametrize(
+    ("lanes", "message"),
+    [
+        ("lint bogus", "unknown lane 'bogus'"),
+        ("lint lint", "duplicate lane 'lint'"),
+        ("api-images", "hosted-only lane 'api-images'"),
+        ("validate", "hosted-only lane 'validate'"),
+        ("python-coverage", "lane 'python-coverage' requires: core-"),
+        (
+            "lint $(shell touch make-evaluated) `touch shell-evaluated`; &",
+            "unknown lane '$(shell'",
+        ),
+    ],
+)
+def test_make_rejects_bad_lanes_before_docker(checkout, lanes, message):
+    root, base = checkout
+    git_dir = root / ".git"
+    bin_dir = git_dir / "bin"
+    bin_dir.mkdir()
+    path = f"{bin_dir}:{Path(sys.executable).parent}"
+    docker = bin_dir / "docker"
+    docker.write_text("#!/bin/sh\ntouch .git/docker-called\nexit 1\n")
+    docker.chmod(0o700)
+    result = subprocess.run(
+        ["make", "-f", str(ROOT / "Makefile"), "ci-dev", f"LANES={lanes}"],
+        cwd=root,
+        env={
+            **os.environ,
+            "PATH": f"{path}:{os.environ['PATH']}",
+            "CI_DEV_BASE": base,
+            "CI_DEV_SLOT_DIR": str(git_dir / "ci-slots"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert not (git_dir / "docker-called").exists()
+    assert not (root / "make-evaluated").exists()
+    assert not (root / "shell-evaluated").exists()
+    assert result.returncode == 2
+    assert "Error 2" in result.stderr
+    assert message in result.stderr
+    names = result.stderr.split("Locally runnable lanes: ")[1].splitlines()[0]
+    jobs = ci_job.manifest(root)
+    assert set(names.split()) == {
+        name
+        for name, row in jobs.items()
+        if not row["container"] and "hosted" not in row
+    }
+
+
+@pytest.mark.parametrize("allow_failures", [False, True])
+def test_partial_receipt_is_refused_as_full_evidence(allow_failures):
+    lanes = {"lint": {"result": "pass"}}
+    report = {"tree": "tree", "lanes": lanes, "result": "pass"}
+    ci_image_receipt.validate_receipt(report, tree="tree")
+    ci_image_receipt.validate_receipt(
+        {**report, "partial": False}, tree="tree"
+    )
+    with pytest.raises(ValueError, match="partial receipt"):
+        ci_image_receipt.validate_receipt(
+            {**report, "partial": True},
+            tree="tree",
+            allow_failures=allow_failures,
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "requested"), [(0, ""), (1, "lint public-diff")]
+)
 def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
-    checkout, monkeypatch, capsys, request, status
+    checkout, monkeypatch, capsys, request, status, requested
 ):
     source, base = checkout
     output = source / "output"
@@ -361,10 +431,14 @@ def test_dev_receipt_preserves_lane_result_when_cleanup_fails(
         return status
 
     monkeypatch.setattr(ci_image_dev, "run_lanes", run_lanes)
-    assert ci_image_dev.run_dev(source, base, "pull_request") == status
+    assert (
+        ci_image_dev.run_dev(source, base, "pull_request", requested) == status
+    )
     cleanup.assert_called_once_with()
     (receipt,) = output.glob("depositarai-ci-*/receipt.json")
     report = json.loads(receipt.read_text())
+    assert report["partial"] is bool(requested)
+    assert report.get("selected_lanes", []) == requested.split()
     assert report["result"] == result
     assert report["lanes"] == lanes
     assert report["image_digest"] == digest
@@ -402,6 +476,44 @@ def test_core_unit_lane_uses_make_with_local_scratch(checkout):
     assert f"--cgroup-parent={ci_image.CI_SLICE}" in args
     assert "--cpuset-cpus" not in args
     assert f"type=bind,src={scratch / 'core-unit-tmp'},dst=/tmp" in args
+
+
+@pytest.mark.parametrize("requested", [[], ["lint", "public-diff"]])
+def test_dev_dispatch_preserves_container_and_slot_settings(
+    tmp_path, monkeypatch, requested
+):
+    jobs = ci_job.manifest(ROOT)
+    selection = {
+        "checks": {
+            name: {**jobs[name], "selected": name != "public-diff"}
+            for name in ("lint", "public-diff", "core-source")
+        },
+        "accounts": {"passwd": "", "group": ""},
+        "cpu_affinity": CPUS,
+    }
+    monkeypatch.setattr(ci_image_dev, "select", lambda *_: selection)
+    run = Mock(return_value=subprocess.CompletedProcess([], 0))
+    slot = Mock(wraps=ci_image_dev.worker_slot)
+    monkeypatch.setattr(ci_image_dev, "subprocess", Mock(run=run))
+    monkeypatch.setattr(ci_image_dev, "worker_slot", slot)
+    report = dict.fromkeys(("base", "commit", "tree", "event"), "fixture")
+    report["selected_lanes"] = requested
+    assert (
+        ci_image_dev.run_lanes(
+            ROOT, tmp_path, tmp_path, "image-id", report, tmp_path
+        )
+        == 0
+    )
+    expected = set(requested or ["lint", "core-source"])
+    commands = [call.args[0] for call in run.call_args_list]
+    assert commands[0][-1] == ci_image.NETWORK_PROBE_TARGET
+    assert {argv[-1] for argv in commands[1:]} == expected
+    assert slot.call_count == len(commands) == len(expected) + 1
+    for argv in commands:
+        assert f"--cgroup-parent={ci_image.CI_SLICE}" in argv
+        assert argv[argv.index("image-id") + 1 :][:3] == ["nice", "-n", "19"]
+    for argv in commands[1:]:
+        assert argv[-4:-1] == ["bash", "scripts/ci/ci.sh", "--local"]
 
 
 def test_hosted_receipt_includes_failed_and_unreached_checks(tmp_path):

@@ -158,6 +158,9 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--manifest"]:
+        print(json.dumps(manifest(Path.cwd())))
+        return 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--local", action="store_true", help="use ci-dev inputs"

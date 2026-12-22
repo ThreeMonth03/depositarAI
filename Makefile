@@ -166,6 +166,8 @@ test-api:
 test-web:
 	bash scripts/test-search-web.sh --suite "$${SUITE:-all}"
 
+# Keep command-line lane names literal when GNU Make exports them.
+ci-dev: override export LANES := $(value LANES)
 ci-dev:
 	bash "$(dir $(lastword $(MAKEFILE_LIST)))scripts/ci/ci-image.sh" dev
 
