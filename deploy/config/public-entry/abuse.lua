@@ -54,6 +54,31 @@ function _M.rewrite(conf, ctx)
     core.request.set_header(ctx, "X-Request-ID", id)
 end
 
+-- Evaluated counters leave headers even when a later counter rejects. The
+-- last evaluated scope wins.
+local function exhausted_scope()
+    for _, scope in ipairs({"Global", "Network", "Individual"}) do
+        local remaining = ngx.header["X-" .. scope .. "-RateLimit-Remaining"]
+        if remaining ~= nil then
+            return tonumber(remaining) == 0 and scope:lower() or nil
+        end
+    end
+end
+
+local function count_rejection(outcome, conf, ctx)
+    ctx.depositar_admission_rejection = outcome
+    local name = "entry_rate_address"
+    if outcome == "quota" then
+        ctx.depositar_quota_scope = exhausted_scope() or ctx.depositar_quota_scope
+        name = "quota_" .. (ctx.depositar_quota_scope or "unknown")
+    elseif conf.key == "http_x_depositar_client_network" then
+        name = "entry_rate_network"
+    end
+    if ctx.var.uri ~= "/healthz" then
+        ngx.shared.depositar_defense_counts:incr(name, 1, 0)
+    end
+end
+
 local function observe_admission(plugin, outcome)
     return setmetatable({
         access = function(conf, ctx)
@@ -65,29 +90,7 @@ local function observe_admission(plugin, outcome)
                 ngx.header["Content-Type"] = "application/json"
                 return core.response.exit(503, {error = {code = "service_unavailable"}})
             end
-            if status == 429 then
-                ctx.depositar_admission_rejection = outcome
-                if outcome == "quota" then
-                    -- Evaluated counters leave headers even when a later
-                    -- counter rejects. The last evaluated scope wins.
-                    for _, scope in ipairs({"Global", "Network", "Individual"}) do
-                        local remaining = ngx.header["X-" .. scope .. "-RateLimit-Remaining"]
-                        if remaining ~= nil then
-                            if tonumber(remaining) == 0 then
-                                ctx.depositar_quota_scope = scope:lower()
-                            end
-                            break
-                        end
-                    end
-                end
-                if ctx.var.uri ~= "/healthz" then
-                    local name = outcome == "quota"
-                        and "quota_" .. (ctx.depositar_quota_scope or "unknown")
-                        or (conf.key == "http_x_depositar_client_network"
-                            and "entry_rate_network" or "entry_rate_address")
-                    ngx.shared.depositar_defense_counts:incr(name, 1, 0)
-                end
-            end
+            if status == 429 then count_rejection(outcome, conf, ctx) end
             return status, body
         end,
     }, {__index = plugin})
@@ -133,6 +136,11 @@ local function event(ctx)
     return "request"
 end
 
+local function is_turn_signal(value)
+    return type(value) == "string"
+        and (value == "unsafe" or (#value == 32 and not value:find("[^a-f0-9]")))
+end
+
 local function relay_signals(outcome, ctx)
     local turn = ngx.header["X-Depositar-Turn-Signal"]
     ngx.header["X-Depositar-Turn-Signal"] = nil
@@ -142,9 +150,7 @@ local function relay_signals(outcome, ctx)
         ngx.header["X-Depositar-Admission"] = outcome
     elseif outcome == "quota" and ctx.depositar_quota_scope then
         ngx.header["X-Depositar-Admission"] = ctx.depositar_quota_scope .. "_quota"
-    elseif ctx.depositar_observe_turn and ngx.status == 200
-        and type(turn) == "string"
-        and (turn == "unsafe" or (#turn == 32 and not turn:find("[^a-f0-9]"))) then
+    elseif ctx.depositar_observe_turn and ngx.status == 200 and is_turn_signal(turn) then
         ngx.header["X-Depositar-Turn-Signal"] = turn
     end
 end

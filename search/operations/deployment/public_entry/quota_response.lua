@@ -71,6 +71,26 @@ local function only_field(value, field)
     return count == 1
 end
 
+local QUOTA_CODES = {
+    Global = "global_quota_exceeded",
+    -- A source network shares its allowance like a pool does.
+    Network = "pool_quota_exceeded",
+    Individual = "guest_quota_exceeded",
+}
+
+-- The native quota error with this entrance's code. Any other body stays.
+local function translated(state, original)
+    local value = core.json.decode(original)
+    if (state.prefix == "Individual" and state.kind ~= "guest")
+        or not only_field(value, "error") or not only_field(value.error, "code")
+        or value.error.code ~= "quota_exceeded" then
+        return original
+    end
+    value.error.code = QUOTA_CODES[state.prefix]
+    value.error.retry_after_seconds = state.retry
+    return core.json.encode(value)
+end
+
 function _M.body_filter(_, ctx)
     local state = ctx.depositar_quota_response
     if not state then return end
@@ -84,21 +104,7 @@ function _M.body_filter(_, ctx)
     state.chunks[#state.chunks + 1] = chunk
     ngx.arg[1] = nil
     if not ngx.arg[2] then return end
-    local original = table.concat(state.chunks)
-    local value = core.json.decode(original)
-    if (state.prefix ~= "Individual" or state.kind == "guest")
-        and only_field(value, "error") and only_field(value.error, "code")
-        and value.error.code == "quota_exceeded" then
-        local code
-        if state.prefix == "Global" then code = "global_quota_exceeded"
-        -- A source network shares its allowance like a pool does.
-        elseif state.prefix == "Network" then
-            code = "pool_quota_exceeded"
-        else code = "guest_quota_exceeded" end
-        value.error.code = code
-        value.error.retry_after_seconds = state.retry
-        ngx.arg[1] = core.json.encode(value)
-    else ngx.arg[1] = original end
+    ngx.arg[1] = translated(state, table.concat(state.chunks))
     ctx.depositar_quota_response = nil
 end
 

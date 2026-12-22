@@ -297,6 +297,8 @@ is in scope.
 
 The shared lint job uses the pinned Luacheck release from the CI image to
 check every tracked Lua file against the OpenResty `ngx_lua` standard.
+Functions have a cyclomatic complexity limit of 10. The main chunk of a test
+has a limit of 30 because a contract test keeps its assertions there.
 Its installer verifies the source rock and unpacks the checksummed Ubuntu
 Lua 5.4, Argparse, and LuaFileSystem packages beside the launcher.
 

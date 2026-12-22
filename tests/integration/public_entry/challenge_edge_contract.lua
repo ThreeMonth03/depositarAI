@@ -8,6 +8,11 @@ local fixture = require("challenge_edge_fixture")
 local ORIGIN = "https://search.example.org"
 local ANUBIS = "techaro.lol-anubis-auth"
 
+local function guest_cookie(header)
+    if type(header) == "table" then header = table.concat(header, "\n") end
+    return header and string.match(header, "__Host%-depositar%-guest=[^;]+")
+end
+
 local function send(path, options)
     options = options or {}
     local headers = {Host = "search.example.org", Cookie = options.cookie}
@@ -24,13 +29,11 @@ local function send(path, options)
             headers = headers,
             body = options.method == "POST" and "{}" or nil,
         }))
-    local cookie = response.headers["Set-Cookie"]
-    if type(cookie) == "table" then cookie = table.concat(cookie, "\n") end
     return {
         status = response.status,
         reached = response.headers["X-Test-Reached"] == "gateway",
         value = json.decode(response.body),
-        guest = cookie and string.match(cookie, "__Host%-depositar%-guest=[^;]+"),
+        guest = guest_cookie(response.headers["Set-Cookie"]),
     }
 end
 
