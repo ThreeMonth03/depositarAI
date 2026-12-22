@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -25,40 +24,18 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_image_id_not_immutable",
         "catalog_image_identity_changed",
         "catalog_image_identity_invalid",
-        "catalog_image_override_changed_other_policy",
         "catalog_image_receipt_invalid",
         "catalog_image_source_labels_changed",
         "catalog_image_source_receipt_changed",
-        "catalog_image_stage_receipt_changed",
-        "catalog_image_stage_requires_explicit_recovery",
-        "catalog_image_stage_requires_fresh_prepared_slot",
         "catalog_ollama_registry_digest_changed",
         "catalog_operation_lock_changed",
         "catalog_operation_lock_unsafe",
         "catalog_plan_differs_from_sealed_record",
         "catalog_plan_invalid",
-        "catalog_prebuilt_images_differ_from_runtime",
-        "catalog_prebuilt_images_differ_from_stage",
-        "catalog_query_authority_changed",
-        "catalog_query_authority_deadline_exceeded",
-        "catalog_query_complete_evidence_missing",
-        "catalog_query_history_invalid_or_full",
-        "catalog_query_identity_changed",
-        "catalog_query_inventory_changed",
-        "catalog_query_orphan_evidence",
         "catalog_query_peer_changed",
-        "catalog_query_permissions_or_projection_changed",
-        "catalog_query_read_probe_failed",
-        "catalog_query_receipt_changed",
-        "catalog_query_recovery_required",
-        "catalog_query_report_invalid",
         "catalog_query_runtime_changed",
-        "catalog_query_runtime_observer_invalid",
         "catalog_query_runtime_snapshot_invalid",
-        "catalog_query_secret_changed",
         "catalog_query_secret_invalid",
-        "catalog_query_source_changed",
-        "catalog_query_vector_evidence_changed",
         "catalog_registry_reference_not_reviewed",
         "catalog_runner_invalid",
         "catalog_runtime_command_changed",
@@ -86,8 +63,6 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_runtime_volume_profile_changed",
         "catalog_security_material_changed",
         "catalog_source_revision_changed",
-        "catalog_start_is_quarantined",
-        "catalog_start_requires_explicit_recovery",
         "catalog_tmpfs_duplicate",
         "catalog_tmpfs_invalid",
         "catalog_shadow_baseline_mismatch",
@@ -107,18 +82,12 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_vector_reuse_export_invalid",
         "catalog_vector_runtime_changed",
         "catalog_vector_runtime_receipt_changed",
-        "catalog_volume_existing_without_receipt",
-        "catalog_volume_helper_declares_extra_volumes",
         "catalog_volume_helper_identity_changed",
         "catalog_volume_helper_image_invalid",
-        "catalog_volume_inventory_invalid",
         "catalog_volume_metadata_changed",
         "catalog_volume_operator_must_be_nonroot",
-        "catalog_volume_ownership_changed",
         "catalog_volume_profile_changed",
         "catalog_volume_receipt_changed",
-        "catalog_volume_requires_explicit_recovery",
-        "catalog_volume_start_intent_changed",
         "catalog_image_service_invalid",
         "catalog_legacy_slot_read_only",
     }
@@ -269,12 +238,6 @@ def _document_error_policy(owner):
     return enrichment.EnrichmentError, enrichment.ERROR_CODES
 
 
-def _network_pool_error_policy(_owner):
-    from search.operations.shared import network_pool
-
-    return network_pool.NetworkPoolError, network_pool.ERROR_CODES
-
-
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
@@ -290,14 +253,6 @@ _ERROR_POLICIES = {
     "search.operations.model_cache": (
         frozenset({"sync-model-cache"}),
         _model_error_policy,
-    ),
-    "search.operations.shared.network_pool": (
-        frozenset(
-            {
-                "start-index",
-            }
-        ),
-        _network_pool_error_policy,
     ),
     "search.operations.withdrawals": (
         frozenset({"check-visibility", "withdraw-dataset", "restore-dataset"}),
@@ -565,131 +520,12 @@ def parser():
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument("--dataset-id", required=True)
-    commands.add_parser(
-        "build-catalog-images",
-        help=(
-            "build/reverify private catalog and admin images; never "
-            "start services"
-        ),
-    )
-    prepare_query = commands.add_parser(
-        "prepare-query",
-        help=(
-            "provision query-only identities for complete private "
-            "vectors; no website"
-        ),
-    )
-    _update_staging_options(prepare_query)
-    prepare = commands.add_parser(
-        "prepare-index", help="prepare an isolated CPU catalog; no activation"
-    )
-    prepare.add_argument(
-        "--catalog-revision",
-        help=(
-            "original catalog revision from a product package; "
-            "requires compatible data recipe"
-        ),
-    )
-    start = commands.add_parser(
-        "start-index",
-        help="start prepared private CPU catalog; no published ports",
-    )
-    start.add_argument(
-        "--prebuilt-images",
-        type=Path,
-        help=(
-            "absolute private images.json receipt; use only existing "
-            "local images"
-        ),
-    )
-    commands.add_parser(
-        "vector-inputs",
-        help=(
-            "read the selected catalog's static vector-input digest "
-            "without work"
-        ),
-    )
-    vectors = commands.add_parser(
-        "build-vectors",
-        help="bounded CPU vector passes with clean checkpoints; no activation",
-    )
-    _update_staging_options(vectors)
-    vectors.add_argument("--max-passes", type=int, default=16)
-    vectors.add_argument("--wall-seconds", type=int, default=7200)
-    vectors.add_argument("--expected-inputs-sha256")
     stage = commands.add_parser(
         "stage-catalog", help="stage a catalog through an existing service"
     )
     stage.add_argument("--existing-service", type=Path, required=True)
     stage.add_argument("--wall-seconds", type=int, default=7200)
     return result
-
-
-def _target_source_option(parser):
-    parser.add_argument(
-        "--target-source",
-        type=Path,
-        default=ROOT,
-        help="clean checkout for the target release",
-    )
-
-
-def _update_staging_options(parser):
-    _target_source_option(parser)
-    parser.add_argument(
-        "--current-config",
-        type=Path,
-        help="admit the incumbent marker for model migration",
-    )
-
-
-def _staging_options(options):
-    from search.operations.config import load_config
-
-    current = getattr(options, "current_config", None)
-    repo = getattr(options, "target_source", ROOT)
-    fields = {} if repo == ROOT else {"repo_root": repo}
-    if current is not None:
-        fields["current_config"] = load_config(
-            current, repo_root=ROOT, inspect_models=False
-        )
-    return fields
-
-
-def _prebuilt_receipt(path):
-    from search.operations.shared import private_io
-    from search.serialization import strict_json
-
-    if not path.is_absolute() or ".." in path.parts:
-        raise ValueError("product_image_receipt_path_invalid")
-    descriptor = private_io.open_directory(path.parent)
-    try:
-        raw = private_io.read_file(
-            descriptor, path.name, mode=0o600, max_bytes=1024**2
-        )
-        private_io.verify_directory(descriptor, path.parent)
-    finally:
-        os.close(descriptor)
-    try:
-        receipt = strict_json(raw)
-    except RecursionError:
-        raise ValueError("product_image_receipt_json_invalid") from None
-    if type(receipt) is not dict:
-        raise ValueError("product_image_receipt_json_invalid")
-    # JSON decoder recursion limits differ between supported Python versions.
-    # Bound receipt nesting explicitly before any lifecycle operation starts.
-    pending = [(receipt, 1)]
-    while pending:
-        value, depth = pending.pop()
-        if depth > 16:
-            raise ValueError("product_image_receipt_json_invalid")
-        children = value.values() if type(value) is dict else value
-        pending.extend(
-            (child, depth + 1)
-            for child in children
-            if type(child) in (dict, list)
-        )
-    return receipt
 
 
 def _selected_profiles(options):
@@ -761,44 +597,12 @@ def _runtime_report(options):
 
     if options.command in _CATALOG_REPORTS:
         return _CATALOG_REPORTS[options.command](lifecycle, config, options)
-    if options.command == "build-vectors":
-        return lifecycle.build_vectors(
-            config,
-            max_passes=options.max_passes,
-            wall_seconds=options.wall_seconds,
-            expected_inputs_sha256=options.expected_inputs_sha256,
-            **_staging_options(options),
-        )
-    if (
-        options.command == "start-index"
-        and options.prebuilt_images is not None
-    ):
-        return lifecycle.start_index(
-            config, prebuilt_images=_prebuilt_receipt(options.prebuilt_images)
-        )
-    if (
-        options.command == "prepare-index"
-        and options.catalog_revision is not None
-    ):
-        return lifecycle.prepare_index(
-            config, catalog_revision=options.catalog_revision
-        )
     if options.command in _NAMED_TARGETS:
         action, keyword, option = _NAMED_TARGETS[options.command]
         return getattr(lifecycle, action)(
             config, **{keyword: getattr(options, option)}
         )
-    actions = {
-        "check-visibility": lifecycle.check_visibility,
-        "build-catalog-images": lifecycle.build_catalog_images,
-        "prepare-query": lifecycle.prepare_query,
-        "prepare-index": lifecycle.prepare_index,
-        "start-index": lifecycle.start_index,
-        "vector-inputs": lifecycle.vector_inputs,
-    }
-    return actions.get(options.command, lifecycle.status)(
-        config, **_staging_options(options)
-    )
+    return lifecycle.check_visibility(config)
 
 
 def _load_runtime_config(product_config, options):
@@ -806,9 +610,7 @@ def _load_runtime_config(product_config, options):
         return product_config.load_config(
             options.config, repo_root=ROOT, inspect_tls=False
         )
-    return product_config.load_config(
-        options.config, repo_root=getattr(options, "target_source", ROOT)
-    )
+    return product_config.load_config(options.config, repo_root=ROOT)
 
 
 def _model_report(options):

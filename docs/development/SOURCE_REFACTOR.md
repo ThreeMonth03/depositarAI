@@ -102,8 +102,8 @@ Metadata manifest 的 `builder.source_sha256` 由 `search.catalog.build.identity
 3. 執行受影響的 lint、行為／依賴測試及必要的 image-import 檢查。
 
 可重用資料放在 `tests/support/dataset_fixtures.py`，BFF doubles 放在
-`tests/support/web_support.py`；operator image 與 catalog volume fixtures 分別在
-`tests/deployment/images/fixtures.py`、`tests/catalog/volume_fixtures.py`。
+`tests/support/web_support.py`；operator image fixtures 在
+`tests/deployment/images/fixtures.py`。
 由使用它的 test 管理 assertions 與 cleanup，不借用另一個 `TestCase` 當 setup。
 
 目錄規範見 [repository layout](REPOSITORY_LAYOUT.md)，日常檢查見

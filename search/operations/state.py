@@ -73,8 +73,6 @@ OPERATIONS = frozenset(
 
 # Operations whose success writes the active pointer.
 ROUTING_OPERATIONS = frozenset({"activate-gateway", "switch-gateway"})
-# The error type of an operation whose process ended without an outcome.
-INTERRUPTED = "OperationInterrupted"
 CONFIGURATION_MISMATCH = "product_state_configuration_mismatch"
 RECOVERY_REQUIRED = "product_operation_recovery_required"
 LEGACY_DUAL_HOST_STATE = "legacy_dual_host_state"
@@ -223,15 +221,6 @@ def _matches_marker(actual, expected):
         and type(actual.get("schema_version")) is int
         and actual == expected
     )
-
-
-def _migration_record(previous, current, digests):
-    return {
-        "schema_version": 1,
-        "previous": previous,
-        "current": current,
-        "model_digests": digests.to_dict(),
-    }
 
 
 def _check_migration_marker(marker, version):
@@ -398,17 +387,6 @@ def named_operation_receipts(store, *, repair_switch=False):
     return values
 
 
-def started_receipts(store, *, repair_switch=False):
-    """Each started receipt by name, after strict validation of all."""
-    return {
-        name: value
-        for name, value in named_operation_receipts(
-            store, repair_switch=repair_switch
-        ).items()
-        if value["status"] == "started"
-    }
-
-
 def _failed(value, error_type):
     """Close a started receipt as failed; its original fields stay."""
     return {**value, "status": "failed", "error_type": error_type}
@@ -418,34 +396,7 @@ def _operation_failure(value, error):
     failed = _failed(value, type(error).__name__)
     if value["operation"] == "start-release":
         failed.update(diagnostics.fields(vars(error)))
-    if (
-        value["operation"] == "build-vectors"
-        and type(error) is CatalogRuntimeError
-        and len(error.args) == 1
-        and type(error.args[0]) is str
-        and error.args[0] in DIRECT_WRITE_CODES
-    ):
-        failed["error_code"] = error.args[0]
     return failed
-
-
-def close_interrupted(store, name, value):
-    """Record an operation whose process is gone as failed.
-
-    The caller holds the product lock, which the original process held for
-    its whole run, so that process has exited without an outcome. The
-    receipt closes as ``operation`` closes a failure. Only for a run known
-    not to have written the active pointer: a failed routing receipt
-    records ``active_changed=false``.
-    """
-    if (
-        type(value) is not dict
-        or value.get("status") != "started"
-        or value.get("active_changed") is not False
-        or store.read(name) != value
-    ):
-        raise ValueError("product_operation_receipt_invalid")
-    store.write(name, _failed(value, INTERRUPTED), replace=True)
 
 
 def _admit_marker(store, config, *, create, inspect_models):
@@ -500,7 +451,7 @@ def unmanaged_state_names(store):
     return names
 
 
-def _admit_operation(store, name, *, resume_revision=None):
+def _admit_operation(store, name):
     """Validate an operation and all prior intents before a new receipt."""
     if name not in OPERATIONS:
         raise ValueError("product_operation_invalid")
@@ -524,23 +475,7 @@ def _admit_operation(store, name, *, resume_revision=None):
     ):
         raise ValueError("product_operation_retention_limit")
     if any(receipt["status"] == "started" for receipt in receipts):
-        _resume_catalog_operation(store, name, resume_revision)
-
-
-def _resume_catalog_operation(store, name, revision):
-    """Close a matching interrupted catalog operation under the lock."""
-    started = started_receipts(store)
-    (receipt, value), *others = started.items()
-    if (
-        others
-        or name not in {"prepare-query", "build-vectors"}
-        or value["operation"] != name
-        or value["source_revision"] != revision
-    ):
         raise ProductStateError(RECOVERY_REQUIRED)
-    # The product lock proves the original process exited. Catalog recovery
-    # independently verifies its slot, runtime and operation-specific evidence.
-    close_interrupted(store, receipt, value)
 
 
 def _verify_operation_lock(root_fd, lock_fd):
@@ -602,66 +537,6 @@ def locked_state(
         yield store
 
 
-def _migration_target(original, target):
-    if original.model_digests is not None or target.model_digests is None:
-        raise ModelIntegrityError("product_model_migration_configs_invalid")
-    before = _identity(replace(original, model_digests=target.model_digests))
-    after = _identity(target)
-    for field in before:
-        if before[field] != after[field]:
-            raise ProductStateError(CONFIGURATION_MISMATCH)
-
-
-def update_model_configs(store, current, target):
-    """Admit a target under the incumbent marker, including a model move."""
-    if current.state_root != target.state_root:
-        raise ProductStateError(CONFIGURATION_MISMATCH)
-    if _marker(current) == _marker(target):
-        return None
-    if current.model_digests is None:
-        _migration_plan(store, current, target)
-        return current, target.model_digests
-    saved, record, _legacy = _migration_plan(store, target, None)
-    if saved is None or _marker(current) != record["current"]:
-        raise ProductStateError(CONFIGURATION_MISMATCH)
-    return target, _model_digests(record)
-
-
-@contextmanager
-def staging_state(target, current=None, *, create=False):
-    """Stage replacement inputs without changing the incumbent marker."""
-    if current is None:
-        with locked_state(target, create=create) as store:
-            yield store
-        return
-    with locked_state(current, inspect_models=False) as store:
-        update_model_configs(store, current, target)
-        if target.model_digests is not None:
-            _verify_admitted_models(store, target, _marker(target))
-        yield store
-
-
-def _migration_plan(store, original, target):
-    unmanaged_state_names(store)
-    if started_receipts(store):
-        raise ProductStateError(RECOVERY_REQUIRED)
-    saved = _read_migration(store)
-    if target is None:
-        if saved is None:
-            raise ModelIntegrityError("product_model_migration_record_missing")
-        target = replace(original, model_digests=_model_digests(saved))
-    _migration_target(original, target)
-    previous, current = _marker(original), _marker(target)
-    record = _migration_record(previous, current, target.model_digests)
-    actual = store.read("product.json")
-    was_legacy = _matches_marker(actual, previous)
-    if not was_legacy and not _matches_marker(actual, current):
-        raise ProductStateError(CONFIGURATION_MISMATCH)
-    if saved != record and (saved is not None or not was_legacy):
-        raise ModelIntegrityError("product_model_migration_record_invalid")
-    return saved, record, was_legacy
-
-
 @contextmanager
 def operation(
     store: StateStore,
@@ -676,11 +551,7 @@ def operation(
 
     If supplied, call on_started with the receipt filename before yielding.
     """
-    _admit_operation(
-        store,
-        name,
-        resume_revision=revision,
-    )
+    _admit_operation(store, name)
     operation_id = uuid.uuid4().hex
     receipt = f"op-{operation_id}.json"
     value = {

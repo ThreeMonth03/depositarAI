@@ -211,7 +211,7 @@ class CatalogDiagnosticTests(unittest.TestCase):
                 self.assertEqual([], unresolved)
                 self.assertEqual(codes, listed)
 
-    def test_prepare_query_reports_an_attached_catalog_client(self):
+    def test_cli_reports_every_catalog_runtime_code(self):
         from search.operations import cli
         from search.operations.catalog import policy
 
@@ -225,7 +225,7 @@ class CatalogDiagnosticTests(unittest.TestCase):
                 "error_code": "catalog_runtime_network_peers_changed",
             },
             self.run_error(
-                "prepare-query",
+                "status",
                 policy.RuntimeError("catalog_runtime_network_peers_changed"),
             ),
         )
@@ -235,9 +235,7 @@ class CatalogDiagnosticTests(unittest.TestCase):
             - {"catalog_admin_diagnostic_failed"}
         ):
             with self.subTest(code=code):
-                report = self.run_error(
-                    "prepare-query", policy.RuntimeError(code)
-                )
+                report = self.run_error("status", policy.RuntimeError(code))
                 self.assertEqual(code, report["error_code"])
 
 

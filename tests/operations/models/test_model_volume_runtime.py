@@ -3,281 +3,31 @@
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import uuid
 from dataclasses import replace
-from functools import partial
-from ipaddress import ip_network
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from search.catalog import embedding
-from search.catalog.bundle import CatalogBundle
 from search.operations import (
-    lifecycle,
     model_integrity,
     model_mount,
     model_volume,
     state,
 )
 from search.operations.catalog import (
-    access,
     policy,
-    query,
-    vectors,
-    writer,
 )
 from search.operations.config import ModelDigests, model_volume_name
 from search.operations.doctor import PROBE_IMAGE
-from search.operations.models.preparation import embedding_manifest_paths
 from search.operations.shared import private_io
 from search.operations.shared.paths import repository_root
-from tests.catalog import test_runtime as catalog_fixture
-from tests.catalog.test_access import AccessClient
-from tests.catalog.test_direct_writer import VECTOR, Index
-from tests.catalog.volume_fixtures import embedding_inspect
 from tests.operations.models.test_model_cache import ModelFixture
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_runtime]
-
-
-class StageIndex(Index):
-    def __init__(self, bundle):
-        super().__init__(bundle)
-        self.access = AccessClient(len(bundle.documents), index=self.index)
-
-    def request(self, method, path, payload=None, **options):
-        if path.startswith(access.SECURITY_PATH) or "username" in options:
-            return self.access.request(method, path, payload, **options)
-        return super().request(method, path, payload, **options)
-
-
-class ModelVolumeCatalogTests(ModelFixture):
-    def setUp(self):
-        super().setUp()
-        self.catalog = catalog_fixture.CatalogRuntimeTests()
-        self.addCleanup(self.catalog.doCleanups)
-        self.catalog.prepare_backend()
-        self.config = replace(
-            self.config, state_root=self.catalog.fixture.config.state_root
-        )
-        self.catalog.fixture.config = self.config
-        self.seed_model()
-
-    def start_patch(self, owner, name, **options):
-        patcher = patch.object(owner, name, **options)
-        self.addCleanup(patcher.stop)
-        return patcher.start()
-
-    def seed_model(self):
-        root = self.config.embedding_model_root
-        shutil.rmtree(root / "nested")
-        (root / "empty").rmdir()
-        payload = b"fixture embedding layer"
-        digest = hashlib.sha256(payload).hexdigest()
-        (root / "blobs").mkdir(mode=0o700)
-        self.blob = Path("blobs") / ("sha256-" + digest)
-        (root / self.blob).write_bytes(payload)
-        (root / self.blob).chmod(0o400)
-        layer = {"digest": "sha256:" + digest, "size": len(payload)}
-        raw = private_io.canonical(
-            {"schemaVersion": 2, "config": layer, "layers": [layer]}
-        )
-        for relative in embedding_manifest_paths(embedding.MODEL):
-            manifest = root / relative
-            manifest.parent.mkdir(mode=0o700, parents=True)
-            for parent in manifest.relative_to(root).parents:
-                (root / parent).chmod(0o700)
-            manifest.write_bytes(raw)
-            manifest.chmod(0o400)
-        self.start_patch(
-            embedding, "MODEL_DIGEST", new=hashlib.sha256(raw).hexdigest()
-        )
-
-    def use_volume(self):
-        report = self.copy()
-        self.digests = ModelDigests(**report["model_digests"])
-        self.published = self.cache / report["generation"]
-        fd = private_io.open_directory(self.cache)
-        try:
-            model_volume._record_seal(fd, self.published, self.digests)
-        finally:
-            os.close(fd)
-        self.config = replace(
-            self.config,
-            api_model_root=None,
-            embedding_model_root=None,
-            reranker_model_root=None,
-            model_volume=model_volume_name(self.digests),
-            model_digests=self.digests,
-        )
-        self.catalog.fixture.config = self.config
-        self.start_patch(model_volume, "PUBLISHED", new=self.published)
-        self.start_patch(
-            model_volume, "_helper", side_effect=self.volume_worker
-        )
-        self.start_patch(
-            model_volume, "_inspect", return_value={"CreatedAt": "fixture"}
-        )
-
-    def volume_worker(self, mounts, args, _deadline):
-        self.assertEqual(
-            [
-                model_volume._volume(
-                    self.config.model_volume, "/tmp", readonly=True
-                )
-            ],
-            mounts,
-        )
-        return model_volume._worker(args)
-
-    def runner(self, argv, *, timeout):
-        if hasattr(self.catalog, "plan") or argv[0] == "git":
-            return self.catalog.runner(argv, timeout=timeout)
-        result = self.catalog.fixture.runner(argv, timeout=timeout)
-        if argv[0] == "bash":
-            root = Path(argv[3]).parents[2] / "data/ollama/models"
-            if "--external-model-volume" in argv:
-                root.mkdir(mode=0o700, parents=True)
-            else:
-                shutil.copytree(self.config.embedding_model_root, root)
-        return result
-
-    def observe_catalog(self):
-        if self.config.model_volume is not None:
-            self.catalog.set_observed_embedding_mount(
-                embedding_inspect(self.config.model_volume)
-            )
-        network = self.catalog.network
-        (identifier,) = network["Containers"]
-        (peer,) = (
-            row for row in self.catalog.containers if row["Id"] == identifier
-        )
-        (allocated,) = (
-            row
-            for row in self.catalog.pool.rows.values()
-            if row["name"] == network["Name"]
-        )
-        subnet = ip_network(allocated["ipam"][0]["Subnet"])
-        address = subnet[2]
-        peer["NetworkSettings"]["Networks"][network["Name"]] = {
-            "IPAddress": str(address),
-            "NetworkID": network["Id"],
-        }
-        network["Containers"][identifier]["IPv4Address"] = (
-            f"{address}/{subnet.prefixlen}"
-        )
-
-    def stage(self):
-        self.start_patch(
-            lifecycle, "revision", return_value=catalog_fixture.REVISION
-        )
-        self.start_patch(vectors, "OpenSearchClient", side_effect=self.client)
-        self.start_patch(
-            writer,
-            "slot_embedding",
-            return_value=lambda inputs: (VECTOR for _ in inputs),
-        )
-        self.start_patch(
-            query,
-            "provision",
-            new=partial(query.provision, opensearch_factory=self.client),
-        )
-        options = {"repo_root": catalog_fixture.ROOT, "runner": self.runner}
-        lifecycle.sync_metadata(
-            self.config,
-            snapshot=self.catalog.fixture.root / "snapshot.jsonl",
-            repo_root=catalog_fixture.ROOT,
-        )
-        plan = lifecycle.prepare_index(self.config, **options)
-        self.catalog.use_plan(plan)
-        self.catalog.startup_mutation = self.observe_catalog
-        self.index = StageIndex(
-            CatalogBundle.load(
-                Path(plan["bundle_path"]),
-                expected_manifest_sha256=plan["manifest_sha256"],
-            )
-        )
-        lifecycle.build_catalog_images(self.config, **options)
-        lifecycle.start_index(self.config, **options)
-
-    def client(self, _peer, _ca, _admin, **_options):
-        return self.index
-
-    def build_vectors(self):
-        return lifecycle.build_vectors(
-            self.config, repo_root=catalog_fixture.ROOT, runner=self.runner
-        )
-
-    def test_resume_vectors_and_prepare_query_with_empty_slot_model_directory(
-        self,
-    ):
-        self.use_volume()
-        self.stage()
-        result = self.build_vectors()
-        self.assertEqual("vectors-complete", result["status"])
-        local_models = Path(self.catalog.plan["data_root"]) / "ollama/models"
-        self.assertEqual([], list(local_models.iterdir()))
-        resumed = self.build_vectors()
-        self.assertEqual("vectors-complete", resumed["status"])
-        self.assertEqual(0, resumed["passes_this_invocation"])
-        report = lifecycle.prepare_query(
-            self.config, repo_root=catalog_fixture.ROOT, runner=self.runner
-        )
-        self.assertEqual("query-ready", report["status"])
-        self.assertTrue(report["permissions_verified"])
-        self.assertEqual("exported", report["vector_cache"]["status"])
-        self.assertEqual(result["bundle_id"], report["bundle_id"])
-        self.assertTrue(
-            (self.config.state_root / "query-candidate.json").is_file()
-        )
-
-    def test_build_vectors_rejects_changes_to_sealed_volume_content(self):
-        self.use_volume()
-        path = self.published / "embedding" / self.blob
-        self.reject_volume_change(
-            path,
-            b"x" * path.stat().st_size,
-            "product_model_cache_inventory_mismatch",
-        )
-
-    def test_build_vectors_rejects_a_different_embedding_digest(self):
-        self.use_volume()
-        path = self.published / model_integrity.MANIFEST
-        manifest = json.loads(path.read_bytes())
-        manifest["embedding"][str(self.blob)][1] = "0" * 64
-        self.reject_volume_change(
-            path,
-            private_io.canonical(manifest),
-            "product_model_digest_mismatch",
-        )
-
-    def reject_volume_change(self, path, payload, code):
-        self.stage()
-        path.chmod(0o600)
-        path.write_bytes(payload)
-        path.chmod(0o400)
-        with self.assertRaisesRegex(ValueError, code):
-            self.build_vectors()
-        self.assertFalse((self.catalog.root / "catalog-build.json").exists())
-
-    def test_build_vectors_still_deep_verifies_the_slot_bind(self):
-        self.stage()
-        self.assertEqual("vectors-complete", self.build_vectors()["status"])
-        model = (
-            Path(self.catalog.plan["data_root"]) / "ollama/models" / self.blob
-        )
-        model.chmod(0o600)
-        model.write_bytes(b"x" * model.stat().st_size)
-        model.chmod(0o400)
-        with self.assertRaisesRegex(
-            ValueError, "product_model_cache_inventory_mismatch"
-        ):
-            self.build_vectors()
 
 
 @pytest.mark.docker_daemon
@@ -462,38 +212,6 @@ class ModelVolumeDockerTests(ModelFixture):
             ValueError, "product_model_volume_metadata_invalid"
         ):
             model_volume.admit(amended)
-
-    def test_start_index_uses_and_reuses_the_published_volume(
-        self,
-    ):
-        model_volume.sync(self.config)
-        catalog = catalog_fixture.CatalogRuntimeTests()
-        self.addCleanup(catalog.doCleanups)
-        admit = model_volume.admit
-
-        def admit_fixture(config, *, action="inventory", **options):
-            # The disposable model bytes have no production Ollama manifest.
-            if action == "embedding-pins":
-                action = "inventory"
-            return admit(config, action=action, **options)
-
-        observed = None
-
-        def start_cpu_embedding():
-            nonlocal observed
-            service = catalog.compose["services"]["ollama-embedding"]
-            (mount,) = service["volumes"]
-            identifier = self._compose_service(mount)
-            (observed,) = json.loads(self.docker("inspect", identifier).stdout)
-            catalog.set_observed_embedding_mount(observed)
-
-        with patch.object(model_volume, "admit", side_effect=admit_fixture):
-            catalog.setUp(model_digests=self.digests)
-            catalog.startup_mutation = start_cpu_embedding
-            receipt = catalog.start_index()
-            self.assertEqual(receipt["status"], "running")
-            self.assertEqual(catalog.start_index(), receipt)
-        self.assertIsNotNone(observed)
 
     def test_added_and_missing_embedding_files_are_rejected(self):
         model_volume.sync(self.config)

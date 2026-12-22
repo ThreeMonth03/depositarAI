@@ -1830,16 +1830,14 @@ k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步
 準備，站台輸入依 [Helm 與隔離資源](#k3s-helm-inputs)提供。
 
 產品 CLI 是 `scripts/depositarai.py`。它在主機上提供 `status`、`doctor`、心跳、
-站台公告與索引憑證等命令，也負責離線的 metadata 同步、catalog 準備及模型 volume
-同步。這些命令多半讀取一份私有產品設定，執行前先備妥下列條件：
+站台公告與索引憑證等命令，也負責離線的 metadata 同步及模型 volume 同步。這些命令多半讀取一份私有產品設定，執行前先備妥下列條件：
 
 - CLI 使用主機的 Python。請使用 Python 3.13，並以 `python3 --version` 確認下列
   指令使用的版本。若預設 `python3` 是舊版，可將範例中的 `python3` 換成已驗證的直譯器
   絕對路徑。Python 3.9 上的 `product_operation_failed` 搭配 `TypeError` 時，先確認
   直譯器版本。隔離演練也須確認其實際執行檔及標準函式庫來自獨立的環境。
-- `doctor` 仍會檢查本機 Docker、Compose 2.38.0 以上及 NVIDIA container runtime，
-  離線 catalog 工具也需要 Docker 與 Compose。操作帳號須能使用 Docker，並用
-  `docker compose version` 核對版本。
+- `doctor` 仍會檢查本機 Docker、Compose 2.38.0 以上及 NVIDIA container runtime。
+  操作帳號須能使用 Docker，並用 `docker compose version` 核對版本。
 - 依[模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)
   準備專用模型目錄。主機檔案系統要容納下載暫存、模型副本與 metadata；Docker daemon
   的本機檔案系統另外要容納映像與索引。兩處都要確認操作者的配額及可用空間。
@@ -1857,8 +1855,7 @@ k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步
 在第一次執行會寫入 state 的命令前，先確定 GPU UUID、`session_project` 等設定，
 例如先核對配置再執行 `sync`。改動已初始化 state 的設定可能收到
 `product_state_configuration_mismatch`。需要變更時，保留原設定及收據，改用新的私有
-`state_root`。已核對的 metadata 快照可用 `sync --snapshot` 離線匯入，再依序建置
-catalog。新 state 需要自己的索引 volume、向量與查詢權限。
+`state_root`。已核對的 metadata 快照可用 `sync --snapshot` 離線匯入。
 
 備妥模型後，`doctor` 核對主機、儲存與模型條件，`--deep` 另外讀取大型模型的 SHA256。
 Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的容器。
@@ -1934,23 +1931,20 @@ Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
 
 ### Docker 網段容量
 
-離線 catalog 工具新建的私有 bridge 從產品位址池分配 /28。需要自訂時，在啟動
-產品 CLI 或執行 `doctor` 的環境設定
-`DEPOSITARAI_NETWORK_POOL`，使用一段 /16 至 /28 的私有 IPv4 CIDR。預留一段
-與主機路由、Docker 預設池及公開入口固定網段分開的範圍。分配順序由 bridge 名稱
-與當下占用量決定。已有的 bridge 保留原網段。
+`doctor` reports how many Docker network blocks are free on this host. In
+`network_pools`, `docker_default` covers Docker's own ranges. `product` covers the
+range in `DEPOSITARAI_NETWORK_POOL`, a private IPv4 block from /16 to /28. No
+command creates a network from that range any more.
 
-`doctor` 的 `network_pools` 列出 `docker_default` 和 `product` 的
-`total`、`remaining`。在 Docker daemon 所在的 Linux 主機執行產品 CLI，需有
-`ip` 指令可讀取 IPv4 路由。容量計算與配置共用現有 Docker 網路及主機路由，
-略過預設路由，並依 Docker 的規則去除重疊的預設池。設定了 native 公開入口時，
-容量計算與新建 bridge 的配置都會保留其固定 ingress 網段，首次啟動前就已扣除。
-位址池沒有剩餘網段時，會出現 `network_pool_low_capacity` 警告。
-新建 bridge 時，固定網段重疊或名稱已被占用會回報 `network_subnet_conflict`，
-可選網段耗盡會回報 `network_pool_exhausted`。設定與 Docker 預設池有重疊時回報
-`network_pool_invalid`。無法盤點 Docker 網路或主機路由時回報 `network_pool_inventory_failed`，
-其他建立錯誤回報 `network_create_failed`。
-首次啟動 catalog 時，若位址池或配置預檢失敗，可修正後直接重試。
+The count leaves out blocks that a Docker network, a host route or the public
+entry already uses. Run `doctor` on the Linux host that runs Docker. It needs the
+`ip` command.
+
+| Code | Meaning |
+|---|---|
+| `network_pool_low_capacity` | A range has no free block left. |
+| `network_pool_invalid` | `DEPOSITARAI_NETWORK_POOL` isn't valid, or it overlaps a Docker range. |
+| `network_pool_inventory_failed` | `doctor` couldn't read the Docker networks or the host routes. |
 
 <a id="local-model-volume"></a>
 
@@ -1960,14 +1954,10 @@ Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
 存入本機持久儲存。先以操作帳號確認 `docker version`、`docker compose version`、
 `docker info --format '{{.DockerRootDir}}'`，再對回報的資料目錄執行
 `findmnt -T` 與 `df -h`。若快取與來源不同，請預留兩份新模型和全部舊快取的空間。
-catalog 新 slot 也需要額外的索引空間。
 
-保留原設定、原 checkout 和原模型。`volume_source` 要使用支援模型 volume 向量建置的
-版本，切換時另建 catalog slot。slot 由 bundle 與 catalog revision 決定，準備時會
-封存唯讀模型掛載。將以下路徑換成實際值，在同一個 Bash shell 貼上。兩個 checkout
-都使用已提交的乾淨版本，設定檔設為 0600。先設定現役及目標的設定路徑
-`product_config`、`volume_config`，checkout 路徑 `previous_source`、
-`volume_source`，以及快照 `catalog_snapshot`。
+保留原設定和原模型。將以下路徑換成實際值，在同一個 Bash shell 貼上。checkout
+使用已提交的乾淨版本，設定檔設為 0600。先設定現役及目標的設定路徑
+`product_config`、`volume_config`，以及 checkout 路徑 `volume_source`。
 
 ```sh
 product_cli() (
@@ -1996,9 +1986,8 @@ jq -e --slurpfile cache "$sync_report" '
 已核對的檔案會重用，未完成的檔案從暫存位置接續。若回報
 `product_model_cache_file_digest_mismatch`，先核對來源內容再重跑。
 同步不切換產品 marker。正式 volume 使用內容 digest 命名，啟動及封存時核對 label、
-manifest、檔案清單、大小、權限與封存時的檔案身分。離線 catalog 的 Ollama
-透過唯讀 `volume.subpath` 讀取 embedding 模型。保留舊 volume，由操作人員逐一確認
-沒有容器引用後才清理。
+manifest、檔案清單、大小、權限與封存時的檔案身分。保留舊 volume，由操作人員逐一
+確認沒有容器引用後才清理。
 
 舊設定的目錄路徑格式仍可使用。已有本機目錄快取時，可用
 `sync-model-cache --destination "$cache_dir"` 修復舊快取。若舊設定已有
@@ -2122,21 +2111,16 @@ BFF 內完成。撤回刪除、匯出與副本到期步驟見
 
 ## 資料重用與配方變更
 
-儲存或 bootstrap 配方不同時，須準備新的 catalog slot，再匯入 metadata 與建立向量。
-metadata builder 未變時，可以保留並沿用通過核對的 sealed metadata。
-舊 bind 設定使用新的私有 state 準備 schema 2 部署，保留原 state 及收據供交接；
-不修改舊 marker、不直接搬移索引或複製 runtime 收據。
-完整原則見 [Catalog cache](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CATALOG_CACHE.md#catalog-storage-and-bootstrap-changes)。
+The nightly refresh copies the vectors of datasets that didn't change. See
+[Reuse catalog data](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CATALOG_CACHE.md)
+for what it checks.
 
 Metadata builder 或資料配方變更時，需要新 catalog、重新匯入及建立向量。
 既有 state 的 metadata 基準若無法通過當前來源校驗，`--snapshot` 或 `--force`
 也不會繞過它；先保留原始快照、收據與服務，安排隔離資料準備及部署交接。
 目前命令不會自動遷移這種基準，也不會更新或回退現役 catalog。
 
-管理程式也在保守的配方來源範圍內；整理呼叫關係仍可能需要新的 slot。
-保留舊 slot 已接受的維護來源與設定定位，待新版資料與查詢驗收後再安排切換。
-已完成的資源摘要可在原計畫與抽取身分不變時沿用；向量匯出則另依同一 state、
-文件內容及模型配方核對，不能搬移收據來取得相容性。
+已完成的資源摘要可在原計畫與抽取身分不變時沿用。
 
 <a id="k3s-withdrawals"></a>
 

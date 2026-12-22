@@ -1,6 +1,5 @@
 """Real harmless subprocess and module-boundary tests, never Docker calls."""
 
-import ast
 import copy
 import os
 import sys
@@ -13,46 +12,11 @@ from unittest.mock import patch
 import pytest
 
 from search.operations.catalog import commands, execution
-from tests.catalog.test_module_boundaries import (
-    dependencies,
-    imported_module,
-    imports_namespace,
-    source_tree,
-)
 
 pytestmark = pytest.mark.unit
 
 
 class CatalogExecutionTests(unittest.TestCase):
-    def test_volume_observation_reads_sealed_metadata_once_without_a_helper(
-        self,
-    ):
-        from search.operations.catalog import volumes
-        from tests.catalog.volume_fixtures import (
-            CatalogVolumeFixture,
-        )
-
-        fixture = CatalogVolumeFixture(self)
-        fixture.start_intent()
-        expected = volumes.ensure(fixture.context)
-        fixture.calls.clear()
-        image_calls = fixture.image.call_count
-        self.assertEqual(expected, execution.require_storage(fixture.context))
-        self.assertEqual(1, len(fixture.calls))
-        self.assertEqual(["docker", "volume", "inspect"], fixture.calls[0][:3])
-        self.assertEqual(image_calls + 1, fixture.image.call_count)
-        for field, value in (
-            ("mountpoint", "/different/volume"),
-            ("created_at", "later"),
-            ("driver", "nfs"),
-        ):
-            with self.subTest(field=field):
-                old = fixture.metadata[field]
-                fixture.metadata[field] = value
-                with self.assertRaises(ValueError):
-                    execution.require_storage(fixture.context)
-                fixture.metadata[field] = old
-
     def test_volume_binding_uses_the_complete_same_container_snapshot(self):
         receipt = {
             "name": "fixed-volume",
@@ -132,32 +96,6 @@ class CatalogExecutionTests(unittest.TestCase):
         ):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 execution.registry_digest(value)
-
-    def test_shared_execution_has_no_circular_or_cross_private_imports(self):
-        prohibited = {
-            "execution": {
-                "search.operations.catalog.runtime",
-                "search.operations.catalog.administration",
-                "search.operations.lifecycle",
-            },
-            "vectors": {"search.operations.catalog.runtime"},
-        }
-        for module, banned in prohibited.items():
-            found = dependencies(module)
-            for namespace in banned:
-                self.assertFalse(imports_namespace(found, namespace))
-            for node in ast.walk(source_tree(module)):
-                if isinstance(node, ast.ImportFrom):
-                    if (
-                        imported_module(node)
-                        == "search.operations.catalog.execution"
-                    ):
-                        self.assertTrue(
-                            all(
-                                not alias.name.startswith("_")
-                                for alias in node.names
-                            )
-                        )
 
 
 class CatalogPrebuiltImageReceiptTests(unittest.TestCase):

@@ -1,21 +1,14 @@
-"""Catalog recovery boundaries with real metadata, locks and operation
-receipts.
-
-Domain owners are fake; these tests do not start Docker or prove runtime
-health."""
+"""An interrupted operation blocks later ones until a person looks at it."""
 
 import json
 import tempfile
 import unittest
-from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from search.catalog.bundle import CatalogBundle
-from search.operations import lifecycle, state
-from search.operations.catalog import backend, runtime, vectors
+from search.operations import lifecycle
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.state import (
     OPERATIONS,
@@ -59,136 +52,12 @@ class RecoveryBoundaryTests(unittest.TestCase):
             )
             + "\n"
         )
-        self.patches = ExitStack()
-        self.addCleanup(self.patches.close)
-        self.patches.enter_context(
-            patch.object(lifecycle, "revision", return_value=REVISION)
-        )
-        self.vector_status = "vectors-complete"
-        owners = (
-            (backend, "prepare", self.prepare),
-            (runtime, "stage_images", self.catalog_images),
-            (runtime, "start", self.start),
-            (vectors, "build", self.vectors),
-        )
-        self.owners = {
-            name: self.patches.enter_context(
-                patch.object(module, name, side_effect=owner)
-            )
-            for module, name, owner in owners
-        }
+        revision = patch.object(lifecycle, "revision", return_value=REVISION)
+        revision.start()
+        self.addCleanup(revision.stop)
 
-    def assert_locked(self):
-        with self.assertRaisesRegex(ValueError, "product_operation_busy"):
-            with locked_state(self.config):
-                self.fail("catalog owner ran without the product lock")
-
-    def prepare(
-        self,
-        config,
-        *,
-        repo_root,
-        bundle_path,
-        manifest_sha256,
-        revision,
-        runner,
-        catalog_revision=None,
-    ):
-        self.assert_locked()
-        bundle = CatalogBundle.load(
-            bundle_path, expected_manifest_sha256=manifest_sha256
-        )
-        work_root = config.state_root / ("catalog-" + bundle.bundle_id[:12])
-        work_root.mkdir(mode=0o700, exist_ok=True)
-        return {
-            "schema_version": 1,
-            "revision": catalog_revision or revision,
-            "bundle_path": str(bundle_path),
-            "manifest_sha256": manifest_sha256,
-            "document_count": len(bundle.documents),
-            "work_root": str(work_root),
-        }
-
-    def catalog_images(self, *args, **kwargs):
-        self.assert_locked()
-        return {"status": "images_staged", "services_started": False}
-
-    def start(self, *args, **kwargs):
-        self.assert_locked()
-        return {"status": "running"}
-
-    def vectors(
-        self,
-        config,
-        plan,
-        *,
-        repo_root,
-        runner,
-        max_passes,
-        wall_seconds,
-        expected_inputs_sha256=None,
-    ):
-        self.assertIsNone(expected_inputs_sha256)
-        self.assert_locked()
-        bundle = CatalogBundle.load(
-            Path(plan["bundle_path"]),
-            expected_manifest_sha256=plan["manifest_sha256"],
-        )
-        complete = self.vector_status == "vectors-complete"
-        return {
-            "schema_version": 1,
-            "revision": plan["revision"],
-            "bundle_id": bundle.bundle_id,
-            "manifest_sha256": plan["manifest_sha256"],
-            "document_count": len(bundle.documents),
-            "status": self.vector_status,
-            "passes_this_invocation": 1,
-            "done_count": len(bundle.documents) if complete else 0,
-            "pending_count": 0 if complete else len(bundle.documents),
-            "runtime_verified": True,
-            "host_cleanup_verified": True,
-            "active_changed": False,
-        }
-
-    def prepare_candidate(self):
+    def test_started_intent_blocks_every_operation_and_metadata_sync(self):
         lifecycle.sync_metadata(self.config, snapshot=self.snapshot)
-        lifecycle.prepare_index(self.config)
-
-    def test_killed_prepare_query_only_allows_the_same_operator_to_resume(
-        self,
-    ):
-        self.prepare_candidate()
-        with locked_state(self.config) as store:
-            with (
-                self.assertRaises(KeyboardInterrupt),
-                operation(store, "prepare-query", REVISION),
-            ):
-                raise KeyboardInterrupt
-            (stopped,) = state.started_receipts(store)
-            for name, revision in (
-                ("prepare-query", "f" * 40),
-                ("start-index", REVISION),
-            ):
-                with (
-                    self.subTest(name=name, revision=revision),
-                    self.assertRaisesRegex(
-                        ValueError, "product_operation_recovery_required"
-                    ),
-                    operation(store, name, revision),
-                ):
-                    self.fail("unrelated operation entered")
-            self.assertEqual("started", store.read(stopped)["status"])
-            with operation(store, "prepare-query", REVISION):
-                self.assertEqual("failed", store.read(stopped)["status"])
-                self.assertEqual(
-                    "OperationInterrupted", store.read(stopped)["error_type"]
-                )
-            self.assertEqual({}, state.started_receipts(store))
-
-    def test_started_intent_blocks_all_operation_names_and_catalog_entrypoints(
-        self,
-    ):
-        self.prepare_candidate()
         with locked_state(self.config) as store:
             store.write(
                 "op-" + "1" * 32 + ".json",
@@ -210,25 +79,10 @@ class RecoveryBoundaryTests(unittest.TestCase):
                                 "interrupted import permitted "
                                 "another operation"
                             )
-        for owner in self.owners.values():
-            owner.reset_mock()
-        actions = (
-            lifecycle.prepare_index,
-            lifecycle.build_catalog_images,
-            lifecycle.start_index,
-            lifecycle.build_vectors,
-        )
-        for action in actions:
-            with self.assertRaisesRegex(
-                ValueError, "product_operation_recovery_required"
-            ):
-                action(self.config)
         with self.assertRaisesRegex(
             ValueError, "product_operation_recovery_required"
         ):
             lifecycle.sync_metadata(self.config, snapshot=self.snapshot)
-        for owner in self.owners.values():
-            owner.assert_not_called()
         before = {
             path: path.read_bytes()
             for path in self.config.state_root.rglob("*")
@@ -243,27 +97,6 @@ class RecoveryBoundaryTests(unittest.TestCase):
         self.assertEqual("recovery_required", report["status"])
         self.assertFalse(report["runtime_verified"])
         self.assertEqual(before, {path: path.read_bytes() for path in before})
-
-    def test_clean_checkpoint_resumes_vectors_without_sync_or_start(self):
-        self.prepare_candidate()
-        lifecycle.start_index(self.config)
-        self.vector_status = "checkpoint"
-        self.assertEqual(
-            "checkpoint", lifecycle.build_vectors(self.config)["status"]
-        )
-        for owner in self.owners.values():
-            owner.reset_mock()
-        self.vector_status = "vectors-complete"
-        with patch.object(
-            lifecycle.catalog_sync,
-            "sync",
-            side_effect=AssertionError("resynced metadata"),
-        ):
-            report = lifecycle.build_vectors(self.config)
-        self.assertEqual("vectors-complete", report["status"])
-        self.owners["build"].assert_called_once()
-        for name in ("prepare", "stage_images", "start"):
-            self.owners[name].assert_not_called()
 
 
 if __name__ == "__main__":

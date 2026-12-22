@@ -22,7 +22,7 @@ from search.operations.config import (
     model_volume_name,
     validate_config,
 )
-from search.operations.shared import network_pool, persistent_usage
+from search.operations.shared import persistent_usage
 from search.operations.shared.source_identity import (
     SOURCE_PATHS,
     require_clean_revision,
@@ -421,42 +421,6 @@ class ProductDoctorTests(unittest.TestCase):
             installed = self.run_doctor()["network_pools"]["product"]
         self.assertEqual({"total": 2, "remaining": 1}, outside_docker)
         self.assertEqual(outside_docker, installed)
-
-    def test_capacity_and_allocator_both_reserve_uncreated_ingress(self):
-        entry = NativePublicEntry(
-            self.private / "entry.json",
-            "10.254.1.0/29",
-            "https://example.test",
-            self.private / "edge-key",
-            self.private / "tls",
-            ingress_subnet=IPv4Network("10.254.0.16/28"),
-        )
-        self.config = replace(self.config, native_public_entry=entry)
-        reserved = network_pool.ingress_reservations(self.config)
-        policy = {"name": "fixture-website", "internal": True}
-        plan = {"name": "fixture", "networks": {"website": policy}}
-        with mock.patch.dict(
-            os.environ, {network_pool.POOL_VARIABLE: "10.254.0.16/28"}
-        ):
-            self.assertEqual(
-                {"total": 1, "remaining": 0},
-                self.run_doctor()["network_pools"]["product"],
-            )
-            with self.assertRaisesRegex(
-                network_pool.NetworkPoolError, "^network_pool_exhausted$"
-            ):
-                with network_pool.provision(
-                    self.runner.pool.call, plan, reserved=reserved
-                ):
-                    self.fail("allocated the reserved ingress range")
-            policy["ipam"] = {"config": [{"subnet": "10.254.0.16/28"}]}
-            with self.assertRaisesRegex(
-                network_pool.NetworkPoolError, "^network_subnet_conflict$"
-            ):
-                network_pool.preflight(
-                    self.runner.pool.call, plan, reserved=reserved
-                )
-        self.assertFalse(self.runner.pool.rows)
 
     def test_network_state_storage_warns_without_blocking_readiness(self):
         for filesystem in ("nfs", "nfs4", "ceph"):

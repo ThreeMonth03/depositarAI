@@ -560,7 +560,6 @@ class CatalogBackendTests(unittest.TestCase):
             "search/api/retrieval/index.py",
             "search/api/retrieval/pipeline.py",
             "search/api/retrieval/query.py",
-            "search/operations/catalog/volumes.py",
             "search/operations/catalog/volume_policy.py",
         ):
             with self.subTest(relative=relative):

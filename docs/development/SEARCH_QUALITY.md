@@ -390,31 +390,7 @@ RRF 演算法在本機合併；只用原主題時，45 組的合併順序都與 
 passage 約 44～156 毫秒，中文 passage 較長、較慢。Reranker 同時忙於另一個 release
 而需等鎖時，剩下的時間可能不足，該輪會保留合併順序並回報 `rerank_timeout`。
 
-## 完整 catalog 的資料與快取量測
-
-先固定 metadata snapshot、CSV／PDF 資源選取、解析政策及來源／模型身分，再
-量測完整 catalog。下載、解析、索引與向量完成是不同階段；CSV 欄名或 PDF 摘要
-可用不代表全文已索引。分母及略過原因見 [資源摘要](RESOURCE_PROFILES.md)，
-重用規則見 [catalog cache](CATALOG_CACHE.md)。
-
-建置使用獨立且長期保存的 product state，由部署流程安排新 catalog 的消費者
-驗收與切換。向量 export 只會在同一個 state 下尋找，因此新 state 的第一次
-新版完整 catalog 仍要正常建立，不能假設會自動找到其他實驗的快取。
-
-| 比較 | 應保存的證據與解讀 |
-|---|---|
-| 第一次完整建置 | dataset／資源／可用摘要／chunk 數、下載與解析狀態分布、各階段與外層總耗時、索引及 export 占用空間。模型是否暖機另記錄。 |
-| 完全相同 catalog 再執行 | `catalog_reused` 及跳過的工作；這是整份 catalog 重用，不能當成逐文件向量命中率。 |
-| 同一 state 下建立新版 catalog | `vector-reuse/complete.json` 的 reused／new documents；命中率為 reused 除以兩者總數。保持文字的 metadata 更新應沿用向量，但要核對新的 metadata、ACL 與來源。 |
-| Export 可保存範圍 | `vector-cache/manifest.json` 的 `cached_count`、`skipped_size_limit_count`、`record_bytes`；略過不代表資料未索引。現有 skip 計數合併單筆與總量上限，不能聲稱已分辨原因。 |
-| 實際向量工作 | 各 pass 的 before／done／pending／progress、`no_op` 與 `elapsed_seconds`。新版全部命中時仍可能有一次合法 no-op pass，不能只靠 pass 數判斷是否重新 embedding。 |
-
-向量 pass 時間包含協調與等待，不是純 embedding 時間；CLI 的完整稽核時間也
-另列，不混入 API `timing_ms`。先以完整快照量測再估交付時間，小型命中或有限
-資源樣本不能保證全量能在指定時限內完成。新 catalog 仍須用相同查詢集驗收，
-逐文件重用正確並不等於搜尋品質通過。
-
-CPU 回歸測試：
+## CPU 回歸測試
 
 ```bash
 python3 -m unittest tests.quality.test_evaluator tests.quality.test_cli -v

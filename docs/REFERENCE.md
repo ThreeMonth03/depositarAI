@@ -15,7 +15,7 @@ component contracts. Each procedure and contract has one primary reference.
 | Catalog reuse and metadata comparison | [Catalog cache](development/CATALOG_CACHE.md), [sync and candidate indexing](development/PRODUCT_LIFECYCLE.md#metadata-%E8%88%87%E5%80%99%E9%81%B8%E7%B4%A2%E5%BC%95) |
 | Data freshness, removals, and scheduled checks | [Data freshness and removals](development/DATA_FRESHNESS.md) |
 | Offline CSV and PDF extraction and caching | [Resource profiles](development/RESOURCE_PROFILES.md) |
-| Resuming vector generation and recovering from failures | [Catalog build](development/VECTOR_PASSES.md) |
+| Building the catalog and recovering from failures | [Nightly refresh](guide/operations.md#k3s-refresh-retention), [rebuild from empty storage](guide/operations.md#k3s-catalog-bootstrap) |
 | Product packages and source handoff | [Product restore](development/PRODUCT_RESTORE.md), [source package](development/SOURCE_PACKAGE.md) |
 | Model and index storage | [Model storage and recovery](MODEL_STORAGE_AND_RECOVERY.md) |
 | Visitor verification and public ingress | [Public access](development/PUBLIC_ACCESS.md) |

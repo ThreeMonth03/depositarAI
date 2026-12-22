@@ -540,33 +540,6 @@ class AssetsTests(unittest.TestCase):
             result["entrySettings"]["antibot-nginx.conf"],
         )
 
-    def test_assets_render_without_legacy_operator_settings(self):
-        suite = (
-            "tests.deployment.k3s.test_chart.AssetsTests."
-            "test_country_observations_render_from_cluster_policy"
-        )
-        forbidden = (
-            "search.operations.config",
-            "search.operations.deployment.public_entry.modes",
-            "search.operations.deployment.public_entry.profile",
-        )
-        program = (
-            "import sys\n"
-            f"sys.path.insert(0, {str(ROOT)!r})\n"
-            "from tests.deployment.test_product_module_boundaries"
-            " import run_guarded_entry_point\n"
-            f"raise SystemExit(run_guarded_entry_point({suite!r},"
-            f" {forbidden!r}))"
-        )
-        result = subprocess.run(
-            [sys.executable, "-I", "-B", "-c", program, str(ROOT)],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
-
 
 # These containers run another container's image.
 SHARED_IMAGES = {

@@ -81,11 +81,10 @@ def imports_namespace(found, namespace):
 
 
 class CatalogModuleBoundaryTests(unittest.TestCase):
-    def test_vector_cache_helpers_remain_below_query_and_vector_facades(self):
+    def test_vector_cache_helpers_remain_below_the_vector_facade(self):
         for consumer in ("chunks", "connection", "reuse"):
             found = dependencies(consumer)
             for namespace in (
-                PACKAGE + ".query",
                 PACKAGE + ".vectors",
                 "search.operations.lifecycle",
                 "search.operations.deployment",
@@ -167,10 +166,7 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
             for name in (
                 "backend",
                 "execution",
-                "runtime",
-                "administration",
                 "vectors",
-                "volumes",
             )
         ) + (
             "search.operations.lifecycle",
@@ -188,29 +184,20 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
                 self.assertFalse(imports_namespace(found, namespace))
 
     def test_command_consumers_use_canonical_helpers(self):
-        for name in (
-            "backend",
-            "execution",
-            "runtime",
-            "volumes",
-        ):
+        for name in ("backend", "execution"):
             with self.subTest(consumer=name):
                 found = dependencies(name)
                 for helper in ("_runner", "_command"):
                     self.assertNotIn(PACKAGE + ".backend." + helper, found)
                 self.assertIn(PACKAGE + ".commands.command_output", found)
-                if name in ("backend", "execution"):
-                    self.assertIn(PACKAGE + ".commands.default_runner", found)
+                self.assertIn(PACKAGE + ".commands.default_runner", found)
 
     def test_shared_execution_does_not_import_its_orchestrators(self):
-        found = dependencies("execution")
-        for namespace in (
-            PACKAGE + ".runtime",
-            PACKAGE + ".administration",
-            "search.operations.lifecycle",
-        ):
-            with self.subTest(namespace=namespace):
-                self.assertFalse(imports_namespace(found, namespace))
+        self.assertFalse(
+            imports_namespace(
+                dependencies("execution"), "search.operations.lifecycle"
+            )
+        )
 
     def test_catalog_storage_does_not_load_metadata_sync_orchestration(self):
         for name in ("backend", "execution"):
@@ -221,16 +208,9 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
                 )
                 self.assertIn("search.operations.metadata.storage", found)
 
-    def test_build_and_runtime_share_one_execution_layer(self):
-        for name in ("runtime", "vectors"):
-            with self.subTest(module=name):
-                self.assertIn(PACKAGE + ".execution", dependencies(name))
-
     def test_pure_result_and_resource_policy_do_not_import_execution(self):
         forbidden = {
             PACKAGE + ".execution",
-            PACKAGE + ".runtime",
-            PACKAGE + ".administration",
             "search.operations.lifecycle",
             "subprocess",
         }

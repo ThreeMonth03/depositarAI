@@ -15,7 +15,7 @@
 |---|---|
 | `schema_version` | 固定為整數 `2` |
 | `catalog_storage` | 必填且固定為 `"docker-volume"` |
-| `state_root` | 專用產品 state、metadata cache、操作收據及 catalog 準備目錄 |
+| `state_root` | 專用產品 state、metadata cache 及操作收據 |
 | `api_model_root` | 已備妥的 Ollama scope／planner 模型快取 |
 | `embedding_model_root` | 已備妥的 EmbeddingGemma 2 模型快取 |
 | `reranker_model_root` | 已備妥的 reranker 模型與配置 |
@@ -46,27 +46,11 @@ JSON 拒絕重複鍵、未知欄位與以字串代替數字。除上述基本配
 模型目錄須已存在，可由 root 或操作帳號擁有，不可被 group／world 寫入。
 模型檔案的完整大小與 digest 另由 doctor deep check 及啟動命令核對。
 
-### 本機 Docker 索引 volume
+### Local state
 
-OpenSearch 索引資料固定放在 catalog project 專用的 Docker local named volume；
-metadata、分析器字典、模型、配置與憑證仍使用受保護的私有路徑與 bind mounts。
-`state_root` 可放在 home 下的專用子目錄，須符合上述權限與路徑限制。
-
-CLI 建立並核對固定 volume identity；Compose 使用 external volume 與 `nocopy=true`。
-不接受任意 volume 名稱、driver options，亦不自動認領同名舊 volume。
-首次初始化的 ownership 證據與之後的 runtime 觀察分開：後者核對收據、目前 volume
-metadata 與實際 mount，不重新執行 root 初始化，也不掃描索引內容。
-
-local volume 使用 Docker daemon 的本機儲存，不會自動設定 quota 或備份。
-容量須另計 metadata、保留版本、catalog 準備時複製的 embedding 模型、映像及交付包。
-`doctor` 的 `available_bytes` 是檔案系統可用量，不代表個人或群組 quota 剩餘額度。
-後續命令保持同一個 `state_root`；不要搬動目錄或修改收據來認領既有資料。
-
-儲存或 bootstrap 配方變更需要新 catalog slot，使用封存 metadata 建立索引；
-metadata builder 未變時，原有 sealed metadata 仍可核對後沿用。舊 bind 設定、state
-與 runtime 收據不原地遷移；改用本範本及新的私有 state，保留原始資料供交接。
-不要修改設定 marker、manifest 或完成收據來認領舊服務；詳見
-[Catalog cache](CATALOG_CACHE.md#catalog-storage-and-bootstrap-changes)。
+`state_root` holds metadata, receipts and the withdrawal list. The k3s site
+doesn't use it. Keep the same `state_root` for later commands. Don't move the
+directory or edit a receipt to take over old data.
 
 ## 現在可用的入口
 
@@ -91,10 +75,6 @@ probe 可能建立有界、無網路／無 GPU 的臨時容器，所需 probe im
 | 命令 | 用途與副作用 |
 |---|---|
 | `sync` | 下載或讀取公開 metadata，可匯入明確選取的既有資源摘要，建立 cache、封存資料包及 candidate；不改 live index |
-| `prepare-index` | 封存與 candidate、catalog source 相符的隔離 CPU plan；不啟動服務 |
-| `build-catalog-images` | 建置或重新核對 catalog／admin images 與完成收據；不啟動服務 |
-| `start-index` | 啟動或核對 OpenSearch、CPU Ollama；可能 build／取得必要映像，不發布 ports |
-| `build-vectors` | 在固定預算內建立向量或從乾淨 checkpoint 續跑 |
 | `stage-catalog --existing-service` | 透過 k3s Job 預備 catalog，使用已佈建的索引和 embedding Service |
 
 `sync` 接受 `--snapshot "$catalog_snapshot"`，
@@ -197,29 +177,13 @@ state 的 `sync-failure-<操作 ID>.json`，包含固定代碼及摘要，並在
 [撤下清單](DATA_FRESHNESS.md)立即排除，不必重建。主機或儲存遺失時依
 [從零重建](../MODEL_STORAGE_AND_RECOVERY.md#rebuild-from-scratch)處理。
 
-全新的 `prepare-index` 會由 sealed source 建置 password-hash helper，將固定來源
-qualified tag 與 immutable image ID 成對傳給內部 bootstrap helper。操作者使用
-產品 CLI，不另拼接 bootstrap／Compose 指令；既有 security material 必須先核對
-才能重用，不能手動改 hash 來繞過 provenance。
+### Catalog reuse
 
-首次索引 volume 初始化使用已封存的 OpenSearch 映像。初始化與權限驗證
-以無網路的短暫容器執行。預先提供對應 slot 的映像收據時，`start-index
---prebuilt-images` 只使用本機已核對的 immutable image IDs。
+The k3s refresh copies the vectors of unchanged datasets. See
+[Reuse catalog data](CATALOG_CACHE.md).
 
-### 相容重用與向量預算
-
-metadata bundle、manifest、document count 與資料產生來源相容時，`prepare-index`
-可選用已完整完成的 catalog，保留原 `catalog_revision`；當前應用程式仍使用自己的
-`source_revision`。詳細相容範圍見 [catalog cache](CATALOG_CACHE.md)。
-重用前重新核對映像、字典、安全材料、Compose、runtime 和完整建置收據。
-新索引以封存 dataset ID 為 `_id`。寫入中斷時，以同一候選重跑
-`build-vectors`，逐批驗證現存文件並補齊缺少的文件。
-
-資料 recipe 改變會產生新 slot；壞掉的證據、缺少原始 Git objects 或當前 partial slot
-不會自動改選其他 slot。只改 host orchestration 不必然重建資料，但必須通過既有
-相容性規則。query／release 仍須重新證明實際索引、向量與權限。
-
-請依[k3s release 回退](../guide/operations.md#k3s-release-rollback)操作。
+To undo a release, follow
+[k3s release rollback](../guide/operations.md#k3s-release-rollback).
 
 #### Catalog 配方輸入
 
@@ -323,18 +287,6 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 | `search/planning/index_filters.py` | 定義投影進索引的時間與格式欄位。 |
 | `search/planning/predicates.py` | 定義投影條件所用的 metadata 謂詞。 |
 
-`build-vectors` 的參數限制向量階段的預算。
-
-| 參數 | 預設 | 可接受範圍 |
-|---|---|---|
-| `--max-passes` | `16` | `1`–`40` |
-| `--wall-seconds` | `7200` | `2400`–`36000` 秒 |
-
-每輪預算最多新增 256 份完整文件，另受 `--wall-seconds` 約束。
-`checkpoint` 可用同一設定、來源及候選重跑 `build-vectors`。
-`vectors-complete` 只在完整回讀通過後發布，並列出
-`reused_documents`、`computed_documents` 和向量摘要。
-
 ### 應用映像與推論
 
 請依 [k3s 離線準備](../guide/operations.md#k3s-offline-prep)選擇映像與模型。
@@ -359,7 +311,6 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 | 範圍 | 固定界限與含義 |
 |---|---|
 | metadata sync | 每日更新的時限見 [k3s refresh 指南](../guide/operations.md#k3s-refresh-retention)。 |
-| `prepare-query` OpenSearch 核對 | 單一請求上限 20 秒，若共用期限剩餘較少則取剩餘時間；初始向量核對、投影、權限與最後全量核對共用 600 秒。向量快取匯出另有 600 秒 HTTP 預算；每份回應上限 32 MiB。 |
 | 私有模型暖機 | 共用 300 秒；scope 最多 120 秒、planner 最多 180 秒 |
 | conversation turn | 每個 API worker 預設同時一輪，整輪最多 120 秒。可用[併發設定](../guide/operations.md#ai-concurrency)調整執行位。 |
 | backend readiness | 單次後端探測最多 25 秒，只快取成功結果 30 秒。多輪時使用獨立 readiness 請求位。 |
@@ -395,20 +346,6 @@ k3s 入口的部署與回退見[站台操作手冊](../guide/operations.md#k3s-r
 訪客身分與配額見[公眾入口](PUBLIC_ACCESS.md)。
 
 ## 既有素材與離線還原
-
-使用既有 prepared slot 與本機映像，且已完成本 slot 的
-`admin-image.json` 核對時，可明確避免重新 build／pull：
-
-```sh
-python3 scripts/depositarai.py --config "$product_config" start-index \
-  --prebuilt-images "$package/catalog-images.json"
-```
-
-該收據須為操作帳號擁有的 `0600` regular file，禁止 symlink／hardlink。
-缺映像或 admin evidence、source／project 不符、runtime 或 inspect 不符時直接失敗，
-不回退成線上 build。`catalog-images.json` 本身不補建這些前置素材。
-從包選用原 catalog revision 時，`prepare-index --catalog-revision EXPECTED_CATALOG_REVISION`
-仍須通過資料來源相容性檢查。
 
 既有素材包使用原始 revision 的 checkout 還原。從可信管道取得預期 revision 與
 manifest SHA256。詳細參數、來源還原與大素材保留規則見
