@@ -80,13 +80,7 @@ def apply_roles(
     if kind not in SEARCH_KINDS:
         return _applied(state, slots, roles, {})
     topic = unicodedata.normalize("NFKC", topic or "")
-    # PDF 不限時間 is not a longer name that begins with PDF.
-    waived = [
-        mention
-        for key, mention in slots.items()
-        if mention.cue in {"any", "keep"} and roles.get(key) != "topic"
-    ]
-    topic = _without_conditions(topic, waived, (), state.topic)
+    topic = _without_waivers(topic, slots, roles, state.topic)
     settled = _settled_roles(slots, roles, state, topic)
     base, applied = _base(state, kind, slots, settled)
     draft, edited = _with_conditions(base, slots, settled)
@@ -102,27 +96,47 @@ def apply_roles(
     if loose or any(slots[key].field == "place" for key in edited):
         given = [item.text for item in slots.values() if item.field == "place"]
         subject = without_area(subject, state.place, given)
-        topic = without_area(draft.topic, state.place)
-        draft = draft.updated({"topic": topic})
-    if loose:
-        draft = draft.with_place(None)
-        subject = _with_place_names(subject or draft.topic, loose.values())
+        draft, subject = _with_new_place(draft, subject, state.place, loose)
     draft = _with_subject(draft, subject)
     if draft is None:
         return _applied(state, slots, roles, {}, MESSAGES["missing_topic"])
+    kept = _placements(draft, slots, settled, applied + edited, loose)
+    return _applied(draft, slots, roles, kept)
+
+
+def _with_new_place(draft, subject, area, loose):
+    """Drop the area that ends from the topic and add the loose places."""
+    draft = draft.updated({"topic": without_area(draft.topic, area)})
+    if not loose:
+        return draft, subject
+    subject = _with_place_names(subject or draft.topic, loose.values())
+    return draft.with_place(None), subject
+
+
+def _without_waivers(topic, slots, roles, subject):
+    """Drop 不限時間 first: PDF 不限時間 is no longer name than PDF."""
+    waived = [
+        mention
+        for key, mention in slots.items()
+        if mention.cue in {"any", "keep"} and roles.get(key) != "topic"
+    ]
+    return _without_conditions(topic, waived, (), subject)
+
+
+def _placements(draft, slots, settled, applied, loose):
+    """Say where the search holds each mention that it uses."""
     kept: dict[str, Placement] = {
-        **dict.fromkeys(applied + edited, "state"),
+        **dict.fromkeys(applied, "state"),
         **dict.fromkeys(loose, "text"),
     }
-    for key in named:
-        used = _named_in(slots[key].text, draft.topic)
-        if settled[key] == "topic" and used:
+    for key, role in settled.items():
+        if role == "topic" and _named_in(slots[key].text, draft.topic):
             kept[key] = "topic"
     # A period answers how new the data must be, so it replaces the order.
     if not (draft.time or draft.unapplied_time):
         latest = (key for key, item in slots.items() if item.cue == "latest")
         kept = {**dict.fromkeys(latest, "order"), **kept}
-    return _applied(draft, slots, roles, kept)
+    return kept
 
 
 def _base(state, kind, slots, settled):
@@ -379,19 +393,21 @@ def _edit_files(field, condition, state, edits):
 def _with_values(group, edits, condition):
     """Replace the required values once, then edit in written order."""
     replaced = any(role == "only" for _, role in edits)
-    include = dict.fromkeys(group.include if group and not replaced else ())
-    exclude = dict.fromkeys(group.exclude if group else ())
+    kept = None if replaced else group
+    include: dict[str, None] = dict.fromkeys(getattr(kept, "include", ()))
+    exclude: dict[str, None] = dict.fromkeys(getattr(group, "exclude", ()))
     for mention, role in edits:
         target = {"exclude": exclude, "remove": None}.get(role, include)
-        for side in (include, exclude):
-            for value in mention.values if side is not target else ():
+        others = [side for side in (include, exclude) if side is not target]
+        for side in others:
+            for value in mention.values:
                 side.pop(value, None)
         if target is not None:
             target.update(dict.fromkeys(mention.values))
     if not (include or exclude):
         return None
     return condition(
-        mode=group.mode if group and not replaced else "any",
+        mode=getattr(kept, "mode", "any"),
         include=list(include),
         exclude=list(exclude),
     )

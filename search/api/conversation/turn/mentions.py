@@ -504,16 +504,20 @@ def _time_cue(text, item, around, guard, singles) -> Cue:
         opens = (guard, bound) in {("from", "start"), ("until", "end")}
         return guard if opens else bound
     if guard is None:
-        single = len(set(item.values)) == 1
-        if (
-            near_time_bound(text, item)
-            or around[0].rstrip().endswith("到")
-            or single
-            and (singles > 1 or OPEN_SYMBOL.search("\0".join(around)))
-        ):
-            return "unclear_bound"
-        return "whole" if replaces_period(around[0].strip()) else added
+        doubt = _may_be_bound(text, item, around, singles)
+        whole: Cue = "whole" if replaces_period(around[0].strip()) else added
+        return "unclear_bound" if doubt else whole
     return "" if catalog_date_clause(*around) else guard
+
+
+def _may_be_bound(text, item, around, singles):
+    single = len(set(item.values)) == 1
+    return (
+        near_time_bound(text, item)
+        or around[0].rstrip().endswith("到")
+        or single
+        and (singles > 1 or bool(OPEN_SYMBOL.search("\0".join(around))))
+    )
 
 
 def _files(text, operands):
@@ -521,25 +525,31 @@ def _files(text, operands):
         "formats": required_together(text),
         "extensions": frozenset(_suffixes_together(text)),
     }
-    optional = {field: optional_members(text, field) for field in together}
+    groups: dict[Cue, dict] = {
+        "together": together,
+        "optional": {key: optional_members(text, key) for key in together},
+    }
     lists = _lists(text, sorted(operands, key=lambda item: item.span))
     starts = [members[0].span[0] for members in lists[1:]]
     last = 0
     for members, following in zip(lists, [*starts, len(text)], strict=False):
         head, end = members[0].span[0], members[-1].span[1]
-        doubt: Cue = ""
-        if may_refuse(text[last:head], text[end:following]):
-            doubt = "unclear_refusal"
+        doubt = may_refuse(text[last:head], text[end:following])
         last = end
         for item in members:
-            after = text[item.span[1] :]
-            cue: Cue = file_polarity(text[:head], after) or doubt
-            if cue == doubt and item.values:
-                if together[item.field].issuperset(item.values):
-                    cue = "together"
-                elif optional[item.field].issuperset(item.values):
-                    cue = "optional"
+            polarity = file_polarity(text[:head], text[item.span[1] :])
+            cue: Cue = polarity or _group_cue(item, groups)
+            if doubt and not cue:
+                cue = "unclear_refusal"
             yield _Found(item.span, item.field, item.values, cue)
+
+
+def _group_cue(item, groups) -> Cue:
+    """Say whether the message requires the value with others or waives it."""
+    for cue, values in groups.items():
+        if item.values and values[item.field].issuperset(item.values):
+            return cue
+    return ""
 
 
 def _lists(text, operands):
@@ -579,18 +589,21 @@ def _places(text):
     readings = places._place_words(text), cues._without_quoted_text(text), text
     for name, keys in named.items():
         start = next(at for t in readings if (at := t.find(name)) >= 0)
-        cue: Cue = ""
-        if _is_excluded(text, name):
-            cue = "exclude"
-        elif kind == "near" and f"county:{around}" in keys:
-            cue = "nearby"
-        elif places.restricts_place(text, (name,)):
-            cue = "only"
         span = start, start + len(name)
-        if lifts_value(" ".join(_same_clause(text, span))):
-            cue = "remove"
-        yield _Found(span, "place", keys, cue)
+        nearby = kind == "near" and f"county:{around}" in keys
+        yield _Found(span, "place", keys, _place_cue(text, span, nearby))
     yield from _distances(text, named, area, omission)
+
+
+def _place_cue(text, span, nearby) -> Cue:
+    name = text[slice(*span)]
+    if lifts_value(" ".join(_same_clause(text, span))):
+        return "remove"
+    if _is_excluded(text, name):
+        return "exclude"
+    if nearby:
+        return "nearby"
+    return "only" if places.restricts_place(text, (name,)) else ""
 
 
 def _is_excluded(text, name):

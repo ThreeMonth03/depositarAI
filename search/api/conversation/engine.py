@@ -65,7 +65,7 @@ _ACTIONS = {
 }
 
 
-class PlanUnavailable(Exception):
+class PlanUnavailableError(Exception):
     """The planner gave no usable reply, so the turn searches plainly."""
 
 
@@ -217,7 +217,7 @@ class ConversationEngine:
                     return await self._plain(turn)
                 try:
                     return await self._search_turn(turn)
-                except PlanUnavailable as error:
+                except PlanUnavailableError as error:
                     LOGGER.warning(
                         "conversation_degraded request_id=%s cause=%s",
                         turn.request_id,
@@ -359,7 +359,7 @@ class ConversationEngine:
         )
         try:
             reply = await self._propose(turn, state, mentions, records)
-        except PlanUnavailable:
+        except PlanUnavailableError:
             if doubted:
                 return _rejected(turn, verdict.decision)
             raise
@@ -418,11 +418,11 @@ class ConversationEngine:
                 )
         except (BackendFailure, Busy, TimeoutError) as error:
             stage_status("Propose", "failed")
-            raise PlanUnavailable(type(error).__name__) from error
+            raise PlanUnavailableError(type(error).__name__) from error
         try:
             reply = read_reply(output["reply"], query, state, mentions, titles)
         except (ValueError, TypeError, KeyError):
-            raise PlanUnavailable("unreadable reply") from None
+            raise PlanUnavailableError("unreadable reply") from None
         record_planning("Propose", _ACTIONS[reply.kind])
         return reply
 
