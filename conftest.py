@@ -305,9 +305,9 @@ def check_tier(item):
     if len(explicit) != 1 or explicit != tiers:
         raise pytest.UsageError(
             f"{item.nodeid} needs exactly one module tier. "
-            "Add `import pytest` and declare `pytestmark = pytest.mark.<tier>` "
-            "at module scope, using unit, integration, image, or web as tier. "
-            "Remove extra tier marks from the module and its tests."
+            "Add `import pytest` and declare `pytestmark = pytest.mark.<tier>`"
+            " at module scope, using unit, integration, image, or web as tier."
+            " Remove extra tier marks from the module and its tests."
         )
     if os.environ.get("DEPOSITAR_TEST_HOST_CORE") == "1":
         dependency = item.get_closest_marker("image_dependency")

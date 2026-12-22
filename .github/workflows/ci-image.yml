@@ -15,6 +15,8 @@ on:
       environment_key:
         value: ${{ jobs.prepare-ci-image.outputs.environment_key }}
 
+# Each caller sets the permissions. Two callers publish the image, and a called
+# workflow can't ask for more access than a caller that only reads it.
 jobs:
   prepare-ci-image:
     runs-on: ubuntu-24.04

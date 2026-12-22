@@ -96,6 +96,17 @@ local function network_key(network)
     return mac and mac:final(network, true)
 end
 
+-- The subject of an open guest session, or nil when it is not valid here.
+local function stored_subject(current, options)
+    local subject = current:get("id")
+    local expires = current:get("expires")
+    if hex_subject(subject) and current:get("bucket") == options.bucket
+        and type(expires) == "number" and expires > ngx.time()
+        and expires <= ngx.time() + options.guest_lifetime_seconds then
+        return subject
+    end
+end
+
 -- Return the guest subject, or report that a fresh challenge is required.
 local function guest_subject(options, challenge)
     local secret = os.getenv("DEPOSITAR_GUEST_SESSION_SECRET")
@@ -116,11 +127,8 @@ local function guest_subject(options, challenge)
         remember = false,
     })
     if not ok or not current then return nil end
-    local subject = exists and current:get("id")
-    local expires = exists and current:get("expires")
-    if exists and hex_subject(subject) and current:get("bucket") == options.bucket
-        and type(expires) == "number" and expires > ngx.time()
-        and expires <= ngx.time() + lifetime then
+    local subject = exists and stored_subject(current, options)
+    if subject then
         current:close()
         return subject
     end
@@ -143,19 +151,20 @@ local function set_header(ctx, name, value)
     ctx.var[variable] = nil
 end
 
+-- The client's network and its quota key. A request without both must fail.
+local function counted_network(internal, address)
+    if not internal or internal_address(internal, address) then return nil end
+    local network = _M.client_network(address)
+    return network, network and network_key(network)
+end
+
 function _M.handler(options)
     -- A list that fails to parse leaves no matcher, and every request fails.
     local internal = ipmatcher.new(options.internal_networks)
     return function(_, ctx)
         local edge_key = os.getenv("DEPOSITAR_EDGE_KEY")
         if not hex_subject(edge_key) then return 503, UNAVAILABLE end
-        local address = ctx.var.remote_addr
-        if not internal or internal_address(internal, address) then
-            return 503, UNAVAILABLE
-        end
-        local network = _M.client_network(address)
-        if not network then return 503, UNAVAILABLE end
-        local counted = network_key(network)
+        local network, counted = counted_network(internal, ctx.var.remote_addr)
         if not counted then return 503, UNAVAILABLE end
         local subject, failure = guest_subject(options, ctx.depositar_challenge)
         if failure then

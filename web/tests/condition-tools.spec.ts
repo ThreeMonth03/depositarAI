@@ -594,7 +594,7 @@ for (const operation of ["remove", "update"] as const) {
       committedTools = saved.condition_tools;
       const repeated = await route.fetch();
       expect(repeated.status()).toBe(409);
-      await route.fulfill({ response: repeated });
+      return route.fulfill({ response: repeated });
     });
 
     const reconciliation = page.waitForResponse(

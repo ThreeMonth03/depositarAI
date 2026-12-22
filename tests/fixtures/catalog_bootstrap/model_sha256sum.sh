@@ -13,8 +13,10 @@ if [[ $# -eq 1 ]]; then
           printf '%s  %s\n' "$name" "$1"
           exit 0
           ;;
+        *) ;;
       esac
       ;;
+    *) ;;
   esac
 fi
 exec /usr/bin/sha256sum "$@"

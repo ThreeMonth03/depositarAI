@@ -6,7 +6,7 @@ printf "Name:\tredis-server\nPPid:\t%s\n" "$$" > "$3"
 redis-cli() {
     shift 3
     printf '%s\n' "$*" >> "$rewrite_calls"
-    if [ "$1" = info ]; then
+    if [[ "$1" = info ]]; then
         printf '%s\n' 'aof_rewrite_in_progress:0' 'aof_rewrite_scheduled:0' \
             'aof_last_bgrewrite_status:ok'
     fi
@@ -18,7 +18,7 @@ sleep() {
             printf '%s\n' "$1"
             ticks=${ticks:-0}
             ticks=$((ticks + 1))
-            if [ "$ticks" -eq 2 ]; then exit 0; fi;;
+            if [[ "$ticks" -eq 2 ]]; then exit 0; fi;;
         *) exit 1;;
     esac
 }

@@ -7,7 +7,8 @@ export type Retention =
 export const retention = {
   sessions: { amount: 30, unit: "minute" },
   replyRecovery: { amount: 10, unit: "minute" },
-  turnQuota: { amount: 1, unit: "hour" },
+  // Both quota windows must match the deployed public-entry profile.
+  turnQuota: { amount: 2, unit: "hour" },
   sessionQuota: { amount: 1, unit: "hour" },
   sourceKey: { amount: 24, unit: "hour" },
   abuseSampling: { amount: 2, unit: "minute" },

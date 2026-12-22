@@ -16,7 +16,7 @@ export function SearchProgress({
   const [seconds, setSeconds] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) return undefined;
     const frame = requestAnimationFrame(() => {
       panel.current?.scrollIntoView({ block: "end" });
     });

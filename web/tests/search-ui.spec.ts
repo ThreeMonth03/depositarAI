@@ -977,7 +977,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         const help = page
           .getByRole("banner")
           .getByRole("link", { name: "說明", exact: true });
-        const title = page.getByRole("heading", { name: "說明", level: 1 });
+        const heading = page.getByRole("heading", { name: "說明", level: 1 });
         const back = page.getByRole("link", { name: "返回搜尋" });
         const activate = (link: Locator) =>
           device === "mobile" ? link.tap() : link.click();
@@ -995,16 +995,16 @@ for (const [device, viewport] of Object.entries(viewports)) {
           ),
         );
         await activate(help);
-        await expect(title).toBeFocused();
-        await expect(title).toHaveCSS("outline-style", "none");
+        await expect(heading).toBeFocused();
+        await expect(heading).toHaveCSS("outline-style", "none");
         await capture(page, `${device}-${scheme}`, "help-pointer");
         await activate(back);
         await expect(help).toBeFocused();
         await expect(help).toHaveCSS("outline-style", "none");
 
         await help.press("Enter");
-        await expect(title).toBeFocused();
-        await expect(title).toHaveCSS("outline-style", "none");
+        await expect(heading).toBeFocused();
+        await expect(heading).toHaveCSS("outline-style", "none");
         await back.press("Enter");
         await expect(help).toBeFocused();
         await expect(help).toHaveCSS("outline-style", "solid");
@@ -1069,8 +1069,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(button).toHaveCSS("border-top-width", "0px");
       for (const property of ["color", "font-size", "min-height"]) {
         const value = await weak.evaluate(
-          (element, property) =>
-            getComputedStyle(element).getPropertyValue(property),
+          (element, name) => getComputedStyle(element).getPropertyValue(name),
           property,
         );
         await expect(button).toHaveCSS(property, value);

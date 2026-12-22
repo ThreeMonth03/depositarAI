@@ -49,7 +49,7 @@ test("private mode: a busy search waits and retries with a fresh attempt", async
     attempts.push(route.request().headers()["x-search-turn"]);
     if (bodies.length === 1) return busy(route, "busy", 2);
     await hold;
-    await route.continue();
+    return route.continue();
   });
   await page.goto("/");
   await submit(page, "氣候");
@@ -167,7 +167,7 @@ test("jitter preserves a busy retry that fits the remaining budget", async ({
   await page.route("**/api/turn", async (route) => {
     if (++posts > 1) return route.continue();
     await page.clock.fastForward(58_850);
-    await busy(route);
+    return busy(route);
   });
   await page.goto("/");
   await submit(page, "氣候");

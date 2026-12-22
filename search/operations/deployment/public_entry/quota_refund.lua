@@ -60,6 +60,19 @@ function _M.check_schema(conf)
     return core.schema.check(_M.schema, conf)
 end
 
+-- This request's counter names, or nil when one does not resolve.
+local function counter_names(conf, ctx)
+    local names = {}
+    for index, template in ipairs(conf.counters) do
+        local name, err, resolved = core.utils.resolve_var(template, ctx.var)
+        if err or type(name) ~= "string" or not resolved or resolved < 1 then
+            return nil
+        end
+        names[index] = name
+    end
+    return names
+end
+
 -- Rebuild the keys limit-count just counted. It records only its last rule's
 -- key, which must end with the last counter here; the route and configuration
 -- prefix in front of it is shared by every rule of the same plugin instance.
@@ -70,14 +83,8 @@ local function reserved_keys(conf, ctx)
     local info = core.json.decode(ctx.var.rate_limiting_info or "")
     local last = type(info) == "table" and info.rate_limiting_key
     if type(last) ~= "string" then return nil end
-    local keys = {}
-    for index, template in ipairs(conf.counters) do
-        local key, err, resolved = core.utils.resolve_var(template, ctx.var)
-        if err or type(key) ~= "string" or not resolved or resolved < 1 then
-            return nil
-        end
-        keys[index] = key
-    end
+    local keys = counter_names(conf, ctx)
+    if not keys then return nil end
     local suffix = keys[#keys]
     local prefix = string.sub(last, 1, #last - #suffix)
     if #last <= #suffix or string.sub(last, -#suffix) ~= suffix

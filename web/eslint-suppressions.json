@@ -1,4 +1,14 @@
 {
+  "../scripts/office-smoke.cjs": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "acceptance/private-runtime.spec.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "src/api/errors.ts": {
     "complexity": {
       "count": 1
@@ -33,9 +43,6 @@
     "@typescript-eslint/no-confusing-void-expression": {
       "count": 11
     },
-    "@typescript-eslint/no-deprecated": {
-      "count": 1
-    },
     "@typescript-eslint/no-invalid-void-type": {
       "count": 1
     },
@@ -44,6 +51,9 @@
     },
     "complexity": {
       "count": 3
+    },
+    "jsx-a11y-x/no-noninteractive-element-interactions": {
+      "count": 1
     },
     "sonarjs/cognitive-complexity": {
       "count": 1
@@ -104,8 +114,14 @@
     "complexity": {
       "count": 3
     },
+    "jsx-a11y-x/no-noninteractive-element-interactions": {
+      "count": 1
+    },
     "sonarjs/cognitive-complexity": {
       "count": 2
+    },
+    "sonarjs/deprecation": {
+      "count": 1
     }
   },
   "src/map-area.ts": {
@@ -128,6 +144,9 @@
     },
     "complexity": {
       "count": 1
+    },
+    "jsx-a11y-x/no-noninteractive-element-interactions": {
+      "count": 1
     }
   },
   "src/map-search.tsx": {
@@ -141,6 +160,9 @@
       "count": 1
     },
     "complexity": {
+      "count": 1
+    },
+    "jsx-a11y-x/no-noninteractive-element-interactions": {
       "count": 1
     }
   },
@@ -200,7 +222,19 @@
     "complexity": {
       "count": 7
     },
+    "jsx-a11y-x/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "jsx-a11y-x/no-noninteractive-tabindex": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    },
     "sonarjs/cognitive-complexity": {
+      "count": 1
+    },
+    "sonarjs/super-linear-regex": {
       "count": 1
     }
   },
@@ -252,6 +286,53 @@
     "@typescript-eslint/no-confusing-void-expression": {
       "count": 1
     },
+    "complexity": {
+      "count": 1
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "tests/condition-groups.spec.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "tests/condition-tools.spec.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "tests/english-fixture.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "tests/result-export.spec.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "tests/search-ui.spec.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "tests/session-lifecycle.spec.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "tests/trace-choice.spec.ts": {
     "complexity": {
       "count": 1
     },

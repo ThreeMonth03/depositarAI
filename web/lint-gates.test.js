@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -45,6 +45,112 @@ function cyclomaticFixture(cases) {
   );
 }
 
+const sharedRules = {
+  "consistent-return": "export function f(a) { if (a) return 1; }",
+  "max-lines": "\n".repeat(1000) + "export const a = 1;",
+  "no-param-reassign": "export function f(a) { a = 1; return a; }",
+  "no-shadow": "const a = 1; export const f = (a) => a;",
+  "sonarjs/super-linear-regex": "export const f = (a) => /a+b/.test(a);",
+};
+
+for (const file of [
+  "../deploy/edge-tls/vm-maintenance.js",
+  "../scripts/ci/node-test-proof.mjs",
+  "acceptance/private-runtime.spec.ts",
+  "src/api/errors.ts",
+  "tests/english-fixture.ts",
+]) {
+  test(file + " follows the shared rules", async () => {
+    for (const [rule, source] of Object.entries(sharedRules))
+      assert.equal((await ruleErrors(source, file, rule)).length, 1, rule);
+  });
+}
+
+const kinds = ["js", "jsx", "cjs", "mjs", "ts", "tsx", "cts", "mts"];
+
+function trackedScripts() {
+  const patterns = kinds.map((kind) => ":/*." + kind);
+  const files = execFileSync("git", ["ls-files", "--", ...patterns], {
+    encoding: "utf8",
+  });
+  // The public contract generates these files.
+  return files
+    .trim()
+    .split("\n")
+    .filter((file) => !file.startsWith("src/generated/"));
+}
+
+test("ESLint checks every JavaScript and TypeScript file", async () => {
+  const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+  assert.match(scripts["lint:eslint"], / \. \.\.$/);
+  const added = ["src/", "tests/", "../", "../scripts/"].flatMap((directory) =>
+    kinds.map((kind) => directory + "new-file." + kind),
+  );
+  const missed = [];
+  for (const file of [...trackedScripts(), ...added]) {
+    const config = await eslint.calculateConfigForFile(file);
+    if (!config?.rules?.complexity) missed.push(file);
+  }
+  assert.deepEqual(missed, []);
+});
+
+test("Prettier checks every JavaScript and TypeScript file", () => {
+  // The check names every file in its scope when it expects CRLF.
+  const { stderr } = spawnSync(
+    "npm",
+    // Hosted CI turns colors on, which would hide the names from the pattern.
+    ["run", "format:check", "--", "--no-color", "--end-of-line", "crlf"],
+    { encoding: "utf8" },
+  );
+  const checked = new Set(
+    Array.from(stderr.matchAll(/^\[warn\] (.+)$/gm), ([, file]) => file),
+  );
+  assert.deepEqual(
+    trackedScripts().filter((file) => !checked.has(file)),
+    [],
+  );
+});
+
+test("njs modules mark an unused catch binding with an underscore", async () => {
+  for (const [name, count] of [
+    ["error", 1],
+    ["_error", 0],
+  ]) {
+    const source =
+      "export default (a) => { try { a(); } catch (" +
+      name +
+      ") { a = null; } };";
+    for (const file of [
+      "edge-tls/vm-maintenance.js",
+      "config/public-entry/antibot/abuse-control.js",
+    ])
+      assert.equal(
+        (await ruleErrors(source, "../deploy/" + file, "no-unused-vars"))
+          .length,
+        count,
+      );
+  }
+});
+
+test("njs modules reject syntax that nginx cannot parse", async () => {
+  const filePath = "../deploy/edge-tls/vm-maintenance.js";
+  for (const source of [
+    "export default class {}",
+    "const [a] = [1]; export default { a };",
+    "const { a } = { a: 1 }; export default { a };",
+    "export default (a = 1) => a;",
+    "export default [...[1]];",
+    "for (const a of [1]) ngx.log(ngx.INFO, a);",
+    "export default function* generate() {}",
+    "try { ngx.log(ngx.INFO, 1); } catch {}",
+  ]) {
+    const [{ messages }] = await eslint.lintText(source, { filePath });
+    assert.equal(messages.length, 1, source);
+    const [{ fatal, ruleId }] = messages;
+    assert(fatal || ruleId === "no-restricted-syntax", source);
+  }
+});
+
 for (const [rule, atLimit, overLimit] of [
   [
     "sonarjs/cognitive-complexity",
@@ -54,11 +160,30 @@ for (const [rule, atLimit, overLimit] of [
   ["complexity", cyclomaticFixture(9), cyclomaticFixture(10)],
 ]) {
   test(rule + " accepts its limit and rejects one more branch", async () => {
-    const file = "src/api/errors.ts";
-    assert.equal((await ruleErrors(atLimit, file, rule)).length, 0);
-    assert.equal((await ruleErrors(overLimit, file, rule)).length, 1);
+    for (const file of ["src/api/errors.ts", "tests/english-fixture.ts"]) {
+      assert.equal((await ruleErrors(atLimit, file, rule)).length, 0);
+      assert.equal((await ruleErrors(overLimit, file, rule)).length, 1);
+    }
   });
 }
+
+test("typed SonarJS rules reject deprecated, unordered and mixed results", async () => {
+  for (const [rule, source] of Object.entries({
+    "sonarjs/deprecation":
+      "export const f = (event: KeyboardEvent) => event.keyCode;",
+    "sonarjs/function-return-type":
+      'export function f(a: boolean) { if (a) return 1; return "b"; }',
+    "sonarjs/no-alphabetical-sort":
+      "export const f = (a: string[]) => [...a].sort();",
+    "sonarjs/prefer-regexp-exec":
+      "export const f = (a: string) => a.match(/b/);",
+  }))
+    assert.equal(
+      (await ruleErrors(source, "src/api/errors.ts", rule)).length,
+      1,
+      rule,
+    );
+});
 
 test("strict type checking rejects interpolating a possibly undefined string", async () => {
   const rule = "@typescript-eslint/restrict-template-expressions";
@@ -75,24 +200,26 @@ test("strict type checking rejects interpolating a possibly undefined string", a
   );
 });
 
-test("JSX lint catches missing keyboard handlers and shortcut conflicts", async () => {
+test("JSX lint catches missing text, keyboard handlers and shortcut conflicts", async () => {
   const filePath = "src/search-results.tsx";
   const [{ messages }] = await eslint.lintText(
-    'export const fixture = <div accessKey="s" onClick={() => {}} onMouseOver={() => {}}>Open</div>;',
+    'export const fixture = <div accessKey="s" onClick={() => {}} onMouseOver={() => {}}><img src="a.png" /></div>;',
     { filePath },
   );
   assert.deepEqual(
     messages
       .filter(
         ({ ruleId, severity }) =>
-          ruleId?.startsWith("jsx-a11y/") && severity === 2,
+          ruleId?.startsWith("jsx-a11y-x/") && severity === 2,
       )
       .map(({ ruleId }) => ruleId)
       .sort(),
     [
-      "jsx-a11y/click-events-have-key-events",
-      "jsx-a11y/mouse-events-have-key-events",
-      "jsx-a11y/no-access-key",
+      "jsx-a11y-x/alt-text",
+      "jsx-a11y-x/click-events-have-key-events",
+      "jsx-a11y-x/mouse-events-have-key-events",
+      "jsx-a11y-x/no-access-key",
+      "jsx-a11y-x/no-static-element-interactions",
     ],
   );
 });

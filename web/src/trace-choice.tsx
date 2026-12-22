@@ -178,7 +178,7 @@ function TraceDisclosure({
 
   useEffect(() => {
     const details = disclosure.current;
-    if (!details) return;
+    if (!details) return undefined;
     const dismissOutside = (event: MouseEvent) => {
       if (
         details.open &&

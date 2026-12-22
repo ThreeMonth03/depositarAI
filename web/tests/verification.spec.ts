@@ -324,11 +324,11 @@ test("a private access reply drops a pending guest query without creating a sess
 }) => {
   const calls: string[] = [];
   await page.addInitScript(
-    ({ queryKey, cooldownKey }) => {
-      sessionStorage.setItem(queryKey, "河川水質");
-      sessionStorage.setItem(cooldownKey, String(Date.now()));
+    ([query, cooldown]) => {
+      sessionStorage.setItem(query, "河川水質");
+      sessionStorage.setItem(cooldown, String(Date.now()));
     },
-    { queryKey, cooldownKey },
+    [queryKey, cooldownKey] as const,
   );
   const visits = await stubVerification(page);
   await page.route("**/api/**", (route) => {
@@ -562,9 +562,9 @@ for (const blocked of ["storage disabled", "query write quota"]) {
     page,
   }) => {
     await page.addInitScript(
-      ({ blocked, queryKey }) => {
+      ([reason, storedKey]) => {
         const setItem = Storage.prototype.setItem;
-        if (blocked === "storage disabled") {
+        if (reason === "storage disabled") {
           Object.defineProperty(window, "sessionStorage", {
             get: () => {
               throw new DOMException("Disabled", "SecurityError");
@@ -572,13 +572,13 @@ for (const blocked of ["storage disabled", "query write quota"]) {
           });
         } else {
           Storage.prototype.setItem = function (key, value) {
-            if (key === queryKey)
+            if (key === storedKey)
               throw new DOMException("Full", "QuotaExceededError");
             return setItem.call(this, key, value);
           };
         }
       },
-      { blocked, queryKey },
+      [blocked, queryKey] as const,
     );
     const visits = await stubVerification(page);
     const turns = await refuseFirstSession(page);

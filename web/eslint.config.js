@@ -1,5 +1,5 @@
 import js from "@eslint/js";
-import { defineConfig } from "eslint/config";
+import { defineConfig, globalIgnores } from "eslint/config";
 import jsxA11y from "eslint-plugin-jsx-a11y-x";
 import reactHooks from "eslint-plugin-react-hooks";
 import simpleImportSort from "eslint-plugin-simple-import-sort";
@@ -7,11 +7,18 @@ import sonarjs from "eslint-plugin-sonarjs";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+// The root eslint.config.mjs applies this configuration outside web/.
+export { includeIgnoreFile } from "eslint/config";
+
+const kinds = "*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}";
+const njsModules = ["deploy/**/*.js"];
+
 export default defineConfig(
+  globalIgnores(["dist/", "playwright-report/", "test-results/"]),
   { ignores: ["src/generated/**"] },
   {
-    files: ["**/*.{js,mjs,ts,tsx}"],
-    plugins: { "simple-import-sort": simpleImportSort },
+    files: ["**/" + kinds],
+    plugins: { "simple-import-sort": simpleImportSort, sonarjs },
     rules: {
       "simple-import-sort/imports": [
         "error",
@@ -21,20 +28,32 @@ export default defineConfig(
         },
       ],
       "simple-import-sort/exports": "error",
+      complexity: ["error", 10],
+      "consistent-return": "error",
+      "max-lines": ["error", 1000],
+      "no-param-reassign": "error",
+      "no-shadow": "error",
+      "sonarjs/cognitive-complexity": ["error", 15],
+      "sonarjs/super-linear-regex": "error",
     },
+    extends: [js.configs.recommended],
+  },
+  {
+    files: ["**/*.{js,jsx,mjs,ts,tsx,cts,mts}"],
+    ignores: njsModules,
     extends: [
-      js.configs.recommended,
       tseslint.configs.recommended,
       reactHooks.configs.flat.recommended,
     ],
   },
   {
-    files: ["src/**/*.{ts,tsx}"],
+    files: ["src/**/*.{ts,tsx,cts,mts}"],
     extends: [tseslint.configs.strictTypeChecked],
-    plugins: { sonarjs },
     rules: {
-      complexity: ["error", 10],
-      "sonarjs/cognitive-complexity": ["error", 15],
+      "sonarjs/deprecation": "error",
+      "sonarjs/function-return-type": "error",
+      "sonarjs/no-alphabetical-sort": "error",
+      "sonarjs/prefer-regexp-exec": "error",
     },
     languageOptions: {
       parserOptions: {
@@ -44,20 +63,58 @@ export default defineConfig(
     },
   },
   {
-    files: ["src/**/*.tsx"],
-    plugins: { "jsx-a11y": jsxA11y },
-    rules: {
-      "jsx-a11y/click-events-have-key-events": "error",
-      "jsx-a11y/mouse-events-have-key-events": "error",
-      "jsx-a11y/no-access-key": "error",
-    },
+    files: ["src/**/*.{jsx,tsx}"],
+    extends: [jsxA11y.configs.recommended],
   },
   {
-    files: ["src/**/*.{js,ts,tsx}"],
+    files: ["src/**/" + kinds],
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ["*.{js,ts}", "{acceptance,tests}/**/*.{mjs,ts,tsx}"],
+    files: [kinds, "{acceptance,scripts,tests}/**/" + kinds],
     languageOptions: { globals: globals.node },
+  },
+  {
+    // nginx runs these modules with njs. Its parser has no optional catch
+    // binding and lacks the ES2015 syntax listed below.
+    files: njsModules,
+    languageOptions: {
+      ecmaVersion: 2018,
+      globals: {
+        Buffer: "readonly",
+        crypto: "readonly",
+        ngx: "readonly",
+      },
+    },
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...[
+          "ArrayPattern",
+          "AssignmentPattern",
+          "ClassDeclaration",
+          "ClassExpression",
+          "ForOfStatement",
+          "ObjectPattern",
+          "SpreadElement",
+          ":function[generator=true]",
+        ].map((selector) => ({ selector, message: "njs can't parse this." })),
+      ],
+      "no-unused-vars": ["error", { caughtErrorsIgnorePattern: "^_" }],
+    },
+  },
+  {
+    // Rendering appends this file to abuse.js and adds the exports.
+    files: ["deploy/config/public-entry/antibot/abuse-control.js"],
+    languageOptions: { globals: { hashes: "readonly" } },
+    rules: {
+      "no-unused-vars": [
+        "error",
+        {
+          caughtErrorsIgnorePattern: "^_",
+          varsIgnorePattern: "^(blocked|publishCounts|record|sampled|subject)$",
+        },
+      ],
+    },
   },
 );

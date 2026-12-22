@@ -44,6 +44,7 @@ systemctl() {
       return ;;
     daemon-reload)
       if cpu_has stop; then action=reload-k3s; else action=reload-slice; fi ;;
+    *) ;;
   esac
   fail_on "$action" || return
   case "$action" in
@@ -60,6 +61,7 @@ systemctl() {
       if test ! -e "$checkpoint"; then
         printf '%s' original > "$checkpoint"
       fi ;;
+    *) ;;
   esac
   printf '%s\n' "$*"
 }
@@ -68,6 +70,7 @@ kubectl() {
   case "$1" in
     cordon) printf '%s\n' true > "$CPU_STATE/current-unschedulable" ;;
     uncordon) printf '%s\n' false > "$CPU_STATE/current-unschedulable" ;;
+    *) ;;
   esac
   printf '%s\n' "$*"
 }

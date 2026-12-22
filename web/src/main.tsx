@@ -414,10 +414,10 @@ function SearchApp() {
                     hasNoticeCode(source.result.message, "off_topic");
                   const hasEarlierResults = messages
                     .slice(0, position)
-                    .some((m) => m.result?.search);
+                    .some(({ result }) => result?.search);
                   const nextResult = messages
                     .slice(position + 1)
-                    .find((m) => m.result?.search);
+                    .find(({ result }) => result?.search);
                   const needsInput =
                     source.result?.status === "clarification_required";
                   const count = search
@@ -499,8 +499,8 @@ function SearchApp() {
                               className="previous-results"
                               onToggle={(event) => {
                                 const { open } = event.currentTarget;
-                                setOpenResults((previous) => {
-                                  const next = new Set(previous);
+                                setOpenResults((openIds) => {
+                                  const next = new Set(openIds);
                                   if (open) next.add(source.id);
                                   else next.delete(source.id);
                                   return next;

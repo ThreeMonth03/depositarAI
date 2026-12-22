@@ -1,4 +1,4 @@
-"""Check that duplicate keys fail both passes of the YAML gate."""
+"""Check that both passes of the YAML gate reject bad values."""
 
 import subprocess
 import sys
@@ -24,7 +24,9 @@ class YamlLintTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
             (repo / ".github").mkdir()
-            (repo / ".github" / "fixture.yml").write_text("on: 1\non: 2\n")
+            (repo / ".github" / "fixture.yml").write_text(
+                "on: 1\non: 2\nmode: 0644\nother: 0o644\n"
+            )
             (repo / ".yamllint.yml").write_bytes(
                 (ROOT / ".yamllint.yml").read_bytes()
             )
@@ -40,6 +42,8 @@ class YamlLintTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(".github/fixture.yml", result.stdout)
         self.assertIn("key-duplicates", result.stdout)
+        self.assertIn('implicit octal value "0644"', result.stdout)
+        self.assertIn('explicit octal value "0o644"', result.stdout)
 
     @unittest.skipUnless(which("helm"), "requires the pinned Helm tool")
     def test_each_helm_yaml_template_has_a_rendered_fixture(self):

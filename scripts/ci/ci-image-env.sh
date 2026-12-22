@@ -58,6 +58,7 @@ install_python() {
       bash "$source_root/scripts/ci/install-checkout-tests.sh" \
         --editable "$bin/python" "$prefix/project"
       ;;
+    *) ;;
   esac
   "$bin/python" -I -m pip check
   "$bin/python" -I -m pip list --format json > "$prefix/$name/packages.json"

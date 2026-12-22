@@ -8,6 +8,7 @@ docker() {
     "${FIXTURE_COMPOSE:?} ps -q edge") printf '%s\n' edge-id; return 0 ;;
     "inspect --format {{json .HostConfig.LogConfig}} edge-id")
       printf '%s\n' "${FIXTURE_INSPECTED:?}"; return 0 ;;
+    *) ;;
   esac
   [[ "$*" == "${FIXTURE_COMPOSE:?} up -d --pull never" &&
      "${EDGE_TLS_VM_DIR:?}" == "${FIXTURE_VM_DIR:?}" &&

@@ -264,12 +264,17 @@ function conditionChips(
         descriptions: parts(each),
         value: JSON.stringify([
           side === "include" ? each.mode : null,
-          ...[...each[side]].sort(),
+          ...byCodeUnit(each[side]),
         ]),
       });
     }
   }
   return [...chips, ...catalogChips(conditions)];
+}
+
+// Chip values need the same order in every locale.
+function byCodeUnit(values: readonly string[]): string[] {
+  return [...values].sort((a, b) => Number(a > b) - Number(a < b));
 }
 
 function catalogChips(
@@ -292,7 +297,7 @@ function catalogChips(
           group: `${field}_${side}`,
           label,
           descriptions: [label()],
-          value: JSON.stringify([...values].sort()),
+          value: JSON.stringify(byCodeUnit(values)),
         },
       ];
     }),
@@ -787,7 +792,7 @@ function OverviewPanel({
   const ready = overview.state === "ready";
 
   useEffect(() => {
-    if (!ready || expanded) return;
+    if (!ready || expanded) return undefined;
     const frame = preview.current!;
     const body = content.current!;
     const text = clip.current!;
@@ -857,7 +862,7 @@ function OverviewPanel({
                 <p className="overview-text">
                   {overview.sentences.map((sentence, index) => {
                     const text = sentence.text.trimEnd();
-                    const ending = text.match(/\S\p{M}*\p{P}*$/u)?.[0] ?? text;
+                    const ending = /\S\p{M}*\p{P}*$/u.exec(text)?.[0] ?? text;
                     return (
                       <Fragment key={index}>
                         {text.slice(0, text.length - ending.length)}
@@ -1069,8 +1074,10 @@ function ResultCard({
         <div className="resource-contexts" aria-label={m.resultFiles}>
           {card.matched_resources
             ?.filter(
-              ({ url }) =>
-                !card.resource_context.some((preview) => preview.url === url),
+              (matched) =>
+                !card.resource_context.some(
+                  (preview) => preview.url === matched.url,
+                ),
             )
             .map((resource) => (
               <div className="resource-context" key={resource.url}>

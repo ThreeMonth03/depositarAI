@@ -7,6 +7,7 @@ case "${1:-}" in
     case " $* " in
       *' -text '*) printf 'CA:TRUE\n' ;;
       *' -pubkey '*) printf 'test-public-key\n' ;;
+      *) ;;
     esac
     exit 0
     ;;

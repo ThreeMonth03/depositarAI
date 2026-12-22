@@ -276,7 +276,8 @@ argument handling and dispatch without loading configuration for help.
 ### YAML checks
 
 The shared lint job checks syntax, duplicate keys, anchors, and ambiguous
-boolean values in every tracked YAML file. The `truthy` rule checks values
+boolean values in every tracked YAML file. It also rejects unquoted octal
+numbers such as `0644`, because YAML 1.1 and 1.2 parsers read them differently. The `truthy` rule checks values
 only because GitHub Actions uses the literal mapping key `on`. The check
 opts into those rules to keep existing formatting conventions.
 
@@ -296,10 +297,22 @@ is in scope.
 
 The shared lint job uses the pinned Luacheck release from the CI image to
 check every tracked Lua file against the OpenResty `ngx_lua` standard.
+Functions have a cyclomatic complexity limit of 10. The main chunk of a test
+has a limit of 30 because a contract test keeps its assertions there.
 Its installer verifies the source rock and unpacks the checksummed Ubuntu
 Lua 5.4, Argparse, and LuaFileSystem packages beside the launcher.
 
+### Lint coverage
+
+`tests/ci/test_lint_coverage.py` and `web/lint-gates.test.js` compare the
+tracked source files with the files that each linter checks. A new source file
+outside a linter's scope fails the shared lint job or `web-static`.
+
 ### Shell checks
+
+The shared lint job checks every tracked `.sh` and `.bash` file. Two optional
+checks apply to the whole tree. `add-default-case` requires a `*)` branch in
+each `case`. `require-double-brackets` requires `[[ ]]` in Bash files.
 
 The shared lint job runs these optional ShellCheck checks on changed
 shell files. Reviewdog blocks diagnostics on added lines, using the same

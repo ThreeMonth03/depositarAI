@@ -103,7 +103,7 @@ export function SiteNoticeBanner({
   });
 
   useEffect(() => {
-    if (hidden) return;
+    if (hidden) return undefined;
     let timeout: ReturnType<typeof setTimeout>;
     function scheduleExpiry() {
       const remaining = end - Date.now();
@@ -117,7 +117,7 @@ export function SiteNoticeBanner({
 
   useEffect(() => {
     const text = textRef.current;
-    if (!text || expanded) return;
+    if (!text || expanded) return undefined;
     const observer = new ResizeObserver(() => {
       if (text.clientHeight) setClipped(text.scrollHeight > text.clientHeight);
     });

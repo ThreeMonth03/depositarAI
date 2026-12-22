@@ -30,7 +30,7 @@ export function FeedbackProvider({
     Partial<Record<FeedbackTarget, FeedbackState>>
   >({});
   const submitted = useRef(new Map<FeedbackTarget, FeedbackState>());
-  if (!report) return children;
+  if (!report) return <>{children}</>;
 
   function update(target: FeedbackTarget, state: FeedbackState) {
     submitted.current.set(target, state);

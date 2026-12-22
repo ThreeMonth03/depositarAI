@@ -60,7 +60,7 @@ static-lint:
 	lint-imports --no-cache
 	bash scripts/ci/static-check.sh imports
 	bash scripts/ci/static-check.sh ruff-changed
-	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."
+	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --enable=add-default-case,require-double-brackets --external-sources --source-path=SCRIPTDIR --source-path=."
 	python3 -B -m scripts.ci.unittest_proof shellcheck-changed -v tests.ci.test_shellcheck_changed
 	bash scripts/ci/static-check.sh shell
 	python3 -B -m scripts.ci.unittest_proof dockerfile-style -v tests.ci.test_dockerfile_style
@@ -68,7 +68,7 @@ static-lint:
 	actionlint -color=false
 	python3 -B -m scripts.ci.unittest_proof yaml-lint -v tests.ci.test_yaml_lint
 	bash scripts/ci/static-check.sh yaml
-	python3 -B -m scripts.ci.unittest_proof lua-lint -v tests.ci.test_lua_lint
+	python3 -B -m scripts.ci.unittest_proof lua-lint -v tests.ci.test_lua_lint tests.ci.test_lint_coverage
 	bash scripts/ci/static-check.sh lua
 	zizmor --offline --collect=workflows,actions .github
 

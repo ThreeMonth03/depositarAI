@@ -80,11 +80,9 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   fi
 
   if [[ -n ${CI_WORKER_BUDGET:-} ]]; then
-    case "$selection" in
-      --core-unit|--search-and-web)
-        set -- "$@" -n "${PYTEST_WORKERS:?}" --dist loadgroup
-        ;;
-    esac
+    if [[ $selection == --core-unit || $selection == --search-and-web ]]; then
+      set -- "$@" -n "${PYTEST_WORKERS:?}" --dist loadgroup
+    fi
     set -- "$@" --ci-worker-budget="$CI_WORKER_BUDGET"
     unset CI_WORKER_BUDGET PYTEST_WORKERS
   fi

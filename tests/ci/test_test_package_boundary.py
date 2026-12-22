@@ -37,6 +37,7 @@ EXCEPTIONS = {
         "tests.ci.test_shellcheck_changed",
         "tests.ci.test_dockerfile_style",
         "tests.ci.test_yaml_lint",
+        "tests.ci.test_lint_coverage",
         "tests.ci.test_lua_lint",
         "tests.ci.test_contribution",
         "tests.deployment.k3s.test_affinity",
