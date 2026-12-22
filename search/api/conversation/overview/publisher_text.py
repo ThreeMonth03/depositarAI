@@ -91,7 +91,7 @@ _NOTICE_LABEL = re.compile(
 # File names, columns and tags often start with these words as ordinary terms.
 _FIELD_NOTICE = re.compile(
     r"^[\W_]*"
-    rf"(?:{_HAN_LABEL}|{_ENGLISH_LABEL})(?:{_NOTICE_CLOSE}|[*_\s])*[:!]",
+    rf"(?:{_HAN_LABEL}|{_ENGLISH_LABEL})(?:{_NOTICE_CLOSE}|[*_\s])*[:!–—―]",
     re.IGNORECASE,
 )
 _HEADING_TAIL = re.compile(

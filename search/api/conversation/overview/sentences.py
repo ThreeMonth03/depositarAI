@@ -1,9 +1,8 @@
 """Write each summary sentence from catalog facts and the model's words.
 
-The model explains what a dataset holds. The code writes the title, the
-period and every other number from the same catalog record, so only the
-explanation needs a check: its source, its language and that it has no
-number, unlisted format, contact detail or markup.
+The model explains what a dataset holds. The code writes the title, period
+and formats from the catalog, so only the explanation needs a check: its
+source, language, contact details, markup, and its numbers and names.
 """
 
 import calendar
@@ -12,6 +11,9 @@ import logging
 import re
 import unicodedata
 from collections import Counter
+from typing import Any, Literal
+
+from pydantic import BaseModel, ValidationError
 
 from search.catalog.formats import canonical_format
 
@@ -24,6 +26,12 @@ LOGGER = logging.getLogger("uvicorn.error.overview")
 
 MAX_SENTENCES = 3
 MAX_EXPLANATION_CHARS = 200
+# Names in another script that one explanation may copy from the record.
+MAX_NAMES = 2
+MAX_NAME_CHARS = 20
+MAX_FORMATS = 3
+# False: an English summary gives a Chinese record no explanation.
+EXPLAINS_CHINESE_RECORDS_IN_ENGLISH = True
 # About one line of the summary panel. The card shows the whole title.
 _TITLE_COLUMNS = 80
 
@@ -31,12 +39,50 @@ _TITLE_COLUMNS = 80
 _WORD = r"(?<![A-Za-z0-9])(?<![A-Za-z0-9][.-])[A-Za-z](?:[.-]?[A-Za-z0-9])*"
 # A calendar date in Chinese, a number with its separators and unit as in
 # 1,000 or 5km, or a run of Chinese numerals as in 十七世紀.
+_NUMERAL = "[〇○零一二三四五六七八九十廿卅百千萬兩]"
 _NUMBER = re.compile(
     rf"(?P<word>{_WORD})"
     r"|(?P<date>(?:民國\s*\d+|(?<!\d)\d{4})\s*年"
     r"(?:\s*\d+\s*月(?:\s*\d+\s*日)?)?)"
-    r"|\d+(?:[.,:/]\d+|-?[A-Za-z0-9]+)*|[〇○零一二三四五六七八九十百千萬兩]{2,}"
+    rf"|\d+(?:[.,:/]\d+|-?[A-Za-z0-9]+)*|{_NUMERAL}{{2,}}"
 )
+_NUMBER_NAMES = (
+    "two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
+    "fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty",
+    "二|三|四|五|六|七|八|九|十|十一|十二|十三|十四|十五|十六|十七|"
+    "十八|十九|二十",
+    "兩",
+)
+_NUMBER_WORDS = {
+    word: str(number)
+    for names in _NUMBER_NAMES
+    for number, word in enumerate(names.split("|"), 2)
+}
+# A number in an explanation, in digits or words, with its sign and what it
+# counts. "One" and 一 are also articles, and 第三 is a name.
+_QUANTITY = re.compile(
+    r"(?P<number>(?:(?<![A-Za-z\d)])[-\u2212+±]\s*|\b(?:minus|plus)\s+|負|零下)?"
+    r"(?:(?<![A-Za-z])\.?\d+(?:[.,:/~–-]\d+)*"
+    rf"|\b(?:{_NUMBER_NAMES[0]}"
+    r"|(?:thir|for|fif|six|seven|eigh|nine)ty"
+    r"|(?:hundred|thousand|million|dozen)s?)\b"
+    rf"|(?<!第)(?<!{_NUMERAL})(?!一(?!{_NUMERAL})){_NUMERAL}+))"
+    r"(?=[\s-]*(?P<unit>[°%‰]?[A-Za-z]+\d*|[%‰]|[\u3400-\u9fff]{1,2})?)"
+    rf"|(?P<name>{_WORD})",
+    re.IGNORECASE,
+)
+# The mark for a left-out number, as the model copies it.
+_MARK = re.compile(r"\[\s*\?\s*\]|\?")
+# A comma or semicolon, but not the comma in 1,250.
+_CLAUSE_END = re.compile(r"(?<!\d)[,，;；]|[,，;；](?!\d)|$")
+# Where a phrase of an English clause starts.
+_PHRASE = re.compile(
+    r"(?:[,;]\s[a-z]+)?\s(?:across|along|around|at|by|for|from|in|near|of|on"
+    r"|to|with)\s|[,;(](?!\d)"
+)
+# An opening bracket without its end reads like a mistake.
+_OPEN_BRACKET = re.compile(r"\s*(?<=.)[(（][^)）]*$")
+_NAME = re.compile(r"\w+(?:(?:[-·‧・]|\.(?=\d))\w+)*")
 _YEAR = re.compile(r"(?<!\d)(?:1[5-9]|20)\d\d(?!\d)")
 _MARKUP = re.compile(
     r"[<>`|#*@\[\]{}\\?]|\.\.|://|(?<![a-z0-9])[a-z0-9-]{2,}\.[a-z]{2,}",
@@ -45,6 +91,7 @@ _MARKUP = re.compile(
 # Controls, bidirectional overrides, private use and unassigned characters.
 _HIDDEN = frozenset({"Cc", "Cf", "Co", "Cs", "Cn"})
 _HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0003ffff]")
+_LATIN = re.compile(r"[A-Za-z\u00c0-\u024f\u1e00-\u1eff]+")
 _LONG_LATIN_WORD = re.compile(r"[^\W\d_]{4,}")
 # Inside a title, marks that look like the quotes around it.
 _TITLE_QUOTES = str.maketrans(
@@ -52,21 +99,31 @@ _TITLE_QUOTES = str.maketrans(
 )
 
 
-def without_numbers(value):
-    """Leave the numbers out of nested model input.
+class _Draft(BaseModel, strict=True):
+    """One entry of the model's reply. Its source is checked separately."""
 
-    The model cannot misstate a date, a count or a measured value that it
-    never reads. A mark takes the place of all but whole dates.
+    source: Any = None
+    contains: str
+    match: Literal["yes", "partly", "no"]
+
+
+def without_numbers(value, limit=None):
+    """Leave the numbers out of nested model input, and shorten long texts.
+
+    The model cannot copy a date, a count or a measured value that it never
+    reads. A mark takes the place of all but whole dates.
     """
     if isinstance(value, str):
         return _NUMBER.sub(
             lambda match: match["word"] or ("" if match["date"] else "[?]"),
             _normal(value),
-        )
+        )[:limit]
     if isinstance(value, list):
-        return [without_numbers(item) for item in value]
+        return [without_numbers(item, limit) for item in value]
     if isinstance(value, dict):
-        return {key: without_numbers(item) for key, item in value.items()}
+        return {
+            key: without_numbers(item, limit) for key, item in value.items()
+        }
     return value
 
 
@@ -109,102 +166,214 @@ def checked_sentences(
 
     :param drafts: the model's list of described datasets, best first.
     :param datasets: the catalog facts of the datasets, in source order.
-    :param request: the person's request, which selects the shown formats.
+    :param request: the person's request. Its names and formats may be shown.
     :param confirmed_sources: the datasets that meet all applied conditions,
-        which come first, or None when there were no conditions.
+        or None when there were no conditions. They come first, and one of
+        them must be shown.
     :return: at most three ``{"text", "sources"}`` sentences. When the model
-        found no match, one sentence that says so and names the closest. When
-        no explanation can be shown, one sentence that names the first match.
+        found no match, one sentence that describes the closest. A match
+        without an explanation is named with its catalog facts.
     """
     checked = []
     used = set()
-    for draft in map(_without_gaps, drafts):
-        reason = _draft_rejection(draft, datasets, used, english)
-        checked.append((draft, reason))
+    for draft in drafts:
+        reason = _entry_rejection(draft, len(datasets), used)
         if reason is None:
             used.add(draft["source"])
-
-    def unconfirmed(source):
-        return confirmed_sources is not None and (
-            source not in confirmed_sources
-        )
-
-    usable = [draft for draft, reason in checked if reason is None]
-    usable.sort(
-        key=lambda draft: (
-            unconfirmed(draft["source"]),
-            draft["match"] != "yes",
-        )
-    )
-    matching = [draft for draft in usable if draft["match"] != "no"]
-    shown = matching[:MAX_SENTENCES] or usable[:1]
-    named = [
-        draft["source"]
-        for draft, reason in checked
-        if reason in ("invalid_text", "wrong_language")
-        and draft["match"] != "no"
-        and not shown
-    ]
-    named = sorted(named, key=unconfirmed)[:1]
-    _record_verdicts(checked, shown, named)
-    parts = [(draft["source"], draft["contains"]) for draft in shown]
-    parts += [(source, None) for source in named]
+            record = datasets[draft["source"] - 1]
+            text, reason = _checked(draft, record, request, english)
+            draft = draft | {"contains": text}
+        checked.append((draft, reason))
+    shown, closest = _select(checked, confirmed_sources)
+    _record_verdicts(checked, shown)
     return [
         {
             "text": sentence(
-                datasets[source - 1],
-                explanation,
+                datasets[draft["source"] - 1],
+                None if reason else draft["contains"],
                 request,
                 english=english,
-                matches=bool(matching or named),
+                closest=closest,
             ),
-            "sources": [source],
+            "sources": [draft["source"]],
         }
-        for source, explanation in parts
+        for draft, reason in shown
     ]
 
 
-def _without_gaps(draft):
-    """End an explanation before the clause that has a left-out number."""
-    if type(draft) is dict and type(draft.get("contains")) is str:
-        text = re.sub(r"[,，][^,，]*\?.*", "", draft["contains"], flags=re.S)
-        return draft | {"contains": text}
-    return draft
+def _select(checked, confirmed_sources):
+    """Choose the drafts to show, and whether the one is only the closest.
+
+    A draft with a reason has no text to show. Its dataset is only named.
+    """
+    confirmed = confirmed_sources or ()
+
+    def rank(item):
+        source, match = item[0]["source"], item[0]["match"]
+        # The reranker decides between datasets with the same verdict.
+        return source not in confirmed, match == "no", match != "yes", source
+
+    def matches(item):
+        return item[0]["match"] != "no" or (item[1] and not rank(item)[0])
+
+    invalid = ("invalid_sentence", "invalid_sources")
+    ranked = sorted((x for x in checked if x[1] not in invalid), key=rank)
+    closest = [x for x in ranked if not matches(x) and not x[1]][:1]
+    for shown in (list(filter(matches, ranked)), closest):
+        if shown and (confirmed_sources is None or not rank(shown[0])[0]):
+            return shown[:MAX_SENTENCES], shown is closest
+    return [], False
 
 
-def _draft_rejection(draft, datasets, used, english):
-    if (
-        type(draft) is not dict
-        or type(draft.get("contains")) is not str
-        or draft.get("match") not in ("yes", "partly", "no")
-    ):
+def _entry_rejection(draft, count, used):
+    try:
+        source = _Draft.model_validate(draft).source
+    except ValidationError:
         return "invalid_sentence"
-    source = draft.get("source")
-    if (
-        type(source) is not int
-        or not 1 <= source <= len(datasets)
-        or source in used
+    if type(source) is int and 1 <= source <= count and source not in used:
+        return None
+    return "invalid_sources"
+
+
+def _checked(draft, record, request, english):
+    """Return the part of an explanation to show, and why there is none."""
+    fields = _fields(record)
+    if english and not (
+        EXPLAINS_CHINESE_RECORDS_IN_ENGLISH or _is_english(" ".join(fields))
     ):
-        return "invalid_sources"
-    record = _normal(json.dumps(datasets[source - 1], ensure_ascii=False))
-    return rejection(draft["contains"], record, english=english)
+        return "", "wrong_language"
+    whole = _MARK.sub("", _normal(draft["contains"]))
+    text = _supported_part(draft["contains"], fields, request, english)
+    if (
+        not 1 <= len(text) <= MAX_EXPLANATION_CHARS
+        or any(unicodedata.category(char) in _HIDDEN for char in whole)
+        or _MARKUP.search(whole)
+        or has_contact(whole)
+        # A record can dictate a text. The model's own words differ from it.
+        or _letters(text) in _letters(" ".join(fields))
+    ):
+        return text, "invalid_text"
+    in_language = _is_english(text) if english else _HAN.search(text)
+    return text, None if in_language else "wrong_language"
 
 
-def _verdicts(checked, shown, named):
+def _is_english(text):
+    latin = _LONG_LATIN_WORD.findall(_HAN.sub(" ", text))
+    # An English sentence about a Chinese record can have long names.
+    return len(latin) > len(_HAN.findall(text)) / 4
+
+
+def _fields(value):
+    if isinstance(value, str):
+        return [_normal(value)]
+    if isinstance(value, dict):
+        value = list(value.values())
+    items = value if isinstance(value, list) else []
+    return [field for item in items for field in _fields(item)]
+
+
+def _supported_part(text, fields, request, english):
+    """End a text before the first clause with a detail it may not state."""
+    if english:
+        text = _before_own_names(text, [*fields, request])
+    listed = {item for field in fields for item in _quantities(field)}
+    # A unit differs across languages. There, a number that the model reads
+    # as a word counts beside any unit.
+    listed |= {
+        (number, None)
+        for number, unit in listed
+        if number in _NUMBER_WORDS.values()
+        and bool(_HAN.match(unit)) == english
+    }
+    start = 0
+    for end in _CLAUSE_END.finditer(text):
+        part = _normal(text[: end.start()])
+        if (
+            "?" in part
+            or _names_format(part)
+            or any(
+                listed.isdisjoint({(number, unit), (number, None)})
+                for number, unit in _quantities(part)
+            )
+            or not _names_are_listed(part, fields, english)
+        ):
+            return text[:start]
+        start = end.start()
+    return text
+
+
+def _quantities(text):
+    """Yield each number with what it counts, and each name with a digit."""
+    for match in _QUANTITY.finditer(text):
+        if number := match["number"]:
+            number = "".join(number.split()).casefold()
+            unit = match["unit"] or ""
+            yield _NUMBER_WORDS.get(number, number), unit.casefold()
+        elif any(map(str.isdigit, match["name"])):
+            yield match["name"], ""
+
+
+def _names_format(text):
+    return "separated values" in text.casefold() or any(
+        canonical_format(word) or canonical_format(word.removesuffix("s"))
+        for word in re.findall(r"[A-Za-z0-9]+", text)
+    )
+
+
+def _names_are_listed(text, fields, english):
+    """Whether the names in another script are few, short and copied."""
+    # A number with its unit is no name.
+    text = _QUANTITY.sub(lambda match: match["name"] or "\n", text)
+    others = "".join(
+        "\n" if _own_character(char, english) else char for char in text
+    )
+    names = {
+        re.sub(r"^[\W_]+|[\W_]+$", "", part)
+        for part in others.split("\n")
+        if any(map(str.isalpha, part))
+    }
+    return len(names) <= MAX_NAMES and all(
+        len(name) <= MAX_NAME_CHARS
+        and _NAME.fullmatch(name)
+        and any(name in field for field in fields)
+        for name in names
+    )
+
+
+def _before_own_names(text, sources):
+    """End a text before a phrase with a name of the model's own spelling."""
+    known = {word.casefold() for word in _LATIN.findall(" ".join(sources))}
+    for name in _LATIN.finditer(text):
+        if name[0][0].isupper() and name[0].casefold() not in known:
+            starts = [m.start() for m in _PHRASE.finditer(text[: name.end()])]
+            text = text[: starts[-1]] if starts else ""
+            # "Covers data" says nothing.
+            return text if len(text.split()) > 2 else ""
+    return text
+
+
+def _own_character(char, english):
+    if english:
+        return _LATIN.match(char)
+    # Big5 has the characters of Traditional Chinese and no simplified form.
+    return char == "、" or _HAN.match(char) and char.encode("big5", "ignore")
+
+
+def _verdicts(checked, shown):
     """Pair each draft with its verdict, in the order of the reply."""
-    yield from ((draft, "kept") for draft in shown)
-    yield from (({"source": source}, "metadata_fallback") for source in named)
+    for draft, reason in shown:
+        yield draft, "metadata_fallback" if reason else "kept"
+    full = len(shown) == MAX_SENTENCES
+    limit = "sentence_limit" if full else "no_confirmed_source"
     for draft, reason in checked:
-        if reason is None and any(draft is item for item in shown):
-            continue
-        limit = "sentence_limit"
-        if reason is None and draft["match"] == "no":
-            limit = "no_match"
-        yield draft, reason or limit
+        if reason:
+            yield draft, reason
+        elif (draft, reason) not in shown:
+            yield draft, "no_match" if draft["match"] == "no" else limit
 
 
-def _record_verdicts(checked, shown, named):
-    verdicts = list(_verdicts(checked, shown, named))
+def _record_verdicts(checked, shown):
+    verdicts = list(_verdicts(checked, shown))
     if (trace := current_trace.get()) is not None:
         trace.overview_input(checked)
         for draft, verdict in verdicts:
@@ -212,118 +381,46 @@ def _record_verdicts(checked, shown, named):
             trace.overview_candidate([source], verdict)
     removed = Counter(verdict for _, verdict in verdicts)
     del removed["kept"], removed["metadata_fallback"]
-    LOGGER.info(
-        "%s",
-        json.dumps(
-            {
-                "event": "overview_validation",
-                "input_sentences": len(checked),
-                "kept_sentences": len(shown),
-                "removed_by_reason": removed,
-            },
-            separators=(",", ":"),
-        ),
-    )
-
-
-def rejection(text, record, *, english):
-    """Return why an explanation is not shown, or None.
-
-    :param record: the text of the cited record, whose names may stay in
-        their own script.
-    """
-    checked = _normal(text)
-    names = {match["word"] for match in _NUMBER.finditer(record)} - {None}
-    # A name with a digit is no number when the record has the same name.
-    unnamed = _NUMBER.sub(
-        lambda match: "" if match["word"] in names else match["word"] or "0",
-        checked,
-    )
-    if (
-        not 1 <= len(text) < MAX_EXPLANATION_CHARS
-        or any(unicodedata.category(char) in _HIDDEN for char in checked)
-        or any(char.isnumeric() and not _HAN.match(char) for char in unnamed)
-        or _MARKUP.search(checked)
-        or has_contact(checked)
-        or _formats(checked) - _formats(record)
-        # A record can dictate a text. The model's own words differ from it.
-        or _letters(checked) in _letters(record)
-    ):
-        return "invalid_text"
-    return None if _in_language(checked, record, english) else "wrong_language"
-
-
-def _formats(text):
-    """The file formats a text names, from the catalog's list of formats."""
-    words = re.findall(r"[A-Za-z0-9]+", text)
-    return {
-        canonical_format(word) or canonical_format(word.removesuffix("s"))
-        for word in words
-    } - {None}
+    event = {
+        "event": "overview_validation",
+        "input_sentences": len(checked),
+        "kept_sentences": sum(not reason for _, reason in shown),
+        "removed_by_reason": removed,
+    }
+    LOGGER.info("%s", json.dumps(event, separators=(",", ":")))
 
 
 def _letters(text):
     """A text without the spaces, punctuation and case it is written with."""
-    return "".join(filter(str.isalnum, text.casefold()))
+    return "".join(filter(str.isalnum, _normal(text).casefold()))
 
 
-def _in_language(text, record, english):
-    """Whether the prose is in the asked language, apart from names that the
-    record has in their own script."""
-    foreign = "".join(
-        char if char.isalpha() and not _common_letter(char, english) else " "
-        for char in text
-    ).split()
-    if any(name not in record for name in foreign):
-        return False
-    han = len(_HAN.findall(text))
-    latin = len(_LONG_LATIN_WORD.findall(_HAN.sub(" ", text)))
-    # An English sentence about a Chinese record can have long names.
-    return latin > han / 4 if english else han > latin
-
-
-def _common_letter(char, english):
-    if unicodedata.name(char, "").startswith("LATIN "):
-        return True
-    if english:
-        return False
-    # Big5 has the characters of Traditional Chinese and no simplified form.
-    try:
-        char.encode("big5")
-    except UnicodeEncodeError:
-        return False
-    return bool(_HAN.match(char))
-
-
-def sentence(dataset, explanation, request, *, english, matches=True):
+def sentence(dataset, explanation, request, *, english, closest=False):
     """Compose one shown sentence.
 
     :param explanation: the model's words, or None to name the dataset only.
-    :param matches: whether any dataset matches the request.
+    :param closest: whether to call the dataset the closest match. The model
+        often misses a match that the reranker found, so the sentence never
+        says that none matches.
     """
     title = _short_title(dataset["title"])
-    if english:
-        name = f"“{title}”" if title else "this dataset"
-        lead = f"{name[0].upper()}{name[1:]} "
-        if not matches:
-            lead = (
-                "None of these datasets clearly matches. "
-                f"The closest is {name}, which "
-            )
-        elif explanation is None:
-            lead = f"The closest match is {name}"
-    else:
-        lead = f"〈{title}〉" if title else "這個資料集"
-        if not matches:
-            lead = f"沒有明確符合的資料集，最接近的是{lead}，"
-        elif explanation is None:
-            lead = f"最接近的是{lead}"
-    text = lead + _explanation(explanation or "", title, english)
+    text = _explanation(explanation or "", title, english)
+    text = _with_title(title, text, closest, english)
     facts = _facts(dataset, request, english)
     # The API limits a sentence. The last facts are the least useful.
     while len(text + _tail(facts, english)) > MAX_OVERVIEW_SENTENCE_CHARS:
         facts.pop()
     return text + _tail(facts, english)
+
+
+def _with_title(title, text, closest, english):
+    if english:
+        name = f"“{title}”" if title else "this dataset"
+        if closest:
+            return f"The closest match is {name}, which {text}"
+        return f"{name[0].upper()}{name[1:]} {text}".rstrip()
+    name = f"〈{title}〉" if title else "這個資料集"
+    return f"最接近的是{name}，{text}" if closest else name + text
 
 
 def _tail(facts, english):
@@ -334,7 +431,7 @@ def _tail(facts, english):
 
 def _explanation(text, title, english):
     text = " ".join(text.replace("\u2011", "-").split())
-    text = text.rstrip(" .。,，;；")
+    text = _OPEN_BRACKET.sub("", text).rstrip(" .。,，;；")
     if title and text.casefold().startswith(title.casefold() + " "):
         text = text[len(title) + 1 :]
     if english:
@@ -363,15 +460,15 @@ def _short_title(title):
             cut = title[:end]
             if char.isascii() and " " in cut:
                 cut = cut[: cut.rindex(" ")]
-            # An opening bracket without its end reads like a mistake.
-            return re.sub(r"\s*(?<=.)[(（][^)）]*$", "", cut).rstrip() + "…"
+            return _OPEN_BRACKET.sub("", cut).rstrip() + "…"
     return title
 
 
 def _facts(dataset, request, english):
     """Catalog facts that help to choose: the recorded period, the years in
-    file names when the period lacks them, and formats the person named."""
+    file names when the period lacks them, and the first formats."""
     request = unicodedata.normalize("NFKC", request)
+    separator = ", " if english else "、"
     facts = []
     start, end = dataset["coverage"]["start"], dataset["coverage"]["end"]
     if coverage_status(start, end) == "invalid":
@@ -379,36 +476,29 @@ def _facts(dataset, request, english):
     if start or end:
         facts.append(_period(start, end, english))
     if years := _other_file_years(dataset, start, end, request):
-        separator = ", " if english else "、"
         listed = separator.join(years)
         facts.append(
             f"file names say {listed}" if english else f"檔名標示 {listed} 年"
         )
-    facts.extend(
-        label
-        for label in dict.fromkeys(dataset["formats"])
-        if label
-        and re.search(
-            rf"(?<![a-z0-9]){re.escape(label)}(?![a-z0-9])",
-            request,
-            re.IGNORECASE | re.ASCII,
-        )
+    asked = set(map(canonical_format, re.findall(r"[A-Za-z0-9]+", request)))
+    # A label can be any text of the publisher. Only known formats are shown.
+    known = dict.fromkeys(
+        filter(None, map(canonical_format, dataset["formats"]))
     )
-    return facts
+    # The formats that the person named come first.
+    formats = sorted(known, key=lambda name: name not in asked)[:MAX_FORMATS]
+    return facts + ([separator.join(formats)] if formats else [])
 
 
 def _other_file_years(dataset, start, end, request):
-    years = [
-        year
-        for year in dataset["file_years"]
-        if not (start or end)
-        or (start and year < int(start[:4]))
-        or (end and year > int(end[:4]))
-    ]
-    if start or end:
-        asked = {int(year) for year in _YEAR.findall(request)}
-        years = [year for year in years if year in asked]
-    return [str(year) for year in years]
+    """All years in file names, or those that the person asked for if they
+    lie outside the recorded period."""
+    years = list(map(str, dataset["file_years"]))
+    if not (start or end):
+        return years
+    first, last = start or "0", end or "9"
+    asked = _YEAR.findall(request)
+    return [y for y in years if y in asked and not first[:4] <= y <= last[:4]]
 
 
 def _period(start, end, english):

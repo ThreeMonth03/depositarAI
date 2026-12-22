@@ -348,6 +348,8 @@ class StageTrace:
     def overview_data(self, ids, status, timing=None):
         reason = self.overview_reason
         if status == "unavailable":
+            # A dataset can be withdrawn after its sentence was accepted.
+            self.suppress_overview()
             reason = (
                 "invalid_output"
                 if reason == "invalid_output"

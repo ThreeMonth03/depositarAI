@@ -33,16 +33,19 @@ class OverviewLanguageRoundTripTests(unittest.TestCase):
     def test_interface_or_submitted_request_selects_the_language(self):
         english = (
             f"“{self.title}” covers land use and landscape metrics around "
-            "irrigation ponds (January to October 2026, CSV)."
+            "irrigation ponds (January to October 2026, "
+            "CSV, TXT, XLSX)."
         )
-        chinese = (
+        chinese = [
             f"〈{self.title}〉收錄池塘周圍的土地利用類別與景觀指標"
-            "（2026 年 1 月至 10 月，CSV）。"
-        )
+            "（2026 年 1 月至 10 月，CSV、TXT、XLSX）。",
+            # Its explanation cannot be shown.
+            "〈土地用分區〉（JPEG、RAR）。",
+        ]
         for query, locale, language, expected in (
-            ("找土地利用的 CSV 資料", "en", "en", english),
-            ("Land use data in CSV", "zh-TW", "en", english),
-            ("Land use data in CSV", None, "en", english),
+            ("找土地利用的 CSV 資料", "en", "en", [english]),
+            ("Land use data in CSV", "zh-TW", "en", [english]),
+            ("Land use data in CSV", None, "en", [english]),
             ("找土地利用的 CSV 資料", "zh-TW", "zh-TW", chinese),
         ):
             with self.subTest(query=query, locale=locale):
@@ -56,7 +59,10 @@ class OverviewLanguageRoundTripTests(unittest.TestCase):
                 self.assertEqual(
                     {
                         "status": "ok",
-                        "sentences": [{"text": expected, "sources": [1]}],
+                        "sentences": [
+                            {"text": text, "sources": [source]}
+                            for source, text in enumerate(expected, 1)
+                        ],
                     },
                     reply,
                 )

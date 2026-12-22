@@ -2,7 +2,7 @@
 
 import unittest
 
-from search.api.conversation.overview import dataset_input
+from search.api.conversation.overview.evidence import dataset_input
 from search.api.conversation.overview.publisher_text import (
     clean_publisher_label,
     clean_publisher_text,
@@ -354,6 +354,8 @@ class PublisherTextTests(unittest.TestCase):
             ("公告：系統明日關閉", ""),
             ("【公告】！系統明日關閉", ""),
             ("Important notice: the site closes", ""),
+            ("Site notice — Downloads are paused", ""),
+            ("公告—系統明日關閉", ""),
             ("Rivers (Tel: 02-2345-6789)", "Rivers (Tel: )"),
         ):
             with self.subTest(text=text):

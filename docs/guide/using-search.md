@@ -234,13 +234,14 @@ request and says what it holds. The number at the end of the sentence links
 to its card.
 
 An AI model writes the description from the title, description, tags and file
-names in the catalog. The website itself adds the title, the period and the
-formats you asked for, so these always agree with the card. If no dataset
-matches exactly, the summary says so and names the closest one.
+names in the catalog. The website itself adds the title, the period and up to
+three formats, so these always agree with the card. If a description can't be
+shown, the sentence has only the title and these facts. If the model finds no
+dataset that fits, the summary names the closest one.
 
-The description can still be incomplete or repeat an error in the catalog.
-The summary doesn't give measured values or say which place is best. For
-those, open the original dataset page.
+The description can still be incomplete or wrong, or repeat an error in the
+catalog. The model is asked not to give measured values or say which place is
+best. For those, open the original dataset page.
 
 ## Download the result list
 

@@ -5,7 +5,6 @@ import time
 
 from ...shared.admission import Slots
 from ...shared.backend import BackendFailure
-from ...shared.stages import current_trace
 from ..public_replies import OverviewResponse
 from ..translation import needs_translation
 from .evidence import require_eligible
@@ -75,31 +74,10 @@ def _worker_payload(request):
     return payload
 
 
-def require_confirmed_citation(sentences, confirmed_sources):
-    if confirmed_sources is None or any(
-        source in confirmed_sources
-        for sentence in sentences
-        for source in sentence["sources"]
-    ):
-        return sentences
-    if (trace := current_trace.get()) is not None:
-        trace.suppress_overview()
-    return []
-
-
-def model_unavailable(timing):
+def worker_reply(status, timing, sentences=(), model_ms=0.0):
     return {
-        "status": "unavailable",
-        "sentences": [],
-        "model_ms": 0.0,
+        "status": status,
         "timing_ms": timing,
-    }
-
-
-def worker_reply(sentences, model_ms, timing):
-    return {
-        "status": "ok" if sentences else "none",
-        "timing_ms": timing,
-        "sentences": sentences,
+        "sentences": list(sentences),
         "model_ms": round(model_ms, 3),
     }

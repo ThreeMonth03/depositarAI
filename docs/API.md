@@ -715,44 +715,62 @@ available and falls back to `query`.
   descriptions. A malformed request returns 422. If the manifest does
   not match or a dataset is missing from the catalog, return `unavailable`
   without calling the model.
-- The answer model returns one entry per useful dataset, best first: its
-  number, one short explanation of what the dataset holds, and whether it
-  matches the request (`yes`, `partly` or `no`).
+- The answer model returns one entry per useful dataset: its number, one
+  short explanation of what the dataset holds, and whether it matches the
+  request (`yes`, `partly` or `no`).
 - The model reads the title, organization, description, tags, formats,
   resource names, columns and excerpts of each record. Contact details and
-  site notices are removed first, and so are all numbers. The model cannot
-  misstate a date, a count or a measured value that it never reads. Names
-  such as PM2.5 or COVID-19 stay. Each record also lists the words of the
-  request that it lacks, so that the model does not take them for contents
-  of the dataset.
+  site notices are removed first, and so are numbers in digits and longer
+  Chinese numerals. Names such as PM2.5 or COVID-19 stay. Each record also
+  lists the words of the request that it lacks, so that the model does not
+  take them for contents of the dataset. If the input is longer than 32 KiB,
+  its longest texts are shortened until it fits.
 - The API writes everything else from the catalog record: the title, the
-  recorded period, years in file names when the period lacks them, and the
-  formats that the request names. A sentence reads “〈title〉explanation
-  （period，format）。” in Traditional Chinese and `“title” explanation
-  (period, format).` in English. Titles longer than about 80 columns are
-  shortened. Quotation marks in a title are changed so that it cannot end
-  its own quotes, and a title that is a site notice is replaced by “this
-  dataset”. An invalid period is left out. If a sentence is longer than the
-  limit of 400 characters, formats and file-name years are left out first.
+  recorded period, years in file names when the period lacks them, and up to
+  three known formats, the requested ones first. A sentence reads
+  “〈title〉explanation（period，format）。” in Traditional Chinese and `“title”
+  explanation (period, format).` in English. Titles longer than about 80
+  columns are shortened. Quotation marks in a title are changed so that it
+  cannot end its own quotes, and a title that is a site notice is replaced
+  by “this dataset”. An invalid period is left out. If a sentence is longer
+  than the limit of 400 characters, formats and file-name years are left out
+  first.
 - An explanation is shown when it describes one of the listed datasets that
-  no earlier entry describes; has fewer than 200 characters; has no number,
-  contact detail, link, domain, markup or hidden character; and is written
-  in the output language. A name with a digit is allowed when the cited
-  record has the same name. A name in another script is allowed when the
-  record has it. A file format is allowed when the record lists or names it.
-  A text that stands in the record word for word is not shown, because a
-  publisher could have dictated it. Case, spacing and punctuation make no
-  difference.
-- Where the model copies the mark of a left-out number, the explanation ends
-  before that clause.
+  no earlier entry describes; has at most 200 characters; has no contact
+  detail, link, domain, markup or hidden character; and is written in the
+  output language. A text that stands in the record word for word is not
+  shown, because a publisher could have dictated it. Case, spacing and
+  punctuation make no difference.
+- An explanation ends before the first clause that has one of these:
+  - the mark of a left-out number;
+  - a number, in digits or words, that does not stand in one field of the
+    record with the same sign and the same next word. Up to twenty, words
+    equal digits, and beside a word of the other language the number alone
+    counts: “three ferns” is in “三種蕨類”;
+  - a name with a digit that the record lacks;
+  - a file format;
+  - a name in another script that the record lacks, that is longer than 20
+    characters or has a space or sentence mark, or a third such name. Two
+    names without a word between them count as one with a space.
+- An English explanation also ends before the phrase with a capitalized word
+  that neither the record nor the request has, for example before “in the
+  Beishi River basin”. The model often misspells or mistranslates Chinese
+  names, so a place is named only as the publisher or the person wrote it.
+  If fewer than three words are left, the explanation is not shown.
+- An entry that matches fully or partly is never left out because of its
+  explanation. Without one, the sentence is the title with its facts:
+  “〈title〉（period，format）。”
+- These checks cannot tell whether a true number or name describes the right
+  thing, and they do not compare the meaning of the explanation with the
+  record.
 - Entries that match come before entries that match partly, and entries with
-  another subject are left out. If every dataset has another subject, one
-  sentence says that none clearly matches and names the closest one. If no
-  explanation can be shown, one sentence gives the title and period of the
-  first match without an explanation. A dataset without an explanation is not
-  named beside one that has an explanation.
-- If conditions were applied, datasets that meet all of them come first. If
-  no sentence cites such a dataset, the overview is empty.
+  another subject are left out. Entries with the same verdict keep the order
+  of the search results. If every dataset has another subject, one sentence
+  describes the closest one. It does not say that nothing matches: the
+  reranker has found every listed dataset relevant, and the model often
+  overlooks a match.
+- If conditions were applied, datasets that meet all of them come first, and
+  the overview is empty if the model picked none of them.
 - Response `status` is `ok` with at least one sentence in `sentences`,
   `none` when no sentence passes (HTTP 200), or `unavailable` on model
   failure, timeout, or missing requested datasets (HTTP 503).
@@ -788,13 +806,14 @@ kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api_deployment" \
 | `no_match` | The dataset has another subject. |
 | `invalid_sentence` | The entry has a missing or unknown value. |
 | `invalid_sources` | The dataset is not in the list or is already described. |
-| `invalid_text` | The text is too long, has a number, unlisted format, contact detail, link, markup or hidden character, or is copied from the record. |
+| `invalid_text` | The text is too long or copied from the record, has a contact detail, link, markup or hidden character, or no clause is left after the checks for numbers, names and formats. |
 | `wrong_language` | The text is not in the output language. |
 
 [Voluntary search captures](development/SEARCH_TRACES.md) keep the reason for
 each entry and the final citations. There, `no_confirmed_source` marks
-entries that were dropped because no shown dataset met all conditions, and
-`metadata_fallback` marks a dataset that is named without an explanation.
+entries that were dropped because no shown dataset met all conditions, or
+because a dataset was withdrawn before the reply. `metadata_fallback` marks a
+dataset that is named without an explanation.
 Captures from earlier releases can have further `unsupported_*` codes.
 
 ## Rendering and data permissions

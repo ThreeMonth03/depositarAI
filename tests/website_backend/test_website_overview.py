@@ -177,7 +177,9 @@ class OverviewRoundTripTests(unittest.TestCase):
                             "sealed_bundle",
                             return_value=backend.bundle,
                         ),
-                        self.assertLogs(overview.LOGGER, level="INFO") as logs,
+                        self.assertLogs(
+                            "uvicorn.error.overview", level="INFO"
+                        ) as logs,
                     ):
                         reply = client.post(
                             "/api/overview",
@@ -195,9 +197,11 @@ class OverviewRoundTripTests(unittest.TestCase):
                         "text": "〈Water quality and multi-scale landscape "
                         "metrics of 25 ponds in Taoyuan, Taiwan…〉收錄池塘周圍"
                         "的土地利用類別與景觀指標（2026 年 1 月至 10 月，"
-                        "CSV）。",
+                        "CSV、TXT、XLSX）。",
                         "sources": [1],
-                    }
+                    },
+                    # A match keeps its place without its explanation.
+                    {"text": "〈土地用分區〉（JPEG、RAR）。", "sources": [2]},
                 ],
             },
             reply.json()["overview"],

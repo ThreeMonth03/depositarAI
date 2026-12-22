@@ -21,10 +21,8 @@ import uvicorn
 
 from search.api.conversation.app import create_app as create_api
 from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.overview import (
-    checked_sentences,
-    dataset_input,
-)
+from search.api.conversation.overview.evidence import dataset_input
+from search.api.conversation.overview.sentences import checked_sentences
 from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
@@ -36,6 +34,7 @@ from search.api.shared.stages import (
     capture_stages,
     measure_model_call,
 )
+from search.eligibility import EligibilityError
 from search.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
@@ -350,7 +349,7 @@ class StageBackend(LargeReplayBackend):
         sentences = checked_sentences(
             [
                 draft(1, "收錄逐日的氣溫"),
-                draft(2, "聯繫 " + " ".join(PRIVATE_DRAFT_VALUES)),
+                draft(2, "聯繫 " + " ".join(PRIVATE_DRAFT_VALUES), "no"),
                 draft(2025550147, "收錄逐日的氣溫"),
             ],
             [
@@ -1174,6 +1173,31 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 "events"
             ][0]
             self.assertEqual("unmeasured", event["overview"]["status"])
+
+    def test_a_withdrawal_after_the_checks_keeps_a_consistent_trace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            client, bridge, store = self._stage_website(Path(temporary))
+            with (
+                patch("search.web.upstream.httpx.AsyncClient", bridge.client),
+                patch(
+                    "search.api.conversation.overview.reply.require_eligible",
+                    side_effect=EligibilityError("withdrawn"),
+                ),
+            ):
+                session, headers = self.session(client)
+                self.assertEqual(200, self.turn(client, headers).status_code)
+                outcome = client.post(
+                    "/api/overview", json={"version": 1}, headers=headers
+                )
+                self.assertEqual(503, outcome.status_code)
+            client.close()
+            identifier = session["trace"]["test_session_id"]
+            stage = store.export(identifier)["events"][0]["overview"]
+            self.assertEqual("unavailable", stage["reason"])
+            self.assertEqual([False] * 5, stage["dataset_cited"])
+            self.assertEqual(
+                "no_confirmed_source", stage["candidates"][0]["decision"]
+            )
 
     def test_overview_retry_cannot_replace_a_newer_turn_with_the_same_cards(
         self,

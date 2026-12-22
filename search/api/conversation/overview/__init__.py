@@ -15,16 +15,9 @@ from ...shared.config import Settings
 from ...shared.model_transport import ModelTransport
 from ...shared.stages import current_trace, measure_model_call
 from ..public_replies import OverviewRequest
-from .evidence import dataset_input, require_eligible, select_datasets
-from .reply import (
-    OVERVIEW_DEADLINE_S,
-    OverviewEngine,
-    model_unavailable,
-    require_confirmed_citation,
-    worker_reply,
-)
+from .evidence import require_eligible, select_datasets
+from .reply import OverviewEngine, worker_reply
 from .sentences import (
-    LOGGER,
     MAX_EXPLANATION_CHARS,
     MAX_SENTENCES,
     absent_words,
@@ -32,18 +25,11 @@ from .sentences import (
     without_numbers,
 )
 
-__all__ = [
-    "LOGGER",
-    "MAX_SENTENCES",
-    "OVERVIEW_DEADLINE_S",
-    "OverviewEngine",
-    "checked_sentences",
-    "dataset_input",
-    "generate",
-    "model_input",
-    "prompt",
-    "schema",
-]
+__all__ = ["OverviewEngine", "generate"]
+
+# The model's context holds this much, also in Chinese, with room for the
+# prompt and the answer. A real request needs a third of it.
+MAX_INPUT_BYTES = 32 * 1024
 
 _PROMPT = """\
 You help people choose datasets on depositar, a public research data
@@ -54,7 +40,7 @@ for a number that was left out: leave that detail out too. "not_in_record"
 lists words of the request that a record does not use: it says the same in
 other words, or its dataset is about something else.
 
-Take the records that come closest to the request, best first, at most three.
+Take the records that come closest to the request, at most three.
 If none comes close, take only the closest one. For each record give:
 - source: its number.
 - contains: what the dataset holds: what was observed or collected, where and
@@ -67,8 +53,8 @@ If none comes close, take only the closest one. For each record give:
 The website prints the title directly before "contains" and adds the period
 and file formats after it. So "contains" goes on from the title without
 repeating it and tells what the title does not say yet, without dates,
-numbers and formats. A short text is right for a short record. Tell what was
-measured, not what the results were.
+formats and numbers, also in words. A short text is right for a short record.
+Tell what was measured, not what the results were.
 
 {examples}"""
 
@@ -76,15 +62,15 @@ _ENGLISH = {
     "style": (
         "Write one natural English clause of at most 25 words that starts "
         'with a verb such as "contains", "covers" or "maps". Translate what '
-        "you read; a name without an English form in the record stays in its "
-        "own script."
+        "you read, but write a name only as the record or the request writes "
+        "it. Otherwise leave the name out."
     ),
     "examples": """\
 Examples for the request "soil of tea farms in Nantou":
 {"source": 2, "contains": "covers acidity, organic matter and potassium in \
 the soil of tea farms in 鹿谷, Nantou, sampled every season", "match": "yes"}
-{"source": 3, "contains": "contains interviews with tea farmers in Taitung \
-about fertiliser and harvest", "match": "partly"}""",
+{"source": 3, "contains": "contains interviews with tea farmers about \
+fertiliser and harvest", "match": "partly"}""",
 }
 _CHINESE = {
     "style": (
@@ -114,20 +100,11 @@ def schema(count):
         },
         "match": {"type": "string", "enum": ["yes", "partly", "no"]},
     }
+    entry = {"type": "object", "properties": fields, "required": list(fields)}
+    entries = {"type": "array", "minItems": 1, "maxItems": MAX_SENTENCES}
     return {
         "type": "object",
-        "properties": {
-            "datasets": {
-                "type": "array",
-                "minItems": 1,
-                "maxItems": MAX_SENTENCES,
-                "items": {
-                    "type": "object",
-                    "properties": fields,
-                    "required": list(fields),
-                },
-            }
-        },
+        "properties": {"datasets": {**entries, "items": entry}},
         "required": ["datasets"],
     }
 
@@ -144,10 +121,16 @@ def model_input(request, datasets):
         if absent := absent_words(request, dataset):
             record["not_in_record"] = absent
         records.append(record)
-    return json.dumps(
-        without_numbers({"datasets": records, "request": request}),
-        ensure_ascii=False,
-    )
+    limit = 2048
+    while True:
+        value = without_numbers(
+            {"datasets": records, "request": request}, limit
+        )
+        text = json.dumps(value, ensure_ascii=False)
+        if len(text.encode()) <= MAX_INPUT_BYTES:
+            return text
+        # Shorten the longest texts first.
+        limit //= 2
 
 
 def generate(payload, planner=None, settings=None):
@@ -173,22 +156,20 @@ def generate(payload, planner=None, settings=None):
         think="low",
     )
     if result["status"] != "ok":
-        return model_unavailable(timing)
+        return worker_reply("unavailable", timing)
 
     tick = time.perf_counter()
-    sentences = require_confirmed_citation(
-        checked_sentences(
-            _draft(result),
-            datasets,
-            request.query,
-            english=english,
-            confirmed_sources=request.confirmed_sources,
-        ),
-        request.confirmed_sources,
+    sentences = checked_sentences(
+        _draft(result),
+        datasets,
+        request.query,
+        english=english,
+        confirmed_sources=request.confirmed_sources,
     )
     require_eligible(request.dataset_ids, settings)
     timing["overview_check"] = _elapsed(tick)
-    return worker_reply(sentences, result["model_http_ms"], timing)
+    status = "ok" if sentences else "none"
+    return worker_reply(status, timing, sentences, result["model_http_ms"])
 
 
 def _elapsed(tick):
