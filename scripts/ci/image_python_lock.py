@@ -5,6 +5,7 @@ Trivy inventories the whole image, including packages outside that path.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -263,6 +264,9 @@ def scan() -> bool:
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(
+        description="Check the scanned image that IMAGE_NAME names."
+    ).parse_args()
     try:
         sys.exit(not scan())
     except subprocess.CalledProcessError as error:

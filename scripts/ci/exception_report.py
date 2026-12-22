@@ -1,5 +1,6 @@
 """Create or refresh the repository's weekly exception review Issue."""
 
+import argparse
 import json
 import os
 import re
@@ -166,6 +167,8 @@ def publish(values, today, repo):
 
 
 def main():
+    # This publishes, so it refuses any argument instead of ignoring it.
+    argparse.ArgumentParser(description=__doc__).parse_args()
     today = datetime.now(UTC).date()
     values, errors = collect(Repository(ROOT), today, strict=False)
     if errors:

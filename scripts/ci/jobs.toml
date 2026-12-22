@@ -331,7 +331,8 @@ hosted = "Downloaded GitHub SARIF artifacts"
 workflow = "contribution"
 job = "description"
 step = "Check the pull request metadata"
-command = "python3 -I -S -B scripts/ci/contribution.py"
+# PR_EVENT names a saved event, to check a description before it is published.
+command = 'python3 -I -S -B scripts/ci/contribution.py ${PR_EVENT:+--repository ThreeMonth03/depositarAI --event "$PR_EVENT"}'
 container = false
 hosted = "GitHub pull request metadata"
 
@@ -349,7 +350,11 @@ hosted = "Live PyPI advisory service"
 workflow = "ci"
 job = "docs"
 step = "Build reader handbook"
-command = '"${DOCS_PYTHON:-python3}" -m mkdocs build --strict --site-dir "$(mktemp -d)"'
+command = '''
+site=$(mktemp -d)
+trap 'rm -rf -- "$site"' EXIT
+"${DOCS_PYTHON:-python3}" -m mkdocs build --strict --site-dir "$site"
+'''
 container = false
 scope = "docs"
 profile = "docs"

@@ -3,6 +3,7 @@ import json
 import os
 import stat
 import subprocess
+from functools import partial
 from itertools import count
 from pathlib import Path
 from tempfile import mkdtemp
@@ -529,10 +530,45 @@ def test_receipt_refused(fake, capsys, field, value):
     assert fake.info["isDraft"]
 
 
+@pytest.mark.parametrize("value", ["missing", None, True, "", {}])
+@pytest.mark.parametrize(
+    "field",
+    ["commit", "image_tag", "image_digest", "environment_key", "lock_digests"],
+)
+def test_receipt_must_name_its_commit_and_environment(fake, field, value):
+    find = partial(merge_pr.find_receipt, TREE, LOCAL_JOBS, BASE)
+    assert find() == fake.receipt
+    if value == "missing":
+        del fake.receipt[field]
+    else:
+        fake.receipt[field] = value
+    ci_image_dev.write_receipt(fake.receipt_dir, fake.receipt)
+    assert find() is None
+
+
+def test_receipt_may_name_an_unpublished_image(fake):
+    fake.receipt |= {
+        "image_digest": None,
+        "image_digest_source": "unpublished",
+    }
+    ci_image_dev.write_receipt(fake.receipt_dir, fake.receipt)
+    assert merge_pr.find_receipt(TREE, LOCAL_JOBS, BASE) == fake.receipt
+
+
 @pytest.mark.parametrize(
     "proof",
     [
         {},
+        {
+            "test_counts": {
+                "pytest": {"selected": True, "executed": True, "skipped": 0}
+            }
+        },
+        {
+            "test_counts": {
+                "pytest": {"selected": 1, "executed": 1, "skipped": False}
+            }
+        },
         {"test_counts": None},
         {"test_counts": {}},
         {"test_counts": {"pytest": {"selected": 1, "executed": 1}}},

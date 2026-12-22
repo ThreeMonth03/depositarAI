@@ -6,6 +6,7 @@ the lock files, so a changed lock file never meets an outdated environment.
 
 from __future__ import annotations
 
+import argparse
 import os
 import shlex
 import subprocess
@@ -67,9 +68,14 @@ def run(
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="TESTS selects the tests that make test runs."
+    )
+    parser.add_argument("target", choices=("test", "format"))
+    target = parser.parse_args().target
     ci_image_dev.stop_on_signals()
     try:
-        profile, command = selected_command(sys.argv[1])
+        profile, command = selected_command(target)
         image = local_image(ci_image.tag(ci_image.ROOT))
         with ci_image.provisioned_environment(
             ci_image.ROOT, ci_image.cache_dir(), image
@@ -78,7 +84,7 @@ def main() -> int:
             ci_cache.evict(environment)
             return status
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f"make {sys.argv[1]}: {error}", file=sys.stderr)
+        print(f"make {target}: {error}", file=sys.stderr)
         return 1
 
 

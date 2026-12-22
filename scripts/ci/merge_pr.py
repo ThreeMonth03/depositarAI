@@ -19,8 +19,9 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import contribution, main_workflows
+from scripts.ci.ci_image import IMAGE_ID
 from scripts.ci.ci_image_dev import TEMP_ROOT
-from scripts.ci.ci_job import MANIFEST
+from scripts.ci.ci_job import COUNT_FIELDS, MANIFEST
 
 REPO = "ThreeMonth03/depositarAI"
 OWNER = REPO.split("/")[0]
@@ -39,6 +40,15 @@ TYPES = {
 PRIORITIES = {"priority:P1", "priority:P2", "priority:P3"}
 PASSING = {"success", "skipped", "neutral"}
 PUSH_VISIBILITY_POLLS = 24
+SHA256 = re.compile(r"[a-f0-9]{64}")
+# A receipt names the commit and the environment that it used.
+RECEIPT_IDENTITIES = {
+    "commit": contribution.COMMIT_SHA,
+    "image_tag": re.compile(rf"depositarai-ci:{SHA256.pattern}"),
+    "environment_key": re.compile(
+        rf"{SHA256.pattern}(?:-{SHA256.pattern}){{2}}"
+    ),
+}
 ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError)
 PR_FIELDS = (
     "state,baseRefName,isDraft,isCrossRepository,labels,"
@@ -291,11 +301,32 @@ def read_local_receipt(path):
         os.close(fd)
 
 
+def names_its_environment(report):
+    digest, locks = report["image_digest"], report["lock_digests"]
+    unpublished = report["image_digest_source"] == "unpublished"
+    return (
+        all(
+            pattern.fullmatch(report[field])
+            for field, pattern in RECEIPT_IDENTITIES.items()
+        )
+        and (
+            unpublished if digest is None else bool(IMAGE_ID.fullmatch(digest))
+        )
+        and len(locks) > 0
+        and all(SHA256.fullmatch(value) for value in locks.values())
+    )
+
+
 def ran_every_test(job, lane):
-    counts = lane.get("test_counts", {})
     runners = {suite.split("/", 1)[0] for suite in job.get("suites", ())}
-    return counts.keys() == runners and all(
-        row["selected"] == row["executed"] > 0 == row["skipped"]
+    if "test_counts" not in lane:
+        return not runners
+    counts = lane["test_counts"]
+    return counts.keys() == runners != set() and all(
+        row.keys() == set(COUNT_FIELDS)
+        # JSON true equals 1.
+        and {type(count) for count in row.values()} == {int}
+        and row["selected"] == row["executed"] > 0 == row["skipped"]
         for row in counts.values()
     )
 
@@ -320,11 +351,14 @@ def proves(report, tree, jobs, base):
         report["event"] == "pull_request"
         and (report["tree"], report["base"]) == (tree, base)
         and report["result"] == "pass"
-        and not (report.get("partial") or report.get("dirty"))
+        and report.get("partial", False) is False
+        and report.get("dirty", False) is False
+        and names_its_environment(report)
         and local <= lanes.keys()
         and required <= passed
         and all(
             lanes[name]["result"] in {"skipped", "hosted"}
+            and "test_counts" not in lanes[name]
             for name in lanes.keys() - passed
         )
         and all(

@@ -664,10 +664,9 @@ def main(argv=None):
         args.input is not None or args.event is not None
     ):
         parser.error("--diff cannot be combined with --input or --event")
+    given = (args.input, args.event, args.text, args.diff, args.kind)
     if (
-        args.text is None
-        and args.diff is None
-        and args.kind is None
+        all(value is None for value in given)
         and os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
     ):
         print(json.dumps({"status": "skipped", "issues": []}))

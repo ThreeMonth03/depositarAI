@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -41,6 +42,7 @@ LANE_DURATIONS = Path("scripts/ci/lane-durations.json")
 CI_HOME = "/tmp/home"
 CONTAINER_ENV = {"HOME": CI_HOME, "TMPDIR": "/tmp", "UV_OFFLINE": "1"}
 CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
+EVENTS = ("pull_request", "push", "workflow_dispatch")
 NEEDS_DOCKER = "needs Docker; set CI_DEV_DOCKER=1 to run it on this machine"
 RUN_LABEL = f"depositarai-ci-run={os.getpid()}"
 STOPPING = Event()
@@ -521,18 +523,23 @@ def run_dev(source: Path, base: str, event: str, lanes: str = "") -> int:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", default=os.environ.get("CI_DEV_BASE", ""))
+    parser.add_argument(
+        "--event", default=os.environ.get("CI_DEV_EVENT", "pull_request")
+    )
+    args = parser.parse_args()
+    # argparse checks choices only for a given option, not for its default.
+    if args.event not in EVENTS:
+        parser.error(f"the event must be one of {', '.join(EVENTS)}")
     stop_on_signals()
     try:
         source = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
         return run_dev(
-            source,
-            os.environ.get("CI_DEV_BASE", ""),
-            os.environ.get("CI_DEV_EVENT", "pull_request"),
-            os.environ.get("LANES", ""),
+            source, args.base, args.event, os.environ.get("LANES", "")
         )
     except LaneSelectionError as error:
-        print(f"ci-image.sh dev: {error}", file=sys.stderr)
-        return 2
+        parser.error(str(error))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"ci-image.sh dev: {error}", file=sys.stderr)
         return 1

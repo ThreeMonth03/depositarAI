@@ -2,12 +2,13 @@
 
 import json
 import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 
 import pytest
 
-from scripts.ci import exception_report
+from scripts.ci import exception_report, image_python_lock
 from scripts.ci.exception_lifecycle import collect
 from scripts.ci.exception_registry import Repository
 
@@ -110,3 +111,16 @@ def test_github_failure_reports_bounded_redacted_stderr(monkeypatch, suffix):
     assert token not in message and stored_token not in message
     assert len(message) < 350
     assert message.endswith("...") == bool(suffix)
+
+
+@pytest.mark.parametrize("program", [exception_report, image_python_lock])
+def test_a_program_refuses_an_argument_that_it_would_ignore(program):
+    # The report publishes, also when a former option asks for a preview.
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", program.__name__, "--fixture", "x"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "unrecognized arguments" in result.stderr
