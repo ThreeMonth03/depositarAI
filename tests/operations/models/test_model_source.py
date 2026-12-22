@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from scripts import search_model_source as model_source
+from search.operations.models import model_source
 
 
 class _TrackedCloses:

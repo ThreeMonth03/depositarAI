@@ -194,7 +194,7 @@ security settings.
 | `deploy/config/opensearch/dictionary/en/stemmer_override.txt` | 固定 analyzer 字典與其 SHA-256。 |
 | `deploy/config/opensearch/dictionary/ja/mapping.txt` | 固定 content 複製欄位的 MinHash 字元 mapping。 |
 | `deploy/config/opensearch/dictionary/SHA256SUMS` | 固定 analyzer 字典與其 SHA-256。 |
-| `scripts/search_model_source.py` | 驗證固定 embedding 模型的來源檔案。 |
+| `search/operations/models/model_source.py` | 驗證固定 embedding 模型的來源檔案。 |
 | `deploy/config/opensearch/opensearch.yml` | 定義 OpenSearch 節點、儲存與安全設定。 |
 | `deploy/config/opensearch/internal_users.yml.in` | 產生管理帳號的安全設定。 |
 | `deploy/config/opensearch/roles.yml` | 定義索引角色與動作權限。 |

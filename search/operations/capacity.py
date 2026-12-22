@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Measure website search capacity with a few bounded, concurrent clients.
 
 Run it only against a test site you may load, inside an agreed window. Each
@@ -561,7 +560,3 @@ def main(argv=None):
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             stream.write(text)
     return 1 if report["stopped_by_error_limit"] else 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

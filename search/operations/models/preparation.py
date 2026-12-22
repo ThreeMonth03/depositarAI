@@ -25,7 +25,6 @@ from pathlib import Path
 from threading import Thread, Timer
 from urllib.parse import urljoin, urlsplit
 
-from scripts import search_model_source
 from search.catalog import embedding
 from search.model_policy import (
     PLANNER_MODEL,
@@ -34,6 +33,7 @@ from search.model_policy import (
     SCOPE_MODEL_DIGEST,
     SCOPE_WEIGHTS_DIGEST,
 )
+from search.operations.models import model_source
 from search.operations.shared import private_io
 from search.operations.shared.bounded_http import (
     AbortableConnection,
@@ -94,13 +94,11 @@ def checked_file(path, expected, size=None, output=None):
                 output.write(block)
         after = os.fstat(source.fileno())
         named = os.stat(path, follow_symlinks=False)
-        if search_model_source._file_identity(
-            before
-        ) != search_model_source._file_identity(
+        if model_source._file_identity(before) != model_source._file_identity(
             after
-        ) or search_model_source._file_identity(
-            after
-        ) != search_model_source._file_identity(named):
+        ) or model_source._file_identity(after) != model_source._file_identity(
+            named
+        ):
             raise ValueError("source changed during reading")
     if digest.hexdigest() != expected:
         raise ValueError("model artifact digest mismatch")
@@ -430,7 +428,7 @@ def import_embedding(source, destination, *, c1=False):
         weights: source,
         params: pins.parent / "params.json",
     }
-    with search_model_source.open_private_root(destination) as root:
+    with model_source.open_private_root(destination) as root:
         fcntl.flock(root.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for name, item in blobs.items():
             _stage_local_blob(root, name, item, sources[name])
@@ -469,7 +467,7 @@ def fetch(destination, *, source=None, open_blob=_registry_blob):
         for name, record in records.items():
             _add_blob(blobs, name, record)
             blob_models.setdefault(name, registry_model)
-    with search_model_source.open_private_root(destination) as root:
+    with model_source.open_private_root(destination) as root:
         fcntl.flock(root.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for name, record in blobs.items():
             if name in local_files:
@@ -502,7 +500,7 @@ def _verify_inventory(root, expected):
 
 def verify(destination):
     destination = directory(destination)
-    with search_model_source.open_private_root(destination) as root:
+    with model_source.open_private_root(destination) as root:
         receipt_info = os.stat(RECEIPT, dir_fd=root.fd, follow_symlinks=False)
         raw_receipt = private_io.read_file(
             root.fd, RECEIPT, mode=0o400, max_bytes=128 * 1024
@@ -524,9 +522,9 @@ def verify(destination):
         _verify_inventory(root, expected)
         if private_io.read_file(
             root.fd, RECEIPT, mode=0o400, max_bytes=128 * 1024
-        ) != raw_receipt or search_model_source._file_identity(
+        ) != raw_receipt or model_source._file_identity(
             os.stat(RECEIPT, dir_fd=root.fd, follow_symlinks=False)
-        ) != search_model_source._file_identity(receipt_info):
+        ) != model_source._file_identity(receipt_info):
             raise ValueError("model destination receipt changed")
         root.verify()
         return receipt
@@ -546,9 +544,7 @@ def prepare(source, destination):
     ):
         raise ValueError("use a new dedicated model directory")
     files = plan(source)
-    with search_model_source.create_private_root(
-        parent, destination.name
-    ) as root:
+    with model_source.create_private_root(parent, destination.name) as root:
         # Pre-create/validate every parent before copying multi-GB artifacts.
         parents = {
             name: root.relative_parent(name, private=True, create=True)
@@ -581,9 +577,9 @@ def prepare(source, destination):
                 os.fsync(output.fileno())
                 opened = os.fstat(output.fileno())
                 named = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
-                if search_model_source._file_identity(
+                if model_source._file_identity(
                     opened
-                ) != search_model_source._file_identity(named):
+                ) != model_source._file_identity(named):
                     raise ValueError("model destination file changed")
             os.fsync(parent_fd)
             root.verify()
@@ -608,9 +604,9 @@ def prepare(source, destination):
             os.fsync(output.fileno())
             opened = os.fstat(output.fileno())
             named = os.stat(RECEIPT, dir_fd=root.fd, follow_symlinks=False)
-            if search_model_source._file_identity(
+            if model_source._file_identity(
                 opened
-            ) != search_model_source._file_identity(named):
+            ) != model_source._file_identity(named):
                 raise ValueError("model destination receipt changed")
         os.fsync(root.fd)
         root.verify()

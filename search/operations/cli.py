@@ -28,6 +28,10 @@ MODULES = {
         "search.operations.deployment.k3s_visibility",
         "withdraw datasets that are no longer public",
     ),
+    "measure-search-capacity": (
+        "search.operations.capacity",
+        "measure how many searches a test site can serve",
+    ),
     "prepare-search-models": (
         "search.operations.models.cli",
         "fetch, copy or verify the pinned search models",

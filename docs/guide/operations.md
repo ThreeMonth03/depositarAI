@@ -3070,7 +3070,7 @@ VM 憑證私鑰才能通過主機驗證。
    vm_ssh="$HOME/.config/depositar-edge-tls"
    install -d -m 0700 "$vm_ssh"
    ssh-keygen -t ed25519 -N '' -f "$vm_ssh/host_key"
-   install -m 0700 scripts/edge_tls_ssh_stdio.py "$vm_ssh/sshd-stdio"
+   install -m 0700 search/operations/deployment/edge_tls_ssh_stdio.py "$vm_ssh/sshd-stdio"
    install -m 0600 deploy/edge-tls/ssh-reverse-sshd.conf "$vm_ssh/sshd.conf"
    printf 'HostKey "%s"\nAllowUsers %s\n' "$vm_ssh/host_key" "$(id -un)" \
      >> "$vm_ssh/sshd.conf"

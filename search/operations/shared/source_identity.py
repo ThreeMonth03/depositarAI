@@ -17,7 +17,6 @@ SOURCE_PATHS = (
     "web",
     "deploy",
     "scripts/depositarai.py",
-    "scripts/search_model_source.py",
 )
 
 

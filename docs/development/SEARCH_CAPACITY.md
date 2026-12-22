@@ -169,7 +169,7 @@ GPU forward 無法安全搶占。估計偏低時，允許已開始的 forward �
 
 ## 量測
 
-[`scripts/measure_search_capacity.py`](../../scripts/measure_search_capacity.py) 透過網站 HTTP
+[`depositarai measure-search-capacity`](../../search/operations/capacity.py) 透過網站 HTTP
 模擬 1、2、4、8 個不停搜尋的 client，以及「一個 client 持續灌搜尋、另一個每隔幾秒搜尋」
 的情境。一般網站回應只有整輪時間。階段統計須用私有診斷回應量測。
 只在可以施加負載的測試站、事先約定的時段執行，期間不安排其他 GPU 工作。
@@ -178,7 +178,7 @@ GPU forward 無法安全搶占。估計偏低時，允許已開始的 forward �
 將 `capacity_report` 指向尚未存在的私有輸出檔。
 
 ```sh
-python3 scripts/measure_search_capacity.py \
+python3 scripts/depositarai.py measure-search-capacity \
   --origin "$test_origin" \
   --levels 1,2,4,8 --duration 60 --overview \
   --output "$capacity_report"
