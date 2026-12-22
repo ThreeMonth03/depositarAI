@@ -363,7 +363,11 @@ profile = "docs"
 workflow = "ci"
 job = "duplication"
 step = "Check added lines"
-command = 'python3 -I -S -B scripts/ci/duplication.py --base "${BASE_SHA:-origin/main}"'
+command = '''
+python3 -B -m scripts.ci.similar_functions --base "${BASE_SHA:-origin/main}" ||
+  echo 'The list of similar functions is missing. This does not fail the check.'
+python3 -I -S -B scripts/ci/duplication.py --base "${BASE_SHA:-origin/main}"
+'''
 container = false
 
 [jobs.exception-review]

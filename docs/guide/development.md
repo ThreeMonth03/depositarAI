@@ -129,7 +129,7 @@ Each check is called a lane. These are the ones you will use most.
 | `web-static` | Website format, lint, types and build |
 | `docs` | Handbook build, navigation and links |
 | `public-diff` | Private addresses and email addresses in the lines you added |
-| `duplication` | Copied code in the lines you added |
+| `duplication` | Copied code in the lines you added. It also lists similar functions |
 | `embedded-programs` | Long programs inside strings, YAML and heredocs |
 | `core-host` | Python tests of the product, except the search API |
 | `core-host-api` | Python tests of the search API |
@@ -272,6 +272,26 @@ error fails, and so does a stored baseline, because it would hide errors.
 The `duplication` lane fails when your branch adds copied code. For what it
 scans, see the
 [copy-paste guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/jscpd/README.md).
+
+The same lane lists functions that resemble a Python function that you added
+or changed. The list is in `duplication.log`, and on GitHub in the log of
+**Copy-paste ratchet**. It never fails the lane. Example, without the line
+numbers:
+
+```text
+search/catalog/bundle.py _validate_dataset_url
+  0.57  search/api/retrieval/results.py _canonical_dataset_url
+```
+
+Both functions check that a link leads to the catalog, but each is written in
+its own way. For each pair, ask whether both must change together. If so,
+share the code, even if there are only two copies. Otherwise leave them
+apart.
+
+The score goes from 0 to 1, and the list starts at 0.5. It shows at most three
+functions for each of yours. It leaves out functions under five lines, test
+cases, shell scripts, and pairs in the same file. An empty list doesn't prove
+that your rule is new.
 
 ### Run tests while you edit
 
