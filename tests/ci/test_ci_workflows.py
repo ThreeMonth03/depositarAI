@@ -1136,7 +1136,7 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         )
 
     def test_node_and_python_probe_pulls_use_the_same_pins_as_builds(self):
-        web = (ROOT / "scripts/test-search-web.sh").read_text()
+        web = (ROOT / "scripts/ci/test-search-web.sh").read_text()
         node = next(
             original
             for original, name, _ in self.official_pins(

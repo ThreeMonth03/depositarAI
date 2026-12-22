@@ -41,7 +41,7 @@ ROLE_MODULES = {
 }
 CI_GATES = {
     "scripts/ci/check-api-image.sh": (('"$image"', "conversation"),),
-    "scripts/test-search-web.sh": (
+    "scripts/ci/test-search-web.sh": (
         ("depositar-search-conversation:ci", "conversation"),
         ("depositar-search-web:ci", "web"),
     ),

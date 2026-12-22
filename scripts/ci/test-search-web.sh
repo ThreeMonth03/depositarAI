@@ -8,7 +8,7 @@ if [[ $# != 1 || $job != private-website-@(fixture|browser|oss-*) ]]; then
   exit 64
 fi
 printf 'CI_SUITE suite=%s\n' "$job"
-project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$project_dir"
 source scripts/ci/web-browser.sh
 source scripts/ci/web-sessions.sh

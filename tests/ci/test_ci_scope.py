@@ -131,7 +131,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 ["web/src/App.tsx", "web/package-lock.json"],
                 {"private-website"},
             ),
-            (["scripts/test-search-web.sh"], {"private-website"}),
+            (["scripts/ci/test-search-web.sh"], {"private-website"}),
             ([".github/workflows/ci.yml"], {"docs", "private-website"}),
         )
         for paths, expected in cases:
