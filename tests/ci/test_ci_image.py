@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import tomllib
 import yaml
 
 from scripts.ci import ci_image
@@ -88,6 +89,22 @@ def test_lock_changes_environment_key_only(tmp_path):
     fetcher = Path("scripts/ci/fetch-observability-fixtures.sh")
     put(tmp_path, fetcher, "new fetcher")
     assert ci_image.environment_key(tmp_path) != before
+
+
+def test_only_install_settings_of_pyproject_change_the_environment_key():
+    source = (ci_image.ROOT / ci_image.PYPROJECT).read_bytes()
+    settings = ci_image.install_settings(source)
+    document = tomllib.loads(source.decode())
+    assert tomllib.loads(settings.decode()) == {
+        "build-system": document["build-system"],
+        "project": document["project"],
+        "tool": {"setuptools": document["tool"]["setuptools"]},
+    }
+    markers = source.replace(b"markers = [", b"markers = [ 'new',")
+    assert source != markers
+    assert ci_image.install_settings(markers) == settings
+    script = source.replace(b"[project.scripts]", b"[project.scripts]\nx = 'y'")
+    assert ci_image.install_settings(script) != settings
 
 
 def test_environment_key_binds_the_image_recipe(tmp_path, monkeypatch):
