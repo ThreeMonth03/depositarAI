@@ -30,7 +30,7 @@ async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
         return reply
     # A list is already in its final order.
     listed = reply.search.ranking == "catalog-selection"
-    if isinstance(turn.request, TurnRequest):
+    if isinstance(turn.request, TurnRequest) or reply.plan.place:
         reply = _with_place_label(reply)
     if listed:
         return reply

@@ -1044,8 +1044,20 @@ def test_state_survives_the_public_wire():
         ("tidal pools in Hualien", f"prefer:{HUALIEN}", "tidal pools"),
         # Another place is no part of the area that ends.
         ("花蓮 潮間帶", f"county:{YILAN}", "花蓮 潮間帶"),
-        # The name of a harbour is one name.
+        # The name of a harbour or of a river is one name.
         ("花蓮港", f"county:{HUALIEN}", "花蓮港"),
+        ("花蓮溪流域魚類", f"prefer:{HUALIEN}", "花蓮溪流域魚類"),
+        ("宜蘭河水質", f"county:{YILAN}", "宜蘭河水質"),
+        ("宜蘭車站人流", f"county:{YILAN}", "宜蘭車站人流"),
+        (
+            "Hualien River basin fish",
+            f"prefer:{HUALIEN}",
+            ("Hualien River basin fish"),
+        ),
+        ("Yilan zoo visitors", f"county:{YILAN}", "Yilan zoo visitors"),
+        ("宜蘭河川水質", f"county:{YILAN}", "河川水質"),
+        ("花蓮縣山崩潛勢", f"prefer:{HUALIEN}", "山崩潛勢"),
+        ("Yilan County river levels", f"county:{YILAN}", "river levels"),
         ("花蓮", f"county:{HUALIEN}", ""),
         ("", f"county:{HUALIEN}", ""),
     ],

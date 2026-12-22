@@ -318,6 +318,43 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assert_calls("scope", "conversation_plan")
         self.assertEqual({"2": self.docs[1]["title"]}, self.shown())
 
+    async def test_a_written_position_outranks_the_planner(self):
+        self.choose("鳥類圖板", "format")
+        for query in (
+            "第二筆是什麼格式？",
+            "第 2 個資料集有圖嗎",
+            "Which format does the second dataset have?",
+            "format of result #2",
+        ):
+            with self.subTest(query=query):
+                reply = await self.turn(query, 1, ids=IDS[:2])
+                self.assertEqual(IDS[1], reply.catalog_record_id)
+        self.choose("測站點位", "format")
+        for query in (
+            # A file of the dataset, several datasets, or no position.
+            "第二個檔案是什麼格式？",
+            "第一筆和第二筆的格式一樣嗎",
+            "Which format does it have?",
+        ):
+            with self.subTest(query=query):
+                reply = await self.turn(query, 1, ids=IDS[:2])
+                self.assertEqual(IDS[0], reply.catalog_record_id)
+
+    async def test_a_version_question_about_a_dataset_is_answered(self):
+        """Such a reply has no search, so no card can carry the version."""
+        self.choose("航拍_2024-03-12", "format")
+        for query in (
+            "latest version",
+            "最新版本是哪一個？",
+            "2024 年 3 月版",
+            "Which is the most recent version?",
+        ):
+            with self.subTest(query=query):
+                reply = await self.turn(query)
+                self.assertEqual("ok", reply.status, reply)
+                self.assertIsNone(reply.search)
+                self.assertIn("航拍_2024-03-12", reply.message)
+
     async def test_withdrawal_after_model_selection_removes_all_evidence(self):
         self.start_patch(
             "search.api.conversation.catalog_answers.still_eligible"

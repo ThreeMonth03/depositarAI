@@ -380,9 +380,9 @@ class ConversationEngine:
             roles = plain_roles(mentions[:MAX_MENTIONS], state)
             reply = Reply("refine", roles=roles)
         if reply.kind == "record_question":
-            return await answer_record_question(
-                turn, request, records, reply.record
-            )
+            # The planner may take another card than the one in 第二筆.
+            rank = cues.stated_rank(request.query) or reply.record
+            return await answer_record_question(turn, request, records, rank)
         if reply.kind == "unsafe":
             return _rejected(turn, reply.kind)
         if edits_only and state.has_search and not _names_topic(reply):

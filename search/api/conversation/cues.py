@@ -17,7 +17,7 @@ from search.api.conversation.calendar_ranges import english_month_text
 from search.catalog.formats import EXTENSION_FORMATS
 from search.planning.conditions import CHINESE_REGIONS, FORMATS
 
-from .calendar_eras import NUMBER_WORD
+from .calendar_eras import NUMBER_WORD, number
 from .place_names import foreign_areas
 
 # Question or operation wording only: a dataset request may name a statistic
@@ -117,6 +117,17 @@ _SHOWN_RESULT = re.compile(
     r"(?:result|dataset|file|record|csv|json)s?\b"
     r"|\b(?:result|dataset|record)\s*(?:#|no\.)?\s*[1-9]\b"
     rf"|[\w-]+\.{_EXTENSION}",
+    re.IGNORECASE,
+)
+_RESULT = r"(?:result|dataset|record|card)\b"
+_ORDINALS = ("first", "second", "third", "fourth", "fifth")
+# The position of one dataset. 第一個檔案 is a file of a dataset instead.
+_RESULT_RANK = re.compile(
+    rf"第\s*(?P<han>{NUMBER_WORD})\s*"
+    r"(?:[筆笔張张]|[個个份項项]\s*(?:結果|结果|資料|资料))"
+    rf"|\b(?P<word>{'|'.join(_ORDINALS)})\s+(?:one\b|{_RESULT})"
+    rf"|\b(?P<nth>\d{{1,2}})(?:st|nd|rd|th)\s+(?:one\b|{_RESULT})"
+    rf"|\b{_RESULT}\s*(?:#|no\.|number\b)?\s*(?P<number>\d{{1,2}})\b",
     re.IGNORECASE,
 )
 # Statistic or comparison wording: about one shown result, it asks about
@@ -523,6 +534,20 @@ def titled_lookup(query, *, title_only=False):
     if match and (not match["author"] or match["artifact"] or match["lookup"]):
         return match["title" if title_only else "topic"]
     return None
+
+
+def stated_rank(text):
+    """Return the position in 第二筆 or "the second result", if only one."""
+    try:
+        ranks = {
+            _ORDINALS.index(match["word"].casefold()) + 1
+            if match["word"]
+            else number(match["han"] or match["nth"] or match["number"])
+            for match in _RESULT_RANK.finditer(_without_quoted_text(text))
+        }
+    except ValueError:  # 第二十十筆 is no number.
+        return None
+    return ranks.pop() if len(ranks) == 1 else None
 
 
 def requests_code(text):

@@ -47,7 +47,7 @@ from .time import (
     resolve_relative,
 )
 from .turn_replies import VersionResource
-from .wire_types import ShownRecord, TurnRequest
+from .wire_types import ShownRecord
 
 MAX_EVIDENCE = 12
 MAX_CITATIONS = 8
@@ -848,7 +848,7 @@ def _pick_version(versions, request, state, month):
 
 
 async def version_answer(request, result, settings):
-    if not isinstance(request, TurnRequest) or result.status != "ok":
+    if result.status != "ok" or result.search is None:
         return result
     operand = cues.resource_version(request.query)
     if not operand or not (

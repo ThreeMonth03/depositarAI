@@ -25,6 +25,7 @@ from ..notices import (
     excluded_places_notice,
     omitted_notice,
 )
+from ..place_names import names_feature
 from ..places import _nearest_as_nearby, resolve_area, supported_anchor
 from ..wire_types import PLACE_FIELDS, LunarTime, SearchState
 from .mentions import (
@@ -231,7 +232,8 @@ def without_area(topic: str, area: str | None, named=()) -> str:
             continue
         for match in reversed([*_occurrences(mention.text, topic)]):
             before, after = _around(topic, match, "place")
-            if not re.match(r"\w(?!\w)", after):
+            named = names_feature(topic, match.span())
+            if not (named or re.match(r"\w(?!\w)", after)):
                 topic = f"{before} {after}"
     return cues._EDGE_FILLER.sub("", " ".join(topic.split()))
 

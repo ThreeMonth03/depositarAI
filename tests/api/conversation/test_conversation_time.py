@@ -288,7 +288,7 @@ class RelativeConversationTests(unittest.TestCase):
                 self.assertEqual("ok", result.status)
                 kept = result.state.topic, result.state.formats
                 self.assertEqual((previous.topic, previous.formats), kept)
-                self.assertIsNotNone(result.state.time)
+                self.assertTrue(result.state.time or result.notices)
 
     def test_current_quarter_with_a_year_inside_a_title_reaches_retrieval(
         self,

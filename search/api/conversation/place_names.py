@@ -124,6 +124,25 @@ _LITERAL_NAME_PREFIX = re.compile(
 )
 
 
+# A place can begin the name of a feature: 雲林溪流域 is one basin. 溪流, 河川
+# and 山區 are generic words.
+_FEATURE_SUFFIX = re.compile(
+    r"河(?!川)|溪(?!流(?!域))|山(?![區区])|公[園园]|[車车測测]?站|"
+    r"港|盆地|[縱纵]谷|(?:立)?[動动]物[園园]|捷[運运](?:路[網网])?|"
+    r"(?:[監监][測测]|[觀观][測测])[網网]"
+    r"|\s+(?:River|Creek|Mountain|Park|Station|Network)\b"
+)
+# "Yilan County river levels" are the levels of every river in the county.
+_ENGLISH_FEATURE = re.compile(
+    r"\s+(?:harbou?r|basin|zoo|river|creek|metro(?: network)?|mrt)\b", re.I
+)
+_ADMINISTRATIVE_NAME = re.compile(
+    r"[市縣县鄉乡鎮镇區区]$|\s+(?:city|county|district|township)$", re.I
+)
+# After a full administrative name these begin generic words: 花蓮縣山崩.
+_GENERIC_START = re.compile(r"山[崩坡洪]|河[濱滨道岸床堤]")
+
+
 def generic_institution(text: str, start: int) -> bool:
     return bool(_GENERIC_INSTITUTION.match(text, start))
 
@@ -141,6 +160,21 @@ def is_proper_name(text: str, span: tuple[int, int]) -> bool:
         _NUMBERED_NAME.match(text, end)
         or _CHINESE_NAME.match(text, end)
         or _ENGLISH_NAME.match(text, end)
+    )
+
+
+def names_feature(text: str, span: tuple[int, int]) -> bool:
+    """Whether the place begins the name of a river, a station or a park."""
+    start, end = span
+    if is_proper_name(text, span):
+        return True
+    full = _ADMINISTRATIVE_NAME.search(text, start, end)
+    if full and _GENERIC_START.match(text, end):
+        return False
+    return bool(
+        _FEATURE_SUFFIX.match(text, end)
+        or not full
+        and _ENGLISH_FEATURE.match(text, end)
     )
 
 
