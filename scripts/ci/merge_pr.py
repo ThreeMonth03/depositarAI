@@ -430,10 +430,7 @@ def receipt_divergence(local, tree, jobs, runs):
     if not expected:
         raise ValueError("manifest has no pull request receipt workflows")
     if local is None:
-        return [
-            "missing local receipt",
-            *sorted(set().union(*expected.values())),
-        ]
+        return []
     by_path = {
         row["path"]: row
         for row in runs.values()
@@ -492,6 +489,33 @@ def reread_after_push(number, info, head):
     raise ValueError("pushed PR head not visible on GitHub; retry")
 
 
+def publish_parity(number, head, base, tree, *, local_available, mismatches):
+    if not local_available:
+        print(
+            f"PR #{number}: no CI receipt parity proof for tree {tree} "
+            "(missing local receipt).",
+            file=sys.stderr,
+            flush=True,
+        )
+    elif mismatches:
+        record_divergence(number, head, mismatches)
+    has_parity = local_available and not mismatches
+    proof = uuid4().hex
+    description = verify_main_tree.parity_description(number, base, proof)
+    api(
+        f"statuses/{head}",
+        "--method",
+        "POST",
+        "-f",
+        f"context={verify_main_tree.PARITY_CONTEXT}",
+        "-f",
+        f"state={'success' if has_parity else 'failure'}",
+        "-f",
+        f"description={description}",
+    )
+    return proof if has_parity else None
+
+
 def merge(number, approved_head, required, result):
     info = candidate(number, approved_head=approved_head)
     require_green_main(info)
@@ -519,33 +543,23 @@ def merge(number, approved_head, required, result):
             raise ValueError("PR changed before readiness")
         pr("ready", number)
     runs = wait_checks(number, info, previous, required)
-    mismatches = receipt_divergence(
-        find_receipt(tree, jobs, base), tree, jobs, runs
-    )
+    local = find_receipt(tree, jobs, base)
+    mismatches = receipt_divergence(local, tree, jobs, runs)
     if candidate(number) != (info | {"isDraft": False}):
         raise ValueError("PR metadata changed while waiting for checks")
     if fetch_main() != base or required_checks() != required:
         raise ValueError("main or its required checks changed; retry")
     require_green_main(info)
     result["receipt_divergence"] = mismatches
-    if mismatches:
-        record_divergence(number, head, mismatches)
-    proof = uuid4().hex
-    description = verify_main_tree.parity_description(number, base, proof)
-    api(
-        f"statuses/{head}",
-        "--method",
-        "POST",
-        "-f",
-        f"context={verify_main_tree.PARITY_CONTEXT}",
-        "-f",
-        f"state={'failure' if mismatches else 'success'}",
-        "-f",
-        f"description={description}",
+    proof = publish_parity(
+        number,
+        head,
+        base,
+        tree,
+        local_available=local is not None,
+        mismatches=mismatches,
     )
-    return squash(
-        number, info, head, tree, proof=None if mismatches else proof
-    )
+    return squash(number, info, head, tree, proof=proof)
 
 
 def audit_divergence(event, **record):

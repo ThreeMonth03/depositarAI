@@ -366,17 +366,17 @@ def change_invocation(lane, change):
 @pytest.mark.parametrize(
     ("change", "expected"),
     [
-        ("extra", "extra-check"),
-        ("arguments", "lint"),
-        ("suites", "lint"),
-        ("no-invocation", "lint"),
-        ("dispatch-key", "lint"),
-        ("inputs", "lint"),
-        ("unpublished-image", "Image digest"),
-        ("digest", "Image digest"),
-        ("environment", "Environment key"),
-        ("result", "lint"),
-        ("workflow", "ci: missing or invalid hosted receipt"),
+        ("extra", ["extra-check"]),
+        ("arguments", ["lint"]),
+        ("suites", ["lint"]),
+        ("no-invocation", ["lint"]),
+        ("dispatch-key", ["lint"]),
+        ("inputs", ["lint"]),
+        ("unpublished-image", ["Image digest"]),
+        ("digest", ["Image digest"]),
+        ("environment", ["Environment key"]),
+        ("result", ["lint"]),
+        ("workflow", ["ci: missing or invalid hosted receipt", "lint"]),
     ],
 )
 def test_merge_records_divergence_before_squash(
@@ -402,7 +402,7 @@ def test_merge_records_divergence_before_squash(
         hosted["workflow"] = "contribution"
     fake.pr_run_overrides[2] = {"run_attempt": 3}
 
-    assert expected in result(capsys, 0)["receipt_divergence"]
+    assert result(capsys, 0)["receipt_divergence"] == expected
     (index,) = [
         i
         for i, call in enumerate(fake.calls)
@@ -411,9 +411,10 @@ def test_merge_records_divergence_before_squash(
     write = fake.calls[index]
     assert write[3] == "CI_RECEIPT_DIVERGENCE"
     assert write[-1] == "1"
-    assert f'"head": "{HEAD}"' in fake.comments[0]
-    assert '"pr": 42' in fake.comments[0]
-    assert expected in fake.comments[0]
+    (comment,) = fake.comments
+    event, record = comment.split("\n\n")
+    assert event == "body=CI receipt divergence"
+    assert json.loads(record) == {"pr": 42, "head": HEAD, "checks": expected}
     assert "state=failure" in fake.statuses[0]
     assert any(
         call[:3] == ("gh", "pr", "merge") for call in fake.calls[index + 1 :]
@@ -520,10 +521,15 @@ def test_receipt_rejects_unreadable_entries(fake, entry):
 def test_ready_merge_with_unsafe_receipt_omits_parity_proof(fake, capsys):
     fake.info["isDraft"] = False
     fake.receipt_dir.chmod(0o770)
-    assert result(capsys, 0)["receipt_divergence"] == [
-        "missing local receipt",
-        "lint",
-    ]
+    assert merge_pr.main([f"42@{HEAD}"]) == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out)["receipt_divergence"] == []
+    assert output.err.count("\n") == 1
+    assert "missing local receipt" in output.err
+    assert not fake.comments
+    (status,) = fake.statuses
+    assert "state=failure" in status
+    assert not any(call[:2] == ("gh", "variable") for call in fake.calls)
     (merge,) = [
         call for call in fake.calls if call[:3] == ("gh", "pr", "merge")
     ]
@@ -772,11 +778,19 @@ def test_ready_base_only_rebase_waits_for_exact_head(fake, capsys):
     fake.info["isDraft"] = False
     fake.merge_tree = MERGE
     fake.pending_rebased_polls = 1
-    outcome = result(capsys, 0)
+    assert merge_pr.main([f"42@{HEAD}"]) == 0
+    output = capsys.readouterr()
+    outcome = json.loads(output.out)
     assert outcome["receipt_basis"] == "base_only_rebase"
     assert outcome["patch_id_before"] == outcome["patch_id_after"] == PATCH_ID
     assert outcome["head"] == REBASED
-    assert outcome["receipt_divergence"] == ["missing local receipt", "lint"]
+    assert outcome["receipt_divergence"] == []
+    assert output.err.count("missing local receipt") == 1
+    assert MERGE in output.err.splitlines()[-1]
+    assert not fake.comments
+    (status,) = fake.statuses
+    assert "state=failure" in status
+    assert not any(call[:2] == ("gh", "variable") for call in fake.calls)
     checks = [
         index
         for index, call in enumerate(fake.calls)
@@ -794,6 +808,14 @@ def test_ready_base_only_rebase_waits_for_exact_head(fake, capsys):
         "--match-head-commit",
         REBASED,
     )
+    message = fake.calls[merge_index][-1]
+    assert verify_main_tree.PARITY_TRAILER not in message
+    request = Mock()
+    assert (
+        verify_main_tree.main_mode(request, MERGE, BASE, message, "false")
+        == "full"
+    )
+    request.assert_not_called()
     assert not any(call[:3] == ("gh", "pr", "ready") for call in fake.calls)
 
 
