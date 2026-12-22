@@ -121,7 +121,7 @@ def preparation_step(step_id):
     )
 
 
-def test_only_two_jobs_can_write_packages():
+def test_only_listed_jobs_can_write_packages():
     writers = set()
     for path in (ci_image.ROOT / ".github/workflows").glob("*.y*ml"):
         workflow = yaml.safe_load(path.read_text())
@@ -138,6 +138,7 @@ def test_only_two_jobs_can_write_packages():
                 writers.add((path.stem, name))
     assert writers == {
         ("ci", "prepare-ci-image"),
+        ("container-images", "release-images"),
         ("main-push", "prepare-ci-image"),
     }
 

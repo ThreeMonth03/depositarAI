@@ -17,7 +17,8 @@ fi
 unset GITHUB_TOKEN
 
 # A read-only workflow can start before CI publishes a new recipe's image.
-deadline=$((SECONDS + 600))
+# The job stops after 15 minutes, and a build has taken 13.
+deadline=$((SECONDS + 840))
 publish=false
 while ! docker pull --platform linux/amd64 "$tag" >"$DOCKER_CONFIG/pull" 2>&1; do
   if ! grep -Eqi 'manifest unknown|name unknown' "$DOCKER_CONFIG/pull" &&
