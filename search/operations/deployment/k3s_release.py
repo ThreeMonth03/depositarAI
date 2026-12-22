@@ -747,7 +747,7 @@ def _print_receipt(**fields):
     print(json.dumps({"release_receipt": fields}))
 
 
-def _release_refresh_units(mode, python, config):
+def _release_refresh_units(mode, python, config, comparison=None):
     checkout = Path.cwd()
     python, config = Path(python), Path(config)
     rendered = k3s_release_units.render_units(checkout, python, config)
@@ -762,6 +762,7 @@ def _release_refresh_units(mode, python, config):
     revision = source_identity.require_clean_revision(checkout)
     active = _refresh_active(binding["root"], seed=binding["seed"])
     _require(active["revision"] == revision, "refresh binding revision")
+    k3s_release_units.require_vector_comparison(binding, comparison)
     status, next_elapse = k3s_release_units.install_units(directory, rendered)
     print(f"refresh_units={status}")
     _print_receipt(
@@ -776,8 +777,7 @@ def main():
         args = sys.argv[1:]
         mode = args[0] if args else ""
         if mode in {"--check-refresh-units", "--refresh-units"}:
-            _, python, config = args
-            _release_refresh_units(mode, python, config)
+            _release_refresh_units(*args)
         else:
             name, namespace, refresh_root, path, *options = args
             _apply_release(name, namespace, refresh_root, path, options)

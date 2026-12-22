@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from search.operations.shared import private_io
 from search.serialization import strict_json
 
+NAMESPACE = "depositarai-shadow"
 API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
 STATE = "refresh.json"

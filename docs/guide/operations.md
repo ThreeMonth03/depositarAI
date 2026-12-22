@@ -294,9 +294,8 @@ shows where some of these images are built.
 python3 -B -m search.operations.image_recipes scope-model
 ```
 
-更換 embedding 映像前比對查詢向量與檢索排序。Catalog refresh 會核對現役
-Pod 與 staging receipt 的完整映像身分。按新 digest 重新驗收 staging 與
-vector reuse，再切換 refresh 設定。
+After a release that changes the embedding image, the refresh timer stays off
+until you [compare the vectors](#k3s-embedding-comparison).
 
 <a id="k3s-image-filesystem"></a>
 
@@ -582,7 +581,8 @@ release、catalog manifest 和具認證的 readiness 後再繼續。
    refresh root。操作帳號讀取設定中的 `bundle_path`，API 從 seed PVC 唯讀查詢。
    核對已路由的 seed 後，在 seed `revision` 的 checkout 執行
    [發行收尾指令](#k3s-release-transaction)安裝排程。此時還沒有 refresh 紀錄，
-   指令改用設定中 seed 的 `revision` 核對 checkout。首次 refresh 以排程結果、
+   指令改用設定中 seed 的 `revision` 核對 checkout。第一次啟動 timer 前，先
+   [記錄現用的 embedding 映像](#k3s-embedding-comparison)。首次 refresh 以排程結果、
    authenticated readiness 及目前路由核對。
 
 <a id="k3s-bootstrap-rehearsal"></a>
@@ -1172,6 +1172,31 @@ python3 -B -m search.operations.deployment.k3s_release --refresh-units \
   "$REFRESH_PYTHON" "$REFRESH_CONFIG"
 ```
 
+<a id="k3s-embedding-comparison"></a>
+
+**After a change of the embedding image.** The file `compared-embedding-digest`
+in the refresh root names the image that computed the vectors of the index.
+While another image runs, the finishing command refuses to start the timer.
+Embed the same texts with both images, compare the vectors, and write the
+result and both full digests to one file. Then pass that file to the command:
+
+```sh
+python3 -B -m search.operations.deployment.k3s_release --refresh-units \
+  "$REFRESH_PYTHON" "$REFRESH_CONFIG" "$COMPARISON_RESULT"
+```
+
+It checks only that the file names both digests, and then records the new one.
+If the vectors differ, go back to the previous image, which needs no comparison.
+
+On a new site, and before the first release from the registry, record the
+running image yourself:
+
+```sh
+kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output json |
+  jq -r '.spec.template.spec.containers[0].image | split("@")[1]' \
+  >"$REFRESH_ROOT/compared-embedding-digest"
+```
+
 如果 Helm 升級已成功但紀錄更新失敗，保持排程停用及 lease 和鎖，核對現役
 路由與紀錄，再重跑同一發行交易。若在成功收尾後回退，在相同鎖下核對路由，
 依發行前的紀錄還原 `.active.revision`，再執行現役 checkout 的收尾指令。
@@ -1191,6 +1216,53 @@ refresh service 使用的 CPython 3.13 執行檔路徑。
 PATH=/usr/local/bin:/usr/bin:/bin \
   "$REFRESH_PYTHON" -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --preflight
 ```
+
+<a id="k3s-first-registry-release"></a>
+
+#### The first release from the registry
+
+This release restarts every Pod, so the site is briefly unavailable. The
+previous images exist only on the node, and a refresh would create a slot that
+can't go back to them. Keep the refresh timer off until you accept the release,
+and don't import other images until then. The kubelet deletes unused images
+once the filesystem reaches 85%. Later releases roll back with `make release`
+from the older commit. Remove this section after the release is accepted.
+
+1. Run `python3 -B -m search.operations.image_registry`. It doesn't sign in,
+   so it lists the nine images only if all their packages are public. If the
+   answer is 403, the owner opens the package on GitHub and selects **Package
+   settings**, **Change visibility** and **Public**.
+2. Run the release command with `--pull-only`, which downloads about 9 GB. Keep
+   the list of old and new digests, and check that the image filesystem is
+   still below 80%.
+3. In the private values, set `images.office-origin` to the new name of
+   `public-edge` from that list. Later releases leave this listener alone.
+4. [Record the running embedding image](#k3s-embedding-comparison). Also record
+   the output of the GPU models and of the embedding model for a fixed set of
+   inputs.
+5. On the office VM, set `EDGE_TLS_VM_DIR` to the active generation, and show
+   the maintenance page with `echo unknown >"$EDGE_TLS_VM_DIR/maintenance"`.
+   Then stop the refresh timer on the k3s node, and run the release command.
+6. The refresh copies the pull policy of the live API to each new slot. Unless
+   the slot is `seed`, allow downloads there:
+
+   ```sh
+   ACTIVE_SLOT=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
+     jq -er .cutover.refreshSlot)
+   kubectl --namespace "$SITE_NAMESPACE" patch "deployment/conversation-api-$ACTIVE_SLOT" --patch '
+   {"spec": {"template": {"spec": {
+     "initContainers": [{"name": "private-files", "imagePullPolicy": "IfNotPresent"}],
+     "containers": [{"name": "conversation-api", "imagePullPolicy": "IfNotPresent"}]}}}}'
+   kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/conversation-api-$ACTIVE_SLOT"
+   ```
+
+7. Record the same outputs again and compare them.
+8. On the office VM, remove the page with
+   `rm -- "$EDGE_TLS_VM_DIR/maintenance"`, also after a rollback. Then test the
+   search through the office entry.
+9. Accept the release or [roll it back](#k3s-release-rollback). To accept it,
+   pass the vector comparison to the [finishing command](#k3s-embedding-comparison),
+   which starts the timer.
 
 <a id="k3s-helm-restart"></a>
 

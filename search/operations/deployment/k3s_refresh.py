@@ -35,6 +35,7 @@ from search.operations.deployment import (
 from search.operations.deployment.k3s_refresh_record import (
     API,
     MAX_BYTES,
+    NAMESPACE,
     SLOT,
     STATE,
     exclusive,
@@ -53,7 +54,6 @@ from search.serialization import strict_json
 from search.transport.http import HTTPRequest, UrllibTransport
 from search.transport.version import verify_ready
 
-NAMESPACE = "depositarai-shadow"
 PREPARE_BUDGET = timedelta(minutes=65)
 PROMOTE_WINDOW = timedelta(minutes=5)
 VERIFY_RESERVE = 120
@@ -357,13 +357,11 @@ class Cluster:
 def stage(cluster, cfg, active, candidate, bundle, work):
     peer = cluster.peer("opensearch-search")
     embedding_peer = cluster.peer("filtered-embedding")
-    # Check the actual serving embedding image as well as the writer's model
-    # digest check on cache misses. Both are pinned by the initial stage proof.
+    # A tag can move, so vectors come only from an image with a fixed digest.
     [model] = cluster.get("deployment", "filtered-embedding")["spec"][
         "template"
     ]["spec"]["containers"]
-    pinned = cfg["embedding"]["services"]["ollama-embedding"]["image"]
-    check(model["image"] == pinned and "@sha256:" in pinned)
+    check("@sha256:" in model["image"])
     service = {
         "active": active,
         "index_peer": peer,

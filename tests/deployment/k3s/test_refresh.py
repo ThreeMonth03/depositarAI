@@ -1023,6 +1023,17 @@ class RefreshTests(RefreshFixture):
         self.assertEqual([], self.patches)
         self.assertEqual({self.seed.index: self.seed}, self.indexes)
 
+    def test_an_embedding_image_without_a_digest_writes_nothing(self):
+        self.set_window()
+        with (
+            patch.object(embedding, "IMAGE", "ollama:latest"),
+            patch.object(refresh.vectors, "build") as build,
+        ):
+            code, report = self.run_cli()
+        self.assertEqual((1, "stage_candidate"), (code, report["stage"]))
+        build.assert_not_called()
+        self.assertEqual("seed", self.routed)
+
     def test_write_block_readback_refusal_keeps_candidate_unrouted(self):
         self.block_candidate_writes = False
         self.set_window()
