@@ -15,18 +15,6 @@ def identity_lua():
     return Path(__file__).with_suffix(".lua").read_text(encoding="utf-8")
 
 
-def render_identity(config):
-    """Render identity rules for the existing deployment profile."""
-    return render_identity_policy(
-        config,
-        config.public_origin,
-        (
-            *config.trusted_proxy_cidrs,
-            *(getattr(config, "network_subnets", None) or {}).values(),
-        ),
-    )
-
-
 def render_identity_policy(quotas, public_origin, internal_networks):
     """Render challenge identity from explicit trusted infrastructure."""
     windows = {

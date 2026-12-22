@@ -143,21 +143,9 @@ class WithdrawalTests(unittest.TestCase):
                 withdrawals.summary(store)["list"],
             )
 
-    def test_mount_preparation_preserves_an_existing_list(self):
-        with locked_state(self.config) as store:
-            withdrawals.prepare_mount(store, create=True)
-        self.assertEqual(eligibility.EMPTY, self.listed())
-        lifecycle.withdraw_dataset(self.config, dataset_id=IDS[0])
-        before = self.listed()
-        with locked_state(self.config) as store:
-            withdrawals.prepare_mount(store, create=False)
-        self.assertEqual(before, self.listed())
-
-    def test_existing_mount_requires_a_list_for_readers_and_writers(self):
+    def test_current_requires_a_list_in_an_existing_mount(self):
         self.directory.mkdir(mode=0o700)
         with locked_state(self.config) as store:
-            with self.assertRaises(eligibility.EligibilityError):
-                withdrawals.prepare_mount(store, create=True)
             with self.assertRaises(eligibility.EligibilityError):
                 withdrawals.current(store)
         self.assertFalse((self.directory / eligibility.FILE_NAME).exists())

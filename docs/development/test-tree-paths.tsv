@@ -316,7 +316,6 @@ tests/unit/deployment/test_fix_forward_rate.py	tests/deployment/test_fix_forward
 tests/unit/deployment/test_image_context.py	tests/deployment/images/test_image_context.py
 tests/unit/deployment/test_image_import_closure.py	tests/deployment/images/test_image_import_closure.py
 tests/unit/deployment/test_network_pool.py	tests/deployment/test_network_pool.py
-tests/unit/deployment/test_process_identity.py	tests/deployment/test_process_identity.py
 tests/unit/deployment/test_product_module_boundaries.py	tests/deployment/test_product_module_boundaries.py
 tests/unit/deployment/test_python_audit.py	tests/ci/test_python_audit.py
 tests/unit/deployment/test_python_lint_gate.py	tests/ci/test_python_lint_gate.py

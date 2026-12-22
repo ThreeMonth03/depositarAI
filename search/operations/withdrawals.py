@@ -93,32 +93,6 @@ def current(store):
         os.close(fd)
 
 
-def prepare_mount(store, *, create):
-    """Initialize a fresh mount or verify the existing withdrawal list."""
-    fd = _directory(store, create=False)
-    if fd is not None:
-        try:
-            _read_list(fd)
-        finally:
-            os.close(fd)
-        return
-    if not create:
-        raise eligibility.EligibilityError("eligibility_unavailable")
-    fd = private_io.open_child_directory(
-        store.fd, eligibility.DIRECTORY, create=True
-    )
-    try:
-        private_io.write_file(
-            fd,
-            eligibility.FILE_NAME,
-            eligibility.encode(0, {}),
-            max_bytes=eligibility.MAX_BYTES,
-        )
-        private_io.verify_directory(fd, store.root / eligibility.DIRECTORY)
-    finally:
-        os.close(fd)
-
-
 def _publish(store, previous, datasets):
     """Atomically replace the list; the API applies it on its next read."""
     encoded = eligibility.encode(previous.version + 1, datasets)

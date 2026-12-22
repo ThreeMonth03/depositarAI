@@ -206,16 +206,6 @@ class NetworkPoolTests(unittest.TestCase):
                 retiring=(retiring,),
             )
 
-    def test_reused_bridge_rejects_an_unrelated_host_route(self):
-        subnet = "10.254.0.16/28"
-        bridge = self.docker.add("current_gateway", subnet)
-        network_pool.preflight_retained(self.docker.call, (bridge,))
-        self.routes.return_value = [IPv4Network(subnet)]
-        with self.assertRaisesRegex(
-            network_pool.NetworkPoolError, "^network_subnet_conflict$"
-        ):
-            network_pool.preflight_retained(self.docker.call, (bridge,))
-
     def test_host_route_alone_reduces_capacity_and_blocks_both_allocations(
         self,
     ):

@@ -51,35 +51,6 @@ def _require_revision(source_revision, repo_root):
         raise ProductLifecycleError("product_invocation_source_changed")
 
 
-@phase_timer.timed("catalog_compatibility")
-def _compatible_candidate(
-    candidate, source_revision, code, outcome, *, repo_root, runner
-):
-    """Accept metadata staged by another revision when no catalog-producing
-    input changed.
-
-    The staged bundle and its query candidate depend only on catalog inputs,
-    so an application-only revision reuses them. The receipt records the
-    reused revision; the returned proof lists every compared input.
-    """
-    staged = candidate["source_revision"]
-    if staged == source_revision:
-        return None
-    from search.operations.catalog.backend import validate_compatibility
-
-    try:
-        proof = validate_compatibility(
-            {"revision": staged},
-            repo_root=repo_root,
-            revision=source_revision,
-            runner=runner,
-        )
-    except ValueError:
-        raise ProductLifecycleError(code) from None
-    outcome["candidate_source_revision"] = staged
-    return proof
-
-
 def _outcome(candidate):
     return {key: candidate[key] for key in ("bundle_id", "manifest_sha256")}
 

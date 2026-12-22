@@ -34,13 +34,6 @@ class ClosedCodeInventoryTests(unittest.TestCase):
                 and isinstance(node.exc.args[0], ast.Constant)
             ):
                 raised.add(node.exc.args[0].value)
-            elif (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "_compatible_candidate"
-            ):
-                # The compatibility guard raises its caller's literal code.
-                raised.add(node.args[2].value)
         self.assertLessEqual(raised, lifecycle_errors.ERROR_CODES)
         # Plain ValueError would lose its code at the CLI boundary.
         self.assertFalse(

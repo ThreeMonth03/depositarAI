@@ -5,10 +5,6 @@ DEFAULT_MAX_CHANGED = 200
 MAX_LIMIT = 100_000
 
 
-def valid_limit(value):
-    return type(value) is int and 0 <= value <= MAX_LIMIT
-
-
 def review(diff, max_missing, max_changed, *, explicit_profiles=False):
     """Decide what a sync diff against the routed bundle allows.
 

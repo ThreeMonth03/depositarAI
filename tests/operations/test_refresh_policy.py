@@ -63,12 +63,6 @@ class ReviewTests(unittest.TestCase):
             refresh_policy.review(diff, 2, 2, explicit_profiles=True)[:2],
         )
 
-    def test_limits_are_bounded_integers(self):
-        for value in (0, 20, refresh_policy.MAX_LIMIT):
-            self.assertTrue(refresh_policy.valid_limit(value))
-        for value in (-1, refresh_policy.MAX_LIMIT + 1, True, 1.0, "20"):
-            self.assertFalse(refresh_policy.valid_limit(value))
-
     def test_counts_and_both_limits_include_the_exact_threshold(self):
         report = self.diff(
             added=["new"],
