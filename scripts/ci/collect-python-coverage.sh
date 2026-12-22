@@ -19,5 +19,9 @@ measure() {
 for selection in search-and-web api-checkout web-contract web-trace; do
   measure "$selection" bash scripts/ci/run-pytest.sh "--$selection"
 done
+coverage_worker=()
+if [[ -n ${CI_WORKER_BUDGET:-} ]]; then
+  coverage_worker=(python3 -B -m scripts.ci.ci_worker_budget "$CI_WORKER_BUDGET")
+fi
 K3S_STAGING_SCHEMAS="$CI_ENV/fixtures/k3s-staging-schemas" \
-  measure k3s-fixtures make static-k3s-fixtures
+  measure k3s-fixtures "${coverage_worker[@]}" make static-k3s-fixtures

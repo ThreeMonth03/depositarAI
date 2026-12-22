@@ -9,7 +9,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 from time import monotonic
@@ -31,11 +31,18 @@ from scripts.ci.ci_image import (
 from scripts.ci.ci_image_graph import Lane, run_graph
 from scripts.ci.ci_invocation import read_invocation
 from scripts.ci.ci_test_counts import COUNTS_PREFIX
+from scripts.ci.ci_worker_budget import worker_slot
 from scripts.ci.registry import PULL_TIMEOUT
 
 RUNNER = Path("/opt/ci-runner")
 TEMP_ROOT = Path("/var/tmp")
 COVERAGE_LANE = "python-coverage"
+PARALLEL_PYTEST = {
+    "core-unit",
+    "python-coverage-tests",
+    "core-host-tests",
+    "core-host-contracts",
+}
 LANE_DURATIONS = Path("scripts/ci/lane-durations.json")
 CI_HOME = "/tmp/home"
 CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
@@ -151,16 +158,24 @@ def plan(selection: dict) -> tuple[dict, dict]:
 
 
 def lane_graph(checkout: Path, local: dict) -> dict[str, Lane]:
-    """Order ready lanes by expected minutes, with manifest order for ties.
+    """Prefer the ready gate and its producers, then use longest-first order.
 
-    The table uses three Dec 20 local runs. To refresh it, take the median
+    The table uses Dec 22 local runs. To refresh it, take the median
     passing wall_seconds per lane from comparable runs, divide by 60, and
     round to three decimals. Unmeasured lanes share the default of zero.
     """
     minutes: dict[str, float] = json.loads(
         (checkout / LANE_DURATIONS).read_text(encoding="utf-8")
     )
-    ordered = sorted(local, key=lambda name: -minutes.get(name, 0.0))
+    producers = set(local.get(COVERAGE_LANE, {}).get("needs", ()))
+    ordered = sorted(
+        local,
+        key=lambda name: (
+            name != COVERAGE_LANE,
+            name not in producers,
+            -minutes.get(name, 0.0),
+        ),
+    )
     return {
         name: Lane(
             ("network-probe", *local[name].get("needs", ()))
@@ -232,6 +247,7 @@ def coverage_environment(name, producers, revision):
 
 def run_lanes(checkout, environment, scratch, identity, report, directory):
     selection = select(checkout, environment, scratch, identity, report)
+    report["cpu_affinity"] = selection["cpu_affinity"]
     local, results = plan(selection)
     env = check_environment(report)
     if "inventory-sarif" in local:
@@ -241,6 +257,11 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
     accounts = check_account_mounts(scratch, selection["accounts"])
     report["lanes"] = results
     graph = lane_graph(checkout, local)
+    budget = scratch / "workers"
+    budget.mkdir(parents=True)
+    # The host's CI slice decides which CPUs the containers may use.
+    for index in range(max(1, len(selection["cpu_affinity"]))):
+        (budget / str(index)).touch()
 
     producers = {
         name: scratch / "python-coverage-local" / name
@@ -256,7 +277,10 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
         # Keep temporary test fixtures outside the container's home directory.
         (temporary / "home").mkdir(mode=0o700, parents=True)
         log = directory / f"{name}.log"
-        with log.open("w") as output:
+        pytest_managed = name in PARALLEL_PYTEST
+        worker_env = {"CI_WORKER_BUDGET": str(budget), "PYTEST_WORKERS": "2"}
+        reservation = nullcontext() if pytest_managed else worker_slot(budget)
+        with log.open("w") as output, reservation:
             try:
                 command = lane_command(checkout, name, check)
                 status = subprocess.run(
@@ -275,6 +299,7 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                             "CI_INVOCATION_DIR": str(temporary),
                             "CI_ENVIRONMENT_KEY": environment.name,
                             **check.get("inputs", {}),
+                            **(worker_env if pytest_managed else {}),
                             **coverage_environment(name, producers, report),
                         },
                         account_mounts=accounts,

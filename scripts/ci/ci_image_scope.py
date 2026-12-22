@@ -123,6 +123,7 @@ def scope(checkout: Path, base: str, head: str, event: str) -> dict:
             jobs, workflows, selectors, image_scopes(images)
         ),
         "skipped_images": skipped,
+        "cpu_affinity": sorted(os.sched_getaffinity(0)),
     }
 
 

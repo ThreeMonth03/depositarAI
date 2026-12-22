@@ -25,6 +25,8 @@ from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
 ROOT = repository_root()
+# Start above zero and exceed the lane limit, as a host's CI slice can.
+CPUS = list(range(4, 12))
 
 
 def git(checkout, *args):
@@ -394,9 +396,11 @@ def test_core_unit_lane_uses_make_with_local_scratch(checkout):
     assert not ci_image.container_lane("core-unit")
     scratch = root / "scratch"
     scratch.mkdir()
-    args = ci_image.run_command(
+    args = ci_image_dev.container_command(
         root, root / "env", scratch, "image", "core-unit", command
     )
+    assert f"--cgroup-parent={ci_image.CI_SLICE}" in args
+    assert "--cpuset-cpus" not in args
     assert f"type=bind,src={scratch / 'core-unit-tmp'},dst=/tmp" in args
 
 
@@ -454,10 +458,16 @@ def test_ready_lanes_start_by_duration_and_manifest_order(
     timings.parent.mkdir(parents=True)
     timings.write_text(
         json.dumps(
-            {"aggregate": 10, "long": 5, "a-tie": 3, "z-tie": 3, "short": 1}
+            {
+                "python-coverage": 0,
+                "long": 5,
+                "a-tie": 3,
+                "z-tie": 3,
+                "short": 1,
+            }
         )
     )
-    needs = {"aggregate": ["long", "a-tie"]}
+    needs = {ci_image_dev.COVERAGE_LANE: ["long", "short"]}
     checks = {
         name: {
             "selected": True,
@@ -468,13 +478,18 @@ def test_ready_lanes_start_by_duration_and_manifest_order(
             "z-unmeasured",
             "short",
             "z-tie",
-            "aggregate",
+            ci_image_dev.COVERAGE_LANE,
             "a-tie",
             "long",
             "a-unmeasured",
         )
     }
-    selection = {"checks": checks, "skipped_images": [], "accounts": {}}
+    selection = {
+        "checks": checks,
+        "skipped_images": [],
+        "accounts": {},
+        "cpu_affinity": CPUS,
+    }
     monkeypatch.setattr(ci_image_dev, "select", lambda *_: selection)
     monkeypatch.setattr(ci_image_dev, "check_account_mounts", lambda *_: [])
     monkeypatch.setattr(ci_image_graph, "MAX_LANES", 1)
@@ -485,7 +500,12 @@ def test_ready_lanes_start_by_duration_and_manifest_order(
     run = Mock(return_value=subprocess.CompletedProcess([], 0))
     monkeypatch.setattr(ci_image_dev, "container_command", command)
     monkeypatch.setattr(ci_image_dev.subprocess, "run", run)
-    report = {"base": "a" * 40, "commit": "b" * 40, "event": "pull_request"}
+    report = {
+        "base": "a" * 40,
+        "commit": "b" * 40,
+        "tree": "c" * 40,
+        "event": "pull_request",
+    }
     assert (
         ci_image_dev.run_lanes(
             tmp_path, tmp_path, tmp_path / "scratch", "image", report, tmp_path
@@ -495,10 +515,10 @@ def test_ready_lanes_start_by_duration_and_manifest_order(
     assert [call.args[0][0] for call in run.call_args_list] == [
         "network-probe",
         "long",
+        "short",
+        ci_image_dev.COVERAGE_LANE,
         "z-tie",
         "a-tie",
-        "aggregate",
-        "short",
         "z-unmeasured",
         "a-unmeasured",
     ]
@@ -525,7 +545,12 @@ def test_local_gate_receipt_waits_for_measured_lanes(
         name: {**jobs[name], "selected": True}
         for name in [coverage, *producers]
     }
-    selection = {"checks": selected, "skipped_images": [], "accounts": {}}
+    selection = {
+        "checks": selected,
+        "skipped_images": [],
+        "accounts": {},
+        "cpu_affinity": CPUS,
+    }
     monkeypatch.setattr(ci_image_dev, "select", lambda *_: selection)
     monkeypatch.setattr(ci_image_dev, "check_account_mounts", lambda *_: [])
     monkeypatch.setenv("COVERAGE_PR", "42")
@@ -539,6 +564,12 @@ def test_local_gate_receipt_waits_for_measured_lanes(
     def command(_checkout, _env, scratch, _image, name, argv, **options):
         env = options["extra_env"]
         assert env["BASE_SHA"] == revision["base"]
+        if name in ci_image_dev.PARALLEL_PYTEST:
+            assert env["PYTEST_WORKERS"] == "2"
+            assert env["CI_WORKER_BUDGET"] == str(scratch / "workers")
+        else:
+            assert "PYTEST_WORKERS" not in env
+            assert "CI_WORKER_BUDGET" not in env
         if name in producers:
             file = Path(env["COVERAGE_FILE"])
             assert (
@@ -570,6 +601,9 @@ def test_local_gate_receipt_waits_for_measured_lanes(
         ROOT, tmp_path, scratch, "image", report, directory
     ) == int(failed_lane is not None)
     receipt = json.loads((directory / "receipt.json").read_text())
+    assert receipt["cpu_affinity"] == CPUS
+    slots = {path.name for path in (scratch / "workers").iterdir()}
+    assert slots == set(map(str, range(len(CPUS))))
     lane = receipt["lanes"][coverage]
     if failed_lane in producers:
         assert receipt["lanes"][failed_lane]["result"] == "fail"
@@ -679,6 +713,7 @@ def test_local_receipt_uses_recorded_dispatch_evidence(tmp_path, monkeypatch):
             "checks": {name: {**job, "selected": True}},
             "skipped_images": ["web"],
             "accounts": {},
+            "cpu_affinity": CPUS,
         },
     )
     monkeypatch.setattr(ci_image_dev, "check_account_mounts", lambda *_: [])
