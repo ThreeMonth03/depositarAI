@@ -16,6 +16,7 @@ from search.operations import image_recipes
 FULL_SCAN_PATHS = {
     ".github/workflows/container-images.yml",
     "scripts/ci/container_inventory.py",
+    "deploy/docker/bake.json",
     "scripts/ci/build-scan-image.sh",
     "scripts/ci/container_scan.py",
     "scripts/ci/scan-container-image.sh",
@@ -29,7 +30,6 @@ FULL_SCAN_PATHS = {
     str(container_scan.ALLOWLIST),
 }
 PYTHON_LOCK_PATHS = {
-    "deploy/docker/bake.json",
     "scripts/ci/ci_image_inventory.py",
     "scripts/ci/exception_lifecycle.py",
     "scripts/ci/exception_registry.py",

@@ -19,9 +19,8 @@ if __name__ == "__main__":
     record("docker")
     probe = "mirror.gcr.io/library/python@"
     if (
-        arguments[:1] == ["build"]
-        and os.environ.get("DEPOSITAR_TEST_FAILED_BUILD")
-        == arguments[arguments.index("-t") + 1]
+        arguments[:2] == ["buildx", "bake"]
+        and os.environ.get("DEPOSITAR_TEST_FAILED_BUILD") == arguments[-1]
     ):
         print("fixture Python build refused", file=sys.stderr)
         sys.exit(29)

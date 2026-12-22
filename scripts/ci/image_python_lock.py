@@ -22,6 +22,7 @@ from scripts.ci import (
     ci_image_inventory,
     exception_registry,
     install_python_profile,
+    registry,
 )
 
 BAKE = "deploy/docker/bake.json"
@@ -36,7 +37,6 @@ PROFILES = {
 }
 OBSERVABILITY = "observability-python"
 BUILD_PROFILES = PROFILES.keys() - {OBSERVABILITY}
-IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
 DIST_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 FIXED_VERSION = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.!+_-]*")
 
@@ -294,17 +294,10 @@ def bake(targets: list[str]) -> bool:
             ],
             check=True,
         )
-        built = json.loads(metadata.read_text())
-    results = []
-    for name in selected:
-        record = built[name]
-        # The classic store uses config IDs. Containerd may use indexes.
-        image = record.get("containerimage.config.digest") or record.get(
-            "containerimage.digest", ""
-        )
-        if not IMAGE_ID.fullmatch(image):
-            raise ValueError(f"{name}: expected a built image ID from Bake")
-        results.append(verify(name, image))
+        images = {
+            name: registry.built_image(metadata, name) for name in selected
+        }
+    results = [verify(name, image) for name, image in images.items()]
     return all(results)
 
 
@@ -316,7 +309,7 @@ def scan() -> bool:
         return verify(name, pin)
     tools = Path(os.environ["RUNNER_TEMP"])
     image = (tools / "image.id").read_text().strip()
-    if not IMAGE_ID.fullmatch(image):
+    if not registry.IMAGE_ID.fullmatch(image):
         raise ValueError(f"{name}: expected a built image ID")
     if PROFILES[name][1]:
         subprocess.run(

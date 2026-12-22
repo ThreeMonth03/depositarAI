@@ -1,5 +1,6 @@
 """Exercise Bake parity without packages, Helm or a Docker daemon."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -135,20 +136,36 @@ class BakePolicyTest(unittest.TestCase):
                     bake_policy.Target(recipe),
                 )
 
-    def test_ci_bootstrap_build_platform_and_path(self):
-        target = self.document["target"]["ci"]
+    def test_ci_image_build_follows_its_bake_target_in_the_ci_slice(self):
+        target = {
+            "context": "fixture",
+            "dockerfile": "ci/Dockerfile",
+            "platforms": ["linux/fixture"],
+        }
         with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(ci_image, "ROOT", Path(temporary)),
             patch.object(ci_image, "image_id", return_value=None),
             patch.object(ci_image, "require_image"),
             patch.object(ci_image.subprocess, "run") as run,
         ):
+            bake = Path(temporary) / bake_policy.BAKE
+            bake.parent.mkdir(parents=True)
+            bake.write_text(json.dumps({"target": {"ci": target}}))
             ci_image.build("depositarai-ci:fixture")
-        argv = run.call_args.args[0]
-        self.assertEqual(ci_image.ROOT / target["context"], Path(argv[-1]))
+        context = f"{temporary}/fixture"
         self.assertEqual(
-            ci_image.ROOT / target["context"] / target["dockerfile"],
-            Path(bake_policy.option(argv, "--file")),
-        )
-        self.assertEqual(
-            target["platforms"], [bake_policy.option(argv, "--platform")]
+            run.call_args.args[0],
+            [
+                "docker",
+                "build",
+                f"--cgroup-parent={ci_image.CI_SLICE}",
+                "--platform",
+                "linux/fixture",
+                "--file",
+                f"{context}/ci/Dockerfile",
+                "--tag",
+                "depositarai-ci:fixture",
+                context,
+            ],
         )

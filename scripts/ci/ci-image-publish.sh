@@ -44,11 +44,9 @@ if [[ $publish == true ]]; then
   python3 -B scripts/ci/registry.py pull "$buildkit_image"
   docker buildx create --name depositarai-ci --driver docker-container \
     --driver-opt "image=$buildkit_image" --buildkitd-flags ''
-  docker buildx build --builder depositarai-ci --platform linux/amd64 \
-    --provenance=false --sbom=false --push --tag "$tag" \
-    --metadata-file "$DOCKER_CONFIG/build.json" \
-    --file deploy/docker/ci/Dockerfile .
-  digest=$(jq -er '."containerimage.digest"' "$DOCKER_CONFIG/build.json")
+  CI_IMAGE_TAG="$tag" docker buildx bake --builder depositarai-ci -f deploy/docker/bake.json \
+    --provenance=false --sbom=false --push --metadata-file "$DOCKER_CONFIG/build.json" ci
+  digest=$(jq -er '.ci."containerimage.digest"' "$DOCKER_CONFIG/build.json")
 else
   digest=$(awk '/^Digest: / { print $2 }' "$DOCKER_CONFIG/pull")
 fi

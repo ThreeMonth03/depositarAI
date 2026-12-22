@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 options=()
-if [[ -n "$BUILD_TARGET" ]]; then
-  options+=(--target "$BUILD_TARGET")
-fi
 if [[ "$IMAGE_NAME" == resource-extractor ]]; then
   jar_cache="$RUNNER_TEMP/extractor-jar-cache"
   mkdir -p "$jar_cache"
-  options+=(--build-context "extractor-jar-cache=$jar_cache")
+  options+=(--allow "fs.read=$jar_cache" --set "$IMAGE_NAME.contexts.extractor-jar-cache=$jar_cache")
 fi
-python3 -B scripts/ci/registry.py build --platform "$IMAGE_PLATFORM" \
-  --iidfile "$RUNNER_TEMP/image.id" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
-  "${options[@]}" -f "$DOCKERFILE" "$BUILD_CONTEXT"
+# On a shared Docker, the Bake tags can name images that are in use.
+SOURCE_REVISION="${GITHUB_SHA:?}" python3 -B scripts/ci/registry.py bake "$IMAGE_NAME" --load \
+  --set "$IMAGE_NAME.tags=depositarai-scan:$IMAGE_NAME" \
+  --metadata-file "$RUNNER_TEMP/build.json" "${options[@]}"
+python3 -B scripts/ci/registry.py image-id "$RUNNER_TEMP/build.json" "$IMAGE_NAME" > "$RUNNER_TEMP/image.id"
 
 exec python3 -B -m scripts.ci.image_python_lock scan

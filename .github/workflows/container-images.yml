@@ -95,8 +95,6 @@ jobs:
       IMAGE_NAME: ${{ matrix.name }}
       IMAGE_PIN: ${{ matrix.pin }}
       DOCKERFILE: ${{ matrix.dockerfile }}
-      BUILD_CONTEXT: ${{ matrix.context }}
-      BUILD_TARGET: ${{ matrix.target }}
       IMAGE_PLATFORM: ${{ matrix.platform }}
       SOURCE_PATH: ${{ matrix.path }}
       SOURCE_LINE: ${{ matrix.line }}

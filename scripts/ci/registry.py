@@ -1,5 +1,6 @@
 """Retry transient registry failures when fetching pinned CI images."""
 
+import json
 import os
 import re
 import signal
@@ -9,7 +10,9 @@ import time
 from contextlib import ExitStack, suppress
 from pathlib import Path
 
+BAKE = Path("deploy/docker/bake.json")
 DOCKER_HUB_MIRROR = "mirror.gcr.io"
+IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
 OFFICIAL_BASE = re.compile(
     r"^(?:FROM[ \t]+(?:--platform=\S+[ \t]+)?|ARG[ \t]+\w+=)"
     r"((?:docker\.io/library/)?([\w.-]+)"
@@ -184,10 +187,8 @@ def pull_images(images, *, docker_command=("docker",), environment=None):
     )
 
 
-def _build(arguments, budget):
-    status, output = _docker(
-        ["docker", "build", "--progress=plain", *arguments], budget
-    )
+def _build(command, budget):
+    status, output = _docker(command, budget)
     sys.stderr.write(output)
     error = next(
         (
@@ -209,19 +210,32 @@ def mirror_build_contexts(dockerfile):
         yield f"{ref}=docker-image://{DOCKER_HUB_MIRROR}/library/{name}@{digest}"
 
 
-def build_image(arguments, *, cancel_on=()):
-    """Retry registry failures within one budget for the whole build."""
-    if "-f" in arguments:
-        dockerfile = Path(arguments[arguments.index("-f") + 1])
-        for context in mirror_build_contexts(dockerfile):
-            print(f"CI build image {context}", flush=True)
-            arguments = ["--build-context", context, *arguments]
+def bake_target(target, arguments):
+    """Build one Bake target, preserving pinned mirrors and retry limits."""
+    recipe = json.loads(BAKE.read_bytes())["target"][target]
+    source = Path(recipe["context"]) / recipe["dockerfile"]
+    command = ["docker", "buildx", "bake", "--progress=plain", "-f", str(BAKE)]
+    for context in mirror_build_contexts(source):
+        command.extend(("--set", f"{target}.contexts.{context}"))
+    command.extend((*arguments, target))
     budget = _Budget(BUILD_TIMEOUT)
     return _bounded(
-        lambda: _retry(lambda: _build(arguments, budget), budget),
+        lambda: _retry(lambda: _build(command, budget), budget),
         budget,
-        cancel_on=cancel_on,
+        cancel_on=(signal.SIGTERM, signal.SIGINT),
     )
+
+
+def built_image(metadata, target):
+    """Return the ID of a loaded image from Bake's metadata file."""
+    record = json.loads(Path(metadata).read_text(encoding="utf-8"))[target]
+    # The classic store uses config IDs. Containerd may use indexes.
+    image = record.get("containerimage.config.digest") or record.get(
+        "containerimage.digest", ""
+    )
+    if not IMAGE_ID.fullmatch(image):
+        raise ValueError(f"{target}: expected a built image ID from Bake")
+    return image
 
 
 def _background_pull(images):
@@ -243,8 +257,11 @@ if __name__ == "__main__":
         sys.exit(_background_pull(arguments))
     if action == "pull":
         sys.exit(pull_images(arguments))
-    if action == "build":
-        sys.exit(
-            build_image(arguments, cancel_on=(signal.SIGTERM, signal.SIGINT))
-        )
+    if action == "bake":
+        target, *options = arguments
+        sys.exit(bake_target(target, options))
+    if action == "image-id":
+        metadata, target = arguments
+        print(built_image(metadata, target))
+        sys.exit()
     sys.exit(f"Unknown registry operation: {action}")

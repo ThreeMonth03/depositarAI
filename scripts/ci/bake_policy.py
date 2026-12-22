@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,7 +49,6 @@ NAME = r"[a-z][a-z0-9-]*"
 WORKLOAD = re.compile(rf"({NAME}):(?: +&([\w-]+))? *(?:#.*)?")
 IMAGE_FIELD = re.compile(r" {2}(image|imageKey|<<):\s*(\S+) *(?:#.*)?")
 PIN = re.compile(r"[^@\s]+@sha256:[0-9a-f]{64}")
-REGISTRY_BUILD = "python3 -B scripts/ci/registry.py build"
 
 
 def unique_object(pairs: list[tuple]) -> dict:
@@ -127,64 +125,6 @@ def chart_images(source: str) -> set[str]:
     return keys
 
 
-def read_script(root: Path, script: str) -> str:
-    return (root / "scripts/ci" / script).read_text(encoding="utf-8")
-
-
-def commands(source: str, prefix: str) -> list[list[str]]:
-    """Read the simple argv lines used by the current CI build scripts."""
-    rows = source.replace("\\\n", " ").splitlines()
-    return [shlex.split(row) for row in rows if row.startswith(prefix + " ")]
-
-
-def option(argv: list[str], flag: str, default: str = "") -> str:
-    count = argv.count(flag)
-    if not count:
-        return default
-    if count != 1 or argv.index(flag) == len(argv) - 1:
-        raise ValueError(f"invalid {flag} in the current CI recipe")
-    return argv[argv.index(flag) + 1]
-
-
-def api_tests_stage(root: Path, recipe: image_recipes.BuildRecipe) -> str:
-    runtime, tests = commands(
-        read_script(root, "verify-api-images.sh"), REGISTRY_BUILD
-    )
-    (cache,) = commands(
-        read_script(root, "export-api-cache.sh"), REGISTRY_BUILD
-    )
-    for argv in (runtime, tests, cache):
-        if (
-            option(argv, "-f") != recipe.dockerfile
-            or argv[-1] != recipe.context
-        ):
-            raise ValueError("CI API build coordinates differ from the recipe")
-        platform = option(argv, "--platform", image_recipes.PLATFORM)
-        if platform != image_recipes.PLATFORM:
-            raise ValueError("CI API build platform differs from the recipe")
-    stage = option(tests, "--target")
-    if not stage or option(cache, "--target") != stage:
-        raise ValueError("CI API test and cache stages differ")
-    if option(runtime, "--target", recipe.target) != recipe.target:
-        raise ValueError("CI API runtime stage differs from the recipe")
-    for argv, name in ((tests, "api-tests"), (runtime, "conversation-api")):
-        if option(argv, "-t") != TAG_REPOSITORIES[name] + ":ci":
-            raise ValueError(f"{name}: CI API image tag changed")
-    return stage
-
-
-def matrix_build(root: Path, script: str) -> tuple[str, list[str]]:
-    source = read_script(root, script)
-    (argv,) = commands(source, REGISTRY_BUILD)
-    if option(argv, "--platform") != "$IMAGE_PLATFORM" or argv[-3:] != [
-        "-f",
-        "$DOCKERFILE",
-        "$BUILD_CONTEXT",
-    ]:
-        raise ValueError(f"{script}: changed matrix recipe inputs")
-    return source, argv
-
-
 def scan_context_roles(root: Path) -> list[str]:
     # Read only the selector attached to the scan-context manifest call.
     source = (root / SCAN_WORKFLOW).read_text(encoding="utf-8")
@@ -201,33 +141,6 @@ def scan_context_roles(root: Path) -> list[str]:
             )
         roles.append(match[1])
     return roles
-
-
-def context_recipes(root: Path, builds: dict) -> dict:
-    (api,) = commands(
-        read_script(root, "check-api-context.sh"), "docker buildx build"
-    )
-    _, scan = matrix_build(root, "check-scan-context.sh")
-    if option(api, "--platform") != "$platform" or api[-3:] != [
-        "-f",
-        "$dockerfile",
-        "$context",
-    ]:
-        raise ValueError("check-api-context.sh: changed recipe inputs")
-    recipes = {
-        "api-context": builds["conversation-api"]._replace(
-            target=option(api, "--target")
-        ),
-        **{
-            f"{role}-context": builds[role]._replace(
-                target=option(scan, "--target")
-            )
-            for role in scan_context_roles(root)
-        },
-    }
-    if any(not recipe.target for recipe in recipes.values()):
-        raise ValueError("CI context export requires an explicit stage")
-    return recipes
 
 
 def ignore_for(root: Path, context: str, filename: str) -> str | None:
@@ -365,10 +278,6 @@ def check_object(actual: object) -> None:
 def validate(document: dict, root: Path = ROOT) -> int:
     """Return the target count after checking image and context lane parity."""
     check_object(document)
-    scan_source, _ = matrix_build(root, "build-scan-image.sh")
-    if 'options+=(--target "$BUILD_TARGET")' not in scan_source:
-        raise ValueError("build-scan-image.sh: changed stage source")
-
     # The container inventory projects every built row from BUILD_RECIPES.
     builds = dict(image_recipes.BUILD_RECIPES)
     k3s = chart_images((root / CHART).read_text(encoding="utf-8"))
@@ -378,17 +287,22 @@ def validate(document: dict, root: Path = ROOT) -> int:
         )
 
     api = builds["conversation-api"]
-    tests_stage = api_tests_stage(root, api)
     builds["web"] = builds["web"]._replace(target="web")
     images = {
         **builds,
-        "api-tests": api._replace(target=tests_stage),
+        "api-tests": api._replace(target="tests"),
         "ci": image_recipes.BuildRecipe(ci_image.DOCKERFILE.as_posix()),
     }
     targets = {name: Target(recipe) for name, recipe in images.items()}
     targets.update(
-        (name, Target(recipe, context_export=True))
-        for name, recipe in context_recipes(root, builds).items()
+        (
+            f"{name}-context",
+            Target(recipe._replace(target="context-inventory"), True),
+        )
+        for name, recipe in {
+            "api": api,
+            **{role: builds[role] for role in scan_context_roles(root)},
+        }.items()
     )
     actual = document["target"]
     if not isinstance(actual, dict) or actual.keys() != targets.keys():

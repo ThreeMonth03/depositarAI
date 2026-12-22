@@ -31,12 +31,7 @@ def stage_context(image: str, destination: Path) -> None:
         shutil.copyfile(ROOT / relative, target)
 
 
-@pytest.mark.parametrize(
-    "image", ("conversation-api", "reranker", "web", "web-nginx")
-)
-def test_context_scripts_without_site_packages(image: str, tmp_path: Path):
-    fixture = tmp_path / "fixture"
-    stage_context(image, fixture)
+def run_bake_script(tmp_path: Path, *command: str, **variables: str):
     tools = tmp_path / "bin"
     tools.mkdir()
     docker = tools / "docker"
@@ -48,38 +43,58 @@ def test_context_scripts_without_site_packages(image: str, tmp_path: Path):
         encoding="utf-8",
     )
     python.chmod(0o700)
-
-    recipe = image_recipes.BUILD_RECIPES[image]
-    env = {
-        **os.environ,
-        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
-        "CONTEXT_FIXTURE": str(fixture),
-        "RUNNER_TEMP": str(tmp_path),
-        "IMAGE_NAME": image,
-        "IMAGE_PLATFORM": image_recipes.PLATFORM,
-        "DOCKERFILE": recipe.dockerfile,
-        "BUILD_CONTEXT": recipe.context,
-    }
-    command = (
-        [
-            "bash",
-            "scripts/ci/check-api-context.sh",
-            str(tmp_path / "api-context"),
-        ]
-        if image == "conversation-api"
-        else ["bash", "scripts/ci/check-scan-context.sh"]
-    )
     result = subprocess.run(
-        command,
+        ["bash", *command],
         cwd=ROOT,
-        env=env,
+        env={
+            **os.environ,
+            "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            **variables,
+        },
         capture_output=True,
         text=True,
         check=False,
         timeout=20,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "context inventory matched:" in result.stdout
+    return result.stdout
+
+
+@pytest.mark.parametrize(
+    "image", ("conversation-api", "reranker", "web", "web-nginx")
+)
+def test_context_scripts_without_site_packages(image: str, tmp_path: Path):
+    fixture = tmp_path / "fixture"
+    stage_context(image, fixture)
+    command = (
+        ["scripts/ci/check-api-context.sh", str(tmp_path / "api-context")]
+        if image == "conversation-api"
+        else ["scripts/ci/check-scan-context.sh"]
+    )
+    output = run_bake_script(
+        tmp_path, *command, CONTEXT_FIXTURE=str(fixture), IMAGE_NAME=image
+    )
+    assert "context inventory matched:" in output
+
+
+def test_cache_export_grants_its_new_directory(tmp_path: Path):
+    run_bake_script(tmp_path, "scripts/ci/export-api-cache.sh")
+    assert (tmp_path / "depositar-api-layer-cache").is_dir()
+
+
+def test_scan_build_uses_its_own_tag_and_keeps_the_image_id(
+    tmp_path: Path,
+):
+    image_id = "sha256:" + "a" * 64
+    run_bake_script(
+        tmp_path,
+        "scripts/ci/build-scan-image.sh",
+        IMAGE_NAME="resource-extractor",
+        IMAGE_ID=image_id,
+        GITHUB_SHA="b" * 40,
+    )
+    assert (tmp_path / "image.id").read_text() == image_id + "\n"
 
 
 @pytest.mark.parametrize(
