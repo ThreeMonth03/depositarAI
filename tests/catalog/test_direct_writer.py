@@ -365,17 +365,17 @@ class WriterTests(unittest.TestCase):
         self.assertEqual("10009", first[county])
         self.assertNotIn(county, second)
         client = IndexProxy(self.index)
-        projection.verify_projection(client, self.bundle, self.index.index)
+        projection.verify_vectors(client, self.bundle, self.index.index)
         del first[county]
         with self.assertRaisesRegex(projection.ProjectionError, "county"):
-            projection.verify_projection(client, self.bundle, self.index.index)
+            projection.verify_vectors(client, self.bundle, self.index.index)
         first[county] = "10013"
         with self.assertRaisesRegex(projection.ProjectionError, "county"):
-            projection.verify_projection(client, self.bundle, self.index.index)
+            projection.verify_vectors(client, self.bundle, self.index.index)
         first[county] = "10009"
         second[county] = "10009"
         with self.assertRaisesRegex(projection.ProjectionError, "county"):
-            projection.verify_projection(client, self.bundle, self.index.index)
+            projection.verify_vectors(client, self.bundle, self.index.index)
 
 
 class IndexProxy:

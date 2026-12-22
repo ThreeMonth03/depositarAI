@@ -286,13 +286,6 @@ class OpenSearchClient:
             self._deadline = min(self._deadline, deadline)
             self._remaining()
 
-    def projection_worker_settings(self):
-        """Pass on the pinned endpoint, TLS material and absolute deadline."""
-        if self._shadow_index is not None or self._clock is not time.monotonic:
-            return None
-        self._remaining()
-        return self._peer, self._ca_pem, self._admin_password, self._deadline
-
     def _remaining(self):
         tick = self._clock()
         if (

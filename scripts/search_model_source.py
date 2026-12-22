@@ -1,4 +1,4 @@
-"""Seed pinned model bytes through retained directory and file descriptors.
+"""Open private model folders through retained directory descriptors.
 
 An allocated sticky, primary-group ancestor is an availability dependency, not
 a model-content authority. Only an operator-owned 0700 source root may use that
@@ -7,20 +7,14 @@ exception; all files remain bound to reviewed sizes, ownership and SHA-256.
 
 from __future__ import annotations
 
-import argparse
-from contextlib import ExitStack, contextmanager
-import hashlib
 import os
-from pathlib import Path
-import re
 import stat
-import sys
-
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 
 CHUNK_BYTES = 1024 * 1024
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-WRITE_FLAGS = os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
 class ModelSourceError(ValueError):
@@ -274,174 +268,3 @@ def _source_file_policy(info, uid, expected_size):
         or info.st_size != expected_size
     ):
         raise ModelSourceError("model_source_file_unsafe")
-
-
-def _destination_policy(info, uid):
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or info.st_uid != uid
-        or info.st_nlink != 1
-        or stat.S_IMODE(info.st_mode) != 0o600
-    ):
-        raise ModelSourceError("model_staging_file_unsafe")
-
-
-def _copy_verified_bytes(
-    source_fd,
-    destination_fd,
-    parent,
-    name,
-    opened,
-    expected_sha256,
-    expected_size,
-):
-    """Copy bounded bytes and recheck the retained source and its name."""
-    os.ftruncate(destination_fd, 0)
-    digest, size = hashlib.sha256(), 0
-    while size <= expected_size:
-        block = os.read(source_fd, min(CHUNK_BYTES, expected_size + 1 - size))
-        if not block:
-            break
-        size += len(block)
-        if size > expected_size:
-            raise ModelSourceError("model_source_file_changed")
-        digest.update(block)
-        view = memoryview(block)
-        while view:
-            written = os.write(destination_fd, view)
-            if written <= 0:
-                raise ModelSourceError("model_staging_short_write")
-            view = view[written:]
-    os.fsync(destination_fd)
-    after = os.fstat(source_fd)
-    named = os.stat(name, dir_fd=parent, follow_symlinks=False)
-    if _file_identity(opened) != _file_identity(after) or _file_identity(
-        after
-    ) != _file_identity(named):
-        raise ModelSourceError("model_source_file_changed")
-    if size != expected_size or digest.hexdigest() != expected_sha256:
-        raise ModelSourceError("model_source_sha256_mismatch")
-
-
-def copy_verified_file(
-    source_root, relative, destination, expected_sha256, expected_size
-):
-    """Copy only stable pinned bytes into an existing private staging file."""
-    if (
-        type(expected_sha256) is not str
-        or re.fullmatch(r"[0-9a-f]{64}", expected_sha256) is None
-        or type(expected_size) is not int
-        or not 0 < expected_size <= 32 * 1024**3
-    ):
-        raise ModelSourceError("model_source_authority_invalid")
-    if not isinstance(destination, (str, Path)):
-        raise ModelSourceError("model_staging_path_invalid")
-    destination = Path(destination)
-    if (
-        ".." in destination.parts
-        or not destination.is_absolute()
-        or "\x00" in str(destination)
-    ):
-        raise ModelSourceError("model_staging_path_invalid")
-    with (
-        open_source_root(source_root) as source,
-        open_source_root(destination.parent) as target,
-    ):
-        target_info = os.fstat(target.fd)
-        if (
-            target_info.st_uid != source.uid
-            or stat.S_IMODE(target_info.st_mode) != 0o700
-        ):
-            raise ModelSourceError("model_staging_directory_unsafe")
-        parent, name = source.relative_parent(relative)
-        before = os.stat(name, dir_fd=parent, follow_symlinks=False)
-        _source_file_policy(before, source.uid, expected_size)
-        source_fd = os.open(name, READ_FLAGS, dir_fd=parent)
-        destination_fd = None
-        with ExitStack() as cleanup:
-            try:
-                opened = os.fstat(source_fd)
-                _source_file_policy(opened, source.uid, expected_size)
-                if _file_identity(opened) != _file_identity(before):
-                    raise ModelSourceError("model_source_file_changed")
-                staged = os.stat(
-                    destination.name, dir_fd=target.fd, follow_symlinks=False
-                )
-                _destination_policy(staged, source.uid)
-                if (staged.st_dev, staged.st_ino) == (
-                    opened.st_dev,
-                    opened.st_ino,
-                ):
-                    raise ModelSourceError("model_staging_overlaps_source")
-                destination_fd = os.open(
-                    destination.name, WRITE_FLAGS, dir_fd=target.fd
-                )
-                if _file_identity(os.fstat(destination_fd)) != _file_identity(
-                    staged
-                ):
-                    raise ModelSourceError("model_staging_file_changed")
-                _copy_verified_bytes(
-                    source_fd,
-                    destination_fd,
-                    parent,
-                    name,
-                    opened,
-                    expected_sha256,
-                    expected_size,
-                )
-                completed = os.fstat(destination_fd)
-                target_named = os.stat(
-                    destination.name, dir_fd=target.fd, follow_symlinks=False
-                )
-                _destination_policy(completed, source.uid)
-                if (
-                    _directory_identity(completed)
-                    != _directory_identity(staged)
-                    or completed.st_size != expected_size
-                    or _file_identity(completed)
-                    != _file_identity(target_named)
-                ):
-                    raise ModelSourceError("model_staging_file_changed")
-            finally:
-                cleanup.callback(os.close, source_fd)
-                if destination_fd is not None:
-                    cleanup.callback(os.close, destination_fd)
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    subcommands = parser.add_subparsers(dest="command", required=True)
-    check = subcommands.add_parser("check")
-    check.add_argument("--source-root", type=Path, required=True)
-    copy = subcommands.add_parser("copy")
-    copy.add_argument("--source-root", type=Path, required=True)
-    copy.add_argument("--relative", required=True)
-    copy.add_argument("--destination", type=Path, required=True)
-    copy.add_argument("--sha256", required=True)
-    copy.add_argument("--size", type=int, required=True)
-    arguments = parser.parse_args(argv)
-    try:
-        if arguments.command == "check":
-            with open_source_root(arguments.source_root):
-                pass
-        else:
-            copy_verified_file(
-                arguments.source_root,
-                arguments.relative,
-                arguments.destination,
-                arguments.sha256,
-                arguments.size,
-            )
-    except (OSError, ModelSourceError, UnicodeError) as error:
-        code = (
-            str(error)
-            if isinstance(error, ModelSourceError)
-            else "model_source_io_failed"
-        )
-        print("Error: " + code, file=sys.stderr)
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

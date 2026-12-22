@@ -34,7 +34,6 @@ docstring-code-format = false
 # These files are catalog recipe inputs (search/operations/catalog/backend.py).
 # The changed-line import check still covers these blocks.
 "deploy/docker/opensearch/opensearch_healthcheck.py" = ["I001"]
-"scripts/search_model_source.py" = ["I001"]
 "search/catalog/build/builder.py" = ["I001"]
 "search/catalog/build/cli.py" = ["I001"]
 "search/catalog/build/identity.py" = ["I001"]

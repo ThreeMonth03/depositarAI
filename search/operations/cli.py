@@ -734,8 +734,6 @@ def _failure_report(error, command):
     error_code = _operator_error_code(error, command)
     if error_code is not None:
         report["error_code"] = error_code
-        if error_code == "catalog_projection_transport_failed":
-            report.update(_projection_diagnostic(error))
         if error_code == "legacy_dual_host_state":
             report.update(_legacy_state_diagnostic(error))
     report.update(_public_entry_diagnostic(error, error_code))
@@ -772,21 +770,6 @@ def _legacy_state_diagnostic(error):
         state.LEGACY_BOOTSTRAP_FILE,
     ):
         return {"legacy_state_file": name}
-    return {}
-
-
-def _projection_diagnostic(error):
-    from search.operations.catalog.transport import FAILURE_KINDS
-
-    phase = error.__dict__.get("phase")
-    transport = error.__dict__.get("transport")
-    if (
-        type(phase) is str
-        and phase in {"mapping", "update", "refresh", "verify"}
-        and type(transport) is str
-        and transport in FAILURE_KINDS
-    ):
-        return {"phase": phase, "transport": transport}
     return {}
 
 

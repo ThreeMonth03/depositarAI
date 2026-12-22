@@ -110,7 +110,7 @@ def _condition_mapping(actual):
     return same_json(actual, filters.mapping()["properties"][filters.FIELD])
 
 
-def _mapping(client, index=None, *, projected=False, max_url_length):
+def _mapping(client, index=None, *, max_url_length):
     value = _ok(client, "GET", "/" + (index or "fess.search") + "/_mapping")
     if len(value) != 1:
         raise ProjectionError("catalog_projection_requires_one_index")
@@ -144,12 +144,11 @@ def _mapping(client, index=None, *, projected=False, max_url_length):
         or not max_url_length <= ignore_above <= 2_147_483_647
     ):
         raise ProjectionError("catalog_projection_mapping_changed")
-    has_projection = filters.FIELD in properties
-    if (
-        has_projection and not _condition_mapping(properties[filters.FIELD])
-    ) or (projected and not has_projection):
+    if filters.FIELD in properties and not _condition_mapping(
+        properties[filters.FIELD]
+    ):
         raise ProjectionError("catalog_projection_mapping_changed")
-    return physical, has_projection
+    return physical
 
 
 def complete_shards(value):
@@ -252,9 +251,7 @@ def _check_conditions(source, metadata, bundle_id, *, required):
     return expected, actual is not None
 
 
-def _inventory(
-    client, bundle, index, *, projected, capture=None, verify_payload=None
-):
+def _inventory(client, bundle, index, *, capture=None, verify_payload=None):
     expected = {row["dataset_id"]: row for row in bundle.documents}
     expected_hashes = {
         url: digest
@@ -265,7 +262,6 @@ def _inventory(
     vector_hashes, chunk_count = {}, 0
     previous_url = None
     direct = index.startswith(CATALOG_INDEX_PREFIX)
-    projected |= direct
     for start in range(0, count, page_size(index)):
         rows = _inventory_page(
             client, index, start, count, full_source=verify_payload is not None
@@ -307,14 +303,14 @@ def _inventory(
                 source,
                 bundle.condition_metadata[identifier],
                 bundle.bundle_id,
-                required=projected,
+                required=direct,
             )
             context = _json_wire_copy(document["resource_context"])
             has_context = "resource_context" in source
             if (
                 has_context
                 and not same_json(source["resource_context"], context)
-            ) or (not has_context and (projected or context)):
+            ) or (not has_context and (direct or context)):
                 raise ProjectionError(
                     "catalog_projection_resource_context_changed"
                 )
@@ -383,15 +379,6 @@ def _vector_report(bundle, index, count, vector_digest):
     }
 
 
-def _report(bundle, index, count, vector_digest, updated):
-    return {
-        **_vector_report(bundle, index, count, vector_digest),
-        "projection_schema": filters.VERSION,
-        "projection_updated_count": updated,
-        "projection_verified": True,
-    }
-
-
 def complete_state_digest(bundle):
     """Retain the terminal partition digest used by legacy query receipts."""
     return hashlib.sha256(
@@ -434,14 +421,11 @@ def verify_vectors(
     if index is not None:
         require_index(index)
     max_url_length = max(len(row["url"]) for row in bundle.documents)
-    physical, _projected = _mapping(
-        client, index, max_url_length=max_url_length
-    )
+    physical = _mapping(client, index, max_url_length=max_url_length)
     rows, chunks, digest = _inventory(
         client,
         bundle,
         physical,
-        projected=False,
         capture=capture,
         verify_payload=verify_payload,
     )
@@ -450,10 +434,7 @@ def verify_vectors(
         counters.update(
             reused_documents=reused, computed_documents=len(rows) - reused
         )
-    repeated, _projected = _mapping(
-        client, index, max_url_length=max_url_length
-    )
-    if repeated != physical:
+    if _mapping(client, index, max_url_length=max_url_length) != physical:
         raise ProjectionError("catalog_projection_index_changed")
     return {
         **_vector_report(bundle, physical, chunks, digest),
@@ -462,14 +443,3 @@ def verify_vectors(
         "pending_count": 0,
         "after_state_sha256": complete_state_digest(bundle),
     }
-
-
-def verify_projection(client, bundle, index):
-    """Read all documents and vectors/projection without index writes."""
-    _bundle(bundle)
-    require_index(index)
-    max_url_length = max(len(row["url"]) for row in bundle.documents)
-    _mapping(client, index, projected=True, max_url_length=max_url_length)
-    _rows, chunks, digest = _inventory(client, bundle, index, projected=True)
-    _mapping(client, index, projected=True, max_url_length=max_url_length)
-    return _report(bundle, index, chunks, digest, 0)
