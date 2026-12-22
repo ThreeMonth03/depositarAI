@@ -1507,7 +1507,7 @@
       "additionalProperties": false,
       "properties": {
         "text": {
-          "maxLength": 200,
+          "maxLength": 400,
           "minLength": 1,
           "pattern": "\\S",
           "title": "Text",

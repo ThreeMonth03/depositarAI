@@ -226,7 +226,7 @@ class CheckedSentenceTests(unittest.TestCase):
             "<b>粗體</b>",
             "資料集 1 是綠島的資料。",
             "Dataset 2 is about fish.",
-            "x" * 200 + "。",
+            "x" * 400 + "。",
             "   ",
         ):
             with self.subTest(text=text):

@@ -14701,13 +14701,13 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 											if (data2.text !== void 0) {
 												let data3 = data2.text;
 												if (typeof data3 === "string") {
-													if (func1(data3) > 200) {
+													if (func1(data3) > 400) {
 														validate107.errors = [{
 															instancePath: instancePath + "/sentences/" + i0 + "/text",
 															schemaPath: "#/$defs/PublicOverviewSentence/properties/text/maxLength",
 															keyword: "maxLength",
-															params: { limit: 200 },
-															message: "must NOT have more than 200 characters"
+															params: { limit: 400 },
+															message: "must NOT have more than 400 characters"
 														}];
 														return false;
 													} else if (func1(data3) < 1) {

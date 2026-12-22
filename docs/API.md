@@ -799,9 +799,10 @@ available and falls back to `query`.
   Big5, must also occur in the cited metadata. This catches title
   characters replaced with similar-looking rare characters.
 - Return the validated text in `text` and render it verbatim. Sentences
-  are limited to 200 characters, including spaces and title quotes. The
-  Traditional Chinese prompt targets 80 characters. English prose may
-  include verbatim quoted excerpts from cited dataset titles. Citation
+  are limited to 400 characters, including spaces and title quotes. The
+  Traditional Chinese prompt asks for under 80 characters, and the English
+  prompt for at most 200. English prose may include verbatim quoted
+  excerpts from cited dataset titles. Citation
   numbers come only from `sources`. After model citation markers are
   removed, preserve the width of fullwidth punctuation, such as `，`
   (fullwidth comma), and normalize other characters to NFKC. For example,

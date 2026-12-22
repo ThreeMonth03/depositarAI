@@ -16,6 +16,7 @@ from search.api.conversation.overview.reply import _worker_payload
 from search.api.conversation.public_replies import OverviewRequest
 from search.api.shared.config import Settings
 from search.web.app import create_app
+from search.web.public_models import PublicOverviewSentence
 from search.web.sessions import Sessions
 from search.web.upstream import Upstream
 from tests.api.conversation.test_overview import model_input, sentence
@@ -133,11 +134,28 @@ class EnglishSentenceTests(unittest.TestCase):
             ),
         )
 
+    def test_an_english_sentence_with_a_long_title_reaches_the_reader(self):
+        title = (
+            "Hourly water levels, tidal currents, wave heights and surface "
+            "temperatures recorded at the harbor stations of the northern, "
+            "eastern and southern coasts, with calibration notes and station "
+            "maintenance logs for every instrument"
+        )
+        claim = sentence(f"“{title}” provides CSV files.", 1)
+        self.assertGreater(len(claim["text"]), 200)
+        kept = self.check(
+            claim, datasets=[model_input(title=title, formats=["CSV"])]
+        )
+        self.assertEqual([claim], kept)
+        self.assertEqual(
+            claim, PublicOverviewSentence.model_validate(kept[0]).model_dump()
+        )
+
     def test_english_length_limit_includes_the_title(self):
         title = DATASETS[0]["title"]
         head = f"Dataset “{title}” provides"
         end = " CSV."
-        full = head + " " * (200 - len(head + end)) + end
+        full = head + " " * (400 - len(head + end)) + end
         self.assertEqual([sentence(full, 1)], self.check(sentence(full, 1)))
         self.assertEqual(
             [], self.check(sentence(full.replace(" CSV", "  CSV"), 1))
