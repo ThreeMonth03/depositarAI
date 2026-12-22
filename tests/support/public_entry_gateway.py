@@ -10,7 +10,7 @@ def gateway_routes(alias, *, native_public):
     """Share the k3s mTLS listener, bound to the fixture's own network."""
     network = native_gateway_network(native_public["subnet"])
     public = edge_assets._mtls_gateway_server(
-        f"{network[2]}:{edge_assets.NATIVE_PUBLIC_TARGET}",
+        f"{network[2]}:{edge_assets.PUBLIC_GATEWAY_PORT}",
         native_public["apisix_serial"],
     )
     private = f"""    server {{

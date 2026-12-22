@@ -9,7 +9,7 @@ from search.operations.state import _admit_operation, _locked_store
 
 
 class RetiredBindingStateTests(unittest.TestCase):
-    def test_unsafe_ancestor_refuses_lifecycle_operations(self):
+    def test_unsafe_ancestor_refuses_an_operation(self):
         with tempfile.TemporaryDirectory() as temporary:
             parent = Path(temporary) / "ancestor"
             parent.mkdir()
@@ -18,11 +18,11 @@ class RetiredBindingStateTests(unittest.TestCase):
             with _locked_store(intermediate / "state", create=True) as store:
                 parent.chmod(0o777)
                 with self.assertRaisesRegex(ValueError, "provider_managed"):
-                    _admit_operation(store, "check-visibility")
+                    _admit_operation(store)
                 parent.chmod(0o1777)
-                _admit_operation(store, "check-visibility")
+                _admit_operation(store)
 
-    def test_retained_markers_refuse_lifecycle_operations(self):
+    def test_retained_markers_refuse_an_operation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with _locked_store(root, create=True):
@@ -33,12 +33,10 @@ class RetiredBindingStateTests(unittest.TestCase):
                     path.write_text("preserved marker\n")
                     with (
                         _locked_store(root, create=False) as store,
-                        self.assertRaises(ValueError) as lifecycle,
+                        self.assertRaises(ValueError) as refused,
                     ):
-                        _admit_operation(store, "check-visibility")
-                    failure = cli._failure_report(
-                        lifecycle.exception, "check-visibility"
-                    )
+                        _admit_operation(store)
+                    failure = cli._failure_report(refused.exception, "sync")
                     self.assertEqual(
                         failure["error_code"], "legacy_dual_host_state"
                     )

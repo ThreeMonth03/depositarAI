@@ -1,4 +1,4 @@
-"""Report ingress certificate expiry and private key file metadata."""
+"""Report office VM certificate expiry and private key file metadata."""
 
 import errno
 import os
@@ -7,36 +7,18 @@ import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from search.operations.deployment import tls
 from search.operations.shared import private_io
 from search.operations.shared import tls as pem_tls
 
 _VM_GENERATION = re.compile(r"generation-[0-9a-f]{32}")
-_VM_DEPLOYED_FILES = {
+_FILES = {
     "vm_server": "server.crt",
     "vm_client": "client.crt",
     "vm_origin_ca": "origin-ca.crt",
-}
-_VM_FILES = {
-    **_VM_DEPLOYED_FILES,
+    # Nginx does not read this CA. Browsers reject the server when it expires.
     "vm_office_ca": "office-ca.crt",
-    "vm_client_ca": "vm-ca.crt",
 }
-_NATIVE_FILES = {
-    "native_public_edge": "public-edge.pem",
-    "native_public_entry": "public-entry.pem",
-    "native_gateway": "native-gateway.pem",
-    "native_ca": tls.CA_CERT,
-}
-_KEY_FILES = {
-    "native_public_edge": "public-edge.key",
-    "native_public_entry": "public-entry.key",
-    "native_gateway": "native-gateway.key",
-    "vm_server": "server.key",
-    "vm_client": "client.key",
-}
-_VM_UNAVAILABLE = "tls_vm_inventory_unavailable"
-_VM_KEY_UNAVAILABLE = "tls_key_vm_unavailable"
+_KEY_FILES = {"vm_server": "server.key", "vm_client": "client.key"}
 _KEY_SELECTION_CODES = {
     "tls_inventory_missing": "tls_key_inventory_missing",
     "tls_inventory_invalid": "tls_key_inventory_invalid",
@@ -67,16 +49,16 @@ def _vm_directory(root):
         os.close(directory)
 
 
-def _inventory_paths(select_directory, root, files):
+def _inventory_paths(root):
     try:
-        directory = select_directory(root)
+        directory = _vm_directory(root)
     except FileNotFoundError:
-        return dict.fromkeys(files, "tls_inventory_missing")
+        return dict.fromkeys(_FILES, "tls_inventory_missing")
     except (ValueError, RecursionError):
-        return dict.fromkeys(files, "tls_inventory_invalid")
+        return dict.fromkeys(_FILES, "tls_inventory_invalid")
     except OSError:
-        return dict.fromkeys(files, "tls_inventory_unreadable")
-    return {role: directory / filename for role, filename in files.items()}
+        return dict.fromkeys(_FILES, "tls_inventory_unreadable")
+    return {role: directory / name for role, name in _FILES.items()}
 
 
 def _read_public_certificate(parent, name):
@@ -110,7 +92,7 @@ def _expiry_status(remaining):
 def _diagnostic(role, code):
     return {
         "role": role,
-        "status": "warning" if code == _VM_UNAVAILABLE else "error",
+        "status": "error",
         "code": code,
         "expires_at": None,
         "remaining_days": None,
@@ -162,27 +144,14 @@ def _key_code(parent, name):
     return "ok"
 
 
-def _directory_error(error):
-    if isinstance(error, ValueError):
-        return "tls_certificate_invalid", "tls_key_unsafe_path"
-    if isinstance(error, FileNotFoundError):
-        return "tls_certificate_missing", "tls_key_missing"
-    key_code = (
-        "tls_key_unsafe_path"
-        if error.errno in {errno.ENOTDIR, errno.ELOOP}
-        else "tls_key_unreadable"
-    )
-    return "tls_certificate_unreadable", key_code
-
-
 def _read_role(role, path, now, key_name):
     if isinstance(path, str):
         return [_diagnostic(role, path)], _KEY_SELECTION_CODES.get(path)
     try:
         parent = private_io.open_directory_path(path.parent)
-    except (OSError, ValueError) as error:
-        certificate_code, key_code = _directory_error(error)
-        return [_diagnostic(role, certificate_code)], key_code
+    except (OSError, ValueError):
+        row = _diagnostic(role, "tls_certificate_unreadable")
+        return [row], "tls_key_unreadable"
     try:
         key_code = _key_code(parent, key_name) if key_name else None
         return _certificates(role, parent, path.name, now), key_code
@@ -190,39 +159,13 @@ def _read_role(role, path, now, key_name):
         os.close(parent)
 
 
-def _role_rows(role, path, now, *, public_vm):
+def _role_rows(role, path, now):
     key_name = _KEY_FILES.get(role)
-    rows, code = _read_role(role, path, now, None if public_vm else key_name)
+    rows, code = _read_role(role, path, now, key_name)
     if key_name is not None:
-        if public_vm:
-            code, status = _VM_KEY_UNAVAILABLE, "warning"
-        else:
-            status = "ok" if code == "ok" else "error"
+        status = "ok" if code == "ok" else "error"
         rows[0].update(key_code=code, key_status=status)
     return rows
-
-
-def _vm_paths(vm_dir, files):
-    if vm_dir is None:
-        return dict.fromkeys(files, _VM_UNAVAILABLE)
-    return _inventory_paths(_vm_directory, Path(vm_dir).absolute(), files)
-
-
-def _vm_inventory_paths(public_dir, local_dir):
-    paths = _vm_paths(public_dir, _VM_FILES)
-    if local_dir is not None:
-        paths.update(_vm_paths(local_dir, _VM_DEPLOYED_FILES))
-    return paths
-
-
-def _rows(paths, now, *, public_vm):
-    return [
-        row
-        for role, path in paths.items()
-        for row in _role_rows(
-            role, path, now, public_vm=public_vm and role in _VM_FILES
-        )
-    ]
 
 
 def worst_result(rows):
@@ -239,25 +182,9 @@ def worst_result(rows):
 
 def vm_expiry(vm_dir):
     """Inspect the actual VM generation on the VM operator's host."""
-    return _rows(
-        _vm_paths(vm_dir, _VM_DEPLOYED_FILES),
-        datetime.now(timezone.utc),
-        public_vm=False,
-    )
-
-
-def product_expiry(config, vm_dir=None, *, vm_local_dir=None, now=None):
-    """Return sanitized TLS diagnostics for the configured roles."""
-    now = datetime.now(timezone.utc) if now is None else now
-    entry = config.native_public_entry
-    office = entry is not None and entry.edge_tls_subnet is not None
-    paths = {}
-    if entry is not None:
-        paths.update(
-            (role, entry.tls_directory / name)
-            for role, name in _NATIVE_FILES.items()
-        )
-    vm = _vm_inventory_paths(vm_dir, vm_local_dir)
-    if office or vm_dir is not None or vm_local_dir is not None:
-        paths.update(vm)
-    return _rows(paths, now, public_vm=vm_local_dir is None)
+    now = datetime.now(timezone.utc)
+    return [
+        row
+        for role, path in _inventory_paths(Path(vm_dir).absolute()).items()
+        for row in _role_rows(role, path, now)
+    ]

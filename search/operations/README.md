@@ -9,21 +9,17 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 | Source | Responsibility |
 |---|---|
 | [cli.py](cli.py) | Argument parsing, command dispatch, safe diagnostics and exit codes |
-| [config.py](config.py), [doctor.py](doctor.py) | Validate operator configuration and perform read-only preflight |
-| [state.py](state.py), [lifecycle.py](lifecycle.py) | Private state, operation locks/receipts and metadata lifecycle |
-| [local_status.py](local_status.py) | Local preparation/activation records and recovery reasons; never live service health |
+| [config.py](config.py) | Validate operator configuration |
+| [state.py](state.py), [lifecycle.py](lifecycle.py) | The `sync` command: private state, lock, receipts and metadata candidate |
 | [refresh_policy.py](refresh_policy.py) | Refresh change limits, diff review and busy receipts shared by both runtimes |
 | [metadata/](metadata/sync.py) | Public source acquisition, bounded sync and metadata cache |
 | [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |
 | [metadata/storage.py](metadata/storage.py) | Metadata/catalog private receipt IO, with the existing 4 MiB record limit and `SyncError` contract |
 | [catalog/](catalog/existing_service.py) | Build a catalog on k3s: writing documents, copying vectors, checking the index and its query account |
-| [deployment/](deployment/k3s_assets.py) | Images, k3s settings and refreshes, public entry and office HTTPS |
-| [images/](deployment/images/staging.py) | Product image staging, controlled builds and completed source/image evidence; shared COPY/source contracts remain in source_bundle.py |
-| [frontend/](deployment/frontend/policy.py) | CPU development website admission, trace mounts and health check |
-| [office_edge.py](deployment/office_edge.py), [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener verification, maintenance, configuration and reverse transport |
+| [deployment/](deployment/k3s_assets.py) | k3s settings and refreshes, public entry and office HTTPS |
+| [frontend/](deployment/frontend/health.py) | Website health check of the host heartbeat |
+| [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener configuration and reverse transport |
 | [edge_tls_assets.py](deployment/edge_tls_assets.py) | Shared mTLS settings for the k3s origin and office VM listener |
-| [deployment/runtime_docker.py](deployment/runtime_docker.py) | Shared local Docker client with fixed CLI environment and bounded calls |
-| [deployment/images/authority.py](deployment/images/authority.py) | Read and authenticate completed source/image evidence against the caller's source plan; no runtime mutation or GPU/model policy |
 | [public_entry/profile.py](deployment/public_entry/profile.py) | Validated input for the k3s public ingress assets |
 | [shared/](shared/private_io.py) | Private IO, bounded HTTP/JSON, process-pipe capture, source identity and runtime probes |
 
@@ -44,16 +40,13 @@ repository and invokes `main`.
 | Chart seed Job with `depositarai stage-catalog --existing-service …` | [cli.py](cli.py) dispatches to [catalog/existing_service.py](catalog/existing_service.py) and the shared writer |
 
 The preflight still reads Kubernetes, Docker and host ownership evidence.
-The Docker evidence covers foreign workloads while the runtimes coexist.
-The catalog path still imports mixed modules required by the pinned recipe,
-including the existing model-volume module. Its Docker probe loads when
-the legacy volume operation calls it.
+The Docker evidence covers other workloads on the same host.
 
 The k3s notice continues to use the shared record validation in
 [site_notice.py](../web/site_notice.py).
 
 The [checkout dependency tests][entrypoint-check] follow the imports of these
-entry points and fail if one reaches the old Docker operator modules. A short
+entry points and fail if one reaches a module for operator commands. A short
 list in the test names the few imports that are still allowed.
 
 [entrypoint-check]: ../../tests/deployment/test_product_module_boundaries.py
@@ -74,16 +67,11 @@ compatibility when changing them; do not relabel retained data as a new app vers
 
 [bounded_process.py](shared/bounded_process.py) captures both pipes of an already
 created process, enforces their combined byte cap and performs process-group
-cleanup even if selector creation or closing fails. `images.build._run` and
-`source_bundle._runner` retain process creation, environment/umask and final-wait
-error handling; workflow budgets stay with their callers. API workers keep their
+cleanup even if selector creation or closing fails. Its callers create the
+process, choose its environment and handle its exit. API workers keep their
 separate subprocess contract.
-`runtime_docker.Docker` owns the shared runtime client. Release, gateway and
-inference controllers use this client while retaining their own authority rules.
-`images.authority.read_completed_images` reads source-bound staging/build receipts;
-reading them does not prove that a deployment is running or healthy.
-Metadata receipt IO belongs to storage; product-state schemas and image receipt
-rules retain their own domains. Use these owners directly when updating callers,
+Metadata receipt IO belongs to storage; product-state schemas retain their
+own domain. Use these owners directly when updating callers,
 rather than adding aliases for retired paths or test patches.
 
 The package initializer contains documentation only. Import configuration from
@@ -97,15 +85,12 @@ File and package names follow the [naming rules](../../STYLE.md#file-and-directo
 
 Tests are split into [operations](../../tests/operations/),
 [catalog](../../tests/catalog/) and [deployment](../../tests/deployment/)
-policy/failure cases. [tests/integration/](../../tests/integration/) covers rendered
-Compose and isolated real OSS bootstrap, update and manual rollback. Use existing
-gates from [CI](../../.github/workflows/ci.yml); unit receipts alone do not prove a
+policy/failure cases. [tests/integration/](../../tests/integration/) runs the real
+OSS services in isolated containers. Use existing gates from [CI](../../.github/workflows/ci.yml); unit receipts alone do not prove a
 live deployment is healthy.
 Public-entry unit tests mirror the source domain in
 [deployment/public_entry/](../../tests/deployment/public_entry/); real OSS
 cases live in [integration/public_entry/](../../tests/integration/public_entry/).
-Standalone frontend unit tests live in
-[deployment/frontend/](../../tests/deployment/frontend/).
 
 Follow [private runtime](../../docs/development/PRIVATE_RUNTIME.md),
 [catalog reuse](../../docs/development/CATALOG_CACHE.md),

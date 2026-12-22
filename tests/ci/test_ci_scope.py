@@ -545,7 +545,6 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             "core-host": "HOST_RESULT",
             "core-host-api": "HOST_API_RESULT",
             "core-host-contracts": "HOST_CONTRACTS_RESULT",
-            "core-host-docker": "HOST_DOCKER_RESULT",
             "core-api": "API_RESULT",
             "web-static": "WEB_STATIC_RESULT",
             "image-policy": "IMAGE_POLICY_RESULT",

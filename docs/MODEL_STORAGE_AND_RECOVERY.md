@@ -75,9 +75,9 @@ private directories without starting Ollama or using a GPU.
 
 | Role | Ollama model | Predeployment checks |
 |---|---|---|
-| Scope | `ministral-3:ac8-r16-q4-k-m` | Import the local GGUF, then run `copy` and `doctor --deep`. |
-| Planner | `gpt-oss:20b` | `fetch`, `copy`, and `doctor --deep` |
-| Embedding | `embeddinggemma-2:270m-q8-local` | Import from the local GGUF and run `doctor --deep`. |
+| Scope | `ministral-3:ac8-r16-q4-k-m` | Import the local GGUF, then run `copy` and `verify`. |
+| Planner | `gpt-oss:20b` | `fetch`, `copy`, and `verify` |
+| Embedding | `embeddinggemma-2:270m-q8-local` | Import from the local GGUF. `fetch` checks every file. |
 
 Upstream tags such as `gpt-oss:20b` can move. This checkout uses the original
 manifests in `deploy/models/ollama/` and checks their SHA-256 against the
@@ -106,8 +106,7 @@ parameters, and writes the same manifest at both the old and new Ollama
 manifest paths.
 
 Set `ollama_download_root`, `api_model_root`, and `embedding_model_root` to
-absolute paths. The latter two must match the product configuration.
-`api_model_root` must be absent, and its parent must be a private directory
+absolute paths. `api_model_root` must be absent, and its parent must be a private directory
 owned by the operator with mode `0700`. For initial setup, create the two
 separate directories shown here, then run the commands in order.
 
@@ -127,7 +126,7 @@ If a download is interrupted, rerun its `fetch` in the same directory.
 It skips blobs that verify successfully and downloads incomplete blobs from
 the beginning. In a manually prepared cache, the operator must own every
 existing directory under `blobs` and `manifests`, with mode `0700`.
-`fetch` checks these permissions before writing, even if `doctor` passed.
+`fetch` checks these permissions before writing.
 For `model_destination_directory_unsafe`, check the directory permissions.
 If another operation uses the cache, copy it to a new private directory,
 correct the copy, and rerun `fetch`. If a file already has the wrong size or
@@ -136,10 +135,23 @@ directory. If the official Registry cannot supply a pinned digest or a
 returned blob fails verification, stop preparation and retain the error.
 
 `copy` copies scope and planner files into the new API cache and creates
-`verified-models.json` for `verify`. Use the embedding import directory
-directly. After preparing the reranker below, run
-`python3 scripts/depositarai.py --config "$product_config" doctor --deep`
-to check all three model directories in the product configuration.
+`verified-models.json` for `verify`, which reads every file again. Use the
+embedding import directory directly. Rerun its `fetch` to check it again.
+
+To check an Ollama model folder that is already on a volume, set `model_root`
+to it. The command reads every file that a model manifest names. It prints
+nothing if all of them are there and intact.
+
+```bash
+(set -o pipefail
+  cd "$model_root/blobs" &&
+  find ../manifests -type f -exec jq -r '(.config, .layers[]).digest' {} + |
+  sort -u | sed 's/^sha256:\(.*\)$/\1  sha256-\1/' |
+  sha256sum --check --quiet)
+```
+
+The Ollama pods also compare the model's manifest with its pinned SHA-256
+before they become ready.
 
 To evaluate C1, import the verified C1 Q8_0 GGUF into a fresh cache directory
 with mode `0700`.
@@ -149,11 +161,10 @@ python3 -m scripts.prepare_search_models fetch --model-set embedding-c1 \
   --source "$c1_gguf" --destination "$c1_embedding_root"
 ```
 
-Point `embedding_model_root` in the source configuration to this directory,
-then run `sync-model-cache` using the
-[model volume preparation steps](guide/operations.md#local-model-volume).
-Use `model_digests` and `model_volume` from the receipt to write a separate
-target configuration. C1 and the original use the same model name, prompts,
+Give a test release this directory as its `embedding` model folder, and set
+`identity.embeddingManifest` to the SHA-256 of the C1 manifest. See the
+[Helm inputs](guide/operations.md#k3s-helm-inputs).
+C1 and the original use the same model name, prompts,
 and 768-dimensional vectors. The catalog recipe distinguishes them by
 Ollama manifest SHA-256.
 
@@ -162,8 +173,9 @@ Ollama manifest SHA-256.
 Download `config.json`, `llama_bidirectional_model.py`, `model.safetensors`,
 `special_tokens_map.json`, `tokenizer.json`, and `tokenizer_config.json`
 from the pinned Hugging Face revision in the table. Place them in a fresh
-`reranker_model_root` under their original filenames. Check the files against
-the upstream revision and run `doctor --deep` to check the product pin.
+directory under their original filenames. Check the files against the upstream
+revision. The reranker compares every file with the product pins when it starts.
+It does not start if one differs.
 `model.safetensors` is 2,471,649,792 bytes and has SHA-256 digest
 `7d60ff24db62fe6a639c4c6f4aeac3a3b32ed20939ab72a0be4b019c2219e5e0`.
 If a resumed download has the wrong digest, set it aside and download the

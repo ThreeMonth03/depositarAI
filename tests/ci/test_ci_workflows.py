@@ -1029,12 +1029,9 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         ci = workflow_job_steps("ci")
         for job in (
-            "core-host-docker",
-            *(
-                f"private-website-{suite}"
-                for suite, _ in WEBSITE_SUITES
-                if suite not in {"fixture", "browser"}
-            ),
+            f"private-website-{suite}"
+            for suite, _ in WEBSITE_SUITES
+            if suite not in {"fixture", "browser"}
         ):
             with self.subTest(job=job):
                 commands = [
@@ -1204,10 +1201,6 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         installer = 'bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"'
         engine = 'bash scripts/ci/install-test-engine.sh "$RUNNER_TEMP"'
         for job, gate in (
-            (
-                ci["core-host-docker"],
-                "bash scripts/ci/run-pytest.sh core-host-docker",
-            ),
             *(
                 (
                     ci[f"private-website-{suite}"],
@@ -1757,7 +1750,6 @@ STATIC_GATE_JOBS = (
     ("web-static", "WEB_STATIC"),
     ("image-policy", "IMAGE_POLICY"),
     ("k3s-offline", "K3S"),
-    ("core-host-docker", "HOST_DOCKER"),
 )
 
 
@@ -1820,7 +1812,7 @@ class CoreAggregateTests(unittest.TestCase):
         validate = self.jobs["validate"]
         self.assertIn(
             "needs: [lint, core-source, core-host, core-host-api, "
-            "core-host-contracts, core-host-docker, core-api, "
+            "core-host-contracts, core-api, "
             "web-static, image-policy, k3s-offline, python-coverage, "
             "prepare-ci-image]",
             validate,

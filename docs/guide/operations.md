@@ -1961,8 +1961,7 @@ reranker health 只能在 GPU 暖機成功後出現。記錄每張卡的 VRAM �
   `configz` 的 `containerLogMaxSize=10Mi` 與 `containerLogMaxFiles=3`。
   在隔離 namespace 以合成輸出超過 30 MiB，核對實際輪替與檔數，移除測試 Pod。
   繼續執行上節限定 namespace 的 archive 清除。閒置的現用 CRI 檔仍按大小輪替。
-- 保留復原用 Compose 的原始日誌策略與封存至 AC-5 退役。Office listener
-  的輪替另依 #714 驗收。依 [來源與應用程式保存期限](#source-data-expiry)
+- Office listener 的輪替另依 #714 驗收。依 [來源與應用程式保存期限](#source-data-expiry)
   核對 k3s Redis rewrite。啟用搜尋紀錄前，執行
   [k3s 搜尋紀錄保存檢查](#k3s-trace-retention)。
 - Collector 沿用 [#833 觀測資料保存規則](#observability-retention)。節點來源
@@ -2054,20 +2053,13 @@ and require its mount before starting the refresh service.
 k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步驟](#k3s-admin-steps)
 準備，站台輸入依 [Helm 與隔離資源](#k3s-helm-inputs)提供。
 
-產品 CLI 是 `scripts/depositarai.py`。它在主機上提供 `status`、`doctor`、心跳、
-站台公告與索引憑證等命令，也負責離線的 metadata 同步及模型 volume 同步。這些命令多半讀取一份私有產品設定，執行前先備妥下列條件：
+產品 CLI 是 `scripts/depositarai.py`。它提供心跳、站台公告、索引憑證與資源摘要等命令，
+也負責離線的 metadata 同步。`sync` 與 `heartbeat` 讀取一份私有產品設定，執行前先備妥下列條件：
 
 - CLI 使用主機的 Python。請使用 Python 3.13，並以 `python3 --version` 確認下列
   指令使用的版本。若預設 `python3` 是舊版，可將範例中的 `python3` 換成已驗證的直譯器
   絕對路徑。Python 3.9 上的 `product_operation_failed` 搭配 `TypeError` 時，先確認
   直譯器版本。隔離演練也須確認其實際執行檔及標準函式庫來自獨立的環境。
-- `doctor` 仍會檢查本機 Docker、Compose 2.38.0 以上及 NVIDIA container runtime。
-  操作帳號須能使用 Docker，並用 `docker compose version` 核對版本。
-- 依[模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)
-  準備專用模型目錄。主機檔案系統要容納下載暫存、模型副本與 metadata；Docker daemon
-  的本機檔案系統另外要容納映像與索引。兩處都要確認操作者的配額及可用空間。
-  共用儲存回報的可用空間不代表個人配額。空間不足時，在可持久保留且由本機 Docker
-  daemon 看得到的儲存新建私有目錄，再用新路徑製作設定。
 - 使用已提交且沒有未提交修改的 checkout；整個準備流程使用同一版本與設定。
 
 從 `deploy/env/product.example.json` 複製設定到 Git 外，替換所有路徑與 GPU UUID，
@@ -2082,12 +2074,9 @@ k3s 站台不使用 Docker Compose。主機由管理者依[需要管理者的步
 `product_state_configuration_mismatch`。需要變更時，保留原設定及收據，改用新的私有
 `state_root`。已核對的 metadata 快照可用 `sync --snapshot` 離線匯入。
 
-備妥模型後，`doctor` 核對主機、儲存與模型條件，`--deep` 另外讀取大型模型的 SHA256。
-Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的容器。
-若主機限制建立或啟動容器，執行前先取得運行這些探針的權限。
-回報 `blocked` 時，先修正列出的條件；它不會代為下載模型或調整主機設定。
-`state_root` 可使用 NFS 等網路檔案系統。`doctor` 在 `state_storage` 檢查回報
-`state_storage_network_filesystem` 警告，其他檢查通過時整體仍為 `ok`。
+`sync` 不讀取模型。模型檔案的核對指令見
+[模型取得](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/MODEL_STORAGE_AND_RECOVERY.md#obtain-models)。
+`state_root` 可使用 NFS 等網路檔案系統。
 建議將 state 放在本機持久儲存，避免網路延遲或中斷拖慢操作，以及遇到檔案鎖定
 或收據寫入失敗。
 
@@ -2107,31 +2096,21 @@ Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的
 
 ### 持久化用量
 
-以同一份產品設定執行 `doctor`，在 `persistent_usage` 查看每類資料的
-`used_bytes`、`limit_bytes` 和 `remaining_ratio`。剩餘比例從 1 到 0。
-超過上限的 80% 時回報 `warning`，超過 95% 時回報 `blocked`。
-配置了 native 公開入口或私有 trace 時，也會檢查它們的目錄。公開入口和產品
-可以使用不同的 state root。每類用量掃描各有 5 秒時限。遇到
-`persistent_usage_unavailable`，其他類別的結果仍會顯示。先確認該儲存可讀且回應
-正常，再重跑 `doctor`。
+To see how much space the data uses, run these commands as root on the k3s
+host. Set `data_path` to the local folder of the volume.
 
-| 資料 | 上限 | 容量不足時 |
+```sh
+du -sh "$data_path"
+df -h "$data_path"
+```
+
+| Data | Limit | What happens when it is full |
 |---|---:|---|
-| 公開額度 Redis AOF、RDB 與重寫遺留檔 | 512 MiB 啟動及重寫預算，每檔 112 MiB 上限 | 舊資料與重寫所需空間超過預算時拒絕啟動。AOF 無法繼續寫入時，公開額度檢查拒絕新請求。 |
-| 共用 session Redis AOF、RDB 與重寫暫存 | 512 MiB 維運預算 | 檢查自動重寫與剩餘磁碟空間，安排維護。 |
-| 模型快取的已發布世代與同步暫存 | 64 GiB 維運預算 | 檢查容器引用與回退需求，安排清理。 |
-| 舊版 Anubis 挑戰資料庫 | 256 MiB | 新版使用記憶體。確認新入口啟用後，依[資料退役流程](#source-data-expiry)刪除舊資料庫。 |
-| 公開入口版本封存 | 64 MiB | 拒絕建立新封存，現役入口繼續運行。 |
-| 公開入口準備暫存 | 16 MiB | 拒絕新的準備。 |
-| 公開入口模式歷史、首次準備暫存 | 各 4 MiB | 進入維護前須同時容納本次和恢復紀錄。退出維護如需騰出空間，會先保留現役及上一筆紀錄並清理其餘歷史。 |
-| 現役操作收據、同步失敗附檔與中斷留下的寫入暫存 | 16 MiB，最多 128 份操作收據 | 拒絕開立新收據，預留當次收據完成所需的容量。 |
-| 退役狀態與收據 | 512 MiB | 拒絕新的本機封存，保留既有收據。 |
-| 同意式私有 trace | 100 MiB | 停止新增 trace，搜尋仍可使用。 |
-
-共用 session Redis 與模型快取的預算用於 `doctor` 告警。需要強制限制時，
-配置獨立儲存的檔案系統配額。對本機目錄型模型快取，`doctor` 盤點目前
-設定所指世代的同層世代及未完成的同步目錄。對 Docker model volume，
-它合計本機 Docker daemon 上的產品模型世代及 staging volumes。
+| Quota Redis: AOF, RDB and files left by a rewrite | 512 MiB to start and rewrite, 112 MiB for each file | Redis refuses to start if the old data and a rewrite don't fit. If it can't write the AOF, the quota check refuses new requests. |
+| Session Redis: AOF, RDB and rewrite files | 512 MiB (a guideline, nothing enforces it) | Check the automatic rewrite and the free disk space, and plan maintenance. |
+| Model cache | 64 GiB | The [preflight](#k3s-preflight) refuses a copy above 95% and warns above 80%. |
+| Receipts of `sync` in `state_root` | 16 MiB and 128 receipts | `sync` stops with `product_operation_failed` and the `error_type` `ValueError`. Other faults give the same output, so count the `op-*` files in `state_root`. |
+| Private search traces | 100 MiB | New traces stop. Search still works. |
 
 入口 Redis 維持同步 AOF 和自動重寫。重寫至少等到 AOF 合計 64 MiB，
 且相對上次重寫後增加 100%。啟動預算計入現有檔案、現役增量檔剩餘空間、
@@ -2146,77 +2125,8 @@ Docker 儲存探針和 `model_volume` 驗證會建立、啟動並清除短暫的
 base 大小及尖峰流量更新估算，並確認檔案系統有足夠可用空間。
 
 若舊檔超過啟動預算，安排維護並在隔離的私人儲存上重寫 Redis 備份副本。
-核對計數和到期時間，在入口停止時還原整組資料。Anubis 則應在停止後壓縮
-或依站台保留政策退役舊資料庫。
-保留可回復的副本在有獨立容量配額的私人備份。請勿移除使用中的 Redis segment、
-Anubis 資料庫、模式選擇或目前與上一版所用的入口封存。
-
-退役儲存接近上限時，將已封存且無需留在本機供回復的資料移往私人備份，
-保留現役及未完成的資料。
-
-### Docker 網段容量
-
-`doctor` reports how many Docker network blocks are free on this host. In
-`network_pools`, `docker_default` covers Docker's own ranges. `product` covers the
-range in `DEPOSITARAI_NETWORK_POOL`, a private IPv4 block from /16 to /28. No
-command creates a network from that range any more.
-
-The count leaves out blocks that a Docker network, a host route or the public
-entry already uses. Run `doctor` on the Linux host that runs Docker. It needs the
-`ip` command.
-
-| Code | Meaning |
-|---|---|
-| `network_pool_low_capacity` | A range has no free block left. |
-| `network_pool_invalid` | `DEPOSITARAI_NETWORK_POOL` isn't valid, or it overlaps a Docker range. |
-| `network_pool_inventory_failed` | `doctor` couldn't read the Docker networks or the host routes. |
-
-<a id="local-model-volume"></a>
-
-### 預先同步模型到本機 Docker volume
-
-當操作帳號可寫的目錄都在 NFS 時，讓同一台主機的 Docker daemon 把模型快取
-存入本機持久儲存。先以操作帳號確認 `docker version`、`docker compose version`、
-`docker info --format '{{.DockerRootDir}}'`，再對回報的資料目錄執行
-`findmnt -T` 與 `df -h`。若快取與來源不同，請預留兩份新模型和全部舊快取的空間。
-
-保留原設定和原模型。將以下路徑換成實際值，在同一個 Bash shell 貼上。checkout
-使用已提交的乾淨版本，設定檔設為 0600。先設定現役及目標的設定路徑
-`product_config`、`volume_config`，以及 checkout 路徑 `volume_source`。
-
-```sh
-product_cli() (
-  source_dir=$1
-  config_file=$2
-  shift 2
-  cd "$source_dir" && python3 -I -S -B scripts/depositarai.py --config "$config_file" "$@"
-)
-probe_image=$(cd "$volume_source" && python3 -B -c 'from search.operations.doctor import PROBE_IMAGE; print(PROBE_IMAGE)')
-docker pull "$probe_image"
-umask 077
-sync_report=$(mktemp)
-product_cli "$volume_source" "$product_config" sync-model-cache > "$sync_report" &&
-jq -e --slurpfile cache "$sync_report" '
-  del(.api_model_root, .embedding_model_root, .reranker_model_root)
-  | . + ($cache[0] | {model_volume, model_digests})
-  | select(.model_volume | type == "string")
-' "$product_config" > "$volume_config"
-```
-
-同步成功回報 `published` 或 `reused`。來源列舉、雜湊及兩段複製共用 30 分鐘。
-遇到 `product_model_source_timeout` 時，等來源恢復後重跑同步。若回報
-`product_model_cache_busy`，等同一操作帳號的同步完成後再試。暫存與發布前都會依
-剩餘的待複製量檢查 Docker volume 的可用空間，並保留至少 1 GiB。遇到
-`product_model_volume_insufficient_space` 時，釋放 Docker 資料磁碟空間再重試。
-已核對的檔案會重用，未完成的檔案從暫存位置接續。若回報
-`product_model_cache_file_digest_mismatch`，先核對來源內容再重跑。
-同步不切換產品 marker。正式 volume 使用內容 digest 命名，啟動及封存時核對 label、
-manifest、檔案清單、大小、權限與封存時的檔案身分。保留舊 volume，由操作人員逐一
-確認沒有容器引用後才清理。
-
-舊設定的目錄路徑格式仍可使用。已有本機目錄快取時，可用
-`sync-model-cache --destination "$cache_dir"` 修復舊快取。若舊設定已有
-`model_digests`，同步要求 digest 完全相同。
+核對計數和到期時間，在入口停止時還原整組資料。
+保留可回復的副本在有獨立容量配額的私人備份。請勿移除使用中的 Redis segment。
 
 ## 站台資料的保存與接續
 
@@ -2717,32 +2627,48 @@ Uvicorn listener 容量。若是 native gateway 的 BFF 授權子請求遇到 50
 
 ### 檢查入口憑證到期
 
-`doctor` 在 `checks` 的 `tls_expiry` 項目列出憑證，`status` 直接回傳
-`tls_expiry` 清單。每項包含角色、UTC 到期時間及剩餘整天數。以實際剩餘時間
-判斷，超過 7 天且在 21 天內為 `warning`，7 天內（含 7 天）或已到期為
-`error`。清單逐張列出 bundle 內的憑證。若材料缺失、無法讀取或格式錯誤，
-對應角色會顯示固定診斷碼，到期時間與天數留空。`doctor` 的 TLS 檢查有
-`error` 時會回傳非零結束碼。`status` 的結束碼沿用本機狀態檢查。
+Run both checks. Each one reports an error when an expected file is missing.
 
-在產品主機上執行 `python3 scripts/depositarai.py --config "$product_config" status`
-盤點本機 native 入口的公憑證。叢集內的 origin 憑證依 [k3s TLS 檢查](#k3s-internal-tls)盤點。若使用辦公室 VM，將 VM 現役的
-`server.crt`、`client.crt`、`origin-ca.crt`，以及現役的辦公室入口 CA
-和 VM 用戶端 CA 公憑證（分別命名為 `office-ca.crt` 與 `vm-ca.crt`）
-存入一個私人目錄。
-請在每次輪替後更新副本。未提供副本時，需要 VM 材料的角色會回報
-`tls_vm_inventory_unavailable`。
+**On the office VM.** Set `EDGE_TLS_VM_DIR` to the certificate folder that the
+deployment uses. The folder must also have `office-ca.crt`, the certificate of
+the CA that signed the VM's server certificate. Replace it after a rotation.
+Never copy the CA's private key.
 
 ```sh
-python3 scripts/depositarai.py --config "$product_config" status \
-  --vm-tls-dir "$vm_public_certs"
-python3 scripts/depositarai.py --config "$product_config" doctor \
-  --vm-tls-dir "$vm_public_certs"
+python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 ```
 
-使用私鑰的角色會在同一筆憑證資料列顯示 `key_status` 和 `key_code`。
-盤點只檢查檔案中繼資料。私鑰必須在目前世代中與憑證同目錄，由執行盤點的操作帳號
-擁有，且為沒有其他硬連結的一般檔案。路徑各層須為實際目錄，檔案權限為
-`0600` 或更嚴格。CA 信任套件只列公憑證。
+It prints one row for each certificate, with the expiry time in UTC and the
+full days left. A bundle has one row for each certificate in it. `status` is
+`warning` when 21 days or less are left. It is `error` at 7 days or less, and
+when a file is missing or can't be read. The command exits with 1 if any row is
+an `error`.
+
+**In the cluster.** Run this on the operator host. Set `release` and
+`namespace` to the Helm release and the namespace of the site.
+
+```sh
+manifest=$(mktemp)
+helm get manifest "$release" --namespace "$namespace" > "$manifest" &&
+python3 -B -m search.operations.deployment.k3s_preflight \
+  --release-tls "$manifest" --kubeconfig "$KUBECONFIG" --namespace "$namespace"
+rm -- "$manifest"
+```
+
+It checks every certificate that the installed release uses, including
+`vm-ca.crt`, `public-edge.pem`, `public-entry.pem` and `ca.pem`. `findings`
+lists each certificate with 30 days or less left. `status` is `blocked` at 14
+days or less, and when one of these files is missing or can't be read. Every
+[release](#k3s-release-transaction) runs the same check first. Between releases,
+Grafana warns at 30 and at 7 days about the Secrets in
+`productHealth.secretNames`.
+
+Certificates that need a private key also have a `key_status` and a `key_code`.
+The command looks at the key file's owner, mode and links. It doesn't open the
+key. The key must be in the same folder as its certificate and belong to the
+account that runs the command, with mode `0600` or stricter. It must be a
+regular file with no other hard links, and no folder in its path may be a
+symbolic link.
 
 | `key_code` | 處理方式 |
 | --- | --- |
@@ -2753,24 +2679,13 @@ python3 scripts/depositarai.py --config "$product_config" doctor \
 | `tls_key_unsafe_mode` | 確認檔案與世代正確後，用 `chmod 600` 收緊私鑰權限。 |
 | `tls_key_generation_mismatch` | 檔案有多個硬連結。從受保護的備份還原該世代專用的配對私鑰，或輪替完整世代。 |
 | `tls_key_inventory_missing`、`tls_key_inventory_invalid`、`tls_key_unreadable` | 核對現役世代的選擇紀錄及路徑，確認操作帳號可查詢該目錄與檔案的中繼資料。 |
-| `tls_key_vm_unavailable` | VM 公憑證副本只提供到期資訊。到 VM 上用原操作帳號盤點現役私鑰。 |
-
-在 VM 上將 `EDGE_TLS_VM_DIR` 設成部署時使用的世代目錄，執行本機盤點。
-若 VM 材料與產品設定原本就在同一主機，也可在 `doctor` 或 `status` 使用
-`--vm-local-tls-dir` 傳入該世代目錄。仍可用 `--vm-tls-dir` 提供辦公室入口 CA
-和 VM 用戶端 CA 公憑證。私鑰留在部署主機。
-
-```sh
-python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
-```
 
 若 VM 路徑使用 `current` 選擇世代，盤點從其同層的 `generation-*` 實際目錄
 檢查憑證與私鑰。中繼資料能確認檔案位置、連結與權限，金鑰配對由正常的 TLS
 部署驗證確認。
 
-看到即將到期的警告時，安排維護時段，依角色準備新的憑證與回退材料。
-`native_*` 走[輪替 native 入口憑證](#rotate-native-entry-tls)的停用、準備和重啟流程。
-`vm_*` 走[辦公室入口憑證輪替](#rotate-office-edge-tls)。
+看到即將到期的警告時，安排維護時段，準備新的憑證與回退材料，依
+[辦公室入口憑證輪替](#rotate-office-edge-tls)更換。
 叢集內的 origin 憑證依 [k3s TLS 檢查](#k3s-internal-tls)盤點與輪替。
 完成後驗證 `/healthz`，並重新盤點到期時間。
 
@@ -2853,7 +2768,7 @@ bash scripts/generate-edge-tls-test-certs.sh "$edge_certs" "$office_dns" "$origi
 
 主機操作帳號使用 `origin/`（伺服器憑證及私鑰、VM client CA 公憑證）。VM
 操作帳號使用 `vm/`（辦公室伺服器憑證及私鑰、VM 用戶端憑證及私鑰、origin CA
-公憑證）。驗收客戶端信任 `probe/office-ca.crt`。透過核准的私密管道傳遞材料，
+公憑證、辦公室 CA 公憑證）。驗收客戶端信任 `probe/office-ca.crt`。透過核准的私密管道傳遞材料，
 目錄設 0700、檔案設 0600。各 CA 簽發私鑰留在簽發端，`probe/` 的其他測試
 材料也不傳給正式代理。正式輪替使用獨立 CA 及符合 SNI 的 DNS SAN。
 
@@ -2914,6 +2829,10 @@ HTTPS 回應維護狀態，並在產品主機完成適用的重建後保存期�
 在 VM 的 Bash 工作階段先定義下列函式，供部署、傳輸切換及回退使用。啟動前先在
 目標世代寫入維護標記。Compose 啟動與保存期限檢查都成功後才移除標記。若任一步驟
 失敗，先排除原因，再用同一世代重試。
+
+停止現役代理前，先確認它回應維護頁。在現役世代目錄寫入內容為 `unknown` 的 `maintenance`
+檔，再執行 `curl --cacert "$office_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/" | grep -Eic '^HTTP/[0-9.]+ 503|^X-DepositAR-Maintenance: planned'`。
+輸出 `2` 才停止代理，代表回應是 503，而且標頭有 `X-DepositAR-Maintenance: planned`。若是其他數字，刪除 `maintenance` 檔恢復服務並排除原因。
 
 ```bash
 office_vm_direct_compose() {
@@ -3246,7 +3165,7 @@ VM 憑證私鑰才能通過主機驗證。
    systemctl --user daemon-reload
    ```
 
-   進入維護窗口後，先在 VM 用原本的 Compose 檔與原世代停止現役代理。若原本是
+   進入維護窗口後，先確認現役代理[回應維護頁](#office-vm-start-gate)，再於 VM 用原本的 Compose 檔與原世代停止它。若原本是
    直連，執行 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge`。
    若是原先手動轉送的入口，沿用其部署時的停止命令並保留設定。核對 k3s loopback listener 後，在主機啟動反向轉送服務。
 
@@ -3279,7 +3198,7 @@ VM 憑證私鑰才能通過主機驗證。
 #### 切換或回退辦公室入口的傳輸模式
 
 保留直連與反向模式的 VM 世代目錄。切換前依 [k3s office mTLS 驗證](#k3s-office-mtls-preflight)
-核對目的 listener、來源及憑證。進入維護後使用目標世代與對應的 Compose 設定，
+核對目的 listener、來源及憑證。確認現役代理[回應維護頁](#office-vm-start-gate)後停止它，再使用目標世代與對應的 Compose 設定，
 沿用 [VM 啟動及保存期限檢查](#office-vm-start-gate)。反向模式先核對 VM loopback
 轉送。切換或回退後依[辦公室入口驗收](#office-entry-smoke)驗證 HTTPS、搜尋與配額。
 
@@ -3339,8 +3258,7 @@ Healthchecks 收到失敗、太久沒收到回報，或恢復正常時，都會�
    自管服務則在此欄位填入其允許的完整 DNS 名稱。
 3. 將產品設定複製成 Git 外的 0600 檔案，保留相同的 `state_root` 與
    `native_public_entry`，再加入 `heartbeat`。將 `heartbeat_config` 指向此檔，
-   專供 `heartbeat` 和 `doctor --heartbeat-only` 使用。這兩個入口不開啟產品 state
-   marker。原設定繼續供部署與恢復使用，以免變更已初始化的設定身分。
+   專供 `heartbeat` 使用。它不開啟產品 state marker。原設定繼續供部署與恢復使用，以免變更已初始化的設定身分。
    下例啟用心跳，`host` 是主機的 timer，`office_vm` 是 VM 的 timer。
    `urls_file` 可使用絕對路徑或 `~/`。各檢查的 `timeout_seconds` 至少為 5，
    須小於各自的週期。`name` 對應 Healthchecks 的顯示名稱及本機 systemd 描述，
@@ -3369,12 +3287,12 @@ VM 從產品的 `native_public_entry` 取得 `public_origin`。確認 VM 能解�
 以 `--office-ca "$office_ca"` 提供 CA 公開憑證。使用系統受信任的憑證時省略此參數。
 
 ```sh
-python3 scripts/depositarai.py --config "$heartbeat_config" doctor --heartbeat-only
+python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat status
 python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat install-host
 python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat install-office-vm \
   --ssh-target "$office_ssh" --office-ca "$office_ca"
-python3 scripts/depositarai.py --config "$heartbeat_config" doctor --heartbeat-only \
-  --heartbeat-office-ssh "$office_ssh"
+python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat status \
+  --ssh-target "$office_ssh"
 ```
 
 主機只送出結果，不保存紀錄。VM 會收到探測程式、探測設定及自己的 Ping URL。檔案設為 0600，位於該帳號的
@@ -3436,10 +3354,10 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
 | `delivery: response_rejected` | 服務回覆缺少 `OK` 確認。核對檢查是否有效、是否已超過服務的頻率上限。 |
 | `heartbeat_state_unavailable` | VM 的狀態目錄故障，本次沒有檢查網站。檢查路徑、擁有者、0700 權限與可寫性。安全重建目錄後會恢復探測。 |
 | `heartbeat_busy` | VM 已有執行中的檢查，本次略過。 |
-| `no_receipt` 或 `receipt_unavailable` | 核對 VM 的排程、操作帳號與私有 state。要讀取 VM 的紀錄，使用上面的 SSH 版 `doctor`；預設的 `doctor` 只顯示 `remote`。 |
+| `no_receipt` 或 `receipt_unavailable` | 核對 VM 的排程、操作帳號與私有 state。要讀取 VM 的紀錄，使用上面加上 `--ssh-target` 的 `heartbeat status`；不加時只顯示 `remote`。 |
 | Healthchecks 顯示失聯 | 確認 timer 是否在跑、主機或 VM 是否離線，以及該端能否出站。若只有 `depositar-office-vm` 失聯，先檢查 VM；兩個都失聯時，也要檢查外部網路。 |
 
-SSH 版 `doctor` 以 UTC 顯示 VM 最後一次成功送達的結果和時間，以及最近一次投遞嘗試。
+加上 `--ssh-target` 的 `heartbeat status` 以 UTC 顯示 VM 最後一次成功送達的結果和時間，以及最近一次投遞嘗試。
 主機每次送出的結果用 `journalctl --user -u depositarai-heartbeat-host.service` 查看。
 心跳 payload 與 VM 的投遞紀錄只保存固定狀態和診斷代碼所需的資訊。要核對
 Healthchecks 的通知與收件人，使用維護者帳號在服務網頁檢查。
@@ -3456,8 +3374,14 @@ Each scheduled refresh writes its result to
 `/var/lib/depositarai-refresh-status/last-run.json`. The host heartbeat reads
 that file on every run and reports to the refresh check.
 
-**Find the cause.** Run `doctor --heartbeat-only` as the heartbeat account. The
-`refresh` field shows one of these codes:
+**Find the cause.** Run this as the heartbeat account, with the
+`heartbeat_config` of the [setup](#external-heartbeat):
+
+```sh
+python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat status
+```
+
+`heartbeat.refresh` in the output shows one of these codes:
 
 | Code | What it means | What to do |
 | --- | --- | --- |
@@ -3516,36 +3440,33 @@ A heartbeat checkout from before this alert rejects a URL file that contains
 
 ## 失敗時先看什麼
 
-1. 停止提交後續變更，保留 stderr、使用的 Git revision、私有設定與 state。
-2. 先執行下列本地查詢；它不呼叫 Docker、GPU 或線上服務。
+1. Stop making changes. Keep the error output, the Git revision, the private
+   configuration and the `state_root` folder.
+2. Check that the site itself is fine:
 
    ```sh
-   python3 scripts/depositarai.py --config "$product_config" status
+   cat /var/lib/depositarai-refresh-status/last-run.json
+   kubectl --namespace "$SITE_NAMESPACE" get pods
    ```
 
-3. 核對 `operations` 與 `recovery_reasons`。有 `started` 收據時，同一 state 的產品
-   變更命令都會拒絕；已捕捉的 `failed` 則須依各步驟的
-   native 證據判斷。先依[故障診斷與人工停用](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#故障診斷與人工停用)
-   選擇 checkpoint 續跑、匯入 inventory 核對或人工診斷，不刪狀態後重試。
+   The first command shows how the last nightly refresh ended. If it failed,
+   go to [Nightly refresh alert](#refresh-alert). In the second list, every pod
+   should be `Running` and ready, except those of finished Jobs. If one isn't,
+   go to [站台回復與交接](#k3s-recovery).
+3. Look up the `error_code` from the error output in the
+   [exit codes](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#退出碼與故障處理).
 
-`status` 區分 catalog 準備（`staged`）、部分應用準備（`partially_prepared`）、
-本地啟用已記錄（`active_recorded`）及需要診斷的失敗或中斷（`recovery_required`）。
-`active_release` 只顯示核對過的本地啟用身分；`runtime_verified` 一律為 `false`，
-不代表網頁或模型健康。沒有本地啟用身分也不表示服務一定停止。
-
-若啟用已發布指標，之後卻無法補寫完成收據，錯誤會保留 `active_changed=true`
-並要求恢復診斷；若無法確定指標是否發布，則為 `active_changed=null`。兩種情況都
-須核對實際路由；missing pointer 或 `active_changed=false` 也不表示沒有流量。
+If `sync` stops with `product_operation_recovery_required`, an earlier `sync`
+was interrupted. Its receipt is an `op-*.json` file in `state_root` with the
+status `started`. Don't edit or delete the receipt. Keep the folder, set
+`state_root` in a copy of the configuration to a new folder, and run `sync`
+again. The live site doesn't use this folder.
 
 容器或主機重新啟動後，依[站台回復與交接](#k3s-recovery)操作。從核准的
 kubeconfig 確認節點 Ready，核對工作負載就緒、Redis 與索引 claims 仍綁定原卷。
 依[現役身分](#k3s-serving-identity)讀回 Service selector、catalog 和具認證的
 readiness，確認辦公室搜尋與兩條心跳後才恢復排程。若有 pending，依
 [catalog promotion 復原](#k3s-catalog-recovery)處理。
-
-若 CLI 回報 Docker client 錯誤碼，依
-[錯誤碼說明](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#共用-docker-client-錯誤碼)
-定位失敗類別；服務狀態與恢復方式仍須依 state、操作收據及現場檢查判斷。
 
 查詢參數時使用 `python3 scripts/depositarai.py --help` 或子命令的 `--help`。
 使用搜尋介面請看[搜尋使用說明](using-search.md)；調整程式與文件請看[開發與文件](development.md)。

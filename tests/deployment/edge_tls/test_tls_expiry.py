@@ -1,4 +1,4 @@
-"""Exercise TLS inventory and both operator commands with local fixtures."""
+"""Exercise the office VM certificate inventory with local fixtures."""
 
 import io
 import json
@@ -8,29 +8,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from search.operations import cli, config, doctor, state
 from search.operations.deployment import tls, tls_expiry
-from tests.support.product_config import product
 
-NATIVE_ROLES = {
-    "native_public_edge",
-    "native_public_entry",
-    "native_gateway",
-    "native_ca",
-}
-VM_ROLES = {
-    "vm_server",
-    "vm_client",
-    "vm_origin_ca",
-    "vm_office_ca",
-    "vm_client_ca",
-}
+VM_ROLES = {"vm_server", "vm_client", "vm_origin_ca", "vm_office_ca"}
 KEY_BYTES = b"synthetic-private-key-fixture-do-not-report\n"
 
 
@@ -58,314 +42,130 @@ class TLSExpiryTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.native = self.root / "native"
         self.vm = self.root / "vm"
-        self.native.mkdir(mode=0o700)
         self.vm.mkdir(mode=0o700)
-        for name, pem in self.certificates.items():
-            (self.native / name).write_bytes(pem)
-        for name in tls.NATIVE_PEERS:
-            self.write_key(self.native / f"{name}.key")
 
     def write_key(self, path):
         path.write_bytes(KEY_BYTES)
         path.chmod(0o600)
 
-    def write_vm(self, directory):
+    def write_vm(self, directory, *, keys=True):
         for name, source in {
             "server.crt": "native-gateway.pem",
             "client.crt": "public-edge.pem",
             "origin-ca.crt": "ca.pem",
             "office-ca.crt": "ca.pem",
-            "vm-ca.crt": "ca.pem",
         }.items():
             (directory / name).write_bytes(self.certificates[source])
+        if keys:
+            for name in ("server.key", "client.key"):
+                self.write_key(directory / name)
 
-    def write_private_json(self, path, value):
-        path.write_text(json.dumps(value), encoding="utf-8")
-        path.chmod(0o600)
+    def select_generation(self):
+        generation = self.vm / ("generation-" + "a" * 32)
+        generation.mkdir()
+        (self.vm / "current").symlink_to(generation.name)
+        return generation
 
-    def configured_product(self):
-        paths = {field: self.root / field for field in config.MODEL_ROOT_KEYS}
-        for path in paths.values():
-            path.mkdir(mode=0o700)
-        entry_file = self.root / "entry.json"
-        entry_state = self.root / "entry-state"
-        entry_state.mkdir(mode=0o700)
-        entry = config.NativePublicEntry(
-            entry_file,
-            "10.253.250.80/29",
-            "https://office.example.test:8443",
-            self.root / "edge_secret_file",
-            self.native,
-            "10.253.250.96/29",
-            state_root=entry_state,
-        )
-        raw = {
-            "schema_version": 1,
-            "state_root": str(entry_state),
-            "public_origin": entry.origin,
-            "antibot_enabled": True,
-            "trusted_proxy_cidrs": [],
-            "native_gateway_subnet": entry.subnet,
-            "native_gateway_tls": str(self.native),
-            "edge_tls_subnet": entry.edge_tls_subnet,
-            "network_subnets": {
-                "website": "10.253.250.0/28",
-                "quota": "10.253.250.16/28",
-                "outbound": "10.253.250.32/28",
-                "antibot-gateway": "10.253.250.48/28",
-            },
-        }
-        for field in (
-            "guest_session_secret_file",
-            "antibot_signing_key_file",
-            "edge_secret_file",
-            "redis_password_file",
-        ):
-            path = self.root / field
-            path.write_text("a" * 64 + "\n", encoding="ascii")
-            path.chmod(0o600)
-            raw[field] = str(path)
-        self.write_private_json(entry_file, raw)
-        configured = replace(
-            product(),
-            state_root=self.root / "product-state",
-            native_public_entry=entry,
-            **paths,
-        )
-        self.product_file = self.root / "product.json"
-        self.write_private_json(self.product_file, configured.to_dict())
-        with state.locked_state(configured, create=True):
-            pass
-        return configured
+    def rows(self):
+        return {row["role"]: row for row in tls_expiry.vm_expiry(self.vm)}
 
-    def run_cli(
-        self,
-        command,
-        *,
-        tls_status="error",
-        tls_code=None,
-        local=False,
-        public_copy=None,
-    ):
-        output, errors = io.StringIO(), io.StringIO()
-        option = "--vm-local-tls-dir" if local else "--vm-tls-dir"
-        options = [option, str(self.vm)]
-        if public_copy is not None:
-            options += ["--vm-tls-dir", str(public_copy)]
-        with (
-            redirect_stdout(output),
-            redirect_stderr(errors),
-            mock.patch.multiple(
-                doctor,
-                _runtime_checks=mock.DEFAULT,
-                _model_checks=mock.DEFAULT,
-                _storage_checks=mock.DEFAULT,
-                _persistent_storage=mock.DEFAULT,
-            ),
-        ):
-            exit_code = cli.main(
-                ["--config", str(self.product_file), command, *options]
-            )
-        self.assertEqual(errors.getvalue(), "")
-        self.assertNotIn(KEY_BYTES.decode().strip(), output.getvalue())
-        report = json.loads(output.getvalue())
-        if command == "doctor":
-            blocked = tls_status == "error"
-            self.assertEqual(exit_code, int(blocked))
-            self.assertEqual(report["status"], "blocked" if blocked else "ok")
-            check = next(
-                row for row in report["checks"] if row["name"] == "tls_expiry"
-            )
-            self.assertEqual(check["status"], tls_status)
-            if tls_code is not None:
-                self.assertEqual(check["code"], tls_code)
-            return check["certificates"]
-        self.assertEqual(exit_code, 0)
-        return report["tls_expiry"]
-
-    def assert_diagnostic(self, rows, role, code, *, status="error"):
+    def assert_diagnostic(self, rows, role, code):
         key_names = {"key_code", "key_status"}
         self.assertEqual(
             {k: v for k, v in rows[role].items() if k not in key_names},
             {
                 "role": role,
                 "code": code,
-                "status": status,
+                "status": "error",
                 "expires_at": None,
                 "remaining_days": None,
             },
         )
 
-    def assert_key(self, rows, role, code, *, status="error"):
-        row = next(row for row in rows if row["role"] == role)
+    def assert_key(self, role, code):
+        row = self.rows()[role]
         self.assertEqual(row["key_code"], code)
-        self.assertEqual(row["key_status"], status)
+        self.assertEqual(row["key_status"], "ok" if code == "ok" else "error")
 
     def test_key_missing_from_current_generation(self):
-        current = self.vm / ("generation-" + "a" * 32)
+        current = self.select_generation()
         previous = self.vm / ("generation-" + "b" * 32)
-        current.mkdir()
         previous.mkdir()
-        self.write_vm(current)
-        (self.vm / "current").symlink_to(current.name)
+        self.write_vm(current, keys=False)
         key = current / "server.key"
         self.write_key(previous / key.name)
-        self.assert_key(
-            tls_expiry.vm_expiry(self.vm), "vm_server", "tls_key_missing"
-        )
+        self.assert_key("vm_server", "tls_key_missing")
 
         # A hard link still associates the key with the previous generation.
         os.link(previous / key.name, key)
-        self.assert_key(
-            tls_expiry.vm_expiry(self.vm),
-            "vm_server",
-            "tls_key_generation_mismatch",
-        )
+        self.assert_key("vm_server", "tls_key_generation_mismatch")
 
     def test_key_rejects_symlink_and_non_regular_file(self):
-        configured = self.configured_product()
-        key = self.native / "public-edge.key"
+        self.write_vm(self.vm)
+        key = self.vm / "client.key"
         key.unlink()
-        key.symlink_to("public-entry.key")
-        rows = tls_expiry.product_expiry(configured)
-        self.assert_key(rows, "native_public_edge", "tls_key_unsafe_path")
+        key.symlink_to("server.key")
+        self.assert_key("vm_client", "tls_key_unsafe_path")
 
         key.unlink()
         os.mkfifo(key, mode=0o600)
-        rows = tls_expiry.product_expiry(configured)
-        self.assert_key(rows, "native_public_edge", "tls_key_unsafe_path")
+        self.assert_key("vm_client", "tls_key_unsafe_path")
 
-    def test_key_rejects_symlink_in_ancestor_path(self):
-        configured = self.configured_product()
-        entry = configured.native_public_entry
+    def test_symlink_in_ancestor_path_is_rejected(self):
+        self.write_vm(self.vm)
         alias = self.root / "alias"
         alias.symlink_to(self.root, target_is_directory=True)
-        entry = replace(entry, tls_directory=alias / self.native.name)
-        configured = replace(configured, native_public_entry=entry)
-        rows = tls_expiry.product_expiry(configured)
-        self.assert_key(rows, "native_gateway", "tls_key_unsafe_path")
+        self.vm = alias / self.vm.name
+        rows = self.rows()
+        self.assertEqual(set(rows), VM_ROLES)
+        self.assertTrue(all(row["status"] == "error" for row in rows.values()))
 
     def test_key_rejects_wrong_owner(self):
-        configured = self.configured_product()
+        self.write_vm(self.vm)
         lstat = os.lstat
 
         def other_key_owner(name, **kwargs):
             info = lstat(name, **kwargs)
-            if name != "native-gateway.key":
+            if name != "client.key":
                 return info
             fields = list(info)
             fields[4] = os.geteuid() + 1
             return os.stat_result(fields)
 
         with mock.patch.object(os, "lstat", side_effect=other_key_owner):
-            rows = tls_expiry.product_expiry(configured)
-        self.assert_key(rows, "native_gateway", "tls_key_wrong_owner")
-        self.assert_key(rows, "native_public_entry", "ok", status="ok")
+            self.assert_key("vm_client", "tls_key_wrong_owner")
+            self.assert_key("vm_server", "ok")
 
     def test_key_mode_rejects_every_permission_outside_0600(self):
-        configured = self.configured_product()
-        key = self.native / "public-entry.key"
-        for mode, code, status in (
-            (0o400, "ok", "ok"),
-            (0o600, "ok", "ok"),
-            (0o640, "tls_key_unsafe_mode", "error"),
-            (0o604, "tls_key_unsafe_mode", "error"),
-            (0o700, "tls_key_unsafe_mode", "error"),
-            (0o4600, "tls_key_unsafe_mode", "error"),
+        self.write_vm(self.vm)
+        for mode, code in (
+            (0o400, "ok"),
+            (0o600, "ok"),
+            (0o640, "tls_key_unsafe_mode"),
+            (0o604, "tls_key_unsafe_mode"),
+            (0o700, "tls_key_unsafe_mode"),
+            (0o4600, "tls_key_unsafe_mode"),
         ):
             with self.subTest(mode=oct(mode)):
-                key.chmod(mode)
-                rows = tls_expiry.product_expiry(configured)
-                self.assert_key(
-                    rows, "native_public_entry", code, status=status
-                )
+                (self.vm / "server.key").chmod(mode)
+                self.assert_key("vm_server", code)
 
-    def test_cli_reports_validate_all_local_key_roles_without_opening_keys(
-        self,
-    ):
-        self.configured_product()
-        generation = self.vm / ("generation-" + "a" * 32)
-        generation.mkdir()
-        self.write_vm(generation)
-        for name in ("server.key", "client.key"):
-            self.write_key(generation / name)
-        (self.vm / "current").symlink_to(generation.name)
-        expected = {
-            "native_public_edge",
-            "native_public_entry",
-            "native_gateway",
-            "vm_server",
-            "vm_client",
-        }
+    def test_inventory_never_opens_a_private_key(self):
+        self.write_vm(self.select_generation())
         with (
             mock.patch.object(os, "open", wraps=os.open) as os_open,
             mock.patch.object(io, "open", wraps=io.open) as io_open,
             mock.patch("builtins.open", wraps=open) as builtin_open,
         ):
-            for command in ("doctor", "status"):
-                with self.subTest(command=command):
-                    rows = self.run_cli(
-                        command, tls_status="warning", local=True
-                    )
-                    self.assertEqual(
-                        {r["role"] for r in rows if "key_code" in r}, expected
-                    )
-                    for role in expected:
-                        self.assert_key(rows, role, "ok", status="ok")
-            for opened in (os_open, io_open, builtin_open):
-                for call in opened.call_args_list:
-                    self.assertFalse(str(call.args[0]).endswith(".key"))
+            self.assert_key("vm_server", "ok")
+            self.assert_key("vm_client", "ok")
+        self.assertTrue(os_open.called)
+        for opened in (os_open, io_open, builtin_open):
+            for call in opened.call_args_list:
+                self.assertFalse(str(call.args[0]).endswith(".key"))
 
-    def test_cli_reports_key_error_alongside_valid_certificate(self):
-        self.configured_product()
-        self.write_vm(self.vm)
-        (self.native / "native-gateway.key").chmod(0o640)
-        for command in ("doctor", "status"):
-            with self.subTest(command=command):
-                rows = self.run_cli(command, tls_code="tls_key_unsafe_mode")
-                row = next(r for r in rows if r["role"] == "native_gateway")
-                self.assertEqual(row["status"], "ok")
-                self.assertEqual(row["expires_at"], self.deadline.isoformat())
-                self.assert_key(rows, "native_gateway", "tls_key_unsafe_mode")
-
-    def test_cli_combines_local_vm_key_checks_with_public_ca_copies(self):
-        self.configured_product()
-        self.write_vm(self.vm)
-        for name in ("server.key", "client.key"):
-            self.write_key(self.vm / name)
-        snapshot = self.root / "vm-public"
-        snapshot.mkdir()
-        for name in ("office-ca.crt", "vm-ca.crt"):
-            (self.vm / name).rename(snapshot / name)
-
-        rows = self.run_cli(
-            "doctor", tls_status="ok", local=True, public_copy=snapshot
-        )
-        self.assert_key(rows, "vm_server", "ok", status="ok")
-        self.assert_key(rows, "vm_client", "ok", status="ok")
-        self.assertTrue(all(row["status"] == "ok" for row in rows))
-
-    def test_vm_local_command_checks_key_metadata_without_product_config(self):
-        self.write_vm(self.vm)
-        self.write_key(self.vm / "server.key")
-        self.write_key(self.vm / "client.key")
-        for name in ("office-ca.crt", "vm-ca.crt"):
-            (self.vm / name).unlink()
-        rows = self.run_vm_inventory(expected_exit=0)
-        self.assertEqual(
-            {r["role"] for r in rows},
-            {"vm_server", "vm_client", "vm_origin_ca"},
-        )
-        self.assert_key(rows, "vm_server", "ok", status="ok")
-        self.assert_key(rows, "vm_client", "ok", status="ok")
-
-        (self.vm / "client.key").unlink()
-        rows = self.run_vm_inventory(expected_exit=1)
-        self.assert_key(rows, "vm_client", "tls_key_missing")
-
-    def run_vm_inventory(self, *, expected_exit):
+    def run_inventory(self, *, expected_exit):
         result = subprocess.run(
             [
                 sys.executable,
@@ -382,10 +182,33 @@ class TLSExpiryTests(unittest.TestCase):
         self.assertEqual(result.returncode, expected_exit)
         self.assertEqual(result.stderr, b"")
         self.assertNotIn(KEY_BYTES.strip(), result.stdout)
-        return json.loads(result.stdout)["tls_expiry"]
+        self.assertNotIn(str(self.root).encode(), result.stdout)
+        rows = json.loads(result.stdout)["tls_expiry"]
+        return {row["role"]: row for row in rows}
+
+    def test_command_fails_for_a_key_error_beside_a_valid_certificate(self):
+        self.write_vm(self.vm)
+        self.assertEqual(set(self.run_inventory(expected_exit=0)), VM_ROLES)
+
+        (self.vm / "server.key").chmod(0o640)
+        row = self.run_inventory(expected_exit=1)["vm_server"]
+        self.assertEqual(row["status"], "ok")
+        self.assertEqual(row["expires_at"], self.deadline.isoformat())
+        self.assertEqual(row["key_code"], "tls_key_unsafe_mode")
+
+    def test_folder_without_the_office_ca_is_an_error(self):
+        self.write_vm(self.vm)
+        row = self.run_inventory(expected_exit=0)["vm_office_ca"]
+        self.assertGreater(row["remaining_days"], 80)
+        self.assertNotIn("key_code", row)
+
+        (self.vm / "office-ca.crt").unlink()
+        rows = self.run_inventory(expected_exit=1)
+        self.assertEqual(set(rows), VM_ROLES)
+        self.assert_diagnostic(rows, "vm_office_ca", "tls_certificate_missing")
 
     def test_thresholds_use_exact_utc_duration_and_floor_display_days(self):
-        configured = self.configured_product()
+        self.write_vm(self.vm)
         for days, seconds, status, code in (
             (21, 1, "ok", "ok"),
             (21, 0, "warning", "tls_certificate_expiring"),
@@ -395,109 +218,68 @@ class TLSExpiryTests(unittest.TestCase):
             (0, 0, "error", "tls_certificate_expired"),
             (0, -1, "error", "tls_certificate_expired"),
         ):
-            with self.subTest(days=days, seconds=seconds):
-                remaining = timedelta(days=days, seconds=seconds)
-                rows = tls_expiry.product_expiry(
-                    configured, now=self.deadline - remaining
-                )
-                row = next(r for r in rows if r["role"] == "native_gateway")
+            remaining = timedelta(days=days, seconds=seconds)
+            with (
+                self.subTest(days=days, seconds=seconds),
+                mock.patch.object(
+                    tls_expiry, "datetime", wraps=datetime
+                ) as clock,
+            ):
+                clock.now.return_value = self.deadline - remaining
+                row = self.rows()["vm_server"]
                 self.assertEqual(row["status"], status)
                 self.assertEqual(row["code"], code)
                 self.assertEqual(row["expires_at"], self.deadline.isoformat())
                 self.assertEqual(row["remaining_days"], remaining.days)
 
-    def test_both_cli_reports_include_the_inclusive_thresholds(self):
-        self.configured_product()
-        self.write_vm(self.vm)
-        for days, status in ((21, "warning"), (7, "error")):
-            now = self.deadline - timedelta(days=days)
-            with mock.patch.object(
-                tls_expiry, "datetime", wraps=datetime
-            ) as clock:
-                clock.now.return_value = now
-                for command in ("doctor", "status"):
-                    with self.subTest(command=command, days=days):
-                        rows = self.run_cli(command, tls_status=status)
-                        row = next(
-                            r for r in rows if r["role"] == "native_gateway"
-                        )
-                        self.assertEqual(row["status"], status)
-                        self.assertEqual(row["remaining_days"], days)
-                        self.assertEqual(
-                            row["expires_at"], self.deadline.isoformat()
-                        )
-
-    def test_vm_public_snapshot_and_ca_bundle(self):
-        configured = self.configured_product()
-        selected = self.vm / ("generation-" + "a" * 32)
-        selected.mkdir()
+    def test_each_certificate_in_a_ca_bundle_has_its_own_row(self):
+        selected = self.select_generation()
         self.write_vm(selected)
-        self.write_key(selected / "server.key")
-        (self.vm / "current").symlink_to(selected.name)
         with (selected / "origin-ca.crt").open("ab") as stream:
             stream.write(self.certificates["ca.pem"])
-        rows = tls_expiry.product_expiry(configured, self.vm)
-        self.assertEqual(
-            {row["role"] for row in rows},
-            NATIVE_ROLES | VM_ROLES | {"vm_origin_ca_chain_2"},
-        )
-        self.assertTrue(all(row["status"] == "ok" for row in rows))
-        for role in ("vm_server", "vm_client"):
-            self.assert_key(
-                rows, role, "tls_key_vm_unavailable", status="warning"
-            )
+        rows = self.rows()
+        self.assertEqual(set(rows), VM_ROLES | {"vm_origin_ca_chain_2"})
+        self.assertTrue(all(row["status"] == "ok" for row in rows.values()))
 
-    def test_missing_vm_snapshot_warns_for_each_remote_role(self):
-        configured = self.configured_product()
-        rows = {r["role"]: r for r in tls_expiry.product_expiry(configured)}
-        self.assertEqual(set(rows), NATIVE_ROLES | VM_ROLES)
-        for role in VM_ROLES:
-            self.assert_diagnostic(
-                rows, role, "tls_vm_inventory_unavailable", status="warning"
-            )
-
-    def test_doctor_and_status_report_missing_invalid_and_unreadable_files(
-        self,
-    ):
-        self.configured_product()
+    def test_missing_invalid_and_unreadable_certificates_are_errors(self):
         self.write_vm(self.vm)
         (self.vm / "origin-ca.crt").unlink()
-        (self.native / "public-edge.pem").write_bytes(b"internal.example.test")
-        (self.native / "public-entry.pem").unlink()
-        (self.native / "public-entry.pem").symlink_to("fixture-private.key")
-        for command in ("doctor", "status"):
-            with self.subTest(command=command):
-                rows = {r["role"]: r for r in self.run_cli(command)}
-                self.assertEqual(set(rows), NATIVE_ROLES | VM_ROLES)
-                self.assert_diagnostic(
-                    rows, "vm_origin_ca", "tls_certificate_missing"
-                )
-                self.assert_diagnostic(
-                    rows, "native_public_edge", "tls_certificate_invalid"
-                )
-                self.assert_diagnostic(
-                    rows, "native_public_entry", "tls_certificate_unreadable"
-                )
-                serialized = json.dumps(rows)
-                for secret in (
-                    str(self.root),
-                    "fixture-private.key",
-                    "internal.example.test",
-                ):
-                    self.assertNotIn(secret, serialized)
-
-    def test_doctor_and_status_report_selector_failures_for_every_role(self):
-        self.configured_product()
-        selector = self.vm / "current"
-        for target, code in (
-            ("generation-" + "b" * 32, "tls_inventory_missing"),
-            ("../private.key", "tls_inventory_invalid"),
+        (self.vm / "server.crt").write_bytes(b"internal.example.test")
+        (self.vm / "client.crt").unlink()
+        (self.vm / "client.crt").symlink_to("fixture-private.key")
+        rows = self.run_inventory(expected_exit=1)
+        for role, code in (
+            ("vm_origin_ca", "tls_certificate_missing"),
+            ("vm_server", "tls_certificate_invalid"),
+            ("vm_client", "tls_certificate_unreadable"),
         ):
+            self.assert_diagnostic(rows, role, code)
+        self.assertNotIn("fixture-private.key", json.dumps(rows))
+        self.assertNotIn("internal.example.test", json.dumps(rows))
+
+    def test_a_broken_generation_selector_fails_every_role(self):
+        for target, code, key_code in (
+            (
+                "generation-" + "b" * 32,
+                "tls_inventory_missing",
+                "tls_key_inventory_missing",
+            ),
+            (
+                "../private.key",
+                "tls_inventory_invalid",
+                "tls_key_inventory_invalid",
+            ),
+        ):
+            selector = self.vm / "current"
             selector.symlink_to(target)
-            for command in ("doctor", "status"):
-                with self.subTest(command=command, code=code):
-                    rows = {r["role"]: r for r in self.run_cli(command)}
-                    self.assertEqual(set(rows), NATIVE_ROLES | VM_ROLES)
-                    for role in VM_ROLES:
-                        self.assert_diagnostic(rows, role, code)
+            with self.subTest(code=code):
+                rows = self.run_inventory(expected_exit=1)
+                self.assertEqual(set(rows), VM_ROLES)
+                for role in VM_ROLES:
+                    self.assert_diagnostic(rows, role, code)
+                self.assertEqual(rows["vm_server"]["key_code"], key_code)
             selector.unlink()
+
+
+if __name__ == "__main__":
+    unittest.main()

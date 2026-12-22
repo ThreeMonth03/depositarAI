@@ -4,10 +4,10 @@ import json
 import os
 from contextlib import ExitStack
 
-from search.operations.deployment import edge_tls_config
-from search.operations.deployment.public_entry.antibot import INGRESS
+from search.operations.deployment import edge_tls_assets
 from search.operations.shared import private_io
 from tests.support import public_entry_modes as modes
+from tests.support.public_entry_antibot import INGRESS
 from tests.support.public_entry_compose import render_public_entry
 
 
@@ -55,5 +55,5 @@ def with_redis_acl_user(script, rule):
 
 def office_vm_service():
     """Read the listener and pinned Nginx image retained for the office VM."""
-    compose = edge_tls_config.ASSETS / "vm.compose.json"
+    compose = edge_tls_assets.ASSETS / "vm.compose.json"
     return json.loads(compose.read_bytes())["services"]["edge"]

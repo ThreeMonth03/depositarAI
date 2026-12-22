@@ -1,6 +1,4 @@
-"""Durable, private product-operation receipts; never infer deployment
-success.
-"""
+"""Private state and operation receipts for the local metadata sync."""
 
 from __future__ import annotations
 
@@ -11,68 +9,21 @@ import re
 import stat
 import uuid
 from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 
-from search.operations.catalog.policy import DIRECT_WRITE_CODES
-from search.operations.catalog.policy import (
-    RuntimeError as CatalogRuntimeError,
-)
-from search.operations.config import (
-    ProductConfig,
-    _model_digests,
-)
-from search.operations.model_integrity import (
-    ModelIntegrityError,
-    admitted_cache,
-)
+from search.operations.config import ProductConfig
 from search.operations.shared import (
     namespace,
     native_traces,
     persistent_usage,
     private_io,
 )
-from search.operations.shared import release_diagnostics as diagnostics
 from search.serialization import strict_json
 
 MAX_BYTES = 1024 * 1024
 MAX_OPERATIONS = 128
 CATALOG_RETIREMENT = "catalog-retirement.json"
-MODEL_MIGRATION = "model-identity-migration.json"
 RETIRED_BINDING_MARKERS = ("binding-owner.json", "binding-reservation.json")
-LEGACY_BOOTSTRAP_FILE = "--bootstrap"
-OPERATIONS = frozenset(
-    {
-        "sync",
-        "prepare-index",
-        "start-index",
-        "import-index",
-        "reconcile-index",
-        "build-vectors",
-        "build-images",
-        "build-catalog-images",
-        "package-product",
-        "prepare-query",
-        "prepare-secrets",
-        "start-inference",
-        "start-release",
-        "prepare-gateway",
-        "activate-gateway",
-        "switch-gateway",
-        "recover-runtime",
-        "stop-gateway",
-        "stop-release",
-        "stop-inference",
-        "stop-catalog",
-        "check-visibility",
-        "withdraw-dataset",
-        "restore-dataset",
-    }
-)
-
-
-# Operations whose success writes the active pointer.
-ROUTING_OPERATIONS = frozenset({"activate-gateway", "switch-gateway"})
 CONFIGURATION_MISMATCH = "product_state_configuration_mismatch"
 RECOVERY_REQUIRED = "product_operation_recovery_required"
 LEGACY_DUAL_HOST_STATE = "legacy_dual_host_state"
@@ -95,18 +46,6 @@ class ProductStateError(ValueError):
         self.legacy_state_file = legacy_state_file
 
 
-class ActivationOutcomeError(ValueError):
-    """An activation changed, or may have changed, before persistence
-    failed.
-    """
-
-    def __init__(self, *, active_changed):
-        if active_changed is not True and active_changed is not None:
-            raise ValueError("product_activation_outcome_invalid")
-        super().__init__("product_activation_outcome_unconfirmed")
-        self.active_changed = active_changed
-
-
 def _owned_file(info):
     if (
         not stat.S_ISREG(info.st_mode)
@@ -120,21 +59,11 @@ def _owned_file(info):
 class StateStore:
     """One directory FD retained while the caller holds its operation lock."""
 
-    def __init__(self, root: Path, fd: int, *, lock_fd: int | None = None):
+    def __init__(self, root: Path, fd: int):
         self.root, self.fd = root, fd
-        self._lock_fd = lock_fd
-        # This invocation's write evidence, never an observation of live
-        # services.
-        self._activation_changed = False
 
     def _check_directory(self):
         private_io.verify_directory(self.fd, self.root)
-
-    def verify_lock(self):
-        self._check_directory()
-        if self._lock_fd is None:
-            raise ValueError("product_state_lock_changed")
-        _verify_operation_lock(self.fd, self._lock_fd)
 
     @staticmethod
     def _name(name):
@@ -169,14 +98,9 @@ class StateStore:
                 self.read(name)
             except FileNotFoundError:
                 pass
-        if name == "active.json":
-            # A link/rename may succeed before fsync reports an IO failure.
-            self._activation_changed = None
         private_io.write_json(
             self.fd, name, value, replace=replace, max_bytes=MAX_BYTES
         )
-        if name == "active.json":
-            self._activation_changed = True
 
 
 def _marker(config):
@@ -223,183 +147,31 @@ def _matches_marker(actual, expected):
     )
 
 
-def _check_migration_marker(marker, version):
-    digest = (
-        marker.get("configuration_sha256") if type(marker) is dict else None
-    )
-    if (
-        type(digest) is not str
-        or re.fullmatch(r"[0-9a-f]{64}", digest) is None
-        or not _matches_marker(marker, _marker_record(version, digest))
-    ):
-        raise ModelIntegrityError("product_model_migration_record_invalid")
-
-
-def _read_migration(store):
-    try:
-        record = store.read(MODEL_MIGRATION)
-    except FileNotFoundError:
-        return None
-    if (
-        type(record) is not dict
-        or set(record)
-        != {"schema_version", "previous", "current", "model_digests"}
-        or type(record.get("schema_version")) is not int
-        or record["schema_version"] != 1
-    ):
-        raise ModelIntegrityError("product_model_migration_record_invalid")
-    _check_migration_marker(record["previous"], 1)
-    _check_migration_marker(record["current"], 2)
-    return record
-
-
-def _receipt_active_changed(value):
-    """Only a finished activation or switch sets the pointer; a finished
-    gateway stop may have removed it. Every other receipt leaves it
-    unchanged.
-    """
-    changed = value["active_changed"]
-    if value["status"] == "staged" and value["operation"] == "stop-gateway":
-        return changed is True or changed is False
-    return changed is (
-        value["operation"] in ROUTING_OPERATIONS
-        and value["status"] == "staged"
-    )
-
-
 def sync_failure_name(operation_id):
     return f"sync-failure-{operation_id}.json"
 
 
 def operation_receipts(store):
-    return list(named_operation_receipts(store).values())
-
-
-def _receipt_acceptance(value):
-    return not any(key in value for key in diagnostics.KEYS) or (
-        value["status"] == "failed"
-        and value["operation"] == "start-release"
-        and diagnostics.valid_fields(value)
-    )
-
-
-def _receipt_error_code(value):
-    return "error_code" not in value or (
-        value["operation"] == "build-vectors"
-        and value["status"] == "failed"
-        and value.get("error_type") == CatalogRuntimeError.__name__
-        and type(value["error_code"]) is str
-        and value["error_code"] in DIRECT_WRITE_CODES
-    )
-
-
-def _validate_operation_receipt(value):
-    base = {
-        "schema_version",
-        "operation",
-        "source_revision",
-        "status",
-        "active_changed",
-    }
-    if (
-        type(value) is not dict
-        or not base <= set(value)
-        or set(value)
-        - base
-        - {
-            "bundle_id",
-            "manifest_sha256",
-            "error_type",
-            "error_code",
-            "candidate_source_revision",
-            *diagnostics.KEYS,
-        }
-        or type(value.get("schema_version")) is not int
-        or value["schema_version"] != 1
-        or type(value["operation"]) is not str
-        or value["operation"] not in OPERATIONS
-        or type(value["source_revision"]) is not str
-        or re.fullmatch(r"[0-9a-f]{40}", value["source_revision"]) is None
-        or type(value["status"]) is not str
-        or value["status"] not in {"started", "staged", "failed"}
-        or not _receipt_active_changed(value)
-        or not _receipt_acceptance(value)
-        or not _receipt_error_code(value)
-    ):
-        raise ValueError("product_operation_receipt_invalid")
-    if "candidate_source_revision" in value and (
-        type(value["candidate_source_revision"]) is not str
-        or re.fullmatch(r"[0-9a-f]{40}", value["candidate_source_revision"])
-        is None
-        or value["candidate_source_revision"] == value["source_revision"]
-    ):
-        raise ValueError("product_operation_receipt_invalid")
-    for key in ("bundle_id", "manifest_sha256"):
-        if key in value and (
-            type(value[key]) is not str
-            or re.fullmatch(r"[0-9a-f]{64}", value[key]) is None
-        ):
-            raise ValueError("product_operation_receipt_invalid")
-    if "error_type" in value and (
-        type(value["error_type"]) is not str
-        or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,80}", value["error_type"])
-        is None
-    ):
-        raise ValueError("product_operation_receipt_invalid")
-
-
-def _read_operation_receipt(store, name, *, repair_switch):
-    try:
-        return store.read(name)
-    except ValueError as error:
-        if not repair_switch or error.args != ("private_io_file_unsafe",):
-            raise
-
-    def verify(value):
-        store.verify_lock()
-        _validate_operation_receipt(value)
-        if (value["operation"], value["status"]) != (
-            "switch-gateway",
-            "started",
-        ):
-            raise ValueError("product_operation_receipt_invalid")
-
-    # The recovery receipt may have been linked into place before its
-    # temporary name was removed. Only the switch recovery path repairs it.
-    return private_io.read_recoverable_json(
-        store.fd, name, max_bytes=MAX_BYTES, verify=verify
-    )
-
-
-def named_operation_receipts(store, *, repair_switch=False):
-    """Validate receipts, with optional repair for switch recovery."""
-    values = {}
+    """Read every receipt, including those of commands that are gone."""
+    values = []
     for name in sorted(os.listdir(store.fd)):
         if not name.startswith("op-"):
             continue
         if re.fullmatch(r"op-[0-9a-f]{32}\.json", name) is None:
             raise ValueError("product_operation_receipt_invalid")
-        value = _read_operation_receipt(
-            store, name, repair_switch=repair_switch
-        )
-        _validate_operation_receipt(value)
-        values[name] = value
+        value = store.read(name)
+        if (
+            type(value) is not dict
+            or type(value.get("schema_version")) is not int
+            or value["schema_version"] != 1
+            or value.get("status") not in ("started", "staged", "failed")
+        ):
+            raise ValueError("product_operation_receipt_invalid")
+        values.append(value)
     return values
 
 
-def _failed(value, error_type):
-    """Close a started receipt as failed; its original fields stay."""
-    return {**value, "status": "failed", "error_type": error_type}
-
-
-def _operation_failure(value, error):
-    failed = _failed(value, type(error).__name__)
-    if value["operation"] == "start-release":
-        failed.update(diagnostics.fields(vars(error)))
-    return failed
-
-
-def _admit_marker(store, config, *, create, inspect_models):
+def _admit_marker(store, config, *, create):
     """Verify or initialize the marker using the retained state directory."""
     expected = _marker(config)
     try:
@@ -411,28 +183,8 @@ def _admit_marker(store, config, *, create, inspect_models):
     else:
         if not _matches_marker(marker, expected):
             raise ProductStateError(CONFIGURATION_MISMATCH)
-    # Legacy admission uses only the configuration hash. Migration owns
-    # content verification of the original model roots.
-    if inspect_models and config.model_digests is not None:
-        _verify_admitted_models(store, config, expected)
     if marker is None:
         store.write("product.json", expected)
-
-
-def _verify_admitted_models(store, config, marker):
-    record = _read_migration(store)
-    if record is not None:
-        recorded_digests = _model_digests(record)
-        current = _marker(replace(config, model_digests=recorded_digests))
-        if record["current"] != marker or current != marker:
-            raise ModelIntegrityError("product_model_migration_record_invalid")
-    if config.model_volume is None:
-        with admitted_cache(config):
-            pass
-    else:
-        from search.operations import model_volume
-
-        model_volume.admit(config)
 
 
 def unmanaged_state_names(store):
@@ -451,10 +203,8 @@ def unmanaged_state_names(store):
     return names
 
 
-def _admit_operation(store, name):
-    """Validate an operation and all prior intents before a new receipt."""
-    if name not in OPERATIONS:
-        raise ValueError("product_operation_invalid")
+def _admit_operation(store):
+    """Validate all prior intents before a new receipt."""
     try:
         names = unmanaged_state_names(store)
     except namespace.NamespaceError:
@@ -515,7 +265,7 @@ def _locked_store(root, *, create):
         except BlockingIOError:
             raise ProductStateError(OPERATION_BUSY) from None
         _verify_operation_lock(root_fd, fd)
-        yield StateStore(root, root_fd, lock_fd=fd)
+        yield StateStore(root, root_fd)
     finally:
         if lock_fd is not None:
             os.close(lock_fd)
@@ -523,70 +273,40 @@ def _locked_store(root, *, create):
 
 
 @contextmanager
-def locked_state(
-    config: ProductConfig,
-    *,
-    create=False,
-    inspect_models=True,
-):
-    """Reject incompatible state, altered models and concurrent operations."""
+def locked_state(config: ProductConfig, *, create=False):
+    """Reject incompatible state and concurrent operations."""
     with _locked_store(config.state_root, create=create) as store:
-        _admit_marker(
-            store, config, create=create, inspect_models=inspect_models
-        )
+        _admit_marker(store, config, create=create)
         yield store
 
 
 @contextmanager
-def operation(
-    store: StateStore,
-    name: str,
-    revision: str,
-    *,
-    on_started=None,
-    record_failure=None,
-):
+def operation(store: StateStore, revision: str, *, record_failure):
     """Leave a started receipt on SIGKILL; failures never become success
     receipts.
-
-    If supplied, call on_started with the receipt filename before yielding.
     """
-    _admit_operation(store, name)
+    _admit_operation(store)
     operation_id = uuid.uuid4().hex
     receipt = f"op-{operation_id}.json"
     value = {
         "schema_version": 1,
-        "operation": name,
+        "operation": "sync",
         "source_revision": revision,
         "status": "started",
         "active_changed": False,
     }
-    tracks_route = name in ROUTING_OPERATIONS or name == "stop-gateway"
-    if tracks_route:
-        store._activation_changed = False
     store.write(receipt, value)
     outcome = {}
     try:
-        if on_started is not None:
-            on_started(receipt)
         yield outcome
     except Exception as error:
-        if tracks_route and store._activation_changed is not False:
-            # Retain the started intent: a failed/unchanged receipt would lie,
-            # and another write may mask the original storage failure.
-            raise ActivationOutcomeError(
-                active_changed=store._activation_changed
-            ) from error
-        store.write(receipt, _operation_failure(value, error), replace=True)
-        if record_failure is not None:
-            record_failure(operation_id, error)
+        store.write(
+            receipt,
+            {**value, "status": "failed", "error_type": type(error).__name__},
+            replace=True,
+        )
+        record_failure(operation_id, error)
         raise
-    else:
-        try:
-            store.write(
-                receipt, {**value, "status": "staged", **outcome}, replace=True
-            )
-        except Exception as error:
-            if tracks_route and outcome.get("active_changed") is True:
-                raise ActivationOutcomeError(active_changed=True) from error
-            raise
+    store.write(
+        receipt, {**value, "status": "staged", **outcome}, replace=True
+    )

@@ -71,10 +71,7 @@ SITE_LANES = {
         "browser",
     )
 }
-CONTAINER_LANES = SITE_LANES | {
-    "core-api",
-    "core-host-docker",
-}
+CONTAINER_LANES = SITE_LANES | {"core-api"}
 OFFLINE_LANES = {
     "chart-config",
     "container-image-security",
@@ -528,15 +525,10 @@ def run_command(
     extra_env: dict[str, str] | None = None,
 ) -> list[str]:
     container = not offline and container_lane(lane)
-    temporary_at_tmp = temporary if disk_tmp else None
-    if lane == "core-host" and temporary_at_tmp is None:
-        # The model-volume tests exercise the real disk admission for /tmp.
-        temporary_at_tmp = scratch / "core-host-tmp"
-        temporary_at_tmp.mkdir(mode=0o700, exist_ok=True)
     args = docker_run(
         "host" if container else "none",
         socket=SOCKET if container else None,
-        temporary_at_tmp=temporary_at_tmp,
+        temporary_at_tmp=temporary if disk_tmp else None,
     )
     args += checkout_mount(checkout, readonly=False, scratch=scratch)
     args += mount(destination, ENVIRONMENT, readonly=True)

@@ -22,7 +22,6 @@
 | 有界 HTTP request／response／transport | `search.transport.http` |
 | 純 JSON 解析、私有 service-key 檔案讀取 | `search.serialization`、`search.secrets` |
 | 已建立 process 的雙 pipe 擷取與清理 | `search.operations.shared.bounded_process` |
-| Runtime Docker client、完成映像證據 | `search.operations.deployment.runtime_docker`、`images.authority` |
 | 離線案例載入及擷取 | `search.quality.capture` |
 | 離線 metadata 正規化、封存及 builder CLI | `search.catalog.build` 的明確子模組；入口為 `python3 -m search.catalog.build` |
 | 封存資料與精確 inventory | `search.catalog.bundle`、`inventory` |
@@ -44,8 +43,7 @@ HTTP 介面直接匯入 `search.transport.http`，配置直接匯入
   deployment 或 catalog orchestration。
 - Retrieval 對 OpenSearch 執行相同條件的文字與向量查詢，再使用 RRF
   合併候選。索引寫入、清冊校驗與文件向量工作留在 catalog 準備流程。
-- CLI／lifecycle → operations domain → shared primitives。共用 Docker client 與
-  完成映像 reader 不反向依賴 inference 或控制器。
+- CLI／lifecycle → operations domain → shared primitives。
 - CLI 在選定命令後載入對應 domain；help／參數解析不載入產品配置或部署
   控制器。測試直接匯入 `search.operations.cli`。
 - Planning、transport、serialization 與 key reader 不依賴 app factory、operator
@@ -62,9 +60,6 @@ HTTP 介面直接匯入 `search.transport.http`，配置直接匯入
 先確認信任邊界與錯誤契約相同，再抽出共用邏輯。Strict JSON parser 只負責解碼；
 檔案所有權、大小、state schema 與錯誤分類仍由各 domain 管理。
 
-Catalog commands 使用過濾後的 operator environment、文字 capture 與 UTF-8
-stdout 上限；runtime Docker client 使用固定環境、binary output 與命令預算。
-不能只因兩者都呼叫 subprocess 就合成一個帶很多開關的 runner。
 `bounded_process.captured_pipes` 只接管已建立 process 的擷取、byte cap 及清理，
 Popen、umask、最後 wait 與整個流程的預算留給呼叫端。API worker 有自己的契約。
 
@@ -101,8 +96,7 @@ Metadata manifest 的 `builder.source_sha256` 由 `search.catalog.build.identity
 3. 執行受影響的 lint、行為／依賴測試及必要的 image-import 檢查。
 
 可重用資料放在 `tests/support/dataset_fixtures.py`，BFF doubles 放在
-`tests/support/web_support.py`；operator image fixtures 在
-`tests/deployment/images/fixtures.py`。
+`tests/support/web_support.py`。
 由使用它的 test 管理 assertions 與 cleanup，不借用另一個 `TestCase` 當 setup。
 
 目錄規範見 [repository layout](REPOSITORY_LAYOUT.md)，日常檢查見

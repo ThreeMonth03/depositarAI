@@ -56,5 +56,6 @@ issue probe/same-serial vm-next same-serial.example.test clientAuth 0x31
 issue probe/expired vm expired.example.test clientAuth expired
 cp ca/vm.crt origin/vm-ca.crt
 cp ca/origin.crt vm/origin-ca.crt
+cp ca/office.crt vm/office-ca.crt
 cp ca/office.crt probe/office-ca.crt
 cp ca/origin.crt probe/origin-ca.crt

@@ -55,7 +55,7 @@ depositarAI/
 │   └── ci/                    可獨立執行的 CI helpers
 ├── tests/
 │   ├── unit/                  quality、operations、catalog、deployment 政策與失敗案例
-│   └── integration/           隔離 Compose／真實 OSS 案例
+│   └── integration/           以隔離容器執行的真實 OSS 案例
 ├── .github/workflows/         CI、文件建置與原始碼打包
 └── docs/
     ├── guide/                 使用、部署、架構與開發指南
@@ -66,7 +66,7 @@ depositarAI/
 各 domain 的短導覽見 [search](../../search/README.md)、[API](../../search/api/README.md)、
 [catalog](../../search/catalog/README.md)及 [operations](../../search/operations/README.md)。
 產品 CLI、辦公室 HTTPS 與開發前端的入口見[部署資產](../../deploy/README.md)。各服務的
-映像配方、Compose、設定與維護入口見[部署元件對照表](../../deploy/README.md#deployment-components)。
+映像配方、設定與維護入口見[部署元件對照表](../../deploy/README.md#deployment-components)。
 
 ## 新檔案放哪裡
 
@@ -86,7 +86,7 @@ depositarAI/
 | 產品 CLI 參數、dispatch 與退出碼 | `search/operations/cli.py`；`scripts/depositarai.py` 為薄執行入口 |
 | 資料準備及部署政策 | 所屬 operations domain |
 | 產品映像及 ignore | `deploy/docker/<service>/`，明確指定 repository-root build context |
-| 產品非私密設定 | `deploy/config/`、`deploy/env/`；runtime Compose 由工具產生 |
+| 產品非私密設定 | `deploy/config/`、`deploy/env/` |
 | 文件 | 操作／使用指南放 `docs/guide/`，詳細參考由 `docs/REFERENCE.md` 導覽 |
 | 原始量測及操作收據 | Git 外的私有儲存；保留來源版本、資料及比較條件 |
 

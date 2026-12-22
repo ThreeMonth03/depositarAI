@@ -221,8 +221,7 @@ def test_workflow_provisioning_matches_local_probe(job):
 
 @pytest.mark.parametrize("job", ci_image_jobs())
 def test_container_jobs_keep_tmp_on_local_disk(job):
-    # Like the disk-backed /tmp of local lanes: the model-volume tests admit
-    # /tmp through the product's local-storage check, which rejects overlay.
+    # Local lanes also keep the temporary files of tests on disk.
     container = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["container"]
     assert container["volumes"] == ["/tmp"]
 
@@ -232,7 +231,7 @@ RUNTIME_TEMP = "${{ steps.source.outputs.runner_temp }}"
 
 @pytest.mark.parametrize(
     "job",
-    ["core-host", "core-host-api", "core-host-contracts", "core-host-docker"],
+    ["core-host", "core-host-api", "core-host-contracts"],
 )
 def test_coverage_shards_use_the_runtime_runner_temp(job):
     # runner.temp names the host path even in a container job. A shard upload
@@ -352,7 +351,7 @@ def test_run_keeps_argument_boundaries():
 
 
 def test_container_lane_classification():
-    assert ci_image.container_lane("core-host-docker")
+    assert ci_image.container_lane("core-api")
     assert not ci_image.container_lane("core-host-contracts")
     assert ci_image.container_lane("private-website-browser")
     assert ci_image.container_lane("scan-web")

@@ -25,6 +25,7 @@ from search.catalog.index_name import catalog_index
 from search.model_policy import SCOPE_MODEL, SCOPE_MODEL_DIGEST
 from search.operations.deployment import (
     k3s_assets,
+    k3s_certificates,
     k3s_release,
     redis_session_assets,
     tls,
@@ -42,7 +43,6 @@ from search.web.origin import validate_origin
 
 ROOT = repository_root()
 DEPLOY = ROOT / "deploy"
-WEBSITE_FIXTURE = ROOT / "tests/fixtures/website/compose.yaml"
 CHART = DEPLOY / "k3s/chart"
 SCHEMAS = DEPLOY / "k3s/schemas"
 FIXTURE = Path(__file__).with_name("values.yaml")
@@ -630,7 +630,12 @@ CONTAINER_MOUNTS = {
     },
     "web-nginx": {
         "config test-gateway-settings": {"/etc/nginx/k3s": None},
-        "secret test-gateway-tls": {"/run/secrets/local-tls": None},
+        "secret test-gateway-tls": files(
+            "/run/secrets/local-tls",
+            "ca.pem",
+            "native-gateway.key",
+            "native-gateway.pem",
+        ),
     },
     "session-redis": {
         "config test-sessions-settings": {"/run/session-store": None},
@@ -1032,10 +1037,7 @@ class HelmTests(unittest.TestCase):
                 )
 
     def test_services_use_the_expected_images_devices_and_mounts(self):
-        from search.operations.deployment.public_entry.profile import (
-            APISIX_IMAGE,
-        )
-        from search.operations.image_recipes import ANUBIS_IMAGE
+        from search.operations.image_recipes import ANUBIS_IMAGE, APISIX_IMAGE
 
         images = {
             **yaml.safe_load(FIXTURE.read_text())["images"],
@@ -1199,9 +1201,7 @@ class HelmTests(unittest.TestCase):
             with self.subTest(option=option):
                 self.assertNotEqual(0, helm("--set", option).returncode)
 
-    def test_external_office_boundary_and_legacy_website_coverage(self):
-        standalone = yaml.safe_load(WEBSITE_FIXTURE.read_text())["services"]
-        self.assertLessEqual(set(standalone), set(self.containers))
+    def test_external_office_boundary(self):
         external = DEPLOY / "edge-tls"
         for name in (
             "vm.compose.json",
@@ -1225,12 +1225,9 @@ class HelmTests(unittest.TestCase):
             "driver": "local",
             "options": {"max-size": "10m", "max-file": "3"},
         }
-        for compose in (WEBSITE_FIXTURE, DEPLOY / "edge-tls/vm.compose.json"):
-            with self.subTest(compose=compose):
-                for service in yaml.safe_load(compose.read_text())[
-                    "services"
-                ].values():
-                    self.assertEqual(service["logging"], expected)
+        office = json.loads((DEPLOY / "edge-tls/vm.compose.json").read_text())
+        for service in office["services"].values():
+            self.assertEqual(service["logging"], expected)
 
     def test_idle_expiry_is_scheduled_independently_of_writers(self):
         units = DEPLOY / "systemd"
@@ -1997,6 +1994,33 @@ class CutoverChartTests(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stderr)
         return result.stdout
+
+    def test_release_check_names_every_entry_certificate(self):
+        required = k3s_certificates.references(
+            filter(None, yaml.safe_load_all(self.render_office()))
+        )
+        self.assertEqual(
+            {
+                "server.crt",
+                "vm-ca.crt",
+                "office-hop-ca.pem",
+                "office-origin-hop.pem",
+            },
+            required["office-tls"],
+        )
+        self.assertEqual(
+            {
+                "ca.pem",
+                "public-edge.pem",
+                "public-edge-hop.pem",
+                "public-entry.pem",
+                "office-hop-ca.pem",
+            },
+            required["test-entry-tls"],
+        )
+        self.assertEqual(
+            {"ca.pem", "native-gateway.pem"}, required["test-gateway-tls"]
+        )
 
     def test_serving_deployments_and_refresh_slots_have_time_to_drain(self):
         from search.operations.deployment import k3s_refresh

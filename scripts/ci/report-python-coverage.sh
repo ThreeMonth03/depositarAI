@@ -8,7 +8,7 @@ if [[ ${1:-} == --local ]]; then
   mapfile -t shards <<< "${CI_COVERAGE_SHARDS:?Missing local coverage shards}"
   head="${CI_HEAD_SHA:?Missing tested source SHA}"
 else
-  shards=("$RUNNER_TEMP/python-coverage-shards/python-coverage-"{core-host,core-host-api,core-host-contracts,core-host-docker,k3s-offline})
+  shards=("$RUNNER_TEMP/python-coverage-shards/python-coverage-"{core-host,core-host-api,core-host-contracts,k3s-offline})
   head="${GITHUB_SHA:?Missing tested source SHA}"
 fi
 tested_head=$(git rev-parse HEAD)

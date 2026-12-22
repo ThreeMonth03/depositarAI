@@ -5,8 +5,8 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from search.operations import lifecycle, refresh_policy
-from search.operations.metadata import retention, sync
+from search.operations import refresh_policy
+from search.operations.metadata import sync
 from search.operations.state import locked_state
 from tests.metadata_sync.fixtures import keyset_page
 from tests.operations.test_lifecycle import dataset
@@ -81,16 +81,3 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual("changed", decision)
         self.assertEqual({"added": 0, "missing": 0, "changed": 1}, diff)
         self.assertNotEqual(original["bundle_id"], report["bundle_id"])
-
-    def test_full_metadata_store_reports_capacity(self):
-        self.sync([dataset()])
-        runs = self.cache / "runs"
-        for index in range(sync.MAX_RUNS - 1):
-            (runs / f"{index:032x}").mkdir(mode=0o700)
-
-        expected = {"count": sync.MAX_RUNS, "limit": sync.MAX_RUNS}
-        with locked_state(self.config) as store:
-            self.assertEqual(expected, retention.summary(store))
-        self.assertEqual(
-            expected, lifecycle.status(self.config)["metadata_runs"]
-        )

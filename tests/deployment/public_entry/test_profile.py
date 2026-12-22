@@ -118,7 +118,7 @@ class PublicEntryTests(unittest.TestCase):
             with self.subTest(path=path):
                 guide = (repository / path).read_text()
                 for requirement in (
-                    "trace_directory",
+                    "trace.directory",
                     "具持久性的共用 session Redis",
                     "trace-allowance-key",
                     "trace-deletion-contact",

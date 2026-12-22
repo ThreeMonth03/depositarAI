@@ -20,8 +20,6 @@ from .policy import MAINTENANCE_CODE, MAINTENANCE_MARKER, MODE_OPEN_FILE
 from .quota import REDIS
 
 ASSET_ROOT = repository_root() / "deploy/config/public-entry/antibot"
-NETWORK = "antibot-gateway"
-INGRESS = "public-ingress"
 POLICY = ASSET_ROOT / "policy.json"
 
 
@@ -39,19 +37,6 @@ def challenge_store_secret(password):
         "antibot-redis-password": password,
         "antibot-policy.yaml": canonical_json(policy).decode("utf-8"),
     }
-
-
-def pinned_edge(subnet):
-    """Return the dynamic range and the edge's fixed address in ``subnet``.
-
-    The gateway trusts the edge's address, which nginx would otherwise
-    resolve once at start and keep after the edge restarts elsewhere.
-    Other containers draw from the lower half, so the last host address
-    stays free for the edge.
-    """
-    network = ipaddress.ip_network(subnet, strict=True)
-    lower = next(network.subnets(prefixlen_diff=1))
-    return str(lower), str(network.broadcast_address - 1)
 
 
 def _replace_directive(nginx, old, new, *, required=True):

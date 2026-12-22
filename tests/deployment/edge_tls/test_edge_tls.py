@@ -14,8 +14,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from search.operations.deployment import edge_tls_assets as edge
 from search.operations.deployment import edge_tls_cli, edge_tls_ssh
-from search.operations.deployment import edge_tls_config as edge
 from search.operations.deployment import office_edge_config as vm
 from search.operations.shared.paths import repository_root
 from tests.support.public_entry_images import WEB_COMMAND
@@ -188,8 +188,6 @@ class EdgeTransportTests(unittest.TestCase):
         render = subprocess.run(
             [
                 *python,
-                "-X",
-                "importtime",
                 *cli,
                 "--origin-address",
                 "192.0.2.10",
@@ -198,17 +196,6 @@ class EdgeTransportTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        modules = {
-            line.rsplit("|", 1)[-1].strip()
-            for line in render.stderr.splitlines()
-        }
-        for suffix in (
-            "edge_tls",
-            "edge_tls_config",
-            "cutover",
-            "runtime_docker",
-        ):
-            self.assertNotIn(f"search.operations.deployment.{suffix}", modules)
         direct = render.stdout
         self.assertIn("listen 8443 backlog=64;", direct)
         self.assertIn(

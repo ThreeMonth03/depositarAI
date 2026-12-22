@@ -16,11 +16,8 @@ from types import SimpleNamespace
 import pytest
 
 from search.operations.deployment.public_entry import redis_disk
-from search.operations.deployment.public_entry.profile import (
-    APISIX_IMAGE,
-)
 from search.operations.deployment.public_entry.quota import render_refund
-from search.operations.image_recipes import REDIS_BASE
+from search.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
 from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")

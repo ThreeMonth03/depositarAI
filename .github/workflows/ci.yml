@@ -51,7 +51,7 @@ jobs:
         password: ${{ github.token }}
       # The runner owns the mounted workspace and action file commands.
       options: --user 0
-      # Product storage checks reject the overlay root, so keep /tmp on disk.
+      # Keep the temporary files of tests off the overlay root.
       volumes:
         - /tmp
       env:
@@ -335,32 +335,6 @@ jobs:
         run: bash scripts/ci/ci.sh k3s-offline
       - *upload-python-coverage
 
-  core-host-docker:
-    needs: [core-source]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - &core-checkout
-        name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-      - *require-core-source
-      - name: Install verified Docker Compose
-        run: bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
-      - name: Configure the Docker Hub pull mirror
-        run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
-      - name: Install checkout test dependencies
-        # Load the action from the exact source checkout under a read-only token.
-        uses: ./.github/actions/checkout-tests # zizmor: ignore[self-repository]
-      - name: Run Docker runtime tests
-        id: core-host-docker
-        env: *core-coverage
-        run: bash scripts/ci/ci.sh core-host-docker
-      - *upload-python-coverage
-
   core-api:
     needs: [core-source]
     runs-on: ubuntu-24.04
@@ -370,7 +344,12 @@ jobs:
       source_tree: *source_tree
       gate_outcome: ${{ steps.check.outcome }}
     steps:
-      - *core-checkout
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
       - *require-core-source
       - name: Restore API BuildKit layers
         id: api-cache
@@ -418,7 +397,7 @@ jobs:
 
   python-coverage:
     if: github.event_name == 'pull_request'
-    needs: [core-host, core-host-api, core-host-contracts, core-host-docker, k3s-offline, prepare-ci-image]
+    needs: [core-host, core-host-api, core-host-contracts, k3s-offline, prepare-ci-image]
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
     container: *ci-image
@@ -451,7 +430,7 @@ jobs:
   validate:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'validate (draft)' || 'validate' }}
-    needs: [lint, core-source, core-host, core-host-api, core-host-contracts, core-host-docker, core-api, web-static, image-policy, k3s-offline, python-coverage, prepare-ci-image]
+    needs: [lint, core-source, core-host, core-host-api, core-host-contracts, core-api, web-static, image-policy, k3s-offline, python-coverage, prepare-ci-image]
     if: *after-ci-image
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
@@ -469,7 +448,6 @@ jobs:
           HOST_RESULT: ${{ needs.core-host.result }}
           HOST_API_RESULT: ${{ needs.core-host-api.result }}
           HOST_CONTRACTS_RESULT: ${{ needs.core-host-contracts.result }}
-          HOST_DOCKER_RESULT: ${{ needs.core-host-docker.result }}
           API_RESULT: ${{ needs.core-api.result }}
           WEB_STATIC_RESULT: ${{ needs.web-static.result }}
           IMAGE_POLICY_RESULT: ${{ needs.image-policy.result }}
@@ -484,7 +462,6 @@ jobs:
           test "$HOST_RESULT" = success
           test "$HOST_API_RESULT" = success
           test "$HOST_CONTRACTS_RESULT" = success
-          test "$HOST_DOCKER_RESULT" = success
           test "$API_RESULT" = success
           test "$WEB_STATIC_RESULT" = success
           test "$IMAGE_POLICY_RESULT" = success
