@@ -72,12 +72,12 @@ class LintCoverageTests(unittest.TestCase):
         self.check(tracked(*PYTHON) | started_by(rb"python[0-9.]*"), checked)
 
     def test_shell(self):
-        command = ("bash", "scripts/ci/static-check.sh", "shell")
+        command = ("bash", "scripts/ci/shell-check.sh")
         checked = passed_to("shellcheck", *command)
         self.check(tracked(*SHELL) | started_by(rb"[a-z]*sh"), checked)
 
     def test_lua(self):
-        command = ("bash", "scripts/ci/static-check.sh", "lua")
+        command = ("bash", "scripts/ci/lua-check.sh")
         self.check(tracked("*.lua"), passed_to("luacheck", *command))
 
     def test_yaml(self):

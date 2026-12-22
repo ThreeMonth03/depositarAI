@@ -21,7 +21,6 @@ PATH_SCOPES = {
         "scripts/ci/github-env.sh",
         "mkdocs.yml",
         "scripts/ci/jobs.toml",
-        "scripts/ci/static-check.sh",
         ".github/workflows/ci.yml",
     ),
 }

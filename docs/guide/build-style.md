@@ -250,9 +250,9 @@ A new check gets an entry in `scripts/ci/jobs.toml`, not a Make target.
 ### CI runner and operator CLI
 
 A shell check step in a workflow is one `bash scripts/ci/ci.sh <ID>` line.
-Put the command in `scripts/ci/jobs.toml`. For example, the handbook step
-calls `bash scripts/ci/ci.sh docs`, and the `docs` entry calls
-`scripts/ci/static-check.sh docs`. The runner uses Python 3.11 or newer for
+Put the command in `scripts/ci/jobs.toml`. For example, the lint step calls
+`bash scripts/ci/ci.sh lint`, and the `lint` entry calls `scripts/ci/lint.sh`.
+The runner uses Python 3.11 or newer for
 TOML support. It accepts `--local` for jobs with local inputs. Keep triggers,
 permissions, services, and other runner setup in workflow YAML.
 A matrix job can run one ID per entry: its step calls

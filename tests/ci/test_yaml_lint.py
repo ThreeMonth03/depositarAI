@@ -27,7 +27,7 @@ class YamlLintTests(unittest.TestCase):
             subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
             subprocess.run(["git", "add", ".github"], cwd=repo, check=True)
             result = subprocess.run(
-                ["bash", ROOT / "scripts/ci/static-check.sh", "yaml"],
+                ["bash", ROOT / "scripts/ci/yaml-check.sh"],
                 cwd=repo,
                 capture_output=True,
                 text=True,

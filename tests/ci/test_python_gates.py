@@ -78,16 +78,16 @@ class PythonGateTests(unittest.TestCase):
     def test_a_type_baseline_is_rejected(self):
         settings = "[tool.basedpyright]\n"
         self.write("pyproject.toml", settings)
-        command = [
-            "bash",
-            str(ROOT / "scripts/ci/static-check.sh"),
-            "type-baseline",
-        ]
+        # The rule runs before the type checker, which this stub replaces.
+        (self.repo / "bin").mkdir()
+        (self.repo / "bin/python3").symlink_to(shutil.which("true"))
+        path = f"{self.repo / 'bin'}:{os.environ['PATH']}"
 
         def check():
             return subprocess.run(
-                command,
+                ["bash", ROOT / "scripts/ci/python-typecheck.sh"],
                 cwd=self.repo,
+                env={**os.environ, "PATH": path},
                 capture_output=True,
                 text=True,
                 check=False,
