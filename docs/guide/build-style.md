@@ -462,9 +462,10 @@ eligible line from its combined coverage.
 ### Python size and changed-line checks
 
 The `lint` lane runs these checks. Use `make ci-dev LANES=lint` to run them
-locally. The comparison base is the point where your branch left
-`origin/main` locally and the PR base SHA on GitHub. To reproduce a specific
-comparison, set `CI_DEV_BASE` to its commit.
+locally. They compare your branch with the point where it left `origin/main`
+locally, with the PR base SHA for a pull request, and with the previous tip for
+a push to `main`. To reproduce a specific comparison, set `CI_DEV_BASE` to its
+commit.
 
 - Complexipy limits cognitive complexity to 15 per Python function.
   Extract an independent decision into a helper or use guard clauses to
@@ -494,9 +495,13 @@ comparison, set `CI_DEV_BASE` to its commit.
   selection and rule exclusions live in
   `scripts/ci/ruff-changed.toml`.
 
-The cognitive-complexity and module-length baselines record inherited
-scores and line counts. Lower the recorded value when an entry shrinks
-and remove it once it meets the limit. CI rejects new or growing debt.
+The cognitive-complexity, module-length and signature checks compare the files
+that changed since the merge base, following Git renames. A function or module
+over its limit may keep or reduce its size. It fails if it grows, even when
+another one shrinks, and a new or renamed function over the limit fails. A
+missing merge base also fails. A clean checkout of `main` compared with itself
+has no changes to judge, so the checks print the number of files compared and
+pass.
 
 ## Adding something new
 

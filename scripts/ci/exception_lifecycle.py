@@ -28,7 +28,6 @@ from scripts.ci import (
     programs_in_strings,
     public_text,
     python_audit,
-    python_size,
 )
 from scripts.ci.duplication import renamed_paths
 from scripts.ci.exception_debt import debt_keys, exact, require
@@ -754,23 +753,12 @@ def debt_entries(
     base: str | None,
     strict: bool,
 ) -> Iterator[Entry]:
-    if source.name in python_size.GATES:
-        return size_entries(repo, source)
     if source.name == "embedded-programs":
         return embedded_entries(repo, source, today, base, strict)
     if source.name == "dockerfile-style":
         # The lint lane also checks live findings and first-time adoption.
         return baseline(repo, source, None)
     return baseline(repo, source, base)
-
-
-def size_entries(repo: Repository, source: Source) -> Iterator[Entry]:
-    gate = python_size.GATES[source.name]
-    entries = python_size.read_baseline(repo.read(source.path), gate)
-    for path, rows in entries.items():
-        check_debt_target(repo, source.name, path, "")
-        for name in rows:
-            yield Entry(f"{path} {name}", source.issue)
 
 
 def entries_for(

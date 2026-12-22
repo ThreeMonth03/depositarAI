@@ -1,10 +1,14 @@
-"""Check Python size ceilings against source-bound, shrink-only baselines."""
+"""Keep changed Python within its size limits, compared with the merge base.
+
+A definition over the limit may not grow, and a new one may not exceed the
+limit. Definitions above the limit on the merge base are allowed as they are,
+so a checkout without changes since that commit has nothing to decide.
+"""
 
 from __future__ import annotations
 
 import argparse
 import ast
-import json
 import os
 import subprocess
 import sys
@@ -12,11 +16,9 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts.ci.duplication import renamed_paths
 from scripts.ci.python_functions import functions
 
 ROOTS = ("search", "scripts", "tests", "deploy")
-ISSUE = 913
 
 
 def git(repo: Path, *args: str) -> bytes:
@@ -36,19 +38,33 @@ def python_paths(repo: Path, base: str | None = None) -> set[str]:
 
 
 def comparison_base(repo: Path, ref: str) -> str:
-    if ref:
-        return (
-            git(
-                repo,
-                "rev-parse",
-                "--verify",
-                "--end-of-options",
-                f"{ref}^{{commit}}",
-            )
-            .decode()
-            .strip()
-        )
-    return git(repo, "merge-base", "origin/main", "HEAD").decode().strip()
+    """Find where HEAD left the base, and fail when they share no history."""
+    base = git(repo, "merge-base", "--", ref or "origin/main", "HEAD")
+    return base.decode().strip()
+
+
+def changed_sources(repo: Path, base: str) -> dict[str, str]:
+    """Map changed Python paths to their base paths, following Git renames."""
+    diff = git(
+        repo,
+        "diff",
+        "--no-ext-diff",
+        "--name-status",
+        "--find-renames",
+        "--diff-filter=AMRT",
+        "-z",
+        base,
+        "--",
+        *ROOTS,
+    )
+    fields = iter(os.fsdecode(diff).split("\0")[:-1])
+    sources = {}
+    for status in fields:
+        before = next(fields)
+        after = next(fields) if status.startswith("R") else before
+        if after.endswith(".py"):
+            sources[after] = before
+    return sources
 
 
 def cognitive_scores(path: str, source: str) -> dict[str, int]:
@@ -107,31 +123,6 @@ GATES = {
 }
 
 
-def baseline_path(name: str) -> str:
-    return f"scripts/ci/{name}-baseline.json"
-
-
-def read_baseline(data: bytes, gate: Gate) -> dict[str, dict[str, int]]:
-    baseline = json.loads(data)
-    if (
-        baseline["kind"] != "debt baseline"
-        or baseline["tracking_issue"] != ISSUE
-    ):
-        raise ValueError("Keep the Python size baseline linked to Issue #913.")
-    entries = baseline["entries"]
-    for path, scores in entries.items():
-        if (
-            not path.endswith(".py")
-            or not scores
-            or not all(
-                name and type(value) is int and value > gate.limit
-                for name, value in scores.items()
-            )
-        ):
-            raise ValueError("List only Python definitions above the limit.")
-    return entries
-
-
 def working_source(repo: Path, path: str) -> str:
     file = repo / path
     if file.resolve() != file:
@@ -139,8 +130,9 @@ def working_source(repo: Path, path: str) -> str:
     return file.read_text(encoding="utf-8")
 
 
-def inventory(repo: Path, gate: Gate) -> dict[str, dict[str, int]]:
-    paths = {path for path in python_paths(repo) if (repo / path).is_file()}
+def check_scope(repo: Path) -> None:
+    """Fail when a source root moved and the gate would check nothing."""
+    paths = python_paths(repo)
     missing = [
         root
         for root in ROOTS
@@ -149,69 +141,30 @@ def inventory(repo: Path, gate: Gate) -> dict[str, dict[str, int]]:
     if missing:
         raise ValueError(f"No tracked Python source in: {', '.join(missing)}")
 
-    selected = {path for path in paths if gate.applies(path)}
-    if not selected:
-        raise ValueError("No tracked Python source selected by this size gate")
-    entries = {}
-    for path in sorted(selected):
-        scores = gate.measure(path, working_source(repo, path))
-        over = {
-            name: score for name, score in scores.items() if score > gate.limit
-        }
-        if over:
-            entries[path] = over
-    return entries
 
-
-def violations(repo: Path, base: str, name: str, gate: Gate) -> Iterator[str]:
-    location = baseline_path(name)
-    listed = read_baseline((repo / location).read_bytes(), gate)
-    inherited = None
-    if git(repo, "ls-tree", base, "--", location):
-        inherited = read_baseline(
-            git(repo, "show", f"{base}:{location}"), gate
-        )
-    old_paths = python_paths(repo, base)
-    old_names = {new: old for old, new in renamed_paths(repo, base).items()}
-    current = inventory(repo, gate)
-    for path in sorted(current.keys() | listed.keys()):
-        old = {}
-        old_name = old_names.get(path, path)
-        if old_name in old_paths and current.get(path):
-            old = gate.measure(
-                path, git(repo, "show", f"{base}:{old_name}").decode()
-            )
-        ceilings = old if inherited is None else inherited.get(old_name, {})
-        yield from file_violations(
-            path,
-            gate,
-            current.get(path, {}),
-            listed.get(path, {}),
-            old,
-            ceilings,
-        )
-
-
-def file_violations(
-    path, gate, scores, listed, old, ceilings
+def violations(
+    repo: Path, base: str, gate: Gate, changed: dict[str, str]
 ) -> Iterator[str]:
-    for label in sorted(scores.keys() | listed.keys()):
-        score = scores.get(label)
-        ceiling = ceilings.get(label, gate.limit)
-        prefix = f"{path!r} {label}:"
-        if score is not None and score > ceiling:
-            previous = old.get(label, "new")
-            yield (
-                f"{prefix} {previous} -> {score} (limit {ceiling}). "
-                f"{gate.advice}"
-            )
-        elif score != listed.get(label):
-            detail = (
-                f"set its recorded value to {score}"
-                if score
-                else "remove its entry"
-            )
-            yield f"{prefix} {detail} in the shrink-only baseline."
+    inherited = {
+        path for path in python_paths(repo, base) if gate.applies(path)
+    }
+    for path, before in sorted(changed.items()):
+        scores = gate.measure(path, working_source(repo, path))
+        if max(scores.values(), default=0) <= gate.limit:
+            continue
+        # A path that the gate skipped on the base has no allowance to keep.
+        old = (
+            gate.measure(path, git(repo, "show", f"{base}:{before}").decode())
+            if before in inherited
+            else {}
+        )
+        for label, score in sorted(scores.items()):
+            ceiling = max(gate.limit, old.get(label, 0))
+            if score > ceiling:
+                yield (
+                    f"{path!r} {label}: {old.get(label, 'new')} -> {score} "
+                    f"(limit {ceiling}). {gate.advice}"
+                )
 
 
 def main() -> int:
@@ -219,24 +172,30 @@ def main() -> int:
     parser.add_argument("gate", choices=GATES)
     parser.add_argument("--base", default=os.environ.get("BASE_SHA", ""))
     args = parser.parse_args()
-    repo = Path.cwd()
+    repo, gate = Path.cwd(), GATES[args.gate]
     try:
+        check_scope(repo)
         base = comparison_base(repo, args.base)
-        failures = list(violations(repo, base, args.gate, GATES[args.gate]))
+        changed = {
+            path: before
+            for path, before in changed_sources(repo, base).items()
+            if gate.applies(path)
+        }
+        failures = list(violations(repo, base, gate, changed))
     except (
         OSError,
         ValueError,
         SyntaxError,
-        KeyError,
         subprocess.SubprocessError,
     ) as exc:
         print(
-            f"{exc}. Check the source, baseline and comparison commit.",
+            f"{exc}. Check the source and comparison commit.",
             file=sys.stderr,
         )
         return 2
     for failure in failures:
         print(f"{args.gate}: {failure}", file=sys.stderr)
+    print(f"{args.gate}: {len(changed)} changed files since {base[:12]}")
     return int(bool(failures))
 
 

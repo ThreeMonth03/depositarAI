@@ -420,15 +420,3 @@ kind = "temporary risk acceptance"
 issue = 913
 # Review keys bind one PR number and source path to the exact Git blob.
 [source.reviews]
-
-[[source]]
-name = "cognitive-complexity"
-path = "scripts/ci/cognitive-complexity-baseline.json"
-kind = "debt baseline"
-issue = 913
-
-[[source]]
-name = "module-length"
-path = "scripts/ci/module-length-baseline.json"
-kind = "debt baseline"
-issue = 913

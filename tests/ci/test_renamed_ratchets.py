@@ -3,7 +3,6 @@
 import json
 import subprocess
 from collections import Counter
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,12 +11,10 @@ from scripts.ci import (
     duplication,
     install_policy,
     programs_in_strings,
-    python_size,
 )
 from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
 from tests.ci.test_programs_in_strings import PYTHON, baseline, python_source
-from tests.ci.test_python_gates import nested_function
 
 pytestmark = pytest.mark.unit
 OLD = "tests/unit/test_example.py"
@@ -63,47 +60,6 @@ class Repo:
 @pytest.fixture
 def repo(tmp_path):
     return Repo(tmp_path)
-
-
-def test_python_size_inherits_ceiling_and_rejects_function_growth(repo):
-    name = "cognitive-complexity"
-    gate = replace(
-        python_size.GATES[name],
-        limit=10,
-        measure=lambda _path, source: {"calculate": source.count("if value:")},
-    )
-    location = python_size.baseline_path(name)
-    for root in ("search", "scripts", "deploy"):
-        repo.write(f"{root}/scope.py", "# scope\n")
-    source = nested_function(12)
-    repo.write(OLD, source)
-    score = gate.measure(OLD, source)
-
-    def set_baseline(path):
-        repo.write(
-            location,
-            json.dumps(
-                {
-                    "kind": "debt baseline",
-                    "tracking_issue": 913,
-                    "entries": {path: score},
-                }
-            ),
-        )
-
-    set_baseline(OLD)
-    base = repo.commit()
-    repo.move(OLD, NEW)
-    set_baseline(NEW)
-    repo.commit()
-    assert list(python_size.violations(repo.root, base, name, gate)) == []
-
-    repo.write(NEW, nested_function(13))
-    repo.commit()
-    assert duplication.renamed_paths(repo.root, base) == {OLD: NEW}
-    (error,) = python_size.violations(repo.root, base, name, gate)
-    assert f"{NEW!r} calculate" in error
-    assert f"limit {score['calculate']}" in error
 
 
 def test_programs_in_strings_inherits_fingerprint_only(repo):
