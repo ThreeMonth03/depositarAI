@@ -1,10 +1,15 @@
 """Exercise the scheduler without Docker or timing-sensitive workloads."""
 
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import datetime
-from threading import Barrier
+from threading import Barrier, Event
 
 import pytest
 
+from scripts.ci import ci_worker_budget
 from scripts.ci.ci_image_graph import Lane, image_lane, run_graph
 
 pytestmark = pytest.mark.unit
@@ -91,3 +96,43 @@ def test_website_fixture_consumers_overlap_without_a_tag_writer():
 
     run_graph(lanes, run, results.__setitem__)
     assert results.keys() == lanes.keys()
+
+
+def test_worker_budget_reuses_released_slot(tmp_path, monkeypatch):
+    for name in ("0", "1"):
+        (tmp_path / name).touch()
+    exhausted = Event()
+    released = Event()
+
+    def wait_for_release(_seconds):
+        exhausted.set()
+        assert released.wait(10)
+
+    def run():
+        with ci_worker_budget.worker_slot(tmp_path):
+            return "completed"
+
+    monkeypatch.setattr(ci_worker_budget, "sleep", wait_for_release)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with ExitStack() as holders:
+            for _ in range(2):
+                holders.enter_context(ci_worker_budget.worker_slot(tmp_path))
+            pending = pool.submit(run)
+            assert exhausted.wait(10)
+            assert not pending.done()
+        released.set()
+        assert pending.result(timeout=10) == "completed"
+
+    run = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.ci.ci_worker_budget",
+            str(tmp_path),
+            sys.executable,
+            "-c",
+            "raise SystemExit(23)",
+        ],
+        check=False,
+    )
+    assert run.returncode == 23

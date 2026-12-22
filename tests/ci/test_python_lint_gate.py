@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import json
 import os
 import re
 import shutil
@@ -42,10 +41,6 @@ class PythonLintGateTests(unittest.TestCase):
             "ruff.toml",
             "scripts/ci/python-lint.sh",
             "scripts/ci/lint_tool_policy.py",
-            "scripts/ci/install-python-profile.sh",
-            "scripts/ci/install_python_profile.py",
-            "scripts/ci/python-profiles.json",
-            "scripts/ci/tools.env",
             "dependencies/pyproject.toml",
             "dependencies/uv.lock",
             "scripts/ci/python-unused.sh",
@@ -293,7 +288,7 @@ class PythonLintGateTests(unittest.TestCase):
         ):
             result = self.run_command(*command)
             self.assertNotEqual(0, result.returncode)
-            self.assertIn("Install the locked Ruff binary", result.stderr)
+            self.assertIn("make ci-dev LANES=lint", result.stderr)
 
         shutil.copy2(Path(sys.executable).parent / "ruff", ruff)
         before = self.snapshot()
@@ -370,7 +365,7 @@ class PythonLintGateTests(unittest.TestCase):
                 if path != self.root / "search/legacy.py":
                     shutil.move(path, self.root / "search/legacy.py")
 
-    def lint_export(self, *, ci=False):
+    def lint_export(self):
         command = [
             "uv",
             "export",
@@ -381,8 +376,6 @@ class PythonLintGateTests(unittest.TestCase):
             "--only-group",
             "lint",
         ]
-        if ci:
-            command += ["--only-group", "lint-ci"]
         return subprocess.check_output(command, cwd=ROOT, text=True)
 
     def substitute_lint_export(self, content):
@@ -451,7 +444,7 @@ class PythonLintGateTests(unittest.TestCase):
                     self.assertIn(
                         "Lint tool pins are missing"
                         if replacement is None
-                        else "Install the locked lint tools",
+                        else "make ci-dev LANES=lint",
                         result.stderr,
                     )
                     self.assertNotIn("All checks passed!", result.stdout)
@@ -472,158 +465,8 @@ class PythonLintGateTests(unittest.TestCase):
         before = self.snapshot()
         result = self.run_command("make", "lint")
         self.assertNotEqual(0, result.returncode)
-        self.assertIn("Install the locked lint tools", result.stderr)
+        self.assertIn("make ci-dev LANES=lint", result.stderr)
         self.assertNotIn("All checks passed!", result.stdout)
-        self.assertEqual(before, self.snapshot())
-
-    def pip_capture(self, *, base_python=False, check_status=0):
-        shim_directory = self.directory / "bin"
-        shim_directory.mkdir()
-        ledger = self.directory / "pip.json"
-        shim = shim_directory / "python3"
-        interpreter = (
-            str(Path(sys.executable).resolve())
-            if base_python
-            else sys.executable
-        )
-        fixture = (
-            repository_root() / "tests/deployment/fixtures/lint_pip_capture.py"
-        )
-        shim.write_bytes(
-            f"#!{sys.executable}\n".encode() + fixture.read_bytes()
-        )
-        shim.chmod(0o700)
-        self.environment.update(
-            PIP_CAPTURE_LEDGER=str(ledger),
-            PIP_CAPTURE_CHECK_STATUS=str(check_status),
-            PIP_CAPTURE_INTERPRETER=interpreter,
-        )
-        self.environment["PATH"] = (
-            str(shim_directory) + os.pathsep + self.environment["PATH"]
-        )
-        return ledger
-
-    def test_installer_uses_hashed_lint_export_without_api_packages(self):
-        ledger = self.pip_capture()
-        local_tools = {"complexipy", "ruff", "vulture", "tomli"}
-        ci_tools = {
-            "cfgv",
-            "click",
-            "distlib",
-            "filelock",
-            "grimp",
-            "identify",
-            "import-linter",
-            "markdown-it-py",
-            "mdurl",
-            "nodeenv",
-            "packaging",
-            "pathspec",
-            "platformdirs",
-            "pre-commit",
-            "pygments",
-            "python-discovery",
-            "pyyaml",
-            "rich",
-            "setuptools",
-            "shellcheck-py",
-            "virtualenv",
-            "yamllint",
-            "zizmor",
-        }
-        before = self.snapshot()
-        for mode, expected in (
-            ("install", local_tools),
-            ("install-ci", local_tools | ci_tools),
-        ):
-            with self.subTest(mode=mode):
-                ledger.unlink(missing_ok=True)
-                result = self.run_command(
-                    "bash", "scripts/ci/python-lint.sh", mode
-                )
-                self.assertEqual(
-                    0, result.returncode, result.stdout + result.stderr
-                )
-                install, verify, *checks = map(
-                    json.loads, ledger.read_text().splitlines()
-                )
-                self.assertEqual(["-I", "-B"], install["python_flags"])
-                temporary = install["temporary"]
-                self.assertEqual(
-                    [
-                        "install",
-                        "--disable-pip-version-check",
-                        "--no-deps",
-                        "--require-hashes",
-                        "--only-binary=:all:",
-                        "--force-reinstall",
-                        "-r",
-                        temporary,
-                    ],
-                    install["arguments"],
-                )
-                self.assertEqual(verify, {"verify": temporary})
-                pins = re.sub(
-                    r"\\\n[ \t]+", "", install["requirements"]
-                ).splitlines()
-                self.assertEqual(
-                    expected, {line.split("==", 1)[0] for line in pins}
-                )
-                exported = re.sub(
-                    r"\\\n[ \t]+",
-                    "",
-                    self.lint_export(ci=mode == "install-ci"),
-                ).splitlines()
-                for line in pins:
-                    self.assertIn(line, exported)
-                    self.assertRegex(line, r" --hash=sha256:[a-f0-9]{64}$")
-                self.assertEqual(
-                    [{"python_flags": ["-I", "-B"], "arguments": ["check"]}]
-                    if mode == "install-ci"
-                    else [],
-                    checks,
-                )
-                self.assertFalse(Path(temporary).exists())
-                self.assertEqual(before, self.snapshot())
-
-    def test_ci_installer_refuses_missing_ci_pin_before_pip(self):
-        ledger = self.pip_capture()
-        pattern = r"(?m)^import-linter==[^\n]+\n(?:[ \t]+--hash=[^\n]+\n)+"
-        self.substitute_lint_export(
-            re.sub(pattern, "", self.lint_export(ci=True))
-        )
-        result = self.run_command(
-            "bash", "scripts/ci/python-lint.sh", "install-ci"
-        )
-        self.assertEqual(1, result.returncode)
-        self.assertEqual(
-            "Lint tool pins are missing from the existing lock.\n",
-            result.stderr,
-        )
-        self.assertFalse(ledger.exists())
-
-    def test_ci_installer_propagates_pip_check_failure(self):
-        ledger = self.pip_capture(check_status=17)
-        result = self.run_command(
-            "bash", "scripts/ci/python-lint.sh", "install-ci"
-        )
-        self.assertEqual(17, result.returncode)
-        install, verify, check = map(
-            json.loads, ledger.read_text().splitlines()
-        )
-        self.assertEqual(verify, {"verify": install["temporary"]})
-        self.assertEqual(["check"], check["arguments"])
-        self.assertFalse(Path(install["temporary"]).exists())
-
-    def test_installer_refuses_global_python_before_pip(self):
-        ledger = self.pip_capture(base_python=True)
-        before = self.snapshot()
-        result = self.run_command(
-            "bash", "scripts/ci/python-lint.sh", "install"
-        )
-        self.assertNotEqual(0, result.returncode)
-        self.assertIn("virtual environment", result.stderr)
-        self.assertFalse(ledger.exists())
         self.assertEqual(before, self.snapshot())
 
 

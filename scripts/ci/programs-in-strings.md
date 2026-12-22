@@ -1,11 +1,9 @@
 # Embedded-program debt baseline
 
-`programs-in-strings.json` tracks Issue #913. CI runs
-`make check-embedded-programs` after installing the locked Python lint tools.
-To run it locally, activate a Python 3.13 virtual environment with the
-repository's pinned uv and run `bash scripts/ci/python-lint.sh install-ci`
-before running the make target. The check compares with the merge base of
-`origin/main` by default. Set `PROGRAMS_BASE` to use another base ref.
+`programs-in-strings.json` tracks Issue #913. To run the check, commit your
+work and run `make ci-dev LANES=embedded-programs`. It compares your commit
+with the point where your branch left `origin/main`. Set `CI_DEV_BASE` to
+compare with another commit.
 
 The check examines tracked Python files, shell scripts and all YAML in
 `.github/`. A `run` key in unrecognised GitHub YAML fails the check.

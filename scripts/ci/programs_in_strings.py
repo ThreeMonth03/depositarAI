@@ -585,8 +585,9 @@ def main() -> int:
         yaml.YAMLError,
     ):
         print(
-            "Cannot check embedded programs. Run from the repository root "
-            "with the locked lint tools and base commit available.",
+            "Cannot check embedded programs. The lint tools or the base "
+            "commit are missing. Commit your work and run "
+            "make ci-dev LANES=embedded-programs, which has both.",
             file=sys.stderr,
         )
         return 2

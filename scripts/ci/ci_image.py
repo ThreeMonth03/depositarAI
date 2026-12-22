@@ -36,7 +36,6 @@ PROVISION_CHECK = ROOT / "scripts/ci/ci-image-provision-check.sh"
 LOCAL_CACHE_ROOT = Path("/var/tmp")
 SOCKET = Path("/var/run/docker.sock")
 CI_SLICE = "depositarai-ci.slice"
-CI_CPUS = "4-11"
 LOCKS = (
     Path("dependencies/uv.lock"),
     Path("dependencies/pyproject.toml"),
@@ -245,8 +244,6 @@ def docker_run(
         "docker",
         "run",
         f"--cgroup-parent={CI_SLICE}",
-        "--cpuset-cpus",
-        CI_CPUS,
         "--rm",
         "--init",
         "--pull",

@@ -317,6 +317,7 @@ def check_tier(item):
 
 def pytest_addoption(parser):
     parser.addoption("--ci-test-suite", help="Report this CI suite's counts.")
+    parser.addoption("--ci-worker-budget", help="Share local CI worker slots.")
     parser.addoption(
         "--check-test-tiers",
         action="store_true",
@@ -358,7 +359,30 @@ class PytestProof:
         )
 
 
+class PytestWorkerBudget:
+    """Release a slot between tests so other lanes can use it immediately."""
+
+    def __init__(self, reserve):
+        self.reserve = reserve
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_collection(self):
+        with self.reserve():
+            return (yield)
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_runtest_protocol(self):
+        with self.reserve():
+            return (yield)
+
+
 def pytest_configure(config):
+    if directory := config.getoption("--ci-worker-budget"):
+        from scripts.ci.ci_worker_budget import worker_slot
+
+        config.pluginmanager.register(
+            PytestWorkerBudget(lambda: worker_slot(Path(directory)))
+        )
     if hasattr(config, "workerinput"):
         cache = tempfile.TemporaryDirectory(prefix="depositarai-hypothesis-")
         config.add_cleanup(cache.cleanup)

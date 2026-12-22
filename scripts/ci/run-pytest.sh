@@ -76,11 +76,21 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     done
     exit 0
   fi
+  selection=${1:-}
   if pytest_selection "${1:-}"; then
     shift
     set -- "${pytest_args[@]}" "$@"
   fi
 
+  if [[ -n ${CI_WORKER_BUDGET:-} ]]; then
+    case "$selection" in
+      --core-unit|--search-and-web)
+        set -- "$@" -n "${PYTEST_WORKERS:?}" --dist loadgroup
+        ;;
+    esac
+    set -- "$@" --ci-worker-budget="$CI_WORKER_BUDGET"
+    unset CI_WORKER_BUDGET PYTEST_WORKERS
+  fi
   python_cmd=(python3 -B)
   if [[ -n "${COVERAGE_FILE:-}" ]]; then
     mkdir -p -- "$(dirname -- "$COVERAGE_FILE")"
