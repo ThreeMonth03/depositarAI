@@ -348,11 +348,23 @@ def test_a_part_of_a_year_takes_the_year_in_force(query, text, values):
         ("只要 CSV，不要 ZIP、SHP", ["", "exclude", "exclude"]),
         ("no ZIP or SHP", ["exclude", "exclude"]),
         ("副檔名不要 a、b", ["exclude", "exclude"]),
+        ("雨量 CSV、PDF、JSON 不要", ["exclude"] * 3),
+        ("CSV 或 PDF 都不需要", ["exclude"] * 2),
+        ("neither CSV nor PDF", ["exclude"] * 2),
+        (".zip 和 .rar 都不要", ["exclude"] * 2),
         ("CSV 格式的不要", ["exclude"]),
         ("JSON 檔案請排除", ["exclude"]),
         # The comma ends the list.
         ("不要 ZIP，CSV 就好", ["exclude", ""]),
         ("要 CSV 和 PDF，不要 ZIP", ["", "", "exclude"]),
+        ("要 CSV，PDF 不要", ["", "exclude"]),
+        # Or it continues the list, and only the planner can tell.
+        ("no CSV, PDF or ZIP", ["exclude", *["unclear_refusal"] * 2]),
+        ("CSV, PDF 都不要", ["unclear_refusal", "exclude"]),
+        (
+            "CSV, PDF and ZIP are not needed",
+            ["unclear_refusal", "exclude", "exclude"],
+        ),
         # 不要…以外的 asks for these formats.
         ("不要 ZIP 以外的", [""]),
         ("不要 ZIP 和 SHP 以外的", ["", ""]),
@@ -1092,3 +1104,73 @@ def test_numbers_follow_the_written_order():
         "CSV",
         "不限地區",
     ]
+
+
+@pytest.mark.parametrize(
+    ("query", "cues"),
+    [
+        ("雨量，台中不需要、嘉義縣需要", ["exclude", ""]),
+        ("雨量，台中不要，花蓮要", ["exclude", ""]),
+        ("雨量，花蓮要、台中不要", ["", "exclude"]),
+        ("花蓮和台中不需要，台南需要", ["exclude", "exclude", ""]),
+        ("不要台中、花蓮", ["exclude", "exclude"]),
+        ("rainfall in Hualien, not Taichung", ["", "exclude"]),
+        ("rainfall, Taichung not needed, Tainan needed", ["exclude", ""]),
+        ("rainfall for Tainan but not Taichung", ["", "exclude"]),
+    ],
+)
+def test_a_refusal_covers_only_the_places_beside_it(query, cues):
+    places = [item for item in read_mentions(query) if item.field == "place"]
+    assert [item.cue for item in places] == cues
+
+
+@pytest.mark.parametrize(
+    ("query", "values"),
+    [
+        ("雨量前年11月至今年2月", ("2023-11", "2025-02")),
+        ("去年6月到今年3月的雨量", ("2024-06", "2025-03")),
+        ("2020年迄今的雨量", ("2020", "2025-06-18")),
+        ("2020年12月至今日的雨量", ("2020-12", "2025-06-18")),
+    ],
+)
+def test_the_present_ends_a_period_only_where_no_date_follows(query, values):
+    clock = {
+        "reference_time": "2025-06-18T01:00:00Z",
+        "timezone": "Asia/Taipei",
+    }
+    (mention,) = read_mentions(query, clock)
+    assert mention.values == values
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "rainfall after December 2020 and before February 2021",
+        "after 2018 and before 2021",
+        "since March 2018 and before May 2021",
+        "自2018年之後且在2021年之前",
+    ],
+)
+def test_two_open_bounds_name_the_two_ends(query):
+    mentions = read_mentions(query)
+    assert [mention.cue for mention in mentions] == ["from", "until"]
+
+
+def test_a_bound_after_the_date_still_reads():
+    assert [m.cue for m in read_mentions("2015 and before in CSV")][0] == (
+        "until"
+    )
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "2024號測站的雨量",
+        "2010 號公車的班次",
+        "編號 2015 的水井",
+        "station no. 2019 rainfall",
+        "record #2020",
+    ],
+)
+def test_the_number_of_a_thing_is_no_year(query):
+    assert read_mentions(query) == ()

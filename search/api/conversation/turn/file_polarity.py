@@ -75,7 +75,7 @@ _TAIL = re.compile(
 )
 _LIST = re.compile(rf"{LIST_SEPARATOR}|\s*跟\s*", re.I)
 _CONCESSIVE = re.compile(r"^\s*(?:以外|之外)?[，,]?\s*(?:也|[還还])要")
-_OUTSIDE = re.compile(rf"(?:{LIST_SEPARATOR}[.\w]+?)*\s*[以之]外", re.I)
+_OUTSIDE = re.compile(r"\s*[以之]外")
 _NEGATION = re.compile(_NEGATIVE, re.I)
 _EXCEPTION = re.compile(r"\s*(?:except|other\s+than|rather\s+than|除了)", re.I)
 _RESTRICTION = re.compile(
@@ -159,7 +159,11 @@ def _member_cue(after, leading, has_next):
 
 def continues_list(between):
     """Whether 不要 ZIP 和 SHP has one polarity for both values."""
-    return bool(_LIST.fullmatch(between)) and not re.search("[,，]", between)
+    return separates_values(between) and not re.search("[,，]", between)
+
+
+def separates_values(between):
+    return bool(_LIST.fullmatch(between))
 
 
 def file_polarity(before, after):
@@ -195,6 +199,21 @@ def may_refuse(before, after):
     if file_polarity(after, ""):
         after = ""
     return bool(_REFUSAL.search(before) or _REFUSAL.search(after))
+
+
+def refuses_run(before, after, first, last):
+    """Whether a refusal of one end can cover "CSV, PDF" to the other end.
+
+    In 不要 ZIP，CSV 就好 and 要 CSV，PDF 不要 it covers one value.
+    """
+    return bool(
+        first
+        and _REFUSAL.search(before)
+        and _DIRECT_END.match(after)
+        or last
+        and _REFUSAL.search(after)
+        and (after.isascii() or re.match(r"\s*我?[都全皆]", after))
+    )
 
 
 def _scoped_withdrawal(cue, after):

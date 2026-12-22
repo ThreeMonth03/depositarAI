@@ -128,11 +128,13 @@ OPEN_TIME_PREFIX = re.compile(
     r"|from|starting(?: on)?)\s+",
     re.I,
 )
+# "After 2018 and before 2021" has one word before each date.
+_NO_DATE = r"(?!\s+(?:the\s+)?(?:[a-z]+\s+)?\d)"
 OPEN_BOUND_SUFFIX = (
     r"\s*(?:[(（]含[^()（）]{0,4}[)）]\s*)?(?:(?P<year_bound>"
     r"(?P<upper>以前|之前|底?[為为]止|底?止(?=的|\W|$)"
-    r"|\b(?:or|and)\s+(?:earlier|before)\b)"
-    r"|以[後后]|之[後后]|\b(?:or|and)\s+(?:later|after)\b)"
+    rf"|\b(?:or|and)\s+(?:earlier|before{_NO_DATE})\b)"
+    rf"|以[後后]|之[後后]|\b(?:or|and)\s+(?:later|after{_NO_DATE})\b)"
     r"|(?P<earlier>前)|"
     r"至今|迄今|起|開始|开始|[後后]|\bonwards?\b)的?"
 )

@@ -141,10 +141,16 @@ _UNLABELED_QUANTITY = (
     rf"|{_PLAUSIBLE_YEAR}(?:{_EXPLICIT_QUANTITY_SUFFIX}"
     rf"|{_UNIT_GAP}{_MEASUREMENT_UNIT}{_UNIT_BOUNDARY}))"
 )
+# 2024號測站 and "no. 2024" tell which one is meant, and not when.
+_NUMBERED = (
+    rf"(?:{_PLAUSIBLE_YEAR}\s*[號号]"
+    rf"|(?:[編编代站][號号碼码]|\b(?:no\.|number|id)|#)\s*[:：]?\s*"
+    rf"{_PLAUSIBLE_YEAR})"
+)
 _QUANTITY = re.compile(
     rf"(?:(?:{_LABEL_AMOUNT}|{_LABELED_MEASUREMENT}"
     rf"|{_COUNT_TOTAL}\s*{_COUNT_RANGE}{_AMOUNT_END})(?:{_COUNT_UNIT})?"
-    rf"|{_UNLABELED_QUANTITY}|{_LIMITED_DATASET_COUNT})"
+    rf"|{_UNLABELED_QUANTITY}|{_LIMITED_DATASET_COUNT}|{_NUMBERED})"
     rf"(?:\s*{_COMPARISON_SUFFIX})?",
     re.IGNORECASE,
 )

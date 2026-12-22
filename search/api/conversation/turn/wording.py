@@ -88,7 +88,7 @@ _PLAIN_FORMS = tuple(
         ),
         (
             r"(?P<last>\d(?:\s*[年月日號号])?)\s*"
-            r"(?:[至迄]今(?!天)|[到至]\s*(?:[現现]在|目前)"
+            r"(?:[至迄]今(?![天年月週周])|[到至]\s*(?:[現现]在|目前)"
             r"|\b(?:to|until|till|through)\s+(?:now|(?:the\s+)?present)\b)",
             r"\g<last>到今天",
         ),

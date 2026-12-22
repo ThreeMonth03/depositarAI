@@ -219,7 +219,7 @@ _BETWEEN = re.compile(
 )
 # 排除X and 不要X的: up to the end of the clause or the first 的.
 _AFTER = re.compile(
-    r"(?:排除|扣除|剔除|去掉|不要|不含|不包括|不包含|不需要)\s*"
+    r"(?:排除|扣除|剔除|去掉|不要|不含|不包括|不包含|不需要)(?!\s*、)\s*"
     r"(?P<x>[^,.。;!?的]{1,24})"
 )
 # X以外: only a place right before the marker.
@@ -234,6 +234,11 @@ _NOT = re.compile(
 _ENGLISH_EXCLUSION = re.compile(
     r"\b(?:except(?:\s+for)?|excluding|exclude|other\s+than|apart\s+from"
     r"|outside(?:\s+of)?|not\s+in)\s+(?P<x>[^,.;!?]{1,40})",
+    re.IGNORECASE,
+)
+_ENGLISH_NOT = re.compile(
+    rf"\bnot?\s+(?P<x>{_ENGLISH_PLACE.pattern}"
+    rf"(?:\s*(?:,|\b(?:and|n?or)\b)\s*(?:{_ENGLISH_PLACE.pattern}))*)",
     re.IGNORECASE,
 )
 _DISTANCE_HAN = "零〇一二兩两三四五六七八九十百千"
@@ -279,6 +284,7 @@ _PLACE_EXCLUSIONS = tuple(
         (_BEFORE, _PLACE),
         (_NOT, _PLACE),
         (_ENGLISH_EXCLUSION, _ENGLISH_PLACE),
+        (_ENGLISH_NOT, _ENGLISH_PLACE),
     )
 )
 _EDGE_FILLER = re.compile(r"^[\s的、,和與与及]+|[\s的、,和與与及]+$")

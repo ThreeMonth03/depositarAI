@@ -19,6 +19,7 @@ from .. import cues, places
 from ..calendar import calendar_text
 from ..calendar_cache import parser_cache
 from ..calendar_masking import DATE_CLAUSE, catalog_date_clause, without_titles
+from ..calendar_ranges import excludes_period
 from ..civil_dates import (
     _COMPACT_MONTH_RANGE,
     _RELATIVE_PREFIX,
@@ -47,6 +48,8 @@ from .file_polarity import (
     file_polarity,
     may_refuse,
     optional_members,
+    refuses_run,
+    separates_values,
     suffix_operation,
 )
 from .operands import Operand, has_bare_recent, written_operands
@@ -544,18 +547,40 @@ def _files(text, operands):
         "optional": {key: optional_members(text, key) for key in together},
     }
     lists = _lists(text, sorted(operands, key=lambda item: item.span))
-    starts = [members[0].span[0] for members in lists[1:]]
-    last = 0
-    for members, following in zip(lists, [*starts, len(text)], strict=False):
-        head, end = members[0].span[0], members[-1].span[1]
-        doubt = may_refuse(text[last:head], text[end:following])
-        last = end
-        for item in members:
-            polarity = file_polarity(text[:head], text[item.span[1] :])
+    spans = [(items[0].span[0], items[-1].span[1]) for items in lists]
+    polarities = [file_polarity(text[:a], text[b:]) for a, b in spans]
+    doubts = _doubts(text, spans, polarities)
+    for items, polarity, doubt in zip(lists, polarities, doubts, strict=True):
+        for item in items:
             cue: Cue = polarity or _group_cue(item, groups)
             if doubt and not cue:
                 cue = "unclear_refusal"
             yield _Found(item.span, item.field, item.values, cue)
+
+
+def _doubts(text, spans, polarities):
+    """Say for each list whether a word beside it could reject it.
+
+    In "no CSV, PDF" only the planner can tell what the comma separates.
+    """
+    edges = [0, *(edge for span in spans for edge in span), len(text)]
+    gaps = [
+        text[start:end]
+        for start, end in zip(edges[::2], edges[1::2], strict=True)
+    ]
+    doubts = [may_refuse(*around) for around in pairwise(gaps)]
+    first = 0
+    for last, gap in enumerate(gaps[1:]):
+        if last + 1 < len(spans) and separates_values(gap):
+            continue
+        refused = [
+            doubts[index] or polarities[index] == "exclude"
+            for index in (first, last)
+        ]
+        if refuses_run(gaps[first], gap, *refused):
+            doubts[first : last + 1] = [True] * (last + 1 - first)
+        first = last + 1
+    return doubts
 
 
 def _group_cue(item, groups) -> Cue:
@@ -601,19 +626,32 @@ def _places(text):
     named = {**beside, **named}
     # Prefer the occurrence that names the place over one inside a name.
     readings = places._place_words(text), cues._without_quoted_text(text), text
-    for name, keys in named.items():
+    spans = {}
+    for name in named:
         start = next(at for t in readings if (at := t.find(name)) >= 0)
-        span = start, start + len(name)
+        spans[name] = start, start + len(name)
+    for name, keys in named.items():
         nearby = kind == "near" and f"county:{around}" in keys
-        yield _Found(span, "place", keys, _place_cue(text, span, nearby))
+        end = _list_end(text, spans[name], sorted(spans.values()))
+        cue = _place_cue(text, spans[name], end, nearby)
+        yield _Found(spans[name], "place", keys, cue)
     yield from _distances(text, named, area, omission)
 
 
-def _place_cue(text, span, nearby) -> Cue:
+def _list_end(text, span, spans):
+    """Return the end of the list, because 都不要 after it means each name."""
+    _, end = span
+    for start, last in spans:
+        if start >= end and continues_list(text[end:start]):
+            end = last
+    return end
+
+
+def _place_cue(text, span, end, nearby) -> Cue:
     name = text[slice(*span)]
     if lifts_value(" ".join(_same_clause(text, span))):
         return "remove"
-    if _is_excluded(text, name):
+    if _is_excluded(text, name) or excludes_period("", text[end:]):
         return "exclude"
     if nearby:
         return "nearby"
