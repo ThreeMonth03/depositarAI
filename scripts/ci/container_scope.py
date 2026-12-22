@@ -23,7 +23,7 @@ FULL_SCAN_PATHS = {
     "scripts/ci/container_scan.py",
     "scripts/ci/scan-container-image.sh",
     "scripts/ci/container_scope.py",
-    "scripts/ci/install-trivy.sh",
+    "scripts/ci/install-tool.sh",
     "scripts/ci/install-common.sh",
     "scripts/ci/tools.env",
     "scripts/ci/registry.py",

@@ -75,8 +75,8 @@ jobs:
           persist-credentials: false
       - name: Install verified Helm and Trivy
         run: |
-          bash scripts/ci/install-helm.sh "$RUNNER_TEMP"
-          bash scripts/ci/install-trivy.sh "$RUNNER_TEMP"
+          bash scripts/ci/install-tool.sh helm "$RUNNER_TEMP"
+          bash scripts/ci/install-tool.sh trivy "$RUNNER_TEMP"
       - name: Scan rendered Kubernetes manifests
         run: bash scripts/ci/ci.sh chart-config
       - name: Retain all configuration findings
@@ -121,7 +121,7 @@ jobs:
             sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
           fi
       - name: Install verified Trivy
-        run: bash scripts/ci/install-trivy.sh "$RUNNER_TEMP"
+        run: bash scripts/ci/install-tool.sh trivy "$RUNNER_TEMP"
       - name: Restore extractor JARs
         if: matrix.name == 'resource-extractor'
         id: extractor-jar-cache

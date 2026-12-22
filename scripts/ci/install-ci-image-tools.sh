@@ -2,11 +2,14 @@
 # Install only the client tools needed inside the CI image.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-bash install-python.sh /opt/python
-bash install-node.sh /opt/node
+bash install-tool.sh python /opt/python
+bash install-tool.sh node /opt/node
 bash install-test-engine.sh /usr/local/bin --cli-only
-bash install-buildx.sh /usr/local/lib/docker/cli-plugins
+bash install-tool.sh buildx /usr/local/lib/docker/cli-plugins
 bash install-compose.sh /usr/local/lib/docker/cli-plugins --plugin-dir
-for installer in gitleaks static-linters helm trivy uv kubeconform luacheck; do
-  bash "install-$installer.sh" /usr/local/bin
+for tool in actionlint hadolint helm kubeconform trivy; do
+  bash install-tool.sh "$tool" /usr/local/bin
 done
+bash install-gitleaks.sh /usr/local/bin
+bash install-luacheck.sh /usr/local/bin
+bash install-uv.sh /usr/local/bin

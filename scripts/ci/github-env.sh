@@ -18,8 +18,8 @@ if [[ "$installer" == versions ]]; then
 fi
 
 case "$installer" in
-  install-*|fetch-*) [[ "$installer" != */* ]] ;;
-  *) echo 'Expected an installer or fetcher name.' >&2; exit 1 ;;
+  install-*) [[ "$installer" != */* ]] ;;
+  *) echo 'Expected an installer name.' >&2; exit 1 ;;
 esac
 lines="$(bash "$script_dir/$installer.sh" "${@:2}")"
 environment=() paths=()

@@ -86,8 +86,8 @@ def test_lock_changes_environment_key_only(tmp_path):
     assert ci_image.tag(tmp_path) == original
     assert ci_image.environment_key(tmp_path) != first
     before = ci_image.environment_key(tmp_path)
-    fetcher = Path("scripts/ci/fetch-observability-fixtures.sh")
-    put(tmp_path, fetcher, "new fetcher")
+    profiles = Path("scripts/ci/python-profiles.json")
+    put(tmp_path, profiles, "new profiles")
     assert ci_image.environment_key(tmp_path) != before
 
 

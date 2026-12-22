@@ -11,7 +11,7 @@ says otherwise. See [Development](development.md) for environment setup.
 | --- | --- | --- |
 | Python packages | Declare packages in the appropriate group in `dependencies/pyproject.toml`. Commit the resolved versions and artifact hashes in `dependencies/uv.lock`. The `docs` group declares MkDocs. | The `lint` job runs `uv lock --check --project dependencies --no-python-downloads` through `scripts/ci/lint.sh`. `scripts/ci/exception_lifecycle.py --dependency-versions` requires current reviews for Python version splits. |
 | JavaScript packages | Keep two scopes, `web/package-lock.json` and `scripts/ci/jscpd/package-lock.json`, with their adjacent `package.json` files. For example, `jscpd` belongs in the detector scope. | `scripts/ci/install-npm.sh` uses `npm ci`, which checks the manifest against its lock. `tests/ci/test_dependency_versions.py` checks Dependabot coverage. The dependency-version check reports npm version splits for review. |
-| Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/tools.env`. For example, `install-hadolint.sh` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install-common.sh` verifies the downloaded bytes. |
+| Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/tools.env`. For example, `install-tool.sh hadolint` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install-common.sh` verifies the downloaded bytes. |
 | Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `search/operations/dockerfile.py`. | `tests/deployment/images/test_dockerfile_policy.py` checks the declarations, repeated references outside Dockerfiles, and registered exceptions. |
 | OS packages | Keep OS package versions in the distro lists under `scripts/ci/os-packages/`. For example, the API and web images share the Bookworm security floors. | `scripts/ci/pin_policy.py` validates the lists and rejects version literals at install sites. The hosted `scan` job checks the built images with Trivy. |
 | GitHub Actions | Put the full commit SHA on each external `uses:` entry. For example, the handbook workflow pins `actions/checkout` and puts the release version in a comment. | `tests/ci/test_github_pins.py` checks that SHA-pinned uses of the same action agree. The `lint` job audits workflow and action YAML with Zizmor. |
@@ -86,7 +86,7 @@ Review frozen OpenSearch inputs under the catalog recipe rules tracked in
 | --- | --- | --- |
 | Python | Call `scripts/ci/install-python-profile.sh --profile NAME --python INTERPRETER --prefix PREFIX`. The CI image uses `--profile docs` for MkDocs. For the editable checkout itself, use `scripts/ci/install-checkout-tests.sh --editable` as shown in [Development](development.md#set-up-the-python-checkout). | `scripts/ci/install_python_profile.py` checks the interpreter range, exports the lock offline with the selected interpreter, installs with `--no-deps --require-hashes` and wheels by default, and verifies the installed versions. `tests/ci/test_install_python_profile.py` checks incompatible interpreters, altered hashes, and the handbook's locked build backend and jieba source build. |
 | npm | Run `bash scripts/ci/install-npm.sh web` or pass `scripts/ci/jscpd` for the detector. The installer accepts `--prefer-offline` to reuse downloads and disables package lifecycle scripts. | `tests/ci/test_ci_scope.py` checks the install command and fixed flags. |
-| Standalone tools | Use the tool's `scripts/ci/install-*.sh` wrapper, for example `bash scripts/ci/install-hadolint.sh "$TOOLS_BIN"` with a caller-owned destination. Wrappers use the shared downloader and artifact verification. | `tests/ci/test_install_common.py` exercises the shared helpers. `scripts/ci/install-common.sh` checks the artifact hash before installation. |
+| Standalone tools | Use `bash scripts/ci/install-tool.sh TOOL DIRECTORY`, for example `bash scripts/ci/install-tool.sh hadolint "$TOOLS_BIN"`, with a directory that the caller owns. uv, Compose, Gitleaks, Luacheck and the Docker engine have their own `install-*.sh`. All of them use the shared downloader, which verifies each file. | `tests/ci/test_install_common.py` exercises the shared helpers. `scripts/ci/install-common.sh` checks the artifact hash before installation. |
 | OS packages | Use `scripts/ci/install-os-packages.sh` with a distro list and a named profile. | `scripts/ci/install_policy.py` recognizes this installer as the owner of APT and APK install commands. |
 
 `scripts/ci/tool_policy.py` runs `scripts/ci/install_policy.py` in the
@@ -489,9 +489,8 @@ pass.
   `uv lock --project dependencies`, review and commit `dependencies/uv.lock`,
   and install and test the affected profile.
 - **Standalone tool.** Add the version, URL, and checksum to
-  `scripts/ci/tools.env`. Use a shared installer wrapper backed by
-  `install-common.sh`. Wire the same wrapper into its consumers and run
-  `lint`.
+  `scripts/ci/tools.env`, and its steps to `scripts/ci/install-tool.sh`. Call
+  that script wherever the tool is needed, and run `lint`.
 - **Image.** Add a Dockerfile and its context allowlist. Declare the base
   stages, add the Dockerfile directory to Dependabot, and update the build
   recipe, `deploy/docker/bake.json` and the scan inventory if the image is

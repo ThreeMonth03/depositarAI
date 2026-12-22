@@ -10,12 +10,11 @@ case ${0##*/} in
     ;;
   install-checkout-tests.sh|install-npm.sh)
     ;;
-  fetch-k3s-schemas.sh)
-    mkdir -p "$1"
-    ;;
-  fetch-observability-fixtures.sh)
-    mkdir -p "$1"
-    ln -s /usr/bin/true "$1/promtool"
+  install-tool.sh)
+    mkdir -p "$2"
+    if [[ $1 == observability-fixtures ]]; then
+      ln -s /usr/bin/true "$2/promtool"
+    fi
     ;;
   *)
     echo 'Unexpected lock fixture installer' >&2

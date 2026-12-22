@@ -77,8 +77,8 @@ for entry in scripts/ci/jscpd web; do
   npm ls --prefix "$destination" --all --json > "$destination/packages.json"
 done
 
-bash "$source_root/scripts/ci/fetch-k3s-schemas.sh" "$schema_dir" >/dev/null
-bash "$source_root/scripts/ci/fetch-observability-fixtures.sh" "$fixture_bin" >/dev/null
+bash "$source_root/scripts/ci/install-tool.sh" k3s-schemas "$schema_dir" >/dev/null
+bash "$source_root/scripts/ci/install-tool.sh" observability-fixtures "$fixture_bin" >/dev/null
 cd "$prefix"
 python3 -I -B "$source_root/scripts/ci/ci_image_inventory.py"
 register_fixtures
