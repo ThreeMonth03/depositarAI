@@ -58,12 +58,6 @@ if __name__ == "__main__":
             if "up" in command:
                 assert command[command.index("--pull") + 1] == "never"
         sys.exit(0)
-    if (
-        mode == "redis-client"
-        and "redis:" in arguments[-1]
-        and arguments[0] in {"image", "pull"}
-    ):
-        sys.exit("current context refused Redis")
     if arguments[:2] == ["image", "inspect"]:
         if "playwright" in arguments[-1]:
             if mode == "cached" and os.environ.get(

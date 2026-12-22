@@ -368,7 +368,7 @@ class WebsiteScriptTests(unittest.TestCase):
     def test_common_job_keeps_the_test_exit_status(self):
         result, _ = self.run_job(COMMON, "early-failure")
         self.assert_status(result, 19)
-        self.assertEqual(["intranet-and-bootstrap"], phases(result, 19))
+        self.assertEqual(["public-entry-runtime"], phases(result, 19))
 
     def test_browser_pull_overlaps_the_fixture_and_precedes_the_browser(self):
         result, calls = self.run_job(BROWSER)

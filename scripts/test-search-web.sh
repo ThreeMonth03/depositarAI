@@ -110,25 +110,21 @@ fi
 if [[ -n "${CI_WEB_FIXTURE_ATTEMPT:-}" ]]; then
   bash scripts/ci/web-fixture.sh load "$job"
 fi
-case "$job" in
-  private-website-browser)
-    if [[ -n "${CI_WEB_VISUAL_BASE:-}" ]]; then prepare_npm; fi
-    run_browser_fixture "$ci_name" "$project_dir" "$browser_image" "${node_image:-}" "${npm_cache_dir:-}"
-    ;;
-  private-website-oss-policy-common)
-    begin_phase shared-sessions
-    run_shared_sessions "$project_dir"
-    begin_phase intranet-and-bootstrap
-    gateway_image=$(docker image inspect --format '{{.Id}}' depositar-search-web-nginx:ci)
-    DEPOSITAR_TEST_GATEWAY_IMAGE="$gateway_image" bash scripts/ci/run-pytest.sh "$job"
-    ;;
-  *)
-    # Exercise actual OSS authentication/counters with a disposable HTTPS identity
-    # provider and a deterministic CPU upstream. No production service or GPU is used.
-    begin_phase public-entry-images
-    python3 -B -m scripts.ci.web_images "$job"
-    if [[ -n "$browser_pull_pid" ]]; then wait_for_browser_image; fi
-    begin_phase public-entry-runtime
-    DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" bash scripts/ci/run-pytest.sh "$job"
-    ;;
-esac
+if [[ "$job" == private-website-browser ]]; then
+  if [[ -n "${CI_WEB_VISUAL_BASE:-}" ]]; then prepare_npm; fi
+  run_browser_fixture "$ci_name" "$project_dir" "$browser_image" "${node_image:-}" "${npm_cache_dir:-}"
+  exit 0
+fi
+if [[ "$job" == private-website-oss-policy-common ]]; then
+  begin_phase shared-sessions
+  run_shared_sessions "$project_dir"
+fi
+# Exercise actual OSS authentication/counters with a disposable HTTPS identity
+# provider and a deterministic CPU upstream. No production service or GPU is used.
+begin_phase public-entry-images
+python3 -B -m scripts.ci.web_images "$job"
+if [[ -n "$browser_pull_pid" ]]; then wait_for_browser_image; fi
+begin_phase public-entry-runtime
+gateway_image=$(docker image inspect --format '{{.Id}}' depositar-search-web-nginx:ci)
+export DEPOSITAR_TEST_GATEWAY_IMAGE=$gateway_image
+DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" bash scripts/ci/run-pytest.sh "$job"
