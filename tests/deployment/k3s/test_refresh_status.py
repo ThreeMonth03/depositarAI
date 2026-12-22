@@ -1,8 +1,11 @@
 """Exercise the scheduled CLI's record and the heartbeat's real reader."""
 
 import json
+import runpy
 import subprocess
+import sys
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -140,22 +143,76 @@ def test_status_unavailable(status_path, problem):
     )
 
 
-@pytest.mark.parametrize("start_known", [True, False])
-def test_unit_failure_records_timeout(
-    status_path, timer, monkeypatch, start_known
+@pytest.mark.parametrize(
+    ("service_result", "start_known"),
+    [("timeout", True), ("exit-code", False)],
+)
+def test_stop_hook_records_failure(
+    status_path, timer, monkeypatch, service_result, start_known
 ):
     monkeypatch.setenv("SERVICE_RESULT", "success")
     assert k3s_refresh.main(["unused.json", "--record-interruption"]) == 0
     assert not status_path.exists()
-    monkeypatch.setenv("SERVICE_RESULT", "timeout")
+    monkeypatch.setenv("SERVICE_RESULT", service_result)
     timer["ExecMainStartTimestamp"] = ELAPSE if start_known else ""
-    assert k3s_refresh.main(["unused.json", "--record-interruption"]) == 0
+    script = Path(__file__).resolve().parents[4] / "scripts/k3s_refresh.py"
+    monkeypatch.setattr(sys, "argv", [str(script), "--help"])
+    with pytest.raises(SystemExit, match="^0$"):
+        runpy.run_path(str(script), run_name="__main__")
+    monkeypatch.setitem(sys.modules, k3s_refresh.__name__, None)
+    monkeypatch.setattr(
+        sys, "argv", [str(script), "unused.json", "--record-interruption"]
+    )
+    with pytest.raises(SystemExit) as exited:
+        runpy.run_path(str(script), run_name="__main__")
+    assert exited.value.code == 0
     record = json.loads(status_path.read_bytes())
     ended = datetime.fromisoformat(record["ended_at"])
     assert refresh_status.check(status_path, now=ended) == "refresh_failed"
     assert (
         record["started_at"] == (STARTED if start_known else ended).isoformat()
     )
+
+
+@pytest.mark.parametrize("outcome", ["refreshed", "late", "lock_busy"])
+def test_stop_hook_keeps_record_from_same_invocation(
+    status_path, timer, monkeypatch, outcome
+):
+    timer["ExecMainStartTimestamp"] = ELAPSE
+    monkeypatch.setenv("INVOCATION_ID", "a" * 32)
+    k3s_refresh_status.write(outcome, STARTED, ENDED)
+    original = status_path.read_bytes()
+    monkeypatch.setenv("SERVICE_RESULT", "exit-code")
+    assert k3s_refresh.main(["unused.json", "--record-interruption"]) == 0
+    assert status_path.read_bytes() == original
+    monkeypatch.setenv("INVOCATION_ID", "b" * 32)
+    assert k3s_refresh.main(["unused.json", "--record-interruption"]) == 0
+    assert json.loads(status_path.read_bytes())["outcome"] == "failed"
+
+
+@pytest.mark.usefixtures("timer")
+@pytest.mark.parametrize(
+    ("outcome", "day_offset", "preserved"),
+    [
+        ("failed", 0, True),
+        ("late", 0, True),
+        ("lock_busy", 0, True),
+        ("refreshed", 0, False),
+        ("failed", 1, False),
+    ],
+)
+def test_already_started_keeps_only_same_day_failures(
+    status_path, outcome, day_offset, preserved
+):
+    offset = timedelta(days=day_offset)
+    k3s_refresh_status.write(outcome, STARTED - offset, ENDED - offset)
+    original = status_path.read_bytes()
+    result = {"status": "skipped", "reason": "already_started"}
+    assert k3s_refresh_status._scheduled_result(result, 0, STARTED) == 0
+    if preserved:
+        assert status_path.read_bytes() == original
+    else:
+        assert json.loads(status_path.read_bytes())["outcome"] == "skipped"
 
 
 @pytest.mark.usefixtures("timer")
@@ -184,11 +241,10 @@ def test_enabled_without_path_reports_config_error(monkeypatch, tmp_path):
     configured = settings.parse(
         {"enabled": True, "refresh_check": True}, tmp_path
     )
-    assert (
-        refresh_status.check(configured.refresh_status_file)
-        == "refresh_config"
+    assert refresh_status.check(None) == "refresh_config"
+    monkeypatch.setattr(
+        settings, "read_urls", lambda *_: {"refresh": "configured"}
     )
-    monkeypatch.setattr(settings, "read_urls", lambda *_: {})
     monkeypatch.setattr(operator, "_office_origin", lambda _: None)
     config = SimpleNamespace(heartbeat=configured, state_root=tmp_path)
     assert operator.heartbeat_report(config)["code"] == "refresh_config"

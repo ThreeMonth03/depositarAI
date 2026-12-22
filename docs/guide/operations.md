@@ -3229,8 +3229,9 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
   投遞紀錄。`doctor --heartbeat-only` 也會因此顯示 `configuration: incomplete`。
 - `refresh_unavailable`：紀錄不存在、無法讀取或格式錯誤。目錄模式不是
   2750、紀錄的擁有者與目錄不同，或紀錄模式不是 0640，也回報這個代碼。
-- `refresh_failed`：上次排程以失敗結束。逾時或被訊號中止的執行，由 refresh
-  unit 的 `ExecStopPost` 記為失敗。
+  <!-- claude: rewrite -->
+- `refresh_failed`：上次排程以失敗結束。逾時、被訊號中止或非零退出時，refresh
+  unit 的 `ExecStopPost` 會補記尚未寫出的紀錄。
 - `refresh_late`：上次排程在 19:30–19:32 UTC 之外啟動。
 - `refresh_lock_busy`：上次排程啟動時，同一 refresh root 的目錄鎖正被其他
   操作持有。

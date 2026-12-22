@@ -33,21 +33,25 @@ def daily_slot(now):
     return now.replace(hour=19, minute=30, second=0, microsecond=0)
 
 
+def read_record(fd, name):
+    directory = os.fstat(fd)
+    if stat.S_IMODE(directory.st_mode) != DIRECTORY_MODE:
+        raise ValueError("refresh_status_directory_mode")
+    return strict_json(
+        private_io.read_file(
+            fd,
+            name,
+            owner=directory.st_uid,
+            mode=FILE_MODE,
+            max_bytes=MAX_BYTES,
+        )
+    )
+
+
 def _read(path):
     fd = private_io.open_directory_path(path.parent)
     try:
-        directory = os.fstat(fd)
-        if stat.S_IMODE(directory.st_mode) != DIRECTORY_MODE:
-            raise ValueError("refresh_status_directory_mode")
-        return strict_json(
-            private_io.read_file(
-                fd,
-                path.name,
-                owner=directory.st_uid,
-                mode=FILE_MODE,
-                max_bytes=MAX_BYTES,
-            )
-        )
+        return read_record(fd, path.name)
     finally:
         os.close(fd)
 

@@ -1,11 +1,13 @@
 """Handle the refresh CLI and publish its scheduled outcome."""
 
 import argparse
+import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
+from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -60,25 +62,53 @@ def _revision():
     return None
 
 
-def write(outcome, started, ended):
+def _keep_record(fd, name, started, invocation, *, interrupted):
+    with suppress(OSError, ValueError, TypeError, KeyError, RecursionError):
+        prior = refresh_status.read_record(fd, name)
+        if type(prior) is not dict:
+            return False
+        if interrupted:
+            return (
+                invocation is not None
+                and prior.get("invocation_id") == invocation
+            )
+        return (
+            prior["outcome"] in refresh_status.OUTCOME_CODES
+            and datetime.fromisoformat(prior["started_at"]).date()
+            == started.date()
+        )
+    return False
+
+
+def write(
+    outcome, started, ended, *, interrupted=False, already_started=False
+):
     """Publish even when the catalog writer lock was unavailable."""
     path = refresh_status.PATH
     elapse, timer_state = _elapse()
+    invocation = os.environ.get("INVOCATION_ID")
+    record = {
+        "outcome": outcome,
+        "started_at": started.isoformat(),
+        "ended_at": ended.isoformat(),
+        "revision": _revision(),
+        "next_elapse": elapse,
+        "timer_state": timer_state,
+        "invocation_id": invocation,
+    }
     fd = private_io.open_directory(
         path.parent, mode=refresh_status.DIRECTORY_MODE
     )
     try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if (interrupted or already_started) and _keep_record(
+            fd, path.name, started, invocation, interrupted=interrupted
+        ):
+            return
         private_io.write_json(
             fd,
             path.name,
-            {
-                "outcome": outcome,
-                "started_at": started.isoformat(),
-                "ended_at": ended.isoformat(),
-                "revision": _revision(),
-                "next_elapse": elapse,
-                "timer_state": timer_state,
-            },
+            record,
             replace=True,
             max_bytes=refresh_status.MAX_BYTES,
             mode=refresh_status.FILE_MODE,
@@ -87,9 +117,9 @@ def write(outcome, started, ended):
         os.close(fd)
 
 
-def _record_interruption():
+def record_interruption():
     """Record a timeout, signal or launch failure after ExecStart stops."""
-    if os.environ.get("SERVICE_RESULT") in (None, "success", "exit-code"):
+    if os.environ.get("SERVICE_RESULT") in (None, "success"):
         return 0
     ended = datetime.now(timezone.utc)
     try:
@@ -99,7 +129,7 @@ def _record_interruption():
         started = _systemd_time(service["ExecMainStartTimestamp"])
     except (OSError, ValueError):
         started = ended
-    write("failed", started, ended)
+    write("failed", started, ended, interrupted=True)
     return 0
 
 
@@ -113,7 +143,12 @@ def _scheduled_result(result, exit_code, started):
     else:
         outcome = "failed" if exit_code else result["status"]
     try:
-        write(outcome, started, datetime.now(timezone.utc))
+        write(
+            outcome,
+            started,
+            datetime.now(timezone.utc),
+            already_started=reason == "already_started",
+        )
     except (OSError, ValueError):
         print("refresh_status_write_failed", file=sys.stderr)
         return 1
@@ -130,7 +165,7 @@ def run_cli(argv, execute, *, description):
     mode.add_argument("--record-interruption", action="store_true")
     args = parser.parse_args(argv)
     if args.record_interruption:
-        return _record_interruption()
+        return record_interruption()
     started = datetime.now(timezone.utc)
     result, exit_code = execute(args)
     exit_code = exit_code or int(result["status"] == "paused")
