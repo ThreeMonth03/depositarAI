@@ -182,7 +182,7 @@ containers can stay too. `docker ps --all` lists them.
 A push to `main` starts either a light run or a full run. A light run
 publishes the CI image, saves its environment, and scans the product images
 whose inputs changed. It skips the checks that already passed on the PR.
-Documentation, duplication, and CodeQL checks run in both cases.
+CodeQL runs in both cases.
 
 `scripts/ci/verify_main_tree.py` makes the choice from GitHub's own records.
 It selects a light run when all of these are true:
@@ -191,10 +191,10 @@ It selects a light run when all of these are true:
   commit to one merged PR.
 - The new commit, the PR head, and the commit that the PR's `validate` job
   checked out contain exactly the same files (the same Git tree).
-- On that PR head, the newest runs of CI, Dependency security, Observability
-  offline, and Container image security passed before the merge. These are the
-  workflows that a light run shortens. An older passing run does not count,
-  and a rerun counts from the time it restarted.
+- On that PR head, the newest runs of CI and Container image security passed
+  before the merge. These are the workflows that a light run shortens. An
+  older passing run does not count, and a rerun counts from the time it
+  restarted.
 - The PR is the only one ever opened from its branch, so the runs can only
   belong to it.
 - The PR always targeted the same base branch. A stacked PR gets a full run,
@@ -370,8 +370,19 @@ hosted checks on the same commit.
 Later pushes to ready PRs, pushes to `main`, and manual CI runs also
 trigger CI. A newer run cancels an in-progress run for the same ref.
 
+| Workflow file | When it runs | What it does |
+| --- | --- | --- |
+| `ci.yml` | Ready PRs, `main`, every night | Lint, types, tests, website, handbook, dependency checks |
+| `container-images.yml` | Ready PRs, `main`, every six hours | Builds and scans the images, and publishes them from `main` |
+| `contribution.yml` | Ready PRs | Checks the PR description |
+| `main-push.yml` | `main` | Publishes the CI image and saves its environment |
+| `issue-reports.yml` | After a failure on `main`, and every Monday | Updates the Issues about failing checks and expiring exceptions |
+
+The other two files, `ci-image.yml` and `verify-main-tree.yml`, are steps that
+these workflows share.
+
 On ready PRs, `scripts/ci/changed-scope.py`
-can skip specialized website steps when the entire diff is limited to
+can skip the website tests when the entire diff is limited to
 documentation under `docs/`, `README.md`, or content edits to these tests.
 
 - `tests/ci/test_python_lint_gate.py`
@@ -379,8 +390,9 @@ documentation under `docs/`, `README.md`, or content edits to these tests.
 
 The lint and core host gates cover these tests.
 Before adding a path, check that the website runner, Dockerfiles, and
-production code do not reference it. Use the exact path. The website and
-aggregate jobs still report their status when steps are skipped.
+production code do not reference it. Use the exact path. The required
+`private-website` check still reports a result when the website tests are
+skipped.
 
 Eligible test edits preserve an existing regular file with mode `100644`.
 Additions, deletions, moves, mode or type changes, symlinks, empty diffs,
