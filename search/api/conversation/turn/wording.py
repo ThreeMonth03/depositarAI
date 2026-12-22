@@ -160,7 +160,8 @@ _BOUND_AFTER = re.compile(
 )
 # An open end such as 2012+ or ~2012, around the date itself.
 OPEN_SYMBOL = re.compile(
-    r"[<>≤≥~～〜→–—-]\s*\0|\0\s*年?\s*[+~～〜→–—-](?!\s*\d)"
+    r"(?:[<>≤≥~～〜→]\s*|(?<!\w)[–—-])\0"
+    r"|\0\s*年?\s*(?:[+~～〜→]|[–—-](?!\s+\w))(?!\s*\d)"
 )
 # Joins two dates such as 2015年底到2019年初.
 RANGE_LINK = re.compile(r"\s*(?:年\s*)?[初中底末]\s*[到至]\s*")

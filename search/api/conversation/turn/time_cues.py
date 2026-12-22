@@ -134,6 +134,9 @@ def near_time_bound(query, mention):
     before = date_edit_text(_BOUND_CLAUSE.split(query[:start])[-1].strip())
     before = _PERIOD_REPLACEMENT_PREFIX.sub("", before, count=1)
     after = query[end:]
+    # 從 2019 年的資料裡找 names the data of one year.
+    if re.match(r"\s*的", after):
+        before = re.sub(r"[從从自]\s*$", "", before)
     return bool(
         _BOUND_LIKE_PREFIX.search(before)
         or _BOUND_LIKE_SUFFIX.match(after)

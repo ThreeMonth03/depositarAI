@@ -109,8 +109,7 @@ def read(query, context=CLOCK):
         ("the end of 2012", ("2012", ("2012", "2012"), "")),
         ("取消 2012 年的時間限制", ("2012 年", ("2012", "2012"), "remove")),
         ("2016年以後的潮間帶", ("2016年", ("2016", "2016"), "from")),
-        # "from 2016" alone may start a period, but data from 2016 lies in it.
-        ("from 2016", ("2016", ("2016", "2016"), "unclear_bound")),
+        ("from 2016", ("2016", ("2016", "2016"), "")),
         ("tide data from 2016", ("2016", ("2016", "2016"), "")),
         ("kelp surveys before 2013", ("2013", ("2013", "2013"), "until")),
         ("2017年底前的蝙蝠", ("2017年", ("2017", "2017"), "unclear_bound")),
@@ -580,6 +579,29 @@ def test_a_count_from_a_date_is_not_an_open_period(period):
 def test_a_number_after_an_open_bound_can_belong_to_the_topic():
     (date,) = read("2020年前 3 號測站的雨量")
     assert date == ("time", "2020年", ("2020", "2020"), "until")
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "from 2019, please",
+        "Anything from the year 2019",
+        "2019 - all formats",
+        "Taiwan – 2019",
+        "從 2019 年的資料裡找",
+    ],
+)
+def test_a_single_year_is_not_an_open_period(query):
+    (year,) = [item for item in read(query) if item[0] == "time"]
+    assert year[2:] == (("2019", "2019"), "")
+
+
+@pytest.mark.parametrize(
+    "query", ["2019-", "～2019", "從 2019 年", "from 2019 on"]
+)
+def test_a_direction_without_an_end_is_left_to_the_planner(query):
+    ((_, _, values, cue),) = read(query)
+    assert (values, cue) == (("2019", "2019"), "unclear_bound")
 
 
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])

@@ -49,7 +49,6 @@ from .file_polarity import (
 )
 from .operands import Operand, has_bare_recent, written_operands
 from .time_cues import (
-    FROM_PREFIX,
     near_time_bound,
     replaces_period,
     time_guard,
@@ -480,7 +479,6 @@ def _time_cue(text, item, around, guard, singles) -> Cue:
         single = len(set(item.values)) == 1
         if (
             near_time_bound(text, item)
-            or FROM_PREFIX.match(around[0].strip())
             or around[0].rstrip().endswith("到")
             or single
             and (singles > 1 or OPEN_SYMBOL.search("\0".join(around)))
