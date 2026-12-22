@@ -1,0 +1,83 @@
+"""Define what a turn may ask for and what one mention may do.
+
+Each enum starts with the value that changes nothing. The planner reads only
+the prompt, so the order of the values does not change its choice.
+"""
+
+from search.planning.predicates import date_bounds
+
+from .mentions import Mention
+
+SEARCH_KINDS = ("new_search", "refine")
+KINDS = ("clarify", *SEARCH_KINDS, "record_question", "off_topic", "unsafe")
+
+_FILES = ("unsure", "include", "also", "only", "topic", "remove", "exclude")
+_TIME = ("unsure", "include", "from", "until", "topic", "remove", "exclude")
+ROLES = {
+    "time": _TIME,
+    "formats": _FILES,
+    "extensions": _FILES,
+    # A place in the subject is still a place: 台中港 is in 台中.
+    "place": ("unsure", "include", "near", "remove", "exclude"),
+    "all": ("unsure", "topic", "remove"),
+    "other": ("unsure", "include", "topic"),
+}
+
+# The wording around a mention may rule out every other role.
+_CUE_ROLES = {
+    "from": {"topic", "remove", "include"},
+    "until": {"topic", "remove", "include"},
+    "exclude": {"exclude", "remove"},
+    "remove": {"remove"},
+    "topic": {"topic"},
+    "optional": {"topic"},
+    "any": {"topic", "remove"},
+    "lunar": {"topic", "exclude", "include"},
+    "nearby": {"topic", "near", "include"},
+}
+
+
+def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
+    """Return the roles that neither the wording nor the search rules out.
+
+    The planner is offered these roles, and any other answer is refused.
+    """
+    allowed = _CUE_ROLES.get(mention.cue, set(ROLES[mention.field]))
+    ruled_out = set() if holds(state, mention) else {"remove"}
+    if mention.cue != "unclear_bound":
+        ruled_out |= {"from", "until"}
+    if mention.field in {"formats", "extensions"}:
+        held = set(getattr(getattr(state, mention.field), "include", ()))
+        # Beside a format in force, include would leave its fate open.
+        ruled_out.add("include" if held else "also")
+        if held.issuperset(mention.values):
+            ruled_out.add("also")
+    return tuple(
+        role
+        for role in ROLES[mention.field]
+        if role in allowed - ruled_out or role == "unsure"
+    )
+
+
+def holds(state, mention: Mention) -> bool:
+    """Whether the search has the condition that a removal would name."""
+    if mention.cue == "any":
+        return True
+    condition = getattr(state, mention.field, None)
+    if not (condition and mention.values):
+        return False
+    if mention.field == "place":
+        areas = {key.partition(":")[2] for key in mention.values}
+        return condition.partition(":")[2] in areas
+    if mention.field == "time":
+        return all(
+            not bound
+            or date_bounds(bound)[side]
+            == date_bounds(mention.values[side])[side]
+            for side, bound in enumerate((condition.start, condition.end))
+        )
+    held = set(condition.include)
+    if mention.cue != "exclude":
+        # "No PDF" cannot lift an exclusion of PDF.
+        held.update(condition.exclude)
+    return not held.isdisjoint(mention.values)

@@ -1,0 +1,902 @@
+"""Commit typed roles, and account for every written condition once."""
+
+import json
+import re
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from search.api.conversation.turn.apply import apply_roles
+from search.api.conversation.turn.mentions import Mention, read_mentions
+from search.api.conversation.turn.roles import (
+    KINDS,
+    ROLES,
+    SEARCH_KINDS,
+    allowed_roles,
+)
+from search.api.conversation.wire_types import SearchState
+from search.planning.predicates import date_bounds
+
+pytestmark = pytest.mark.integration
+
+YILAN = "10002"
+HUALIEN = "10015"
+CHIAYI_COUNTY = "10010"
+CHIAYI_CITY = "10020"
+
+CLOCK = {
+    "reference_time": "2025-06-18T09:00:00+08:00",
+    "timezone": "Asia/Taipei",
+}
+IBIS = {
+    "topic": "朱鷺",
+    "time": {"start": "2004", "end": "2009"},
+    "formats": {"mode": "any", "include": ["KML"], "exclude": ["PDF"]},
+    "place": f"prefer:{YILAN}",
+}
+
+
+SIX = {"start": "2006", "end": "2006"}
+
+
+def run(query, roles, topic=None, kind="refine", state=None):
+    mentions = read_mentions(query, CLOCK)
+    assert len(roles) == len(mentions), [m.text for m in mentions]
+    numbered = {str(n): role for n, role in enumerate(roles, 1)}
+    previous = SearchState.model_validate(state or {})
+    return apply_roles(previous, mentions, numbered, topic, kind)
+
+
+def conditions(state):
+    """Shorten the state for the tables below."""
+    short = {}
+    if state.time:
+        short["time"] = f"{state.time.start}/{state.time.end}"
+    if state.unapplied_time:
+        short["lunar"] = state.unapplied_time.text
+    for field in ("formats", "extensions"):
+        if group := getattr(state, field):
+            joiner = "&" if group.mode == "all" else "|"
+            short[field] = joiner.join(group.include) + "".join(
+                f"-{value}" for value in group.exclude
+            )
+    if state.place:
+        short["place"] = state.place
+    return short
+
+
+@pytest.mark.parametrize(
+    ("query", "roles", "expected"),
+    [
+        ("2004到2009年", ["include"], {"time": "2004/2009"}),
+        ("2016年以後", ["include"], {"time": "2016/None"}),
+        ("before 2013", ["include"], {"time": "None/2013"}),
+        ("2017年底前", ["until"], {"time": "None/2017"}),
+        (
+            "2004年以後、2009年以前",
+            ["include", "include"],
+            {"time": "2004/2009"},
+        ),
+        ("去年10月", ["include"], {"time": "2024-10/2024-10"}),
+        ("2009到2004年", ["include"], {"time": "2004/2009"}),
+        # Each year is the end that its role names.
+        ("2018、2012 之間", ["until", "from"], {"time": "2012/2018"}),
+        ("years 2012, 2018", ["from", "until"], {"time": "2012/2018"}),
+        ("2012+", ["from"], {"time": "2012/None"}),
+        ("五年內", ["include"], {"time": "2020-06-18/2025-06-18"}),
+        ("start 2004, end 2009", ["include"] * 2, {"time": "2004/2009"}),
+        ("農曆三月初三", ["include"], {"lunar": "農曆三月初三"}),
+        ("KML 或 CSV", ["include", "include"], {"formats": "KML|CSV"}),
+        ("同時有 KML 和 CSV", ["include"] * 2, {"formats": "KML&CSV"}),
+        ("KML, no PDF", ["include", "exclude"], {"formats": "KML-PDF"}),
+        (".gpx 和 .kmz 都要", ["include"] * 2, {"extensions": "gpx&kmz"}),
+        ("宜蘭", ["include"], {"place": f"prefer:{YILAN}"}),
+        ("只看宜蘭", ["include"], {"place": f"county:{YILAN}"}),
+        ("near Yilan", ["near"], {"place": f"near:{YILAN}"}),
+        ("南部", ["include"], {"place": "region:南部"}),
+    ],
+)
+@pytest.mark.parametrize("topic", ["朱鷺", None])
+def test_first_search_commits_expressible_roles(query, roles, expected, topic):
+    applied = run(query, roles, topic, "new_search")
+    assert conditions(applied.state) == expected
+    assert applied.state.topic == (topic or "")
+    assert applied.state.browse == (topic is None)
+    assert applied.notices == ()
+    assert set(applied.placed.values()) == {"state"}
+
+
+@pytest.mark.parametrize(
+    ("query", "roles", "change"),
+    [
+        ("改成 2016", ["include"], {"time": "2016/2016"}),
+        ("2006年以後", ["include"], {"time": "2006/2009"}),
+        ("不限時間", ["remove"], {"time": None}),
+        ("取消 2004到2009年 的限制", ["remove"], {"time": None}),
+        # An edit of one end keeps the other.
+        ("change the end to 2012", ["include"], {"time": "2004/2012"}),
+        ("up to 2007 instead", ["include"], {"time": "2004/2007"}),
+        ("開始年份改成 2006", ["include"], {"time": "2006/2009"}),
+        ("只到 2007", ["until"], {"time": "2004/2007"}),
+        ("end it at 2007", ["include"], {"time": "2004/2007"}),
+        ("縮到 2007", ["until"], {"time": "2004/2007"}),
+        ("2006+", ["from"], {"time": "2006/2009"}),
+        ("2006-08", ["include"], {"time": "2006-08/2006-08"}),
+        ("2006-15", ["include"], {"time": "2006/2015"}),
+        ("也要 CSV", ["also"], {"formats": "KML|CSV-PDF"}),
+        ("改成 CSV", ["only"], {"formats": "CSV-PDF"}),
+        ("CSV 或 JSON", ["only"] * 2, {"formats": "CSV|JSON-PDF"}),
+        ("同時有 CSV 和 JSON", ["only"] * 2, {"formats": "CSV&JSON-PDF"}),
+        ("不用 KML 了", ["remove"], {"formats": "-PDF"}),
+        ("不要 KML", ["exclude"], {"formats": "-PDF-KML"}),
+        ("PDF can stay too", ["also"], {"formats": "KML|PDF"}),
+        ("any format will do", ["remove"], {"formats": None}),
+        ("不限格式，但不要 CSV", ["remove", "exclude"], {"formats": "-CSV"}),
+        ("改看花蓮", ["include"], {"place": f"prefer:{HUALIEN}"}),
+        (
+            "不要宜蘭，改看花蓮",
+            ["remove"] + ["include"],
+            {"place": f"prefer:{HUALIEN}"},
+        ),
+        ("不限地區", ["remove"], {"place": None}),
+        # A value after the lifted limit replaces it.
+        ("不限時間，2016年", ["remove", "include"], {"time": "2016/2016"}),
+        ("any format, just CSV", ["remove", "only"], {"formats": "CSV"}),
+        (
+            "anywhere in Hualien",
+            ["remove", "include"],
+            {"place": f"prefer:{HUALIEN}"},
+        ),
+        ("那附近", ["include"], {"place": f"near:{YILAN}"}),
+        ("花蓮附近", ["include"], {"place": f"near:{HUALIEN}"}),
+        ("取消宜蘭限制", ["remove"], {"place": None}),
+        (
+            "取消所有條件",
+            ["remove"],
+            {"time": None, "formats": None, "place": None},
+        ),
+        (
+            "要 CSV，其他都不限",
+            ["only", "remove"],
+            {"time": None, "formats": "CSV", "place": None},
+        ),
+        ("農曆三月初三", ["include"], {"time": None, "lunar": "農曆三月初三"}),
+    ],
+)
+def test_refinement_changes_only_the_named_field(query, roles, change):
+    applied = run(query, roles, state=IBIS)
+    before = conditions(SearchState.model_validate(IBIS))
+    after = {**before, **change}
+    assert conditions(applied.state) == {k: v for k, v in after.items() if v}
+    assert applied.state.topic == "朱鷺"
+    assert applied.notices == ()
+
+
+@pytest.mark.parametrize(
+    ("query", "roles", "omitted"),
+    [
+        ("改成 2016", ["unsure"], "2016"),
+        ("改成 2016", ["nonsense"], "2016"),
+        # The wording says the opposite of the role.
+        ("不要 CSV", ["include"], "排除 CSV"),
+        ("不要2006年的", ["include"], "排除 2006年"),
+        ("2006年以後", ["until"], "2006年"),
+        # The wording replaces the whole period, or names both ends.
+        ("改成 2006年", ["from"], "2006年"),
+        ("2018年以後、2012年以前", ["include"] * 2, "2018年、2012年"),
+        # The state has no such form.
+        ("2006年", ["exclude"], "排除 2006年"),
+        ("花蓮", ["exclude"], "排除 花蓮"),
+        ("2011 和 2016", ["include", "include"], "2011、2016"),
+        ("花蓮或台東", ["include", "include"], "花蓮、台東"),
+        ("嘉義", ["include"], "嘉義"),
+        ("南部", ["near"], "南部"),
+        ("2012年以後", ["include"], "2012年"),
+        ("CSV 更好", ["unsure"], "CSV"),
+        # KML stays in force as an alternative, so not all can be required.
+        ("同時有 CSV 和 JSON", ["also", "also"], "CSV、JSON"),
+        # Each phrase alone would work, but together they contradict.
+        ("不要 CSV，也要 CSV", ["exclude", "also"], "排除 CSV、CSV"),
+        (
+            "取消2004到2009年的限制，要2004到2009年",
+            ["remove", "include"],
+            "2004到2009年",
+        ),
+        ("取消 KML 限制，KML", ["remove", "only"], "KML"),
+        # "No PDF" cannot lift the exclusion of PDF.
+        ("不要 PDF", ["remove"], "排除 PDF"),
+        ("SPSS 檔", ["include"], "SPSS"),
+        ("桃竹苗", ["include"], "桃竹苗"),
+        ("近幾年", ["include"], "近幾年"),
+        ("最新的英文資料", ["include", "include"], "最新、英文資料"),
+        # Cancelling a year that is not in force must not apply it.
+        ("取消 2016 年的時間限制", ["include"], "2016 年"),
+        ("取消花蓮限制", ["include"], "花蓮"),
+        # Nothing in force matches what should go away.
+        ("取消 CSV", ["remove"], "CSV"),
+        ("2016年，不限時間", ["include", "remove"], "2016年、不限時間"),
+        ("just CSV, any format", ["only", "remove"], "CSV、any format"),
+        ("北部地區不限", ["include", "remove"], "北部地區、不限"),
+        (
+            "2011 的 CSV 或 2016 的 PDF",
+            ["include"] * 4,
+            "2011、CSV、2016、PDF",
+        ),
+    ],
+)
+def test_other_roles_keep_the_search_and_name_the_condition(
+    query, roles, omitted
+):
+    applied = run(query, roles, state=IBIS)
+    assert applied.state == SearchState.model_validate(IBIS)
+    assert applied.notices == (f"未套用的條件：{omitted}。",)
+    assert set(applied.placed.values()) == {"notice"}
+
+
+def test_one_unused_condition_does_not_hold_back_the_others():
+    applied = run(
+        "2016年花蓮的朱鷺，不要2018年，CSV",
+        ["include", "include", "exclude", "unsure"],
+        "朱鷺",
+        "new_search",
+    )
+    assert conditions(applied.state) == {
+        "time": "2016/2016",
+        "place": f"prefer:{HUALIEN}",
+    }
+    assert applied.notices == ("未套用的條件：排除 2018年、CSV。",)
+
+
+@pytest.mark.parametrize(
+    ("query", "roles", "topic", "expected"),
+    [
+        (
+            "《2006年植被圖》",
+            ["topic"],
+            "《2006年植被圖》",
+            "《2006年植被圖》",
+        ),
+        # The planner copied a condition that the state already holds.
+        ("2016年以後的朱鷺", ["include"], "2016年以後的朱鷺", "朱鷺"),
+        ("CSV 格式的朱鷺", ["include"], "CSV 格式的朱鷺", "朱鷺"),
+        ("花蓮附近的朱鷺", ["near"], "花蓮附近的朱鷺", "朱鷺"),
+        ("ibis near Hualien", ["near"], "ibis near Hualien", "ibis"),
+        ("ibis since 2016", ["include"], "ibis since 2016", "ibis"),
+        ("ibis in Hualien", ["include"], "ibis in Hualien", "ibis"),
+        ("CSV files, ibis", ["include"], "CSV files ibis", "ibis"),
+        # The place is a condition and also begins a longer name.
+        ("宜蘭河的朱鷺", ["include"], "宜蘭河的朱鷺", "宜蘭河的朱鷺"),
+        ("Hualien River ibis", ["include"], *["Hualien River ibis"] * 2),
+    ],
+)
+def test_topic_keeps_only_its_own_phrases(query, roles, topic, expected):
+    applied = run(query, roles, topic, "new_search")
+    assert applied.state.topic == expected
+    assert applied.notices == ()
+
+
+@pytest.mark.parametrize(
+    ("role", "place"),
+    [
+        ("topic", "topic"),
+        ("unsure", "topic"),
+        ("include", "notice"),
+        ("exclude", "notice"),
+    ],
+)
+def test_a_format_that_names_the_subject_filters_nothing(role, place):
+    topic = "ODS 轉檔工具"
+    applied = run(f"{topic}，要 ODS", [role, "include"], topic, "new_search")
+    assert conditions(applied.state) == {"formats": "ODS"}
+    assert applied.state.topic == topic
+    assert applied.placed == {"1": place, "2": "state"}
+    # A role that contradicts the topic is not lost silently.
+    assert bool(applied.notices) == (place == "notice")
+
+
+def test_ends_in_the_wrong_order_are_not_swapped():
+    applied = run("2018、2012 的朱鷺", ["from", "until"], "朱鷺", "new_search")
+    assert conditions(applied.state) == {}
+    assert applied.notices == ("未套用的條件：2018、2012。",)
+
+
+@pytest.mark.parametrize(
+    ("query", "roles", "changed", "ended"),
+    [
+        ("改查水獺，年份照舊", [None], {}, {"formats", "place"}),
+        ("改查水獺，同樣地區", [None], {}, {"time", "formats"}),
+        ("改查水獺，其他不變", [None], {}, set()),
+        # The rest stays when one condition changes.
+        (
+            "水獺，格式改成 CSV，其他不變",
+            ["only", None],
+            {"formats": "CSV-PDF"},
+            set(),
+        ),
+        (
+            "水獺，格式不變，也要 CSV",
+            [None, "also"],
+            {"formats": "KML|CSV-PDF"},
+            {"time", "place"},
+        ),
+        (
+            "取消所有條件，年份照舊",
+            ["remove", "keep"],
+            {},
+            {"formats", "place"},
+        ),
+    ],
+)
+def test_a_new_subject_keeps_the_conditions_that_stay(
+    query, roles, changed, ended
+):
+    applied = run(query, roles, "水獺", "new_search", IBIS)
+    assert applied.notices == ()
+    before = conditions(SearchState.model_validate(IBIS))
+    kept = {name: text for name, text in before.items() if name not in ended}
+    assert conditions(applied.state) == {**kept, **changed}
+
+
+@pytest.mark.parametrize(
+    ("query", "roles"),
+    [
+        ("時間照舊，2015 年的", [None, "include"]),
+        ("格式不變，只要 CSV", [None, "only"]),
+    ],
+)
+def test_a_kept_limit_wins_over_an_edit_of_the_same_limit(query, roles):
+    applied = run(query, roles, None, "refine", IBIS)
+    assert applied.state == SearchState.model_validate(IBIS)
+    assert len(applied.notices) == 1
+
+
+def test_a_new_search_does_not_borrow_the_year_it_ends():
+    mentions = read_mentions("白鷺鷥，3月", CLOCK, "2006")
+    state = SearchState.model_validate({"topic": "朱鷺", "time": SIX})
+    for kind, period in (("refine", "2006-03/2006-03"), ("new_search", None)):
+        roles = {"1": "include"}
+        applied = apply_roles(state, mentions, roles, "白鷺鷥", kind)
+        assert conditions(applied.state).get("time") == period
+        assert bool(applied.notices) == (period is None)
+
+
+def test_condition_inside_a_kept_title_stays_in_the_title():
+    title = "《2006年植被圖》"
+    for query, roles in (
+        (f"2006年的{title}", ["include", "topic"]),
+        (f"{title}，2006年的", ["topic", "include"]),
+        (f"{title}，2006年的", ["unsure", "include"]),
+    ):
+        applied = run(query, roles, title, "new_search")
+        assert conditions(applied.state) == {"time": "2006/2006"}
+        assert applied.state.topic == title
+
+
+@pytest.mark.parametrize(
+    ("topic", "expected", "placed"),
+    [
+        ("2004到2009年 朱鷺", "朱鷺", "notice"),
+        ("2004到2009年 2009年朱鷺圖", "2009年朱鷺圖", "topic"),
+    ],
+)
+def test_unused_range_leaves_the_topic_with_the_date_in_it(
+    topic, expected, placed
+):
+    mentions = (
+        Mention("time", "2004到2009年", ("2004", "2009")),
+        Mention("time", "2009年", ("2009", "2009")),
+    )
+    roles = {"1": "unsure", "2": "topic"}
+    applied = apply_roles(SearchState(), mentions, roles, topic, "new_search")
+    assert applied.state.topic == expected
+    assert applied.placed == {"1": "notice", "2": placed}
+
+
+@pytest.mark.parametrize(
+    ("topic", "expected"),
+    [("宜蘭朱鷺", "朱鷺"), ("宜蘭朱鷺保育站", "宜蘭朱鷺保育站")],
+)
+def test_a_place_beside_the_subject_in_force_leaves_the_topic(topic, expected):
+    """A later change of place would otherwise keep the old one there."""
+    applied = run("那宜蘭呢", ["include"], topic, state={"topic": "朱鷺"})
+    assert applied.state.topic == expected
+    assert applied.state.place == f"prefer:{YILAN}"
+
+
+def test_topic_role_keeps_an_unquoted_title_whole():
+    title = "2006年植被圖"
+    query = f"2006年的資料，圖名是{title}"
+    applied = run(query, ["include", "topic"], title, "new_search")
+    assert conditions(applied.state) == {"time": "2006/2006"}
+    assert applied.state.topic == title
+
+
+def test_repeated_condition_can_have_two_roles():
+    applied = run(
+        "我2016年開始賞鳥，找2016年的朱鷺",
+        ["unsure", "include"],
+        "朱鷺",
+        "new_search",
+    )
+    assert conditions(applied.state) == {"time": "2016/2016"}
+    assert applied.placed == {"1": "notice", "2": "state"}
+
+
+def test_topic_role_without_the_phrase_in_the_topic_is_disclosed():
+    applied = run(
+        "我 2016 年開始賞鳥，想看朱鷺", ["topic"], "朱鷺", "new_search"
+    )
+    assert conditions(applied.state) == {}
+    assert applied.notices == ("未套用的條件：2016 年。",)
+
+
+@pytest.mark.parametrize("topic", ["朱鷺", "水獺"])
+def test_a_new_search_ends_the_search_in_force(topic):
+    applied = run("重新找宜蘭的", ["include"], topic, "new_search", IBIS)
+    assert applied.state == SearchState(topic=topic).with_place(
+        f"prefer:{YILAN}"
+    )
+
+
+@pytest.mark.parametrize("kind", ["new_search", "refine"])
+def test_search_without_subject_or_condition_asks_for_one(kind):
+    applied = run("不限時間", ["remove"], None, kind)
+    assert applied.state == SearchState()
+    assert applied.notices[0].items[0]["code"] == "missing_topic"
+    assert applied.placed == {"1": "notice"}
+
+
+def test_new_search_drops_the_conditions_in_force():
+    applied = run("CSV 的水獺", ["also"], "水獺", "new_search", IBIS)
+    assert applied.state == SearchState.model_validate(
+        {"topic": "水獺", "formats": {"include": ["CSV"]}}
+    )
+
+
+def test_nearby_needs_a_town_or_county_in_force():
+    for state in ({"topic": "朱鷺"}, {**IBIS, "place": "region:南部"}):
+        applied = run("那附近呢", ["near"], state=state)
+        assert applied.state == SearchState.model_validate(state)
+        assert applied.notices == ("未套用的條件：附近。",)
+
+
+def test_clearing_everything_ends_catalog_conditions_too():
+    applied = run(
+        "clear all filters",
+        ["remove"],
+        state={**IBIS, "language": {"include": ["eng"]}},
+    )
+    assert applied.state == SearchState(topic="朱鷺")
+    assert applied.placed == {"1": "state"}
+
+
+def test_mentions_beyond_the_numbered_ones_are_disclosed():
+    years = [f"{year}年" for year in range(1990, 2004)]
+    mentions = read_mentions("、".join(years), CLOCK)
+    roles = {str(n): "topic" for n in range(1, 13)}
+    applied = apply_roles(
+        SearchState(), mentions, roles, " ".join(years[:12]), "new_search"
+    )
+    assert applied.notices == ("未套用的條件：2002年、2003年。",)
+
+
+TIMES = (
+    ("1999年", ("1999", "1999")),
+    ("2004到2009年", ("2004", "2009")),
+    ("2009年", ("2009", "2009")),
+    ("民國98年", ("2009", "2009")),
+    ("2012-05", ("2012-05", "2012-05")),
+    ("去年", ("2024", "2024")),
+    ("近幾年", ()),
+)
+FILES = (
+    ("SPSS", ()),
+    ("KML", ("KML",)),
+    ("KML 檔", ("KML",)),
+    ("CSV", ("CSV",)),
+    ("PDF", ("PDF",)),
+)
+SUFFIXES = ((".gpx", ("gpx",)), (".kmz", ("kmz",)), (".tar.gz", ("tar.gz",)))
+PLACES = (
+    ("宜蘭", (f"county:{YILAN}",)),
+    ("Yilan", (f"county:{YILAN}",)),
+    ("Hualien", (f"county:{HUALIEN}",)),
+    ("嘉義", (f"county:{CHIAYI_COUNTY}", f"county:{CHIAYI_CITY}")),
+    ("南部", ("region:南部",)),
+    ("韓國", ()),
+)
+CUES = {
+    "time": (
+        *("", "from", "until", "unclear_bound", "whole", "exclude", "remove"),
+    ),
+    "formats": ("", "exclude", "remove", "together"),
+    "extensions": ("", "exclude", "remove", "together"),
+    "place": ("", "exclude", "only"),
+}
+OTHERS = {
+    "time": (
+        Mention("time", "不限時間", cue="any"),
+        Mention("time", "年份照舊", cue="keep"),
+        Mention("time", "農曆三月初三", cue="lunar"),
+        Mention("time", "2006年", ("2006", "2006"), "topic"),
+    ),
+    "formats": (
+        Mention("formats", "any format", cue="any"),
+        Mention("formats", "格式不變", cue="keep"),
+    ),
+    "extensions": (Mention("extensions", "不限副檔名", cue="any"),),
+    "place": (
+        Mention("place", "不限地區", cue="any"),
+        Mention("place", "同樣地區", cue="keep"),
+        Mention("place", "附近", cue="nearby"),
+    ),
+    "all": (
+        Mention("all", "取消所有條件", cue="any"),
+        Mention("all", "其他不變", cue="keep"),
+    ),
+    "other": (Mention("other", "最新"), Mention("other", "英文資料")),
+}
+VALUES = {
+    "time": TIMES,
+    "formats": FILES,
+    "extensions": SUFFIXES,
+    "place": PLACES,
+}
+
+
+def field_mentions(field):
+    if field not in VALUES:
+        return st.sampled_from(OTHERS[field])
+    valued = st.builds(
+        lambda pair, cue: Mention(
+            field, *pair, cue if pair[1] or cue != "together" else ""
+        ),
+        st.sampled_from(VALUES[field]),
+        st.sampled_from(CUES[field]),
+    )
+    return st.one_of(valued, valued, st.sampled_from(OTHERS[field]))
+
+
+# Few fields in one turn, so that their edits often meet.
+MENTIONS = (
+    st.lists(st.sampled_from(sorted(OTHERS)), min_size=1, unique=True)
+    .flatmap(
+        lambda fields: st.lists(
+            st.one_of(*map(field_mentions, fields)),
+            max_size=5,
+            unique_by=lambda mention: mention.text,
+        )
+    )
+    .map(tuple)
+)
+
+
+def groups(values):
+    return st.none() | st.builds(
+        lambda members, split, mode: {
+            "mode": mode,
+            "include": members[:split],
+            "exclude": members[split:],
+        },
+        st.lists(st.sampled_from(values), min_size=1, max_size=3, unique=True),
+        st.integers(min_value=0, max_value=3),
+        st.sampled_from(("any", "all")),
+    )
+
+
+STATES = st.builds(
+    lambda topic, time, lunar, formats, extensions, place: (
+        SearchState.model_validate(
+            {
+                "topic": topic or "",
+                "browse": topic is None,
+                "time": time,
+                "unapplied_time": lunar if time is None else None,
+                "formats": formats,
+                "extensions": extensions,
+                "place": place,
+            }
+        )
+    ),
+    st.sampled_from(("朱鷺", "ibis 1999年", None)),
+    st.sampled_from(
+        (
+            None,
+            {"start": "2004", "end": "2009"},
+            {"start": "2009", "end": None},
+            {"start": None, "end": "1999"},
+        )
+    ),
+    st.sampled_from((None, {"calendar": "lunar", "text": "農曆正月"})),
+    groups(("KML", "CSV", "PDF", "JSON")),
+    groups(("gpx", "kmz", "zip")),
+    st.sampled_from(
+        (None, f"prefer:{YILAN}", f"county:{HUALIEN}", "region:南部")
+    ),
+) | st.just(SearchState())
+ANY_ROLE = st.sampled_from(
+    sorted({r for role in ROLES.values() for r in role})
+)
+
+
+EXAMPLES = settings(max_examples=400, derandomize=True, deadline=None)
+
+
+@st.composite
+def turns(draw):
+    mentions, state = draw(MENTIONS), draw(STATES)
+    roles = {}
+    for number, mention in enumerate(mentions, 1):
+        roles_offered = allowed_roles(mention, state)
+        offered = st.sampled_from(roles_offered)
+        # The plain role is include, or remove for a waiver.
+        plain = st.just(
+            "include" if "include" in roles_offered else roles_offered[-1]
+        )
+        # Mostly answers the schema permits, and sometimes any other.
+        role = draw(
+            st.one_of(offered, plain, plain, offered, ANY_ROLE, st.none())
+        )
+        if role is not None:
+            roles[str(number)] = role
+    words = ["朱鷺", "ibis", "的", "和", *(m.text for m in mentions)]
+    topic = draw(
+        st.none()
+        | st.lists(st.sampled_from(words), max_size=5).map(" ".join)
+        | st.lists(st.sampled_from(words), max_size=5).map("的".join)
+    )
+    searches = st.sampled_from(sorted(SEARCH_KINDS))
+    kind = draw(st.one_of(searches, searches, st.sampled_from(KINDS)))
+    return state, mentions, roles, topic, kind
+
+
+def ends_match(state, mention, sides):
+    ends = state.time.start, state.time.end
+    return all(
+        ends[side] is not None
+        and date_bounds(ends[side])[side]
+        == date_bounds(mention.values[side])[side]
+        for side in sides
+    )
+
+
+def limit_lifted(state, mention, others):
+    """Only what the other placed mentions set or keep may remain."""
+    everything = {"time", "formats", "extensions", "place"}
+    fields = everything if mention.field == "all" else {mention.field}
+    fields = fields - {other.field for other in others}
+    left = [getattr(state, field) for field in fields]
+    if "time" in fields:
+        left.append(state.unapplied_time)
+    if mention.field == "all":
+        left += [state.publisher, state.language, state.data_type]
+    return not any(left)
+
+
+def check_lift(applied, slots, roles, number):
+    """A lifted limit is gone, and no earlier value contradicts it."""
+    edits = {
+        n: m
+        for n, m in slots.items()
+        if applied.placed[n] == "state" and m.cue != "any"
+    }
+    lifted = slots[number]
+    assert limit_lifted(applied.state, lifted, edits.values())
+    assert not any(
+        mention.field == lifted.field
+        and roles[n] not in {"remove", "exclude"}
+        and int(n) < int(number)
+        for n, mention in edits.items()
+    )
+
+
+def check_kept(applied, slots, number, before):
+    """A kept limit stays as it was, unless another mention edits it."""
+    edited = {
+        mention.field
+        for n, mention in slots.items()
+        if applied.placed[n] == "state" and mention.cue != "keep"
+    }
+    field = slots[number].field
+    fields = {"time", "formats", "extensions", "place"}
+    for name in (fields if field == "all" else {field}) - edited:
+        assert getattr(applied.state, name) == getattr(before, name)
+
+
+def separate_ends(slots, roles, placed):
+    """Whether two dates without a cue are the ends, in either order."""
+    ends = [
+        roles[number]
+        for number, mention in slots.items()
+        if placed[number] == "state"
+        and mention.field == "time"
+        and roles[number] in {"from", "until"}
+    ]
+    return sorted(ends) == ["from", "until"]
+
+
+def check_committed(applied, slots, roles, number, before):
+    """The state holds what this mention and its role ask for."""
+    # The wording alone keeps a limit, without a role.
+    mention, role = slots[number], roles.get(number)
+    if mention.cue == "any":
+        check_lift(applied, slots, roles, number)
+        return
+    if mention.cue == "keep":
+        check_kept(applied, slots, number, before)
+        return
+    if mention.cue == "nearby":
+        kind, _, area = applied.state.place.partition(":")
+        assert kind == "near" and area == before.place.partition(":")[2]
+        return
+    if separate_ends(slots, roles, applied.placed):
+        role = {"from": "end", "until": "end"}.get(role, role)
+    assert fulfilled(applied.state, mention, role)
+
+
+def fulfilled(state, mention, role):
+    """Read the committed state without the code under test."""
+    condition = getattr(state, mention.field)
+    if mention.cue == "lunar":
+        return condition is None and state.unapplied_time.text == mention.text
+    check = {"time": time_fulfilled, "place": place_fulfilled}
+    return check.get(mention.field, file_fulfilled)(state, mention, role)
+
+
+def time_fulfilled(state, mention, role):
+    if role == "remove":
+        return state.time is None or not ends_match(state, mention, (0, 1))
+    if role == "end":
+        return any(ends_match(state, mention, (side,)) for side in (0, 1))
+    side = {"from": (0,), "until": (1,)}
+    sides = side.get(role) or side.get(mention.cue) or (0, 1)
+    return ends_match(state, mention, sides)
+
+
+def place_fulfilled(state, mention, role):
+    area = (state.place or "").partition(":")[2]
+    keys = [key.partition(":")[2] for key in mention.values]
+    return area not in keys if role == "remove" else [area] == keys
+
+
+def file_fulfilled(state, mention, role):
+    group = getattr(state, mention.field)
+    include = set(group.include) if group else set()
+    exclude = set(group.exclude) if group else set()
+    values = set(mention.values)
+    if role == "remove":
+        return not values & (include | exclude)
+    if role == "exclude":
+        return values <= exclude
+    # One value alone is stored as "any".
+    joined = mention.cue != "together" or len(include) == 1
+    return values <= include and (joined or group.mode == "all")
+
+
+def omitted_labels(notices):
+    return [
+        label["value"]
+        for notice in notices
+        for item in notice.items
+        if item["code"] == "conditions_omitted"
+        for label in item["params"]["labels"]
+    ]
+
+
+def runs_on(mention, topic):
+    """Whether the phrase begins a longer name in the planner's topic."""
+    gap = " ?" if mention.text.isascii() else ""
+    name = re.escape(mention.text) + gap + r"(?!的)\w"
+    return mention.field != "time" and bool(re.search(name, topic))
+
+
+@EXAMPLES
+@given(turns())
+def test_every_mention_has_exactly_one_place(turn):
+    state, mentions, roles, topic, kind = turn
+    applied = apply_roles(state, mentions, roles, topic, kind)
+    slots = {str(n): mention for n, mention in enumerate(mentions, 1)}
+    assert applied.placed.keys() == slots.keys()
+    left_out = [m for n, m in slots.items() if applied.placed[n] == "notice"]
+    named = "".join(applied.notices).casefold()
+    assert all(mention.text.casefold() in named for mention in left_out)
+    if left_out:
+        assert omitted_labels(applied.notices)
+    for number, mention in slots.items():
+        if applied.placed[number] == "state":
+            check_committed(applied, slots, roles, number, state)
+        if applied.placed[number] == "topic":
+            assert roles.get(number) == "topic" or runs_on(mention, topic)
+            assert mention.text in applied.state.topic
+
+
+@EXAMPLES
+@given(turns())
+def test_state_follows_from_the_placed_mentions_alone(turn):
+    state, mentions, roles, topic, kind = turn
+    applied = apply_roles(state, mentions, roles, topic, kind)
+    kept = {n: r for n, r in roles.items() if applied.placed[n] != "notice"}
+    assert (
+        apply_roles(state, mentions, kept, topic, kind).state == applied.state
+    )
+    if kind not in SEARCH_KINDS:
+        assert applied.state == state
+        assert set(applied.placed.values()) <= {"notice"}
+    edited = {
+        mention.field: mention.cue
+        for mention, place in zip(mentions, applied.placed.values())
+        if place == "state"
+    }
+    ended = kind == "new_search" or "all" in edited
+    base = SearchState() if ended else state
+    if edited.get("all") == "keep":
+        base = state
+    if applied.state != state:
+        for field in {"time", "formats", "extensions", "place"} - {*edited}:
+            assert getattr(applied.state, field) == getattr(base, field)
+
+
+@EXAMPLES
+@given(turns())
+def test_no_value_appears_that_a_role_did_not_ask_for(turn):
+    state, mentions, roles, topic, kind = turn
+    after = apply_roles(state, mentions, roles, topic, kind).state
+    asked = {"include": set(), "exclude": set()}
+    for number, mention in enumerate(mentions, 1):
+        role = roles.get(str(number))
+        side = "include" if role in {"also", "only"} else role
+        if side in asked:
+            asked[side].update(mention.values)
+    for field in ("formats", "extensions"):
+        for side, values in asked.items():
+            before = set(getattr(getattr(state, field), side, ()))
+            now = set(getattr(getattr(after, field), side, ()))
+            assert now <= before | values
+
+
+@EXAMPLES
+@given(turns())
+def test_no_role_inverts_the_wording(turn):
+    state, mentions, roles, topic, kind = turn
+    applied = apply_roles(state, mentions, roles, topic, kind)
+    permitted = {
+        "exclude": {"exclude", "remove"},
+        "remove": {"remove"},
+        "any": {"remove"},
+        "nearby": {"include", "near"},
+        "from": {"include", "remove"},
+        "until": {"include", "remove"},
+        "whole": {"include", "remove"},
+    }
+    for number, mention in enumerate(mentions, 1):
+        key = str(number)
+        if applied.placed[key] == "state" and mention.cue in permitted:
+            assert roles[key] in permitted[mention.cue]
+
+
+@EXAMPLES
+@given(turns())
+def test_new_topic_repeats_no_condition(turn):
+    state, mentions, roles, topic, kind = turn
+    applied = apply_roles(state, mentions, roles, topic, kind)
+    if applied.state.topic in {"", state.topic}:
+        return
+    kept = [
+        mention.text
+        for mention, role in zip(mentions, map(str, range(1, 9)))
+        if roles.get(role) == "topic"
+    ]
+    for number, mention in enumerate(mentions, 1):
+        if (
+            applied.placed[str(number)] != "topic"
+            and not any(mention.text in text for text in kept)
+            and not runs_on(mention, topic)
+        ):
+            assert mention.text not in applied.state.topic
+
+
+def test_state_survives_the_public_wire():
+    applied = run("2016年花蓮的朱鷺", ["include"] * 2, "朱鷺", "new_search")
+    wire = json.loads(applied.state.model_dump_json())
+    assert SearchState.model_validate(wire) == applied.state
