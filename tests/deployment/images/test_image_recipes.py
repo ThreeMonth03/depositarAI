@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from scripts.ci import runtime_imports
 from search.operations import dockerfile, image_recipes
 
 WEB = image_recipes.RECIPES["web"]["dockerfile"]
@@ -155,10 +156,18 @@ def test_the_web_nginx_context_has_every_website_source():
     assert sources <= image_recipes.reviewed_recipes()["web-nginx"]["inputs"]
 
 
+def test_each_image_has_the_modules_that_its_import_check_loads():
+    recipes = image_recipes.reviewed_recipes()
+    images = {"conversation": "conversation-api"}
+    for role, modules in runtime_imports.ROLES.items():
+        paths = {module.replace(".", "/") + ".py" for module in modules}
+        assert paths <= recipes[images.get(role, role)]["inputs"]
+
+
 def test_the_reranker_gets_no_source_of_the_other_services():
     # A change to one of these files would restart the reranker on its GPU.
     inputs = image_recipes.reviewed_recipes()["reranker"]["inputs"]
-    assert {"search/serialization.py", "search/secrets.py"} <= inputs
+    assert "search/serialization.py" in inputs
     assert "search/catalog/formats.py" not in inputs
     assert not [
         path

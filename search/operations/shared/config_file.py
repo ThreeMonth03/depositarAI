@@ -6,6 +6,7 @@ import stat
 from pathlib import Path
 
 from search.operations.shared.paths import paths_overlap
+from search.private_files import unchanged
 
 MAX_CONFIG_BYTES = 16 * 1024
 
@@ -67,21 +68,7 @@ def read_product_document(path, *, uid=None):
         ):
             raise ValueError("product_config_file_unsafe")
         raw = os.read(fd, MAX_CONFIG_BYTES + 1)
-        after = os.fstat(fd)
-        fields = (
-            "st_dev",
-            "st_ino",
-            "st_mode",
-            "st_uid",
-            "st_gid",
-            "st_nlink",
-            "st_size",
-            "st_mtime_ns",
-            "st_ctime_ns",
-        )
-        if len(raw) != before.st_size or any(
-            getattr(before, field) != getattr(after, field) for field in fields
-        ):
+        if len(raw) != before.st_size or not unchanged(before, fd, path):
             raise ValueError("product_config_changed")
     finally:
         os.close(fd)

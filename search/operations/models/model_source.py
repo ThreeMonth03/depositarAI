@@ -28,16 +28,6 @@ def _directory_identity(info):
     )
 
 
-def _file_identity(info):
-    return (
-        *_directory_identity(info),
-        info.st_nlink,
-        info.st_size,
-        info.st_mtime_ns,
-        info.st_ctime_ns,
-    )
-
-
 def _ancestor_policy(info, uid, gid):
     """Return whether this ancestor needs the private allocated-root policy."""
     mode = stat.S_IMODE(info.st_mode)

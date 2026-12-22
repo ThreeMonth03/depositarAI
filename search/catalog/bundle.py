@@ -27,6 +27,8 @@ from typing import (
     Tuple,
 )
 
+from search.private_files import identity, unchanged
+
 from . import formats as format_contract
 from . import resources as resource_contract
 from . import spatial
@@ -296,19 +298,6 @@ _CORPUS_KEYS = frozenset(
 )
 
 
-def _stat_identity(value: os.stat_result) -> Tuple[int, ...]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_mode,
-        value.st_uid,
-        value.st_nlink,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-    )
-
-
 def _open_sealed(
     path: Path, *, expected_uid: int, max_bytes: int
 ) -> Tuple[int, os.stat_result]:
@@ -337,7 +326,7 @@ def _open_sealed(
             or stat.S_IMODE(metadata.st_mode) not in SAFE_FILE_MODES
             or metadata.st_size < 1
             or metadata.st_size > max_bytes
-            or _stat_identity(metadata) != _stat_identity(by_name)
+            or identity(metadata) != identity(by_name)
         ):
             raise BundleError("sealed bundle file metadata is unsafe")
         return descriptor, metadata
@@ -350,14 +339,11 @@ def _assert_unchanged(
     path: Path, descriptor: int, initial: os.stat_result
 ) -> None:
     try:
-        by_descriptor = os.fstat(descriptor)
-        by_name = path.lstat()
+        if unchanged(initial, descriptor, path):
+            return
     except OSError:
-        raise BundleError("sealed bundle file changed while reading") from None
-    if _stat_identity(initial) != _stat_identity(
-        by_descriptor
-    ) or _stat_identity(initial) != _stat_identity(by_name):
-        raise BundleError("sealed bundle file changed while reading")
+        pass
+    raise BundleError("sealed bundle file changed while reading")
 
 
 def _secure_read(path: Path, *, expected_uid: int, max_bytes: int) -> bytes:

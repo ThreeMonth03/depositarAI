@@ -77,6 +77,7 @@ EXPECTED_FESS_FIELDS = {
 
 EXPECTED_BUILDER_SOURCES = {
     "search/__init__.py",
+    "search/private_files.py",
     "search/serialization.py",
     "search/catalog/__init__.py",
     "search/catalog/codec.py",

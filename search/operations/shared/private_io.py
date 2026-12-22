@@ -15,27 +15,12 @@ import re
 import stat
 import uuid
 
+from search.private_files import identity, unchanged
 from search.serialization import canonical_json as canonical
 from search.serialization import strict_json
 
 
 RECORD_TEMP = re.compile(r"\.record-[0-9a-f]{32}")
-
-
-def identity(info):
-    return tuple(
-        getattr(info, key)
-        for key in (
-            "st_dev",
-            "st_ino",
-            "st_uid",
-            "st_mode",
-            "st_nlink",
-            "st_size",
-            "st_mtime_ns",
-            "st_ctime_ns",
-        )
-    )
 
 
 def _name(name):
@@ -84,12 +69,10 @@ def _read_file(
                 break
             chunks.append(part)
             size += len(part)
-        after = os.fstat(fd)
-        named = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-        if (
-            size != before.st_size
-            or identity(before) != identity(after)
-            or identity(after) != identity(named)
+        # Callers treat a record that is gone as missing, not as changed.
+        os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        if size != before.st_size or not unchanged(
+            before, fd, name, dir_fd=parent_fd
         ):
             raise ValueError("private_io_file_changed")
         return b"".join(chunks)

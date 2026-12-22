@@ -132,6 +132,20 @@ class PrivateIOTests(unittest.TestCase):
                 self.read("large.json", limit=limit)
 
     def test_named_file_replacement_during_read_is_rejected(self):
+    def test_a_record_that_disappears_during_the_read_is_missing(self):
+        target = self.private_file("race.json")
+        original_read = os.read
+
+        def read_then_remove(fd, size):
+            target.unlink(missing_ok=True)
+            return original_read(fd, size)
+
+        with (
+            patch.object(io.os, "read", side_effect=read_then_remove),
+            self.assertRaises(FileNotFoundError),
+        ):
+            self.read("race.json")
+
         target = self.private_file("race.json")
         original_read = os.read
         replaced = False

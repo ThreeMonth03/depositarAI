@@ -14,6 +14,7 @@ ROLES = {
         "search.api.retrieval.worker",
         "search.api.retrieval.pipeline",
         "search.operations.shared.runtime_probe",
+        "search.secrets",
     ),
     "web": (
         "search.web.app",
@@ -22,6 +23,7 @@ ROLES = {
         "search.web.upstream",
         "search.trace.worker",
         "search.operations.shared.private_io",
+        "search.secrets",
     ),
     "reranker": ("search.reranker.server",),
 }
@@ -158,7 +160,6 @@ def check_web_files(search_root):
 def import_runtime(role):
     sys.path.insert(0, PACKAGE_ROOT)
     importlib.import_module("search.serialization")
-    importlib.import_module("search.secrets")
     for name in ROLES[role]:
         importlib.import_module(name)
 

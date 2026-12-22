@@ -19,6 +19,7 @@ from typing import (
 )
 
 from search.catalog.codec import EmbeddingIdentity, gzip_embedding_field
+from search.private_files import unchanged
 
 from . import codec, policy
 
@@ -29,20 +30,6 @@ def _absolute_without_resolving(path: os.PathLike) -> str:
 
 def _inode_identity(value: os.stat_result) -> Tuple[int, int]:
     return value.st_dev, value.st_ino
-
-
-def _file_identity(value: os.stat_result) -> Tuple[int, ...]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_mode,
-        value.st_uid,
-        value.st_gid,
-        value.st_nlink,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-    )
 
 
 def _directory_flags() -> int:
@@ -329,8 +316,7 @@ def _hash_file(
     total = 0
     try:
         info = os.fstat(descriptor)
-        named = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
-        if _file_identity(info) != _file_identity(named):
+        if not unchanged(info, descriptor, name, dir_fd=directory_fd):
             raise policy.BundleError(
                 "bundle artifact changed while it was opened"
             )
@@ -349,11 +335,7 @@ def _hash_file(
                     break
                 total += len(chunk)
                 digest.update(chunk)
-        after = os.fstat(descriptor)
-        by_name = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
-        if _file_identity(info) != _file_identity(after) or _file_identity(
-            info
-        ) != _file_identity(by_name):
+        if not unchanged(info, descriptor, name, dir_fd=directory_fd):
             raise policy.BundleError(
                 "bundle artifact changed while it was read"
             )

@@ -14,7 +14,7 @@ owns the command contracts; this page explains where implementation belongs.
 | [catalog/](catalog/README.md) | Offline metadata builds, sealed bundle validation, embedding profile, Fess administration, imports and vector work |
 | [scope.py](scope.py) | Classify whether an input belongs to dataset search |
 | [model_policy.py](model_policy.py) | Pinned scope/planner model identities and fixed request limits |
-| [transport/](transport/http.py), [serialization.py](serialization.py), [secrets.py](secrets.py) | Bounded HTTP, pure strict JSON parsing and private service-key file validation, independent of HTTP app factories |
+| [transport/](transport/http.py), [serialization.py](serialization.py), [private_files.py](private_files.py), [secrets.py](secrets.py) | Bounded HTTP, pure strict JSON parsing, rules for private files and private service-key file validation, independent of HTTP app factories |
 | `reranker/` | Separate reranker service and its wire contract |
 | [operations/](operations/README.md) | Configuration, metadata/catalog preparation, receipts and deployment lifecycle |
 

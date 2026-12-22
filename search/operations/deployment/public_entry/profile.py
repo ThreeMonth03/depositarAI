@@ -16,8 +16,8 @@ from search.operations.deployment import (
     edge_tls_assets,
     tls,
 )
-from search.operations.shared import private_io
 from search.operations.shared.paths import repository_root
+from search.private_files import unchanged
 from search.serialization import strict_json
 
 from .policy import QUOTA_DEFAULTS, EntryQuotas, normalize_trusted_proxies
@@ -244,12 +244,8 @@ def _read_private(path, *, uid, maximum):
         )
         _require(1 <= before.st_size <= maximum, "file_size")
         encoded = os.read(fd, maximum + 1)
-        after = os.fstat(fd)
         _require(
-            len(encoded) == before.st_size
-            and private_io.identity(before) == private_io.identity(after)
-            and private_io.identity(after)
-            == private_io.identity(path.lstat()),
+            len(encoded) == before.st_size and unchanged(before, fd, path),
             "file_changed",
         )
         return encoded

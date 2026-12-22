@@ -5,6 +5,8 @@ import re
 import stat
 from pathlib import Path
 
+from search.private_files import unchanged
+
 
 def read_secret(path: Path) -> str:
     fd = os.open(
@@ -21,22 +23,7 @@ def read_secret(path: Path) -> str:
         ):
             raise ValueError("invalid secret file")
         raw = os.read(fd, 66)
-        current = os.fstat(fd)
-        fields = (
-            "st_dev",
-            "st_ino",
-            "st_mode",
-            "st_uid",
-            "st_gid",
-            "st_nlink",
-            "st_size",
-            "st_mtime_ns",
-            "st_ctime_ns",
-        )
-        # Reading can legitimately update atime, particularly on Ceph.
-        if any(
-            getattr(current, key) != getattr(metadata, key) for key in fields
-        ):
+        if not unchanged(metadata, fd, path):
             raise ValueError("secret changed during read")
     finally:
         os.close(fd)
