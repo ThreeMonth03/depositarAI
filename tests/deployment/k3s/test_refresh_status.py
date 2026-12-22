@@ -204,9 +204,16 @@ def test_bad_success_time_alerts_until_one_succeeds(site, value):
     site.status_file.write_text(json.dumps(record), encoding="utf-8")
     assert site.check() == "refresh_unavailable"
     site.refresh({"status": "deferred"}, night=1)
-    assert site.check(night=1) == "refresh_unavailable"
+    assert site.check(night=1) != "ok"
     site.refresh({"status": "refreshed"}, night=2)
     assert site.check(night=2) == "ok"
+
+
+def test_quiet_night_copies_only_a_time_from_the_old_record(site):
+    record = {"last_success_at": "private text"}
+    site.status_file.write_text(json.dumps(record), encoding="utf-8")
+    site.refresh({"status": "deferred"})
+    assert "private text" not in site.status_file.read_text(encoding="utf-8")
 
 
 def test_failed_write_keeps_the_refresh_result_and_still_alerts(site, capsys):

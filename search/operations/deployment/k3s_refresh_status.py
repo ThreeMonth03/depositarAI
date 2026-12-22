@@ -5,6 +5,7 @@ only a status and two times, so every local account may read it. Its directory
 belongs to the refresh account, which is the only one that can write there.
 """
 
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -40,6 +41,14 @@ def _previous():
     return previous if isinstance(previous, dict) else {}
 
 
+def _last_success(previous):
+    """Keep only a real time, because every local account can read it."""
+    try:
+        return datetime.fromisoformat(previous["last_success_at"]).isoformat()
+    except _INVALID:
+        return None
+
+
 def _publish(result):
     now = datetime.now(timezone.utc).isoformat()
     previous = _previous()
@@ -47,7 +56,7 @@ def _publish(result):
     if result.get("reason") == "already_started" and recorded_today:
         # Keep the outcome of the run that did tonight's work.
         return
-    success = previous.get("last_success_at")
+    success = _last_success(previous)
     if result["status"] in SUCCEEDED:
         success = now
     status = {
@@ -55,7 +64,8 @@ def _publish(result):
         "ended_at": now,
         "last_success_at": success,
     }
-    temporary = STATUS_FILE.with_suffix(".tmp")
+    # Two starts can overlap, so each writes its own temporary file.
+    temporary = STATUS_FILE.with_suffix(f".{os.getpid()}.tmp")
     temporary.write_bytes(canonical_json(status))
     temporary.chmod(0o644)
     temporary.replace(STATUS_FILE)
