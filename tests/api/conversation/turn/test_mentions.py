@@ -582,6 +582,20 @@ def test_a_number_after_an_open_bound_can_belong_to_the_topic():
 
 
 @pytest.mark.parametrize(
+    ("query", "period", "values"),
+    [
+        ("再加上 2020 年", "2020 年", ("2020", "2020")),
+        ("再加上 2008 年至 2009 年", "2008 年至 2009 年", ("2008", "2009")),
+    ],
+)
+def test_added_years_are_dates_and_not_a_number_of_years(
+    query, period, values
+):
+    ((field, *found, _),) = read(query)
+    assert (field, *found) == ("time", period, values)
+
+
+@pytest.mark.parametrize(
     "query",
     [
         "from 2019, please",
