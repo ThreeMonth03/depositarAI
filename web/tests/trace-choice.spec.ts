@@ -287,7 +287,7 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
     path: "test-results/ui-preview/search-improvement-mobile-dark.png",
     fullPage: true,
   });
-  await panel.getByRole("link", { name: "完整說明" }).click();
+  await panel.getByRole("link", { name: "詳見資料與隱私" }).click();
   const notice = page.locator('section[aria-labelledby="test-records"]');
   for (const text of [
     "用來找出搜尋哪裡答錯",
@@ -335,7 +335,7 @@ for (const [version, stageDetails, replayDetails] of [
         fullPage: true,
       });
     }
-    await page.getByRole("link", { name: "完整說明" }).click();
+    await page.getByRole("link", { name: "詳見資料與隱私" }).click();
     const notice = page.locator('section[aria-labelledby="test-records"]');
     await expect(
       notice.getByRole("link", { name: "trace-requests@example.test" }),

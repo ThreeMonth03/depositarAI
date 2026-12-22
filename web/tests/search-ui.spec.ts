@@ -1004,7 +1004,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
         await help.press("Enter");
         await expect(title).toBeFocused();
-        await expect(title).toHaveCSS("outline-style", "solid");
+        await expect(title).toHaveCSS("outline-style", "none");
         await back.press("Enter");
         await expect(help).toBeFocused();
         await expect(help).toHaveCSS("outline-style", "solid");

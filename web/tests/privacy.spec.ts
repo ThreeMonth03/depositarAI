@@ -144,6 +144,9 @@ for (const [device, viewport] of Object.entries(sizes)) {
         await trigger.press("Enter");
         await expect(page.locator(".header-panel")).toBeVisible();
         await capture("search-open");
+        await page.goto(`/help?lang=${locale}`);
+        await expect(page.locator("h1#help-title")).toBeFocused();
+        await capture("help-top");
         await page.goto(`/help?lang=${locale}#privacy`);
         const chapter = page.locator("h2#privacy");
         await expect(chapter).toBeVisible();
@@ -161,6 +164,7 @@ for (const [device, viewport] of Object.entries(sizes)) {
     test(`shared header, footer and privacy name match on ${device} in ${locale}`, async ({
       page,
     }) => {
+      await page.setViewportSize(viewport);
       const header = page.getByRole("banner");
       const language = header.getByRole("button", {
         name: copy.language,
@@ -201,15 +205,46 @@ for (const [device, viewport] of Object.entries(sizes)) {
         } else {
           await expect(header.locator(".trace-choice summary")).toBeVisible();
         }
+        const pills = header.locator(
+          ".header-actions > :is(a, button), .header-actions > details > summary",
+        );
+        await expect(pills).toHaveCount(path === "/" ? 3 : 2);
+        const border = await language.evaluate((pill) => {
+          const style = getComputedStyle(pill);
+          return [
+            style.borderColor,
+            style.paddingInline,
+            style.backgroundColor,
+          ];
+        });
+        expect(border[0]).not.toBe("rgba(0, 0, 0, 0)");
+        await language.hover();
+        const hoverColor = await language.evaluate(
+          (pill) => getComputedStyle(pill).backgroundColor,
+        );
+        expect(hoverColor).not.toBe(border[2]);
+        await header.getByRole("link").first().press("Tab");
         const position = (await language.boundingBox())!;
         searchPosition ??= position;
         expect(Math.abs(position.x - searchPosition.x)).toBeLessThanOrEqual(2);
         expect(Math.abs(position.y - searchPosition.y)).toBeLessThanOrEqual(2);
-        for (const action of await actions.all()) {
-          const box = (await action.boundingBox())!;
+        for (const pill of await pills.all()) {
+          const box = (await pill.boundingBox())!;
           expect(
             Math.abs(box.y + box.height / 2 - position.y - position.height / 2),
           ).toBeLessThanOrEqual(1);
+          expect(box.height).toBe(44);
+          await expect(pill).toHaveCSS("border-width", "1px");
+          await expect(pill).toHaveCSS("border-style", "solid");
+          await expect(pill).toHaveCSS("border-color", border[0]);
+          await expect(pill).toHaveCSS("border-radius", "999px");
+          await expect(pill).toHaveCSS("padding-inline", border[1]);
+          await expect(pill).toBeFocused();
+          await expect(pill).toHaveCSS("outline-style", "solid");
+          await expect(pill).toHaveCSS("outline-width", "2px");
+          await pill.hover();
+          await expect(pill).toHaveCSS("background-color", hoverColor);
+          await page.keyboard.press("Tab");
         }
 
         if (path === "/help") {
@@ -239,6 +274,84 @@ for (const [device, viewport] of Object.entries(sizes)) {
           await expect(page).toHaveTitle(`${copy.title} | depositar AI`);
         }
       }
+    });
+
+    test(`help and privacy share one column and keep keyboard focus on ${device} in ${locale}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      const main = page.getByRole("main");
+      const title = main.getByRole("heading", { level: 1 });
+      const firstCard = main.getByRole("region").first();
+      const columnWidths = [];
+      const leftEdges = [];
+      for (const path of ["/help", "/privacy"]) {
+        await page.goto(`${path}?lang=${locale}`);
+        await expect(title).toBeFocused();
+        await expect(title).toHaveCSS("outline-style", "none");
+        await expect(firstCard).toBeVisible();
+        const column = (await main.boundingBox())!;
+        columnWidths.push(column.width);
+        leftEdges.push(column.x);
+        for (const element of [
+          title,
+          firstCard,
+          main.locator(path === "/help" ? ".help-nav" : ".privacy-intro"),
+        ]) {
+          leftEdges.push((await element.boundingBox())!.x);
+        }
+        expect(
+          Math.abs(column.x * 2 + column.width - viewport.width),
+        ).toBeLessThanOrEqual(1);
+
+        if (path === "/help" && device === "mobile") {
+          const nav = main.getByRole("navigation");
+          const tabs = nav.getByRole("link");
+          await expect(tabs).toHaveCount(5);
+          const tops = [];
+          for (const tab of await tabs.all()) {
+            const box = (await tab.boundingBox())!;
+            expect(box.x).toBeGreaterThanOrEqual(column.x - 1);
+            expect(box.x + box.width).toBeLessThanOrEqual(
+              column.x + column.width + 1,
+            );
+            await expect(tab).toBeInViewport({ ratio: 1 });
+            tops.push(box.y);
+          }
+          expect(Math.max(...tops)).toBeGreaterThan(Math.min(...tops));
+          expect(await nav.evaluate((el) => el.scrollWidth)).toBe(
+            await nav.evaluate((el) => el.clientWidth),
+          );
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBe(viewport.width);
+        }
+
+        await page.keyboard.press("Tab");
+        const keyboardLink = page.locator("a:focus");
+        await expect(keyboardLink).toHaveCSS("outline-style", "solid");
+        await expect(keyboardLink).toHaveCSS("outline-width", "2px");
+      }
+      expect(
+        Math.max(...leftEdges) - Math.min(...leftEdges),
+      ).toBeLessThanOrEqual(1);
+      expect(columnWidths[0]).toBe(columnWidths[1]);
+      if (device === "desktop") expect(columnWidths[0]).toBe(864);
+    });
+
+    test(`the test-record link names and opens its destination on ${device} in ${locale}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.goto(`/?lang=${locale}`);
+      await page.locator(".trace-choice > summary").click();
+      const details = page.locator(".header-panel").getByRole("link", {
+        name: locale === "en" ? "See Data and privacy" : "詳見資料與隱私",
+        exact: true,
+      });
+      await details.click();
+      await expect(page).toHaveURL(`/privacy?lang=${locale}#test-records`);
+      await expect(page.locator("h2#test-records")).toBeFocused();
     });
 
     test(`privacy describes test-site collection and retention on ${device} in ${locale}`, async ({
@@ -417,7 +530,8 @@ for (const locale of ["en", "zh-TW"] as const) {
       await expect(panel.getByRole("checkbox")).toBeInViewport({ ratio: 1 });
       expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
       const details = panel.getByRole("link", {
-        name: en ? "Full details" : "完整說明",
+        name: en ? "See Data and privacy" : "詳見資料與隱私",
+        exact: true,
       });
       await expect(panel.getByRole("link")).toHaveCount(1);
       await expect(details).toBeInViewport({ ratio: 1 });

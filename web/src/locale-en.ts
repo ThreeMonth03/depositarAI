@@ -552,7 +552,7 @@ const en: Messages = {
   traceWarning:
     "Questions are saved as typed. Don’t enter passwords or other secrets.",
   traceClose: "Close",
-  traceFullDetails: "Full details",
+  traceFullDetails: "See Data and privacy",
   tracePurpose:
     "If you opt in, the maintainers privately save your questions and how the site handled them. They use this to find where search goes wrong or falls short, and to improve the site. You can search without sharing.",
   traceSensitiveData:
@@ -638,7 +638,7 @@ const en: Messages = {
   helpOptIn:
     "If you see Help improve search, you can choose to share a separate test record before you start. It can help maintainers see why a search went wrong. Sharing is optional.",
   helpWithdraw:
-    "Open Help improve search to see how long the record is kept and to find the Full details link. While the search is active, select Stop sharing and delete this record there. This stops recording and requests deletion. If the search has expired or you’ve reloaded the page, give the record ID to the maintainers and ask them to delete the record.",
+    "Open Help improve search to see how long the record is kept. To learn more, select See Data and privacy there. While the search is active, select Stop sharing and delete this record in the same place. This stops recording and requests deletion. If the search has expired or you’ve reloaded the page, give the record ID to the maintainers and ask them to delete the record.",
   guestAllowance: (turns: number, seconds: number) =>
     `Guests can search up to ${turns} times every ${duration(seconds)}.`,
   queryLength: (max: number) => `Use ${max} characters or fewer.`,

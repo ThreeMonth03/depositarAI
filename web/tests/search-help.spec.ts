@@ -257,12 +257,6 @@ for (const [device, viewport] of [
         await usageLink.blur();
         await expect(current).toHaveText("使用方式");
       } else {
-        expect(
-          await nav.evaluate(
-            (element) => element.scrollWidth > element.clientWidth,
-          ),
-        ).toBe(true);
-        await nav.evaluate((element) => element.scrollTo(0, 0));
         await page.evaluate(() => window.scrollTo(0, 0));
         await expect(current).toHaveText("使用方式");
       }
