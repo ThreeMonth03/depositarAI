@@ -42,7 +42,7 @@ _NEGATIVE = (
     r"不包括|不需要|不用|不必|不收|別(?:給我|用|要)|[无無]需|去掉|略[過过]"
 )
 _WITHDRAW_VERBS = r"withdraw|remove|undo|lift|cancel|rescind"
-_WITHDRAW_CHINESE = r"撤[回銷销掉]|移除|拿掉|取消|解除|清除"
+_WITHDRAW_CHINESE = r"撤[回銷销掉]|移除|拿掉|取消|解除|(?P<chinese_clear>清除)"
 _RESTRICTION_EN = (
     r"restrictions?|limits?|requirements?|rules?|constraints?|"
     r"filters?|exclusions?"
@@ -205,9 +205,15 @@ def slot_conflict_polarity(before, after):
     ):
         return None
     cue = _member_cue(after, lead, has_next=False)
-    if cue:
-        return "exclude" if cue.lastgroup == "negative" else "withdraw"
-    return None
+    if cue is None:
+        return None
+    if cue.lastgroup == "negative":
+        return "exclude"
+    if (
+        cue.lastgroup == "ambiguous" or cue["chinese_clear"]
+    ) and not _scoped_withdrawal(cue, after):
+        return None
+    return "withdraw"
 
 
 def file_polarities(query, field):

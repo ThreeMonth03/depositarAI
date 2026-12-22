@@ -635,13 +635,35 @@ def test_later_withdrawal_wins_over_first_occurrence_of_format(api):
 
 
 @pytest.mark.parametrize(
+    ("query", "name"),
+    [
+        ("Find clear PNG photos of coral reefs", "PNG"),
+        ("Show trade CSV files", "CSV"),
+        ("找清除 PNG 雜訊的影像資料", "PNG"),
+        ("找清除 PNG 噪声的图像数据", "PNG"),
+    ],
+)
+def test_format_topic_words_allow_new_inclusion(api, query, name):
+    result = typed_turn(api, query, {}, ["include_only"], topic="Dataset")
+    assert result["status"] == "ok", result
+    assert result["state"]["formats"] == {
+        "mode": "any",
+        "include": [name],
+        "exclude": [],
+    }
+    assert result["notices"] == []
+
+
+@pytest.mark.parametrize(
     ("query", "name", "operation", "omitted"),
     [
-        ("Show trade CSV files", "CSV", None, True),
-        ("Show clear PNG scans", "PNG", None, True),
-        ("也顯示清除 PNG 影像雜訊的資料", "PNG", None, True),
+        ("Show trade CSV files", "CSV", None, False),
+        ("Show clear PNG scans", "PNG", None, False),
+        ("也顯示清除 PNG 影像雜訊的資料", "PNG", None, False),
         ("Lift the PNG restriction", "PNG", "keep", True),
+        ("Clear the PNG restriction", "PNG", "keep", True),
         ("解除 PNG 格式限制", "PNG", "set", True),
+        ("清除 PNG 格式限制", "PNG", "set", True),
         (
             "Drop the PNG restriction. Actually no, only PNG",
             "PNG",
