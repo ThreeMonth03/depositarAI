@@ -28,6 +28,7 @@ while (( $# )); do
       printf '{"%s": {"containerimage.digest": "%s"}}\n' \
         "$target" "${IMAGE_ID:?}" > "$2"
       ;;
+    *) ;; # The fixture ignores every other option.
   esac
   shift
 done

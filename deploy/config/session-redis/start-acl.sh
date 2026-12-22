@@ -7,7 +7,7 @@ test -s "$manifest"
 increment='^file appendonly[.]aof[.][0-9]+[.]incr[.]aof seq [0-9]+ type i( |$)'
 grep -Eq "$increment" "$manifest"
 password=$(cat /run/secrets/session_redis_password)
-case "$password" in *[!0-9a-f]*|'') exit 1;; esac
+case "$password" in *[!0-9a-f]*|'') exit 1;; *) ;; esac
 test "${#password}" -eq 64
 digest=$(printf '%s' "$password" | sha256sum)
 digest=${digest%% *}

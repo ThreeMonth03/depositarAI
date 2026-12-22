@@ -60,7 +60,7 @@ static-lint:
 	lint-imports --no-cache
 	bash scripts/ci/static-check.sh imports
 	bash scripts/ci/static-check.sh ruff-changed
-	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --external-sources --source-path=SCRIPTDIR --source-path=."
+	bash -o pipefail -ec "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck --enable=add-default-case,require-double-brackets --external-sources --source-path=SCRIPTDIR --source-path=."
 	python3 -B -m scripts.ci.unittest_proof shellcheck-changed -v tests.ci.test_shellcheck_changed
 	bash scripts/ci/static-check.sh shell
 	python3 -B -m scripts.ci.unittest_proof dockerfile-style -v tests.ci.test_dockerfile_style

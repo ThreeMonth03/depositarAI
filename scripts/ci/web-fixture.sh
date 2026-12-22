@@ -34,6 +34,7 @@ case "$1" in
     case "$2" in
       browser|oss-policy-anubis|oss-policy-common)
         tar --zstd -xf "$directory/node-modules.tar.zst" -C web ;;
+      *) ;;
     esac
     ;;
   *) exit 64 ;;

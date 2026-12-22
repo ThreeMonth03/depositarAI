@@ -18,6 +18,7 @@ for name in "${@:1:$#-1}"; do
       echo "output directory must stay under RUNNER_TEMP: $name" >&2
       exit 2
       ;;
+    *) ;;
   esac
   install -d -o ci -g ci -- "$RUNNER_TEMP/$name"
 done

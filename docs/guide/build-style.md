@@ -301,6 +301,10 @@ Lua 5.4, Argparse, and LuaFileSystem packages beside the launcher.
 
 ### Shell checks
 
+The shared lint job checks every tracked `.sh` and `.bash` file. Two optional
+checks apply to the whole tree. `add-default-case` requires a `*)` branch in
+each `case`. `require-double-brackets` requires `[[ ]]` in Bash files.
+
 The shared lint job runs these optional ShellCheck checks on changed
 shell files. Reviewdog blocks diagnostics on added lines, using the same
 base and diff filter as the Ruff import check.

@@ -42,12 +42,10 @@ session_engine=()
 store_compose=()
 phase_name=contracts
 run_common=1
-case "$suite" in
-  oss-policy-anubis|oss-policy-native|oss-policy-runtime)
-    run_common=0
-    phase_name=public-entry-images
-    ;;
-esac
+if [[ "$suite" == oss-policy-@(anubis|native|runtime) ]]; then
+  run_common=0
+  phase_name=public-entry-images
+fi
 fixture_mode=${CI_WEB_FIXTURE_MODE:-local}
 build_fixture=$run_common
 case "$fixture_mode" in
@@ -67,6 +65,7 @@ case "$fixture_mode" in
       oss-policy-native) public_entry="$public_entry or oss_policy_move_native" ;;
       oss-policy-runtime) public_entry="$public_entry and not oss_policy_move_gateway" ;;
       oss-gateway-a) public_entry="$public_entry or oss_policy_move_gateway" ;;
+      *) ;;
     esac
     ;;
   *) echo 'Invalid website fixture mode.' >&2; exit 64 ;;
@@ -286,4 +285,5 @@ case "$suite" in
   oss-gateway-a) echo 'Website common checks and OSS gateway shard A runtime checks passed.' ;;
   oss-gateway-b) echo 'Website common checks and OSS gateway shard B runtime checks passed.' ;;
   browser) echo 'Website unit/contract, build, native bootstrap and real HTTP browser checks passed.' ;;
+  *) ;;
 esac

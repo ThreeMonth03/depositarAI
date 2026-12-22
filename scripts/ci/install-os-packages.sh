@@ -16,6 +16,7 @@ install_ci() {
     for spec; do
         case "$spec" in
             ca-certificates=*) ca=$spec ;;
+            *) ;;
         esac
     done
     test -n "$ca"

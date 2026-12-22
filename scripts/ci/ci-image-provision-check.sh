@@ -4,7 +4,7 @@ set -euo pipefail
 mkdir -p "$(dirname -- "$GITHUB_ENV")"
 : > "$GITHUB_ENV"
 : > "$GITHUB_PATH"
-if [ "$#" -gt 0 ]; then
+if [[ "$#" -gt 0 ]]; then
     # The host checkout stays read-only. Replay ownership on a tmpfs copy.
     mkdir -p "$GITHUB_WORKSPACE"
     cd "$GITHUB_WORKSPACE"
@@ -17,12 +17,12 @@ if [ "$#" -gt 0 ]; then
         exit 1
     fi
     grep -Fq 'detected dubious ownership' "$GITHUB_ENV.git-error"
-    if [ "$ENV_CACHE_HIT" != true ]; then
+    if [[ "${ENV_CACHE_HIT?}" != true ]]; then
         : > "$CI_ENV/.partial"
     fi
 fi
 bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
-if [ "$#" -gt 0 ]; then
+if [[ "$#" -gt 0 ]]; then
     [[ -O . && ! -O "$RUNNER_TEMP" ]]
     test ! -e "$CI_ENV/.partial"
     git rev-parse --git-dir >/dev/null
@@ -45,7 +45,7 @@ for tool in git python3 npm; do
     command -v "$tool" >/dev/null
 done
 test "$(command -v promtool)" = "$fixture_bin/promtool"
-if [ "$#" -gt 0 ] && [ "$ENV_CACHE_HIT" = true ]; then
+if [[ "$#" -gt 0 && "${ENV_CACHE_HIT?}" = true ]]; then
     bash scripts/ci/ci.sh core-source
 fi
 printf 'Hosted provisioning passed (cache hit: %s)\n' "${ENV_CACHE_HIT:-false}"
