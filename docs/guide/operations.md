@@ -1082,8 +1082,7 @@ k3s_release() (
 Helm 升級成功後，發行指令會把 refresh 紀錄的 `.active.revision` 改成目標
 revision。接著趁 timer 仍停用，在目標 checkout 執行下列收尾指令。指令先確認
 checkout 沒有未提交修改，且 revision 等於紀錄值；還沒有紀錄時，改比對設定中
-seed 的 `revision`。再次核對 refresh 狀態目錄及確認連得上 user manager 後，
-才替換內容不同的 unit，並執行
+seed 的 `revision`。確認連得上 user manager 後，才替換內容不同的 unit，並執行
 `systemctl --user daemon-reload`。重新載入後，指令核對 unit 來自剛安裝的檔案、
 沒有 drop-in，且 `ExecStart`、`WorkingDirectory`、`TimeoutStartSec` 和
 `OnCalendar` 都與 checkout 相同，再以 `systemctl --user enable --no-reload --now`
@@ -3085,10 +3084,10 @@ k3s 排程 refresh 的狀態紀錄。本機的故障與恢復狀態仍只依首�
    檢查，分別設為每 **5 分鐘**檢查一次、**10 分鐘**寬限。主機與 VM 的週期必須一致，
    refresh 檢查沿用主機週期。`interval_seconds` 的預設 300 秒對應網頁上的 5 分鐘。排程週期有變動時，一併更新網站上的週期和寬限，
    並重裝對應的 timer。維護者在該頁確認收件人與通知通道。
-2. 在主機以操作帳號建立 `~/.config/depositarai/heartbeat-urls`。先設定
+2. <!-- claude: rewrite -->
+   在主機以操作帳號建立 `~/.config/depositarai/heartbeat-urls`。先設定
    `umask 077`，以編輯器在私有目錄內建立檔案並確認模式為 **0600**，
    擁有者是執行 timer 的帳號。路徑的每一層都須是實際目錄或檔案。
-   <!-- claude: rewrite -->
    以三個不同檢查的 Ping URL 取代以下值。啟用 refresh 檢查時須設定 `refresh`。
 
    ```json
@@ -3146,8 +3145,7 @@ k3s 排程 refresh 的狀態紀錄。本機的故障與恢復狀態仍只依首�
    install -d -m 2750 -o "$refresh_user" -g "$refresh_group" /var/lib/depositarai-refresh-status
    ```
 
-   <!-- claude: rewrite -->
-   目錄的擁有者須是 refresh 帳號，群組須符合 `status_group`，模式須正好是 2750。refresh 寫入的紀錄
+   目錄的擁有者須是 refresh 帳號，模式須正好是 2750。refresh 寫入的紀錄
    模式為 0640，並繼承目錄的群組。
 3. 確認主機心跳的 systemd user manager 已取得新群組。user manager 須在
    加入群組後啟動，才會帶有新群組。
@@ -3158,8 +3156,8 @@ k3s 排程 refresh 的狀態紀錄。本機的故障與恢復狀態仍只依首�
 目錄建好後，依序安裝並確認：
 
 1. 用[發行收尾指令](#k3s-release-transaction)安裝新版 refresh unit。
-<!-- claude: rewrite -->
-2. 依下方指令安裝主機心跳。首次排程寫出紀錄前，主機心跳會回報
+2. <!-- claude: rewrite -->
+   依下方指令安裝主機心跳。首次排程寫出紀錄前，主機心跳會回報
    `refresh_unavailable` 至 refresh 的 Healthchecks 檢查。
 3. 首次排程結束後，以主機心跳帳號確認狀態檔可讀、模式為 0640，且
    `started_at`、`ended_at` 與 `revision` 符合該次執行。
@@ -3234,8 +3232,8 @@ python3 scripts/depositarai.py --config "$heartbeat_config" heartbeat disable-of
   投遞紀錄。`doctor --heartbeat-only` 也會因此顯示 `configuration: incomplete`。
 - `refresh_unavailable`：紀錄不存在、無法讀取或格式錯誤。目錄模式不是
   2750、紀錄的擁有者與目錄不同，或紀錄模式不是 0640，也回報這個代碼。
-  <!-- claude: rewrite -->
-- `refresh_failed`：上次排程以失敗結束。逾時、被訊號中止或非零退出時，refresh
+- <!-- claude: rewrite -->
+  `refresh_failed`：上次排程以失敗結束。逾時、被訊號中止或非零退出時，refresh
   unit 的 `ExecStopPost` 會補記尚未寫出的紀錄。
 - `refresh_late`：上次排程在 19:30–19:32 UTC 之外啟動。
 - `refresh_lock_busy`：上次排程啟動時，同一 refresh root 的目錄鎖正被其他
