@@ -308,6 +308,13 @@ def cluster_policy():
     )
 
 
+RESTRICTED = {
+    "allowPrivilegeEscalation": False,
+    "readOnlyRootFilesystem": True,
+    "capabilities": {"drop": ["ALL"]},
+}
+
+
 class AssetsTests(unittest.TestCase):
     def test_country_destination_requires_service_and_raw_access_off(self):
         marker = "    access_log /dev/stdout abuse_sampled if=$abuse_keep;\n"
@@ -1045,9 +1052,8 @@ class HelmTests(unittest.TestCase):
                     self.assertEqual(count, resources.get("nvidia.com/gpu", 0))
                 self.assertEqual(bool(count), "runtimeClassName" in pod)
                 self.assertFalse(pod["automountServiceAccountToken"])
-                self.assertTrue(
-                    container["securityContext"]["readOnlyRootFilesystem"]
-                )
+                self.assertTrue(pod["securityContext"]["runAsNonRoot"])
+                self.assertEqual(RESTRICTED, container["securityContext"])
                 self.assertIn("readinessProbe", container)
                 self._assert_mounts(role, pod, container)
 
@@ -1593,9 +1599,8 @@ class CatalogStagingChartTests(unittest.TestCase):
             self.assertNotIn(
                 "nvidia.com/gpu", container["resources"]["limits"]
             )
-            self.assertTrue(
-                container["securityContext"]["readOnlyRootFilesystem"]
-            )
+            self.assertTrue(pod["securityContext"]["runAsNonRoot"])
+            self.assertEqual(RESTRICTED, container["securityContext"])
         self.assert_mounts(pod, cli)
         self.assert_network(objects, spec)
         self.assert_inputs(objects, pod, embed, embedding_cpu=3)

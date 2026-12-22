@@ -18,7 +18,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal, overload
 
-from search.catalog.bundle import CatalogBundle
 from search.operations import model_mount, model_volume
 from search.operations.catalog import backend, commands
 from search.operations.catalog.policy import (
@@ -34,7 +33,6 @@ from search.operations.metadata import source as metadata_source
 from search.operations.metadata import storage
 from search.operations.shared import private_io
 from search.operations.shared.digests import canonical_json_sha256
-from search.operations.shared.source_identity import require_clean_revision
 
 
 def digest_record(value):
@@ -72,72 +70,6 @@ def write_record(root, name, value, *, replace=False):
         storage.write_record(descriptor, name, value, replace=replace)
     finally:
         os.close(descriptor)
-
-
-def load_context(config, plan, *, repo_root, runner=None):
-    # Select the default once for both sealed preparation and later Docker
-    # observations. Returning the original None silently broke new facades
-    # whose callers intentionally omitted a test/operator runner.
-    if runner is None:
-        runner = commands.default_runner(repo_root)
-    if not callable(runner):
-        raise RuntimeError("catalog_runner_invalid")
-    if (
-        type(plan) is not dict
-        or type(plan.get("schema_version")) is not int
-        or type(plan.get("document_count")) is not int
-        or type(plan.get("bundle_path")) is not str
-        or type(plan.get("manifest_sha256")) is not str
-        or type(plan.get("revision")) is not str
-    ):
-        raise RuntimeError("catalog_plan_invalid")
-    revision = require_clean_revision(repo_root, runner=runner)
-    bundle = CatalogBundle.load(
-        Path(plan["bundle_path"]),
-        expected_manifest_sha256=plan["manifest_sha256"],
-    )
-    loaded = _read_prepared(config, plan, bundle, repo_root, revision, runner)
-    if plan != loaded:
-        raise RuntimeError("catalog_plan_differs_from_sealed_record")
-    compose = read_record(Path(plan["work_root"]), "compose.json")
-    if require_clean_revision(repo_root, runner=runner) != revision:
-        raise RuntimeError("catalog_source_revision_changed")
-    return {
-        "plan": loaded,
-        "bundle": bundle,
-        "root": Path(plan["work_root"]),
-        "data": Path(plan["data_root"]),
-        "compose": compose,
-        "repo": Path(repo_root),
-        "runner": runner,
-        "source_revision": revision,
-        "config": config,
-    }
-
-
-def _read_prepared(config, plan, bundle, repo_root, revision, runner):
-    if backend.legacy_plan(plan):
-        return backend.load_legacy(
-            config,
-            plan,
-            bundle,
-            repo_root=repo_root,
-            revision=revision,
-            runner=runner,
-        )
-    return backend.load_prepared(
-        config,
-        repo_root=repo_root,
-        bundle_path=Path(plan["bundle_path"]),
-        manifest_sha256=plan["manifest_sha256"],
-        revision=revision,
-        runner=runner,
-        **(
-            {"catalog_revision": plan["revision"]}
-            if revision != plan["revision"]
-            else {}
-        ),
-    )
 
 
 @contextmanager

@@ -40,12 +40,6 @@ def manifest_digest(tree_digest):
     return C1_MODEL_DIGEST if tree_digest == C1_TREE_DIGEST else MODEL_DIGEST
 
 
-def configured_manifest(config):
-    if config.model_volume is None:
-        return MODEL_DIGEST
-    return manifest_digest(config.model_digests.embedding)
-
-
 def catalog_manifest(compose):
     return compose.get(CATALOG_MANIFEST, MODEL_DIGEST)
 

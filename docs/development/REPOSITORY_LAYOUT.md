@@ -12,7 +12,6 @@ depositarAI/
 ├── Makefile                   產品、前端及檢查入口
 ├── deploy/
 │   ├── docker/                各服務 Dockerfile 與專屬 ignore
-│   ├── compose/               Catalog 配方與開發用 CPU 前端
 │   ├── edge-tls/              辦公室 VM 與主機 HTTPS 代理設定
 │   ├── config/                Nginx、OpenSearch 非私密設定
 │   └── env/                   產品、入口及前端設定範本

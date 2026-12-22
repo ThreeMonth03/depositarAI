@@ -3,14 +3,12 @@
 from search.operations.catalog import backend, vectors
 
 
-def stage(config, *, repo_root, existing_service, wall_seconds):
+def stage(*, repo_root, existing_service, wall_seconds):
     """Produce the stage receipt for the existing-service writer path."""
     context = backend.prepare(
-        config, repo_root=repo_root, existing_service=existing_service
+        repo_root=repo_root, existing_service=existing_service
     )
-    result = vectors.build(
-        config, context, repo_root=repo_root, wall_seconds=wall_seconds
-    )
+    result = vectors.build(context, wall_seconds=wall_seconds)
     result.update(
         operation="stage-catalog", source_revision=result["revision"]
     )

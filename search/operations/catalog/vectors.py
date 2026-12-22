@@ -88,24 +88,6 @@ def _inputs(context, runtime):
     }
 
 
-def inputs(config, plan, *, repo_root, runner=None):
-    context = execution.load_context(
-        config, plan, repo_root=repo_root, runner=runner
-    )
-    with execution.operation_lock(context):
-        runtime, _images = _runtime_evidence(context)
-        return {
-            "inputs_sha256": execution.digest_record(
-                _inputs(context, runtime)
-            ),
-            "source_revision": context["source_revision"],
-            "catalog_revision": plan["revision"],
-            "bundle_id": context["bundle"].bundle_id,
-            "manifest_sha256": plan["manifest_sha256"],
-            "read_only": True,
-        }
-
-
 def _direct_gate(context, runtime):
     expected = _inputs(context, runtime)
     value = execution.read_record(context["root"], COMPLETION)
@@ -250,17 +232,13 @@ def validate_inputs_sha256(value):
 
 
 def build(
-    config,
-    plan,
+    context,
     *,
-    repo_root,
-    runner=None,
     max_passes=16,
     wall_seconds=7200,
     expected_inputs_sha256=None,
     outer_deadline=None,
 ):
-    existing_service = config is None
     validate_inputs_sha256(expected_inputs_sha256)
     if (
         type(max_passes) is not int
@@ -269,13 +247,6 @@ def build(
         or not MIN_BUILD_SECONDS <= wall_seconds <= 36000
     ):
         raise RuntimeError("catalog_vector_budget_invalid")
-    context = (
-        plan
-        if existing_service
-        else execution.load_context(
-            config, plan, repo_root=repo_root, runner=runner
-        )
-    )
     with execution.operation_lock(context):
         if "fess-search" in context["compose"]["services"]:
             raise RuntimeError("catalog_legacy_slot_read_only")

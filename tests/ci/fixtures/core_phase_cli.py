@@ -5,8 +5,6 @@ from pathlib import Path
 
 tool = Path(sys.argv[0]).name
 args = sys.argv[1:]
-if tool == "python3" and args == ["scripts/validate_catalog_compose.py"]:
-    sys.stdin.read()
 logged = args.copy()
 bake = tool == "docker" and args[:2] == ["buildx", "bake"]
 context_build = bake and args[-1] == "api-context"
@@ -39,8 +37,6 @@ if tool == "python3":
         os.execv(sys.executable, [sys.executable, *args])
     if args == ["scripts/ci/search_syntax.py"]:
         sys.exit(18 if failure == "syntax" else 0)
-    if args == ["scripts/validate_catalog_compose.py"]:
-        sys.exit(19 if failure == "config" else 0)
     if args == ["-B", "-m", "scripts.ci.api_payload", "verify"]:
         sys.exit(24 if failure == "api-payload" else 0)
     if "pytest" in args and failure == "host":
@@ -66,8 +62,6 @@ if tool == "docker":
         metadata.write_text(
             json.dumps({target: {"containerimage.config.digest": identity}})
         )
-    if args[:1] == ["compose"] and failure == "compose":
-        sys.exit(23)
     if args[:1] == ["run"]:
         if "--search-image" in args and failure == "api-tests":
             sys.exit(21)

@@ -1,6 +1,5 @@
 {
   "bake-policy": 0.014,
-  "catalog-compose": 0.018,
   "catalog-recipe": 0.056,
   "catalog-summary": 0.015,
   "chart-config": 0.145,

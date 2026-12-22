@@ -250,7 +250,7 @@ make test
 | Command | Checks |
 | --- | --- |
 | `make test` | Fast Python unit tests, with no Docker. |
-| `make test-integration` | Checkout contracts, catalog Compose validation and runtime fixtures. |
+| `make test-integration` | Checkout contracts and runtime fixtures. |
 | `make test-image` | Verify the API images, then run the API code tests using those images. |
 | `make test-web` | Website contracts, lint, build, OSS gateway, Redis and browser fixtures. |
 
@@ -316,7 +316,7 @@ When adding or moving runtime modules, check source inputs, Docker `COPY`,
 per-image ignore files, and imports inside the target images. Keep host
 operator and test helpers out of serving images. If you change catalog data
 formats, projections, or vector recipes, check existing catalog
-compatibility. The retiring Compose bootstrap uses the legacy source pin.
+compatibility.
 The k3s refresh encodes `RECIPE_VERSION` in the existing manifest producer
 identity and requires that version when loading a candidate for staging. A
 version change stages a new slot even when the dataset diff is empty. Legacy
@@ -471,7 +471,7 @@ directories and job logs in [Dependency graph → Dependabot](https://github.com
 | `web/package.json`, `web/package-lock.json` | Direct versions, resolved transitive versions and npm integrity hashes | Dependabot (`npm`) |
 | `.github/workflows/`, `.github/actions/` | External `uses:` entries pinned to full commit SHAs | Dependabot (`github-actions`) |
 | `deploy/docker/*/Dockerfile` | Base tags and digests in literal `FROM` lines | Dependabot (`docker`) covers every Dockerfile directory. |
-| `deploy/k3s/chart/workloads.yaml`, `deploy/k3s/gpu/device-plugin.yaml`, `deploy/charts/observability/values.yaml`, catalog env defaults and edge Compose JSON | Upstream image tags and SHA-256 digests. Built product image digests are supplied with the release. | Update matching pins together in the monthly review. |
+| `deploy/k3s/chart/workloads.yaml`, `deploy/k3s/gpu/device-plugin.yaml`, `deploy/charts/observability/values.yaml` and edge Compose JSON | Upstream image tags and SHA-256 digests. Built product image digests are supplied with the release. | Update matching pins together in the monthly review. |
 | `dependencies/pyproject.toml`, `dependencies/uv.lock` | Exact Python package versions and SHA-256 artifact hashes. Groups bind each consumer to its interpreter and platform, including the reranker base and the handbook's hashed jieba source exception. | Dependabot (`uv`). Keep hash-checked installs. |
 | `scripts/ci/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, reviewdog, Docker Engine/CLI, containerd, Trivy, Helm and uv versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |
 

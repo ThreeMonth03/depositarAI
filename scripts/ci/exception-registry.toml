@@ -69,9 +69,7 @@ issue = 710
 "search/operations/catalog/projection.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The projection masks transport failures with a fixed error. Preserve catalog recipe bytes until a planned recipe update." }
 "search/operations/metadata/source.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The metadata worker relays failures to its waiting caller. Preserve catalog recipe bytes until a planned recipe update." }
 "search/transport/http.py BLE001" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Open failures are sanitized and response-close failures stay best effort. Preserve catalog recipe bytes until a planned recipe update." }
-"search/operations/catalog/backend.py S102" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The exact Git revision supplies the sealed Compose policy. Preserve catalog recipe bytes until a planned recipe update." }
 "tests/deployment/k3s/test_chart.py RET504" = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Retirement stack owns this file." }
-"search/operations/catalog/backend.py C408" = { issue = 838, owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "Preserve catalog recipe bytes until a planned recipe update." }
 
 [[source]]
 name = "import-linter"
@@ -115,7 +113,6 @@ issue = 913
 "scripts/ci/registry.py RET503 4bf4bd72e41f1c22047cec007105684e42cfea97c08d2b2d767d9ecf002b43fe" = "The final retry uses a sentinel delay and always returns its status."
 "tests/api/conversation/test_conversation_boundary.py RET503 9dd4f2299e149a9e3611616a1474225b6cc634287c58bb6c6e2b09c3ee84cd25" = "After the request, the uncompleted future waits for cancellation."
 "tests/api/conversation/test_conversation_boundary.py RET503 5d72ade4f433aa3ec54352a18df2b83a201b291eb3108a0eaa0f968a7594910e" = "After the request, the uncompleted future waits for cancellation."
-"tests/catalog/test_backend.py RET503 01935e23eb2de907a2af5f7e158e3965000d9bf30b007ef203006669a4aad05f" = "The test runner fails the test for any unexpected command."
 
 [[source]]
 name = "eslint-disable"

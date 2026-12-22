@@ -10,7 +10,6 @@ from pathlib import Path
 import yaml
 
 from scripts.ci import container_inventory, container_scan
-from search.operations.catalog import backend
 
 # This module also runs under unittest in an environment without pytest.
 if "pytest" in sys.modules:
@@ -40,11 +39,12 @@ class InventoryTests(unittest.TestCase):
             for service in services.values():
                 self.assertIn(service["image"], pins)
 
-    def test_opensearch_scan_still_anchors_the_frozen_catalog_base(self):
+    def test_opensearch_base_pin_points_to_its_dockerfile(self):
         images = {row["name"]: row for row in container_inventory.inventory()}
         row = images["opensearch-base"]
-        self.assertEqual(backend.APPROVED_OPENSEARCH_BASE, row["pin"])
-        self.assert_pin_location(row, Path(row["path"]))
+        self.assert_pin_location(
+            row, Path("deploy/docker/opensearch/Dockerfile")
+        )
 
     def test_office_vm_edge_pin_matches_the_shipped_compose_file(self):
         images = {row["name"]: row for row in container_inventory.inventory()}

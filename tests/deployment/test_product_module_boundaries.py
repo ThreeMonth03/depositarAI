@@ -131,7 +131,6 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.lifecycle",
     "search.operations.local_status",
     "search.operations.state",
-    "scripts.validate_catalog_compose",
 )
 
 

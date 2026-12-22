@@ -939,7 +939,6 @@ class ProductLifecycleTests(unittest.TestCase):
                     ),
                 )
             stage.assert_called_once_with(
-                None,
                 repo_root=cli.ROOT,
                 existing_service=Path("/private/existing.json"),
                 wall_seconds=4800,

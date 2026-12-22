@@ -81,9 +81,9 @@ Popen、umask、最後 wait 與整個流程的預算留給呼叫端。API worker
 API 使用一份 Dockerfile，預設 production target；tests target 與測試 lock 不進
 封存的產品 build context。
 
-Catalog 資料身分與應用版本分開管理。`catalog.backend` 的 `DATA_FILES`、
-`STAGED_FILES`、`BUILD_FILES` 及向量 recipe 決定能否重用；不能把既有資料重新
-標成新的 app revision。這不是維護舊產品版本：資料來源仍保留其原始 provenance。
+Catalog 資料身分與應用版本分開管理。`RECIPE_VERSION` 及向量 recipe 決定能否重用；
+不能把既有資料重新標成新的 app revision。這不是維護舊產品版本：資料來源仍保留其
+原始 provenance。
 
 資料配方綁定的來源改動可能要求重新匯入或向量化。Catalog package、匯入入口、
 Docker COPY 及 recipe identity 必須同步更新；不保留舊 hash 白名單或 module alias
