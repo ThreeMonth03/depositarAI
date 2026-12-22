@@ -89,9 +89,7 @@ class PythonLintGateTests(unittest.TestCase):
             "STAGED_FILES = ()\nBUILD_FILES = ()\n"
             'DATA_FILES = ("search/catalog/bundle.py",)\n',
         )
-        self.write("search/operations/catalog/client_lease.py", "")
         self.write("tests/catalog/test_backend.py", "")
-        self.write("tests/catalog/test_client_lease.py", "")
         self.write("search/catalog/session.py", "")
         self.write("search/catalog/build/builder.py", "")
         self.write("search/catalog/metadata.py", "")

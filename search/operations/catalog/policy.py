@@ -55,16 +55,6 @@ DIRECT_WRITE_CODES = frozenset(
 )
 
 
-def catalog_bundle_target(bundle_id):
-    """Preserve the verified content-addressed basename inside a helper."""
-    if (
-        type(bundle_id) is not str
-        or re.fullmatch(r"[0-9a-f]{64}", bundle_id) is None
-    ):
-        raise RuntimeError("catalog_admin_bundle_id_invalid")
-    return "/catalog/sha256-" + bundle_id
-
-
 def _tmpfs(value):
     result = {}
     if type(value) is list:
@@ -299,8 +289,7 @@ def validate_core_containers(plan, compose, images, containers):
 
     This is only a pure container-profile proof. Its caller independently
     authenticates the prepared Compose/image receipts and actual image startup
-    commands. The baseline runtime and separately sealed client-lease runtime
-    each validate their own unfiltered actual network after this shared check.
+    commands. ``validate_runtime`` then checks the unfiltered actual network.
     """
     services = set(compose["services"])
     bridge = bridge_roles(services)
@@ -353,11 +342,10 @@ def validate_core_containers(plan, compose, images, containers):
 
 
 def validate_runtime(plan, compose, images, containers, network):
-    """Validate the baseline runtime with exactly its own bridge peers.
+    """Validate the runtime with exactly its own bridge peers.
 
-    This contract deliberately does not accept client leases or a network from
-    which peers have been filtered. The separately named leased-runtime proof
-    validates the extended profile without weakening this baseline.
+    Pass the complete network inspection. Filtering out a peer would hide a
+    client that still uses the catalog.
     """
     container_ids = validate_core_containers(plan, compose, images, containers)
     expected_network = plan["project"] + "_search_backend"

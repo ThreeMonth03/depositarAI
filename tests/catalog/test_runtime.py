@@ -24,7 +24,6 @@ from search.operations.catalog import commands, execution, runtime
 from search.operations.catalog.policy import (
     _duration,
     _memory_bytes,
-    catalog_bundle_target,
     validate_core_containers,
     validate_runtime,
 )
@@ -1801,35 +1800,6 @@ class CatalogCoreProfileTests(unittest.TestCase):
 
 
 class CatalogCanonicalResourceTests(unittest.TestCase):
-    def test_bundle_target_preserves_the_strict_content_addressed_basename(
-        self,
-    ):
-        bundle_id = "a" * 64
-        self.assertEqual(
-            "/catalog/sha256-" + bundle_id, catalog_bundle_target(bundle_id)
-        )
-
-    def test_bundle_target_rejects_noncanonical_or_pathlike_identities(self):
-        for value in (
-            None,
-            True,
-            1,
-            "",
-            "a" * 63,
-            "a" * 65,
-            "A" * 64,
-            "../" + "a" * 64,
-            "a" * 64 + "\n",
-            "a" * 64 + "/file",
-        ):
-            with (
-                self.subTest(value=value),
-                self.assertRaisesRegex(
-                    runtime.RuntimeError, "bundle_id_invalid"
-                ),
-            ):
-                catalog_bundle_target(value)
-
     def test_memory_bytes_accepts_positive_canonical_int_or_decimal_strings(
         self,
     ):

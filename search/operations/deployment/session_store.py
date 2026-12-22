@@ -3,10 +3,7 @@
 import re
 from pathlib import Path
 
-from search.operations.config import (
-    DEFAULT_SESSION_PROJECT,
-    validate_session_project,
-)
+from search.operations.config import DEFAULT_SESSION_PROJECT
 from search.operations.deployment.redis_session_assets import (
     SECRET_TARGET as SECRET_TARGET,
 )
@@ -24,16 +21,6 @@ MAX_RECORD_BYTES = 16384
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
 
 
-class SessionStoreError(ValueError):
-    def __init__(self, code="release_session_store_unverified"):
-        super().__init__(code)
-
-
-def _require(condition):
-    if not condition:
-        raise SessionStoreError()
-
-
 def web_environment():
     return {
         "WEB_SESSION_REDIS_HOST": SERVICE,
@@ -49,21 +36,3 @@ def web_mount(state_root):
 
 def network_name(project):
     return project + NETWORK_SUFFIX
-
-
-def release_project(compose):
-    """Recover the project name from the sealed release network binding."""
-    if not enabled(compose):
-        return None
-    return _required_project(compose)
-
-
-def _required_project(compose) -> str:
-    _require(enabled(compose))
-    name = compose["networks"]["sessions"]["name"]
-    _require(type(name) is str and name.endswith(NETWORK_SUFFIX))
-    return validate_session_project(name.removesuffix(NETWORK_SUFFIX))
-
-
-def enabled(compose):
-    return "sessions" in compose["networks"]

@@ -133,7 +133,6 @@ tests/unit/catalog/test_backend.py	tests/catalog/test_backend.py
 tests/unit/catalog/test_bootstrap_checks.py	tests/catalog/test_bootstrap_checks.py
 tests/unit/catalog/test_boundary_builder.py	tests/catalog/test_boundary_builder.py
 tests/unit/catalog/test_chunks.py	tests/catalog/test_chunks.py
-tests/unit/catalog/test_client_lease.py	tests/catalog/test_client_lease.py
 tests/unit/catalog/test_commands.py	tests/catalog/test_commands.py
 tests/unit/catalog/test_direct_writer.py	tests/catalog/test_direct_writer.py
 tests/unit/catalog/test_execution.py	tests/catalog/test_execution.py

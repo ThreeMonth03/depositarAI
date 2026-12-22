@@ -7,7 +7,6 @@ target-version = "py39"
 [per-file-target-version]
 # These files use pattern matching under the product Python requirement.
 "search/operations/deployment/source_bundle.py" = "py312"
-"tests/catalog/test_client_lease.py" = "py312"
 
 [lint]
 select = [

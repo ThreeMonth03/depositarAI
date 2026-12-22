@@ -134,7 +134,6 @@ K3S_ENTRY_POINTS = (
 # the pinned catalog backend imports model_volume, so only its Docker probe
 # is deferred. Public-entry assets and the office VM have later cutovers.
 COMPOSE_OPERATOR_MODULES = (
-    "search.operations.catalog.client_lease",
     "search.operations.catalog.volume_policy",
     "search.operations.deployment.composition",
     "search.operations.deployment.edge_tls_config",

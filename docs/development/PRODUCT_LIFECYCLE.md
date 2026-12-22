@@ -217,7 +217,7 @@ metadata bundle、manifest、document count 與資料產生來源相容時，`pr
 
 資料 recipe 改變會產生新 slot；壞掉的證據、缺少原始 Git objects 或當前 partial slot
 不會自動改選其他 slot。只改 host orchestration 不必然重建資料，但必須通過既有
-相容性規則。query／release 仍須重新證明實際索引、向量、權限與 client lease。
+相容性規則。query／release 仍須重新證明實際索引、向量與權限。
 
 請依[k3s release 回退](../guide/operations.md#k3s-release-rollback)操作。
 

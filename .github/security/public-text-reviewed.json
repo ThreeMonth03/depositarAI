@@ -363,12 +363,6 @@
         "f710caf97cbba3d786d3a681d383c3194fc817ae6f5e98aecdeba3ed8efc1a12"
       ]
     },
-    "tests/catalog/test_client_lease.py": {
-      "private_ipv4": [
-        "2155205a2a443cdb97694c9dca6291436e1ced543e20d410ade9db71a09e698d",
-        "83502b398dd7d1b555c97064676b86aa88311f3e9adef2dc3e62941ba7db6484"
-      ]
-    },
     "tests/catalog/test_existing_service.py": {
       "private_ipv4": [
         "8053410563f4184e6e6d398d313e23125d8e7b1ff2df7bf2daf7b391f6e5b8d6"
@@ -801,12 +795,6 @@
         "27b90aa6b83bbb58139742b6c7d35c1b9a8ea7f2e133353b96ac167c04a11704",
         "69bef9ca1b750211621e88a765213b08979417f93aa354e0c94b885d33729703",
         "ab28936ba1250444387081452173c8b41bc73241b6e4026f56e446926a4b7552"
-      ]
-    },
-    "tests/catalog/test_client_lease.py": {
-      "host_port": [
-        "272b007224ec41f1a8381da69bc5ddfe7ae149206f2781233b6b42d6ee2d876a",
-        "f7499c2d214f2c20e7f8b1d7d255c0531ea318470be1f34777e1726fddca6d45"
       ]
     },
     "tests/catalog/test_format_evidence.py": {

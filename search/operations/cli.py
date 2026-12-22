@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 _CATALOG_RUNTIME_CODES = frozenset(
     {
-        "catalog_admin_bundle_id_invalid",
         "catalog_build_source_is_dirty",
         "catalog_container_inventory_invalid",
         "catalog_healthcheck_duration_invalid",
