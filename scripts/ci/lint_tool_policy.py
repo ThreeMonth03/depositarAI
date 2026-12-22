@@ -1,4 +1,4 @@
-"""Validate and select the locked Python lint tools."""
+"""Check that the active Python lint tools match the lock."""
 
 import re
 import subprocess
@@ -7,25 +7,16 @@ import sysconfig
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-CI_TOOLS = {
-    "import-linter",
-    "click",
-    "grimp",
-    "rich",
-    "markdown-it-py",
-    "mdurl",
-    "pre-commit",
-    "pygments",
-    "setuptools",
-    "shellcheck-py",
-    "yamllint",
-    "zizmor",
-    "pathspec",
-    "pyyaml",
-}
+REQUIRED = {"complexipy", "ruff", "vulture"}
+MISMATCH = (
+    "These Python lint tools do not match dependencies/uv.lock. To check a "
+    "commit, run make ci-dev LANES=lint. To run make format or the commit "
+    "hook, update the Python environment described in "
+    "docs/guide/development.md."
+)
 
 
-def select_pins(requirements, required, *, optional=()):
+def locked_versions(requirements):
     selected = {}
     joined = re.sub(r"\\\n[ \t]+", "", requirements)
     for line in joined.splitlines():
@@ -33,56 +24,39 @@ def select_pins(requirements, required, *, optional=()):
         if match is None:
             continue
         name, pinned = match.groups()
-        if name not in required and name not in optional:
+        if name not in REQUIRED:
             continue
         if name in selected or not re.search(
             r" --hash=sha256:[0-9a-f]{64}$", line
         ):
             raise SystemExit("Invalid lint tool requirements lock.")
-        selected[name] = (pinned, line)
-    if not required <= selected.keys():
+        selected[name] = pinned
+    if REQUIRED - selected.keys():
         raise SystemExit("Lint tool pins are missing from the existing lock.")
     return selected
 
 
-def checked_ruff(pinned):
+def installed_ruff(pinned):
     ruff = Path(sysconfig.get_path("scripts")) / "ruff"
     try:
         reported = subprocess.check_output([ruff, "--version"], text=True)
     except (OSError, subprocess.CalledProcessError):
         reported = ""
-    if reported.split()[:2] != ["ruff", pinned]:
-        raise SystemExit(
-            "Install the locked Ruff binary in the lint environment."
-        )
+    return ruff if reported.split()[:2] == ["ruff", pinned] else None
+
+
+def locked_ruff(requirements):
+    """Return the Ruff binary once every lint tool matches the lock."""
+    pins = locked_versions(requirements)
+    try:
+        matched = all(version(name) == pins[name] for name in REQUIRED)
+    except PackageNotFoundError:
+        matched = False
+    ruff = installed_ruff(pins["ruff"])
+    if not matched or ruff is None:
+        raise SystemExit(MISMATCH)
     return ruff
 
 
-def check_policy(requirements, mode):
-    required = {"complexipy", "ruff", "vulture"}
-    if mode == "install-ci":
-        required |= CI_TOOLS
-    selected = select_pins(requirements, required, optional={"tomli"})
-
-    if mode.startswith("install"):
-        if sys.prefix == sys.base_prefix:
-            raise SystemExit(
-                "Activate a Python virtual environment before install."
-            )
-        print("\n".join(line for _, line in selected.values()))
-    else:
-        try:
-            matched = all(
-                version(name) == selected[name][0] for name in required
-            )
-        except PackageNotFoundError:
-            matched = False
-        if not matched:
-            raise SystemExit(
-                "Install the locked lint tools before running checks."
-            )
-        print(checked_ruff(selected["ruff"][0]))
-
-
 if __name__ == "__main__":
-    check_policy(sys.stdin.read(), sys.argv[1])
+    print(locked_ruff(sys.stdin.read()))

@@ -6,7 +6,7 @@ cd "$project_dir"
 export PYTHONDONTWRITEBYTECODE=1
 
 usage() {
-  echo 'Usage: python-lint.sh [install|install-ci|check|format|fix]' >&2
+  echo 'Usage: python-lint.sh [check|format|fix]' >&2
   echo '       python-lint.sh {ruff-check|ruff-format} FILE...' >&2
   exit 2
 }
@@ -16,7 +16,7 @@ if (( $# )); then
   shift
 fi
 case "$action" in
-  install|install-ci|check|format|fix) (( $# == 0 )) || usage ;;
+  check|format|fix) (( $# == 0 )) || usage ;;
   ruff-check|ruff-format) (( $# > 0 )) || usage ;;
   *) usage ;;
 esac
@@ -28,33 +28,11 @@ run_ruff() {
   "$ruff_bin" "$command" --config ruff.toml --no-cache "$@"
 }
 
-tool_policy() {
-  local mode=$1
-  shift
+ruff_bin=$(
   uv export --project dependencies --frozen --no-python-downloads \
-    --only-group lint "$@" |
-    python3 -I -B scripts/ci/lint_tool_policy.py "$mode"
-}
-
-if [[ "$action" == install* ]]; then
-  groups=()
-  profile=lint
-  if [[ "$action" == install-ci ]]; then
-    profile=lint-ci
-    groups+=(--only-group lint-ci)
-  fi
-  tool_policy "$action" "${groups[@]}" > /dev/null
-  prefix=$(python3 -I -B -c 'import sys; print(sys.prefix)')
-  bash scripts/ci/install-python-profile.sh \
-    --profile "$profile" --python "$(command -v python3)" --prefix "$prefix"
-  if [[ "$action" == install-ci ]]; then
-    python3 -I -B -m pip check
-  fi
-  tool_policy versions > /dev/null
-  exit
-fi
-
-ruff_bin=$(tool_policy versions)
+    --only-group lint |
+    python3 -I -B scripts/ci/lint_tool_policy.py
+)
 lint_paths=(search scripts tests deploy)
 if [[ "$action" == ruff-* ]]; then
   lint_paths=(--force-exclude -- "$@")

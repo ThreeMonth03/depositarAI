@@ -230,7 +230,6 @@ tests/unit/deployment/fixtures/images/import_image_fixtures.py	tests/deployment/
 tests/unit/deployment/fixtures/import_runtime_docker.py	tests/deployment/fixtures/import_runtime_docker.py
 tests/unit/deployment/fixtures/installer_curl.bash	tests/deployment/fixtures/installer_curl.bash
 tests/unit/deployment/fixtures/lightweight_package_imports.py	tests/deployment/fixtures/lightweight_package_imports.py
-tests/unit/deployment/fixtures/lint_pip_capture.py	tests/deployment/fixtures/lint_pip_capture.py
 tests/unit/deployment/fixtures/neutral_imports.py	tests/deployment/fixtures/neutral_imports.py
 tests/unit/deployment/fixtures/read_query_stdin.py	tests/deployment/fixtures/read_query_stdin.py
 tests/unit/deployment/fixtures/record_runtime_imports.py	tests/deployment/fixtures/record_runtime_imports.py
