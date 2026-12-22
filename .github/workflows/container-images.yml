@@ -104,10 +104,12 @@ jobs:
           persist-credentials: false
       - name: Make space for the reranker build and layer archive
         if: matrix.name == 'reranker' || matrix.name == 'reranker-base'
+        # Run 50939965865 fetched about 4 GB of base layers. Add two 4 GiB
+        # compressed copies (BuildKit and OCI) plus 4 GiB of scratch to the old budget.
         run: |
           set -euo pipefail
           available=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -n 1)
-          if (( available < 24 * 1024 * 1024 * 1024 )); then
+          if (( available < 36 * 1024 * 1024 * 1024 )); then
             sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
           fi
       - name: Install verified Trivy
