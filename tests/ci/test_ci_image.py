@@ -138,6 +138,7 @@ def test_only_listed_jobs_can_write_packages():
         ("ci", "prepare-ci-image"),
         ("container-images", "release-images"),
         ("main-push", "prepare-ci-image"),
+        ("old-images", "old-images"),
     }
 
 

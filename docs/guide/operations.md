@@ -275,8 +275,9 @@ A push to `main` builds and scans each image whose recipe changed, and then
 publishes it to GitHub's container registry. The
 [release command](#k3s-release-transaction) looks up the published digests for
 the checked-out commit and fills in `images`. Only `images.office-origin` is
-yours to pin, so that an edge release doesn't restart the office listener.
-Never delete a published version that the Helm history still uses. The table
+yours to pin, so that an edge release doesn't restart the office listener. The
+chart refuses a name that no container reads.
+A weekly workflow lists or deletes the [old versions](#k3s-old-images). The table
 shows where some of these images are built.
 
 | `images` 欄位 | Dockerfile | Build target |
@@ -325,7 +326,7 @@ Prometheus 以 Pod loopback 抓取 `depositar_image_filesystem_used_percent`。
 #### 在匯入映像與執行 Helm 前檢查容量
 
 On the node that holds the images, set `K3S_IMAGE_STORE` to the verified
-containerd image-store directory. The [release command](#k3s-release-transaction)
+containerd image-store directory. The [release command](#k3s-release-tools)
 measures the usage before it pulls images and before it runs Helm. It stops at
 80% or higher, or when it can't measure. Run the same check before you import
 any other image:
@@ -448,8 +449,8 @@ Git repository clone，再切換到紀錄中的 revision。模型來源、資料
    `images.conversation-api` 的 digest-pinned 映像和交接紀錄比對後設為
    `GOOD_API_IMAGE`，並確認等於目標 manifest 中 API 容器的映像。確認目標 manifest 中 `conversation-api` Service 的完整 selector
    和現役 Service 一致。已啟用 refresh 時，用
-   `python3 -B -m search.operations.deployment.k3s_preflight --active-refresh-slot "$REFRESH_ROOT"`
-   取得已提交的 slot，與兩份 selector 的 `depositarai-catalog-slot` 核對。
+   `as_refresh python3 -B -m search.operations.deployment.k3s_preflight --active-refresh-slot "$REFRESH_ROOT"`
+   取得已提交的 slot（`as_refresh` 見[發行步驟](#k3s-release-transaction)的 Prepare），與兩份 selector 的 `depositarai-catalog-slot` 核對。
    若不一致，停止人工回退，改走上述 release 交易或先復原相容的 catalog。
 2. 若 slot 為已 promotion 的非 `seed` slot，先記錄 Service 與現役 API Deployment 的
    UID，核對 Pod template labels 符合 Service selector。將 `ACTIVE_SLOT` 設為已核對的
@@ -1028,12 +1029,209 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 
 <a id="k3s-release-transaction"></a>
 
+#### Release the site
+
+Release outside 19:25–20:48 UTC, when the nightly refresh runs. Before the
+first release on a host, [install the release tools](#k3s-release-tools).
+
+| Who decides | What |
+| --- | --- |
+| The command | Whether the release may start: published images, a commit on `main`, disk space, a stopped refresh, certificates, and room for the new Pods. Afterwards, whether the Pods are ready and the API serves the new commit with the right catalog. If not, it goes back by itself. |
+| **You, with your own eyes** | Whether the listed images are the ones that you expect to change (step 1), whether the models still answer the same (step 4), and whether a search through the office entry shows results (step 5). |
+
+**Prepare.** On the k3s node, use your own account and your own checkout, not a
+root shell. The commands ask `sudo` for what they need. Work in `tmux`, because
+the site lease belongs to the shell that takes it. Check out a commit of `main`
+whose `Container image security` run has passed. Then set these names. Type the
+refresh root from your own notes and don't read it from the refresh
+configuration: the refresh account can change that file, and your shell
+evaluates these names.
+
+```sh
+REFRESH_ROOT=    # the directory of the refresh record
+SITE="$HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT"
+COMMIT=$(git rev-parse HEAD)
+as_refresh() { # in the checkout that step 1 makes for the refresh account
+  sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c 'cd ~/releases/"$0" &&
+    export PATH=~/release-tools/bin:/usr/local/bin:/usr/bin &&
+    XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "$COMMIT" "$@"
+}
+```
+
+**1. Pull** the images. This changes nothing on the site, and the refresh timer
+can stay on. The command lists the images that change. If one of them runs a
+model, record the model's outputs for a fixed set of inputs now. For
+`filtered-embedding`, read [how to compare the vectors](#k3s-embedding-comparison)
+first. **Look:** does the list contain only images that you expect?
+
+```sh
+make release ARGS="--pull-only $SITE"
+```
+
+**2. Page on.** Take the site lease in this shell. On the office VM, set `EDGE_TLS_VM_DIR` to
+the active generation and show the maintenance page:
+
+```sh
+echo unknown >"$EDGE_TLS_VM_DIR/maintenance"
+```
+
+**3. Release.** Stop the refresh timer and release:
+
+```sh
+as_refresh systemctl --user disable --now depositarai-k3s-refresh.timer
+make release ARGS="$SITE"
+```
+
+The site keeps its installed values. To change one, add a Helm option such as
+`--set` to `ARGS`. The release goes on if your shell ends, but the lease doesn't.
+Then [reconnect](#k3s-release-reconnect) before you do anything else.
+
+| Last result in the output | The site runs | What to do |
+| --- | --- | --- |
+| `release_receipt` | the new release | Go on with step 4. |
+| An error without any line below | the previous release | Page off, timer on, give back the lease. |
+| `release_slot_sync=failed` | the previous release, with an unfinished Helm revision | Page, timer and lease stay as they are. Don't run `helm rollback`. Run step 3 again, which resumes the slot sync. |
+| `release_rollback=ok` | the previous release | Page off, then search through the office entry. With results: timer on, give back the lease. Without: page on, and [go back by hand](#k3s-release-rollback). |
+| `refresh binding update failed` | the new release | Page, timer and lease stay as they are. Run step 3 again. |
+| Any other `release_rollback`, or `timeout` after 80 minutes | unknown | Page, timer and lease stay as they are. [Go back by hand](#k3s-release-rollback). |
+
+"Timer on" without a new release is this command:
+
+```sh
+as_refresh systemctl --user enable --now depositarai-k3s-refresh.timer
+```
+
+**4. Compare.** If a model image changed, record the outputs for the same inputs
+again and compare them. **Look:** read the result yourself, because step 6 only
+checks that the file names both embedding images. If the outputs differ, roll
+back.
+
+**5. Page off.** On the office VM, remove the page:
+
+```sh
+rm -- "$EDGE_TLS_VM_DIR/maintenance"
+```
+
+**Look:** search through the office entry in a browser. If no results appear,
+put the page back and roll back.
+
+**6. Accept.** This starts the refresh timer and prints the time of the next
+run. After a change of the embedding image, add the
+[file with the comparison](#k3s-embedding-comparison):
+
+```sh
+as_refresh python3 -B -m search.operations.deployment.k3s_release --refresh-units
+```
+
+Then give back the lease, and record the release:
+
+```sh
+gh api 'repos/{owner}/{repo}/deployments' -f "ref=$COMMIT" -f environment=live \
+  -F auto_merge=false -F 'required_contexts[]' --jq .id
+```
+
+The record is public, and it tells the [weekly cleanup](#k3s-old-images) which
+images the site can still use.
+
+**Roll back** with the same steps and the older commit, and record that release
+too.
+
+<a id="k3s-release-reconnect"></a>
+
+**If your shell was closed,** first wait until the unit has finished. Then the
+first command prints `inactive`, and the second one shows how it ended:
+
+```sh
+systemctl is-active depositarai-k3s-release
+sudo journalctl -eu depositarai-k3s-release
+```
+
+Take the lease again, repeat "Prepare", and go on with the table in step 3.
+
+<a id="k3s-release-tools"></a>
+
+#### Release tools and requirements
+
+Only root may read the administrator's kubeconfig, and the refresh record
+accepts only the refresh account. So `make release` starts the systemd unit
+`depositarai-k3s-release` as the owner of the refresh root, and systemd lends it
+the kubeconfig. The unit makes its own checkout of your commit in
+`~/releases`. It takes its Python, its settings and the API key from the
+installed refresh service. Root runs nothing that the refresh account can
+change. One limit is known: that account can read the kubeconfig while the
+release runs.
+
+The account needs Helm and PyYAML in its own `~/release-tools`. Install them as
+that account. To update them later, delete the directory and repeat this.
+
+```sh
+sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash
+cd "$(mktemp -d)"
+git clone --quiet --depth 1 https://github.com/ThreeMonth03/depositarAI.git .
+PYTHON=    # the Python of the refresh service
+bash scripts/ci/install-uv.sh "$PWD/uv"
+PATH="$PWD/uv:$PATH" bash scripts/ci/install-python-profile.sh \
+  --profile release --python "$PYTHON" --prefix ~/release-tools
+bash scripts/ci/install-helm.sh ~/release-tools/bin
+rm -rf -- "$PWD"
+exit
+```
+
+The host also needs jq, `kubectl` in `/usr/local/bin`, and direct access to
+ClusterIP addresses. The kubeconfig is `/etc/rancher/k3s/k3s.yaml`. The disk
+check looks at `/var/lib/rancher/k3s`. If the
+[image filesystem](#k3s-image-filesystem) is somewhere else, export
+`K3S_IMAGE_STORE` with a directory on it that the refresh account can open.
+
+A 403 answer from the registry means that a package doesn't exist yet or isn't
+public. All images together are about 12 GB, but the node downloads only the
+layers that it lacks.
+
+On a host without a refresh timer, the refresh root is empty and the release
+runs as the calling account. Export `K3S_IMAGE_STORE` there, and a `KUBECONFIG`
+that can read nodes and Secrets, list Pods in every namespace, and create and
+delete Pods in the site's namespace. `make` drops an empty argument, so run the
+script itself. The first installation also needs the site's values:
+
+```sh
+bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
+```
+
+<a id="k3s-old-images"></a>
+
+#### Old images in the registry
+
+The `Old images` workflow runs every week and lists the versions that nobody
+needs. It deletes them only if the repository variable `DELETE_OLD_IMAGES` is
+`true`. Before you set that, run the workflow by hand and read its list. It
+names digests, and none of them may belong to a running Pod.
+
+```sh
+gh workflow run old-images.yml
+gh run watch    # choose the run
+gh run view --log    # choose it again
+gh variable set DELETE_OLD_IMAGES --body true
+```
+
+The workflow keeps:
+
+- every version that is younger than 14 days or has no tag
+- the newest five versions of each package
+- every image of a commit on `main` since the oldest release that the site can
+  still use. Those are the releases of the last 30 days, and always the current
+  one and the one before.
+- every version of `public-edge`, because `images.office-origin` can stay on an
+  old one for months
+- the CI image that `main` uses
+
+It learns about releases only from the records of step 6. A missing record keeps
+more images, except after a rollback: record that one at once.
+
 #### Release 交易與 refresh 憑證預檢
 
-1. 已啟用 refresh 的站台，發行須避開每日 19:25–20:48 UTC。先停用 timer，
-   確認 refresh service 已結束，再取得站台 lease 和同一 refresh root 的
-   目錄鎖，持有到發行收尾完成。以 refresh 帳號在目標 checkout 執行下方的發行指令。
-   service 仍在執行或 timer 仍啟用時，指令會拒絕發行。接著比對已安裝的
+1. 已啟用 refresh 的站台，發行須避開每日 19:25–20:48 UTC。先取得站台 lease，
+   再停用 timer。發行指令在執行期間持有 refresh root 的目錄鎖。
+   目錄鎖被占用、service 仍在執行或 timer 仍啟用時，指令會拒絕發行。接著比對已安裝的
    service 和 timer，內容不同的 unit 列在 `refresh_unit_drift`，附上不同的
    `OnCalendar`、`TimeoutStartSec`、`WorkingDirectory` 或 `ExecStart` 及
    `bytes`。這項比對只回報差異，不修改 unit，也不中止發行。
@@ -1060,15 +1258,14 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    requests 計入餘量。這些預檢的拒絕會保留現有 Helm revision、Deployment
    與 Service selector。
 4. 預檢通過後，比對 Helm dry run 與已檢查的 manifest。若現役 Helm revision
-   記錄的 slot 與 refresh journal 不同，先用 `K3S_INCUMBENT_CHART` 指定發行包
-   保留的現役 chart，搭配現役 values 建立 slot-sync revision。只修改
+   記錄的 slot 與 refresh journal 不同，先從現役 commit 取出 chart，
+   搭配現役 values 建立 slot-sync revision。只修改
    `cutover.refreshSlot`，渲染結果只允許改動 API Service 的 slot selector
    和 seed replicas。#1093 AC-3 的容量預算按渲染結果計算。Helm 選擇
    refresh slot 時，seed API 為零副本，釋出 2,000 mCPU 與 2 GiB 的
    requests。若須復原至 seed，先啟動並驗證，再切回路由。
    讀回新的 `deployed` revision，確認現役 Service selector 維持原值，
-   再以此 revision 作為回滾目標。缺少現役 chart 時
-   會拒絕 slot-sync。輸出 `release_slot_sync=ok|resumed|failed`。失敗或
+   再以此 revision 作為回滾目標。輸出 `release_slot_sync=ok|resumed|failed`。失敗或
    中斷時不要執行 `helm rollback <現役 revision>`，那會把 Service 改回舊
    slot。保持 lease 並重新執行發行指令：最新 revision 為 `failed` 或
    `pending-upgrade`、前一個 `deployed` 是現役，且 values 與渲染結果等於
@@ -1101,50 +1298,6 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
    讀回映像、commit、preStop、grace 和 ready replicas。各步驟的錯誤會在完成其餘步驟後回報。
    初次安裝由 Helm 的 atomic install 復原。
 
-Run `make release` from the root of a clean checkout of a commit on
-`origin/main`. `ARGS` takes the release name, the namespace, the refresh root,
-which is `root` in the refresh configuration, and then the values files and
-`--set` options of the deployment. The command:
-
-1. looks up the published images without signing in. If one is missing, it
-   names the image and stops. Check the `Container image security` workflow on
-   `main` in that case. A 403 answer means that the package doesn't exist yet
-   or isn't public.
-2. lists the images that change, and downloads them to the node with a
-   short-lived Pod named `image-pull`.
-3. runs the release steps above.
-
-Run it with `--pull-only` first, while the refresh timer is still on. That
-downloads the images and changes nothing else, so the maintenance window
-doesn't include the download. The Pod is pending while it downloads, so keep
-this run outside 19:25–20:48 UTC too.
-
-```sh
-make release ARGS="--pull-only $HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT -f $SITE_VALUES"
-# Stop the timer, wait for the refresh service to end, and take both locks.
-make release ARGS="$HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT -f $SITE_VALUES"
-```
-
-Without a refresh timer on the host, the refresh root is empty. `make` drops an
-empty argument, so run the script itself:
-
-```sh
-bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
-```
-
-Set these variables:
-
-| Variable | Value |
-| --- | --- |
-| `KUBECONFIG` | A kubeconfig that can read nodes, list Pods in every namespace, and create and delete Pods in the site's namespace |
-| `K3S_IMAGE_STORE` | The [image store directory](#k3s-image-filesystem) |
-| `REFRESH_PYTHON`, `REFRESH_CONFIG` | The absolute paths of the Python and the configuration file that the refresh service uses |
-| `K3S_INCUMBENT_REVISION` | The full commit of the running release |
-| `API_KEY_FILE` | The existing API key file |
-
-The host needs PyYAML and jq. If the site has an active refresh slot, it must
-also reach ClusterIP addresses directly.
-
 憑證預檢依同一 chart
 render 讀取有掛載憑證 key 的 Secret，以及未指定 `items` 的整卷 Secret。
 辨識副檔名 `.pem`、
@@ -1165,9 +1318,11 @@ seed 的 `revision`。確認連得上 user manager 後，才替換內容不同�
 收據。修正原因後重跑同一指令。若 Helm 已回復，先驗證原紀錄與路由，再從現役
 版本的 checkout 執行同一指令，恢復原排程。
 
+指令沿用已安裝 service 的 Python 與設定檔。首次安裝 unit 時，在指令後面依序加上
+這兩個檔案的路徑。
+
 ```sh
-python3 -B -m search.operations.deployment.k3s_release --refresh-units \
-  "$REFRESH_PYTHON" "$REFRESH_CONFIG"
+as_refresh python3 -B -m search.operations.deployment.k3s_release --refresh-units
 ```
 
 <a id="k3s-embedding-comparison"></a>
@@ -1175,19 +1330,22 @@ python3 -B -m search.operations.deployment.k3s_release --refresh-units \
 **After a change of the embedding image.** The file `compared-embedding-digest`
 in the refresh root names the image that computed the vectors of the index.
 While another image runs, the finishing command refuses to start the timer.
-Embed the same texts with both images, compare the vectors, and write the
-result and both full digests to one file. Then pass that file to the command:
+Embed the same texts before and after the release, compare the vectors, and
+write the result and both full digests to one file. The refresh account must be
+able to read it, so put it in `/var/tmp`. Then add it to the command:
 
 ```sh
-python3 -B -m search.operations.deployment.k3s_release --refresh-units \
-  "$REFRESH_PYTHON" "$REFRESH_CONFIG" "$COMPARISON_RESULT"
+COMPARISON_RESULT=/var/tmp/embedding-comparison-$COMMIT.txt
+chmod 0644 "$COMPARISON_RESULT"
+as_refresh python3 -B -m search.operations.deployment.k3s_release --refresh-units \
+  "$COMPARISON_RESULT"
 ```
 
 It checks only that the file names both digests, and then records the new one.
-If the vectors differ, go back to the previous image, which needs no comparison.
+If the vectors differ, go back to the previous image. That needs no comparison,
+unless you have already accepted the new one.
 
-On a new site, and before the first release from the registry, record the
-running image yourself:
+On a new site, record the running image yourself:
 
 ```sh
 kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output json |
@@ -1195,9 +1353,9 @@ kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output
   >"$REFRESH_ROOT/compared-embedding-digest"
 ```
 
-如果 Helm 升級已成功但紀錄更新失敗，保持排程停用及 lease 和鎖，核對現役
-路由與紀錄，再重跑同一發行交易。若在成功收尾後回退，在相同鎖下核對路由，
-依發行前的紀錄還原 `.active.revision`，再執行現役 checkout 的收尾指令。
+如果 Helm 升級已成功但紀錄更新失敗，保持排程停用及 lease，核對現役
+路由與紀錄，再重跑同一發行交易。若在成功收尾後以 `helm rollback` 人工回退，
+先取得 refresh root 的目錄鎖並核對路由，再依發行前的紀錄還原 `.active.revision`，再執行現役 checkout 的收尾指令。
 若該 checkout 尚無收尾指令，依其 unit 核對並安裝 service 和 timer。重新載入
 user manager，確認 `FragmentPath`、`DropInPaths`、`ExecStart`、`WorkingDirectory`、
 `TimeoutStartUSec` 及 calendar 與現役 checkout 相符，再啟用 timer 並核對下次觸發時間。
@@ -1215,59 +1373,12 @@ PATH=/usr/local/bin:/usr/bin:/bin \
   "$REFRESH_PYTHON" -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --preflight
 ```
 
-<a id="k3s-first-registry-release"></a>
-
-#### The first release from the registry
-
-This release restarts every Pod, so the site is briefly unavailable. The
-previous images exist only on the node, and a refresh would create a slot that
-can't go back to them. Keep the refresh timer off until you accept the release,
-and don't import other images until then. The kubelet deletes unused images
-once the filesystem reaches 85%. Later releases roll back with `make release`
-from the older commit. Remove this section after the release is accepted.
-
-1. Run `python3 -B -m search.operations.image_registry`. It doesn't sign in,
-   so it lists the nine images only if all their packages are public. If the
-   answer is 403, the owner opens the package on GitHub and selects **Package
-   settings**, **Change visibility** and **Public**.
-2. Run the release command with `--pull-only`, which downloads about 9 GB. Keep
-   the list of old and new digests, and check that the image filesystem is
-   still below 80%.
-3. In the private values, set `images.office-origin` to the new name of
-   `public-edge` from that list. Later releases leave this listener alone.
-4. [Record the running embedding image](#k3s-embedding-comparison). Also record
-   the output of the GPU models and of the embedding model for a fixed set of
-   inputs.
-5. On the office VM, set `EDGE_TLS_VM_DIR` to the active generation, and show
-   the maintenance page with `echo unknown >"$EDGE_TLS_VM_DIR/maintenance"`.
-   Then stop the refresh timer on the k3s node, and run the release command.
-6. The refresh copies the pull policy of the live API to each new slot. Unless
-   the slot is `seed`, allow downloads there:
-
-   ```sh
-   ACTIVE_SLOT=$(helm get values "$HELM_RELEASE" --namespace "$SITE_NAMESPACE" --output json |
-     jq -er .cutover.refreshSlot)
-   kubectl --namespace "$SITE_NAMESPACE" patch "deployment/conversation-api-$ACTIVE_SLOT" --patch '
-   {"spec": {"template": {"spec": {
-     "initContainers": [{"name": "private-files", "imagePullPolicy": "IfNotPresent"}],
-     "containers": [{"name": "conversation-api", "imagePullPolicy": "IfNotPresent"}]}}}}'
-   kubectl --namespace "$SITE_NAMESPACE" rollout status "deployment/conversation-api-$ACTIVE_SLOT"
-   ```
-
-7. Record the same outputs again and compare them.
-8. On the office VM, remove the page with
-   `rm -- "$EDGE_TLS_VM_DIR/maintenance"`, also after a rollback. Then test the
-   search through the office entry.
-9. Accept the release or [roll it back](#k3s-release-rollback). To accept it,
-   pass the vector comparison to the [finishing command](#k3s-embedding-comparison),
-   which starts the timer.
-
 <a id="k3s-helm-restart"></a>
 
 #### Restart a Helm-managed Deployment
 
-Follow the release maintenance window, timer pause, site lease and refresh root
-lock above. Confirm the installed release is `deployed` and use its exact chart
+Take the site lease, stop the timer as for a [release](#k3s-release-transaction),
+and hold the lock on the refresh root with `flock`. Confirm the installed release is `deployed` and use its exact chart
 with `restartNonce` support. On a refresh-enabled site, confirm the Helm revision's
 `cutover.refreshSlot` matches the journal's active slot and the live Service
 selector. If they differ, use the release procedure above to sync the slot first.

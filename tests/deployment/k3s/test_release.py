@@ -462,8 +462,10 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.journal.write_text(json.dumps({"active": active}))
         self.journal.chmod(0o600)
 
-    def run_units(self, mode="--refresh-units", *comparison):
+    def run_units(self, mode="--refresh-units", *comparison, paths=None):
         out, err = StringIO(), StringIO()
+        if paths is None:
+            paths = (sys.executable, str(self.config))
         with (
             patch.object(
                 sys,
@@ -471,8 +473,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
                 [
                     "release",
                     mode,
-                    sys.executable,
-                    str(self.config),
+                    *paths,
                     *map(str, comparison),
                 ],
             ),
@@ -651,6 +652,11 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         result.write_text(f"{OLD_EMBEDDING} equals {NEW_EMBEDDING}")
         self.assertEqual(0, self.run_units("--refresh-units", result)[0])
         self.assertEqual(0, self.run_units()[0])
+        # The way back needs a result too, and the service names the paths.
+        self.embedding = OLD_EMBEDDING
+        self.assertEqual(1, self.run_units(paths=())[0])
+        run = self.run_units("--refresh-units", result, paths=())
+        self.assertEqual(0, run[0])
 
     def test_an_unknown_old_embedding_image_keeps_the_timer_off(self):
         self.compared.unlink()
@@ -662,7 +668,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
 
     def test_matching_units_are_unchanged_and_timer_is_restored(self):
         self.write_installed(*self.rendered.values())
-        code, out, err, ctl = self.run_units()
+        # Without paths, the command uses those of the installed service.
+        code, out, err, ctl = self.run_units(paths=())
         self.assertEqual(0, code, err)
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "unchanged")
@@ -807,6 +814,8 @@ class ReleaseTests(unittest.TestCase):
             )
             journal.write_text(json.dumps(initial))
             journal.chmod(0o600)
+            settings = root / "settings.json"
+            settings.write_text('{"api_key": "/example/key"}')
             chart = root / "incumbent"
             if promoted and incumbent_chart:
                 chart.mkdir()
@@ -833,8 +842,11 @@ class ReleaseTests(unittest.TestCase):
                 ),
                 patch.object(verify, "HTTPConnection", fake.connect),
                 patch.object(
-                    verify, "read_secret", return_value="fixture-key"
+                    verify, "installed_refresh", return_value=("", settings)
                 ),
+                patch.object(
+                    verify, "read_secret", return_value="fixture-key"
+                ) as key,
                 patch.object(
                     release.time,
                     "monotonic",
@@ -844,8 +856,9 @@ class ReleaseTests(unittest.TestCase):
                     os.environ,
                     {
                         "K3S_RELEASE_REVISION": REVISION,
-                        "K3S_INCUMBENT_REVISION": BASELINE["revision"],
-                        "API_KEY_FILE": "/example/key",
+                        "K3S_INCUMBENT_REVISION": os.environ.get(
+                            "K3S_INCUMBENT_REVISION", BASELINE["revision"]
+                        ),
                         "K3S_INCUMBENT_CHART": str(chart),
                         "HELM_MAX_HISTORY": "1",
                     },
@@ -854,6 +867,10 @@ class ReleaseTests(unittest.TestCase):
                 redirect_stderr(err),
             ):
                 code = release.main()
+                self.assertLessEqual(
+                    {call.args for call in key.call_args_list},
+                    {(Path("/example/key"),)},
+                )
                 fake.binding = json.loads(journal.read_text())
                 fake.binding_replaced = (
                     os.fstat(old_journal.fileno()).st_ino
@@ -888,6 +905,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(0, code, err)
         self.assertEqual(fake.binding, retry.binding)
         self.assertFalse(retry.binding_replaced)
+
+    def test_a_retry_moves_a_binding_that_helm_left_behind(self):
+        with patch.dict(os.environ, {"K3S_INCUMBENT_REVISION": REVISION}):
+            fake, code, _, err = self.run_release("helm-first")
+        self.assertEqual(0, code, err)
+        self.assertEqual(REVISION, fake.binding["active"]["revision"])
 
     def test_a_release_of_the_same_image_changes_the_reported_commit(self):
         old, new = "d" * 40, "e" * 40
@@ -1282,7 +1305,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn("routed_version_stale_answers=0", out)
                 self.assertEqual(8, fake.current["version"])
 
-    def test_version_reads_refuse_a_missing_service_or_key_file(self):
+    def test_version_reads_refuse_a_missing_service_or_refresh(self):
         transaction = release.Release("fixture", "fixture", "")
         with (
             patch.object(transaction, "kube", return_value=b""),
@@ -1293,12 +1316,15 @@ class ReleaseTests(unittest.TestCase):
             transaction.routed_service()
         row = deployment(ROUTED, OLD, slot=SLOT)
         with (
-            patch.dict(os.environ, {"K3S_RELEASE_REVISION": REVISION}),
-            self.assertRaisesRegex(
-                commands.ReleaseError, "routed API requires API_KEY_FILE"
+            patch.dict(
+                os.environ,
+                {
+                    "K3S_RELEASE_REVISION": REVISION,
+                    "XDG_CONFIG_HOME": "/nonexistent",
+                },
             ),
+            self.assertRaisesRegex(commands.ReleaseError, "is not installed"),
         ):
-            os.environ.pop("API_KEY_FILE", None)
             verify._version_plan(row, MANIFEST)
 
     def test_helm_finishes_first(self):

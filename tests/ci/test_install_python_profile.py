@@ -1,6 +1,7 @@
 """Exercise the profile selection, source exception, and pip hash check."""
 
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import zipfile
 from unittest import mock
 
 import pytest
+import tomllib
 
 from scripts.ci import install_python_profile as installer
 
@@ -24,6 +26,13 @@ def test_incompatible_interpreter_fails_before_export(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="api requires Python ==3.13"):
         installer.install("api", {"python": "==3.13"}, sys.executable, prefix)
     assert not prefix.exists()
+
+
+def test_the_release_profile_contains_the_yaml_parser():
+    project = tomllib.loads((installer.PROJECT / "pyproject.toml").read_text())
+    [group] = json.loads(installer.PROFILES.read_text())["release"]["groups"]
+    pins = project["dependency-groups"][group]
+    assert any(pin.startswith("pyyaml==") for pin in pins)
 
 
 def test_docs_installs_backend_and_isolates_the_source_exception(

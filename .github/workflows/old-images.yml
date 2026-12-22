@@ -1,0 +1,35 @@
+name: Old images
+
+# Deleting starts only after a maintainer has read a list from this workflow
+# and set the repository variable DELETE_OLD_IMAGES to true.
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: old-images
+
+jobs:
+  old-images:
+    name: Old images in the registry
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      deployments: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: List or delete the images that nothing needs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DELETE_OLD_IMAGES: ${{ vars.DELETE_OLD_IMAGES }}
+        run: bash scripts/ci/ci.sh old-images

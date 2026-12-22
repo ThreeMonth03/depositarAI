@@ -75,6 +75,16 @@ def _properties(name, data):
     return {field: unit.get(section, field, fallback="") for field in fields}
 
 
+def installed_refresh():
+    """Return the Python and the settings file of the installed service."""
+    path = user_unit_directory() / SERVICE
+    _require(path.is_file(), f"{SERVICE} is not installed")
+    unit = _properties(SERVICE, path.read_bytes())
+    command = unit["ExecStart"].replace("%%", "%").replace("$$", "$")
+    python, *_, config, _ = shlex.split(command)
+    return Path(python), Path(config)
+
+
 def unit_drift(unit_dir, rendered):
     """Return drift by unit, including edits outside the release directives."""
     drift = {}
@@ -251,7 +261,7 @@ def install_units(unit_dir, rendered):
     return "installed" if drift else "unchanged", next_elapse
 
 
-def require_vector_comparison(binding, result):
+def require_vector_comparison(binding, result=Path()):
     """Refuse a new embedding image until a result names both digests."""
     scope = ("--kubeconfig", binding["kubeconfig"], "--namespace", NAMESPACE)
     args = ("deployment", "filtered-embedding", "-o", "json")
@@ -264,8 +274,7 @@ def require_vector_comparison(binding, result):
     _require(old, f"first record the embedding image of the index in {record}")
     if old == new:
         return
-    path = Path(result or "")
-    text = path.read_text() if path.is_file() else ""
+    text = result.read_text() if result.is_file() else ""
     _require(
         old in text and new in text,
         f"the timer stays off until a comparison result names {old} and {new}",

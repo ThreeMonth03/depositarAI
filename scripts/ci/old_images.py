@@ -1,0 +1,122 @@
+"""List the published images that nothing needs any more, or delete them.
+
+Each release is recorded as a GitHub deployment. An image stays if a commit
+since the oldest release that the site may still use has its recipe. So a
+forgotten record keeps more images, and without any record all of them stay.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from operator import itemgetter
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from scripts.ci import ci_image
+from search.operations import image_registry, recipe_hash
+
+ROOT = Path(__file__).resolve().parents[2]
+DEPLOYMENTS = "deployments?environment=live&per_page=100"
+# A standby copy of the API can run an earlier release than the site. The next
+# refresh replaces it, and an alert reports two days without a refresh.
+KEEP_RELEASES = timedelta(days=30)
+KEEP_NEWEST = 5
+# A queued CI job, or a release that is not recorded yet, can still need these.
+KEEP_YOUNG = timedelta(days=14)
+# The office listener runs an image that a person pins for months.
+PINNED_BY_HAND = "public-edge"
+PRINT_RECIPES = (
+    "import json; from search.operations import recipe_hash; "
+    "print(json.dumps(recipe_hash.published_recipes()))"
+)
+
+
+def run(*command, **options):
+    return subprocess.run(
+        command,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=120,
+        **options,
+    ).stdout
+
+
+def rows(path):
+    pages = json.loads(run("gh", "api", path, "--paginate", "--slurp"))
+    return [row for page in pages for row in page]
+
+
+def releases_in_use(records, now):
+    """Name every release of the period, and always the last two."""
+    commits = []
+    for record in sorted(records, key=itemgetter("created_at"), reverse=True):
+        if record["sha"] not in commits:
+            commits.append(record["sha"])
+        # This release was already live when the period began.
+        released = datetime.fromisoformat(record["created_at"])
+        if len(commits) > 1 and released < now - KEEP_RELEASES:
+            break
+    return commits
+
+
+def recipes_since(releases, root=ROOT):
+    """Return the recipes of all commits on main since the oldest release."""
+    history = run("git", "rev-list", "--first-parent", "HEAD", cwd=root)
+    history = history.split()
+    oldest = max(history.index(release) for release in releases)
+    recipes = set()
+    with TemporaryDirectory() as tree:
+        run("git", "clone", "--quiet", "--shared", str(root), tree)
+        for commit in history[: oldest + 1]:
+            run("git", "checkout", "--quiet", commit, cwd=tree)
+            # Each commit computes its own recipes.
+            output = run(sys.executable, "-B", "-c", PRINT_RECIPES, cwd=tree)
+            recipes.update(json.loads(output).values())
+    return recipes
+
+
+def old_versions(versions, needed, now):
+    """Leave out new versions, needed tags and versions without a tag.
+
+    A site can run an image that lost its tag to a second build of its recipe.
+    """
+    versions = sorted(versions, key=itemgetter("created_at"), reverse=True)
+    for version in versions[KEEP_NEWEST:]:
+        tags = version["metadata"]["container"]["tags"]
+        created = datetime.fromisoformat(version["created_at"])
+        young = created > now - KEEP_YOUNG
+        if tags and needed.isdisjoint(tags) and not young:
+            yield version
+
+
+def main():
+    delete = os.environ.get("DELETE_OLD_IMAGES") == "true"
+    records = rows(f"repos/{os.environ['GITHUB_REPOSITORY']}/{DEPLOYMENTS}")
+    if not records:
+        print("No release is recorded, so every image stays.")
+        return
+    now = datetime.now(timezone.utc)
+    releases = releases_in_use(records, now)
+    print("Releases that the site may use:", *releases)
+    images = recipe_hash.published_recipes().keys() - {PINNED_BY_HAND}
+    needed = dict.fromkeys(sorted(images), recipes_since(releases))
+    needed["ci"] = {ci_image.image_key(ROOT)}
+    for name, tags in needed.items():
+        owner, package = image_registry.package(name).split("/")
+        path = f"users/{owner}/packages/container/{package}/versions"
+        versions = rows(f"{path}?per_page=100")
+        old = list(old_versions(versions, tags, now))
+        print(f"{package}: {len(old)} of {len(versions)} versions are old")
+        for version in old:
+            print(f"  {version['created_at']} {version['name']}")
+            if delete:
+                target = f"{path}/{version['id']}"
+                run("gh", "api", "--method", "DELETE", target)
+    print("Deleted them." if delete else "Deleted nothing.")
+
+
+if __name__ == "__main__":
+    main()

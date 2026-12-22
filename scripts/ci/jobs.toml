@@ -530,6 +530,14 @@ command = "/usr/bin/python3 -B -m scripts.ci.exception_report"
 container = false
 hosted = "Scheduled GitHub issue update"
 
+[jobs.old-images]
+workflow = "old-images"
+job = "old-images"
+step = "List or delete the images that nothing needs"
+command = "/usr/bin/python3 -B -m scripts.ci.old_images"
+container = true
+hosted = "GitHub container registry"
+
 [jobs.verify-main-tree]
 workflow = "verify-main-tree"
 job = "verify-main-tree"

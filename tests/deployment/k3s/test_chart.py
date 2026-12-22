@@ -1748,47 +1748,24 @@ class CPUShadowTests(unittest.TestCase):
         self.assertEqual(set(), rolling)
         self.assertEqual({"web", "web-nginx", "public-edge"}, recreated)
 
-    def test_cpu_rehearsal_uses_the_prepared_public_refs(self):
-        images = {
-            name: f"example.test/{name}@sha256:{i:064x}"
-            for i, name in enumerate(
-                (
-                    "public-edge",
-                    "public-entry",
-                    "antibot",
-                    "session-redis",
-                    "quota-redis",
-                ),
-                1,
-            )
+    def test_images_name_only_what_the_chart_reads(self):
+        schema = json.loads((CHART / "values.schema.json").read_text())
+        names = schema["properties"]["images"]["propertyNames"]["enum"]
+        workloads = yaml.safe_load((CHART / "workloads.yaml").read_text())
+        read = {
+            workload.get("imageKey", name)
+            for name, workload in workloads.items()
+            if "image" not in workload
         }
-        refs = [
-            item
-            for name, ref in images.items()
-            for item in ("--set-string", f"images.{name}={ref}")
-        ]
-        shadow = helm("-f", str(CPU_VALUES), *refs)
-        self.assertEqual(0, shadow.returncode, shadow.stderr)
-        containers = {
-            c["name"]: c["image"]
-            for obj in yaml.safe_load_all(shadow.stdout)
-            if obj["kind"] in {"Deployment", "StatefulSet"}
-            for c in obj["spec"]["template"]["spec"]["containers"]
-        }
-        self.assertEqual(images, {name: containers[name] for name in images})
-        ordinary = helm(*refs)
-        self.assertEqual(0, ordinary.returncode, ordinary.stderr)
-        containers = {
-            c["name"]: c["image"]
-            for obj in yaml.safe_load_all(ordinary.stdout)
-            if obj["kind"] in {"Deployment", "StatefulSet"}
-            for c in obj["spec"]["template"]["spec"]["containers"]
-        }
-        self.assertEqual(images["session-redis"], containers["session-redis"])
-        self.assertEqual(images["session-redis"], containers["quota-redis"])
-        self.assertEqual(images["public-edge"], containers["public-edge"])
-        for role in ("antibot", "public-entry"):
-            self.assertNotEqual(images[role], containers[role])
+        self.assertEqual({*read, "office-origin"}, set(names))
+        # A stored digest that no container runs would mislead the operator.
+        for profile in ((), ("-f", str(CPU_VALUES))):
+            for name in ("antibot", "quota-redis"):
+                with self.subTest(name=name, profile=profile):
+                    pin = f"images.{name}=example.test/a@sha256:{'a' * 64}"
+                    result = helm(*profile, "--set-string", pin)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn(name, result.stderr)
 
     def test_cpu_rehearsal_renders_without_an_embedding_manifest(self):
         values = yaml.safe_load(FIXTURE.read_text())
