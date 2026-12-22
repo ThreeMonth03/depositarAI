@@ -10,19 +10,13 @@ import os
 import re
 import stat
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
-from typing import (
-    Any,
-    Dict,
-    List,
-    Mapping,
-    Optional,
-    Tuple,
-)
+from typing import Any, Optional
 
 from search.private_files import (
     identity,
@@ -343,7 +337,7 @@ def _assert_unchanged(
 def _secure_read(path: Path, *, max_bytes: int) -> bytes:
     descriptor, metadata = _open_sealed(path, max_bytes=max_bytes)
     try:
-        chunks: List[bytes] = []
+        chunks: list[bytes] = []
         total = 0
         while True:
             chunk = os.read(
@@ -396,10 +390,10 @@ def _gzip_line_exceeds_bounds(
 
 def _read_gzip_lines(
     descriptor: int, *, max_expanded_bytes: int, collect: bool
-) -> Tuple[List[bytes], int, int]:
+) -> tuple[list[bytes], int, int]:
     os.lseek(descriptor, 0, os.SEEK_SET)
     duplicate = os.dup(descriptor)
-    lines: List[bytes] = []
+    lines: list[bytes] = []
     expanded = 0
     records = 0
     try:
@@ -490,7 +484,7 @@ def _safe_text(value: Any, field: str, maximum: int) -> str:
 
 def _safe_string_list(
     value: Any, *, maximum_items: int = 256, maximum_chars: int = 1024
-) -> List[str]:
+) -> list[str]:
     if not isinstance(value, list) or len(value) > maximum_items:
         raise BundleError("catalog document array field is invalid")
     result = [_safe_text(item, "array", maximum_chars) for item in value]
@@ -499,7 +493,7 @@ def _safe_string_list(
     return result
 
 
-def _validated_document(value: Any) -> Dict[str, Any]:
+def _validated_document(value: Any) -> dict[str, Any]:
     if not isinstance(value, Mapping) or set(value) != _DOCUMENT_FIELDS:
         raise BundleError(
             "catalog document does not match its exact field allowlist"
@@ -725,7 +719,7 @@ def _load_artifact_lines(
     directory: Path, manifest: Mapping[str, Any]
 ) -> tuple[dict[str, list[bytes]], Optional[RecordedEmbeddingIdentity]]:
     artifacts = manifest["artifacts"]
-    artifact_lines: Dict[str, List[bytes]] = {}
+    artifact_lines: dict[str, list[bytes]] = {}
     embedding_identity = None
     for name in ARTIFACT_NAMES:
         descriptor = artifacts.get(name)
@@ -751,7 +745,7 @@ def _parse_row(
     corpus_line: bytes,
     document_line: bytes,
     context_line: bytes,
-) -> Tuple[Any, Any, Dict[str, Any], Any]:
+) -> tuple[Any, Any, dict[str, Any], Any]:
     try:
         source = _strict_json(source_line)
         corpus = _strict_json(corpus_line)
@@ -764,7 +758,7 @@ def _parse_row(
 
 def _validate_source_and_corpus(
     source: Any, corpus: Any
-) -> Tuple[str, List[Mapping[str, Any]]]:
+) -> tuple[str, list[Mapping[str, Any]]]:
     source_id = source.get("id") if isinstance(source, Mapping) else None
     if (
         not isinstance(source, Mapping)
@@ -824,7 +818,7 @@ def _validate_dataset_identity(
 
 def _validated_enrichment(
     context_row: Any, document: Mapping[str, Any]
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     if (
         not isinstance(context_row, Mapping)
         or set(context_row) != {"schema_version", "dataset_id", "resources"}
@@ -850,9 +844,9 @@ def _validated_enrichment(
 
 def _validate_context_resources(
     url: str,
-    contexts: List[Dict[str, Any]],
+    contexts: list[dict[str, Any]],
     corpus: Mapping[str, Any],
-    source_resources: List[Mapping[str, Any]],
+    source_resources: list[Mapping[str, Any]],
 ) -> None:
     resources_by_id = {
         resource.get("id"): resource
@@ -999,8 +993,8 @@ def _bound_row(
     *,
     verify_membership: bool,
     require_inferred_conditions: bool,
-) -> Tuple[
-    Dict[str, Any], List[Dict[str, Any]], Mapping[str, Any], Mapping[str, Any]
+) -> tuple[
+    dict[str, Any], list[dict[str, Any]], Mapping[str, Any], Mapping[str, Any]
 ]:
     source, corpus, document, context_row = _parse_row(
         source_line, corpus_line, document_line, context_line
@@ -1026,7 +1020,7 @@ def _bound_row(
 
 def _frozen_document(
     document: Mapping[str, Any],
-    contexts: List[Dict[str, Any]],
+    contexts: list[dict[str, Any]],
     bundle_id: str,
 ) -> Mapping[str, Any]:
     document_sha256 = hashlib.sha256(_canonical_json(document)).hexdigest()
@@ -1078,8 +1072,8 @@ def dated_versions(dataset_url, resources):
 
 
 def _resource_evidence(
-    corpus: Mapping[str, Any], contexts: List[Dict[str, Any]]
-) -> Tuple[Mapping[str, Any], ...]:
+    corpus: Mapping[str, Any], contexts: list[dict[str, Any]]
+) -> tuple[Mapping[str, Any], ...]:
     """Derive each resource's per-source format evidence from sealed data.
 
     Content evidence comes only from a validated resource profile: the
@@ -1111,7 +1105,7 @@ _FILE_YEAR = re.compile(r"(?<![0-9A-Za-z])[0-9]{4}(?![0-9A-Za-z])")
 _YEAR_PREFIX = re.compile(r"[0-9]{4}(?![0-9])")
 
 
-def file_years(names: List[Any], modified: Any) -> Tuple[int, ...]:
+def file_years(names: list[Any], modified: Any) -> tuple[int, ...]:
     """Return the distinct years that resource names show, ascending.
 
     A year counts from 1950 to the year after the dataset's last metadata
@@ -1184,7 +1178,7 @@ def _reading(match: re.Match, title: str) -> str:
     return "year"
 
 
-def _roc_period(match: re.Match, last: int) -> Tuple[date, date, str, str]:
+def _roc_period(match: re.Match, last: int) -> tuple[date, date, str, str]:
     """Return one match's first and last days and endpoint texts.
 
     :raises ValueError: when a year lies outside 1950 to *last*, a range
@@ -1296,7 +1290,7 @@ def _condition_publisher(source, publisher):
 
 def _condition_entry(
     corpus: Mapping[str, Any],
-    contexts: List[Dict[str, Any]],
+    contexts: list[dict[str, Any]],
     publisher: str,
     source: Mapping[str, Any],
 ) -> Mapping[str, Any]:
@@ -1358,18 +1352,18 @@ def _condition_entry(
 
 
 def _load_documents(
-    artifact_lines: Mapping[str, List[bytes]],
+    artifact_lines: Mapping[str, list[bytes]],
     manifest: Mapping[str, Any],
     *,
     verify_membership: bool,
-) -> Tuple[
-    Tuple[Mapping[str, Any], ...],
-    Dict[str, Mapping[str, Any]],
-    Dict[str, Mapping[str, Any]],
+) -> tuple[
+    tuple[Mapping[str, Any], ...],
+    dict[str, Mapping[str, Any]],
+    dict[str, Mapping[str, Any]],
 ]:
-    documents: List[Mapping[str, Any]] = []
-    by_url: Dict[str, Mapping[str, Any]] = {}
-    condition_metadata: Dict[str, Mapping[str, Any]] = {}
+    documents: list[Mapping[str, Any]] = []
+    by_url: dict[str, Mapping[str, Any]] = {}
+    condition_metadata: dict[str, Mapping[str, Any]] = {}
     dataset_ids = set()
     dataset_id_digest = hashlib.sha256()
     summed_resource_count = 0
@@ -1432,7 +1426,7 @@ class CatalogBundle:
     bundle_id: str
     manifest_sha256: str
     documents_sha256: str
-    documents: Tuple[Mapping[str, Any], ...]
+    documents: tuple[Mapping[str, Any], ...]
     by_url: Mapping[str, Mapping[str, Any]]
     condition_metadata: Mapping[str, Mapping[str, Any]]
     recipe_version: Optional[int] = None
@@ -1458,7 +1452,7 @@ class CatalogBundle:
         )
 
     @property
-    def expected_inventory_entries(self) -> Tuple[Tuple[str, str, str], ...]:
+    def expected_inventory_entries(self) -> tuple[tuple[str, str, str], ...]:
         """Return the exact immutable identity expected in the active index."""
 
         return tuple(
@@ -1478,7 +1472,7 @@ class CatalogBundle:
         expected_manifest_sha256: str,
         verify_membership: bool = True,
         expected_recipe_version: Optional[int] = None,
-    ) -> "CatalogBundle":
+    ) -> CatalogBundle:
         if SHA256_RE.fullmatch(expected_manifest_sha256 or "") is None:
             raise BundleError("expected manifest digest is malformed")
         directory = Path(directory)

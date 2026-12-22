@@ -9,11 +9,10 @@ automatic retries must not rotate it or overwrite an existing remote identity.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
 import secrets
+from pathlib import Path
 
-from search.serialization import strict_json
 from search.catalog.bundle import CatalogBundle
 from search.catalog.index_name import (
     CATALOG_INDEX_PREFIX,
@@ -25,7 +24,7 @@ from search.operations.catalog import projection
 from search.operations.catalog.transport import OFF_INDEX
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
-
+from search.serialization import strict_json
 
 USER = QUERY_USER
 SECRET_NAME = "index-query-password"

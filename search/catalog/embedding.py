@@ -6,7 +6,6 @@ import math
 from search.serialization import strict_json
 from search.transport.http import HTTPRequest
 
-
 MODEL = "embeddinggemma-2:270m-q8-local"
 MODEL_DIGEST = (
     "3b190e632ef8093f7118dff7c98d8575e1a8fa70e133e86bf74e77b666f2df31"

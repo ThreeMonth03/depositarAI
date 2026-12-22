@@ -5,8 +5,9 @@ import math
 import re
 import unicodedata
 import uuid
+from collections.abc import Mapping, MutableMapping
 from html.parser import HTMLParser
-from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Tuple
+from typing import Any, Optional
 
 from . import regions, resources
 from .policy import INFERRED_CONDITION_ROWS, InferredLanguage, derived_coverage
@@ -94,18 +95,18 @@ class _TextExtractor(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.parts: List[str] = []
-        self._suppressed: List[str] = []
+        self.parts: list[str] = []
+        self._suppressed: list[str] = []
 
     def handle_starttag(
-        self, tag: str, attrs: List[Tuple[str, Optional[str]]]
+        self, tag: str, attrs: list[tuple[str, Optional[str]]]
     ) -> None:
         normalized = tag.casefold()
         if normalized in self._SUPPRESSED:
             self._suppressed.append(normalized)
 
     def handle_startendtag(
-        self, tag: str, attrs: List[Tuple[str, Optional[str]]]
+        self, tag: str, attrs: list[tuple[str, Optional[str]]]
     ) -> None:
         return
 
@@ -147,7 +148,7 @@ def _increment(
 
 def _clean_unicode(extracted: str, counters: MutableMapping[str, Any]) -> str:
     """Remove controls and normalize whitespace in extracted text."""
-    clean_chars: List[str] = []
+    clean_chars: list[str] = []
     control_count = 0
     bidi_count = 0
     for character in unicodedata.normalize("NFKC", extracted):
@@ -247,7 +248,7 @@ def _clean_string_list(
     value: Any,
     list_name: str,
     counters: MutableMapping[str, Any],
-) -> List[str]:
+) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, list):
@@ -267,14 +268,14 @@ def _clean_named_list(
     value: Any,
     list_name: str,
     counters: MutableMapping[str, Any],
-) -> List[str]:
+) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, list):
         raise MetadataError("%s must be an array" % list_name)
     if len(value) > ARRAY_LIMITS[list_name]:
         raise MetadataError("%s exceeds its item limit" % list_name)
-    result: List[str] = []
+    result: list[str] = []
     for item in value:
         if isinstance(item, str):
             candidate = item
@@ -335,7 +336,7 @@ def _parse_coordinate(value: Any) -> float:
     return 0.0 if parsed == 0 else parsed
 
 
-def _normalize_bbox(package: Mapping[str, Any]) -> Dict[str, Any]:
+def _normalize_bbox(package: Mapping[str, Any]) -> dict[str, Any]:
     names = ("x_min", "y_min", "x_max", "y_max")
     raw = [package.get(name) for name in names]
     present = [item not in (None, "") for item in raw]
@@ -348,7 +349,7 @@ def _normalize_bbox(package: Mapping[str, Any]) -> Dict[str, Any]:
             "y_max": None,
         }
     if not all(present):
-        coordinates: List[Optional[float]] = []
+        coordinates: list[Optional[float]] = []
         try:
             coordinates = [
                 _parse_coordinate(item) if flag else None
@@ -393,7 +394,7 @@ def _normalize_bbox(package: Mapping[str, Any]) -> Dict[str, Any]:
 
 def _normalize_temporal(
     package: Mapping[str, Any], counters: MutableMapping[str, Any]
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     start = _clean_text(
         package.get("start_time"), "date", counters, "start_time"
     )
@@ -419,7 +420,7 @@ def _normalize_resource(
     resource: Any,
     counters: MutableMapping[str, Any],
     dataset_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     if not isinstance(resource, dict):
         raise MetadataError(
             "resources for %s must contain objects" % dataset_id
@@ -475,7 +476,7 @@ def _normalize_resource(
 
 def package_identity(
     package: Any, counters: MutableMapping[str, Any]
-) -> Tuple[str, str, str]:
+) -> tuple[str, str, str]:
     """Validate public admission and derive the dataset identity."""
     if not isinstance(package, dict):
         raise MetadataError("each JSON Lines record must be an object")
@@ -629,7 +630,7 @@ def normalize_package(
     shape_codes=None,
     verified_spatial=None,
     geometry_fallback_ids=None,
-) -> Tuple[str, str, Dict[str, Any]]:
+) -> tuple[str, str, dict[str, Any]]:
     dataset_id, slug, dataset_url = package_identity(package, counters)
 
     resources_raw = package.get("resources")

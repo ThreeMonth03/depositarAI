@@ -125,7 +125,7 @@ class ImageFilesystemAlertTests(unittest.TestCase):
             with patch.object(
                 image_filesystem.os, "statvfs", return_value=reading(available)
             ):
-                sample = image_filesystem.metrics(Path("."), "fixture-node")
+                sample = image_filesystem.metrics(Path(), "fixture-node")
             _, metric = sample.decode().splitlines()
             labels, value = metric.split()
             self.assertEqual(labels, series)

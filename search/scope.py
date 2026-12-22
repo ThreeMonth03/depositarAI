@@ -8,16 +8,8 @@ import re
 import time
 import unicodedata
 import urllib.parse
-from typing import (
-    Any,
-    Callable,
-    Mapping,
-    NotRequired,
-    Optional,
-    Sequence,
-    TypedDict,
-    Union,
-)
+from collections.abc import Mapping, Sequence
+from typing import Any, Callable, NotRequired, Optional, TypedDict, Union
 
 from search.model_policy import (
     MAX_REQUEST_BYTES,

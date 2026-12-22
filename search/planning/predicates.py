@@ -8,9 +8,9 @@ Geographic predicates compare declared bboxes, not administrative boundaries.
 from __future__ import annotations
 
 import calendar
+import re
 from collections.abc import Mapping
 from datetime import date
-import re
 from typing import Literal, get_args
 
 from search.catalog.formats import (
@@ -21,7 +21,6 @@ from search.catalog.formats import (
     extension_format,
     literal_extension,
 )
-
 from search.catalog.policy import (
     CATALOG_FIELDS,
     catalog_label,

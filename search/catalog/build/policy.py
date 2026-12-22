@@ -4,8 +4,8 @@ from search.catalog import resources
 from search.catalog.metadata import (
     ARRAY_LIMITS,
     MAX_RESOURCES,
-    MetadataError,
     STRING_LIMITS,
+    MetadataError,
 )
 
 BundleError = MetadataError

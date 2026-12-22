@@ -2,16 +2,9 @@
 
 import re
 import unicodedata
+from collections.abc import Iterable, Mapping, MutableMapping, Sequence
 from itertools import chain
-from typing import (
-    Any,
-    Dict,
-    Iterable,
-    List,
-    Mapping,
-    MutableMapping,
-    Sequence,
-)
+from typing import Any
 
 from search.catalog import formats
 from search.catalog import resources as resource_contract
@@ -110,10 +103,10 @@ def resource_profile_content(
     file_format: object,
     *,
     name: str,
-    columns: List[str],
+    columns: list[str],
     text: str,
     counters: MutableMapping[str, Any],
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Return bounded public content; empty text lets callers skip unusable
     profiles."""
 
@@ -142,7 +135,7 @@ def resource_profile_content(
     public_name = public_text(
         name, "resource_context_name", "resource context name"
     )
-    bounded_columns: List[str] = []
+    bounded_columns: list[str] = []
     remaining = resource_contract.MAX_COLUMN_TOTAL_CHARS
     for column in columns[: resource_contract.MAX_COLUMNS]:
         cleaned = public_text(
@@ -182,7 +175,7 @@ def resource_profile_content(
 
 def _clean_enrichment_entry(
     entry: Any, counters: MutableMapping[str, Any]
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Copy and clean one profile entry before collection validation."""
     if not isinstance(entry, Mapping) or not isinstance(
         entry.get("context"), Mapping
@@ -208,7 +201,7 @@ def _clean_enrichment_entry(
     return result
 
 
-def _join_sealed_file_text(entry: Dict[str, Any]) -> None:
+def _join_sealed_file_text(entry: dict[str, Any]) -> None:
     """Normalize a validated copy without reinterpreting sealed HTML."""
     context = entry["context"]
     if context["format"] == "CSV":
@@ -231,7 +224,7 @@ def resource_enrichment(
     counters: MutableMapping[str, Any],
     *,
     sealed: bool = False,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Validate profiles and bind them to normalized dataset resources."""
 
     if not isinstance(entries, (list, tuple)):
@@ -321,12 +314,12 @@ def fess_document(
     counters: MutableMapping[str, Any],
     *,
     resource_context: Sequence[Mapping[str, Any]] = (),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     organization = corpus["organization"]
     temporal = corpus["temporal"]
     bbox = corpus["bbox"]
     resources = corpus["resources"]
-    important_parts: List[str] = [
+    important_parts: list[str] = [
         corpus["name"],
         corpus["title"],
         organization["title"],
@@ -392,7 +385,7 @@ def fess_document(
         "fess_content_truncated",
     )
 
-    def safe_list(values: Iterable[str]) -> List[str]:
+    def safe_list(values: Iterable[str]) -> list[str]:
         redacted = [
             _redacted_fess_text(value, "list_item", counters)
             for value in values

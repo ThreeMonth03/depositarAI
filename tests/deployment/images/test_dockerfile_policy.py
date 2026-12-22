@@ -70,7 +70,7 @@ class DockerfilePolicyTests(unittest.TestCase):
             if update["package-ecosystem"] == "docker"
         )
         expected = {
-            "/" if file.parent == Path(".") else "/" + file.parent.as_posix()
+            "/" if file.parent == Path() else "/" + file.parent.as_posix()
             for file in dockerfile_style.dockerfiles(ROOT)
         }
         self.assertCountEqual(docker["directories"], expected)

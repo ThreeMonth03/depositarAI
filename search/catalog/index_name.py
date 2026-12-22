@@ -4,7 +4,6 @@ import re
 
 from search.catalog.policy import SHA256_RE
 
-
 CATALOG_INDEX_PREFIX = "depositar-catalog."
 GENERATION = r"[0-9a-f]{16}"
 DIRECT_INDEX_ID = rf"[0-9a-f]{{64}}(?:-{GENERATION})?"

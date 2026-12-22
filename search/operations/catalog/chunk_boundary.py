@@ -8,7 +8,6 @@ from bisect import bisect_left, bisect_right
 from functools import lru_cache
 from pathlib import Path
 
-
 SPACE = "\u0085\u00a0\u2007\u202f\u200b"
 NEWLINE = "\n\r\u0085\u2028\u2029"
 CLOSING = """)]}\u0022'）］｝」｣』】〕》〉’”"""

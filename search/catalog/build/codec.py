@@ -3,12 +3,7 @@
 import hashlib
 import json
 import math
-from typing import (
-    Any,
-    Dict,
-    List,
-    Tuple,
-)
+from typing import Any
 
 from search.serialization import compact_json, unique_object
 
@@ -28,7 +23,7 @@ def sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def _string_state(byte: int, escaped: bool) -> Tuple[bool, bool]:
+def _string_state(byte: int, escaped: bool) -> tuple[bool, bool]:
     """Return ``(in_string, escaped)`` after one byte inside a JSON string."""
 
     if escaped:
@@ -90,7 +85,7 @@ def parse_json_float(value: str) -> float:
     return parsed
 
 
-def unique_json_object(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+def unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     try:
         return unique_object(pairs)
     except ValueError as exc:

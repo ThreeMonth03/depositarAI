@@ -20,7 +20,6 @@ from search.operations.catalog import chunks
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
 
-
 PAGE_SIZE = 50
 VECTOR_DIMENSION = chunks.DIMENSIONS
 # Fess 15.8 ChunkVectorHelper.DEFAULT_MAX_CHUNKS_PER_DOCUMENT; callers cannot

@@ -8,14 +8,8 @@ import hashlib
 import os
 import stat
 import uuid
-from typing import (
-    Any,
-    Dict,
-    Mapping,
-    Optional,
-    Sequence,
-    Tuple,
-)
+from collections.abc import Mapping, Sequence
+from typing import Any, Optional
 
 from search.catalog.codec import EmbeddingIdentity, gzip_embedding_field
 from search.private_files import (
@@ -33,7 +27,7 @@ def _absolute_without_resolving(path: os.PathLike) -> str:
     return os.path.abspath(os.fsdecode(os.fspath(path)))
 
 
-def _inode_identity(value: os.stat_result) -> Tuple[int, int]:
+def _inode_identity(value: os.stat_result) -> tuple[int, int]:
     return value.st_dev, value.st_ino
 
 
@@ -72,7 +66,7 @@ def _open_child_directory(
         raise
 
 
-def _safe_source_fd(path: str) -> Tuple[int, os.stat_result]:
+def _safe_source_fd(path: str) -> tuple[int, os.stat_result]:
     parent_path, name = os.path.split(path)
     if not name:
         raise policy.BundleError("source must name a regular file")
@@ -180,7 +174,7 @@ def _open_lock(root_fd: int) -> int:
         raise
 
 
-def _make_staging_directory(root_fd: int) -> Tuple[str, int]:
+def _make_staging_directory(root_fd: int) -> tuple[str, int]:
     for _attempt in range(128):
         name = ".catalog-bundle-%s" % uuid.uuid4().hex
         try:
@@ -274,7 +268,7 @@ def _write_plain(directory_fd: int, name: str, value: bytes) -> None:
 
 def _hash_file(
     directory_fd: int, name: str, expected_mode: int = 0o400
-) -> Tuple[str, int]:
+) -> tuple[str, int]:
     flags = (
         os.O_RDONLY
         | getattr(os, "O_CLOEXEC", 0)
@@ -320,7 +314,7 @@ def _artifact_description(
     records: int,
     schema_version: int,
     expanded_bytes: int,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     digest, size = _hash_file(directory_fd, name)
     if size > policy.MAX_ARTIFACT_COMPRESSED_BYTES:
         raise policy.BundleError("artifact exceeds its compressed-size limit")

@@ -1,12 +1,11 @@
 """Infer administrative areas from evidence in public catalog text."""
 
+import re
 from functools import lru_cache
 from itertools import chain, takewhile
 from pathlib import Path
-import re
 
 from search.catalog.policy import MAX_INFERRED_REGIONS
-
 
 _TABLE = Path(__file__).with_name("region_data") / "places.tsv"
 _SENTENCE = re.compile(r"[。!?！？;；\n]+")

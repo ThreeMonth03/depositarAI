@@ -7,8 +7,8 @@ Query compilation belongs to the retrieval layer.
 import re
 
 from search.catalog.policy import CATALOG_FIELDS
-from .predicates import FORMATS, project
 
+from .predicates import FORMATS, project
 
 FIELD = "depositar_conditions"
 # v8 adds inferred language, separate from the publisher's labels.
