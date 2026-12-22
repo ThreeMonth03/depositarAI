@@ -17,7 +17,7 @@ FileRole = Literal[
     "not_condition",
 ]
 TimeRole = Literal[
-    "start", "end", "single", "excluded", "withdraw", "title", "not_time"
+    "single", "start", "end", "excluded", "withdraw", "title", "not_time"
 ]
 FILE_ROLES = get_args(FileRole)
 TIME_ROLES = get_args(TimeRole)

@@ -106,6 +106,9 @@ def test_schema_has_one_required_enum_per_normalized_operand():
                 TIME_ROLES if mention.field == "time" else FILE_ROLES
             ),
         }
+    assert (
+        rules["properties"]["3"]["properties"]["role"]["enum"][0] == "single"
+    )
     search = schema["anyOf"][0]["properties"]
     assert (
         search["formats"]["enum"] == search["extensions"]["enum"] == ["keep"]
@@ -389,9 +392,13 @@ def test_inert_mentions_are_disclosed_without_literal_edits(api, file_role):
             ["include_add"],
             "exclude_extension .pbf",
         ),
-        ("Find orchard scans until 2014", ["single"], "set_coverage_end 2014"),
         ("Find orchard scans excluding 2014", ["single"], "2014"),
         ("Find orchard scans dated 2005-02-29", ["single"], "2005-02-29"),
+        (
+            "Find orchard scans from 2005-02-29 to 2013-02-29",
+            ["start", "end"],
+            "2005-02-29",
+        ),
         (
             "Find orchard scans in .extensionwaytoolong",
             ["include_only"],
@@ -872,6 +879,32 @@ def test_coverage_withdrawal_requires_cancellation(api, query, cleared):
     assert bool(disclosed(value)) != cleared
 
 
+@pytest.mark.parametrize(
+    "query", ["Clear 2004–2007", "取消 2004 到 2007 年的限制"]
+)
+def test_range_withdrawal_keeps_base_notice(api, query):
+    time = {"start": "2004", "end": "2007"}
+    result = typed_turn(
+        api,
+        query,
+        {"topic": "Orchard scans", "time": time},
+        ["withdraw", "withdraw"],
+        action="refine",
+        topic=None,
+    )
+    assert result["state"]["time"] == time
+    assert disclosed(result)
+
+
+@pytest.mark.parametrize(
+    "title", ["2004–2007 Orchard Atlas", "2004 到 2007 年果園圖集"]
+)
+def test_range_in_title_keeps_the_title_roles(api, title):
+    result = typed_turn(api, title, {}, ["title", "title"], topic=title)
+    assert result["state"]["time"] is None
+    assert result["state"]["topic"] == title
+
+
 @pytest.mark.parametrize("role", ["not_time", "single", "title"])
 def test_lunar_reply_is_kept_as_unapplied_time(api, role):
     lunar = {"calendar": "lunar", "text": "農曆2024年正月初一"}
@@ -907,6 +940,267 @@ def test_different_worker_mentions_degrade_instead_of_applying_roles(api):
     assert value["state"]["formats"] is None
 
 
+@pytest.mark.parametrize(
+    ("query", "topic", "roles", "formats"),
+    [
+        ("Find 2014 orchard scans", "Orchard scans", ["start"], None),
+        ("找 2014 年的果園影像", "果園影像", ["start"], None),
+        (
+            "Find 2014 orchard scans, CSV only",
+            "Orchard scans",
+            ["start", "include_only"],
+            ["CSV"],
+        ),
+        (
+            "找 2014 年的果園影像，只要 CSV",
+            "果園影像",
+            ["start", "include_only"],
+            ["CSV"],
+        ),
+    ],
+)
+def test_bare_year_in_first_search_is_a_single_year(
+    api, query, topic, roles, formats
+):
+    result = typed_turn(api, query, {}, roles, topic=topic)
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] == {"start": "2014", "end": "2014"}
+    applied = result["state"]["formats"]
+    assert (applied["include"] if applied else None) == formats
+    assert not disclosed(result)
+
+
+@pytest.mark.parametrize(
+    ("query", "topic"),
+    [
+        ("Change the period to 2014", "Orchard scans"),
+        ("期間改成 2014 年", "果園影像"),
+        ("Find orchard scans from archives but 2014 only", "Orchard scans"),
+        ("找到 2014 年的果園影像", "果園影像"),
+        ("看到 2014 年的果園影像", "果園影像"),
+        ("查到 2014 年的果園影像", "果園影像"),
+        ("得到 2014 年的果園影像", "果園影像"),
+        ("收到 2014 年的果園影像", "果園影像"),
+        ("Find orchard scans, data from 2014", "Orchard scans"),
+        ("Orchard scans, from 2014", "Orchard scans"),
+        ("Orchard scans, from archives in 2014", "Orchard scans"),
+        ("Orchard scans, by agency in 2014", "Orchard scans"),
+        ("Orchard scans, to find the 2014 data", "Orchard scans"),
+        ("Orchard scans, beginning in early 2014", "Orchard scans"),
+        ("Orchard scans, 2014 mentioned through the present", "Orchard scans"),
+    ],
+)
+@pytest.mark.parametrize("role", ["start", "end"])
+def test_bare_year_in_follow_up_replaces_both_endpoints(
+    api, query, topic, role
+):
+    result = typed_turn(
+        api,
+        query,
+        {"topic": topic, "time": {"start": "2007", "end": "2018"}},
+        [role],
+        action="refine",
+        topic=None,
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] == {"start": "2014", "end": "2014"}
+    assert result["state"]["topic"] == topic
+    assert not disclosed(result)
+
+
+@pytest.mark.parametrize(
+    ("query", "topic"),
+    [
+        ("Find 2014 orchard scans, until 2018", "Orchard scans"),
+        ("找 2014 年的果園影像，涵蓋至 2018 年為止", "果園影像"),
+    ],
+)
+def test_bare_year_and_separate_open_bound_do_not_form_a_range(
+    api, query, topic
+):
+    result = typed_turn(api, query, {}, ["start", "end"], topic=topic)
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] is None
+    labels = disclosed(result)
+    assert any(
+        "2014" in label and not label.startswith("set_coverage_")
+        for label in labels
+    ), labels
+    assert "set_coverage_end 2018" in disclosed(result)
+
+
+@pytest.mark.parametrize(
+    ("phrase", "side"),
+    [
+        ("2014 年起", "start"),
+        ("2014 年之後", "start"),
+        ("2014 年之前", "end"),
+        ("2014 年以前", "end"),
+        ("2014 年以後", "start"),
+        ("截至 2014 年", "end"),
+        ("since 2014", "start"),
+        ("after 2014", "start"),
+        ("before 2014", "end"),
+        ("until 2014", "end"),
+        ("through 2014", "end"),
+        ("不早於 2014 年", "start"),
+        ("不晚於 2014 年", "end"),
+        ("no earlier than 2014", "start"),
+        ("not before 2014", "start"),
+        ("no later than 2014", "end"),
+        ("not after 2014", "end"),
+    ],
+)
+@pytest.mark.parametrize("role", ["single", "start", "end"])
+def test_written_open_bound_grounds_role(api, phrase, side, role):
+    result = typed_turn(
+        api, f"Orchard scans, {phrase}", {}, [role], topic="Orchard scans"
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] == dict.fromkeys(("start", "end")) | {
+        side: "2014"
+    }
+    assert not disclosed(result)
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "到 2014 年",
+        "至 2014 年",
+        "直到 2014 年",
+        "最晚到 2014 年",
+        "2014 年底前",
+        "to 2014",
+        "till 2014",
+        "by 2014",
+        "pre-2014",
+        "earlier than 2014",
+        "ending in 2014",
+        "2014 年以來",
+        "自 2014 年",
+        "從 2014 年",
+        "自 2014 年以來",
+        "最早 2014 年",
+        "2014 年初以後",
+        "starting 2014",
+        "beginning in 2014",
+        "post-2014",
+        "later than 2014",
+        "newer than 2014",
+        "2014 to present",
+        "2014-present",
+        "2014 to date",
+        "from 2014 on",
+        "by the year 2014",
+        "2014 up through the present",
+        "2014 年到現在",
+        "2014 年到现在",
+        "2014 年至今天",
+        "2014 年到目前",
+        "starting from 2014",
+        "start from 2014",
+        "available from 2014",
+        "2014 and newer",
+        "2014 or older",
+        "before the end of 2014",
+        "since the start of 2014",
+        "as late as 2014",
+        "as early as 2014",
+    ],
+)
+@pytest.mark.parametrize("role", ["single", "start", "end"])
+def test_bound_like_word_preserves_planner_role(api, phrase, role):
+    result = typed_turn(
+        api, f"Orchard scans, {phrase}", {}, [role], topic="Orchard scans"
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] == {
+        side: "2014" if role in (side, "single") else None
+        for side in ("start", "end")
+    }
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "2014 年前後",
+        "2014 年前半",
+        "2014 年前半年",
+        "2014 年後半",
+        "2014 年後半年",
+        "2014 年前三季",
+        "2014 年前 3 個月",
+        "before and after 2014",
+        "2014 年前或後",
+        "2014 年之前或之後",
+        "2014 年之前還是之後",
+        "before or after 2014",
+    ],
+)
+@pytest.mark.parametrize("role", ["single", "start", "end"])
+def test_compound_period_keeps_omission_notice(api, phrase, role):
+    result = typed_turn(
+        api, f"Orchard scans, {phrase}", {}, [role], topic="Orchard scans"
+    )
+    assert result["status"] == "ok", result
+    assert result["state"]["time"] is None
+    assert any("2014" in label for label in disclosed(result)), result
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "2004 到 2007",
+        "2004–2007",
+        "between 2004 and 2007",
+        "2004 年至 2007 年",
+    ],
+)
+@pytest.mark.parametrize("role", TIME_ROLES)
+def test_written_range_grounds_both_endpoints(api, phrase, role):
+    result = typed_turn(
+        api,
+        f"Orchard scans, {phrase}",
+        {},
+        [role, role],
+        topic="Orchard scans",
+    )
+    assert result["status"] == "ok", result
+    expected = (
+        {"start": "2004", "end": "2007"}
+        if role in {"start", "end", "single"}
+        else None
+    )
+    assert result["state"]["time"] == expected
+    if expected:
+        assert not disclosed(result)
+
+
+@pytest.mark.parametrize(
+    ("phrase", "roles", "first", "last"),
+    [
+        ("2014 年上半年", ["single"], "01", "06"),
+        ("2014 年下半年", ["single"], "07", "12"),
+        ("January to June 2014", ["start", "end"], "01", "06"),
+        ("July to December 2014", ["start", "end"], "07", "12"),
+        ("2014 年 3 月到 6 月", ["start", "end"], "03", "06"),
+        ("2014 年 3 月至 6 月", ["start", "end"], "03", "06"),
+        ("2014 年 3 月–6 月", ["start", "end"], "03", "06"),
+        ("March to June 2014", ["start", "end"], "03", "06"),
+    ],
+)
+def test_exact_month_period_applies(api, phrase, roles, first, last):
+    result = typed_turn(
+        api, f"Orchard scans, {phrase}", {}, roles, topic="Orchard scans"
+    )
+    assert result["state"]["time"] == {
+        "start": f"2014-{first}",
+        "end": f"2014-{last}",
+    }
+    assert not disclosed(result)
+
+
 def test_endpoint_roles_apply_a_range_and_an_open_bound(api):
     result = typed_turn(
         api,
@@ -931,16 +1225,17 @@ def test_endpoint_roles_apply_a_range_and_an_open_bound(api):
     assert not disclosed(result)
 
 
-def test_runtime_refuses_one_inactive_endpoint_of_a_written_range(api):
+def test_written_range_still_applies_with_a_year_in_the_title(api):
     result = typed_turn(
         api,
-        "Find garden inventories from 2004 to 2007",
+        'Find "2012 Orchard Atlas" records from 2004 to 2007',
         {},
-        ["not_time", "end"],
-        topic="Garden inventories",
+        ["title", "start", "end"],
+        topic="2012 Orchard Atlas",
     )
     assert result["status"] == "ok", result
-    assert "set_coverage_start 2004" in disclosed(result)
+    assert result["state"]["time"] == {"start": "2004", "end": "2007"}
+    assert not disclosed(result)
 
 
 def test_dotted_suffix_cannot_be_rescued_as_a_format(api):

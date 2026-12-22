@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from dataclasses import dataclass, replace
+from itertools import pairwise
 
 from pydantic import ValidationError
 
@@ -14,6 +15,7 @@ from . import cues
 from . import notices as condition_notices
 from .calendar_masking import DATE_CLAUSE, QUOTED_TITLE, catalog_date_clause
 from .calendar_ranges import (
+    PERIOD_REPLACEMENT,
     coverage_bound,
     excludes_period,
     stated_range_parts,
@@ -27,8 +29,8 @@ from .check.file_polarity import (
     widening_format_members,
 )
 from .check.time import ground_lunar_time
-from .check.time_cues import BOUND_EDIT, negated_range
-from .civil_dates import references_period
+from .check.time_cues import BOUND_EDIT, excludes_range, negated_range
+from .civil_dates import date_edit_text, references_period, stated_month_ranges
 from .condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from .file_edits import FormatConflict, FormatEdit, apply_format_edit
 from .file_grounding import (
@@ -51,7 +53,46 @@ from .turn_replies import TurnResponse
 
 _INCLUDE = {"include_add", "include_only"}
 _FILE_EDITS = _INCLUDE | {"exclude", "withdraw"}
-_TIME_EDITS = {"start", "end", "single", "withdraw"}
+_COVERAGE_ROLES = {"start", "end", "single"}
+_TIME_EDITS = _COVERAGE_ROLES | {"withdraw"}
+
+# Adjacent cues can rule out a bare date without proving either endpoint.
+_BOUND_CLAUSE = re.compile(rf"{DATE_CLAUSE.pattern}|\n|\bbut\b|但是?", re.I)
+_PERIOD_REPLACEMENT_PREFIX = re.compile(rf"^{PERIOD_REPLACEMENT}\b\s*", re.I)
+_DATE_GAP = r"(?:\s|[年月]|\b(?:the|year)\b)*"
+_BOUND_LIKE_PREFIX = re.compile(
+    r"(?:(?<![找看查得收])到|至|自|[從从]|截[至止]|早[於于]|晚[於于]|最早|最晚"
+    r"|\b(?:to|till|by|(?:pre|post)[-–—]?|(?:earlier|later|newer|older)\s+than"
+    r"|ending\s+in|(?:start|beginn)ing(?:\s+(?:on|in|from))?"
+    r"|(?:starts?|started|begins?)\s+(?:on|in|from)|available\s+from"
+    r"|since|after|before|until|through|as\s+(?:of|early\s+as|late\s+as))"
+    r"(?:\s+(?:the\s+)?(?:start|beginning|end|close)\s+of)?"
+    rf"){_DATE_GAP}$",
+    re.I,
+)
+_BOUND_LIKE_SUFFIX = re.compile(
+    rf"{_DATE_GAP}(?:(?:[初底末]\s*)?(?:[以之][前後后來来]|[前後后]"
+    r"|起|[開开]始|[為为]止|至今|迄今"
+    r"|[到至]\s*(?:[現现]在|今[天日年]|目前|[當当]前|最近|近[期年]))"
+    r"|[-–—]\s*present\b"
+    r"|\b(?:(?:to|(?:up\s+)?through|until|till)\s+"
+    r"(?:the\s+)?(?:present|date|now|today)|onwards?"
+    r"|(?:or|and)\s+(?:earlier|later|older|newer|before|after|beyond|up))\b)",
+    re.I,
+)
+_FROM_PREFIX = re.compile(rf"\bfrom{_DATE_GAP}$", re.I)
+_FROM_CONTINUATION = re.compile(
+    rf"{_DATE_GAP}\b(?:on|onwards?|to|until|through)\b",
+    re.I,
+)
+_COMPOUND_PERIOD_SUFFIX = re.compile(
+    r"\s*(?:年\s*)?(?:前\s*(?:[後后半]|"
+    r"[0-9零〇○一二三四五六七八九十百千兩两]+\s*(?:[個个]\s*)?[季月])"
+    r"|[後后]\s*半|之?前\s*(?:或|[還还]是)\s*之?[後后])"
+)
+_COMPOUND_PERIOD_PREFIX = re.compile(
+    r"\bbefore\s+(?:and|or)\s+after\s*$", re.I
+)
 
 
 @dataclass(frozen=True)
@@ -78,6 +119,7 @@ class SlotEdits:
                     text.mentions,
                     output.get("mention_roles"),
                 ).with_format_withdrawals(previous_formats, output)
+                slots = slots.with_grounded_time_roles()
                 if limits.time:
                     return replace(
                         slots,
@@ -165,6 +207,21 @@ class SlotEdits:
             for mention, slot in self.entries
             if mention.field == field
         ]
+
+    def with_grounded_time_roles(self):
+        """Use the written shape for both time edits and disclosure."""
+        entries = self.for_field("time")
+        if not entries:
+            return self
+        query = self.time_guard_text()
+        endpoints = _written_endpoints(query, entries)
+        return replace(
+            self,
+            entries=tuple(
+                (mention, _ground_time_role(query, mention, slot, endpoints))
+                for mention, slot in self.entries
+            ),
+        )
 
     def with_format_withdrawals(self, previous, output):
         """Resolve named cancellations before applying or disclosing slots."""
@@ -552,7 +609,9 @@ def _time_role_omission(
     ):
         return _time_label(mention, expected)
     if role in _TIME_EDITS and (
-        blocked or expected == "title" or not _supported_date(mention)
+        blocked
+        or expected in {"title", "ambiguous"}
+        or not _supported_date(mention)
     ):
         return _time_label(mention, role)
     return None
@@ -611,21 +670,60 @@ def _grounded_time_withdrawal(previous, query, mention):
 
 
 def _written_endpoints(query, entries):
-    if len(entries) != 2:
-        return {}
-    ranges = [bounds for _, _, bounds in stated_range_parts(query) if bounds]
-    if len(ranges) != 1:
-        return {}
-    lows, highs = ranges[0]
-    (first, _), (last, _) = entries
-    if not (first.values and last.values):
-        return {}
+    mentions = [mention for mention, _ in entries]
+    endpoints = {}
+    for index, (first, last) in enumerate(pairwise(mentions)):
+        if not (first.values and last.values):
+            continue
+        start = mentions[index - 1].span[1] if index else 0
+        tail = mentions[index + 2 :]
+        end = tail[0].span[0] if tail else len(query)
+        if _written_range(query[start:end], first, last):
+            endpoints.update({first.span: "start", last.span: "end"})
+    return {
+        mention.span: endpoints[mention.span]
+        for mention, role in entries
+        if role in _COVERAGE_ROLES and mention.span in endpoints
+    }
+
+
+def _written_range(text, first, last):
+    days = date_bounds(first.values[0])[0], date_bounds(last.values[1])[1]
+    return any(
+        days == (date_bounds(bounds[0])[0], date_bounds(bounds[1])[1])
+        for _, _, bounds in stated_range_parts(text)
+        if bounds
+    ) or days in stated_month_ranges(text)
+
+
+def _ground_time_role(query, mention, slot, endpoints):
     if (
-        date_bounds(first.values[0])[0] == date_bounds(lows)[0]
-        and date_bounds(last.values[1])[1] == date_bounds(highs)[1]
+        mention.field != "time"
+        or slot.role not in _COVERAGE_ROLES
+        or not _supported_date(mention)
     ):
-        return {first.span: "start", last.span: "end"}
-    return {}
+        return slot
+    expected = _time_guard(query, mention, endpoints)
+    if expected in ("start", "end") and (
+        mention.span in endpoints or _open_bound(query, mention)
+    ):
+        return MentionRole(role=expected)
+    if expected is None and not _near_time_bound(query, mention):
+        return MentionRole(role="single")
+    return slot
+
+
+def _near_time_bound(query, mention):
+    start, end = mention.span
+    before = date_edit_text(_BOUND_CLAUSE.split(query[:start])[-1].strip())
+    before = _PERIOD_REPLACEMENT_PREFIX.sub("", before, count=1)
+    after = _BOUND_CLAUSE.split(query[end:], maxsplit=1)[0]
+    return bool(
+        _BOUND_LIKE_PREFIX.search(before)
+        or _BOUND_LIKE_SUFFIX.match(after)
+        or _FROM_PREFIX.search(before)
+        and _FROM_CONTINUATION.match(after)
+    )
 
 
 def _time_guard(query, mention, endpoint_roles):
@@ -642,6 +740,10 @@ def _time_guard(query, mention, endpoint_roles):
         return "excluded"
     if mention.span in endpoint_roles:
         return endpoint_roles[mention.span]
+    if _COMPOUND_PERIOD_PREFIX.search(before) or _COMPOUND_PERIOD_SUFFIX.match(
+        after
+    ):
+        return "ambiguous"
     if bound := coverage_bound(before, after):
         return "end" if bound[0] else "start"
     clause = (
@@ -668,7 +770,7 @@ def _excluded_date(query, mention):
         for before, after, bounds in stated_range_parts(clause):
             if (
                 bounds
-                and excludes_period(before, after)
+                and excludes_range(before, after)
                 and any(value in mention.values for value in bounds)
             ):
                 return True

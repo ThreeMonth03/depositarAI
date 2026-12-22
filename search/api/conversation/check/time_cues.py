@@ -124,15 +124,18 @@ _LOCAL_EXCLUSION = re.compile(
 def negated_range(query):
     for clause in extract.query_clauses(query):
         for before, after, bounds in stated_range_parts(clause):
-            before = _without_file_prefix(before)
-            if bounds and (
-                excludes_period(before, after)
-                or _LOCAL_EXCLUSION.search(before)
-            ):
+            if bounds and excludes_range(before, after):
                 return excluded_range_label(
                     tuple(sorted(bounds, key=date_bounds))
                 )
     return None
+
+
+def excludes_range(before, after):
+    before = _without_file_prefix(before)
+    return excludes_period(before, after) or bool(
+        _LOCAL_EXCLUSION.search(before)
+    )
 
 
 _ABBREVIATED_RANGE = re.compile(r"(?<![\w-])([12]\d{3})[-–](\d{2})(?![\w-])")

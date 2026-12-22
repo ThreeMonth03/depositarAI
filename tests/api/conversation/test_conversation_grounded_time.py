@@ -59,13 +59,11 @@ class GroundedCoverageTurns(ConversationHTTPCase):
                     period("2006", "2018"), value["state"]["time"]
                 )
 
-    @slot_replies("single", "not_time")
-    def test_range_conflict_is_disclosed_once(self):
+    @slot_replies("single", "start")
+    def test_written_range_overrides_inconsistent_roles(self):
         value = self.reply("between 2005 and 2014", period("2005", "2005"))
-        self.assertEqual(period("1996", "2023"), value["state"]["time"])
-        (notice,) = value["notices"]
-        self.assertIn("2005", notice)
-        self.assertIn("2014", notice)
+        self.assertEqual(period("2005", "2014"), value["state"]["time"])
+        self.assertEqual([], value["notices"])
 
     @slot_replies("start", "end")
     def test_explicit_slots_ground_endpoints_outside_the_legacy_quote(self):
