@@ -94,11 +94,10 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
             settings(), self.backend, slots=FairQueue(**line)
         )
 
-    def request(self, query="請找水質資料", pending=None):
+    def request(self, query="請找水質資料"):
         return TurnRequest(
             query=query,
             state=SearchState.model_validate(STATE),
-            pending=pending,
             context=CLOCK,
         )
 
@@ -128,32 +127,28 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["query"], normalize_query(request.query))
         self.assertEqual(payload["conditions"], {})
 
-    async def plain(self, query, pending):
+    async def plain(self, query):
         """Search one reply plainly while another client holds the line."""
         self.backend = CPUOnly()
-        engine, request = self.engine(waiting=0), self.request(query, pending)
+        engine, request = self.engine(waiting=0), self.request(query)
         async with engine.slots.claim("a" * 64):
             with self.assertLogs("search.api.conversation.engine"):
                 return request, await engine.turn(request, "reply", "b" * 64)
 
     async def test_date_format_and_reference_text_is_searched_literally(self):
-        for query, pending in (
-            ("去年", None),
-            ("找本年度第二季《2023 年水質報告》的資料", None),
-            ("找 2020 年的 CSV 或者找 2023 年的 PDF", None),
-            ("上一年度（第一季）", None),
-            ("沒錯", "海岸地形，請略過2024年9月至2018年採集的紀錄，只要 CSV"),
-            ("是", "找 2025 年到 2020 年的河川資料"),
-            ("對的", "民國114年至109年的人口"),
-            ("不限時間", "最近的水質"),
-            ("都可以", "找 2025 年到 2020 年的河川資料"),
-            ("CSV 就好", "找 2020 年的 CSV，或者找 2023 年的 PDF"),
-            ("是", "再加上 2022 年，格式改成 PDF"),
-            ("改回上一版", None),
-            ("選剛才第一個", None),
+        for query in (
+            "去年",
+            "找本年度第二季《2023 年水質報告》的資料",
+            "找 2020 年的 CSV 或者找 2023 年的 PDF",
+            "上一年度（第一季）",
+            "沒錯",
+            "不限時間",
+            "CSV 就好",
+            "改回上一版",
+            "選剛才第一個",
         ):
-            with self.subTest(query=query, pending=pending):
-                request, result = await self.plain(query, pending)
+            with self.subTest(query=query):
+                request, result = await self.plain(query)
                 self.assert_plain(result, request)
 
     async def test_a_full_line_searches_plainly_without_any_model(self):

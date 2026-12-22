@@ -22,7 +22,7 @@ AREA_CODES = st.sampled_from(tuple(sorted(areas())))
 
 def apply_edit(state, edit):
     request = ConditionEditRequest(state=state, edit=edit)
-    return request.apply_area(request.plan().apply(state))
+    return request.plan().apply(state)
 
 
 @settings(max_examples=48, derandomize=True, deadline=None)

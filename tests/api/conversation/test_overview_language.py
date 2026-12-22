@@ -253,6 +253,8 @@ class OverviewLanguageRoundTripTests(unittest.TestCase):
                 "b" * 40, "b" * 64, key.parent, key, rerank_enabled=True
             )
             backend = LandUseFixture(settings)
+            if query.isascii():
+                backend.plan["topic"] = "Land use"
             if english:
                 backend.planner.generate.return_value["visible_output"] = (
                     json.dumps(

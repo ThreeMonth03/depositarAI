@@ -128,11 +128,66 @@ class EventVersionTests(unittest.TestCase):
                 del conditions["extensions"]
             if "plan" in old["execution"]:
                 del old["execution"]["plan"]["extensions"]
-                del old["execution"]["plan"]["topic_zh"]
             for card in old["output"]["search"]["cards"]:
                 del card["temporal_coverage"]["source"]
             with self.subTest(version=value["trace_version"]):
                 self.assertEqual(value, validate_event(old))
+
+    def test_a_plan_with_retired_fields_reads_as_its_edits(self):
+        value = event_v3(1)
+        old = copy.deepcopy(value)
+        old["execution"]["plan"].update(
+            topic_zh=None,
+            relative_time=None,
+            clarification=None,
+            place_evidence=None,
+            period_selection=None,
+            time_clear_text=None,
+            resource_target={"format": "CSV", "role": "filter"},
+            mention_roles={"1": "period", "2": "format"},
+            decisions={
+                "time": {
+                    "operation": "set",
+                    "source": "turn",
+                    "text": "2024 年",
+                }
+            },
+        )
+        self.assertEqual(value, validate_event(old))
+        old["execution"]["plan"]["unknown"] = None
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            validate_event(old)
+
+    def test_an_older_refusal_or_question_reads_without_a_plan(self):
+        for action, status, reason in (
+            ("reject", "rejected", "off_topic"),
+            ("clarify", "clarification_required", "missing_topic"),
+        ):
+            value = event_v3(2)
+            value["output"].update(
+                status=status,
+                reason=reason,
+                search=None,
+                state=copy.deepcopy(value["state_before"]),
+            )
+            value["state_after"] = copy.deepcopy(value["state_before"])
+            value["execution"]["plan"] = {
+                "action": action,
+                "topic": None,
+                "topic_zh": None,
+                "time_op": "keep",
+                "time": None,
+                "lunar_time": None,
+                "relative_time": None,
+                "formats": "keep",
+                "extensions": "keep",
+                "reason": reason,
+                "clarification": {"options": ["河川", "海岸"]},
+            }
+            with self.subTest(action=action):
+                event = validate_event(value)
+                self.assertIsNone(event["execution"]["plan"])
+                self.assertEqual(value["state_after"], event["state_after"])
 
     def test_unknown_or_mistyped_versions_are_rejected(self):
         for version in (None, True, 1, 5, "4", 4.0):

@@ -148,13 +148,13 @@ class BackendDispatchTests(unittest.TestCase):
         module = importlib.import_module("search.api.conversation.worker")
         with (
             patch.object(
-                module, "plan", return_value={"action": "clarify"}
+                module, "plan", return_value={"kind": "clarify"}
             ) as plan,
             patch.object(module, "retrieval_run") as retrieval,
             patch.object(module.Settings, "from_environment") as settings,
         ):
             self.assertEqual(
-                {"action": "clarify"},
+                {"kind": "clarify"},
                 module.ConversationBackend().dispatch("conversation_plan", {}),
             )
         plan.assert_called_once_with({})

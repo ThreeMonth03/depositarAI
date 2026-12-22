@@ -2,13 +2,16 @@
 
 import json
 import re
+from unittest.mock import Mock
 
 import pytest
 
 from search.api.conversation.turn.ask import (
+    OPEN_QUESTION,
     PROMPT,
     Reply,
-    ask,
+    generate,
+    planner_request,
     read_reply,
     reply_schema,
     turn_message,
@@ -21,8 +24,7 @@ from search.api.conversation.turn.roles import (
     allowed_roles,
 )
 from search.api.conversation.wire_types import SearchState
-
-pytestmark = pytest.mark.integration
+from search.planning.model import LocalPlanner
 
 YILAN = "10002"
 CLOCK = {
@@ -224,10 +226,10 @@ def replied(query, state=FROGS, shown=SHOWN, **reply):
 
 
 def test_reads_a_reply_that_answers_every_number():
-    query = "白頭翁要 CSV，2016 年以後"
-    reply = {"kind": "refine", "roles": ["only", "include"], "topic": "白頭翁"}
+    query = "frogs 要 CSV，2016 年以後"
+    reply = {"kind": "refine", "roles": ["only", "include"], "topic": "frogs"}
     assert replied(query, record=None, **reply) == Reply(
-        "refine", "白頭翁", {"1": "only", "2": "include"}, None
+        "refine", "frogs", {"1": "only", "2": "include"}, None
     )
     assert replied(
         "第二筆有哪些欄位",
@@ -321,6 +323,43 @@ def test_a_new_search_has_a_subject_of_its_own(query, topic, kind):
 
 
 @pytest.mark.parametrize(
+    ("query", "topic", "kind"),
+    [
+        ("改找石虎", "石虎", "new_search"),
+        ("any otters?", "otters", "new_search"),
+        # The planner completes the subject in force.
+        ("只看雛鳥", "白頭翁雛鳥", "refine"),
+        ("nests only", "bulbul nests", "refine"),
+        ("頭翁類都要", "頭翁類", "refine"),
+        # The user corrects the subject in force.
+        ("不是白頭翁，是烏頭翁", "烏頭翁", "refine"),
+        ("打錯了，白頭翁應該是夜鷺", "夜鷺", "refine"),
+    ],
+)
+def test_another_subject_starts_a_new_search(query, topic, kind):
+    state = SearchState(topic="白頭翁")
+    reply = replied(query, state, {}, kind="refine", roles={}, topic=topic)
+    assert (reply.kind, reply.topic) == (kind, topic)
+
+
+@pytest.mark.parametrize(
+    ("record", "kind"), [(None, "new_search"), (1, "record_question")]
+)
+def test_a_name_is_not_a_question_about_no_dataset(record, kind):
+    state = SearchState(topic="白頭翁")
+    reply = replied(
+        "石虎",
+        state,
+        SHOWN,
+        kind="record_question",
+        roles={},
+        topic="石虎",
+        record=record,
+    )
+    assert reply.kind == kind
+
+
+@pytest.mark.parametrize(
     "text", ["", "[]", "null", '{"kind": ', '{"a": 1, "a": 2}']
 )
 def test_unreadable_reply_is_an_error(text):
@@ -337,18 +376,18 @@ def test_message_bounds_the_shown_titles():
     assert max(next(enums(record["anyOf"][1]))) == 20
 
 
-def test_asks_through_the_planner_with_a_constrained_reply():
-    calls = []
-
-    class Fake:
-        def generate(self, prompt, query, schema, **options):
-            calls.append((prompt, json.loads(query), schema, options))
-            return {"status": "ok"}
-
+@pytest.mark.parametrize("question", [None, "第幾期有這個地區？"])
+def test_asks_through_the_planner_with_a_constrained_reply(question):
+    planner = Mock(spec_set=LocalPlanner)
     mentions = read_mentions("也要 CSV")
-    assert ask(Fake(), "也要 CSV", IBIS, mentions, {}) == {"status": "ok"}
-    ((prompt, message, schema, options),) = calls
-    assert prompt == PROMPT
-    assert message["message"] == "也要 CSV"
-    assert schema == reply_schema(IBIS, mentions, {})
+    request = planner_request(
+        "也要 CSV", IBIS, mentions, SHOWN, open_question=question
+    )
+    assert generate(planner, request) is planner.generate.return_value
+    ((prompt, message, schema), options) = planner.generate.call_args
+    # The prompt explains an open question only in the turn that has one.
+    assert prompt == PROMPT + (OPEN_QUESTION if question else "")
+    assert json.loads(message)["message"] == "也要 CSV"
+    assert json.loads(message).get("open_question") == question
+    assert schema == reply_schema(IBIS, mentions, SHOWN)
     assert options == {"think": "low", "constrain_final": True}

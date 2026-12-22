@@ -57,7 +57,7 @@ def _backend_get(handler, path, root, version_requests, counter, counter_lock):
             else {
                 "revision": "a" * 40,
                 "catalog_manifest_sha256": "b" * 64,
-                "conversation_contract_version": 21,
+                "conversation_contract_version": 22,
             }
         )
         return handler.reply(200, value)
@@ -108,14 +108,9 @@ def _turn_response(handler, root, counter, counter_lock, *, long_turn=False):
             "search": None,
             # A successful turn names the plan that produced its state.
             "plan": {
-                "action": "new_search",
+                "kind": "new_search",
                 "topic": "fixture",
-                "time_op": "clear",
-                "time": None,
-                "lunar_time": None,
                 "relative_time": None,
-                "formats": "clear",
-                "reason": "none",
             },
         },
     )

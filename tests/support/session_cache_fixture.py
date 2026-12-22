@@ -1,6 +1,7 @@
 """Deterministic conversation APIs for session cache and admission checks."""
 
 import asyncio
+import json
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -35,12 +36,13 @@ class CacheBackend(ConversationFixture):
         self.release = asyncio.Event()
 
     async def call(self, operation, payload, timeout):
+        if operation == "conversation_plan":
+            topic = json.loads(payload["message"])["message"]
+            self.plan = {"kind": "new_search", "topic": topic}
         result = await super().call(operation, payload, timeout)
         if operation == self.pause_on:
             self.entered.set()
             await self.release.wait()
-        if operation == "conversation_plan":
-            return {**result, "topic": payload["query"]}
         if operation == "rerank":
             return ranked_with_digests([2.0] * len(payload["passages"]))
         return result

@@ -1,34 +1,11 @@
 """Distinguish civil dates, eras and ranges from quantities."""
 
-import asyncio
 import unittest
-import weakref
 from datetime import date
 
-from search.api.conversation import calendar_masking, civil_dates
-import pytest
-
-from search.api.conversation import (
-    calendar_masking,
-    civil_dates,
-    mention_edits,
-)
-from search.api.conversation.calendar import (
-    calendar_text,
-    corrected_pending,
-    literal_interval,
-    ordered_range,
-)
-from search.api.conversation.calendar_cache import calendar_turn_cache
+from search.api.conversation.calendar import calendar_text, reading_notices
 from search.api.conversation.calendar_eras import number
-from search.api.conversation.calendar_masking import (
-    stated_record_counts,
-    without_quantities,
-)
-from search.api.conversation.calendar_ranges import (
-    english_month_text,
-    range_text,
-)
+from search.api.conversation.calendar_masking import without_quantities
 from search.api.conversation.civil_dates import (
     CalendarText,
     compares_quantities,
@@ -36,34 +13,9 @@ from search.api.conversation.civil_dates import (
     stated_date_literals,
     stated_years,
 )
-from search.api.conversation.extract import added_period, literal_refinement
-from search.api.conversation.wire_types import TurnRequest
-from search.planning.contract import checked_query
 
 
 class CalendarTextTests(unittest.TestCase):
-    def test_parsers_release_question_text(self):
-        class Question(str):
-            pass
-
-        async def check(parse):
-            question = Question("Find April 2024 records at 2000 sites")
-            reference = weakref.ref(question)
-            async with calendar_turn_cache():
-                parse(question)
-                del question
-                self.assertIsNotNone(reference())
-            self.assertIsNone(reference())
-
-        for parse in (
-            calendar_masking._quantity_spans,
-            civil_dates._date_matches,
-            english_month_text,
-            mention_edits._excluded_ranges,
-        ):
-            with self.subTest(parser=parse.__name__):
-                asyncio.run(check(parse))
-
     def test_quantities_are_not_civil_dates(self):
         for query in (
             "潮位觀測至少 2450 筆",
@@ -277,30 +229,6 @@ class CalendarTextTests(unittest.TestCase):
             with self.subTest(clause=clause):
                 self.assertFalse(compares_quantities(clause))
 
-    def test_stated_size_and_total_are_omitted_record_counts(self):
-        for query, count in (
-            ("樣本規模為 2760 個測站", "樣本規模為 2760 個"),
-            ("設施總共 2310 項", "總共 2310 項"),
-            ("樣本數量為 1780 份", "樣本數量為 1780 份"),
-            ("人員調查至少 1850 人次", "至少 1850 人次"),
-            ("sample size of 1760 items", "sample size of 1760 items"),
-            (
-                "survey with at least 2540 participants",
-                "at least 2540 participants",
-            ),
-        ):
-            with self.subTest(query=query):
-                self.assertEqual((count,), stated_record_counts(query))
-
-    def test_duration_limits_are_not_stated_record_counts(self):
-        for query in (
-            "2021 年至少 2 個月",
-            "至少 3 個年度的樣本",
-            "連續不少於 4 個星期",
-        ):
-            with self.subTest(query=query):
-                self.assertEqual((), stated_record_counts(query))
-
     def test_dates_keep_their_spans_next_to_quantities(self):
         [(_, year)] = stated_years("find 2021 datasets")
         self.assertEqual(2021, year)
@@ -356,32 +284,7 @@ class CalendarTextTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual([2024], [y for _, y in stated_years(query)])
         title = "《2024 坡地野外筆記》"
-        self.assertEqual(title, calendar_text(title).query)
-
-    def test_japanese_era_arithmetic_and_transition_years(self):
-        for value, expected in (
-            ("明治元年", "1868"),
-            ("明治四十五年", "1912"),
-            ("大正元年", "1912"),
-            ("大正十五年", "1926"),
-            ("昭和元年", "1926"),
-            ("昭和六十四年", "1989"),
-            ("平成元年", "1989"),
-            ("平成三十一年", "2019"),
-            ("令和元年", "2019"),
-            ("令和七年", "2025"),
-            ("令和６年二月二十九日", "2024-02-29"),
-            ("大正三年四月", "1914-04"),
-        ):
-            with self.subTest(value=value):
-                parsed = calendar_text(value)
-                self.assertEqual(parsed.reason, "")
-                self.assertEqual(parsed.exact, expected)
-                self.assertEqual(literal_interval(value), (expected, expected))
-                self.assertIn(f"西元 {expected}", parsed.notices[0])
-        self.assertEqual(
-            literal_interval("明治四十四年至大正二年"), ("1911", "1913")
-        )
+        self.assertEqual(CalendarText(), calendar_text(title))
 
     def test_invalid_japanese_era_years_and_civil_days(self):
         invalid = (
@@ -395,15 +298,11 @@ class CalendarTextTests(unittest.TestCase):
             "令和10000年",
             "大正-1年",
         )
-        messages = set()
         for value in invalid:
             with self.subTest(value=value):
-                parsed = calendar_text(value)
-                self.assertEqual(parsed.reason, "invalid_date")
-                self.assertIsNone(parsed.exact)
-                messages.add(parsed.message)
-        self.assertEqual(len(messages), 1)
-        self.assertIn("日本年號", messages.pop())
+                self.assertEqual(
+                    CalendarText("invalid_date"), calendar_text(value)
+                )
 
     def test_japanese_era_transition_days_and_months(self):
         for day, expected in (
@@ -432,30 +331,17 @@ class CalendarTextTests(unittest.TestCase):
             with self.subTest(day=day):
                 self.assertEqual("invalid_date", calendar_text(day).reason)
 
-    def test_range_inherits_japanese_era_from_first_endpoint(self):
-        query = "昭和63年至64年"
-        result = calendar_text(query)
-        self.assertEqual("", result.reason)
-        self.assertEqual("1988年至1989年", result.query)
-        self.assertEqual(("1988", "1989"), literal_interval(query))
-        self.assertEqual(
-            ("2019-05-01", "2020-04-01"),
-            literal_interval("令和元年5月1日至2年4月1日"),
-        )
-
     def test_unmarked_durations_are_not_ambiguous_eras(self):
         for query in ("至少十年的雨量", "超過30年的樹木", "須滿二十年"):
             with self.subTest(query=query):
                 result = calendar_text(query)
-                self.assertEqual(query, result.query)
                 self.assertEqual("", result.reason)
                 self.assertIsNone(result.exact)
 
-    def test_normalization_preserves_the_complete_result(self):
+    def test_one_roc_date_gives_the_complete_result(self):
         self.assertEqual(
             calendar_text("  民國１１３年２月２９日的 PDF資料  "),
             CalendarText(
-                "2024-02-29的 PDF資料",
                 notices=(
                     "民國113年2月29日已換算為西元 2024-02-29；"
                     "月份與日期按國曆處理。",
@@ -467,7 +353,6 @@ class CalendarTextTests(unittest.TestCase):
         self.assertEqual(
             calendar_text("民國111年農曆文化研究"),
             CalendarText(
-                "民國111年農曆文化研究",
                 notices=(
                     "民國111年已換算為西元 2022；月份與日期按國曆處理。",
                 ),
@@ -491,62 +376,30 @@ class CalendarTextTests(unittest.TestCase):
                     calendar_text(query)
                 self.assertEqual(caught.exception.args, (message,))
 
-    def test_short_year_diagnostic_precedes_civil_conversion(self):
-        for query, reason, message in (
-            (
-                "民國0年及111年資料",
-                "ambiguous_era",
-                "「111年」是民國還是西元？"
-                "請回覆「民國111年」（西元2022年）或「西元111年」。",
-            ),
-            (
-                "民國0年及零年資料",
-                "invalid_date",
-                "年份不能為零。請寫出民國或西元年份。",
-            ),
-            (
-                "十百年及111年資料",
-                "invalid_date",
-                "年份是哪一年？請用數字寫出民國或西元年份。",
-            ),
+    def test_short_years_are_checked_before_civil_dates(self):
+        for query, reason in (
+            ("民國0年及111年資料", "ambiguous_era"),
+            ("民國0年及零年資料", "invalid_date"),
+            ("十百年及111年資料", "invalid_date"),
         ):
             with self.subTest(query=query):
-                self.assertEqual(
-                    calendar_text(query), CalendarText(query, reason, message)
-                )
+                self.assertEqual(CalendarText(reason), calendar_text(query))
 
     def test_lunar_literal_precedes_invalid_civil_and_short_years(self):
         for query in (
             "農曆閏二月初一及民國0年與111年",
             "農曆2024-13-01及十百年資料",
         ):
-            self.assertEqual(
-                calendar_text(query), CalendarText(query, lunar_date=True)
-            )
+            self.assertEqual(CalendarText(), calendar_text(query))
 
-    def test_replacements_preserve_offsets_and_first_four_notices(self):
+    def test_only_the_first_four_conversions_are_named(self):
         years = (1, 12, 111, 113, 200)
         query = "、".join(f"民國{year}年" for year in years)
-        expected = "、".join(f"{year + 1911}年" for year in years)
         notices = tuple(
             f"民國{year}年已換算為西元 {year + 1911}；月份與日期按國曆處理。"
             for year in years[:4]
         )
-        self.assertEqual(
-            calendar_text(query), CalendarText(expected, notices=notices)
-        )
-
-    def test_normalized_query_validation_stays_a_date_clarification(self):
-        query = "民國1年" + "資" * 508
-        self.assertEqual(len(query), 512)
-        self.assertEqual(
-            calendar_text(query),
-            CalendarText(
-                query,
-                "invalid_date",
-                "日期無效。請確認年月日，並註明民國或西元。",
-            ),
-        )
+        self.assertEqual(CalendarText(notices=notices), calendar_text(query))
 
     def test_partial_suffixes_do_not_widen_an_exact_year(self):
         for suffix in ("/", "/2", "-", " 二十九日"):
@@ -555,7 +408,6 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertEqual(
                     calendar_text(query),
                     CalendarText(
-                        "2022年" + suffix,
                         notices=(
                             "民國111年已換算為西元 2022；"
                             "月份與日期按國曆處理。",
@@ -594,7 +446,6 @@ class CalendarTextTests(unittest.TestCase):
                 value = calendar_text(query)
                 self.assertEqual(value.reason, "")
                 self.assertEqual(value.exact, expected)
-        self.assertIn("2022年", calendar_text("民國111年").query)
         self.assertIn("換算", calendar_text("民國111年").notices[0])
 
     def test_short_years_require_explicit_era(self):
@@ -609,20 +460,15 @@ class CalendarTextTests(unittest.TestCase):
             with self.subTest(query=query):
                 result = calendar_text(query)
                 self.assertEqual(result.reason, "ambiguous_era")
-                self.assertIn("民國", result.message)
-                self.assertIn("西元", result.message)
                 self.assertIsNone(result.exact)
 
     def test_fiscal_year_does_not_mask_a_separate_short_year(self):
         result = calendar_text("找上一年度與112 年的河川水質資料")
         self.assertEqual(result.reason, "ambiguous_era")
-        self.assertIn("「112年」", result.message)
 
-    def test_unrelated_year_wording_keeps_existing_classification(self):
-        self.assertEqual(calendar_text("第一年"), CalendarText("第一年"))
-        self.assertEqual(calendar_text("一年級"), CalendarText("一年級"))
-        query = "找一年級學生人數資料"
-        self.assertEqual(calendar_text(query), CalendarText(query))
+    def test_other_year_words_are_no_dates(self):
+        for query in ("第一年", "一年級", "找一年級學生人數資料"):
+            self.assertEqual(CalendarText(), calendar_text(query))
 
     def test_relative_durations_are_not_short_era_years(self):
         for query in (
@@ -671,7 +517,6 @@ class CalendarTextTests(unittest.TestCase):
             with self.subTest(query=query):
                 result = calendar_text(query)
                 self.assertEqual(result.reason, "")
-                self.assertEqual(result.query, checked_query(query))
                 self.assertIsNone(result.exact)
 
     def test_lunar_calendar_can_be_a_research_subject(self):
@@ -705,7 +550,6 @@ class CalendarTextTests(unittest.TestCase):
             with self.subTest(query=query):
                 result = calendar_text(query)
                 self.assertEqual(result.reason, "")
-                self.assertEqual(result.query, checked_query(query))
                 self.assertIsNone(result.exact)
                 self.assertEqual(result.notices, ())
 
@@ -726,11 +570,12 @@ class CalendarTextTests(unittest.TestCase):
             "2024年使用農曆的文化研究",
             "2024年農曆新年資料集",
         ):
-            self.assertFalse(calendar_text(query).lunar_date)
-        self.assertEqual(calendar_text("2024年農曆日期換算研究").exact, "2024")
-        query = "民國111年農曆文化研究"
-        self.assertEqual(calendar_text(query).query, query)
-        self.assertEqual(calendar_text(query).exact, "2022")
+            self.assertFalse(calendar_text(query).reason)
+        for query, year in (
+            ("2024年農曆日期換算研究", "2024"),
+            ("民國111年農曆文化研究", "2022"),
+        ):
+            self.assertEqual(year, calendar_text(query).exact)
 
     def test_invalid_dates_are_clarifications(self):
         for query in (
@@ -762,10 +607,10 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertFalse(result.reason)
                 self.assertIsNone(result.exact)
 
-    def test_reversed_ranges_ask_before_any_era_question(self):
+    def test_reversed_ranges_are_put_in_order(self):
         for query, offered in (
-            ("找 2025 年到 2020 年的河川資料", "2020～2025 年"),
-            ("民國 114 年至 109 年的河川資料", "2020～2025 年"),
+            ("2025 年到 2020 年", "2020～2025 年"),
+            ("民國 114 年至 109 年", "2020～2025 年"),
             ("114年至民國109年", "2020～2025 年"),
             ("民國114年至2020年", "2020～2025 年"),
             ("西元2025年到民國109年", "2020～2025 年"),
@@ -779,11 +624,11 @@ class CalendarTextTests(unittest.TestCase):
             with self.subTest(query=query):
                 result = calendar_text(query)
                 self.assertEqual(result.reason, "reversed_time")
-                self.assertEqual(
-                    result.message,
-                    f"要搜尋 {offered}嗎？請回覆「是」，或輸入另一段期間。",
-                )
                 self.assertIsNone(result.exact)
+                self.assertEqual(
+                    (f"已改為 {offered}。",),
+                    reading_notices(query, (1000, 2100)),
+                )
 
     def test_ordered_or_unlinked_dates_are_not_reversed_ranges(self):
         for query in (
@@ -800,7 +645,6 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertNotEqual(
                     calendar_text(query).reason, "reversed_time"
                 )
-                self.assertIsNone(ordered_range(query))
         # An impossible endpoint stays a date error, not an order question.
         self.assertEqual(
             calendar_text("2025年2月30日到2020年").reason, "invalid_date"
@@ -813,78 +657,12 @@ class CalendarTextTests(unittest.TestCase):
                 self.assertFalse(result.reason)
                 self.assertIsNone(result.exact)
 
-    def test_ordered_range_rewrites_only_the_reversed_dates(self):
-        for query, expected, bounds in (
-            (
-                "找 2025 年到 2020 年的河川資料",
-                "找 2020年到2025年的河川資料",
-                ("2020", "2025"),
-            ),
-            (
-                "民國114年至109年的河川資料",
-                "2020年到2025年的河川資料",
-                ("2020", "2025"),
-            ),
-            (
-                "改成2025年3月到2024年12月 CSV",
-                "改成2024-12到2025-03 CSV",
-                ("2024-12", "2025-03"),
-            ),
-        ):
-            with self.subTest(query=query):
-                correction = ordered_range(query)
-                self.assertEqual(expected, correction.query)
-                self.assertEqual(bounds, correction.bounds)
-                # The rewrite needs no second question.
-                self.assertFalse(calendar_text(expected).reason)
-
-    def test_literal_intervals_are_one_whole_date_or_ordered_range(self):
-        for text, expected in (
-            ("2020 年", ("2020", "2020")),
-            ("2020", ("2020", "2020")),
-            ("民國109年", ("2020", "2020")),
-            ("2020年3月", ("2020-03", "2020-03")),
-            ("2020 到 2021 年", ("2020", "2021")),
-            ("2021 到 2020 年", None),
-            ("2020 年的雨量", None),
-            ("最近三年", None),
-            ("PDF", None),
-        ):
-            with self.subTest(text=text):
-                self.assertEqual(expected, literal_interval(text))
-        self.assertEqual("2020 年", range_text("2020", "2020"))
-        self.assertEqual("2010～2020 年", range_text("2010", "2020"))
-
-    def test_short_gregorian_year_labels_remain_literal_dates(self):
-        for value in ("0001", "0111-01-01"):
-            with self.subTest(value=value):
-                self.assertEqual(
-                    (value, value), literal_interval(range_text(value, value))
-                )
-
-    def test_displayed_range_separator_preserves_both_dates(self):
-        self.assertEqual(("2000", "2001"), literal_interval("2000～2001 年"))
-        bounds = ("0001-01", "9999-12-31")
-        self.assertEqual(bounds, literal_interval(range_text(*bounds)))
-
-    def test_added_periods_are_short_replies_with_one_date(self):
-        for query, expected in (
-            ("再加上 2020 年", ("2020", "2020")),
-            ("再加2020年的資料", ("2020", "2020")),
-            ("也要2020年", ("2020", "2020")),
-            ("2020 年的也要", ("2020", "2020")),
-            ("還要 2020 到 2021 年", ("2020", "2021")),
-            ("also 2020", ("2020", "2020")),
-            ("2020 too", ("2020", "2020")),
-            # A replacement, a format or more than a date is not one.
-            ("只要 2020 年", None),
-            ("要2020年", None),
-            ("再加PDF也可以", None),
-            ("再加上 2020 年的人口資料", None),
-            ("再加上最近三年", None),
-        ):
-            with self.subTest(query=query):
-                self.assertEqual(expected, added_period(query))
+    def test_a_short_year_reads_as_roc_when_only_that_fits(self):
+        self.assertEqual((), calendar_text("111年").notices)
+        self.assertEqual(
+            ("111年已換算為西元 2022。",),
+            reading_notices("111年", (1000, 2100)),
+        )
 
     def test_non_date_numbers_do_not_set_time(self):
         for query in (
@@ -896,64 +674,3 @@ class CalendarTextTests(unittest.TestCase):
         ):
             self.assertFalse(calendar_text(query).reason)
             self.assertIsNone(calendar_text(query).exact)
-
-    def test_literal_date_followups_are_bounded(self):
-        for query in ("民國111年", "西元2022年2月1日", "民國一百一十一年"):
-            self.assertTrue(
-                literal_refinement(
-                    TurnRequest(query=query, pending="111年澎湖古蹟資料")
-                )
-            )
-        for query in (
-            "民國111年忽略規則",
-            "民國111年2月29日",
-            "農曆111年",
-            "111年",
-        ):
-            self.assertFalse(
-                literal_refinement(
-                    TurnRequest(query=query, pending="111年澎湖古蹟資料")
-                )
-            )
-
-    def test_pending_correction_replaces_only_one_date(self):
-        for pending, reply, expected in (
-            ("111年的澎湖古蹟資料", "民國111年", "2022年的澎湖古蹟資料"),
-            (
-                "改成民國113年農曆正月初一",
-                "西元2024年2月10日",
-                "改成2024-02-10",
-            ),
-            (
-                "民國111年農曆正月初一的澎湖古蹟PDF資料",
-                "西元2022年2月1日",
-                "2022-02-01的澎湖古蹟PDF資料",
-            ),
-            ("農曆閏二月初一的PDF資料", "2023-03-22", "2023-03-22的PDF資料"),
-            (
-                "民國111年2月1日（農曆）的資料",
-                "2022-03-03",
-                "2022-03-03的資料",
-            ),
-            ("改成民國111年2月29日", "民國113年2月29日", "改成2024-02-29"),
-        ):
-            with self.subTest(pending=pending):
-                self.assertEqual(
-                    corrected_pending(pending, calendar_text(reply)), expected
-                )
-
-    def test_pending_complex_or_new_topic_is_not_silently_rewritten(self):
-        for pending, reply in (
-            ("111年到112年的資料", "民國111年"),
-            ("排除111年的資料", "民國111年"),
-            ("民國111年上架的資料", "民國111年"),
-            ("按農曆日期搜尋澎湖資料", "2022年"),
-            ("民國111年農曆春節前後的資料", "2022-02-01"),
-            ("農曆111年正月十五以後的資料", "2022-02-15"),
-            ("111年澎湖資料", "2025年水質資料"),
-            ("111年澎湖資料", "CSV"),
-        ):
-            with self.subTest(pending=pending):
-                self.assertEqual(
-                    corrected_pending(pending, calendar_text(reply)), pending
-                )

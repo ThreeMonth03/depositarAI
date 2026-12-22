@@ -225,7 +225,7 @@ class ConversationBoundaryTests(unittest.TestCase):
         calls = self.fixture.backend.calls
         self.assertEqual(
             [c[0] for c in calls],
-            ["scope", "conversation_plan", "conversation_plan", "retrieve"],
+            ["scope", "conversation_plan", "retrieve"],
         )
         self.assertEqual({}, calls[-1][1]["conditions"])
 

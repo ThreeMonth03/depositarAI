@@ -3,7 +3,8 @@
 import asyncio
 from unittest.mock import patch
 
-from search.api.conversation.engine import TURN_DEADLINE_S, ConversationEngine
+from search.api.conversation.context import TURN_DEADLINE_S
+from search.api.conversation.engine import ConversationEngine
 from search.api.conversation.wire_types import TurnRequest
 from search.api.shared.admission import Busy
 from tests.support.conversation_http import ConversationHTTPCase
@@ -31,7 +32,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 21)
+        self.assertEqual(version["conversation_contract_version"], 22)
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"

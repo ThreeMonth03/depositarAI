@@ -32,13 +32,12 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
 
     def test_overview_question_wording_does_not_change_search(self):
-        topic = "北溪 河深"
-        self.backend.plan = {**PLAN, "topic": topic}
-        for query, expected in (
-            ("北溪有多深？", topic),
+        for query, topic in (
+            ("北溪有多深？", "北溪 河深"),
             ("How deep is North Creek?", "deep North Creek"),
         ):
             with self.subTest(query=query):
+                self.backend.plan = {**PLAN, "topic": topic}
                 self.backend.calls.clear()
                 value = self.send(query=query).json()
                 self.assertEqual(
@@ -48,5 +47,4 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertEqual(
                     TurnRequest(query=query).query, calls["scope"]["query"]
                 )
-                self.assertFalse(calls["conversation_plan"]["value_question"])
-                self.assertEqual(expected, calls["retrieve"]["query"])
+                self.assertEqual(topic, calls["retrieve"]["query"])

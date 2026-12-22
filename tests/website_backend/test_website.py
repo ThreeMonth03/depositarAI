@@ -28,11 +28,11 @@ from search import eligibility
 from search.api.conversation.app import create_app as create_api
 from search.api.conversation.condition_edits import ConditionEditRequest
 from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.planner_models import ClarificationOptions
 from search.api.conversation.public_replies import MESSAGES, OverviewResponse
+from search.api.conversation.turn.ask import planner_request, read_reply
+from search.api.conversation.turn.mentions import read_mentions
 from search.api.conversation.turn_replies import (
     TRACE_ONLY,
-    BrowserTurnResponse,
     TurnResponse,
 )
 from search.api.conversation.wire_types import SearchState, TurnRequest
@@ -47,7 +47,6 @@ from search.api.shared.admission import Busy, FairQueue, ScoreSession
 from search.api.shared.backend import MAX_WORKER_BYTES, LocalBackend
 from search.api.shared.config import Settings
 from search.operations.shared.paths import repository_root
-from search.planning.contract import checked_query
 from search.reranker.contract import rank_scores
 from search.web import site_notice
 from search.web.app import WebBoundary, create_app
@@ -71,7 +70,6 @@ from tests.support.dataset_fixtures import (
     browse_bundle,
     condition_document,
     formats,
-    include,
     report,
     result,
 )
@@ -88,10 +86,11 @@ from tests.support.web_support import (
     SETTINGS as SETTINGS,
 )
 from tests.support.web_support import (
-    FakeUpstream as FakeUpstream,
+    BrowserTurnResponse,
+    plain_search,
 )
 from tests.support.web_support import (
-    plain_search,
+    FakeUpstream as FakeUpstream,
 )
 
 
@@ -531,10 +530,7 @@ class WebHTTPTests(unittest.TestCase):
             first = self.turn(query="河岸植物清冊")
             self.assertEqual(200, first.status_code)
             self.assertNotIn("previous_dataset_ids", calls[0])
-            backend.plan = {
-                "action": "ask_about_identified_record",
-                "record_rank": 2,
-            }
+            backend.plan = {"kind": "record_question", "record": 2}
             self.headers["X-Search-Turn"] = "1:" + "a" * 32
             second = self.turn(query="Is the second record CSV?", version=1)
             reply = second.json()["result"]
@@ -567,7 +563,7 @@ class WebHTTPTests(unittest.TestCase):
 
     def test_unsupported_notice_and_kept_conditions_reach_the_browser(self):
         backend = ConversationFixture()
-        backend.plan = {**PLAN, "topic": "河岸護欄", "formats": include("CSV")}
+        backend.plan = {**PLAN, "topic": "河岸護欄"}
         engine = ConversationEngine(
             Settings(
                 "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
@@ -583,12 +579,7 @@ class WebHTTPTests(unittest.TestCase):
         limit = "檔案大小小於 36 MB"
         with patch.object(self.upstream, "turn", side_effect=run):
             first = self.turn(query="找 2018 年河岸護欄 CSV")
-            backend.plan = {
-                **PLAN,
-                "action": "clarify",
-                "topic": None,
-                "reason": "unsupported_condition",
-            }
+            backend.plan = {"kind": "refine", "topic": None}
             second = self.turn(query=f"{limit}，保留年份", version=1)
         self.assertEqual(200, first.status_code, first.text)
         self.assertEqual(200, second.status_code, second.text)
@@ -611,6 +602,7 @@ class WebHTTPTests(unittest.TestCase):
 
     def test_file_row_reply_keeps_the_last_successful_search_in_session(self):
         backend = ConversationFixture()
+        backend.plan = {"kind": "new_search", "topic": "海流觀測"}
         engine = ConversationEngine(
             Settings(
                 "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
@@ -623,11 +615,45 @@ class WebHTTPTests(unittest.TestCase):
                 TurnRequest.model_validate(payload), "test"
             )
 
-        with patch.object(self.upstream, "turn", side_effect=run):
+        file = {
+            "id": IDS[2],
+            "name": "海流觀測",
+            "format": "CSV",
+            "description": "",
+            "url": "https://example.test/currents.csv",
+            "size": 590,
+            "created": "2025-12-04",
+            "last_modified": "2025-12-06",
+        }
+        rows = [result(index, 1.0) for index in range(1, 4)]
+        titles = SimpleNamespace(
+            documents=rows,
+            condition_metadata={
+                row["dataset_id"]: {"title": row["title"]} for row in rows
+            },
+        )
+        with (
+            patch.object(self.upstream, "turn", side_effect=run),
+            patch(
+                "search.api.conversation.catalog_answers.sealed_bundle",
+                return_value=titles,
+            ),
+            patch(
+                "search.api.conversation.catalog_answers.catalog_display_metadata",
+                return_value={
+                    row["dataset_id"]: {"resources": [file]} for row in rows
+                },
+            ),
+        ):
             first = self.turn(query="找海流觀測資料").json()["result"]
             previous_search = self.store.get(self.token).retrieval_text
             backend.calls.clear()
-            backend.plan = {"action": "needs_file_contents", "record_rank": 1}
+            backend.plan = {"kind": "record_question", "record": 1}
+            backend.catalog_answer = {
+                "status": "needs_file_contents",
+                "citations": [],
+                "order": "as_selected",
+            }
             second = self.turn(query="顯示這份 CSV 的 30 到 40 列", version=1)
         self.assertEqual(200, second.status_code, second.text)
         value = second.json()["result"]
@@ -637,7 +663,8 @@ class WebHTTPTests(unittest.TestCase):
         )
         self.assertIsNone(value["search"])
         self.assertEqual(
-            ["scope", "conversation_plan"], [op for op, *_ in backend.calls]
+            ["scope", "conversation_plan", "conversation_catalog_answer"],
+            [op for op, *_ in backend.calls],
         )
         session = self.store.get(self.token)
         self.assertTrue(session.has_previous_results)
@@ -845,43 +872,26 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(self.turn().json()["version"], 1)
         self.assertEqual(len(self.upstream.calls), 2)
 
-    def test_condition_choice_uses_a_server_issued_pair_in_one_turn(self):
+    def test_mixed_years_and_formats_get_a_notice_without_choices(self):
         backend = self.use_conversation_engine()
-        response = self.turn(query="同時查 2023 年的 PDF 和 2024 年的 CSV")
+        backend.plan = {"kind": "new_search", "topic": "水質"}
+        response = self.turn(
+            query="同時查 2023 年的水質 PDF 和 2024 年的水質 CSV"
+        )
         self.assertEqual(200, response.status_code, response.text)
-        self.assertNotIn("condition_choices", response.json()["result"])
-        self.assertNotIn("retrieval_text", response.json()["result"])
-        tools = response.json()["condition_tools"]
+        value = response.json()
+        self.assertEqual([], value["condition_tools"]["choices"])
+        self.assertIsNone(value["result"]["state"]["time"])
         self.assertEqual(
-            ["只看 2023 年 PDF", "只看 2024 年 CSV"],
-            [choice["label"] for choice in tools["choices"]],
+            formats(["PDF", "CSV"]), value["result"]["state"]["formats"]
         )
-        first, second = tools["choices"]
-        backend.calls.clear()
-        self.assert_edit_error(
-            {"op": "choose", "id": tools["ids"]["time"]},
-            "invalid_condition_id",
-        )
-        self.assert_edit_error(
-            {"op": "choose", "id": first["id"], "value": {"year": 2024}},
-            "invalid_condition_edit",
-        )
-        chosen = self.edit({"op": "choose", "id": second["id"]})
-        self.assertEqual(200, chosen.status_code, chosen.text)
-        result = chosen.json()["result"]
         self.assertEqual(
-            {"start": "2024", "end": "2024"}, result["state"]["time"]
+            ["未套用的條件：2023 年、2024 年。"],
+            [notice["text"] for notice in value["result"]["notices"]],
         )
-        self.assertEqual(formats(["CSV"]), result["state"]["formats"])
         self.assert_edit_error(
-            {"op": "choose", "id": first["id"]},
-            "invalid_condition_id",
-            version=2,
+            {"op": "choose", "id": "a" * 64}, "invalid_condition_edit"
         )
-        calls = [op for op, _, _ in backend.calls]
-        self.assertEqual(1, calls.count("retrieve"))
-        self.assertNotIn("scope", calls)
-        self.assertNotIn("conversation_plan", calls)
 
     def test_condition_edit_does_not_accept_client_state_or_arbitrary_values(
         self,
@@ -948,6 +958,7 @@ class WebHTTPTests(unittest.TestCase):
     def test_bare_time_browses_in_the_browser(self):
         backend = self.use_conversation_engine()
         backend.scope = {"decision": "out_of_scope"}
+        backend.plan = {"kind": "new_search", "topic": None}
         with patch(
             "search.api.conversation.periods.sealed_bundle",
             return_value=browse_bundle(),
@@ -963,10 +974,11 @@ class WebHTTPTests(unittest.TestCase):
             "2025-12-31", reply.search.applied_conditions.time.end
         )
         self.assertEqual(reply.state, self.store.get(self.token).state)
-        self.assertIsNone(self.store.get(self.token).pending)
-        self.assertEqual(["scope"], [op for op, _, _ in backend.calls])
+        self.assertEqual(
+            ["scope", "conversation_plan"], [op for op, _, _ in backend.calls]
+        )
 
-    def test_browse_followup_retrieves_the_literal_topic_and_keeps_pdf(self):
+    def test_a_subject_after_browsing_keeps_the_conditions(self):
         backend = self.use_conversation_engine()
         self.enterContext(
             patch(
@@ -974,46 +986,20 @@ class WebHTTPTests(unittest.TestCase):
                 return_value=browse_bundle(),
             )
         )
-        first = self.reference_turn("PDF only", 0)
-        self.assertTrue(first.state.browse)
-        backend.plan = {**PLAN, "action": "refine", "topic": None}
-        backend.calls.clear()
-        second = self.reference_turn("河口沙脊位移", 1)
-        self.assertFalse(second.state.browse)
-        self.assertEqual("河口沙脊位移", second.state.topic)
-        self.assertEqual(first.state.formats, second.state.formats)
-        self.assertEqual([], second.notices)
-        self.assertIsNone(self.store.get(self.token).pending)
-        (payload,) = [p for op, p, _ in backend.calls if op == "retrieve"]
-        self.assertEqual("河口沙脊位移", payload["query"])
-        self.assertEqual(formats(["PDF"]), payload["conditions"]["formats"])
-
-    def test_browse_topic_searches_despite_planner_choices(self):
-        backend = self.use_conversation_engine()
-        self.enterContext(
-            patch(
-                "search.api.conversation.periods.sealed_bundle",
-                return_value=browse_bundle(),
-            )
-        )
+        backend.plan = {"kind": "new_search", "topic": None}
         first = self.reference_turn("PDF、2020 年", 0)
         self.assertTrue(first.state.browse)
-        backend.plan = {
-            **PLAN,
-            "action": "clarify",
-            "topic": None,
-            "reason": "missing_topic",
-            "clarification": {"options": ["道路速度", "門牌異動"]},
-        }
+        topic = "外海湧浪紀錄"
+        backend.plan = {"kind": "refine", "topic": topic}
         backend.calls.clear()
-        second = self.reference_turn("外海湧浪紀錄", 1)
+        second = self.reference_turn(topic, 1)
         self.assertFalse(second.state.browse)
-        self.assertEqual("外海湧浪紀錄", second.state.topic)
+        self.assertEqual(topic, second.state.topic)
         self.assertEqual(first.state.formats, second.state.formats)
         self.assertEqual(first.state.time, second.state.time)
-        self.assertIsNone(self.store.get(self.token).pending)
+        self.assertEqual([], second.notices)
         (payload,) = [p for op, p, _ in backend.calls if op == "retrieve"]
-        self.assertEqual("外海湧浪紀錄", payload["query"])
+        self.assertEqual(topic, payload["query"])
         self.assertEqual(formats(["PDF"]), payload["conditions"]["formats"])
         self.assertEqual(
             {"start": "2020-01-01", "end": "2020-12-31"},
@@ -1027,6 +1013,7 @@ class WebHTTPTests(unittest.TestCase):
             with self.subTest(verdict=verdict):
                 backend.scope = {"decision": "search"}
                 original = self.start_reference_session(backend, "CSV")
+                backend.plan = {"kind": "refine", "topic": None}
                 backend.calls.clear()
                 backend.scope = {"decision": verdict}
                 if verdict == "unsafe":
@@ -1044,7 +1031,7 @@ class WebHTTPTests(unittest.TestCase):
     def test_shown_results_coverage_edit_applies_trailing_file_exclusion(self):
         backend = self.use_conversation_engine()
         original = self.start_reference_session(backend, "CSV")
-        backend.plan = {**PLAN, "topic": "山坡地崩塌", "formats": "clear"}
+        backend.plan = {"kind": "refine", "topic": None}
         backend.calls.clear()
         self.assert_shown_coverage_edit(
             backend,
@@ -1061,11 +1048,7 @@ class WebHTTPTests(unittest.TestCase):
         ):
             with self.subTest(tail=tail):
                 original = self.start_reference_session(backend, "CSV")
-                backend.plan = {
-                    **PLAN,
-                    "topic": "山坡地崩塌",
-                    "formats": "clear",
-                }
+                backend.plan = {"kind": "refine", "topic": None}
                 backend.calls.clear()
                 reply = self.reference_turn(
                     f"Change the date range to October 2024 through 2017 "
@@ -1107,7 +1090,6 @@ class WebHTTPTests(unittest.TestCase):
         )
         self.assertEqual(bounds, applied.time.model_dump(include=set(bounds)))
         self.assertEqual(["已改為 2017 年～2024 年 10 月。"], result.notices)
-        self.assertIsNone(self.store.get(self.token).pending)
         (payload,) = [p for op, p, _ in backend.calls if op == "retrieve"]
         self.assertEqual(original.topic, payload["query"])
         self.assertEqual(bounds, payload["conditions"]["time"])
@@ -1116,7 +1098,7 @@ class WebHTTPTests(unittest.TestCase):
     def test_search_anyway_reuses_only_the_refused_query(self):
         backend = self.use_conversation_engine()
         backend.scope = {"decision": "out_of_scope"}
-        backend.plan = {**PLAN, "topic": "潮位觀測", "formats": include("CSV")}
+        backend.plan = {**PLAN, "topic": "潮位觀測"}
         query = "找潮位觀測,只要 CSV"
         first = self.turn(query=query)
         self.assertEqual(200, first.status_code, first.text)
@@ -1131,7 +1113,9 @@ class WebHTTPTests(unittest.TestCase):
                     query=other, version=1, search_anyway=token
                 )
                 self.assertEqual(422, refused.status_code, refused.text)
-        self.assertEqual(["scope"], [op for op, _, _ in backend.calls])
+        self.assertEqual(
+            ["scope", "conversation_plan"], [op for op, _, _ in backend.calls]
+        )
 
         forced = self.turn(query=query, version=1, search_anyway=token)
         self.assertEqual(200, forced.status_code, forced.text)
@@ -1214,12 +1198,7 @@ class WebHTTPTests(unittest.TestCase):
         backend.scope = {"decision": "out_of_scope"}
         query = "初任薪資"
         token = self.turn(query=query).json()["result"]["search_anyway"]
-        backend.plan = {
-            **PLAN,
-            "action": "reject",
-            "topic": None,
-            "reason": "unsafe",
-        }
+        backend.plan = {"kind": "unsafe", "topic": query}
         forced = self.turn(query=query, version=1, search_anyway=token)
         self.assertEqual(200, forced.status_code, forced.text)
         self.assertEqual(
@@ -1254,383 +1233,16 @@ class WebHTTPTests(unittest.TestCase):
         self.assertFalse(item.busy)
         self.assertEqual(item.state.topic, "")
 
-    def test_clarification_keeps_one_pending_query(self):
-        self.upstream.status = "clarification_required"
-        self.turn(query="最近的水質")
-        self.turn(query="請再說一次", version=1)
-        item = self.store.get(self.token)
-        self.assertEqual(item.pending, "最近的水質")
-        self.assertEqual(item.state.topic, "")
-        self.upstream.status = "ok"
-        self.turn(query="2025年", version=2)
-        self.assertIsNone(item.pending)
-
     def test_excess_format_mentions_are_omitted_and_not_stored(self):
         backend = self.use_conversation_engine()
         original = self.start_reference_session(backend, "JSON")
         backend.calls.clear()
         reply = self.reference_turn("列出河川資料。" + "PDF。" * 33, 1)
         self.assertEqual(original, reply.state)
-        self.assertIn("檔案格式條件過多，未套用。", reply.notices)
-        self.assertIsNone(self.store.get(self.token).pending)
-        self.assertNotIn(
-            "conversation_plan", [op for op, _, _ in backend.calls]
-        )
-        backend.plan = {**PLAN, "topic": "河川水質", "formats": include("PDF")}
+        self.assertIn("PDF", "".join(reply.notices))
+        backend.plan = {**PLAN, "topic": "河川水質"}
         reply = self.reference_turn("找河川水質 PDF 資料", 2)
         self.assertEqual(["PDF"], reply.state.formats.include)
-
-    def test_new_grounded_choices_replace_the_pending_question(self):
-        backend = self.use_conversation_engine()
-        clarify = {**PLAN, "action": "clarify", "topic": None}
-        backend.plan = {
-            **clarify,
-            "reason": "ambiguous_time",
-            "clarification": "month",
-        }
-        old = "最近的資料"
-        item = self.store.get(self.token)
-        item.pending, item.version = old, 1
-
-        new = "漁船保險或海藻養殖,等我先挑"
-        backend.plan = {
-            **clarify,
-            "reason": "missing_topic",
-            "clarification": {"options": ["漁船保險", "海藻養殖"]},
-        }
-        result = self.reference_turn(new, 1, "clarification_required")
-        self.assertIn("「漁船保險」、「海藻養殖」", result.message)
-        self.assertEqual(new, self.store.get(self.token).pending)
-
-        backend.plan = {**PLAN, "topic": "海藻養殖"}
-        result = self.reference_turn("後者", 2)
-        self.assertEqual("海藻養殖", result.state.topic)
-        planner = [
-            p for op, p, _ in backend.calls if op == "conversation_plan"
-        ]
-        self.assertEqual("海藻養殖", planner[-1]["query"])
-        self.assertIsNone(planner[-1]["pending"])
-        retrieved = [p for op, p, _ in backend.calls if op == "retrieve"]
-        self.assertEqual("海藻養殖", retrieved[-1]["query"])
-        self.assertIsNone(self.store.get(self.token).pending)
-
-    def offer_paraphrased_directions(self, backend, version=0):
-        source = "想比較港區的車流和人流，先問我從哪一類查起"
-        options = ["道路交通量", "行人通行量"]
-        backend.plan = {
-            **PLAN,
-            "action": "clarify",
-            "topic": None,
-            "reason": "missing_topic",
-            "clarification": {"options": options},
-        }
-        result = self.reference_turn(source, version, "clarification_required")
-        self.assertIn("「道路交通量」、「行人通行量」", result.message)
-        return source, options
-
-    def test_displayed_directions_resolve_ordinal_and_named_replies(self):
-        backend = self.use_conversation_engine()
-        for answer in ("第 2 個", "行人通行量"):
-            with self.subTest(answer=answer):
-                original = self.start_reference_session(backend, "CSV")
-                source, options = self.offer_paraphrased_directions(
-                    backend, version=1
-                )
-                item = self.store.get(self.token)
-                self.assertEqual(
-                    ClarificationOptions(options=options), item.pending_choice
-                )
-                self.assertEqual(checked_query(source), item.pending)
-
-                backend.plan = {
-                    **PLAN,
-                    "action": "refine",
-                    "topic": "行人通行量",
-                }
-                reply = self.reference_turn(answer, 2)
-                sent = self.upstream.calls[-1]
-                self.assertEqual(options[1], sent["query"])
-                self.assertEqual(checked_query(source), sent["pending"])
-                self.assertEqual(original.model_dump(), sent["state"])
-                self.assertEqual(options[1], reply.state.topic)
-                self.assertEqual(original.time, reply.state.time)
-                self.assertEqual(original.formats, reply.state.formats)
-                self.assertIsNone(item.pending_choice)
-
-    def test_repeated_displayed_directions_search_the_selected_label(self):
-        backend = self.use_conversation_engine()
-        original = self.start_reference_session(backend, "CSV")
-        source, options = self.offer_paraphrased_directions(backend, version=1)
-        backend.calls.clear()
-        reply = self.reference_turn("第一個", 2)
-        sent = self.upstream.calls[-1]
-        self.assertEqual(options[0], sent["query"])
-        self.assertEqual(checked_query(source), sent["pending"])
-        self.assertEqual(options[0], reply.state.topic)
-        self.assertEqual(original.time, reply.state.time)
-        self.assertEqual(original.formats, reply.state.formats)
-        operations = [op for op, _, _ in backend.calls]
-        self.assertEqual(1, operations.count("conversation_plan"))
-        self.assertEqual(1, operations.count("retrieve"))
-        self.assertIsNone(self.store.get(self.token).pending_choice)
-
-    def test_initial_direction_list_searches_the_literal_subject(self):
-        backend = self.use_conversation_engine()
-        backend.plan = {
-            **PLAN,
-            "action": "clarify",
-            "topic": None,
-            "reason": "missing_topic",
-            "clarification": {"options": ["道路交通量", "道路維修"]},
-        }
-        reply = self.reference_turn("道路交通量", 0)
-        self.assertEqual("道路交通量", reply.state.topic)
-        self.assertIsNotNone(reply.search)
-        self.assertIsNone(self.store.get(self.token).pending_choice)
-        self.assertIn("retrieve", [op for op, _, _ in backend.calls])
-
-    def test_new_search_clears_legacy_displayed_directions(self):
-        backend = self.use_conversation_engine()
-        self.offer_paraphrased_directions(backend)
-        backend.plan = {**PLAN, "topic": "魚塭水溫"}
-        reply = self.reference_turn("改找魚塭水溫，還沒決定月份", 1)
-        item = self.store.get(self.token)
-        self.assertIsNone(item.pending)
-        self.assertIsNone(item.pending_choice)
-        self.assert_reference_does_not_guess(backend, "第一個", 2, reply.state)
-
-    def test_displayed_literal_topics_without_a_closed_edit_can_be_chosen(
-        self,
-    ):
-        backend = self.use_conversation_engine()
-        query = "想看醫療院所或公園設施，先問我是哪一種"
-        backend.plan = {
-            **PLAN,
-            "action": "clarify",
-            "topic": None,
-            "reason": "missing_topic",
-            "clarification": {"options": ["醫療院所", "公園設施"]},
-        }
-        self.reference_turn(query, 0, "clarification_required")
-        backend.plan = {**PLAN, "topic": "公園設施"}
-        reply = self.reference_turn("第二個", 1)
-        self.assertEqual("公園設施", reply.state.topic)
-        self.assertEqual("公園設施", self.upstream.calls[-1]["query"])
-        self.assertEqual(
-            checked_query(query), self.upstream.calls[-1]["pending"]
-        )
-
-    def test_ordinal_answer_grounds_only_the_selected_format(self):
-        backend = self.use_conversation_engine()
-        original = self.start_reference_session(backend, "CSV")
-        backend.plan = {
-            **PLAN,
-            "action": "clarify",
-            "topic": None,
-            "reason": "missing_topic",
-            "clarification": {"options": ["JSON", "PDF"]},
-        }
-        self.reference_turn(
-            "格式換成 JSON 或 PDF，讓我選", 1, "clarification_required"
-        )
-        self.assert_reference_does_not_guess(backend, "第六個", 2, original)
-        backend.calls.clear()
-        backend.plan = {
-            **PLAN,
-            "action": "refine",
-            "topic": None,
-            "formats": include("PDF"),
-        }
-        reply = self.reference_turn("改成 PDF", 3)
-        self.assertEqual(
-            formats(["PDF"], exclude=["ZIP"]), reply.state.formats.model_dump()
-        )
-        self.assertEqual(original.time, reply.state.time)
-        retrieval = next(p for op, p, _ in backend.calls if op == "retrieve")
-        self.assertEqual(
-            ["PDF"], retrieval["conditions"]["formats"]["include"]
-        )
-        self.assertIsNone(self.store.get(self.token).pending_choice)
-
-    def test_ordinal_answer_searches_the_pending_request_subject(self):
-        backend = self.use_conversation_engine()
-        for reply_text, previous in (("後者", False), ("第二個", True)):
-            with self.subTest(reply_text=reply_text):
-                version = 0
-                if previous:
-                    self.start_reference_session(backend, "CSV")
-                    version = 1
-                backend.plan = {
-                    **PLAN,
-                    "action": "clarify",
-                    "topic": None,
-                    "reason": "missing_topic",
-                    "clarification": {"options": ["XLSX", "PDF"]},
-                }
-                self.reference_turn(
-                    "找橋樑載重，XLSX 或 PDF，讓我選",
-                    version,
-                    "clarification_required",
-                )
-                backend.calls.clear()
-                self.assert_pending_subject_choice(
-                    backend, reply_text, version
-                )
-
-    def test_named_and_ordinal_answers_resume_an_explicit_format_choice(self):
-        backend = self.use_conversation_engine()
-        for text, previous in (
-            ("PDF", False),
-            ("PDF", True),
-            ("後者", False),
-            ("後者", True),
-            ("第二個", False),
-            ("第二個", True),
-        ):
-            with self.subTest(text=text, previous=previous):
-                if previous:
-                    self.start_reference_session(backend, "CSV")
-                else:
-                    self.token = self.client.post(
-                        "/api/session", json={}, headers={"Origin": ORIGIN}
-                    ).json()["token"]
-                    self.headers["Authorization"] = "Bearer " + self.token
-                self.assert_explicit_format_choice(backend, text, previous)
-
-    def assert_explicit_format_choice(self, backend, text, previous):
-        item = self.store.get(self.token)
-        query = (
-            "查鳥類繫放;檔案格式從 XLSX 還是 PDF 裡挑一種"
-            if previous
-            else "找鳥類繫放,格式先在 XLSX 或 PDF 中選一個"
-        )
-        version = item.version
-        backend.plan = {
-            **PLAN,
-            "action": "clarify",
-            "topic": None,
-            "reason": "missing_topic",
-            "clarification": {"options": ["XLSX", "PDF"]},
-        }
-        item.pending = checked_query(query)
-        item.pending_choice = ClarificationOptions(options=["XLSX", "PDF"])
-        item.version += 1
-
-        backend.plan = {**PLAN, "topic": "鳥類繫放"}
-        backend.calls.clear()
-        reply = self.reference_turn(text, version + 1)
-        self.assertEqual("鳥類繫放", reply.state.topic)
-        self.assertIsNone(reply.state.time)
-        self.assertEqual(formats(["PDF"]), reply.state.formats.model_dump())
-        payload = next(p for op, p, _ in backend.calls if op == "retrieve")
-        self.assertEqual("鳥類繫放", payload["query"])
-        self.assertEqual(formats(["PDF"]), payload["conditions"]["formats"])
-        self.assertIsNone(item.pending_choice)
-
-    def test_concrete_year_replies_work_with_a_legacy_pending_question(self):
-        backend = self.use_conversation_engine()
-        for first, second, answer, year in (
-            ("2020 年", "2022 年", "2022 年", "2022"),
-            ("西元 2023 年", "西元 2024 年", "西元 2023 年", "2023"),
-            ("2017 年度", "2018 年度", "2018 年度", "2018"),
-            ("二〇一九年", "二〇二〇年", "二〇一九年", "2019"),
-        ):
-            with self.subTest(answer=answer):
-                original = self.start_reference_session(backend, "CSV")
-                question = f"要 {first} 還是 {second} 的資料？"
-                backend.plan = {
-                    **PLAN,
-                    "action": "clarify",
-                    "topic": None,
-                    "reason": "missing_topic",
-                    "clarification": {"options": [first, second]},
-                }
-                item = self.store.get(self.token)
-                item.pending = checked_query(question)
-                item.version = 2
-                item.pending_choice = ClarificationOptions(
-                    options=[first, second]
-                )
-                backend.calls.clear()
-                bounds = {"start": year, "end": year}
-                backend.plan = {
-                    **PLAN,
-                    "action": "refine",
-                    "topic": None,
-                    "time_op": "set",
-                    "time": bounds,
-                }
-                reply = self.reference_turn(answer, 2)
-                self.assertEqual(original.topic, reply.state.topic)
-                self.assertEqual(original.formats, reply.state.formats)
-                self.assertEqual(bounds, reply.state.time.model_dump())
-                self.assertEqual(answer, self.upstream.calls[-1]["query"])
-                planner = next(
-                    data
-                    for op, data, _ in backend.calls
-                    if op == "conversation_plan"
-                )
-                self.assertEqual(checked_query(question), planner["pending"])
-                retrieval = next(
-                    data for op, data, _ in backend.calls if op == "retrieve"
-                )
-                self.assertEqual(
-                    {"start": f"{year}-01-01", "end": f"{year}-12-31"},
-                    retrieval["conditions"]["time"],
-                )
-
-    def test_ordinal_reply_reasks_when_saved_option_order_disagrees(self):
-        backend = self.use_conversation_engine()
-        item = self.store.get(self.token)
-        item.pending = "找飛行路徑,檔案格式從 PDF 或 CSV 裡挑一種"
-        item.pending_choice = ClarificationOptions(options=["CSV", "PDF"])
-        self.assert_reference_does_not_guess(
-            backend, "第二個", 0, SearchState()
-        )
-        self.assertIsNone(self.upstream.calls[-1]["pending"])
-
-    def assert_pending_subject_choice(self, backend, reply_text, version):
-        backend.plan = {
-            **PLAN,
-            "action": "refine",
-            "topic": None,
-            "formats": include("PDF"),
-        }
-        result = self.reference_turn(reply_text, version + 1)
-        self.assertEqual("橋樑載重", result.state.topic)
-        plans = [p for op, p, _ in backend.calls if op == "conversation_plan"]
-        self.assertIn("橋樑載重", plans[-1]["query"])
-        self.assertIn("PDF", plans[-1]["query"])
-        self.assertNotIn(
-            "XLSX", str(plans[-1]["pending"]) + plans[-1]["query"]
-        )
-        retrieved = [p for op, p, _ in backend.calls if op == "retrieve"]
-        self.assertEqual(["橋樑載重"], [p["query"] for p in retrieved])
-        self.assertEqual(
-            formats(["PDF"], exclude=["ZIP"] if version else []),
-            retrieved[-1]["conditions"]["formats"],
-        )
-
-    def test_unsupported_option_reply_reasks_without_retrieval(self):
-        backend = self.use_conversation_engine()
-        original = self.start_reference_session(backend, "CSV")
-        backend.plan = {
-            **PLAN,
-            "action": "clarify",
-            "topic": None,
-            "reason": "missing_topic",
-            "clarification": {"options": ["軌道檢查 PDF", "路面磨耗 CSV"]},
-        }
-        query = "請先讓我選軌道檢查 PDF 或路面磨耗 CSV"
-        self.reference_turn(query, 1, "clarification_required")
-        backend.plan = {
-            **PLAN,
-            "action": "refine",
-            "topic": None,
-            "formats": include("CSV"),
-        }
-        self.assert_reference_does_not_guess(backend, "後者", 2, original)
-        self.assertIsNone(self.store.get(self.token).pending)
 
     def use_conversation_engine(self):
         clock = patch(
@@ -1670,23 +1282,7 @@ class WebHTTPTests(unittest.TestCase):
         self.headers["Authorization"] = "Bearer " + self.token
         topic = "coastal erosion"
         preference = f"prefer:{10002}"
-        quote = {"source": "turn", "text": topic}
-        backend.plan = {
-            **PLAN,
-            "topic": topic,
-            "decisions": {
-                "subject": {"operation": "set", **quote},
-                "time": {"operation": "clear", **quote},
-                "format": {"operation": "clear", **quote},
-                "place": {
-                    "operation": "set",
-                    "source": "turn",
-                    "text": "Yilan County",
-                    "reference": "named",
-                    "role": "preference",
-                },
-            },
-        }
+        backend.plan = {**PLAN, "topic": topic}
         first = self.reference_turn("Find Yilan County coastal erosion", 0)
         self.assertEqual(preference, first.state.place)
         self.assertEqual(preference, first.search.applied_conditions.place)
@@ -1697,6 +1293,7 @@ class WebHTTPTests(unittest.TestCase):
                 for card in first.search.cards
             )
         )
+        backend.plan = {"kind": "refine", "topic": None}
         second = self.reference_turn("只要 CSV", 1)
         self.assertEqual(preference, second.state.place)
         self.assertEqual(preference, second.search.applied_conditions.place)
@@ -1716,7 +1313,6 @@ class WebHTTPTests(unittest.TestCase):
     def test_catalog_followups_preserve_toolbar_conditions(self):
         backend = self.use_conversation_engine()
         original = self.start_reference_session(backend, "CSV")
-        refine = {**PLAN, "action": "refine", "topic": None}
         vocab = {
             "publisher": frozenset({"海岸研究中心"}),
             "data_type": frozenset({"影像"}),
@@ -1741,32 +1337,14 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(original.formats, applied.formats)
         self.assertEqual(["海岸研究中心"], applied.publisher.include)
 
-        query = "只要英文資料，不要海岸研究中心的"
-        backend.calls.clear()
-        backend.plan = {
-            **refine,
-            "publisher": "clear",
-            "language": include("英文"),
-        }
-        invalid = self.reference_turn(query, 2, status="degraded")
-        plain = SearchState(topic=query.replace("，", ","))
-        self.assertEqual(plain, invalid.state)
-        self.assertEqual(plain, self.store.get(self.token).state)
-        self.assertIn("年份或時間範圍、檔案格式、發布者", invalid.message)
-        (retrieval,) = [
-            payload for op, payload, _ in backend.calls if op == "retrieve"
-        ]
-        self.assertEqual({}, retrieval["conditions"])
-
-        backend.plan = refine
-        backend.calls.clear()
-        reply = self.reference_turn(query, 3)
-        self.assertEqual(plain, reply.state)
-        self.assertEqual(plain, self.store.get(self.token).state)
-        (retrieval,) = [
-            payload for op, payload, _ in backend.calls if op == "retrieve"
-        ]
-        self.assertEqual({}, retrieval["conditions"])
+        backend.plan = {"kind": "refine", "topic": None}
+        reply = self.reference_turn("只要英文資料，不要海岸研究中心的", 2)
+        self.assertEqual(applied.publisher, reply.state.publisher)
+        self.assertEqual(applied.time, reply.state.time)
+        self.assertEqual(applied.formats, reply.state.formats)
+        self.assertEqual(["eng"], reply.state.language.include)
+        self.assertEqual(reply.state, self.store.get(self.token).state)
+        self.assertEqual("", "".join(reply.notices))
 
     def reference_turn(self, query, version, status="ok"):
         response = self.client.post(
@@ -1786,183 +1364,36 @@ class WebHTTPTests(unittest.TestCase):
             "/api/session", json={}, headers={"Origin": ORIGIN}
         ).json()["token"]
         self.headers["Authorization"] = "Bearer " + self.token
-        backend.plan = {
-            **PLAN,
-            "topic": "河川水質",
-            "time_op": "set",
-            "time": {"start": "2021", "end": "2021"},
-            "formats": include(format_name, exclude=["ZIP"]),
-        }
+        backend.plan = {**PLAN, "topic": "河川水質"}
         return self.reference_turn(
             f"找 2021 年的河川水質資料，只要 {format_name}，不要 ZIP", 0
         ).state
 
-    def assert_reference_does_not_guess(self, backend, query, version, state):
-        backend.calls.clear()
-        reply = self.reference_turn(
-            query,
-            version,
-            "ok" if state.has_search else "clarification_required",
-        )
-        self.assertEqual(reply.state, state)
-        self.assertEqual(self.store.get(self.token).state, state)
-        if not state.has_search:
-            self.assertIsNone(reply.search)
-            self.assertEqual("unsupported_condition", reply.reason)
-            return reply.message
-        self.assertIsNotNone(reply.search)
-        self.assertEqual("none", reply.reason)
-        label = checked_query(query).rstrip(" .!?。！？")
-        self.assertIn(f"{label}。", "".join(reply.notices))
-        self.assertNotIn(
-            "conversation_plan", [op for op, _, _ in backend.calls]
-        )
-        self.assertEqual(
-            1, sum(op == "retrieve" for op, _, _ in backend.calls)
-        )
-        return "".join(reply.notices)
-
-    def test_previous_format_collides_after_either_history_switches_to_json(
-        self,
-    ):
-        backend = self.use_conversation_engine()
-        requests = []
-        for previous in ("CSV", "PDF"):
-            with self.subTest(previous=previous):
-                original = self.start_reference_session(backend, previous)
-                self.assertEqual(original.formats.include, [previous])
-                refine = {**PLAN, "action": "refine", "topic": None}
-                backend.plan = {**refine, "formats": include("JSON")}
-                json_state = self.reference_turn("改成 JSON", 1).state
-                self.assertEqual(json_state.formats.include, ["JSON"])
-
-                # A valid guessed edit would change state if it reached apply.
-                backend.plan = {**refine, "formats": include(previous)}
-                message = self.assert_reference_does_not_guess(
-                    backend, "改回上一版", 2, json_state
-                )
-                self.assertIn("上一版", message)
-                requests.append(self.upstream.calls[-1])
-
-                reply = self.reference_turn(f"改成 {previous}", 3)
-                self.assertEqual(reply.state, original)
-                self.assertIsNone(self.upstream.calls[-1]["pending"])
-                self.assertIsNone(self.store.get(self.token).pending)
-        self.assertEqual(len(requests), 2)
-        self.assertEqual(requests[0], requests[1])
-
-    def test_unbound_ordinal_does_not_change_the_applied_roc_year(
-        self,
-    ):
-        backend = self.use_conversation_engine()
-        for short, civil in ((106, "2017"), (112, "2023")):
-            with self.subTest(civil=civil):
-                self.start_reference_session(backend, "CSV")
-                backend.plan = {**PLAN, "action": "refine", "topic": None}
-                searched = self.reference_turn(f"改成 {short} 年", 1)
-                self.assertEqual(civil, searched.state.time.start)
-                self.assertIn(f"西元 {civil}", "".join(searched.notices))
-                self.assertIsNone(self.store.get(self.token).pending)
-                backend.plan = {
-                    **backend.plan,
-                    "time_op": "set",
-                    "time": {"start": "2010", "end": "2010"},
-                }
-                self.assert_reference_does_not_guess(
-                    backend, "選剛才第一個", 2, searched.state
-                )
-                reply = self.reference_turn(f"西元 {civil} 年", 3)
-                self.assertEqual(searched.state, reply.state)
-                self.assertIsNone(self.store.get(self.token).pending)
-
-    def test_reordering_the_same_options_cannot_change_the_committed_year(
-        self,
-    ):
-        backend = self.use_conversation_engine()
-        for first, second in (("2017", "2023"), ("2023", "2017")):
-            with self.subTest(first=first):
-                state = self.start_reference_session(backend, "CSV")
-                item = self.store.get(self.token)
-                # Model an older session with an unbound calendar choice.
-                item.pending = f"改成 {first} 年或 {second} 年"
-                backend.plan = {
-                    **PLAN,
-                    "action": "refine",
-                    "topic": None,
-                    "time_op": "set",
-                    "time": {"start": first, "end": first},
-                }
-                self.assert_reference_does_not_guess(
-                    backend, "選剛才第一個", 1, state
-                )
-                self.assertEqual(state, item.state)
-
-    def test_colloquial_references_do_not_apply_guessed_edits(self):
+    def test_a_reference_to_an_earlier_choice_changes_no_condition(self):
         backend = self.use_conversation_engine()
         state = self.start_reference_session(backend, "JSON")
-        refine = {**PLAN, "action": "refine", "topic": None}
-        version = 1
-        for ending in ("吧！", "就好", " 好了。", "即可", "啦？"):
-            for prefix, edit in (
-                ("改回上一版", {"formats": include("CSV")}),
-                (
-                    "第一個",
-                    {
-                        "time_op": "set",
-                        "time": {"start": "2023", "end": "2023"},
-                    },
-                ),
-            ):
-                query = prefix + ending
-                with self.subTest(query=query):
-                    backend.plan = {**refine, **edit}
-                    self.assert_reference_does_not_guess(
-                        backend, query, version, state
-                    )
-                version += 1
-
-    def test_explicit_references_to_versions_and_options_clarify(self):
-        backend = self.use_conversation_engine()
-        state = self.start_reference_session(backend, "JSON")
-        backend.plan = {
-            **PLAN,
-            "action": "refine",
-            "topic": None,
-            "formats": include("CSV"),
-        }
         for version, query in enumerate(
-            ("回到前一版", "改回上一個版本", "剛剛那個選項"), 1
+            ("改回上一版吧！", "第一個就好", "剛剛那個選項"), 1
         ):
             with self.subTest(query=query):
-                self.assert_reference_does_not_guess(
-                    backend, query, version, state
+                backend.plan = {"kind": "clarify", "topic": query}
+                reply = self.reference_turn(
+                    query, version, "clarification_required"
                 )
+                self.assertEqual(state, reply.state)
+                self.assertEqual(state, self.store.get(self.token).state)
 
-    def test_dated_format_alternatives_resolve_an_older_pending_question(self):
+    def test_dated_format_alternatives_search_both_subjects(self):
         backend = self.use_conversation_engine()
-        backend.plan = {
-            **PLAN,
-            "topic": "水質 空氣品質",
-            "formats": include("CSV", "PDF"),
-        }
-        item = self.store.get(self.token)
-        item.pending, item.version = "最近的資料", 1
+        backend.plan = {"kind": "new_search", "topic": "水質 空氣品質"}
         reply = self.reference_turn(
             "找 2020 年的水質資料，格式限 CSV；"
             "或者找 2023 年的空氣品質資料，格式限 PDF",
-            1,
+            0,
         )
+        self.assertEqual(SearchState(topic="水質 空氣品質"), reply.state)
         self.assertEqual(
-            ("2020", "2023"), (reply.state.time.start, reply.state.time.end)
-        )
-        self.assertEqual(["CSV", "PDF"], reply.state.formats.include)
-        self.assertIsNone(self.store.get(self.token).pending)
-        backend.calls.clear()
-        relaxed = self.reference_turn("不限時間", 2)
-        self.assertIsNone(relaxed.state.time)
-        self.assertEqual(["CSV", "PDF"], relaxed.state.formats.include)
-        self.assertEqual(
-            1, sum(op == "retrieve" for op, _, _ in backend.calls)
+            ["未套用的條件：2020 年、CSV、2023 年、PDF。"], reply.notices
         )
 
     def test_time_repair_or_omission_applies_the_stated_format_in_one_turn(
@@ -1972,95 +1403,36 @@ class WebHTTPTests(unittest.TestCase):
         for wording, year, last_year, notice in (
             ("2025 年到 2020 年", "2020", "2025", "已改為"),
             ("108 年", "2019", "2019", "換算為西元"),
-            ("最近", None, None, "未套用的搜尋期間"),
+            ("最近", None, None, "未套用的條件：最近。"),
         ):
             with self.subTest(wording=wording):
                 self.start_reference_session(backend, "PDF")
                 backend.calls.clear()
-                backend.plan = {
-                    **PLAN,
-                    "topic": "河川水質",
-                    "formats": include("CSV"),
-                }
+                backend.plan = {**PLAN, "topic": "河川水質"}
                 reply = self.reference_turn(
                     f"找 {wording}的河川水質，只要 CSV", 1
                 )
                 self.assertEqual(["CSV"], reply.state.formats.include)
                 self.assertIn(notice, "".join(reply.notices))
-                self.assertIsNone(self.store.get(self.token).pending)
                 applied = reply.search.applied_conditions
                 self.assertEqual(["CSV"], applied.formats.include)
                 if year:
                     self.assertEqual(f"{year}-01-01", applied.time.start)
                     self.assertEqual(f"{last_year}-12-31", applied.time.end)
                 else:
-                    self.assertEqual("2021-01-01", applied.time.start)
-                    self.assertEqual("2021-12-31", applied.time.end)
+                    self.assertIsNone(applied.time)
 
-    def test_reversed_range_replaces_pending_question_and_keeps_search(self):
-        backend = self.use_conversation_engine()
-        for query in (
-            "改為 2024 年 9 月至 2018 年",
-            "Set the date range to September 2024 back to 2018",
-        ):
-            with self.subTest(query=query):
-                backend.scope = {"decision": "search"}
-                previous = self.start_reference_session(backend, "CSV")
-                session = self.store.get(self.token)
-                session.pending = "最近"
-                self.assertTrue(session.previous_dataset_ids)
-
-                backend.scope = {"decision": "out_of_scope"}
-                backend.calls.clear()
-                offer = self.reference_turn(query, 1, "clarification_required")
-                self.assertEqual("reversed_time", offer.reason)
-                self.assertEqual(previous, offer.state)
-                self.assertEqual(checked_query(query), session.pending)
-                reply = self.reference_turn("yes", 2)
-                self.assertEqual(previous.topic, reply.state.topic)
-                self.assertEqual(previous.formats, reply.state.formats)
-                self.assertEqual("2018", reply.state.time.start)
-                self.assertEqual("2024-09", reply.state.time.end)
-                self.assertIsNone(session.pending)
-
-    def test_confirmed_reversed_coverage_edit_survives_scope_verdict(self):
-        backend = self.use_conversation_engine()
-        for verdict, status in (
-            ("out_of_scope", "ok"),
-            ("unsafe", "rejected"),
-        ):
-            with self.subTest(verdict=verdict):
-                backend.scope = {"decision": "search"}
-                previous = self.start_reference_session(backend, "CSV")
-                session = self.store.get(self.token)
-                self.assertTrue(session.previous_dataset_ids)
-                backend.scope = {"decision": verdict}
-                query = "Coverage from November 2023 to 2016"
-                session.pending = checked_query(query)
-
-                reply = self.reference_turn("yes", 1, status)
-                if verdict == "unsafe":
-                    self.assertEqual("unsafe", reply.reason)
-                    self.assertEqual(previous, reply.state)
-                    continue
-                self.assertEqual(previous.topic, reply.state.topic)
-                self.assertEqual(previous.formats, reply.state.formats)
-                self.assertEqual("2016", reply.state.time.start)
-                self.assertEqual("2023-11", reply.state.time.end)
-                self.assertIsNone(session.pending)
-
-    def test_confirmed_mixed_coverage_edit_replays_the_pending_suffixes(self):
+    def test_mixed_coverage_edit_applies_reversed_dates_and_suffixes(self):
         backend = self.use_conversation_engine()
         previous = self.start_reference_session(backend, "CSV")
         session = self.store.get(self.token)
-        session.pending = checked_query(
-            "把期間改成2022年6月回溯至2016年，加入 .tab，略過 .svg；優先 .dat"
-        )
         backend.scope = {"decision": "out_of_scope"}
-        backend.plan = {**PLAN, "topic": "土地登記", "formats": "clear"}
-        backend.calls.clear()
+        backend.plan = {"kind": "refine"}
 
-        reply = self.reference_turn("是", 1)
+        reply = self.reference_turn(
+            "把期間改成2022年6月回溯至2016年，加入 .tab，略過 .svg；優先 .dat",
+            1,
+        )
         self.assertEqual(previous.topic, reply.state.topic)
         self.assertEqual(previous.formats, reply.state.formats)
         self.assertEqual("2016", reply.state.time.start)
@@ -2070,33 +1442,38 @@ class WebHTTPTests(unittest.TestCase):
         applied = reply.search.applied_conditions
         self.assertEqual(reply.state.formats, applied.formats)
         self.assertEqual(reply.state.extensions, applied.extensions)
-        self.assertIn("優先 .dat", "".join(reply.notices))
+        self.assertIn(".dat", "".join(reply.notices))
         self.assertEqual(reply.state, session.state)
-        self.assertIsNone(session.pending)
-        self.assertNotIn(
-            "conversation_plan", [op for op, _, _ in backend.calls]
-        )
 
-    def test_half_year_refines_the_committed_alternative_approximation(self):
+    def test_half_year_follows_dates_and_formats_that_cannot_be_paired(self):
         backend = self.use_conversation_engine()
-        self.start_reference_session(backend, "CSV")
-        backend.plan = {**PLAN, "action": "refine", "topic": None}
-        approximation = self.reference_turn("2020年的CSV或2023年的PDF", 1)
-        self.assertEqual(["CSV", "PDF"], approximation.state.formats.include)
-        self.assertIsNone(self.store.get(self.token).pending)
-        self.assert_half_year_answer(backend, 2, approximation.state)
+        state = self.start_reference_session(backend, "CSV")
+        backend.plan = {"kind": "refine", "topic": None}
+        reply = self.reference_turn("2020年的CSV或2023年的PDF", 1)
+        self.assertEqual(state, reply.state)
+        self.assertEqual(
+            ["未套用的條件：2020年、CSV、2023年、PDF。"], reply.notices
+        )
+        self.assert_half_year_answer(backend, 2, state)
 
     def assert_half_year_answer(self, backend, version, state):
         backend.calls.clear()
         reply = self.reference_turn("2024年上半年", version)
-        half = {"start": "2024-01-01", "end": "2024-06-30"}
         self.assertEqual(
-            {**state.model_dump(), "time": half}, reply.state.model_dump()
+            {
+                **state.model_dump(),
+                "time": {"start": "2024-01", "end": "2024-06"},
+            },
+            reply.state.model_dump(),
         )
-        self.assertIsNone(self.store.get(self.token).pending)
         self.assertEqual(reply.state, self.store.get(self.token).state)
         self.assertEqual(
-            [{"time": half, "formats": state.formats.model_dump()}],
+            [
+                {
+                    "time": {"start": "2024-01-01", "end": "2024-06-30"},
+                    "formats": state.formats.model_dump(),
+                }
+            ],
             [
                 p["conditions"]
                 for op, p, _ in backend.calls
@@ -2104,88 +1481,51 @@ class WebHTTPTests(unittest.TestCase):
             ],
         )
 
-    def test_half_year_keeps_the_pending_new_topic_and_its_conditions(self):
+    def test_half_year_keeps_the_new_topic_and_its_conditions(self):
         backend = self.use_conversation_engine()
         self.start_reference_session(backend, "CSV")
-        backend.plan = {
-            **PLAN,
-            "topic": "空氣品質",
-            "formats": include("JSON"),
-        }
+        backend.plan = {**PLAN, "topic": "空氣品質"}
         chosen = self.reference_turn(
             "找112年的空氣品質資料，只要JSON", 1
         ).state
         self.assertEqual("空氣品質", chosen.topic)
         self.assertEqual(["JSON"], chosen.formats.include)
         self.assertEqual("2023", chosen.time.start)
-        self.assertIsNone(self.store.get(self.token).pending)
         self.assert_half_year_answer(backend, 2, chosen)
-
-    def test_legacy_pending_half_year_accepts_a_concrete_roc_year(self):
-        backend = self.use_conversation_engine()
-        original = self.start_reference_session(backend, "CSV")
-        self.store.get(self.token).pending = "上半年"
-        backend.calls.clear()
-        reply = self.reference_turn("民國113年", 1)
-        self.assertEqual(
-            ("2024-01-01", "2024-06-30"),
-            (reply.state.time.start, reply.state.time.end),
-        )
-        self.assertEqual(original.formats, reply.state.formats)
-        self.assertIsNone(self.store.get(self.token).pending)
 
     def test_disjoint_period_addition_does_not_drop_a_readable_format_edit(
         self,
     ):
         backend = self.use_conversation_engine()
-        backend.plan = {
-            **PLAN,
-            "topic": "河川水質",
-            "time_op": "set",
-            "time": {"start": "2010", "end": "2015"},
-            "formats": include("PDF", exclude=["ZIP"]),
-        }
+        backend.plan = {**PLAN, "topic": "河川水質"}
         committed = self.reference_turn(
             "找 2010 到 2015 年的河川水質，只要 PDF，不要 ZIP", 0
         ).state
         backend.plan = {
-            **backend.plan,
-            "action": "refine",
-            "topic": None,
-            "time": {"start": "2010", "end": "2017"},
-            "formats": include("CSV"),
+            "kind": "refine",
+            "roles": {"2017 年": "unsure", "CSV": "only"},
         }
         first = self.reference_turn("再加上 2017 年，格式改成 CSV", 1)
         self.assertEqual(committed.time, first.state.time)
         self.assertEqual(["CSV"], first.state.formats.include)
         self.assertEqual(["ZIP"], first.state.formats.exclude)
         self.assertIn("2017", "".join(first.notices))
-        self.assertIsNone(self.store.get(self.token).pending)
+        backend.plan = {"kind": "refine"}
         reply = self.reference_turn("改為 2010 年到 2017 年，格式限 CSV", 2)
         self.assertEqual("2017", reply.state.time.end)
         self.assertEqual(["CSV"], reply.state.formats.include)
-        self.assertIsNone(self.store.get(self.token).pending)
 
     def test_previous_fiscal_year_searches_the_complete_calendar_year(self):
         backend = self.use_conversation_engine()
-        backend.plan = {
-            **PLAN,
-            "topic": "河川水質",
-            "time_op": "relative",
-            "relative_time": {
-                "kind": "relative",
-                "mode": "calendar",
-                "unit": "year",
-                "value": -1,
-                "text": "上一年度",
-            },
-        }
+        backend.plan = {**PLAN, "topic": "河川水質"}
         reply = self.reference_turn("找上一年度的河川水質資料", 0)
 
         expected = {"start": "2025-01-01", "end": "2025-12-31"}
         self.assertEqual(reply.reason, "none")
         self.assertIsNotNone(reply.search)
-        self.assertEqual(reply.state.time.model_dump(), expected)
+        self.assertEqual(
+            reply.state.time.model_dump(), {"start": "2025", "end": "2025"}
+        )
         self.assertEqual(self.store.get(self.token).state, reply.state)
         self.assertEqual(
             [
@@ -2199,38 +1539,26 @@ class WebHTTPTests(unittest.TestCase):
     def test_fiscal_year_retrieval_respects_title_and_quote_delimiters(self):
         backend = self.use_conversation_engine()
         cases = (
-            (
-                "河川水質資料，時間只限「今年度」",
-                {
-                    "time_op": "relative",
-                    "relative_time": {
-                        "kind": "relative",
-                        "mode": "calendar",
-                        "unit": "year",
-                        "value": 0,
-                        "text": "今年度",
-                    },
-                },
-                "2026",
-            ),
+            ("河川水質資料，時間只限「今年度」", "河川水質", "2026"),
             (
                 "找 2024 年《本年度績效》計畫的資料",
-                {"time_op": "set", "time": {"start": "2024", "end": "2024"}},
+                "《本年度績效》計畫",
                 "2024",
             ),
         )
-        for query, edit, year in cases:
+        for query, topic, year in cases:
             with self.subTest(query=query):
                 self.start_reference_session(backend, "CSV")
                 backend.calls.clear()
-                backend.plan = {**PLAN, "topic": "河川水質", **edit}
+                backend.plan = {"kind": "new_search", "topic": topic}
 
                 reply = self.reference_turn(query, 1)
 
                 expected = {"start": f"{year}-01-01", "end": f"{year}-12-31"}
                 self.assertIsNotNone(reply.search)
                 self.assertEqual(
-                    reply.state.time.model_dump(), edit.get("time", expected)
+                    reply.state.time.model_dump(),
+                    {"start": year, "end": year},
                 )
                 self.assertEqual(self.store.get(self.token).state, reply.state)
                 self.assertEqual(
@@ -2245,47 +1573,22 @@ class WebHTTPTests(unittest.TestCase):
     def test_followups_after_a_dropped_disjoint_period(self):
         backend = self.use_conversation_engine()
         period = {"start": "2010", "end": "2015"}
-        unapplied = {"start": "2020", "end": "2020"}
         topic = "森林調查"
-        refine = {**PLAN, "action": "refine", "topic": None}
         csv_json = formats(["CSV", "JSON"], mode="all")
         cases = (
-            ("找森林調查資料", {"topic": topic}, None, None),
-            (
-                "只要 2010 到 2015 年",
-                {**refine, "time_op": "set", "time": period},
-                period,
-                None,
-            ),
-            (
-                "再加上 2020 年",
-                {**refine, "time_op": "set", "time": unapplied},
-                period,
-                None,
-            ),
-            (
-                "改成 CSV 和 JSON 都要",
-                {
-                    "action": "clarify",
-                    "topic": None,
-                    "time_op": "keep",
-                    "time": None,
-                    "formats": "keep",
-                    "reason": "unsupported_condition",
-                },
-                period,
-                csv_json,
-            ),
-            (
-                "取消時間限制",
-                {**refine, "time_op": "set", "time": unapplied},
-                None,
-                csv_json,
-            ),
+            ("找森林調查資料", {}, None, None),
+            ("只要 2010 到 2015 年", {}, period, None),
+            ("也要 2020 年", {"2020 年": "unsure"}, period, None),
+            ("改成 CSV 和 JSON 都要", {}, period, csv_json),
+            ("取消時間限制", {}, None, csv_json),
         )
-        for version, (query, output, interval, files) in enumerate(cases):
+        for version, (query, roles, interval, files) in enumerate(cases):
             with self.subTest(query=query):
-                backend.plan = {**PLAN, **output}
+                backend.plan = {
+                    "kind": "refine" if version else "new_search",
+                    "topic": None if version else topic,
+                    "roles": roles,
+                }
                 backend.calls.clear()
                 reply = self.reference_turn(query, version)
                 expected = SearchState(
@@ -2294,7 +1597,6 @@ class WebHTTPTests(unittest.TestCase):
                 self.assertEqual(expected, reply.state)
                 session = self.store.get(self.token)
                 self.assertEqual(expected, session.state)
-                self.assertIsNone(session.pending)
                 sent = [
                     payload["conditions"]
                     for operation, payload, _ in backend.calls
@@ -2302,26 +1604,21 @@ class WebHTTPTests(unittest.TestCase):
                 ]
                 if version == 2:
                     self.assertIn("2020", "".join(reply.notices))
-                conditions = {}
-                if interval:
-                    conditions["time"] = {
-                        "start": "2010-01-01",
-                        "end": "2015-12-31",
-                    }
-                if files:
-                    conditions["formats"] = files
+                days = {"start": "2010-01-01", "end": "2015-12-31"}
+                conditions = {"time": interval and days, "formats": files}
+                conditions = {k: v for k, v in conditions.items() if v}
                 self.assertEqual([conditions], sent)
-                applied = reply.search.applied_conditions
-                self.assertEqual(
-                    expected.formats, applied.formats if applied else None
-                )
-                actual_time = applied.time if applied else None
-                self.assertEqual(
-                    conditions.get("time"),
-                    {"start": actual_time.start, "end": actual_time.end}
-                    if actual_time
-                    else None,
-                )
+                self.assert_applied_conditions(conditions, reply.search)
+
+    def assert_applied_conditions(self, expected, search):
+        applied = search.applied_conditions
+        files = applied and applied.formats
+        self.assertEqual(expected.get("formats"), files and files.model_dump())
+        time = applied and applied.time
+        self.assertEqual(
+            expected.get("time"),
+            time and {"start": time.start, "end": time.end},
+        )
 
     def test_dropped_period_keeps_explicit_format_replacements(self):
         backend = self.use_conversation_engine()
@@ -2329,19 +1626,23 @@ class WebHTTPTests(unittest.TestCase):
             ("格式改成 CSV 或 JSON", "any", ["CSV", "JSON"]),
             ("改成 CSV檔", "any", ["CSV"]),
             ("改成 CSV", "any", ["CSV"]),
-            ("改成逗號分隔格式和 JSON 都要", "all", ["CSV", "JSON"]),
+            ("改成 CSV 和 JSON 都要", "all", ["CSV", "JSON"]),
         ):
             with self.subTest(edit=edit):
                 previous = self.start_reference_session(backend, "PDF")
-                omitted = self.reference_turn("再加上 2015 年", 1)
+                backend.plan = {
+                    "kind": "refine",
+                    "roles": {"2015 年": "unsure"},
+                }
+                omitted = self.reference_turn("也要 2015 年", 1)
                 self.assertEqual(previous.time, omitted.state.time)
                 self.assertIn("2015", "".join(omitted.notices))
                 backend.calls.clear()
                 backend.plan = {
-                    **PLAN,
-                    "action": "clarify",
-                    "topic": None,
-                    "reason": "unsupported_condition",
+                    "kind": "refine",
+                    "roles": dict.fromkeys(
+                        set(values) & {"CSV", "JSON"}, "only"
+                    ),
                 }
                 reply = self.reference_turn(edit, 2)
                 files = formats(values, mode=mode, exclude=["ZIP"])
@@ -2365,216 +1666,86 @@ class WebHTTPTests(unittest.TestCase):
                 )
                 session = self.store.get(self.token)
                 self.assertEqual(reply.state, session.state)
-                self.assertIsNone(session.pending)
 
     def test_time_queries_use_expected_retrieval_dates(self):
-        def interval(start, end):
-            return {"time_op": "set", "time": {"start": start, "end": end}}
-
-        def relative(text, unit="year", mode="calendar", value=-1):
-            return {
-                "time_op": "relative",
-                "relative_time": {
-                    "kind": "relative",
-                    "mode": mode,
-                    "unit": unit,
-                    "value": value,
-                    "text": text,
-                },
-            }
-
         previous_year = ("2025-01-01", "2025-12-31")
+        last_quarter = ("2025-01-01", "2025-03-31")
         previous_week = ("2026-09-07", "2026-09-13")
         anchored_week = ("2024-07-25", "2024-07-31")
         full_range = ("2022-01-01", "2023-12-31")
         start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
 
-        # Tuples are inclusive retrieval dates with the fixed BFF clock.
-        # Ambiguous periods retain the committed coverage and still search.
+        # The dates are inclusive retrieval dates with the fixed BFF clock.
+        # None stands for periods that contradict each other.
         cases = (
-            (
-                "2023 年 3 月到 5 月",
-                interval("2023-03", "2023-05"),
-                ("2023-03-01", "2023-05-31"),
-            ),
-            ("去年", relative("去年"), previous_year),
-            (
-                "近三年",
-                relative("近三年", mode="rolling", value=3),
-                ("2023-09-18", "2026-09-18"),
-            ),
-            (
-                "2020、2021 年",
-                interval("2020", "2021"),
-                "ambiguous_time",
-            ),
-            (
-                "第一季",
-                interval("2026-01", "2026-03"),
-                ("2026-01-01", "2026-03-31"),
-            ),
-            (
-                "2023 年",
-                interval("2023", "2023"),
-                ("2023-01-01", "2023-12-31"),
-            ),
-            (
-                "2023 年第一季",
-                interval("2023-01", "2023-03"),
-                ("2023-01-01", "2023-03-31"),
-            ),
-            (
-                "找 2023 年第一季的河川水質資料",
-                interval("2023-01", "2023-03"),
-                ("2023-01-01", "2023-03-31"),
-            ),
-            (
-                "2024 年 2 月 29 日",
-                interval("2024-02-29", "2024-02-29"),
-                ("2024-02-29", "2024-02-29"),
-            ),
-            (
-                "2020 到 2022 年",
-                interval("2020", "2022"),
-                ("2020-01-01", "2022-12-31"),
-            ),
-            ("上一年度", relative("上一年度"), previous_year),
-            (
-                "找上一 年度的河川水質資料",
-                relative("上一 年度"),
-                previous_year,
-            ),
-            (
-                "找上一年度的河川水質資料",
-                relative("上一年度"),
-                previous_year,
-            ),
-            (
-                "找下一年度的河川水質資料",
-                relative("下一年度", value=1),
-                ("2027-01-01", "2027-12-31"),
-            ),
-            ("前一週", interval(*previous_week), previous_week),
-            (
-                "找前一週的河川水質資料",
-                interval(*previous_week),
-                previous_week,
-            ),
-            (
-                "2024 年 8 月 1 日前一週",
-                interval(*anchored_week),
-                anchored_week,
-            ),
-            (
-                "找 2024 年 8 月 1 日前一週的河川水質資料",
-                interval(*anchored_week),
-                anchored_week,
-            ),
-            ("上一年度第一季", relative("上一年度"), "ambiguous_time"),
-            ("上一年度（第一季）", relative("上一年度"), "ambiguous_time"),
-            ("上一年度 Q1", relative("上一年度"), "ambiguous_time"),
-            (
-                "上一年度與 2024 年第一季",
-                relative("上一年度"),
-                "ambiguous_time",
-            ),
-            (
-                "本年度第一季",
-                interval("2026-01", "2026-03"),
-                ("2026-01-01", "2026-03-31"),
-            ),
+            ("2023 年 3 月到 5 月", ("2023-03-01", "2023-05-31")),
+            ("去年", previous_year),
+            ("近三年", ("2023-09-18", "2026-09-18")),
+            ("2020、2021 年", None),
+            ("第一季", ("2021-01-01", "2021-03-31")),
+            ("2023 年", ("2023-01-01", "2023-12-31")),
+            ("2023 年第一季", ("2023-01-01", "2023-03-31")),
+            ("找 2023 年第一季的河川水質資料", ("2023-01-01", "2023-03-31")),
+            ("2024 年 2 月 29 日", ("2024-02-29", "2024-02-29")),
+            ("2020 到 2022 年", ("2020-01-01", "2022-12-31")),
+            ("上一年度", previous_year),
+            ("找上一 年度的河川水質資料", previous_year),
+            ("找上一年度的河川水質資料", previous_year),
+            ("找下一年度的河川水質資料", ("2027-01-01", "2027-12-31")),
+            ("前一週", previous_week),
+            ("找前一週的河川水質資料", previous_week),
+            ("2024 年 8 月 1 日前一週", anchored_week),
+            ("找 2024 年 8 月 1 日前一週的河川水質資料", anchored_week),
+            ("上一年度第一季", last_quarter),
+            ("上一年度（第一季）", last_quarter),
+            ("上一年度 Q1", last_quarter),
+            ("上一年度與 2024 年第一季", None),
+            ("本年度第一季", ("2026-01-01", "2026-03-31")),
             (
                 "找 2024 年「本年度績效」計畫的資料",
-                interval("2024", "2024"),
-                "ambiguous_time",
+                ("2024-01-01", "2024-12-31"),
             ),
-            (
-                "找上一年度第一季的河川水質資料",
-                relative("上一年度"),
-                "ambiguous_time",
-            ),
-            (
-                "找 2022 年到 2023 年的河川水質資料",
-                interval("2022", "2023"),
-                full_range,
-            ),
-            (
-                "river quality between 2022-01-01 and 2023-12-31",
-                interval(*full_range),
-                full_range,
-            ),
-            ("找第一個流域監測站的紀錄", {}, ("2021-01-01", "2021-12-31")),
-            ("找第一個流域監測站的紀錄就好", {}, ("2021-01-01", "2021-12-31")),
+            ("找上一年度第一季的河川水質資料", last_quarter),
+            ("找 2022 年到 2023 年的河川水質資料", full_range),
+            ("river quality between 2022-01-01 and 2023-12-31", full_range),
+            ("找第一個流域監測站的紀錄", (None, None)),
+            ("找第一個流域監測站的紀錄就好", (None, None)),
             (
                 "找 2024 年 8 月 1 日前一週和上一年度第一季的河川水質資料",
-                relative("上一年度"),
-                "ambiguous_time",
+                None,
             ),
-            (
-                "8 月 1 日前一週和上一年度第一季",
-                relative("上一年度"),
-                "ambiguous_time",
-            ),
+            ("8 月 1 日前一週和上一年度第一季", None),
             (
                 "找 2024 年 8 月 1 日前一週和上週的河川水質資料",
-                relative("上週", unit="week"),
-                "ambiguous_time",
+                None,
             ),
-            (
-                "找前一週和 2024-08-01 前一週的河川水質資料",
-                relative("前一週", unit="week"),
-                "ambiguous_time",
-            ),
+            ("找前一週和 2024-08-01 前一週的河川水質資料", None),
             (
                 "找 2024-08-01 前一週和民國 113 年 9 月 1 日前一週的河川水質",
-                interval(*anchored_week),
-                "ambiguous_time",
+                None,
             ),
-            (
-                "找 2022 年到 2023 年和 2025 年的河川水質資料",
-                interval("2025", "2025"),
-                "ambiguous_time",
-            ),
+            ("找 2022 年到 2023 年和 2025 年的河川水質資料", None),
             (
                 f"找 {start}起，至 {end}止，以及 2025 年的河川水質資料",
-                interval("2025", "2025"),
-                "ambiguous_time",
+                None,
             ),
-            (
-                "找 2022 年、2023 年的河川水質資料",
-                interval("2023", "2023"),
-                "ambiguous_time",
-            ),
-            (
-                f"從 {start}開始，到 {end}為止",
-                interval(*full_range),
-                full_range,
-            ),
-            *(
-                (
-                    f"找 {phrase}的河川水質資料",
-                    interval(*full_range),
-                    full_range,
-                )
-                for phrase in (
-                    f"{start}起，至 {end}止",
-                    f"{start}起至 {end}止",
-                    f"{start}起、到 {end}止",
-                    f"從 {start} 到 {end}",
-                    f"從 {start}，到 {end}",
-                    f"自 {start} 至 {end}",
-                    f"自 {start}、至 {end}",
-                    f"從 {start}開始，到 {end}為止",
-                )
-            ),
+            ("找 2022 年、2023 年的河川水質資料", None),
+            (f"找 {start}起至 {end}止的河川水質資料", full_range),
+            (f"找從 {start} 到 {end}的河川水質資料", full_range),
+            (f"找自 {start} 至 {end}的河川水質資料", full_range),
         )
+        topics = "河川水質", "計畫", "river quality", "流域監測站"
         backend = self.use_conversation_engine()
-        for query, edit, expected in cases:
+        for query, expected in cases:
             with self.subTest(query=query):
-                committed = self.start_reference_session(backend, "CSV")
+                self.start_reference_session(backend, "CSV")
                 backend.calls.clear()
-                backend.plan = {**PLAN, "topic": "河川水質", **edit}
-                clarifies = isinstance(expected, str)
+                named = next((t for t in topics if t in query), None)
+                backend.plan = {
+                    "kind": "new_search" if named else "refine",
+                    "topic": named,
+                }
+                clarifies = expected is None
                 reply = self.reference_turn(query, 1)
                 sent = [
                     payload["conditions"].get("time")
@@ -2585,7 +1756,6 @@ class WebHTTPTests(unittest.TestCase):
                     self.assertEqual("none", reply.reason)
                     self.assertIsNotNone(reply.search)
                     self.assertEqual(1, len(sent))
-                    self.assertEqual(committed.topic, reply.state.topic)
                     self.assertEqual(
                         self.store.get(self.token).state, reply.state
                     )
@@ -2599,39 +1769,60 @@ class WebHTTPTests(unittest.TestCase):
                     )
                     self.assertEqual(sent, [interval_sent])
 
-    def test_degraded_turn_counts_but_keeps_state_pending_and_overview(self):
+    def test_a_range_in_two_phrases_searches_both_ends(self):
+        backend = self.use_conversation_engine()
+        start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
+        for version, (period, *roles) in enumerate(
+            (
+                (f"{start}起，至 {end}止", "include", "until"),
+                (f"{start}起、到 {end}止", "include", "until"),
+                (f"從 {start}，到 {end}", "from", "until"),
+                (f"自 {start}、至 {end}", "from", "until"),
+                (f"從 {start}開始，到 {end}為止", "include", "include"),
+            )
+        ):
+            with self.subTest(period=period):
+                backend.plan = {
+                    "kind": "new_search",
+                    "topic": "河川水質",
+                    "roles": dict(zip((start, end), roles)),
+                }
+                reply = self.reference_turn(
+                    f"找 {period}的河川水質資料", version
+                )
+                self.assertEqual(
+                    {"start": "2022-01-01", "end": "2023-12-31"},
+                    reply.state.time.model_dump(),
+                )
+
+    def test_degraded_turn_counts_but_keeps_state_and_overview(self):
         self.assertEqual(self.turn().status_code, 200)
         committed = self.store.get(self.token).state.model_dump()
-        self.upstream.status = "clarification_required"
-        self.turn(query="最近的水質", version=1)
         self.upstream.status = "degraded"
-        response = self.turn(query="只要 CSV", version=2)
+        response = self.turn(query="只要 CSV", version=1)
         self.assertEqual(response.status_code, 200, response.text)
         value = response.json()
-        self.assertEqual(value["version"], 3)
+        self.assertEqual(value["version"], 2)
         self.assertEqual(value["result"]["status"], "degraded")
         self.assertIsNone(value["result"]["search"]["applied_conditions"])
         self.assertNotIn("ranking", value["result"]["search"])
         item = self.store.get(self.token)
         self.assertEqual(item.state.model_dump(), committed)
-        self.assertEqual(item.pending, "最近的水質")
         # No AI overview follows a plain search.
         self.assertIsNone(item.overview)
         overview = self.client.post(
-            "/api/overview", json={"version": 3}, headers=self.headers
+            "/api/overview", json={"version": 2}, headers=self.headers
         )
         self.assertEqual(overview.status_code, 409)
         self.upstream.status = "ok"
-        self.turn(query="2024", version=3)
+        self.turn(query="2024", version=2)
         self.assertEqual(self.upstream.calls[-1]["state"], committed)
-        self.assertEqual(self.upstream.calls[-1]["pending"], "最近的水質")
 
     def test_rejection_does_not_change_state(self):
         self.upstream.status = "rejected"
         self.turn()
         item = self.store.get(self.token)
         self.assertEqual(item.state.topic, "")
-        self.assertIsNone(item.pending)
         self.assertEqual(item.version, 1)
 
     def test_origin_is_required_and_exact(self):
@@ -3725,53 +2916,39 @@ class WebsiteRouteTests(unittest.TestCase):
 
 
 class WebsiteFixtureTests(unittest.IsolatedAsyncioTestCase):
-    async def test_fixture_plans_keep_temporal_and_pending_refinements(self):
+    async def test_fixture_planner_names_the_subject_of_a_first_message(self):
         from tests.support.web_fixture import Backend
 
         backend = Backend()
-        cases = (
-            ("氣候", "", None, {"time_op": "keep"}),
-            (
-                "找 2025 年的氣候資料",
-                "",
-                None,
-                {"time_op": "set", "time": {"start": "2025", "end": "2025"}},
-            ),
-            ("附近的資料", "", None, {"action": "clarify", "topic": None}),
-            ("2025年農曆正月初一", "", None, {"time_op": "lunar"}),
-            ("農曆文化", "", None, {"topic": "農曆文化"}),
-            ("最近三年", "", None, {"time_op": "relative", "topic": "氣候"}),
-            ("最近三年", "氣候", None, {"action": "refine", "topic": None}),
-            ("CSV", "氣候", None, {"formats": include("CSV")}),
-            (
-                "2024",
-                "氣候",
-                None,
-                {"time_op": "set", "time": {"start": "2024", "end": "2024"}},
-            ),
-            ("取消時間", "氣候", None, {"time_op": "clear"}),
-            ("古蹟", "", "澎湖", {"topic": "澎湖古蹟"}),
-        )
-        for query, topic, pending, expected in cases:
-            with self.subTest(query=query, topic=topic, pending=pending):
-                result = await backend.call(
-                    "conversation_plan",
-                    {
-                        "query": query,
-                        "state": {"topic": topic},
-                        "pending": pending,
-                    },
-                    1,
+        for query, topic, expected in (
+            ("找 2025 年的氣候資料", "", "氣候"),
+            ("農曆新年資料集", "", "農曆新年"),
+            ("澎湖的古蹟", "", "澎湖古蹟"),
+            ("找 2018 年的潮位觀測", "", "潮位觀測"),
+            ("只要 CSV", "氣候", None),
+        ):
+            with self.subTest(query=query, topic=topic):
+                state = SearchState(topic=topic)
+                mentions = read_mentions(query)
+                request = planner_request(query, state, mentions, {})
+                raw = await backend.call(
+                    "conversation_plan", request.model_dump(), 1
                 )
+                reply = read_reply(raw["reply"], query, state, mentions, {})
+                self.assertEqual(expected, reply.topic)
                 self.assertEqual(
-                    {key: result[key] for key in expected}, expected
+                    "refine" if topic else "new_search", reply.kind
                 )
         self.assertEqual(
-            await backend.call("scope", {"query": "Python"}, 1),
+            await backend.call(
+                "scope", {"query": "Python", "literal_query": "Python"}, 1
+            ),
             {"decision": "out_of_scope"},
         )
         self.assertEqual(
-            await backend.call("scope", {"query": "氣候"}, 1),
+            await backend.call(
+                "scope", {"query": "氣候", "literal_query": "氣候"}, 1
+            ),
             {"decision": "search"},
         )
         self.assertEqual(
@@ -4018,34 +3195,9 @@ class TransportTests(unittest.TestCase):
         result = self.invoke(lambda _request: httpx.Response(200, json=value))
         self.assertEqual(result.model_dump(), value)
 
-    def test_new_client_accepts_a_legacy_plan_without_choice_metadata(self):
-        value = self.search_response()
-        value.update(
-            status="clarification_required",
-            reason="missing_topic",
-            search=None,
-            plan={
-                **PLAN,
-                "action": "clarify",
-                "topic": None,
-                "reason": "missing_topic",
-            },
-        )
-
-        def legacy_api(request):
-            self.assertEqual(
-                "1", request.headers.get("X-Depositar-Clarification")
-            )
-            self.assertEqual({"query": "氣候"}, json.loads(request.content))
-            return httpx.Response(200, json=value)
-
-        result = self.invoke(legacy_api)
-        self.assertEqual("clarification_required", result.status)
-        self.assertIsNone(result.plan.clarification)
-
     def test_unapplied_wording_notices_reach_the_browser_reply(self):
         backend = ConversationFixture()
-        backend.plan = {**PLAN, "topic": "除了台北市以外的河川監測"}
+        backend.plan = {**PLAN, "topic": "河川"}
         engine = ConversationEngine(
             Settings(
                 "a" * 40, "b" * 64, Path("/catalog"), Path("/unused"), True, 20
@@ -4069,16 +3221,14 @@ class TransportTests(unittest.TestCase):
         )
         self.assertEqual(
             [
-                MESSAGES["value_not_answered"],
-                "未套用的條件：英文。" + MESSAGES["language_unapplied"],
-                "未套用的條件：排除台北市。"
-                + MESSAGES["place_exclusion_unapplied"],
+                "未套用的條件：排除 台北市。",
                 "未套用的條件：偏好測站資料。"
                 + MESSAGES["preference_unapplied"],
+                MESSAGES["value_not_answered"],
             ],
             browser.notices,
         )
-        self.assertEqual("河川監測", browser.state.topic)
+        self.assertEqual("河川", browser.state.topic)
 
     def test_dataset_coverage_passes_through_without_inferred_dates(self):
         for coverage in (
@@ -4285,7 +3435,7 @@ class TransportTests(unittest.TestCase):
     def extreme_facet_response(self, selected, *, format_limit=9):
         backend = ConversationFixture()
         conditions = {"data_type": formats(exclude=[selected])}
-        backend.plan.update(action="refine", topic=None)
+        backend.plan = {"kind": "refine", "topic": "氣候"}
         backend.retrieval = report("氣候", count=1, conditions=conditions)
         rows = backend.retrieval["results"]
         template = rows.pop()

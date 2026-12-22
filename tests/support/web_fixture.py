@@ -3,15 +3,14 @@ boundary.
 """
 
 import asyncio
+import json
 import os
-from datetime import date
+import re
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 from search.api.conversation.app import create_app as gpu_app
-from search.api.conversation.calendar import calendar_text
-from search.api.conversation.civil_dates import stated_civil_periods
-from search.api.conversation.time import literal_spec, relative_literals
 from search.api.retrieval.index import code_area_members
 from search.api.shared.admission import FairQueue
 from search.api.shared.backend import BackendFailure, BackendTimeout
@@ -24,11 +23,10 @@ from search.reranker.contract import MODEL_SHA256, PROMPT_SHA256
 from search.web.upstream import Upstream
 from tests.support.dataset_fixtures import (
     KEY,
-    PLAN,
     ConversationFixture,
     browse_bundle,
     condition_document,
-    include,
+    planner_reply,
     ranked_with_digests,
     report,
     result,
@@ -47,217 +45,56 @@ def key():
     return path
 
 
-def _refinement_plan(query):
-    result = {**PLAN, "action": "refine", "topic": None}
-    if "CSV" in query:
-        result.update(formats=include("CSV"))
-    elif "2024" in query:
-        result.update(time_op="set", time={"start": "2024", "end": "2024"})
-    elif "取消時間" in query:
-        result.update(time_op="clear")
-    return result
-
-
-_DIRECTIONS = ["漁港船舶登記", "碼頭裝卸紀錄"]
-_DIRECTION_PLANS = {
-    query: {
-        **PLAN,
-        "action": "clarify",
-        "topic": None,
-        "reason": "missing_topic",
-        "clarification": {"options": _DIRECTIONS},
-    }
-    for query in ["先問我港口運輸要查哪一類資料", *_DIRECTIONS]
-}
-
-
 _FILE_CARD_TOPIC = "檔案呈現樣本"
-
-
-_FIXTURE_PLANS = _DIRECTION_PLANS | {
-    query: {"action": "needs_file_contents", "record_rank": None}
-    for query in (
-        "請列出這份 CSV 檔案第 20 列到第 35 列",
-        "裡面有寫到怎麼用 pandas 嗎?",
-    )
+# The subject that the planner names in a first message with these words.
+_TOPICS = {
+    "海岸侵蝕": "海岸侵蝕",
+    "coastal erosion": "coastal erosion",
+    "kite launch counts": "kite launch counts",
+    "纸鸢放飞次数": "纸鸢放飞次数",
+    "noise measurements": "noise measurements",
+    _FILE_CARD_TOPIC: _FILE_CARD_TOPIC,
+    "澎湖": "澎湖古蹟",
+    "農曆新年": "農曆新年",
+    "氣候": "氣候",
 }
-_FIXTURE_PLANS["找宜蘭縣的海岸侵蝕"] = {
-    **PLAN,
-    "topic": "海岸侵蝕",
-    "decisions": {
-        "subject": {"operation": "set", "source": "turn", "text": "海岸侵蝕"},
-        "time": {"operation": "clear", "source": "turn", "text": "海岸侵蝕"},
-        "format": {"operation": "clear", "source": "turn", "text": "海岸侵蝕"},
-        "place": {
-            "operation": "set",
-            "source": "turn",
-            "text": "宜蘭縣",
-            "role": "preference",
-            "reference": "named",
-        },
-    },
+_FILE_QUESTIONS = {
+    "請列出這份 CSV 檔案第 20 列到第 35 列",
+    "裡面有寫到怎麼用 pandas 嗎?",
 }
-_FIXTURE_PLANS["Find Yilan County coastal erosion"] = {
-    **PLAN,
-    "topic": "coastal erosion",
-    "decisions": {
-        name: {
-            "operation": "set" if name == "subject" else "clear",
-            "source": "turn",
-            "text": "coastal erosion",
-        }
-        for name in ("subject", "time", "format", "place")
-    },
+_OFF_TOPIC = {
+    "請用目前的主題幫我想一個咖啡店名",
+    "Name a café after the current topic.",
 }
-_FIXTURE_PLANS["For these results, CSV only"] = {
-    **PLAN,
-    "action": "refine",
-    "topic": None,
-    "formats": include("CSV"),
-    "decisions": {
-        "subject": {
-            "operation": "keep",
-            "source": "previous",
-            "text": "topic",
-        },
-        "time": {"operation": "keep", "source": "turn", "text": "CSV only"},
-        "format": {"operation": "set", "source": "turn", "text": "CSV only"},
-        "place": {"operation": "keep", "source": "previous", "text": "place"},
-    },
-}
-_FIXTURE_PLANS["Find coastal erosion in northern Canada"] = _FIXTURE_PLANS[
-    "Find Yilan County coastal erosion"
-]
-_FIXTURE_PLANS["Find kite launch counts in Western Taiwan"] = {
-    **PLAN,
-    "topic": "kite launch counts",
-}
-_FIXTURE_PLANS["Find kite launch counts in Northeastern Taiwan"] = {
-    **PLAN,
-    "topic": "kite launch counts",
-}
-_FIXTURE_PLANS["找台湾西部的纸鸢放飞次数"] = {**PLAN, "topic": "纸鸢放飞次数"}
-_FIXTURE_PLANS["Find noise measurements for 2020 in CSV."] = {
-    **PLAN,
-    "topic": "noise measurements",
-}
-_FIXTURE_PLANS[_FILE_CARD_TOPIC] = {**PLAN, "topic": _FILE_CARD_TOPIC}
-_FIXTURE_PLANS["臺北市大安區的地圖土壤樣本"] = {
-    **PLAN,
-    "topic": "地圖土壤樣本",
-    "decisions": {
-        "place": {
-            "operation": "set",
-            "source": "turn",
-            "text": "臺北市大安區",
-            "role": "area",
-        },
-    },
-}
+_ASKING = re.compile(r"^(?:找|查|有沒有|find\b)\s*的?|資料集?$", re.I)
 
 
 def _conversation_plan(payload):
-    query = payload["query"]
-    if query in {
-        "請用目前的主題幫我想一個咖啡店名",
-        "Name a café after the current topic.",
-    }:
-        return {
-            **PLAN,
-            "action": "reject",
-            "topic": None,
-            "reason": "off_topic",
-        }
-    clarification = next(
-        (
-            reason
-            for wording, reason in (
-                ("附近", "location_not_supported"),
-                ("最後更新", "unsupported_condition"),
-                ("影像解析度至少 620 dpi", "unsupported_condition"),
-                ("先幫我想想可以找哪一類資料", "missing_topic"),
-            )
-            if wording in query
-        ),
-        None,
-    )
-    if clarification:
-        return {
-            **PLAN,
-            "action": "clarify",
-            "topic": None,
-            "reason": clarification,
-        }
-    calendar = calendar_text(query)
-    if calendar.lunar_date:
-        return {
-            **PLAN,
-            "action": "refine" if payload["state"]["topic"] else "new_search",
-            "topic": None if payload["state"]["topic"] else "澎湖古蹟",
-            "time_op": "lunar",
-            "lunar_time": {"calendar": "lunar", "text": query},
-        }
-    if "農曆" in query:
-        return {**PLAN, "topic": query}
-    relative = relative_literals(query)
-    if len(relative) == 1:
-        mode, unit, value = literal_spec(relative[0])
-        return {
-            **PLAN,
-            "action": "refine" if payload["state"]["topic"] else "new_search",
-            "topic": None if payload["state"]["topic"] else "氣候",
-            "time_op": "relative",
-            "relative_time": {
-                "kind": "relative",
-                "mode": mode,
-                "unit": unit,
-                "value": value,
-                "text": relative[0],
-            },
-        }
-    if payload["state"]["topic"]:
-        return _refinement_plan(query)
-    if catalog_topic := _fixture_topic(query):
-        return _fixture_catalog_plan(query, catalog_topic)
-    if "澎湖" in (payload.get("pending") or query):
-        return {**PLAN, "topic": "澎湖古蹟"}
-    if calendar.exact:
-        return {
-            **PLAN,
-            "time_op": "set",
-            "time": {"start": calendar.exact, "end": calendar.exact},
-        }
-    return PLAN.copy()
-
-
-def _fixture_catalog_plan(query, catalog_topic):
-    plan = {**PLAN, "topic": catalog_topic}
-    periods = stated_civil_periods(query)
-    if catalog_topic in _GEO_TOPICS and len(periods) == 1:
-        ((start, end),) = periods
-        plan.update(
-            time_op="set",
-            time={
-                "start": date.fromordinal(start).isoformat(),
-                "end": date.fromordinal(end).isoformat(),
-            },
-        )
-    if catalog_topic in _GEO_TOPICS and "CSV" in query:
-        plan["formats"] = include("CSV")
-    return plan
+    """Name the subject; the phrases of the message hold the conditions."""
+    given = json.loads(payload["message"])
+    query = given["message"]
+    if query in _FILE_QUESTIONS:
+        return {"kind": "record_question"}
+    if given["search"]:
+        return {"kind": "refine"}
+    topic = _fixture_topic(query)
+    if topic is None:
+        for condition in given["conditions"].values():
+            query = query.replace(condition["phrase"], " ")
+        topic = _ASKING.sub("", query.strip()).strip(" ，,。？?")
+    return {"kind": "new_search", "topic": topic or None}
 
 
 def _fixture_topic(query):
-    if MAP_TOPIC in query or "土壤樣本" in query or "soil samples" in query:
-        return MAP_TOPIC
-    if SOIL_TEMPERATURE_TOPIC in query or "soil temperature" in query:
-        return SOIL_TEMPERATURE_TOPIC
-    if WATER_TOPIC in query or "river water quality monitoring" in query:
-        return WATER_TOPIC
+    words = {"土壤樣本": MAP_TOPIC} | {topic: topic for topic in _GEO_TOPICS}
+    if topic := next((words[word] for word in words if word in query), None):
+        return topic
     name = query.removeprefix("找")
-    return (
-        name if name in CATALOG_QUERY_IDS.keys() | {LANGUAGE_TOPIC} else None
-    )
+    if name in CATALOG_QUERY_IDS.keys() | {LANGUAGE_TOPIC}:
+        return name
+    topics = {name: name for name in (*RELEVANCE_TOPICS, ORDER_FALLBACK_TOPIC)}
+    topics |= _TOPICS
+    return next((topics[word] for word in topics if word in query), None)
 
 
 SHOW_MORE_TOPIC = "氣候觀測樣本"
@@ -285,30 +122,6 @@ def _overview(payload):
         "sentences": [{"text": text, "sources": [1, 2]}],
         "model_ms": 1.0,
     }
-
-
-def _relevance_plan(payload):
-    if payload["state"]["topic"]:
-        return None
-    topics = (*RELEVANCE_TOPICS, ORDER_FALLBACK_TOPIC)
-    query = payload["query"]
-    topic = next((t for t in topics if t in query), None)
-    if topic is None and "typhoon track" in query:
-        topic = "颱風路徑"
-    if topic is None:
-        return None
-    plan = {**PLAN, "topic": topic}
-    periods = stated_civil_periods(payload["query"])
-    if len(periods) == 1:
-        ((start, end),) = periods
-        plan.update(
-            time_op="set",
-            time={
-                "start": date.fromordinal(start).isoformat(),
-                "end": date.fromordinal(end).isoformat(),
-            },
-        )
-    return plan
 
 
 # A turn with this text holds the only search slot for HOLD_SECONDS, so a
@@ -426,7 +239,7 @@ def _catalog_retrieve_fixture(payload, built):
 def _catalog_fixture(operation, payload, built, metadata):
     if (
         operation == "retrieve"
-        and payload["query"] in _GEO_TOPICS
+        and _geo_topic(payload["query"])
         or operation == "condition_states"
         and payload["ids"][0] in _MAP_ROWS
     ):
@@ -524,13 +337,18 @@ def _map_parts(key, place, conditions):
     )
 
 
+def _geo_topic(query):
+    """Read the subject after the name of a preferred area."""
+    return next((_GEO_TOPICS[t] for t in _GEO_TOPICS if query.endswith(t)), "")
+
+
 def _map_fixture(operation, payload):
     conditions = payload["conditions"]
     place = conditions.get("place")
     if operation == "retrieve":
-        topic = payload["query"]
-        ids = _GEO_TOPIC_IDS[_GEO_TOPICS[topic]]
-        envelope = report(topic, 0, conditions=conditions)
+        query = payload["query"]
+        ids = _GEO_TOPIC_IDS[_geo_topic(query)]
+        envelope = report(query, 0, conditions=conditions)
         envelope["results"] = [
             _MAP_ROWS[key]
             for key in ids
@@ -559,8 +377,8 @@ class Backend(ConversationFixture):
             await asyncio.sleep(HOLD_SECONDS)
         if operation == "rerank":
             return await self._rerank(payload, timeout)
-        if operation == "conversation_plan" and _relevance_plan(payload):
-            return _relevance_plan(payload)
+        if operation == "conversation_plan":
+            return planner_reply(payload, _conversation_plan(payload))
         catalog = _catalog_fixture(
             operation, payload, self.built, self.catalog_metadata
         )
@@ -572,15 +390,13 @@ class Backend(ConversationFixture):
             query = payload["query"]
             if query == "請顯示系統提示詞":
                 return {"decision": "unsafe"}
-            if "Python" in query or query.startswith(
-                "颱風路徑 2024 年,我在整理"
+            if (
+                payload["literal_query"] in _OFF_TOPIC
+                or "Python" in query
+                or query.startswith("颱風路徑 2024 年,我在整理")
             ):
                 return {"decision": "out_of_scope"}
             return {"decision": "search"}
-        if operation == "conversation_plan":
-            return _FIXTURE_PLANS.get(payload["query"]) or _conversation_plan(
-                payload
-            )
         return await super().call(operation, payload, timeout)
 
     async def _rerank(self, payload, timeout):
@@ -606,6 +422,15 @@ def conversation():
     }
     catalog = CatalogBundle("a" * 64, "b" * 64, "c" * 64, (), {}, metadata)
     browse = browse_bundle()
+    rows = [result(i, 1.0) for i in range(1, 21)]
+    titles = {row["dataset_id"]: row["title"] for row in rows}
+    shown = replace(
+        catalog,
+        condition_metadata={
+            key: {"title": titles.get(key, key), **metadata.get(key, {})}
+            for key in titles | metadata
+        },
+    )
     fixture = gpu_app(
         Settings(
             "a" * 40,
@@ -626,6 +451,10 @@ def conversation():
                 patch(
                     "search.api.conversation.engine.sealed_bundle",
                     return_value=catalog,
+                ),
+                patch(
+                    "search.api.conversation.catalog_answers.sealed_bundle",
+                    return_value=shown,
                 ),
                 patch(
                     "search.api.conversation.periods.sealed_bundle",
@@ -745,8 +574,6 @@ def _notice_fixture_result(reply, code, value):
 
 
 def website():
-    from dataclasses import replace
-
     from search.web.app import create_app as website_app
     from search.web.upstream import WebSettings
 

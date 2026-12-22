@@ -8,8 +8,6 @@ import pytest
 from search.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
 from search.operations.evaluation import turn_roles
 
-pytestmark = pytest.mark.integration
-
 DATASET = "00000000-0000-4000-8000-000000000001"
 STATE = {"topic": "水獺", "time": {"start": "2010", "end": "2014"}}
 TURNS = (

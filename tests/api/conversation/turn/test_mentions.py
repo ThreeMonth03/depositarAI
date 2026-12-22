@@ -1,24 +1,19 @@
 """Read each written condition once, with the value the state would hold."""
 
-import time
 from itertools import permutations
 
 import pytest
 
-from search.api.conversation import mention_edits
-from search.api.conversation import time as periods
-from search.api.conversation.calendar_eras import _FISCAL_YEAR_OFFSETS
-from search.api.conversation.mention_slots import MAX_MENTION_SLOTS
-from search.api.conversation.turn.mentions import read_mentions
+from search.api.conversation.turn import time_cues
+from search.api.conversation.turn.mentions import MAX_MENTIONS, read_mentions
 from search.api.conversation.turn.roles import allowed_roles
 from search.api.conversation.turn.wording import lifted_fields
 from search.api.conversation.wire_types import SearchState
-from search.api.retrieval.schemas import QueryContext
 from search.catalog.query import MAX_QUERY_CHARS
-from search.planning.predicates import date_bounds
+from tests.support.growth import cost_ratio
 
-pytestmark = pytest.mark.integration
-
+TAIPEI = "63000"
+NEW_TAIPEI = "65000"
 YILAN = "10002"
 HUALIEN = "10015"
 CHIAYI_COUNTY = "10010"
@@ -196,80 +191,81 @@ def test_resolves_relative_periods_from_the_callers_clock(query, expected):
     assert read(query) == [("time", text, values, cue)]
 
 
-def days(start, end):
-    return date_bounds(start)[0], date_bounds(end)[1]
-
-
-def live_values(query):
-    """Resolve one period with the functions that live turns use."""
-    if named := periods.literal_named_year(query, CLOCK):
-        return {days(named["start"], named["end"])}
-    if (phrases := periods.relative_literals(query)) and len(phrases) == 1:
-        mode, unit, value = periods.literal_spec(phrases[0])
-        spec = periods.RelativeTime(
-            kind="relative",
-            mode=mode,
-            unit=unit,
-            value=value,
-            text=phrases[0],
-        )
-        bounds = periods.resolve_relative(spec, CLOCK, query)
-        return {days(bounds["start"], bounds["end"])}
-    return periods.stated_calendar_offsets(query, QueryContext(**CLOCK))
+ROLLING = ("最近", "近期", "過去", "近")
+ENGLISH_ROLLING = ("past ", "last ", "recent ")
 
 
 @pytest.mark.parametrize("sentence", ["{}", "{} 的蜂箱", "hives, {}"])
 @pytest.mark.parametrize(
-    "period",
+    ("periods", "expected"),
     [
-        *periods._NAMED,
-        *_FISCAL_YEAR_OFFSETS,
-        *(
-            f"{word}{amount}{unit}"
-            for word in ("最近", "近期", "過去", "近")
-            for amount, unit in (
-                ("3", "年"),
-                ("兩", "個月"),
-                ("四", "週"),
-                ("10", "天"),
-            )
+        (
+            "今年|本年度|今年度|this year|this calendar year",
+            ("2025", "2025"),
         ),
-        *(
-            f"{word} {amount}"
-            for word in ("past", "last", "recent")
-            for amount in ("3 years", "two months", "4 weeks", "10 days")
+        (
+            "去年|上一個年度|前一個年度|上一年度|上年度|去年度|前一年度"
+            "|last year|previous year|last calendar year",
+            ("2024", "2024"),
         ),
-        "三年前",
-        "12 年前",
-        "three years ago",
-        *(
-            f"{unit}{end}"
-            for unit in ("今年", "本月", "本週", "本周")
-            for end in ("截至今天", "至今")
+        ("前年", ("2023", "2023")),
+        ("下一年度|下年度", ("2026", "2026")),
+        ("三年前|three years ago", ("2022", "2022")),
+        ("12 年前", ("2013", "2013")),
+        ("本月|這個月|this month", ("2025-06", "2025-06")),
+        ("上個月|上月|上一個月|前一個月|last month", ("2025-05", "2025-05")),
+        ("本週|本周|this week", ("2025-06-16", "2025-06-22")),
+        ("上週|上周|前一週|前1周|last week", ("2025-06-09", "2025-06-15")),
+        ("今天|today", ("2025-06-18", "2025-06-18")),
+        ("昨天|yesterday", ("2025-06-17", "2025-06-17")),
+        ("前天", ("2025-06-16", "2025-06-16")),
+        ("第一季", ("2025-01", "2025-03")),
+        ("Q2", ("2025-04", "2025-06")),
+        ("第 3 季", ("2025-07", "2025-09")),
+        ("q4", ("2025-10", "2025-12")),
+        ("上半年", ("2025-01", "2025-06")),
+        ("下半年", ("2025-07", "2025-12")),
+        (
+            [word + "3年" for word in ROLLING]
+            + [word + "3 years" for word in ENGLISH_ROLLING],
+            ("2022-06-18", "2025-06-18"),
         ),
-        "year to date",
-        "month-to-date",
-        "week to date",
-        "第一季",
-        "第 3 季",
-        "上半年",
-        "下半年",
-        "Q2",
-        "q4",
-        "前一週",
-        "前1周",
-        "從去年到現在",
-        "從前年至今",
-        "from last year to now",
-        "from last year to the present",
-        "from two years ago through present",
+        (
+            [word + "兩個月" for word in ROLLING]
+            + [word + "two months" for word in ENGLISH_ROLLING],
+            ("2025-04-18", "2025-06-18"),
+        ),
+        (
+            [word + "四週" for word in ROLLING]
+            + [word + "4 weeks" for word in ENGLISH_ROLLING],
+            ("2025-05-22", "2025-06-18"),
+        ),
+        (
+            [word + "10天" for word in ROLLING]
+            + [word + "10 days" for word in ENGLISH_ROLLING],
+            ("2025-06-09", "2025-06-18"),
+        ),
+        ("今年截至今天|今年至今|year to date", ("2025-01-01", "2025-06-18")),
+        ("本月至今|month-to-date", ("2025-06-01", "2025-06-18")),
+        ("本週截至今天|本周至今|week to date", ("2025-06-16", "2025-06-18")),
+        (
+            "從去年到現在|from last year to now|from last year to the present",
+            ("2024-01-01", "2025-06-18"),
+        ),
+        (
+            "從前年至今|from two years ago through present",
+            ("2023-01-01", "2025-06-18"),
+        ),
     ],
 )
-def test_relative_periods_have_the_values_of_live_turns(period, sentence):
-    query = sentence.format(period)
-    ((field, text, values, _),) = read(query)
-    assert (field, text) == ("time", period)
-    assert {days(*values)} == live_values(query)
+def test_relative_periods_end_where_the_clock_says(
+    periods, sentence, expected
+):
+    if isinstance(periods, str):
+        periods = periods.split("|")
+    for period in periods:
+        ((field, text, values, _),) = read(sentence.format(period))
+        assert (field, text, values) == ("time", period, expected)
 
 
 # The last characters of most of these also start a count: 上3年, 近3年.
@@ -346,8 +342,38 @@ def test_a_part_of_a_year_takes_the_year_in_force(query, text, values):
     assert (mention.text, mention.values) == (text, values)
 
 
-def test_a_month_has_no_number_without_a_year_in_force():
-    assert read("3月的油桐花") == []
+@pytest.mark.parametrize(
+    ("query", "cues"),
+    [
+        ("不要 ZIP 和 SHP", ["exclude", "exclude"]),
+        ("只要 CSV，不要 ZIP、SHP", ["", "exclude", "exclude"]),
+        ("no ZIP or SHP", ["exclude", "exclude"]),
+        ("副檔名不要 a、b", ["exclude", "exclude"]),
+        ("CSV 格式的不要", ["exclude"]),
+        ("JSON 檔案請排除", ["exclude"]),
+        # The comma ends the list.
+        ("不要 ZIP，CSV 就好", ["exclude", ""]),
+        ("要 CSV 和 PDF，不要 ZIP", ["", "", "exclude"]),
+        # 不要…以外的 asks for these formats.
+        ("不要 ZIP 以外的", [""]),
+        ("不要 ZIP 和 SHP 以外的", ["", ""]),
+        ("不用排除 ZIP 了", ["remove"]),
+        ("別再排除 ZIP", ["remove"]),
+    ],
+)
+def test_an_exclusion_covers_the_whole_list(query, cues):
+    assert [mention.cue for mention in read_mentions(query)] == cues
+
+
+@pytest.mark.parametrize(
+    "query", ["取消格式排除", "Clear the required formats"]
+)
+def test_half_of_a_file_limit_has_no_values(query):
+    assert read(query) == [("other", query, (), "")]
+
+
+def test_a_month_has_no_values_without_a_year_in_force():
+    assert read("3月的油桐花") == [("time", "3月", (), "")]
     assert read_mentions("may I see owls", CLOCK, "2016") == ()
 
 
@@ -519,8 +545,8 @@ def test_an_optional_format_can_not_become_a_filter(query):
 
 def test_an_exclusion_stays_at_its_own_place():
     assert read("exclude Taipei, include New Taipei City") == [
-        ("place", "Taipei", ("county:63000",), "exclude"),
-        ("place", "New Taipei City", ("county:65000",), ""),
+        ("place", "Taipei", (f"county:{TAIPEI}",), "exclude"),
+        ("place", "New Taipei City", (f"county:{NEW_TAIPEI}",), ""),
     ]
     assert read("不要新北市板橋區的公廁")[0][3] == "exclude"
     # The name also stands before the exclusion.
@@ -538,11 +564,11 @@ def test_two_dates_in_two_clauses_are_not_one_range(years):
 
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])
 def test_reading_a_repeated_word_takes_linear_time(phrase):
-    started = time.perf_counter()
-    read_mentions(phrase + "的" * (MAX_QUERY_CHARS - 20) + "非 2015年")
-    # Trying each way to split this run would take half a minute.
-    [*lifted_fields(phrase + "的" * 20_000 + "非")]
-    assert time.perf_counter() - started < 2
+    def read(length):
+        return [*lifted_fields(phrase + "的" * length + "非")]
+
+    # Trying each way to split the run would cost 16 times as much.
+    assert cost_ratio(read, 2_000, 8_000) < 8
 
 
 @pytest.mark.parametrize(
@@ -840,24 +866,24 @@ def test_a_message_full_of_dates_is_read_once(monkeypatch, unit):
     parsed = {}
 
     def count(name):
-        original = getattr(mention_edits, name)
+        original = getattr(time_cues, name)
         sizes = parsed[name] = []
 
         def counted(*args):
-            sizes.append(sum(map(len, args)))
+            sizes.append(len(args[0]))
             return original(*args)
 
-        monkeypatch.setattr(mention_edits, name, counted)
+        monkeypatch.setattr(time_cues, name, counted)
 
     count("stated_range_parts")
-    count("excludes_period")
+    count("_excluded_date")
     query = (unit * MAX_QUERY_CHARS)[:MAX_QUERY_CHARS].strip()
     mentions = read_mentions(query, CLOCK)
     # Every date is numbered or named, and only a few are examined.
     assert "".join(m.text for m in mentions).count(unit[0]) > 50
     assert sum(parsed["stated_range_parts"]) <= 3 * MAX_QUERY_CHARS
-    assert len(parsed["excludes_period"]) <= MAX_MENTION_SLOTS
-    assert not any(m.values for m in mentions[MAX_MENTION_SLOTS:])
+    assert len(parsed["_excluded_date"]) <= MAX_MENTIONS
+    assert not any(m.values for m in mentions[MAX_MENTIONS:])
 
 
 def test_repeated_condition_has_one_number_for_each_place():

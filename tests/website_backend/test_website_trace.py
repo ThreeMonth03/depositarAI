@@ -59,10 +59,9 @@ from search.web.upstream import (
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     KEY,
-    PLAN,
     ConversationFixture,
     formats,
-    include,
+    planner_reply,
     ranked_with_digests,
     report,
     result,
@@ -216,16 +215,10 @@ class EngineUpstream:
         capture_replay=False,
     ):
         self.number += 1
+        first = self.number == 1
         self.backend.plan = {
-            **PLAN,
-            "action": "new_search" if self.number == 1 else "refine",
-            "topic": "氣候" if self.number == 1 else None,
-            "time_op": "set",
-            "time": {
-                "start": "2024" if self.number == 1 else "2023",
-                "end": "2024" if self.number == 1 else "2023",
-            },
-            "formats": include("CSV") if self.number == 1 else "keep",
+            "kind": "new_search" if first else "refine",
+            "topic": "氣候" if first else None,
         }
         with capture_stages(capture_replay) as stages:
             response = await self.engine.turn(
@@ -334,8 +327,10 @@ class StageBackend(LargeReplayBackend):
 
     async def call(self, operation, payload, timeout):
         if operation == "conversation_plan":
+            topic = json.loads(payload["message"])["message"]
+            plan = {"kind": "new_search", "topic": topic}
             return measure_model_call(
-                operation, lambda: {**PLAN, "formats": include("CSV")}
+                operation, lambda: planner_reply(payload, plan)
             )
         if operation == "rerank":
             return ranked_with_digests(
@@ -708,15 +703,14 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
     def _translated_website(self, directory, translation):
         backend = ConversationFixture()
+        backend.plan = {
+            "kind": "new_search",
+            "topic": "climate observations",
+        }
+        backend.translation = {"topic_zh": translation}
         original = backend.call
 
         async def translated(operation, payload, timeout):
-            if operation == "conversation_plan":
-                return {
-                    **PLAN,
-                    "topic": "climate observations",
-                    "topic_zh": translation,
-                }
             if operation == "rerank":
                 return ranked_with_digests([1.0] * len(payload["passages"]))
             return await original(operation, payload, timeout)
@@ -801,7 +795,6 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def _assert_translation_trace(self, store, identifier, query, translation):
         event = validate_event(store.export(identifier)["events"][0])
         self.assertIn(query, json.dumps(event, ensure_ascii=False))
-        self.assertIsNone(event["execution"]["plan"]["topic_zh"])
         replay = event["output"]["search"]["rerank_replay"]
         self.assertEqual(
             [
@@ -857,9 +850,6 @@ class ConsentedWebsiteTests(unittest.TestCase):
             key.chmod(0o600)
             settings = replace(self.settings, key_file=key)
             source = LargeReplayBackend()
-            source.plan.update(
-                time_op="set", time={"start": "2024", "end": "2024"}
-            )
             api = create_api(
                 Settings(
                     "b" * 40,
@@ -1333,18 +1323,16 @@ class ConsentedWebsiteTests(unittest.TestCase):
             self.sink.events[1]["capture"]["gaps"], ["result_unavailable"]
         )
 
-    def test_clarification_and_rejection_keep_before_after_pending(self):
+    def test_clarification_and_rejection_keep_the_state(self):
         client = self.start()
         _, headers = self.session(client)
         self.upstream.status = "clarification_required"
         self.turn(client, headers, query="最近水質")
         self.upstream.status = "rejected"
         self.turn(client, headers, version=1, query="無關問題")
-        first, second = self.sink.events
-        self.assertIsNone(first["pending_before"])
-        self.assertEqual(first["pending_after"], "最近水質")
-        self.assertEqual(second["pending_before"], second["pending_after"])
-        self.assertEqual(second["state_before"], second["state_after"])
+        for event in self.sink.events:
+            self.assertEqual(event["state_before"], event["state_after"])
+            self.assertIsNone(event["pending_after"])
 
     def test_degraded_turn_is_a_complete_unchanged_state_record(self):
         client = self.start()

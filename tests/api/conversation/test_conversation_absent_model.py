@@ -26,7 +26,7 @@ TEXT_TRIGGERS = {
     "queue-full": None,
     "planner-busy": BackendBusy("synthetic planner busy"),
     "unreadable": {"error": "planner_incomplete"},
-    "invalid": {"action": "new_search", "topic": ["invalid"]},
+    "invalid": {"kind": "new_search", "topic": ["invalid"]},
     "timeout": BackendTimeout("synthetic planner timeout"),
     "failure": BackendFailure("synthetic planner failure"),
 }
@@ -56,7 +56,6 @@ QUERIES = {
 }
 
 TOPICS = ("marsh surveys", "鹽沼調查")
-PENDING = ("marsh surveys near Taipei City", "臺北市附近的鹽沼調查")
 CONTEXT = {"reference_time": "2026-08-10T01:00:00Z", "timezone": "Asia/Taipei"}
 SETTINGS = Settings(
     "a" * 40, "b" * 64, Path("/synthetic-catalog"), Path("/unused"), True, 20
@@ -73,24 +72,13 @@ def prior_state(language):
 
 def sweep_cases():
     for language, category, context, trigger in product(
-        range(2), QUERIES, ("fresh", "committed", "pending"), TEXT_TRIGGERS
+        range(2), QUERIES, ("fresh", "committed"), TEXT_TRIGGERS
     ):
         yield (
             (language, category, context, trigger),
             TurnRequest(
                 query=QUERIES[category][language],
                 state=prior_state(language) if context != "fresh" else {},
-                pending=PENDING[language] if context == "pending" else None,
-                context=CONTEXT,
-            ),
-        )
-    for language, trigger in product(range(2), TEXT_TRIGGERS):
-        yield (
-            (language, "pending-format", "pending", trigger),
-            TurnRequest(
-                query="PDF",
-                state=prior_state(language),
-                pending=PENDING[language],
                 context=CONTEXT,
             ),
         )
@@ -170,19 +158,9 @@ def generated_variants():
                     ("Find Vireo 8.0 水位資料", first, second)
                 ),
                 state=full_state,
-                pending="臺北市，請選擇",
                 previous_search={"query": "old topic", "query_zh": "原主題"},
                 map_area="county:67000" if trigger == "queue-full" else None,
                 context=CONTEXT,
-            ),
-        )
-    for trigger in TEXT_TRIGGERS:
-        yield (
-            ("resolved choice", trigger),
-            TurnRequest(
-                query="Find tidal gauges",
-                submitted_query="第一個",
-                state=full_state,
             ),
         )
 
@@ -233,16 +211,10 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                     for operation, body, _ in calls
                     if operation == "retrieve"
                 ]
-                text = (
-                    request.query
-                    if typed
-                    else request.submitted_query or request.query
-                )
+                text = request.query
                 self.assertEqual(normalize_query(text), payload["query"])
                 if typed:
-                    expected = request.apply_area(
-                        request.plan().apply(request.state)
-                    )
+                    expected = request.plan().apply(request.state)
                     self.assertEqual("ok", result.status)
                     self.assertEqual(expected, result.state)
                     sent = Conditions.model_validate(payload["conditions"])
@@ -326,7 +298,6 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
     async def test_retrieval_failure_leaves_the_previous_state(self):
         request = TurnRequest(
             query="only PDF",
-            pending=PENDING[0],
             state=prior_state(0),
         )
         with self.assertLogs("search.api.conversation.engine") as logs:
@@ -336,16 +307,17 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("unavailable", result.status)
         self.assertEqual(request.state, result.state)
         self.assertIn(
-            "stage=conversation_plan kind=BackendTimeout", logs.output[0]
+            "conversation_degraded request_id=synthetic cause=BackendTimeout",
+            logs.output[0],
         )
         self.assertIn("stage=plain_search", logs.output[-1])
 
     async def test_a_usable_model_proposal_can_choose_a_different_topic(self):
-        backend = AbsentBackend({**PLAN, "topic": "tidal gauge reports"})
+        backend = AbsentBackend({**PLAN, "topic": "transects of dunes"})
         engine = ConversationEngine(SETTINGS, backend)
         request = TurnRequest(query="dune transects, PDF only")
         result = await engine.turn(request, "synthetic")
-        self.assertEqual("tidal gauge reports", result.state.topic)
+        self.assertEqual("transects of dunes", result.state.topic)
         self.assertIn("conversation_plan", [op for op, _, _ in backend.calls])
 
 

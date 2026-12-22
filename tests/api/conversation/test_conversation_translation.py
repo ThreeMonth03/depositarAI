@@ -29,7 +29,6 @@ from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
     ConversationHTTPFixture,
-    include,
     report,
 )
 
@@ -88,7 +87,8 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self,
     ):
         topic, chinese = "coral reef survey", "珊瑚礁調查"
-        self.backend.plan = {**PLAN, "topic": topic, "topic_zh": chinese}
+        self.backend.translation = {"topic_zh": chinese}
+        self.backend.plan = {**PLAN, "topic": topic}
         self.backend.retrieval = report(topic, count=4)
         for row in self.backend.retrieval["results"][:2]:
             row.update(
@@ -129,11 +129,15 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
         self.assertEqual([2.0, -1.0, -7.0, -8.0], search["rerank_scores"])
         self.assertEqual(2, search["relevant_count"])
-        # The plan records the Chinese topic; the state does not keep it.
-        self.assertEqual(chinese, value["plan"]["topic_zh"])
+        # The reply records the Chinese topic; the state does not keep it.
+        self.assertEqual(chinese, value["retrieval_text"]["query_zh"])
         self.assertEqual(
             {**SearchState().model_dump(), "topic": topic}, value["state"]
         )
+
+
+def chinese_form(reply):
+    return reply["retrieval_text"]["query_zh"]
 
 
 class ChineseTopicTests(unittest.TestCase):
@@ -202,7 +206,7 @@ class ChineseTopicTests(unittest.TestCase):
             ["珊瑚礁調查"], self.backend.calls[3][1]["alternates"]
         )
         self.assertEqual(["珊瑚礁調查"], self.ranked())
-        self.assertEqual("珊瑚礁調查", value["plan"]["topic_zh"])
+        self.assertEqual("珊瑚礁調查", chinese_form(value))
         self.assertEqual(
             {**SearchState().model_dump(), "topic": "coral reef survey"},
             value["state"],
@@ -217,20 +221,18 @@ class ChineseTopicTests(unittest.TestCase):
             self.backend.translation = {"topic_zh": translated_topic}
             result = self.turn(query="coral reef survey data")
             self.assertEqual(["coral reef survey"], self.translated())
-            self.assertEqual(translated_topic, result["plan"]["topic_zh"])
+            self.assertEqual(translated_topic, chinese_form(result))
             cards.append(result["search"]["cards"])
         self.assertEqual(cards[0], cards[1])
 
-        self.backend.plan.update(
-            action="refine", topic=None, formats=include("CSV")
-        )
+        self.backend.plan.update(kind="refine", topic=None)
         for key, translated_topic in forms.items():
             self.use_session(key)
             result = self.turn(
                 query="CSV only", state={"topic": "coral reef survey"}
             )
             self.assertEqual([], self.translated())
-            self.assertEqual(translated_topic, result["plan"]["topic_zh"])
+            self.assertEqual(translated_topic, chinese_form(result))
             self.assertEqual([translated_topic], self.ranked())
 
     def test_reset_discards_only_that_sessions_translation(self):
@@ -266,12 +268,7 @@ class ChineseTopicTests(unittest.TestCase):
             self.assertEqual(["coral reef survey"], self.translated())
 
     def test_a_refinement_translates_its_kept_topic_once(self):
-        self.backend.plan = {
-            **PLAN,
-            "action": "refine",
-            "topic": None,
-            "formats": include("CSV"),
-        }
+        self.backend.plan = {**PLAN, "kind": "refine", "topic": None}
         state = {"topic": "coral reef survey"}
         for query, translated in (
             ("CSV only", ["coral reef survey"]),
@@ -281,21 +278,11 @@ class ChineseTopicTests(unittest.TestCase):
                 value = self.turn(query=query, state=state)
                 self.assertEqual(translated, self.translated())
                 self.assertEqual(["珊瑚礁調查"], self.ranked())
-                self.assertEqual("珊瑚礁調查", value["plan"]["topic_zh"])
+                self.assertEqual("珊瑚礁調查", chinese_form(value))
                 self.assertEqual(
                     bool(translated),
                     "conversation_translate" in value["timing_ms"],
                 )
-
-    def test_a_plan_with_a_chinese_form_keeps_it(self):
-        self.backend.plan = {
-            **PLAN,
-            "topic": "coral reef",
-            "topic_zh": "珊瑚礁",
-        }
-        value = self.turn(query="coral reef data")
-        self.assertEqual([], self.translated())
-        self.assertEqual("珊瑚礁", value["plan"]["topic_zh"])
 
     def assert_year_edit_preserves_text(self, previous, alternates, ranked):
         first = next(p for op, p, _ in self.backend.calls if op == "retrieve")
@@ -333,17 +320,13 @@ class ChineseTopicTests(unittest.TestCase):
         for model in ("scope", "conversation_plan", "conversation_translate"):
             self.assertEqual(0, operations.count(model))
 
-    def test_year_edit_preserves_the_planners_chinese_search_term(self):
-        self.backend.plan = {
-            **PLAN,
-            "topic": "coral reef",
-            "topic_zh": "珊瑚礁",
-        }
-        first = self.turn(query="coral reef data")
-        self.assertEqual([], self.translated())
-        self.assert_year_edit_preserves_text(first, ["珊瑚礁"], ["珊瑚礁"])
+    def test_year_edit_preserves_the_chinese_search_term(self):
+        first = self.turn(query="coral reef survey data")
+        self.assert_year_edit_preserves_text(
+            first, ["珊瑚礁調查"], ["珊瑚礁調查"]
+        )
 
-    def test_year_edit_preserves_omitted_translation_with_a_warm_cache(self):
+    def test_year_edit_preserves_the_english_forms(self):
         self.backend.plan = {**PLAN, "topic": "河川水質"}
         self.backend.english = {"topic_en": ["river water quality"]}
         fixture = self.backend.call
@@ -357,11 +340,11 @@ class ChineseTopicTests(unittest.TestCase):
             return value
 
         self.backend.call = call
-        self.turn(query="河川水質")
+        first = self.turn(query="河川水質")
         self.assertEqual([["river water quality"]], self.retrieved())
-        self.assertIn("river water quality", self.ranked())
-        first = self.turn(query="河川水質，只要英文資料")
-        self.assert_year_edit_preserves_text(first, None, ["河川水質"])
+        self.assert_year_edit_preserves_text(
+            first, ["river water quality"], self.ranked()
+        )
 
     def retrieved(self):
         return [
@@ -386,14 +369,11 @@ class ChineseTopicTests(unittest.TestCase):
                 tags=["coral reef"],
             )
         self.backend.retrieval = retrieval
+        topic = "珊瑚礁調查"
         for plan, state, translated in (
-            ({**PLAN, "topic": "珊瑚礁調查"}, {}, ["珊瑚礁調查"]),
+            ({**PLAN, "topic": topic}, {}, [topic]),
             # A refinement keeps the topic and its English forms.
-            (
-                {**PLAN, "action": "refine", "topic": None},
-                {"topic": "珊瑚礁調查"},
-                [],
-            ),
+            ({"kind": "refine", "topic": topic}, {"topic": topic}, []),
         ):
             with self.subTest(plan=plan):
                 self.backend.plan = plan
@@ -407,7 +387,7 @@ class ChineseTopicTests(unittest.TestCase):
                 self.assertEqual(
                     ["coral reef survey", "珊瑚礁調查"], self.ranked()
                 )
-                self.assertIsNone(value["plan"]["topic_zh"])
+                self.assertIsNone(chinese_form(value))
                 self.assertEqual("珊瑚礁調查", value["state"]["topic"])
                 self.assertEqual(
                     bool(translated),
@@ -439,15 +419,6 @@ class ChineseTopicTests(unittest.TestCase):
                 self.assertEqual([topic], self.ranked())
                 self.assertEqual(topic, value["state"]["topic"])
 
-    def test_a_place_exclusion_or_language_wording_translates_nothing(self):
-        self.backend.plan = {**PLAN, "topic": "河川水質"}
-        self.turn(query="河川水質資料，不要台北")
-        self.assertEqual([], self.translated())
-        self.assertEqual([None], self.retrieved())
-        self.turn(query="河川水質，只要英文資料")
-        self.assertEqual([], self.translated())
-        self.assertEqual([None], self.retrieved())
-
     def test_a_reply_that_is_not_one_checked_chinese_phrase_is_unused(self):
         for index, reply in enumerate(
             (
@@ -469,7 +440,7 @@ class ChineseTopicTests(unittest.TestCase):
                 value = self.turn(query=f"{topic} data")
                 self.assertEqual([topic], self.translated())
                 self.assertEqual([topic], self.ranked())
-                self.assertIsNone(value["plan"]["topic_zh"])
+                self.assertIsNone(chinese_form(value))
                 self.assertEqual(topic, value["state"]["topic"])
 
     def test_a_failed_or_late_translation_ranks_without_it_and_retries(self):
@@ -492,7 +463,7 @@ class ChineseTopicTests(unittest.TestCase):
                 # Failures are not cached: each turn asks again.
                 self.assertEqual(["coral reef survey"], self.translated())
                 expected = None if self.error else "珊瑚礁調查"
-                self.assertEqual(expected, value["plan"]["topic_zh"])
+                self.assertEqual(expected, chinese_form(value))
                 self.assertEqual(
                     ["coral reef survey" if self.error else "珊瑚礁調查"],
                     self.ranked(),

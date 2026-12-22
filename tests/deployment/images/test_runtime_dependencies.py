@@ -188,7 +188,7 @@ class RuntimeDependencyTests(unittest.TestCase):
             with self.subTest(service=service):
                 for shared in (
                     metadata,
-                    "search/api/conversation/decisions.py",
+                    "search/api/conversation/wire_types.py",
                     "search/api/shared/catalog_limits.py",
                     "search/api/shared/dates.py",
                 ):

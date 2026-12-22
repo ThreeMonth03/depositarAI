@@ -199,11 +199,9 @@ PLANS = {
     1: {
         "action": "new_search",
         "topic": "climate",
-        "topic_zh": None,
         "time_op": "set",
         "time": {"start": "2024-01-01", "end": "2024-12-31"},
         "lunar_time": None,
-        "relative_time": None,
         "formats": {
             "include": {"mode": "any", "values": ["CSV"]},
             "exclude": "keep",
@@ -214,11 +212,9 @@ PLANS = {
     2: {
         "action": "refine",
         "topic": None,
-        "topic_zh": None,
         "time_op": "set",
         "time": {"start": "2023-01-01", "end": "2023-12-31"},
         "lunar_time": None,
-        "relative_time": None,
         "formats": "keep",
         "extensions": "keep",
         "reason": "none",

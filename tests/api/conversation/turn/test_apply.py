@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from search.api.conversation.turn.apply import apply_roles
+from search.api.conversation.turn.apply import apply_roles, without_area
 from search.api.conversation.turn.mentions import Mention, read_mentions
 from search.api.conversation.turn.roles import (
     KINDS,
@@ -17,8 +17,6 @@ from search.api.conversation.turn.roles import (
 )
 from search.api.conversation.wire_types import SearchState
 from search.planning.predicates import date_bounds
-
-pytestmark = pytest.mark.integration
 
 YILAN = "10002"
 HUALIEN = "10015"
@@ -198,9 +196,6 @@ def test_refinement_changes_only_the_named_field(query, roles, change):
         ("2006年", ["exclude"], "排除 2006年"),
         ("花蓮", ["exclude"], "排除 花蓮"),
         ("2011 和 2016", ["include", "include"], "2011、2016"),
-        ("花蓮或台東", ["include", "include"], "花蓮、台東"),
-        ("嘉義", ["include"], "嘉義"),
-        ("南部", ["near"], "南部"),
         ("2012年以後", ["include"], "2012年"),
         ("CSV 更好", ["unsure"], "CSV"),
         # KML stays in force as an alternative, so not all can be required.
@@ -216,7 +211,6 @@ def test_refinement_changes_only_the_named_field(query, roles, change):
         # "No PDF" cannot lift the exclusion of PDF.
         ("不要 PDF", ["remove"], "排除 PDF"),
         ("SPSS 檔", ["include"], "SPSS"),
-        ("桃竹苗", ["include"], "桃竹苗"),
         ("近幾年", ["include"], "近幾年"),
         ("最新的日文資料", ["include", "include"], "最新、日文資料"),
         # Cancelling a year that is not in force must not apply it.
@@ -241,6 +235,59 @@ def test_other_roles_keep_the_search_and_name_the_condition(
     assert applied.state == SearchState.model_validate(IBIS)
     assert applied.notices == (f"未套用的條件：{omitted}。",)
     assert set(applied.placed.values()) == {"notice"}
+
+
+@pytest.mark.parametrize(
+    ("query", "roles", "topic", "searched", "notice"),
+    [
+        ("花蓮或台東", ["include"] * 2, None, "花蓮 台東 朱鷺", "花蓮、台東"),
+        ("桃竹苗", ["include"], None, "桃竹苗 朱鷺", "桃竹苗"),
+        ("南部附近", ["near"], None, "南部 朱鷺", "南部"),
+        ("換成日本的", ["include"], None, "日本 朱鷺", "日本"),
+        (
+            "日本和花蓮的水獺",
+            ["include"] * 2,
+            "水獺",
+            "日本 花蓮 水獺",
+            "日本、花蓮",
+        ),
+        ("Japan 的水獺", ["include"], "Japan 水獺", "Japan 水獺", "Japan"),
+    ],
+)
+def test_a_place_that_no_filter_holds_is_looked_up_in_the_text(
+    query, roles, topic, searched, notice
+):
+    applied = run(query, roles, topic, state=IBIS)
+    assert applied.state.topic == searched
+    assert applied.state.place is None
+    assert applied.state.time == SearchState.model_validate(IBIS).time
+    assert {*applied.placed.values()} == {"text"}
+    assert applied.notices == (f"未套用的條件：{notice}。",)
+
+
+def test_the_next_place_replaces_the_one_in_the_text():
+    first = run("換成日本的", ["include"], state=IBIS).state
+    second = run("嘉義的呢", ["include"], state=first)
+    assert second.state.topic == "嘉義 朱鷺"
+    assert second.notices == ("嘉義可指嘉義縣、嘉義市，可在地區選單指定。",)
+    county = run("那花蓮呢", ["include"], state=second.state)
+    assert (county.state.topic, county.state.place) == (
+        "朱鷺",
+        f"prefer:{HUALIEN}",
+    )
+    browsed = run("那花蓮呢", ["include"], state={"topic": "日本"}).state
+    assert browsed.browse and browsed.place == f"county:{HUALIEN}"
+
+
+def test_a_drawn_area_outranks_a_place_without_a_filter():
+    drawn = {
+        **IBIS,
+        "place": "bbox:121.0000000,24.0000000,122.0000000,25.0000000",
+        "place_source": "map",
+    }
+    applied = run("日本的", ["include"], state=drawn)
+    assert applied.state == SearchState.model_validate(drawn)
+    assert applied.notices == ("未套用的條件：日本。",)
 
 
 def test_one_unused_condition_does_not_hold_back_the_others():
@@ -689,14 +736,14 @@ def ends_match(state, mention, sides):
 
 def limit_lifted(state, mention, others):
     """Only what the other placed mentions set or keep may remain."""
-    everything = {"time", "formats", "extensions", "place"}
+    everything = {"time", "formats", "extensions", "language", "place"}
     fields = everything if mention.field == "all" else {mention.field}
     fields = fields - {other.field for other in others}
     left = [getattr(state, field) for field in fields]
     if "time" in fields:
         left.append(state.unapplied_time)
     if mention.field == "all":
-        left += [state.publisher, state.language, state.data_type]
+        left += [state.publisher, state.data_type]
     return not any(left)
 
 
@@ -825,6 +872,16 @@ def runs_on(mention, topic):
     return mention.field != "time" and bool(re.search(name, topic))
 
 
+def check_place(place, mention, state):
+    if place == "order":
+        assert mention.cue == "latest"
+        assert not (state.time or state.unapplied_time)
+    if place in {"topic", "text"}:
+        assert mention.text in state.topic
+    if place == "text":
+        assert state.place is None
+
+
 @EXAMPLES
 @given(turns())
 def test_every_mention_has_exactly_one_place(turn):
@@ -832,20 +889,20 @@ def test_every_mention_has_exactly_one_place(turn):
     applied = apply_roles(state, mentions, roles, topic, kind)
     slots = {str(n): mention for n, mention in enumerate(mentions, 1)}
     assert applied.placed.keys() == slots.keys()
-    left_out = [m for n, m in slots.items() if applied.placed[n] == "notice"]
+    left_out = [
+        m for n, m in slots.items() if applied.placed[n] in {"notice", "text"}
+    ]
     named = "".join(applied.notices).casefold()
     assert all(mention.text.casefold() in named for mention in left_out)
     if left_out:
-        assert omitted_labels(applied.notices)
+        assert applied.notices
     for number, mention in slots.items():
+        role = roles.get(number)
         if applied.placed[number] == "state":
             check_committed(applied, slots, roles, number, state)
-        if applied.placed[number] == "order":
-            assert mention.cue == "latest"
-            assert not (applied.state.time or applied.state.unapplied_time)
-        if applied.placed[number] == "topic":
-            assert roles.get(number) == "topic" or runs_on(mention, topic)
-            assert mention.text in applied.state.topic
+        elif applied.placed[number] == "topic":
+            assert role == "topic" or runs_on(mention, topic)
+        check_place(applied.placed[number], mention, applied.state)
 
 
 @EXAMPLES
@@ -864,7 +921,7 @@ def test_state_follows_from_the_placed_mentions_alone(turn):
     edited = {
         mention.field: mention.cue
         for mention, place in zip(mentions, applied.placed.values())
-        if place == "state"
+        if place in {"state", "text"}
     }
     ended = kind == "new_search" or "all" in edited
     base = SearchState() if ended else state
@@ -927,9 +984,9 @@ def test_new_topic_repeats_no_condition(turn):
     ]
     for number, mention in enumerate(mentions, 1):
         if (
-            applied.placed[str(number)] != "topic"
+            applied.placed[str(number)] not in {"topic", "text"}
             and not any(mention.text in text for text in kept)
-            and not runs_on(mention, topic)
+            and not runs_on(mention, topic or "")
         ):
             assert mention.text not in applied.state.topic
 
@@ -938,3 +995,26 @@ def test_state_survives_the_public_wire():
     applied = run("2016年花蓮的朱鷺", ["include"] * 2, "朱鷺", "new_search")
     wire = json.loads(applied.state.model_dump_json())
     assert SearchState.model_validate(wire) == applied.state
+
+
+@pytest.mark.parametrize(
+    ("topic", "area", "left"),
+    [
+        ("花蓮 潮間帶", f"county:{HUALIEN}", "潮間帶"),
+        ("花蓮縣潮間帶", f"near:{HUALIEN}", "潮間帶"),
+        ("tidal pools in Hualien", f"prefer:{HUALIEN}", "tidal pools"),
+        # Another place is no part of the area that ends.
+        ("花蓮 潮間帶", f"county:{YILAN}", "花蓮 潮間帶"),
+        # The name of a harbour is one name.
+        ("花蓮港", f"county:{HUALIEN}", "花蓮港"),
+        ("花蓮", f"county:{HUALIEN}", ""),
+        ("", f"county:{HUALIEN}", ""),
+    ],
+)
+def test_the_subject_loses_the_area_that_ends(topic, area, left):
+    assert without_area(topic, area) == left
+
+
+def test_a_named_place_stays_in_the_subject():
+    area = f"county:{HUALIEN}"
+    assert without_area("花蓮 潮間帶", area, ("花蓮",)) == "花蓮 潮間帶"
