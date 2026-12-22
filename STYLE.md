@@ -70,10 +70,8 @@ files automatically. Split complex functions by responsibility, for example
 by extracting an independent check or dispatching to small event handlers.
 The limit also applies to catalog recipe files (`DATA_FILES` in
 `search/operations/catalog/backend.py`). Fix violations in the code without
-`noqa`, baselines, or broad exclusions. A byte change in a recipe file makes
-existing catalogs incompatible, so bundle structural cleanup with a recipe
-change. The `lint` lane reports C901 violations with the other Ruff
-diagnostics.
+`noqa`, baselines, or broad exclusions. The `lint` lane reports C901
+violations with the other Ruff diagnostics.
 
 Ruff checks unused imports and locals with `F401` and `F841`, and unused class
 and static method parameters with `ARG003` and `ARG004`. Vulture rejects

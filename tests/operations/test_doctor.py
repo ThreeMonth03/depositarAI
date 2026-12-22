@@ -1037,8 +1037,7 @@ class SourceIdentityTests(unittest.TestCase):
         for path in (
             "Makefile",
             "scripts/depositarai.py",
-            "scripts/read_env.py",
-            "scripts/search-lib.sh",
+            "scripts/search_model_source.py",
             "search",
             "web",
             "deploy",

@@ -21,18 +21,13 @@ ROOT = repository_root()
 
 class CatalogCommandTests(unittest.TestCase):
     def test_command_policy_and_preparation_error_identity(self):
-        from search.operations.catalog import backend
-
         self.assertEqual(4 * 1024**2, commands.MAX_OUTPUT_BYTES)
         self.assertEqual("BackendError", commands.BackendError.__name__)
         self.assertEqual(
             "search.operations.catalog.commands",
             commands.BackendError.__module__,
         )
-        self.assertEqual(
-            (commands.BackendError,), backend.IncompatibleCatalog.__bases__
-        )
-        self.assertTrue(issubclass(backend.IncompatibleCatalog, ValueError))
+        self.assertTrue(issubclass(commands.BackendError, ValueError))
 
     def test_isolated_import_has_no_orchestration_or_process_side_effects(
         self,

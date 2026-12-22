@@ -207,20 +207,6 @@ def test_k3s_model_workloads_use_local_artifacts(workloads):
         assert workloads[name]["env"]["OLLAMA_NO_CLOUD"] == "1"
 
 
-def test_compose_catalog_serving_profile(records):
-    compose = _read_yaml(ROOT / "deploy/compose/compose.catalog.yaml")
-    env = compose["services"]["ollama-embedding"]["environment"]
-    assert env["OLLAMA_NO_CLOUD"] == "1"
-    _check_profile(
-        [
-            _embedding_pin(
-                embedding.MODEL_DIGEST, env["DEPOSITAR_EMBEDDING_MODEL"]
-            )
-        ],
-        records,
-    )
-
-
 def test_manifest_inventory(records):
     assert {
         name: digest for _, name, digest in (SCOPE, ANSWER)

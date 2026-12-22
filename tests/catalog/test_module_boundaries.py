@@ -183,14 +183,11 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
             with self.subTest(namespace=namespace):
                 self.assertFalse(imports_namespace(found, namespace))
 
-    def test_command_consumers_use_canonical_helpers(self):
-        for name in ("backend", "execution"):
-            with self.subTest(consumer=name):
-                found = dependencies(name)
-                for helper in ("_runner", "_command"):
-                    self.assertNotIn(PACKAGE + ".backend." + helper, found)
-                self.assertIn(PACKAGE + ".commands.command_output", found)
-                self.assertIn(PACKAGE + ".commands.default_runner", found)
+    def test_execution_uses_the_shared_command_helper(self):
+        found = dependencies("execution")
+        for helper in ("_runner", "_command"):
+            self.assertNotIn(PACKAGE + ".backend." + helper, found)
+        self.assertIn(PACKAGE + ".commands.command_output", found)
 
     def test_shared_execution_does_not_import_its_orchestrators(self):
         self.assertFalse(

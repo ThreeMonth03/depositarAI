@@ -30,14 +30,11 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_ollama_registry_digest_changed",
         "catalog_operation_lock_changed",
         "catalog_operation_lock_unsafe",
-        "catalog_plan_differs_from_sealed_record",
-        "catalog_plan_invalid",
         "catalog_query_peer_changed",
         "catalog_query_runtime_changed",
         "catalog_query_runtime_snapshot_invalid",
         "catalog_query_secret_invalid",
         "catalog_registry_reference_not_reviewed",
-        "catalog_runner_invalid",
         "catalog_runtime_command_changed",
         "catalog_runtime_duplicate_environment",
         "catalog_runtime_duplicate_ulimit",
@@ -62,7 +59,6 @@ _CATALOG_RUNTIME_CODES = frozenset(
         "catalog_runtime_volume_options_changed",
         "catalog_runtime_volume_profile_changed",
         "catalog_security_material_changed",
-        "catalog_source_revision_changed",
         "catalog_tmpfs_duplicate",
         "catalog_tmpfs_invalid",
         "catalog_shadow_baseline_mismatch",
@@ -882,7 +878,6 @@ def _existing_service_report(options):
     from search.operations.catalog.existing_service import stage
 
     return stage(
-        None,
         repo_root=ROOT,
         existing_service=options.existing_service,
         wall_seconds=options.wall_seconds,

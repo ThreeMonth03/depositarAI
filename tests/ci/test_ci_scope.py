@@ -160,57 +160,6 @@ class SearchCIScopeTests(unittest.TestCase):
         ):
             with self.subTest(excluded=excluded):
                 self.assertNotIn(excluded, lowered)
-        for required in (
-            "deploy/compose/compose.catalog.yaml",
-            "python3 scripts/validate_catalog_compose.py",
-        ):
-            with self.subTest(required=required):
-                self.assertIn(required, script)
-        self.assertNotIn("compose.catalog.gpu.yaml", script)
-        self.assertNotIn("SEARCH_OLLAMA_ACCELERATOR", script)
-        self.assertNotIn("SEARCH_OLLAMA_GPU_DEVICE", script)
-
-    def test_search_entrypoints_use_only_the_search_helper(self) -> None:
-        entrypoints = ("bootstrap-catalog.sh",)
-        for name in entrypoints:
-            with self.subTest(name=name):
-                source = (ROOT / "scripts" / name).read_text(encoding="utf-8")
-                self.assertIn(
-                    'source "$project_dir/scripts/search-lib.sh"', source
-                )
-                self.assertNotIn("scripts/lib.sh", source)
-
-        ci_script = (ROOT / "scripts/ci/check-core-shell.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("scripts/search-lib.sh", ci_script)
-        self.assertNotIn("scripts/lib.sh", ci_script)
-
-        helper = (ROOT / "scripts/search-lib.sh").read_text(encoding="utf-8")
-        functions = set(re.findall(r"(?m)^([a-z][a-z0-9_]*)\(\) \{$", helper))
-        self.assertEqual(
-            {
-                "die",
-                "require_command",
-                "load_search_env",
-                "require_env",
-                "path_is_within",
-            },
-            functions,
-        )
-        self.assertIn('python3 "$parser" "$env_file"', helper)
-        self.assertIn("scripts/read_env.py", helper)
-        for excluded in (
-            "backup",
-            "jupyter",
-            "openwebui",
-            "inference-gateway",
-            "notebook",
-            "nvidia",
-            "data_root",
-        ):
-            with self.subTest(excluded=excluded):
-                self.assertNotIn(excluded, helper.casefold())
 
     def test_project_entrypoints_expose_product_and_checks(self) -> None:
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
@@ -2382,9 +2331,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
         for failure, code in (
             ("host", 17),
             ("syntax", 18),
-            ("config", 19),
             ("shellcheck", 22),
-            ("compose", 23),
         ):
             with self.subTest(failure=failure):
                 result, calls = self.invoke(

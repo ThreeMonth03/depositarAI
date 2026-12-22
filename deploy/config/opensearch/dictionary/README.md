@@ -7,5 +7,5 @@ The dictionary files are unmodified resources from Fess 15.8.0
 and [license](https://github.com/codelibs/fess/blob/219f3b5071697bd98e8efa3d174d21c78d883dff/LICENSE).
 Copyright CodeLibs Project. The root and English files serve the scored
 analyzers. The Japanese mapping serves the unscored MinHash analyzer reached
-by the original `content.copy_to` setting. See `SHA256SUMS` for the exact bytes admitted
-by catalog bootstrap.
+by the original `content.copy_to` setting. `SHA256SUMS` lists the
+checksum of each file.

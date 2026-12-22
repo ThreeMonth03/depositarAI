@@ -7,13 +7,6 @@
     }
   },
   "Build or data-source entries contain image tags, source identifiers or local development settings.": {
-    "scripts/bootstrap-catalog.sh": {
-      "host_port": [
-        "59e030488aca521928528eaeca3f6cec01185961b760a4421b0a8d66d2bbfa85",
-        "76d5ea9168b1c6c3498e4dcfa776d3487de0e7246c18bee2dbbea713e6d89884",
-        "d2c69b1d6efcf555af259421edab2965a2d2e43eb6e6eddea6fa05c79d4c25f1"
-      ]
-    },
     "scripts/generate-edge-tls-test-certs.sh": {
       "host_port": [
         "43bb9f616570578dacd25b29819645095b18ed9a1b0933ef76e063cdda3bcbab",
@@ -729,13 +722,6 @@
       "host_port": [
         "11408dc7c3a35a210a606b64b09aa882af7bb1c76b17f77163d5f9ad4af04cb9",
         "d73985e31b5a040d8cb35a3bf31df752fb952853d2d6c44bdd985089bbcf654a"
-      ]
-    },
-    "tests/catalog/test_validate_catalog_compose.py": {
-      "host_port": [
-        "27b90aa6b83bbb58139742b6c7d35c1b9a8ea7f2e133353b96ac167c04a11704",
-        "69bef9ca1b750211621e88a765213b08979417f93aa354e0c94b885d33729703",
-        "ab28936ba1250444387081452173c8b41bc73241b6e4026f56e446926a4b7552"
       ]
     },
     "tests/catalog/test_format_evidence.py": {

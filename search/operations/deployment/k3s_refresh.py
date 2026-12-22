@@ -384,12 +384,7 @@ def stage(cluster, cfg, active, candidate, bundle, work):
         service, expected_recipe_version=RECIPE_VERSION
     )
     context["generation"] = candidate["generation"]
-    result = vectors.build(
-        None,
-        context,
-        repo_root=Path.cwd(),
-        outer_deadline=cluster.deadline,
-    )
+    result = vectors.build(context, outer_deadline=cluster.deadline)
     if result["status"] == "checkpoint":
         # The existing-service writer checkpoints when another batch
         # cannot fit within its time budget.

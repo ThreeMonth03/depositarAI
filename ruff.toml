@@ -31,12 +31,10 @@ line-ending = "auto"
 docstring-code-format = false
 
 [lint.per-file-ignores]
-# The legacy Compose source pin still covers these catalog recipe files.
+# These files are catalog recipe inputs (search/operations/catalog/backend.py).
 # The changed-line import check still covers these blocks.
 "deploy/docker/opensearch/opensearch_healthcheck.py" = ["I001"]
-"scripts/read_env.py" = ["I001"]
 "scripts/search_model_source.py" = ["I001"]
-"scripts/validate_catalog_compose.py" = ["I001"]
 "search/catalog/build/builder.py" = ["I001"]
 "search/catalog/build/cli.py" = ["I001"]
 "search/catalog/build/identity.py" = ["I001"]
@@ -53,7 +51,7 @@ docstring-code-format = false
 "search/catalog/resources.py" = ["I001"]
 "search/catalog/spatial.py" = ["I001"]
 "search/operations/catalog/access.py" = ["I001"]
-"search/operations/catalog/backend.py" = ["I001", "S102", "C408"]
+"search/operations/catalog/backend.py" = ["I001"]
 "search/operations/catalog/chunk_boundary.py" = ["I001"]
 "search/operations/catalog/chunks.py" = ["I001"]
 "search/operations/catalog/connection.py" = ["I001"]

@@ -1,12 +1,8 @@
-"""Explicit volume-profile configuration and bootstrap path policy, no
-daemon."""
+"""Explicit volume-profile configuration, no daemon."""
 
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import subprocess
 import tempfile
 import unittest
 from dataclasses import replace
@@ -179,128 +175,6 @@ class VolumeConfigTests(unittest.TestCase):
         link.symlink_to(self.repo, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "symlink"):
             self.validate({**self.value, "state_root": str(link)})
-
-
-class VolumeBootstrapPolicyTests(unittest.TestCase):
-    """Run actual bootstrap preflight bytes; no service or model phase
-    exists."""
-
-    def run_policy(self, *, isolated=True, root_case="child"):
-        with tempfile.TemporaryDirectory(
-            prefix="depositar-volume-bootstrap-"
-        ) as raw:
-            directory = Path(raw)
-            project = directory / "project"
-            scripts = project / "scripts"
-            scripts.mkdir(parents=True)
-            home = directory / "home"
-            home.mkdir(mode=0o700)
-            private = home / "private"
-            private.mkdir(mode=0o700)
-            root = private / "state"
-            if root_case == "home":
-                root = home
-            elif root_case == "repo":
-                root = project / "runtime"
-            elif root_case == "symlink":
-                link = home / "linked"
-                link.symlink_to(private, target_is_directory=True)
-                root = link / "state"
-            elif root_case == "unsafe_parent":
-                private.chmod(0o755)
-            elif root_case == "unsafe_existing":
-                root.mkdir(mode=0o755)
-            source = (ROOT / "scripts/bootstrap-catalog.sh").read_text()
-            prefix = source.split("root_existed=false", 1)[0]
-            bootstrap = scripts / "bootstrap-catalog.sh"
-            bootstrap.write_text(prefix + "\nexit 0\n")
-            bootstrap.chmod(0o700)
-            for name in ("search-lib.sh", "read_env.py"):
-                shutil.copy2(ROOT / "scripts" / name, scripts / name)
-            checks = Path("search/operations/catalog/bootstrap_checks.py")
-            (project / checks).parent.mkdir(parents=True)
-            shutil.copy2(ROOT / checks, project / checks)
-            # The prefix only verifies that these helpers exist.
-            for name in (
-                "search_dictionary_permissions.py",
-                "search_model_source.py",
-            ):
-                (scripts / name).write_text("# fixture\n")
-            text = (
-                f"COMPOSE_PROJECT_NAME={PROJECT}\n"
-                f"SEARCH_CATALOG_DATA_ROOT={root}\n"
-                f"SEARCH_CATALOG_RUNTIME_UID={os.geteuid()}\n"
-                f"SEARCH_CATALOG_RUNTIME_GID={os.getegid()}\n"
-                "SEARCH_OPENSEARCH_BASE_IMAGE=fixture\n"
-            )
-            env_file = project / ".env.catalog"
-            env_file.write_text(text)
-            env_file.chmod(0o600)
-            fake_bin = directory / "bin"
-            fake_bin.mkdir()
-            # Keep HOME untouched. Only this disposable realpath fixture maps
-            # its canonical result, allowing path-policy tests off real NFS.
-            realpath = fake_bin / "realpath"
-            realpath.write_text(
-                "#!/bin/bash\n"
-                'if [[ "$*" == "-m -- $FIXTURE_REAL_HOME" ]]; then\n'
-                '  printf "%s\\n" "$FIXTURE_HOME"\n'
-                'else exec /usr/bin/realpath "$@"; fi\n'
-            )
-            realpath.chmod(0o700)
-            docker = fake_bin / "docker"
-            docker.write_text(
-                '#!/bin/bash\nprintf invoked >"$FIXTURE_DOCKER_LOG"\nexit 99\n'
-            )
-            docker.chmod(0o700)
-            environment = dict(os.environ)
-            environment.update(
-                PATH=str(fake_bin) + os.pathsep + environment.get("PATH", ""),
-                FIXTURE_REAL_HOME=os.environ.get("HOME", ""),
-                FIXTURE_HOME=str(home),
-                FIXTURE_DOCKER_LOG=str(directory / "docker.log"),
-            )
-            arguments = [
-                "--hash-image",
-                "depositar-opensearch-search-hash:" + "a" * 40,
-                "--hash-image-id",
-                "sha256:" + "b" * 64,
-            ]
-            if isolated:
-                arguments += ["--isolated-project", PROJECT]
-            result = subprocess.run(
-                [str(bootstrap), *arguments],
-                env=environment,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            self.assertFalse((directory / "docker.log").exists())
-            self.assertFalse(
-                (private / "state").exists() and root_case != "unsafe_existing"
-            )
-            return result
-
-    def test_qualified_catalog_allows_private_home_child(self):
-        result = self.run_policy()
-        self.assertEqual(0, result.returncode, result.stderr)
-
-    def test_standalone_invocation_is_rejected_before_path_changes(self):
-        result = self.run_policy(isolated=False)
-        self.assertNotEqual(0, result.returncode)
-        self.assertIn("--isolated-project is required", result.stderr)
-
-    def test_home_root_repo_symlink_and_mode_guards(self):
-        for root_case in (
-            "home",
-            "repo",
-            "symlink",
-            "unsafe_parent",
-            "unsafe_existing",
-        ):
-            with self.subTest(root_case=root_case):
-                result = self.run_policy(root_case=root_case)
-                self.assertNotEqual(0, result.returncode)
 
 
 if __name__ == "__main__":

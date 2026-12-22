@@ -1,9 +1,13 @@
 """Exercise the documented k3s maintenance guard with a fixed UTC clock."""
 
 import ast
+import base64
+import hashlib
+import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import unittest
@@ -175,6 +179,87 @@ class ApiKeyTests(unittest.TestCase):
                 openssl.chmod(0o700)
                 self.assertNotEqual(0, self.create().returncode)
                 self.assertEqual([], list(self.keys.iterdir()))
+
+
+class RebuildInputTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.dictionary = self.root / "dictionary"
+        templates = ROOT / "deploy/config/opensearch"
+        shutil.copytree(templates / "dictionary", self.dictionary)
+        self.settings = {
+            name: (templates / name).read_text()
+            for name in ("opensearch.yml", "roles.yml", "roles_mapping.yml")
+        }
+        self.users = (templates / "internal_users.yml.in").read_text()
+        self.admin_hash = "$2y$12$" + "a" * 53
+        kubectl = self.root / "kubectl"
+        kubectl.write_text('#!/bin/sh\ncat "$INPUTS/$4.json"\n')
+        kubectl.chmod(0o700)
+
+    def check(self):
+        users = self.users.replace("__ADMIN_HASH__", self.admin_hash)
+        encoded_users = base64.b64encode(users.encode()).decode()
+        for kind, data in (
+            ("configmap", self.settings),
+            ("secret", {"internal_users.yml": encoded_users}),
+        ):
+            (self.root / f"{kind}.json").write_text(json.dumps({"data": data}))
+        return subprocess.run(
+            ["bash", "-c", handbook_commands("k3s-catalog-bootstrap", "~~~")],
+            cwd=ROOT,
+            env={
+                **os.environ,
+                "PATH": f"{self.root}:{os.environ['PATH']}",
+                "INPUTS": str(self.root),
+                "DICTIONARY_DIR": str(self.dictionary),
+                "STAGING_NAMESPACE": "fixture",
+                "SETTINGS_CONFIGMAP": "settings",
+                "TLS_SECRET": "tls",
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+
+    def assert_refused(self):
+        result = self.check()
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("All files match.", result.stdout)
+
+    def test_accepts_the_checkout_files_without_printing_the_hash(self):
+        result = self.check()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(result.stdout.endswith("All files match.\n"))
+        self.assertNotIn(self.admin_hash, result.stdout + result.stderr)
+
+    def test_refuses_an_old_dictionary_that_matches_its_own_list(self):
+        old = self.dictionary / "synonym.txt"
+        listed = self.dictionary / "SHA256SUMS"
+        before = hashlib.sha256(old.read_bytes()).hexdigest()
+        old.write_text("old => older\n")
+        after = hashlib.sha256(old.read_bytes()).hexdigest()
+        listed.write_text(listed.read_text().replace(before, after))
+        self.assert_refused()
+
+    def test_refuses_changed_security_files(self):
+        for name in self.settings:
+            with self.subTest(name=name):
+                original = self.settings[name]
+                self.settings[name] += "extra: true\n"
+                self.assert_refused()
+                self.settings[name] = original
+        original = self.users
+        self.users = original.replace("reserved: true", "reserved: false")
+        self.assert_refused()
+        self.users = original
+        for value in ("$2y$10$" + "a" * 53, "__ADMIN_HASH__", ""):
+            with self.subTest(admin_hash=value):
+                self.admin_hash = value
+                self.assert_refused()
 
 
 class RunbookTests(unittest.TestCase):

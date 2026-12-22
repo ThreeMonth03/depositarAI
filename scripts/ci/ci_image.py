@@ -79,7 +79,6 @@ OFFLINE_LANES = {
     "chart-config",
     "container-image-security",
     "contribution",
-    "catalog-compose",
     "core-host-contracts",
     "core-host-runtime",
     "core-host-tests",

@@ -15,9 +15,7 @@ from search.operations.shared.paths import repository_root
 pytestmark = pytest.mark.integration
 
 ROOT = repository_root()
-CATALOG_COMPOSE = "deploy/compose/compose.catalog.yaml"
 WEBSITE_FIXTURE = "tests/fixtures/website/compose.yaml"
-ENV_NAMES = ("catalog.env.example",)
 PRODUCTION_DOCKERFILES = (
     "api/Dockerfile",
     "extractor/Dockerfile",
@@ -102,8 +100,7 @@ def compose_builds(source: str) -> dict[str, tuple[str, str]]:
 
 class RepositoryLayoutTests(unittest.TestCase):
     def test_assets_match_the_current_product_layout(self) -> None:
-        new_paths = [CATALOG_COMPOSE, WEBSITE_FIXTURE]
-        new_paths += [f"deploy/env/{name}" for name in ENV_NAMES]
+        new_paths = [WEBSITE_FIXTURE]
         new_paths += [
             f"deploy/docker/{name}" for name in PRODUCTION_DOCKERFILES
         ]
@@ -118,7 +115,7 @@ class RepositoryLayoutTests(unittest.TestCase):
         for relative in new_paths:
             with self.subTest(new=relative):
                 self.assertTrue((ROOT / relative).is_file(), relative)
-        for relative in (*ENV_NAMES, *RETIRED_NAMESPACES):
+        for relative in RETIRED_NAMESPACES:
             with self.subTest(old=relative):
                 path = ROOT / relative
                 self.assertFalse(path.exists() or path.is_symlink(), relative)
@@ -127,28 +124,13 @@ class RepositoryLayoutTests(unittest.TestCase):
         self,
     ) -> None:
         expected = {
-            (CATALOG_COMPOSE, "opensearch-search"): (
-                "../docker/opensearch",
-                "Dockerfile",
-            ),
-            (WEBSITE_FIXTURE, "web"): (
-                ".",
-                "deploy/docker/web/Dockerfile",
-            ),
-            (WEBSITE_FIXTURE, "web-nginx"): (
-                ".",
-                "deploy/docker/web-nginx/Dockerfile",
-            ),
+            "web": (".", "deploy/docker/web/Dockerfile"),
+            "web-nginx": (".", "deploy/docker/web-nginx/Dockerfile"),
         }
-        actual = {}
-        for name in (CATALOG_COMPOSE, WEBSITE_FIXTURE):
-            path = ROOT / name
-            for service, build in compose_builds(path.read_text()).items():
-                actual[name, service] = build
-                context, dockerfile = build
-                base = ROOT if name == WEBSITE_FIXTURE else path.parent
-                self.assertTrue((base / context / dockerfile).is_file(), build)
+        actual = compose_builds((ROOT / WEBSITE_FIXTURE).read_text())
         self.assertEqual(expected, actual)
+        for context, dockerfile in actual.values():
+            self.assertTrue((ROOT / context / dockerfile).is_file())
 
     def test_local_copy_sources_exist_in_each_actual_build_context(
         self,

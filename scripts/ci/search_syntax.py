@@ -3,12 +3,7 @@
 from pathlib import Path
 
 ROOTS = ("search", "deploy/docker")
-SCRIPTS = (
-    "scripts/read_env.py",
-    "scripts/search_dictionary_permissions.py",
-    "scripts/search_model_source.py",
-    "scripts/validate_catalog_compose.py",
-)
+SCRIPTS = ("scripts/search_model_source.py",)
 
 
 def sources() -> set[Path]:

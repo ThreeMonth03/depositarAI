@@ -25,11 +25,7 @@ FROZEN_DOCKERFILE = Path("deploy/docker/opensearch/Dockerfile")  # #910
 # receipt references. Each limit bounds the matching literals in that file.
 PIN_EXCEPTIONS = {
     FROZEN_DOCKERFILE: 1,
-    Path("deploy/env/catalog.env.example"): 2,
-    Path("scripts/bootstrap-catalog.sh"): 1,
-    Path("scripts/validate_catalog_compose.py"): 2,
     Path("search/catalog/embedding.py"): 1,
-    Path("search/operations/catalog/backend.py"): 1,
     Path("deploy/charts/observability/values.yaml"): 1,
     Path("deploy/edge-tls/vm.compose.json"): 1,
     Path("search/operations/documents/extractor.py"): 1,

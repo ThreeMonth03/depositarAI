@@ -28,8 +28,8 @@ build a catalog read their settings from a product.json file. Start from the
 | `web` (Django BFF) | [BFF Dockerfile](docker/web/Dockerfile) | [k3s chart](k3s/chart/) and [website test fixtures](../tests/fixtures/website/) | [validate_search_web.py](../scripts/validate_search_web.py) validates the website fixture |
 | `web-nginx` (static assets and proxy) | [Nginx Dockerfile](docker/web-nginx/Dockerfile) | [k3s chart](k3s/chart/) | [Nginx configuration](config/web-nginx/) |
 | Reranker | [Reranker Dockerfile](docker/reranker/Dockerfile) | [k3s workload](k3s/chart/workloads.yaml) | [Model volume preparation](../search/operations/model_volume.py) |
-| Ollama model service | Pinned upstream image | [k3s workloads](k3s/chart/workloads.yaml) and [catalog Compose](compose/compose.catalog.yaml), with [model manifests](models/ollama/) | [catalog/backend.py](../search/operations/catalog/backend.py) |
-| OpenSearch and CPU Ollama | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [Catalog Compose](compose/compose.catalog.yaml), [OpenSearch configuration](config/opensearch/) | [Catalog bootstrap](../scripts/bootstrap-catalog.sh) |
+| Ollama model service | Pinned upstream image | [k3s workloads](k3s/chart/workloads.yaml), with [model manifests](models/ollama/) | [Model volume preparation](../search/operations/model_volume.py) |
+| OpenSearch | [OpenSearch Dockerfile](docker/opensearch/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) and [OpenSearch configuration](config/opensearch/) | [Rebuild from empty storage](../docs/guide/operations.md#k3s-catalog-bootstrap) |
 | Document extractor | [Extractor Dockerfile](docker/extractor/Dockerfile) | One-off container job with job arguments and [logging configuration](docker/extractor/log4j2.xml) | [documents/extractor.py](../search/operations/documents/extractor.py) builds and runs extraction |
 | Website session Redis | [Redis Dockerfile](docker/redis/Dockerfile) | [k3s workloads](k3s/chart/workloads.yaml) | [Redis settings](config/session-redis/) |
 | Public edge (APISIX, Anubis, quota Redis) | [k3s workloads](k3s/chart/workloads.yaml) | [Example profile](env/public-entry.example.json) and [edge configuration](config/public-entry/) | [k3s asset renderer](../search/operations/deployment/k3s_assets.py) |
@@ -42,8 +42,7 @@ filtered retrieval internally.
 ## File locations
 
 - `docker/` contains project-built image recipes and their build-context allowlists.
-- `compose/compose.catalog.yaml` defines index services for catalog preparation.
-- `env/` contains non-secret product, public edge, catalog, and development examples.
+- `env/` contains non-secret product and public edge examples.
 - `config/` contains Nginx and OpenSearch configuration.
 
 Keep private Helm values, credentials, model weights, indexes, and runtime

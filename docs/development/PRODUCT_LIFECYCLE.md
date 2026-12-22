@@ -187,16 +187,17 @@ To undo a release, follow
 
 #### Catalog 配方輸入
 
-`search/operations/catalog/backend.py` 維護以下三組輸入。工作樹中的每份檔案須先
-與目前 revision 的 Git blob 逐 byte 相符，才可與原 catalog revision 比對。
-全部輸入都比對完整的檔案位元組，連註解或換行變更也會要求重建。
-PR 的 CI job summary 會列出變更的配方輸入和部署時的重建提示。
-
-原 catalog 的 revision、已封存的映像來源和收據仍按原始內容核對。
+`search/operations/catalog/backend.py` lists the files below in three groups.
+When a pull request changes one of them, the CI job summary names the file.
+Editing a listed file does not rebuild the live catalog. If the edit changes
+the catalog's contents, also raise `RECIPE_VERSION` in
+`search/catalog/build/identity.py`. The next k3s refresh then builds a new
+catalog, even if the source data is the same.
 
 ##### `STAGED_FILES`
 
-Slot tooling 封存的 bootstrap、Compose 與安全設定。
+The analyzer dictionaries, the embedding model check and the OpenSearch
+security settings.
 
 | 檔案 | 納入原因 |
 | --- | --- |
@@ -207,32 +208,26 @@ Slot tooling 封存的 bootstrap、Compose 與安全設定。
 | `deploy/config/opensearch/dictionary/en/stemmer_override.txt` | 固定 analyzer 字典與其 SHA-256。 |
 | `deploy/config/opensearch/dictionary/ja/mapping.txt` | 固定 content 複製欄位的 MinHash 字元 mapping。 |
 | `deploy/config/opensearch/dictionary/SHA256SUMS` | 固定 analyzer 字典與其 SHA-256。 |
-| `scripts/bootstrap-catalog.sh` | 初始化 slot、字典、embedding 模型與 OpenSearch 安全材料。 |
-| `search/operations/catalog/bootstrap_checks.py` | 檢查初始化狀態、映像來源與模型目錄，並產生 OpenSearch 使用者設定。 |
-| `scripts/search-lib.sh` | 提供 bootstrap 的環境載入與前置條件檢查。 |
-| `scripts/read_env.py` | 解析和驗證 bootstrap 與 Compose 使用的環境變數。 |
-| `scripts/search_model_source.py` | 驗證 bootstrap 載入的固定 embedding 模型來源。 |
-| `deploy/env/catalog.env.example` | 提供 slot 專用環境變數的範本與預設值。 |
+| `scripts/search_model_source.py` | 驗證固定 embedding 模型的來源檔案。 |
 | `deploy/config/opensearch/opensearch.yml` | 定義 OpenSearch 節點、儲存與安全設定。 |
 | `deploy/config/opensearch/internal_users.yml.in` | 產生管理帳號的安全設定。 |
 | `deploy/config/opensearch/roles.yml` | 定義索引角色與動作權限。 |
 | `deploy/config/opensearch/roles_mapping.yml` | 綁定索引角色與服務身分。 |
-| `deploy/compose/compose.catalog.yaml` | 定義服務映像、模型、掛載與索引 runtime 參數。 |
-| `scripts/validate_catalog_compose.py` | 驗證展開後的 Compose 服務、掛載與隔離設定。 |
 
 ##### `BUILD_FILES`
 
-Slot tooling 封存的 OpenSearch 建置來源。
+The files that build the OpenSearch image.
 
 | 檔案 | 納入原因 |
 | --- | --- |
-| `deploy/docker/opensearch/Dockerfile` | 定義 OpenSearch runtime 與密碼雜湊 helper 的建置方式。 |
+| `deploy/docker/opensearch/Dockerfile` | 定義 OpenSearch runtime 的建置方式。 |
 | `deploy/docker/opensearch/.dockerignore` | 限定 OpenSearch 建置 context。 |
 | `deploy/docker/opensearch/opensearch_healthcheck.py` | 定義 OpenSearch 啟動與可用性判定。 |
 
 ##### `DATA_FILES`
 
-Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot tooling 的封存範圍由前兩組清單定義。
+The code and data that shape the bundle, the index, the vectors and the query
+account.
 
 | 檔案 | 納入原因 |
 | --- | --- |
@@ -268,7 +263,7 @@ Bundle 生成、匯入、向量、投影與查詢權限的相容性輸入。Slot
 | `search/operations/shared/private_io.py` | 提供投影與收據的 canonical JSON，以及嚴格的私有資料讀寫。 |
 | `search/operations/metadata/source.py` | 提供 `compose_sha256` 使用的 canonical JSON，以及 catalog 驗證的嚴格解碼。 |
 | `search/operations/metadata/storage.py` | 讀寫並驗證 slot plan 和已展開的 Compose 紀錄。 |
-| `search/operations/catalog/backend.py` | 定義展開 Compose、建立 slot 及產生與驗證 `compose_sha256` 的流程。 |
+| `search/operations/catalog/backend.py` | 驗證掛載的來源版本，並為 k3s 建置載入 bundle。 |
 | `search/operations/catalog/vectors.py` | 固定向量 recipe 的模型、工作設定與批次參數。 |
 | `search/operations/catalog/writer.py` | 寫入完整文件，重跑路徑逐筆核對既有文件。 |
 | `search/operations/catalog/embedding_probe.py` | 透過 OpenSearch 命名空間的 loopback 傳送有大小限制的 embedding 請求。 |

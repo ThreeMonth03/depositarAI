@@ -173,13 +173,6 @@ command = "bash scripts/ci/run-pytest.sh --geo-maintenance"
 container = false
 profile = "typecheck"
 
-[jobs.catalog-compose]
-workflow = "ci"
-job = "core-host-docker"
-step = "Validate the catalog Compose model"
-command = "make test-integration SUITE=catalog-compose"
-container = false
-
 [jobs.core-host-tests]
 suites = ["pytest/host-core"]
 environment = "ci-image"

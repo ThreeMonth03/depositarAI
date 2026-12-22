@@ -1,5 +1,4 @@
 # Docker-free check IDs still awaiting a hosted CI image migration.
-catalog-compose
 chart-config
 chart-config-gate
 container-image-security

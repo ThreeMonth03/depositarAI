@@ -17,8 +17,6 @@ shell_files=(
   scripts/ci/install-gitleaks.sh
   scripts/ci/source-package.sh
   scripts/ci/source-restore.sh
-  scripts/bootstrap-catalog.sh
-  scripts/search-lib.sh
   scripts/ci/check-api-context.sh
   scripts/ci/verify-api-images.sh
   scripts/test-search-api.sh
