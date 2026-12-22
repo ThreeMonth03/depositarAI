@@ -310,11 +310,20 @@ jobs:
 
   k3s-offline:
     needs: *source-and-image
+    # GitHub accepts a skipped required check, so this one runs and fails.
+    if: &after-ci-image >-
+      always() && github.event.pull_request.draft != true &&
+      (github.event_name != 'push' || needs.prepare-ci-image.result != 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions: *ci-image-read
     container: *ci-image
     steps:
+      - &require-needs
+        name: Require the jobs before this check
+        env:
+          RESULTS: ${{ join(needs.*.result) }}
+        run: case "$RESULTS" in *failure* | *cancelled* | *skipped*) exit 1 ;; esac
       - *checkout-ci-image-source
       - *restore-ci-env
       - *provision-ci-env
@@ -443,9 +452,7 @@ jobs:
     # Keep the required check pending until the full run.
     name: ${{ github.event.pull_request.draft && 'validate (draft)' || 'validate' }}
     needs: [lint, core-source, core-host, core-host-api, core-host-contracts, core-host-docker, core-api, web-static, image-policy, k3s-offline, python-coverage, prepare-ci-image]
-    if: >-
-      always() && github.event.pull_request.draft != true &&
-      (github.event_name != 'push' || needs.prepare-ci-image.result != 'skipped')
+    if: *after-ci-image
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
     container: &ci-image-metadata
@@ -456,6 +463,7 @@ jobs:
     steps:
       - name: Require successful core jobs
         env:
+          IMAGE_RESULT: ${{ needs.prepare-ci-image.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           SOURCE_RESULT: ${{ needs.core-source.result }}
           HOST_RESULT: ${{ needs.core-host.result }}
@@ -470,6 +478,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test "$IMAGE_RESULT" = success
           test "$LINT_RESULT" = success
           test "$SOURCE_RESULT" = success
           test "$HOST_RESULT" = success
@@ -823,14 +832,13 @@ jobs:
       - private-website-oss-gateway-b
       - private-website-browser
       - prepare-ci-image
-    if: >-
-      always() && github.event.pull_request.draft != true &&
-      (github.event_name != 'push' || needs.prepare-ci-image.result != 'skipped')
+    if: *after-ci-image
     runs-on: ubuntu-24.04
     permissions: *ci-image-read
     container: *ci-image-metadata
     timeout-minutes: 3
     steps:
+      - *require-needs
       - *checkout-ci-image-source
       - *trust-ci-image-source
       - *record-checkout

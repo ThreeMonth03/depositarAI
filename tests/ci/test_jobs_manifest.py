@@ -52,6 +52,7 @@ SETUP_RUNS = {
 WORKFLOW_CONTROL = {
     "Record actual checkout",
     "Require checked source before product checks",
+    "Require the jobs before this check",
     "Reject cancelled workflow",
     "Select full mode outside main pushes",
     "Select affected specialist gate",

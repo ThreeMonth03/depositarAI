@@ -65,6 +65,38 @@ def workflow_jobs(name):
     return workflow["jobs"]
 
 
+# GitHub code scanning reports the other required checks, CodeQL and Trivy.
+REQUIRED_CHECKS = {
+    "validate": "ci",
+    "private-website": "ci",
+    "k3s-offline": "ci",
+    "observability-offline": "observability-offline",
+    "Check work description": "contribution",
+    "Build reader handbook": "docs",
+    "Container image security": "container-images",
+    "Copy-paste ratchet": "duplication",
+}
+NEEDED_RESULT = re.compile(r"needs\.(\*|[\w-]+)\.result")
+
+
+def passing_gates(job, needs, failed="", outcome=""):
+    """List the steps that read results of earlier jobs and accept them."""
+    results = dict.fromkeys(needs, "success") | {failed: outcome}
+    results["*"] = ", ".join(filter(None, results.values()))
+    passing = []
+    for step in job["steps"]:
+        environment = {
+            name: results[need[1]]
+            for name, value in step.get("env", {}).items()
+            if (need := NEEDED_RESULT.search(value))
+        }
+        if environment and "if" not in step:
+            program = "set -e\n" + workflow_program(step["run"])
+            run = CoreAggregateTests.execute(program, environment)
+            passing += [step["name"]] * (run.returncode == 0)
+    return passing
+
+
 def workflow_job_steps(name):
     return {
         job: config.get("steps", [])
@@ -302,7 +334,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         condition = definition.get("if", "")
         if job == "dependency-review":
             self.assertIn("github.event_name == 'pull_request'", condition)
-        elif job in {"validate", "private-website"}:
+        elif condition.startswith("always() && "):
             self.assertIn("prepare-ci-image", definition["needs"])
             self.assertIn(
                 "needs.prepare-ci-image.result != 'skipped'", condition
@@ -575,40 +607,31 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     workflow_jobs("ci")[name]["if"],
                 )
 
-    def test_required_checks_run_on_every_ready_pull_request(self):
+    def test_required_checks_run_and_reject_a_failed_job_before_them(self):
         pr_workflows = {
             name: (options, workflow["jobs"])
             for name, event, options, workflow in pull_request_workflows()
             if event == "pull_request"
         }
-        for workflow, job, name in (
-            ("docs.yml", "build", "Build reader handbook"),
-            (
-                "observability-offline.yml",
-                "observability-offline",
-                "observability-offline",
-            ),
-            (
-                "container-images.yml",
-                "container-image-security",
-                "Container image security",
-            ),
-            ("duplication.yml", "jscpd", "Copy-paste ratchet"),
-        ):
-            with self.subTest(check=name):
-                options, jobs = pr_workflows[workflow]
-                self.assertEqual({"types"}, options.keys())
-                self.assertCountEqual(PR_ACTIVITY_TYPES, options["types"])
-                definition = jobs[job]
-                self.assertEqual(name, definition.get("name", job))
-                condition = DRAFT_GATE
-                if workflow == "container-images.yml":
-                    condition = f"always() && {condition}"
-                elif workflow == "observability-offline.yml":
-                    self.assertEqual("prepare-ci-image", definition["needs"])
-                else:
-                    self.assertNotIn("needs", definition)
-                self.assertEqual(condition, definition["if"])
+        for check, workflow in REQUIRED_CHECKS.items():
+            options, jobs = pr_workflows[f"{workflow}.yml"]
+            self.assertEqual({"types"}, options.keys())
+            self.assertLessEqual({*PR_ACTIVITY_TYPES}, {*options["types"]})
+            names = (check, f"|| '{check}' }}}}")
+            (job,) = (
+                job
+                for name, job in jobs.items()
+                if job.get("name", name).endswith(names)
+            )
+            needs = job.get("needs", [])
+            needs = [needs] if isinstance(needs, str) else needs
+            gate = f"always() && {DRAFT_GATE}" if needs else DRAFT_GATE
+            self.assertTrue(job["if"].startswith(gate))
+            passing = passing_gates(job, needs)
+            for need, outcome in product(needs, ("failure", "cancelled")):
+                with self.subTest(check=check, need=need, outcome=outcome):
+                    remaining = passing_gates(job, needs, need, outcome)
+                    self.assertNotEqual(passing, remaining)
 
     def test_scoped_required_checks_finish_successfully_when_unaffected(self):
         steps = workflow_job_steps("docs")["build"]
@@ -1760,6 +1783,7 @@ class CoreAggregateTests(unittest.TestCase):
             "GITHUB_SHA": "a" * 40,
             "EXPECTED_SHA": "a" * 40,
             "EXPECTED_TREE": "b" * 40,
+            "IMAGE_RESULT": "success",
             "LINT_RESULT": "success",
             "COVERAGE_RESULT": "success",
         }

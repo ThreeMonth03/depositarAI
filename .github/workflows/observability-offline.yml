@@ -23,7 +23,9 @@ concurrency:
 
 jobs:
   observability-offline:
-    if: github.event.pull_request.draft != true
+    if: >-
+      always() && github.event.pull_request.draft != true &&
+      (github.event_name != 'push' || needs.prepare-ci-image.result != 'skipped')
     needs: prepare-ci-image
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -38,6 +40,10 @@ jobs:
       env:
         CI_ENV: /opt/ci-env
     steps:
+      - name: Require the jobs before this check
+        env:
+          RESULTS: ${{ join(needs.*.result) }}
+        run: case "$RESULTS" in *failure* | *cancelled* | *skipped*) exit 1 ;; esac
       - name: Check out the workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
