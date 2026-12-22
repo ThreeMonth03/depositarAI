@@ -5,7 +5,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 WorkingDirectory=%h/.local/share/depositar-edge-tls/operator
-ExecStart=/usr/bin/env python3 -S -B scripts/edge_tls.py run-reverse \
+ExecStart=/usr/bin/env python3 -S -B scripts/depositarai.py edge-tls run-reverse \
     --settings %h/.config/depositar-edge-tls/reverse.json
 Restart=always
 RestartSec=5s

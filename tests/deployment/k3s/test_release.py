@@ -37,6 +37,7 @@ VERSION = {
     "conversation_contract_version": verify.CONVERSATION_CONTRACT_VERSION,
 }
 BASELINE = {**VERSION, "revision": "d" * 40}
+HOURLY = "depositarai-k3s-visibility.timer"
 OLD_EMBEDDING, NEW_EMBEDDING = "sha256:" + "4" * 64, "sha256:" + "5" * 64
 
 
@@ -447,15 +448,19 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.reachable = True
         self.can_disable = True
         self.show_overrides = {}
-        self.argv = [
-            sys.executable,
-            "-I",
-            "-B",
-            str(self.checkout / "scripts/k3s_refresh.py"),
-            str(self.config),
-            "--scheduled",
-        ]
-        self.live_argv = self.argv
+        launcher = str(self.checkout / "scripts/depositarai.py")
+        self.argv = {
+            f"{command}.service": [
+                *(sys.executable, "-I", "-B", launcher),
+                *(command.removeprefix("depositarai-"), str(self.config)),
+                option,
+            ]
+            for command, option in (
+                ("depositarai-k3s-refresh", "--scheduled"),
+                ("depositarai-k3s-visibility", "check-visibility"),
+            )
+        }
+        self.live_argv = dict(self.argv)
 
     def write_binding(self, revision):
         active = {"slot": SLOT, "revision": revision}
@@ -498,6 +503,31 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             code = release.main()
         return code, out.getvalue().splitlines(), err.getvalue(), ctl
 
+    def unit_properties(self, name):
+        hour, limit = (
+            ("19:30:00", "1h 16min")
+            if "refresh" in name
+            else ("*:05:00", "3min")
+        )
+        command = " ".join(self.argv[name.replace(".timer", ".service")])
+        return {
+            "FragmentPath": str(self.unit_dir / name),
+            "DropInPaths": "",
+            "ActiveState": "inactive",
+            "UnitFileState": "disabled",
+            "ExecStart": (
+                f"{{ path={sys.executable} ; argv[]={command} ; "
+                "ignore_errors=no }"
+            ),
+            "WorkingDirectory": str(self.checkout),
+            "TimeoutStartUSec": limit,
+            "TimersCalendar": (
+                f"{{ OnCalendar=*-*-* {hour} UTC ; next_elapse=n/a }}"
+            ),
+            "NextElapseUSecRealtime": self.next_elapse if self.active else "",
+            **self.show_overrides.get(name, {}),
+        }
+
     def systemctl(self, tool, scope, action, args, *, timeout, env_extra=None):
         self.assertEqual(20, timeout)
         if tool == "kubectl":
@@ -510,12 +540,14 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             f"/run/user/{os.getuid()}", env_extra["XDG_RUNTIME_DIR"]
         )
         if tool == "busctl":
+            unit = args[1].rpartition("/")[2]
+            argv = self.live_argv[unit.replace("_2d", "-").replace("_2e", ".")]
             return json.dumps(
-                {"data": [[sys.executable, self.live_argv, False]]}
+                {"data": [[sys.executable, argv, False]]}
             ).encode()
         if tool == "systemd-analyze":
-            self.assertEqual(("76min",), args)
-            return b"Original: 76min\n   Human: 1h 16min\n"
+            human = {"76min": "1h 16min", "3min": "3min"}[args[0]]
+            return f"Original: {args[0]}\n   Human: {human}\n".encode()
         self.assertIn("--user", scope)
         if action == "show-environment" and not self.reachable:
             raise release.ReleaseError("systemctl show-environment failed")
@@ -528,26 +560,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             self.active = action == "enable"
         if action == "show":
             selector, name = args
-            command = " ".join(self.argv)
-            properties = {
-                "FragmentPath": str(self.unit_dir / name),
-                "DropInPaths": "",
-                "ActiveState": "inactive",
-                "UnitFileState": "disabled",
-                "ExecStart": (
-                    f"{{ path={sys.executable} ; argv[]={command} ; "
-                    "ignore_errors=no }"
-                ),
-                "WorkingDirectory": str(self.checkout),
-                "TimeoutStartUSec": "1h 16min",
-                "TimersCalendar": (
-                    "{ OnCalendar=*-*-* 19:30:00 UTC ; next_elapse=n/a }"
-                ),
-                "NextElapseUSecRealtime": self.next_elapse
-                if self.active
-                else "",
-            }
-            properties.update(self.show_overrides.get(name, {}))
+            properties = self.unit_properties(name)
             return "".join(
                 f"{field}={properties[field]}\n"
                 for field in selector.removeprefix("--property=").split(",")
@@ -556,8 +569,9 @@ class RefreshUnitReleaseTests(unittest.TestCase):
 
     def write_installed(self, service, timer):
         self.unit_dir.mkdir(parents=True)
-        (self.unit_dir / units.SERVICE).write_bytes(service)
-        (self.unit_dir / units.TIMER).write_bytes(timer)
+        installed = {units.SERVICE: service, units.TIMER: timer}
+        for name, content in {**self.rendered, **installed}.items():
+            (self.unit_dir / name).write_bytes(content)
 
     def assert_receipt(self, out, status):
         self.assertEqual(f"refresh_units={status}", out[0])
@@ -571,13 +585,15 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             receipt,
         )
 
-    def assert_systemctl(self, ctl):
+    def assert_systemctl(self, ctl, *, hourly=False):
         self.assertEqual(
             [
                 "show-environment",
+                "show",
+                *["stop"] * hourly,
                 "daemon-reload",
-                "show",
-                "show",
+                *["show"] * 4,
+                *["start"] * hourly,
                 "enable",
                 "show",
             ],
@@ -667,12 +683,39 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assertEqual((1, False), (code, self.active))
 
     def test_matching_units_are_unchanged_and_timer_is_restored(self):
-        self.write_installed(*self.rendered.values())
+        self.write_installed(*list(self.rendered.values())[:2])
         # Without paths, the command uses those of the installed service.
         code, out, err, ctl = self.run_units(paths=())
         self.assertEqual(0, code, err)
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "unchanged")
+
+    def test_a_release_moves_the_visibility_unit_to_its_own_checkout(self):
+        self.write_installed(*list(self.rendered.values())[:2])
+        service = self.unit_dir / units.VISIBILITY
+        service.write_bytes(
+            service.read_bytes().replace(b"depositarai.py", b"visibility.py")
+        )
+        drift = json.loads(self.run_units("--check-refresh-units")[1][0])
+        self.assertEqual(
+            {units.VISIBILITY: ["ExecStart", "bytes"]},
+            drift["refresh_unit_drift"],
+        )
+        # An enabled timer pauses during the change. Another one stays off.
+        self.show_overrides = {HOURLY: {"UnitFileState": "enabled"}}
+        code, out, err, ctl = self.run_units()
+        self.assertEqual(0, code, err)
+        self.assert_receipt(out, "installed")
+        self.assert_systemctl(ctl, hourly=True)
+        self.assertEqual(
+            [HOURLY, HOURLY],
+            [
+                call.args[3][0]
+                for call in ctl.call_args_list
+                if call.args[2] in {"stop", "start"}
+            ],
+        )
+        self.assertEqual(self.rendered[units.VISIBILITY], service.read_bytes())
 
     def test_bootstrap_installs_missing_units_from_seed_binding(self):
         self.journal.unlink()
@@ -723,6 +766,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             (units.SERVICE, "WorkingDirectory", "/previous"),
             (units.SERVICE, "TimeoutStartUSec", "35min"),
             (units.SERVICE, "ExecStart", "{ path=/wrong ; argv[]=/wrong }"),
+            (units.VISIBILITY, "WorkingDirectory", "/previous"),
             (
                 units.TIMER,
                 "TimersCalendar",
@@ -730,14 +774,18 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             ),
         ):
             with self.subTest(field=field, name=name):
-                self.show_overrides = {name: {field: value}}
+                self.show_overrides = {
+                    HOURLY: {"UnitFileState": "enabled"},
+                    name: {field: value},
+                }
                 code, out, err, ctl = self.run_units()
                 self.assertEqual(1, code)
                 self.assertIn(f"{name} {field}", err)
                 self.assertEqual([], out)
-                self.assertNotIn(
-                    "enable", [call.args[2] for call in ctl.call_args_list]
-                )
+                # Neither timer starts a unit that failed its check.
+                actions = {call.args[2] for call in ctl.call_args_list}
+                self.assertIn("stop", actions)
+                self.assertTrue(actions.isdisjoint({"enable", "start"}))
 
     def test_timer_mismatch_is_reported_even_when_disabling_fails(self):
         self.next_elapse = "n/a"
@@ -769,7 +817,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         )
 
     def test_live_arguments_must_preserve_config_path_as_one_argument(self):
-        self.live_argv = [*self.argv[:4], *self.argv[4].split(), self.argv[5]]
+        *command, config, option = self.argv[units.SERVICE]
+        self.live_argv[units.SERVICE] = [*command, *config.split(), option]
         code, out, err, _ = self.run_units()
         self.assertEqual(1, code)
         self.assertFalse(self.active)

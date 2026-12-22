@@ -49,7 +49,8 @@ class EdgeTransportTests(unittest.TestCase):
                 sys.executable,
                 "-S",
                 "-B",
-                str(edge.ASSETS.parents[1] / "scripts/edge_tls.py"),
+                str(edge.ASSETS.parents[1] / "scripts/depositarai.py"),
+                "edge-tls",
                 "run-reverse",
                 "--settings",
                 settings,
@@ -167,7 +168,8 @@ class EdgeTransportTests(unittest.TestCase):
     def test_render_vm_cli_keeps_mtls_and_uses_only_reverse_loopback(self):
         python = [sys.executable, "-I", "-S", "-B"]
         cli = [
-            str(edge.ASSETS.parents[1] / "scripts/edge_tls.py"),
+            str(edge.ASSETS.parents[1] / "scripts/depositarai.py"),
+            "edge-tls",
             "render-vm",
             "--public-origin",
             self.entry.public_origin,
@@ -233,7 +235,7 @@ class EdgeTransportTests(unittest.TestCase):
         output = io.BytesIO()
         with (
             patch.object(
-                sys, "argv", [*reverse, "--origin-address", edge.LOOPBACK]
+                sys, "argv", [*reverse[1:], "--origin-address", edge.LOOPBACK]
             ),
             io.TextIOWrapper(output, encoding="utf-8") as stdout,
             redirect_stdout(stdout),

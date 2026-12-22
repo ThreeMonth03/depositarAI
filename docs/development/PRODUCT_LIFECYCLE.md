@@ -273,7 +273,7 @@ account.
 
 ### 撤下資料集
 
-以下是 `scripts/k3s_visibility.py` 的命令。
+以下是 `scripts/depositarai.py k3s-visibility` 的命令。
 
 | 命令 | 效果 |
 |---|---|

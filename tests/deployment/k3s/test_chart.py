@@ -1247,7 +1247,7 @@ class HelmTests(unittest.TestCase):
             (units / "depositarai-trace-expiry.service.example").read_text(),
         )
         self.assertIn(
-            "scripts/search_traces.py prune --root ",
+            "scripts/depositarai.py search-traces prune --root ",
             (units / "depositarai-trace-expiry.service.example").read_text(),
         )
 

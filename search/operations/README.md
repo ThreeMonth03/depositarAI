@@ -31,10 +31,10 @@ repository and invokes `main`.
 
 | Invoked command or job | Source path |
 |---|---|
-| Refresh timer and `--rollback` | [k3s_refresh.py](deployment/k3s_refresh.py) via [scripts/k3s_refresh.py](../../scripts/k3s_refresh.py) |
+| Refresh timer and `--rollback` | [k3s_refresh.py](deployment/k3s_refresh.py) as `depositarai k3s-refresh` |
 | Refresh record | [k3s_refresh_status.py](deployment/k3s_refresh_status.py) |
 | Heartbeat timers on the host and the office VM | [scripts/operations/heartbeat.py](../../scripts/operations/heartbeat.py) |
-| Visibility timer and manual withdrawal or restoration | [k3s_visibility.py](deployment/k3s_visibility.py) via [scripts/k3s_visibility.py](../../scripts/k3s_visibility.py) |
+| Visibility timer and manual withdrawal or restoration | [k3s_visibility.py](deployment/k3s_visibility.py) as `depositarai k3s-visibility` |
 | Model storage, workload ownership and GPU preflight | [k3s_preflight.py](deployment/k3s_preflight.py) |
 | `depositarai notice --kubeconfig … --namespace … set\|show\|clear` | [cli.py](cli.py) dispatches to [k3s_notice.py](deployment/k3s_notice.py) |
 | Chart seed Job with `depositarai stage-catalog --existing-service …` | [cli.py](cli.py) dispatches to [catalog/existing_service.py](catalog/existing_service.py) and the shared writer |

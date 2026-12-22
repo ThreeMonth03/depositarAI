@@ -4,7 +4,7 @@ Description=Check public visibility for the routed depositarAI k3s catalog
 [Service]
 Type=oneshot
 WorkingDirectory=/absolute/pinned/operator-source
-ExecStart=/usr/bin/python3.13 -I -B /absolute/pinned/operator-source/scripts/k3s_visibility.py /absolute/private/k3s-refresh.json check-visibility
+ExecStart=/usr/bin/python3.13 -I -B /absolute/pinned/operator-source/scripts/depositarai.py k3s-visibility /absolute/private/k3s-refresh.json check-visibility
 Nice=19
 CPUAffinity=12 13 14 15
 TimeoutStartSec=3min

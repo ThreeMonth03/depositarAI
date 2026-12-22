@@ -78,12 +78,12 @@ class VisibilityTests(unittest.TestCase):
 
     def run_cli(self, *arguments):
         root = repository_root()
-        launcher = root / "scripts/k3s_visibility.py"
+        launcher = root / "scripts/depositarai.py"
         stdout, stderr = StringIO(), StringIO()
         with TemporaryDirectory() as temporary:
             config = Path(temporary) / "config.json"
             config.write_text(json.dumps({"root": temporary}))
-            argv = [str(launcher), str(config), *arguments]
+            argv = [str(launcher), "k3s-visibility", str(config), *arguments]
             with (
                 patch.object(sys, "argv", argv),
                 patch.object(sys, "path", list(sys.path)),

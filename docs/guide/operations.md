@@ -1123,6 +1123,22 @@ run. After a change of the embedding image, add the
 as_refresh python3 -B -m search.operations.deployment.k3s_release --refresh-units
 ```
 
+It also moves the hourly visibility check to the new release. The unit that
+deletes expired search traces belongs to another account, so move that one
+yourself. It needs a checkout of the same commit that its account can read.
+These commands are for a system unit in `/etc/systemd/system`. If you installed
+it as a user unit in `~/.config/systemd/user`, run the same `sed` on that file
+and use `systemctl --user`, both as its account and without `sudo`:
+
+```sh
+TRACE_SOURCE=    # the absolute path of that checkout
+sudo sed -Ei "s#[^ ]+/scripts/.* prune #$TRACE_SOURCE/scripts/depositarai.py search-traces prune #" \
+  /etc/systemd/system/depositarai-trace-expiry.service
+sudo systemctl daemon-reload && sudo systemctl start depositarai-trace-expiry
+```
+
+Delete an old checkout only when no unit names it.
+
 Then give back the lease, and record the release:
 
 ```sh
@@ -1134,7 +1150,11 @@ The record is public, and it tells the [weekly cleanup](#k3s-old-images) which
 images the site can still use.
 
 **Roll back** with the same steps and the older commit, and record that release
-too.
+too. If the older checkout still has the file `scripts/k3s_visibility.py`, its
+`--refresh-units` restores only the refresh units, and the `sed` command above
+doesn't fit it. Put back the units `depositarai-k3s-visibility` and
+`depositarai-trace-expiry` by hand, from the `.service.example` files in
+`deploy/systemd` of that checkout, and reload systemd.
 
 <a id="k3s-release-reconnect"></a>
 
@@ -1232,7 +1252,7 @@ more images, except after a rollback: record that one at once.
 1. 已啟用 refresh 的站台，發行須避開每日 19:25–20:48 UTC。先取得站台 lease，
    再停用 timer。發行指令在執行期間持有 refresh root 的目錄鎖。
    目錄鎖被占用、service 仍在執行或 timer 仍啟用時，指令會拒絕發行。接著比對已安裝的
-   service 和 timer，內容不同的 unit 列在 `refresh_unit_drift`，附上不同的
+   refresh 與 visibility unit，內容不同的 unit 列在 `refresh_unit_drift`，附上不同的
    `OnCalendar`、`TimeoutStartSec`、`WorkingDirectory` 或 `ExecStart` 及
    `bytes`。這項比對只回報差異，不修改 unit，也不中止發行。
 2. Release 的 `cutover.refreshSlot` 須與 refresh 紀錄的 `.active.slot` 及
@@ -1318,6 +1338,11 @@ seed 的 `revision`。確認連得上 user manager 後，才替換內容不同�
 收據。修正原因後重跑同一指令。若 Helm 已回復，先驗證原紀錄與路由，再從現役
 版本的 checkout 執行同一指令，恢復原排程。
 
+The command installs and checks the visibility service and its timer in the same
+way. If that timer is enabled, it stops during the change and starts again after
+the check. If the check fails, both timers stay off until you fix the cause and
+run the command again.
+
 指令沿用已安裝 service 的 Python 與設定檔。首次安裝 unit 時，在指令後面依序加上
 這兩個檔案的路徑。
 
@@ -1370,7 +1395,7 @@ refresh service 使用的 CPython 3.13 執行檔路徑。
 
 ```sh
 PATH=/usr/local/bin:/usr/bin:/bin \
-  "$REFRESH_PYTHON" -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --preflight
+  "$REFRESH_PYTHON" -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --preflight
 ```
 
 <a id="k3s-helm-restart"></a>
@@ -2041,7 +2066,7 @@ and require its mount before starting the refresh service.
   變更重建與路由讀回，由切換前現役或切換後 k3s 首次成功取得該證據的排程
   refresh 驗收。
 - 如果留下 `pending`，保持排程停用並從相同 checkout 執行
-  `python3.13 -I -B scripts/k3s_refresh.py "$REFRESH_CONFIG" --rollback`。
+  `python3.13 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback`。
   原 API 若為零副本，先啟動並驗證它，再切回路由。
   清除 `pending` 前須確認 Service 只有原 API endpoint，且原 release、
   manifest 與具認證的 readiness 皆通過。
@@ -2269,21 +2294,22 @@ deployment operator seed the key with the bytes from
 refresh kubeconfig identity. Verify it can patch only the named eligibility
 ConfigMap and has the existing read access for route verification.
 
-Install the k3s visibility user service and timer alongside the
-[k3s refresh timer](#k3s-refresh-retention). Set the service checkout and
-Python path and reuse the refresh operator's private JSON configuration.
-The timer runs hourly at minute 05 UTC. After one successful check, enable
+The [last step of a release](#k3s-release-transaction) installs the visibility
+service and timer beside those of the refresh, with the same Python and
+settings. The timer runs every hour at minute 05 UTC. To turn it on for the
+first time, start `depositarai-k3s-visibility.service` once as the refresh
+account. If that check succeeds, enable the timer. Then enable
 `scrapeEligibility` in the observability release and set the product chart's
 `eligibility.metricsNamespace` and `eligibility.metricsRelease` to that
 release's namespace and name. Verify both gauges in Prometheus and the
 three-hour freshness rule in Grafana.
 
-Run the manual commands from the pinned visibility checkout using the
-refresh operator account. Set `refresh_config` to its private config file.
+Run the manual commands in the checkout of the live release, as the refresh
+account. Set `refresh_config` to its private config file.
 
 ```sh
-python3.13 -I -B scripts/k3s_visibility.py "$refresh_config" withdraw-dataset --dataset-id "$dataset_id"
-python3.13 -I -B scripts/k3s_visibility.py "$refresh_config" restore-dataset --dataset-id "$dataset_id"
+python3.13 -I -B scripts/depositarai.py k3s-visibility "$refresh_config" withdraw-dataset --dataset-id "$dataset_id"
+python3.13 -I -B scripts/depositarai.py k3s-visibility "$refresh_config" restore-dataset --dataset-id "$dataset_id"
 ```
 
 A manual withdrawal requires a UUID in the routed catalog. It is sticky
@@ -2635,7 +2661,7 @@ the CA that signed the VM's server certificate. Replace it after a rotation.
 Never copy the CA's private key.
 
 ```sh
-python3 scripts/edge_tls.py inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
+python3 scripts/depositarai.py edge-tls inventory-vm --vm-dir "$EDGE_TLS_VM_DIR"
 ```
 
 It prints one row for each certificate, with the expiry time in UTC and the
@@ -2871,7 +2897,7 @@ office_allow=()
 for cidr in "${office_client_cidrs[@]}"; do
   office_allow+=(--allow-client-cidr "$cidr")
 done
-python3 scripts/edge_tls.py render-vm --public-origin "$public_origin" \
+python3 scripts/depositarai.py edge-tls render-vm --public-origin "$public_origin" \
   --origin-name "$origin_dns" --origin-address "$origin_address" \
   --origin-port "$origin_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
 office_vm_direct_compose pull &&
@@ -3138,7 +3164,7 @@ VM 憑證私鑰才能通過主機驗證。
    umask 077
    export EDGE_TLS_UID="$(id -u)" EDGE_TLS_GID="$(id -g)"
    export EDGE_TLS_VM_DIR="$reverse_vm_dir" EDGE_TLS_VM_BIND EDGE_TLS_PUBLIC_PORT
-   python3 scripts/edge_tls.py render-vm --transport ssh-reverse \
+   python3 scripts/depositarai.py edge-tls render-vm --transport ssh-reverse \
      --public-origin "$public_origin" --vm-bind-address "$EDGE_TLS_VM_BIND" \
      --origin-name "$origin_dns" --origin-address "$loopback_ipv4" \
      --origin-port "$forward_port" "${office_allow[@]}" > "$EDGE_TLS_VM_DIR/nginx.conf" &&
@@ -3159,11 +3185,14 @@ VM 憑證私鑰才能通過主機驗證。
    ```sh
    service_dir="$HOME/.local/share/depositar-edge-tls"
    install -d -m 0700 "$service_dir"
-   ln -s "$(pwd -P)" "$service_dir/operator"
+   ln -sfn "$(pwd -P)" "$service_dir/operator"
    install -D -m 0644 deploy/edge-tls/ssh-reverse.service \
      "$HOME/.config/systemd/user/depositar-edge-tls-reverse.service"
    systemctl --user daemon-reload
    ```
+
+   Always change the link and the unit together: the unit runs a command that
+   an older checkout may not have.
 
    進入維護窗口後，先確認現役代理[回應維護頁](#office-vm-start-gate)，再於 VM 用原本的 Compose 檔與原世代停止它。若原本是
    直連，執行 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge`。
