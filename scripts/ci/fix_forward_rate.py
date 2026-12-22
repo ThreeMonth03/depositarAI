@@ -19,12 +19,15 @@ from unicodedata import category
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.ci.contribution import REPOSITORY, regression_references
+from scripts.ci.contribution import (
+    COMMIT_SHA,
+    REPOSITORY,
+    regression_references,
+)
 
 WEEK = timedelta(days=7)
 UTC = timezone.utc
 FIX_TITLE = re.compile(r"\b(?:fix|repair|restore)\b", re.IGNORECASE)
-OID = re.compile(r"[0-9a-f]{40}")
 HUNK = re.compile(rb"(?m)^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
 BLAME = re.compile(rb"(?m)^([0-9a-f]{40}) \d+ \d+ \d+$")
 QUERY_PATH = Path(__file__).with_name("fix_forward_search.graphql")
@@ -78,7 +81,7 @@ def pull_requests(pages: list) -> list[PullRequest]:
     prs = []
     for node in nodes:
         sha = (node["mergeCommit"] or {}).get("oid", "")
-        if not OID.fullmatch(sha):
+        if not COMMIT_SHA.fullmatch(sha):
             raise ValueError(f"No merge commit for PR #{node['number']}.")
         labels = node["labels"]["nodes"]
         prs.append(

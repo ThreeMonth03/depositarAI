@@ -432,13 +432,12 @@ def provisioned_environment(
             return
 
 
-def python_group(lane: str) -> str:
-    return {
-        "docs": "docs",
-        "lint": "lint",
-        "python-audit": "audit",
-        "python-coverage": "coverage-report",
-    }.get(lane, "checkout")
+PYTHON_GROUPS = {
+    "docs": "docs",
+    "lint": "lint",
+    "python-audit": "audit",
+    "python-coverage": "coverage-report",
+}
 
 
 def run_command(
@@ -474,12 +473,13 @@ def run_command(
         args += mount(
             destination / "npm/jscpd/node_modules", modules, readonly=True
         )
+    group = profile or PYTHON_GROUPS.get(lane, "checkout")
     environment = {
         # Tools such as Prettier change their output for CI. GITHUB_ACTIONS
         # stays unset, because tests use it to detect a hosted run.
         "CI": "true",
         "CI_ENV": str(ENVIRONMENT),
-        "CI_VENV": f"{ENVIRONMENT}/{profile or python_group(lane)}",
+        "CI_VENV": f"{ENVIRONMENT}/{group}",
         "RUNNER_TEMP": str(scratch),
         "TMPDIR": str(temporary or scratch),
         "GITHUB_WORKSPACE": str(checkout),

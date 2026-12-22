@@ -2,7 +2,6 @@
 
 import re
 import subprocess
-from fnmatch import fnmatchcase
 from pathlib import Path
 from string import Template
 
@@ -211,25 +210,7 @@ def tracked_project_errors():
         )
 
 
-def matches_path_parts(parts, pattern):
-    """Match whole repository-relative paths, with recursive glob segments."""
-    if not pattern:
-        return not parts
-    if pattern[0] == "**":
-        if len(pattern) == 1:
-            return bool(parts)
-        return any(
-            matches_path_parts(parts[index:], pattern[1:])
-            for index in range(len(parts) + 1)
-        )
-    return (
-        bool(parts)
-        and fnmatchcase(parts[0], pattern[0])
-        and matches_path_parts(parts[1:], pattern[1:])
-    )
-
-
-def scope_errors(project, ruff, paths):
+def scope_errors(project, ruff):
     tool = project["tool"]
     typecheck = tool["basedpyright"]
     scopes = {
@@ -243,12 +224,7 @@ def scope_errors(project, ruff, paths):
     }
     for scope, patterns in scopes.items():
         for pattern in patterns:
-            parts = Path(pattern).parts
-            if not any(
-                matches_path_parts(path.parts, parts)
-                or matches_path_parts(path.parts, (*parts, "**"))
-                for path in paths
-            ):
+            if not any(tracked_files(f":(glob){pattern}")):
                 yield f"{scope}: {pattern!r} matches no tracked file"
 
 
@@ -266,7 +242,6 @@ def repository_errors():
     yield from scope_errors(
         tomllib.loads(Path("pyproject.toml").read_text()),
         tomllib.loads(Path("ruff.toml").read_text()),
-        [path for path in tracked_files() if path.is_file()],
     )
     for path in tracked_files(*PIN_SCOPE):
         source = path.read_text(errors="replace")

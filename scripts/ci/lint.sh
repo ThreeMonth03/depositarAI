@@ -12,14 +12,14 @@ CI_TEST_SUITE=office-smoke node --test \
 bash scripts/ci/python-lint.sh check
 python3 -B -m scripts.ci.python_size cognitive-complexity
 python3 -B -m scripts.ci.python_size module-length
-python3 -B -m scripts.ci.python_signatures
+python3 -B -m scripts.ci.python_size argument-count
 lint-imports --no-cache
 bash scripts/ci/shell-check.sh
 python3 -B -m scripts.ci.dockerfile_style
 actionlint -color=false
 bash scripts/ci/yaml-check.sh
 bash scripts/ci/lua-check.sh
-python3 -S -B -m scripts.ci.bake_policy
+python3 -B -m scripts.ci.bake_policy
 zizmor --offline --collect=workflows,actions .github
 
 # shellcheck source=scripts/ci/tools.env

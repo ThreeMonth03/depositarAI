@@ -348,8 +348,8 @@ workflow event and changed paths. For example, a handbook page change selects
 skip them. `scripts/ci/ci_image_dev.py` runs the selected lanes with a
 read-only locked environment. Only checks marked `container` get network
 access and a Docker socket. The receipt also lists skipped and hosted lanes. A
-run with `LANES` records `partial: true`, and `scripts/ci/ci_image_receipt.py`
-rejects that receipt where a full run is required.
+run with `LANES` records `partial: true`, and `scripts/ci/merge_pr.py` rejects
+that receipt, because it requires a full run.
 `tests/ci/test_ci_image_dev.py` verifies scope, lane selection, hosted
 deferrals and the clean-checkout requirement.
 
@@ -470,7 +470,7 @@ commit.
 - Production Python modules under `search/`, `scripts/` and `deploy/`
   have a 1,000-line ceiling. Move an independent responsibility to a
   separate module when a file exceeds its ceiling.
-- Ruff `PLR0913` limits new or expanded signatures to seven parameters
+- New or expanded signatures have at most seven parameters
   using Ruff's parameter-counting rules. Group related inputs or split
   the operation.
 

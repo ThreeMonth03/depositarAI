@@ -12,13 +12,43 @@ import ast
 import os
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts.ci.python_functions import functions
-
 ROOTS = ("search", "scripts", "tests", "deploy")
+Definition = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+class Definitions(ast.NodeVisitor):
+    """Name each function by its place, independently of line wrapping."""
+
+    def __init__(self, path: str, source: str) -> None:
+        self.nodes: dict[str, Definition] = {}
+        self.methods: set[str] = set()
+        self.parents: list[tuple[str, ast.AST]] = []
+        self.occurrences: Counter[str] = Counter()
+        self.visit(ast.parse(source, filename=path))
+
+    def visit_scope(self, node: Definition | ast.ClassDef) -> None:
+        parents = [name for name, _ in self.parents]
+        name = "::".join([*parents, node.name])
+        self.occurrences[name] += 1
+        occurrence = self.occurrences[name]
+        unique = f"{node.name}#{occurrence}" if occurrence > 1 else node.name
+        name = "::".join([*parents, unique])
+        if not isinstance(node, ast.ClassDef):
+            self.nodes[name] = node
+            if self.parents and isinstance(self.parents[-1][1], ast.ClassDef):
+                self.methods.add(name)
+        self.parents.append((unique, node))
+        self.generic_visit(node)
+        self.parents.pop()
+
+    visit_FunctionDef = visit_scope
+    visit_AsyncFunctionDef = visit_scope
+    visit_ClassDef = visit_scope
 
 
 def git(repo: Path, *args: str) -> bytes:
@@ -75,7 +105,7 @@ def cognitive_scores(path: str, source: str) -> dict[str, int]:
         (row.name, row.line_end): row.complexity for row in measured.functions
     }
     scores = {}
-    for name, node in functions(source, path).items():
+    for name, node in Definitions(path, source).nodes.items():
         tool_name = "::".join(part.split("#")[0] for part in name.split("::"))
         score = native.get((tool_name, node.end_lineno or node.lineno))
         # Complexipy folds local functions into their enclosing function.
@@ -96,6 +126,29 @@ def module_lines(_path: str, source: str) -> dict[str, int]:
     return {"<module>": lines}
 
 
+def argument_counts(path: str, source: str) -> dict[str, int]:
+    """Count the parameters that a caller supplies, like Ruff PLR0913."""
+    definitions = Definitions(path, source)
+    counts = {}
+    for name, node in definitions.nodes.items():
+        decorators = {
+            ast.unparse(decorator).rpartition(".")[2]
+            for decorator in node.decorator_list
+        }
+        args = node.args
+        named = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+        count = sum(not arg.arg.startswith("_") for arg in named)
+        # Python supplies self or cls.
+        if name in definitions.methods and "staticmethod" not in decorators:
+            count -= 1
+        if count > MAX_ARGUMENTS:
+            # A signature over the limit cannot grow by *args or **kwargs.
+            count += (args.vararg is not None) + (args.kwarg is not None)
+        # Another signature decides the parameters of these two.
+        counts[name] = 0 if decorators & {"overload", "override"} else count
+    return counts
+
+
 @dataclass(frozen=True)
 class Gate:
     limit: int
@@ -107,6 +160,7 @@ class Gate:
         return not path.startswith(self.excludes)
 
 
+MAX_ARGUMENTS = 7
 GATES = {
     "cognitive-complexity": Gate(
         15,
@@ -119,6 +173,11 @@ GATES = {
         module_lines,
         "Move an independent responsibility into a separate module.",
         excludes=("tests/",),
+    ),
+    "argument-count": Gate(
+        MAX_ARGUMENTS,
+        argument_counts,
+        "Group related parameters or split the operation.",
     ),
 }
 

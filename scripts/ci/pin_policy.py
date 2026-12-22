@@ -157,27 +157,16 @@ def scan(path, source):
         for lineno, line in enumerate(source.splitlines(), 1):
             if match := PYTHON_PIN.match(line.lstrip()):
                 yield "python", match[0], lineno
-    elif LOOKS_RELEVANT.search(source) and (
-        file.suffix in install_policy.TEXT_SUFFIXES | {".py", ".md"}
-        or file.name.lower() in {"makefile", "gnumakefile"}
-        or install_policy.is_dockerfile(file)
-        or source.startswith(
-            ("#!/bin/sh", "#!/bin/bash", "#!/usr/bin/env bash")
-        )
+    elif LOOKS_RELEVANT.search(source) and install_policy.is_source(
+        file, source
     ):
         yield from executable_pins(path, source)
 
 
 def inventory(repo):
-    for path in filter(
-        None, install_policy.git(repo, "ls-files", "-z").split("\0")
-    ):
-        file = repo / path
-        if file.is_file() and not file.is_symlink():
-            for kind, pin, line in scan(
-                path, file.read_text(errors="replace")
-            ):
-                yield path, line, kind, pin
+    for path, source in install_policy.tracked_sources(repo):
+        for kind, pin, line in scan(path, source):
+            yield path, line, kind, pin
 
 
 def pin_errors(pins):

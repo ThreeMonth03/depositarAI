@@ -1,7 +1,9 @@
 """Fixtures for the single-source CI tool rules."""
 
 import json
+import subprocess
 import unittest
+from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -71,17 +73,15 @@ class ToolPolicyTests(unittest.TestCase):
             },
             "per-file-target-version": {"search/[e]xample.py": "py312"},
         }
+        with TemporaryDirectory() as root, chdir(root):
+            Path("search/a/b").mkdir(parents=True)
+            Path("search/example.py").touch()
+            Path("search/a/b/nested.py").touch()
+            subprocess.run(["git", "init", "--quiet"], check=True)
+            subprocess.run(["git", "add", "."], check=True)
+            errors = list(tool_policy.scope_errors(project, ruff))
         self.assertEqual(
-            list(
-                tool_policy.scope_errors(
-                    project,
-                    ruff,
-                    [
-                        Path("search/example.py"),
-                        Path("search/a/b/nested.py"),
-                    ],
-                )
-            ),
+            errors,
             [
                 "coverage.include: 'missing/**' matches no tracked file",
                 "ruff.per-file-ignores: 'search/*/nested.py'"

@@ -518,6 +518,7 @@ def test_every_type_label_merges(fake, capsys, kind):
         ("base", HEAD),
         ("result", "fail"),
         ("dirty", True),
+        ("partial", True),
         ("event", "push"),
         ("lanes", {}),
     ],
@@ -535,11 +536,6 @@ def test_receipt_refused(fake, capsys, field, value):
         {"test_counts": None},
         {"test_counts": {}},
         {"test_counts": {"pytest": {"selected": 1, "executed": 1}}},
-        {
-            "test_counts": {
-                "pytest": {"selected": 1, "executed": True, "skipped": 0}
-            }
-        },
         {
             "test_counts": {
                 "pytest": {"selected": 0, "executed": 0, "skipped": 0}

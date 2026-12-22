@@ -25,7 +25,7 @@ class BakePolicyTest(unittest.TestCase):
             path.write_text(
                 '{"target":{"api-tests":{},"api-tests":{}}}', encoding="utf-8"
             )
-            with self.assertRaisesRegex(ValueError, "duplicate key"):
+            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
                 bake_policy.load(root)
 
     def test_missing_image_or_ci_context_target_fails(self):

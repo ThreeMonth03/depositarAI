@@ -57,10 +57,12 @@ def _matches_scope(paths: list[str], patterns: tuple[str, ...]) -> bool:
     )
 
 
+def _git(cwd: Path, *args: str) -> bytes:
+    return subprocess.check_output(["git", *args], cwd=cwd, timeout=10)
+
+
 def validate_scopes(cwd: Path) -> None:
-    tracked = subprocess.check_output(
-        ["git", "ls-files", "--stage", "-z"], cwd=cwd, timeout=10
-    )
+    tracked = _git(cwd, "ls-files", "--stage", "-z")
     paths = [
         os.fsdecode(row.split(b"\t", 1)[1])
         for row in tracked.split(b"\0")
@@ -123,47 +125,19 @@ def changed_jobs(environment: dict[str, str], *, cwd: Path) -> frozenset[str]:
     if SHA.fullmatch(base) is None or SHA.fullmatch(head) is None:
         return JOBS
     try:
-        current = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=cwd,
-            capture_output=True,
-            check=True,
-            timeout=10,
-        )
-        if current.stdout.strip().decode("ascii") != head:
+        if _git(cwd, "rev-parse", "HEAD").strip().decode("ascii") != head:
             return JOBS
         # The base must itself be a commit; a tree (or a tag that peels to a
         # commit) would otherwise still be comparable by `git diff`.
-        peeled = subprocess.run(
-            ["git", "rev-parse", "--verify", "--quiet", base + "^{commit}"],
-            cwd=cwd,
-            capture_output=True,
-            check=True,
-            timeout=10,
-        )
-        if peeled.stdout.strip().decode("ascii") != base:
+        peel = ("rev-parse", "--verify", "--quiet", base + "^{commit}")
+        if _git(cwd, *peel).strip().decode("ascii") != base:
             return JOBS
-        diff = subprocess.run(
-            [
-                "git",
-                "diff",
-                "--no-renames",
-                "--raw",
-                "--no-abbrev",
-                "-z",
-                base,
-                head,
-                "--",
-            ],
-            cwd=cwd,
-            capture_output=True,
-            check=True,
-            timeout=10,
-        )
+        options = ("--no-renames", "--raw", "--no-abbrev", "-z")
+        diff = _git(cwd, "diff", *options, base, head, "--")
         # Without renames, a move is a removal plus an addition: both paths are
         # classified and neither counts as a content edit.
-        changes = content_edits(diff.stdout)
-        if changes is None or len(diff.stdout) > 1024 * 1024:
+        changes = content_edits(diff)
+        if changes is None or len(diff) > 1024 * 1024:
             return JOBS
         required = required_jobs(*changes)
         # Main pushes scope the handbook build and keep all other gates.

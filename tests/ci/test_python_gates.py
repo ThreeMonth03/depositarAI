@@ -14,6 +14,7 @@ from search.operations.shared.paths import repository_root
 ROOT = repository_root()
 COGNITIVE = "cognitive-complexity"
 LENGTH = "module-length"
+ARGUMENTS = "argument-count"
 SOURCE = "search/example.py"
 
 
@@ -55,16 +56,13 @@ class PythonGateTests(unittest.TestCase):
         self.base = self.git("rev-parse", "HEAD").strip()
 
     def run_gate(self, gate):
-        return self.run_module("scripts.ci.python_size", gate)
-
-    def run_module(self, module, *arguments):
         return subprocess.run(
             [
                 sys.executable,
                 "-B",
                 "-m",
-                module,
-                *arguments,
+                "scripts.ci.python_size",
+                gate,
                 "--base",
                 self.base,
             ],
@@ -198,14 +196,10 @@ class PythonGateTests(unittest.TestCase):
         self.git("checkout", "--quiet", "--orphan", "unrelated")
         self.commit_base()
         for base in (history, "0" * 40, "origin/main"):
-            for module, *gate in (
-                ("scripts.ci.python_size", COGNITIVE),
-                ("scripts.ci.python_size", LENGTH),
-                ("scripts.ci.python_signatures",),
-            ):
-                with self.subTest(base=base, module=module, gate=gate):
+            for gate in (COGNITIVE, LENGTH, ARGUMENTS):
+                with self.subTest(base=base, gate=gate):
                     self.base = base
-                    result = self.run_module(module, *gate)
+                    result = self.run_gate(gate)
                     self.assertEqual(result.returncode, 2, result.stdout)
                     self.assertIn("comparison commit", result.stderr)
 
@@ -236,19 +230,25 @@ class PythonGateTests(unittest.TestCase):
         self.assert_gate_passes(LENGTH)
 
     def test_new_signature_over_seven_arguments(self):
-        self.write(
-            SOURCE, "async def work(a, b, c, d, /, e, *, f, g):\n    pass\n"
+        work = "async def work(a, b, c, d, /, e, *, f, g{}):\n    pass\n"
+        self.write(SOURCE, work.format(", _unused, **options"))
+        self.assert_gate_passes(ARGUMENTS)
+        self.write(SOURCE, work.format(", h"))
+        self.assert_gate_fails(
+            ARGUMENTS, "work: new -> 8 (limit 7)", "Group related parameters"
         )
-        self.assertEqual(
-            self.run_module("scripts.ci.python_signatures").returncode, 0
+
+    def test_a_method_can_have_seven_arguments_besides_self(self):
+        source = (
+            "class Fixture:\n    {}\n"
+            "    def work({}a, b, c, d, e, f, g): pass\n"
         )
-        self.write(
-            SOURCE, "async def work(a, b, c, d, /, e, *, f, g, h):\n    pass\n"
-        )
-        result = self.run_module("scripts.ci.python_signatures")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("PLR0913 work", result.stderr)
-        self.assertIn("Group related parameters", result.stderr)
+        self.write(SOURCE, source.format("", "self, "))
+        self.assert_gate_passes(ARGUMENTS)
+        self.write(SOURCE, source.format("@staticmethod", "h, "))
+        self.assert_gate_fails(ARGUMENTS, "Fixture::work: new -> 8")
+        self.write(SOURCE, source.format("@typing.override", "self, h, "))
+        self.assert_gate_passes(ARGUMENTS)
 
     def test_signature_ratchet_follows_existing_definitions(self):
         signature = "def work(a, b, c, d, e, f, g, h):\n"
@@ -256,17 +256,11 @@ class PythonGateTests(unittest.TestCase):
         self.commit_base()
         renamed = "search/renamed.py"
         self.git("mv", SOURCE, renamed)
-        self.assertEqual(
-            self.run_module("scripts.ci.python_signatures").returncode, 0
-        )
+        self.assert_gate_passes(ARGUMENTS)
         self.git("mv", renamed, SOURCE)
         self.write(SOURCE, "\n" + signature + "    return b\n")
-        self.assertEqual(
-            self.run_module("scripts.ci.python_signatures").returncode, 0
-        )
-        self.write(
-            SOURCE, signature.replace("h):", "h, i):") + "    return a\n"
-        )
-        result = self.run_module("scripts.ci.python_signatures")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("PLR0913 work", result.stderr)
+        self.assert_gate_passes(ARGUMENTS)
+        for added in ("i", "*rest"):
+            grown = signature.replace("h):", f"h, {added}):")
+            self.write(SOURCE, grown + "    return a\n")
+            self.assert_gate_fails(ARGUMENTS, "work: 8 -> 9 (limit 8)")
