@@ -374,6 +374,23 @@ class CatalogAccessTests(unittest.TestCase):
             self.provision()
         self.assertFalse((self.root / access.BINDING_NAME).exists())
 
+    def test_role_widened_during_the_probes_is_rejected(self):
+        original = self.client.request
+
+        def widen(method, path, payload=None, **kwargs):
+            if path.endswith("/_mapping"):
+                self.client.role_fault = lambda role: role.update(
+                    cluster_permissions=["cluster_all"]
+                )
+            return original(method, path, payload, **kwargs)
+
+        with (
+            patch.object(self.client, "request", side_effect=widen),
+            self.assertRaisesRegex(access.AccessError, "permissions_changed"),
+        ):
+            self.provision()
+        self.assertFalse((self.root / access.BINDING_NAME).exists())
+
     def test_binding_change_and_duplicate_json_keys_are_rejected(self):
         self.provision()
         path = self.root / access.BINDING_NAME
