@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
-from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -333,15 +332,13 @@ class ConversationHTTPCase(unittest.TestCase):
         return client
 
     def facet_search(self, client):
-        start = monotonic()
         response = client.post(
             "/v1/turn",
             headers={"Authorization": "Bearer " + KEY},
             json={"query": "找氣候資料", "context": CLOCK},
         )
-        elapsed = monotonic() - start
         self.assertEqual(200, response.status_code, response.text)
-        return response.json()["search"], elapsed
+        return response.json()["search"]
 
     def turn_with_model(self, output, **turn):
         """Send one turn planned by the worker over a fake model.
