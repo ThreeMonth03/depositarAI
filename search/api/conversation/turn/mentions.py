@@ -524,7 +524,7 @@ def _time(text, item, singles=0):
     guard = time_guard(text, item)
     cue = _time_cue(text, item, around, guard, singles)
     known = {int(value[:4]) in _YEARS for value in item.values} == {True}
-    if cue == "exclude":
+    if cue == "exclude" and len({*item.values}) == 1:
         item = replace(item, span=_with_bound_words(text, item.span))
     if singles and guard == "ambiguous" or not known:
         return _Found(item.span, "time", cue=cue)

@@ -506,7 +506,7 @@ test("mobile layout, rejection and an omitted geographic condition", async ({
     "請描述你想找的公開資料集",
   );
   await expect(page.locator(".result-card")).toHaveCount(0);
-  await ask(page, "只要附近的資料");
+  await ask(page, "附近的海岸侵蝕資料");
   await expect(caption(page)).toHaveText("未套用：附近");
   await expect(latest(page).locator(".result-card").first()).toBeVisible();
   await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
