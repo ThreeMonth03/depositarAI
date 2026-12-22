@@ -32,7 +32,6 @@ JSON 拒絕重複鍵、未知欄位與以字串代替數字。除上述基本配
 | `session_project` | 同一 daemon 上的 session Redis 專案名，預設 `depositar-search-sessions`。見[第二套產品](../guide/operations.md#second-product-state)。 |
 | `native_public_entry` | 公眾入口設定檔的路徑。使用 native 公開入口時，產品與入口命令指向同一份設定。 |
 | `trace_directory` | 舊站台的私有搜尋紀錄目錄。仍可保留在設定檔，但 k3s 不讀取。站台的設定見[搜尋測試紀錄](SEARCH_TRACES.md#配置私有輸出)。 |
-| `heartbeat` | 外部心跳設定。既有部署用[專用設定副本](../guide/operations.md#external-heartbeat)。 |
 | `ai_concurrency` | API 與 Ollama 併發。預設全部為 1。欄位、範圍與切換方式見[AI 搜尋併發](../guide/operations.md#ai-concurrency)。 |
 四個 GPU UUID 必須互不重疊；容器內的 GPU 編號不能替代 UUID。
 設定不會替操作者取得 GPU 獨占權，啟動前仍須確認其他工作的 ownership。
@@ -54,7 +53,7 @@ receipt to take over old data.
 
 ## 現在可用的入口
 
-將 `product_config` 設為私有設定檔路徑。`sync` 與 `heartbeat` 以 `--config` 指定它。
+將 `product_config` 設為私有設定檔路徑。`sync` 以 `--config` 指定它。
 請使用 [k3s 操作指南](../guide/operations.md#k3s-offline-prep)核對部署狀態。
 
 ### metadata 與候選索引

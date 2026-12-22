@@ -35,6 +35,7 @@ from search.api.retrieval.schemas import (
     CALIBRATED_RELEVANCE_FLOOR,
     RetrievalResponse,
 )
+from search.api.retrieval.worker import RetrievalBackend
 from search.api.shared import catalog
 from search.api.shared.admission import SESSION_EXPIRY_HEADER, ScoreSession
 from search.api.shared.backend import (
@@ -42,7 +43,6 @@ from search.api.shared.backend import (
     BackendTimeout,
 )
 from search.api.shared.config import Settings
-from search.api.worker import APIBackend
 from search.catalog.bundle import dated_versions
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.conditions import classify_parts
@@ -1946,7 +1946,7 @@ class ConversationTranslatedRecallTests(unittest.IsolatedAsyncioTestCase):
 class ConversationRetrievalTests(unittest.TestCase):
     def test_model_budget_http_failure_discards_earlier_group_scores(self):
         backend = TimedRankingBackend(stall=False)
-        local = APIBackend()
+        local = RetrievalBackend()
         fixture = ConversationHTTPFixture(self, backend)
         fixture_call = backend.call
         requests, expired = [], []

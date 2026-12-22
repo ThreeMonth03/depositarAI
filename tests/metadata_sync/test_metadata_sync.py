@@ -524,7 +524,6 @@ class CatalogSyncTests(unittest.TestCase):
             )
 
         self.assertEqual("source_count_changed", caught.exception.code)
-        self.assertEqual(0, caught.exception.retry_count)
         self.assertFalse(self.pointer().exists())
         sleep.assert_not_called()
 

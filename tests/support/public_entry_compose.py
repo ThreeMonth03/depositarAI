@@ -15,6 +15,7 @@ from search.operations.deployment.public_entry.profile import (
 )
 from search.operations.deployment.public_entry.quota import CEILINGS
 from search.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
+from search.operations.shared import redis_retention
 from search.operations.shared.container_logging import logging_config
 from search.web.origin import NATIVE_PUBLIC_VERSION
 from tests.support import public_entry_modes as modes
@@ -310,7 +311,9 @@ def render_public_entry(config, *, uid=None, gid=None):
                     _mount(root / "redis-data", "/data", read_only=False),
                 ],
                 "healthcheck": {
-                    "test": redis_disk.HEALTH,
+                    "test": redis_retention.healthcheck(
+                        "gateway", "/run/secrets/redis-password"
+                    ),
                     "interval": "5s",
                     "timeout": "3s",
                     "retries": 6,

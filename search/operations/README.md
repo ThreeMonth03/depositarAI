@@ -17,7 +17,6 @@ The CLI also syncs metadata offline and keeps receipts of each run.
 | [metadata/storage.py](metadata/storage.py) | Metadata/catalog private receipt IO, with the existing 4 MiB record limit and `SyncError` contract |
 | [catalog/](catalog/existing_service.py) | Build a catalog on k3s: writing documents, copying vectors, checking the index and its query account |
 | [deployment/](deployment/k3s_assets.py) | k3s settings and refreshes, public entry and office HTTPS |
-| [frontend/](deployment/frontend/health.py) | Website health check of the host heartbeat |
 | [office_edge_config.py](deployment/office_edge_config.py), [edge_tls_ssh.py](deployment/edge_tls_ssh.py) | Office HTTPS listener configuration and reverse transport |
 | [edge_tls_assets.py](deployment/edge_tls_assets.py) | Shared mTLS settings for the k3s origin and office VM listener |
 | [public_entry/profile.py](deployment/public_entry/profile.py) | Validated input for the k3s public ingress assets |
@@ -33,7 +32,8 @@ repository and invokes `main`.
 | Invoked command or job | Source path |
 |---|---|
 | Refresh timer and `--rollback` | [k3s_refresh.py](deployment/k3s_refresh.py) via [scripts/k3s_refresh.py](../../scripts/k3s_refresh.py) |
-| Refresh record and the host heartbeat's refresh check | [k3s_refresh_status.py](deployment/k3s_refresh_status.py) |
+| Refresh record | [k3s_refresh_status.py](deployment/k3s_refresh_status.py) |
+| Heartbeat timers on the host and the office VM | [scripts/operations/heartbeat.py](../../scripts/operations/heartbeat.py) |
 | Visibility timer and manual withdrawal or restoration | [k3s_visibility.py](deployment/k3s_visibility.py) via [scripts/k3s_visibility.py](../../scripts/k3s_visibility.py) |
 | Model storage, workload ownership and GPU preflight | [k3s_preflight.py](deployment/k3s_preflight.py) |
 | `depositarai notice --kubeconfig … --namespace … set\|show\|clear` | [cli.py](cli.py) dispatches to [k3s_notice.py](deployment/k3s_notice.py) |

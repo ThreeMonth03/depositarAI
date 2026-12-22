@@ -32,18 +32,10 @@ from .shared.backend_contract import (
     current_deadline,
 )
 from .shared.catalog import public_keys, sealed_bundle, withdrawals
-from .shared.config import Settings
 from .shared.model_slots import send_model
 from .shared.model_transport import ModelTransport
 from .shared.peers import service_address
 from .shared.stages import MAX_MODEL_CALLS, current_trace
-
-
-class APIBackend(LocalBackend):
-    """Dispatch local calls through the base API worker."""
-
-    def dispatch(self, operation, payload):
-        return run(operation, payload, Settings.from_environment())
 
 
 def run(operation, payload, settings):

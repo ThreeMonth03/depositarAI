@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from ipaddress import IPv4Network
 from pathlib import Path
 
-from search.operations.heartbeat import settings as heartbeat_settings
 from search.operations.shared import native_traces
 from search.operations.shared.config_file import directory as _directory
 from search.operations.shared.config_file import read_product_document
@@ -115,7 +114,6 @@ class ProductConfig:
     native_public_entry: NativePublicEntry | None = None
     trace_directory: Path | None = None
     model_volume: str | None = None
-    heartbeat: heartbeat_settings.Heartbeat | None = None
     session_project: str = DEFAULT_SESSION_PROJECT
     ai_concurrency: AIConcurrency = AIConcurrency()
 
@@ -161,8 +159,6 @@ class ProductConfig:
             )
         if self.trace_directory is not None:
             value[native_traces.FIELD] = str(self.trace_directory)
-        if self.heartbeat is not None:
-            value["heartbeat"] = self.heartbeat.to_dict()
         if self.model_volume is not None:
             _validate_model_volume(self.model_volume, self.model_digests)
             value["model_volume"] = self.model_volume
@@ -288,7 +284,6 @@ def _model_config(value):
     optional = {
         "native_public_entry",
         native_traces.FIELD,
-        "heartbeat",
         "session_project",
         CONCURRENCY_FIELD,
     }
@@ -369,11 +364,6 @@ def validate_config(
         model_volume=value.get("model_volume"),
         session_project=validate_session_project(
             value.get("session_project", DEFAULT_SESSION_PROJECT)
-        ),
-        heartbeat=(
-            heartbeat_settings.parse(value["heartbeat"], home)
-            if "heartbeat" in value
-            else None
         ),
     )
 

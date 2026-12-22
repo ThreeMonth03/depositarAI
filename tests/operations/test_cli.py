@@ -788,16 +788,14 @@ class OperatorErrorOwnerTests(unittest.TestCase):
 
         for error_type, code, command in self.owners():
             with self.subTest(owner=error_type.__module__):
-                for allowed in (
-                    (command,) if command else ("heartbeat", "sync")
-                ):
+                for allowed in (command,) if command else ("notice", "sync"):
                     self.assertEqual(
                         code,
                         cli._operator_error_code(error_type(code), allowed),
                     )
                 if command:
                     self.assertIsNone(
-                        cli._operator_error_code(error_type(code), "heartbeat")
+                        cli._operator_error_code(error_type(code), "notice")
                     )
 
     def test_matching_module_and_name_or_inheritance_do_not_grant_ownership(
@@ -819,7 +817,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                     )
                     self.assertIsNone(
                         cli._operator_error_code(
-                            forged(code), command or "heartbeat"
+                            forged(code), command or "notice"
                         )
                     )
 
@@ -850,7 +848,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                 ):
                     self.assertIsNone(
                         cli._operator_error_code(
-                            error_type(*arguments), command or "heartbeat"
+                            error_type(*arguments), command or "notice"
                         )
                     )
 
@@ -897,7 +895,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                     side_effect=AssertionError("import tripwire"),
                 ) as dynamic,
             ):
-                diagnostic = cli._operator_error_code(error, "heartbeat")
+                diagnostic = cli._operator_error_code(error, "notice")
             self.assertIsNone(diagnostic)
             direct.assert_not_called()
             dynamic.assert_not_called()

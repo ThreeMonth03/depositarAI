@@ -1,0 +1,12 @@
+[Unit]
+Description=Report the %i check of depositarAI to Healthchecks
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/depositarai/heartbeat-%i.env
+Environment=HEARTBEAT_URL_FILE=%h/.config/depositarai/heartbeat-%i.url
+ExecStart=/usr/bin/python3 -I -S -B ${HEARTBEAT_SCRIPT} %i
+TimeoutStartSec=2min
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=yes

@@ -1,8 +1,7 @@
-"""Validate and store the operator's announcement for the search website."""
+"""Validate the operator's announcement for the search website."""
 
 from __future__ import annotations
 
-import os
 import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -10,10 +9,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TypedDict
 
-from search.operations.shared import private_io
 from search.serialization import strict_json
 
-DIRECTORY = "site-notice"
 MOUNT = Path("/site-notice")
 PROJECTED_MOUNT = Path("/run/site-notice")
 FILENAME = "notice.json"
@@ -108,23 +105,11 @@ def read_record(encoded: bytes) -> SiteNotice | None:
     return notice if now < end else None
 
 
-def _read(directory: Path) -> SiteNotice | None:
-    fd = private_io.open_directory(directory)
-    try:
-        return read_record(
-            private_io.read_file(fd, FILENAME, mode=0o600, max_bytes=MAX_BYTES)
-        )
-    finally:
-        os.close(fd)
-
-
-def public_notice(
-    directory: Path, *, projected_root: Path | None = None
-) -> SiteNotice | None:
+def public_notice(projected_root: Path | None) -> SiteNotice | None:
     """Return an unexpired announcement, including before its start time."""
+    if projected_root is None:
+        return None
     try:
-        if projected_root is None:
-            return _read(directory)
         # Kubelet atomically switches the read-only volume's symlink target.
         with (projected_root / FILENAME).open("rb") as handle:
             return read_record(handle.read(MAX_BYTES + 1))
@@ -141,43 +126,6 @@ def new_notice(options) -> SiteNotice:
     if end <= now:
         raise NoticeError("site_notice_invalid_window")
     return notice
-
-
-def _change(directory, action, options):
-    notice = new_notice(options) if action == "set" else None
-    fd = private_io.open_directory(directory, create=action == "set")
-    try:
-        if notice is None:
-            os.unlink(FILENAME, dir_fd=fd)
-            os.fsync(fd)
-        else:
-            private_io.write_json(
-                fd, FILENAME, notice, replace=True, max_bytes=MAX_BYTES
-            )
-    finally:
-        os.close(fd)
-    return notice
-
-
-def command(state_root: Path, options):
-    """Run set, clear, or show for one private product state root."""
-    directory = state_root / DIRECTORY
-    action = options.notice_action
-    try:
-        notice = (
-            _read(directory)
-            if action == "show"
-            else _change(directory, action, options)
-        )
-    except FileNotFoundError:
-        if action == "set":
-            raise NoticeError("site_notice_storage_invalid") from None
-        notice = None
-    except NoticeError:
-        raise
-    except (OSError, ValueError, RecursionError):
-        raise NoticeError("site_notice_storage_invalid") from None
-    return report(notice)
 
 
 def report(notice: SiteNotice | None):

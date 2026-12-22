@@ -1,0 +1,355 @@
+"""Run the heartbeat script against a loopback website and ping service."""
+
+import configparser
+import json
+import os
+import re
+import signal
+import socket
+import ssl
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from scripts.operations import heartbeat
+from search.operations.deployment import k3s_refresh_status
+
+ROOT = Path(__file__).resolve().parents[2]
+PING_ID = "c560a26a-c71e-45fa-8f84-c455668663b1"
+PING_URL = f"https://hc-ping.com/{PING_ID}"
+HOME = (
+    b'<div id="root"></div><script src="/assets/app.js"></script>'
+    b'<link href="/assets/app.css">'
+)
+PAGES = {
+    "/healthz": (200, "application/json", b'{"status": "ok"}'),
+    "/": (200, "text/html", HOME),
+    "/assets/app.js": (200, "application/javascript", b"void 0"),
+    "/assets/app.css": (200, "text/css", b"body {}"),
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.answer(*self.server.pages[self.path])
+
+    def do_POST(self):
+        size = int(self.headers["Content-Length"])
+        code = json.loads(self.rfile.read(size))["code"]
+        self.server.pings.append((self.path, code))
+        self.answer(self.server.ping_status, "text/plain", self.server.reply)
+
+    def answer(self, status, media_type, body):
+        self.send_response(status)
+        self.send_header("Content-Type", media_type)
+        length = self.server.lengths.get(self.path, len(body))
+        if length is not None:
+            self.send_header("Content-Length", str(length))
+        self.send_header("Location", "/")
+        self.end_headers()
+        if self.path == self.server.slow_page:
+            for _ in range(50):
+                self.wfile.write(b" ")
+                time.sleep(0.1)
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        """Keep the test output clean."""
+
+
+@pytest.fixture(scope="module")
+def certificate(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("tls")
+    cert, key = folder / "tls.crt", folder / "tls.key"
+    subject = ("-subj", "/CN=127.0.0.1")
+    names = ("-addext", "subjectAltName=IP:127.0.0.1,DNS:hc-ping.com")
+    subprocess.run(
+        ("openssl", "req", "-x509", "-newkey", "rsa", "-nodes")
+        + (*subject, *names, "-days", "1", "-keyout", key, "-out", cert),
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return cert, key
+
+
+@pytest.fixture(autouse=True)
+def url_file(monkeypatch, tmp_path):
+    path = tmp_path / "heartbeat.url"
+    path.write_text(PING_URL + "\n", encoding="utf-8")
+    path.chmod(0o600)
+    monkeypatch.setenv("HEARTBEAT_URL_FILE", str(path))
+    return path
+
+
+@pytest.fixture
+def server(certificate, monkeypatch):
+    """Serve both the website and the ping service, and set the environment."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(*certificate)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.pages, server.pings = dict(PAGES), []
+    server.ping_status, server.reply = 200, b"OK"
+    server.lengths, server.slow_page = {}, None
+    server.handle_error = lambda *_: None
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    origin = f"https://127.0.0.1:{server.server_port}"
+    monkeypatch.setenv("HEARTBEAT_SITE", origin)
+    monkeypatch.setenv("HEARTBEAT_CA", str(certificate[0]))
+    # The ping service is trusted through the system certificates.
+    monkeypatch.setenv("SSL_CERT_FILE", str(certificate[0]))
+    connect = socket.create_connection
+
+    def connect_here(address, *options):
+        if address == ("hc-ping.com", 443):
+            address = server.server_address
+        return connect(address, *options)
+
+    monkeypatch.setattr(socket, "create_connection", connect_here)
+    yield server
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+@pytest.fixture
+def run(monkeypatch, capsys):
+    handler = signal.getsignal(signal.SIGALRM)
+
+    def run(name):
+        monkeypatch.setattr(sys, "argv", ["heartbeat.py", name])
+        status = heartbeat.main()
+        output = capsys.readouterr()
+        assert PING_ID not in output.out + output.err
+        report = json.loads(output.out)
+        assert report["check"] == name
+        return SimpleNamespace(
+            status=status, code=report["code"], delivery=report["delivery"]
+        )
+
+    yield run
+    signal.signal(signal.SIGALRM, handler)
+
+
+def test_a_working_website_passes(server, run):
+    result = run("website")
+    assert (result.status, result.code) == (0, "ok")
+    assert server.pings == [(f"/{PING_ID}", "ok")]
+
+
+@pytest.mark.parametrize(
+    ("path", "answer", "code"),
+    [
+        ("/healthz", (503, "application/json", b"{}"), "health_failed"),
+        (
+            "/healthz",
+            (200, "application/json", b'{"status": "bad"}'),
+            "health_failed",
+        ),
+        ("/healthz", (200, "text/html", HOME), "JSONDecodeError"),
+        (
+            "/healthz",
+            (200, "application/json", b"[" * 100_000),
+            "RecursionError",
+        ),
+        ("/", (302, "text/html", HOME), "homepage_failed"),
+        ("/", (200, "text/html", b"maintenance"), "homepage_failed"),
+        (
+            "/",
+            (200, "text/html", b'<div id="root"></div>'),
+            "homepage_failed",
+        ),
+        ("/assets/app.js", (404, "text/plain", b"no"), "asset_failed"),
+        ("/assets/app.js", (200, "text/html", HOME), "asset_failed"),
+        ("/assets/app.css", (200, "text/css", b""), "asset_failed"),
+    ],
+)
+def test_a_broken_website_is_reported_as_a_failure(
+    server, run, path, answer, code
+):
+    server.pages[path] = answer
+    result = run("website")
+    assert (result.status, result.code) == (1, code)
+    assert result.delivery == "delivered"
+    assert server.pings == [(f"/{PING_ID}/fail", code)]
+
+
+def test_a_certificate_for_another_name_is_reported(server, run, monkeypatch):
+    site = f"https://localhost:{server.server_port}"
+    monkeypatch.setenv("HEARTBEAT_SITE", site)
+    assert run("website").code == "SSLCertVerificationError"
+    assert server.pings == [(f"/{PING_ID}/fail", "SSLCertVerificationError")]
+
+
+@pytest.mark.parametrize(
+    ("body", "length"),
+    [(b"void 0", 100), (b"x" * 2000, 2000), (b"x" * 2000, None)],
+    ids=["cut off", "too long", "too long without a length"],
+)
+def test_a_body_that_is_cut_off_or_too_long_is_reported(
+    server, run, monkeypatch, body, length
+):
+    monkeypatch.setattr(heartbeat, "MAX_BYTES", 1000)
+    server.pages["/assets/app.js"] = (200, "application/javascript", body)
+    server.lengths["/assets/app.js"] = length
+    assert run("website").code == "IncompleteRead"
+    assert server.pings == [(f"/{PING_ID}/fail", "IncompleteRead")]
+
+
+def test_a_stalled_check_is_still_reported(server, run, monkeypatch):
+    """Each read is fast enough, but the whole page takes too long."""
+    monkeypatch.setattr(heartbeat, "CHECK_SECONDS", 1)
+    server.slow_page = "/"
+    server.lengths["/"] = None
+    result = run("website")
+    assert (result.status, result.delivery) == (1, "delivered")
+    assert server.pings == [(f"/{PING_ID}/fail", "StalledError")]
+
+
+@pytest.mark.parametrize(
+    ("site", "code"),
+    [(None, "KeyError"), ("example.org", "AttributeError")],
+)
+def test_a_wrong_setting_is_reported(server, run, monkeypatch, site, code):
+    monkeypatch.delenv("HEARTBEAT_SITE")
+    if site:
+        monkeypatch.setenv("HEARTBEAT_SITE", site)
+    assert run("website").code == code
+    assert server.pings == [(f"/{PING_ID}/fail", code)]
+
+
+def test_the_refresh_result_is_reported(server, run, monkeypatch, tmp_path):
+    status_file = tmp_path / "last-run.json"
+    monkeypatch.setattr(k3s_refresh_status, "STATUS_FILE", status_file)
+
+    missing = run("refresh")
+    assert (missing.status, missing.code) == (1, "refresh_unavailable")
+
+    k3s_refresh_status.record({"status": "refreshed"})
+    assert run("refresh").status == 0
+
+    k3s_refresh_status.record({"status": "failed"})
+    failed = run("refresh")
+    assert (failed.status, failed.code) == (1, "refresh_failed")
+
+    assert server.pings == [
+        (f"/{PING_ID}/fail", "refresh_unavailable"),
+        (f"/{PING_ID}", "ok"),
+        (f"/{PING_ID}/fail", "refresh_failed"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "reply"),
+    [(200, b"OK (not found)"), (404, b"not found"), (302, b"OK")],
+)
+def test_a_report_that_healthchecks_did_not_accept_fails_the_run(
+    server, run, status, reply
+):
+    server.ping_status, server.reply = status, reply
+    result = run("website")
+    assert (result.status, result.code) == (1, "ok")
+    assert result.delivery == "rejected"
+    assert len(server.pings) == 1
+
+
+@pytest.mark.parametrize("name", ["gaierror", "ConnectionRefusedError"])
+@pytest.mark.usefixtures("server")
+def test_a_delivery_error_does_not_show_the_url(run, monkeypatch, name):
+    connect = socket.create_connection
+
+    def refuse(address, *options):
+        if address[0] == "hc-ping.com":
+            error = getattr(socket, name, ConnectionRefusedError)
+            raise error(f"no route to {PING_URL}")
+        return connect(address, *options)
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    result = run("website")
+    assert (result.status, result.delivery) == (1, name)
+
+
+def test_a_url_with_a_ping_key_and_a_name_works(server, run, url_file):
+    path = "/fqOOd6-F4MMNuCEnzTU01w/office-vm"
+    url_file.write_text("https://hc-ping.com" + path, encoding="utf-8")
+    server.pages["/"] = (503, "text/html", b"")
+    assert run("website").delivery == "delivered"
+    assert server.pings == [(path + "/fail", "homepage_failed")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        f"HEARTBEAT_URL={PING_URL}",
+        PING_URL.replace("https", "http"),
+        PING_URL.replace("hc-ping.com", "example.org"),
+        PING_URL.replace("hc-ping.com", "hc-ping.com.example.org"),
+        f"{PING_URL}?rid=1",
+        f"{PING_URL}#1",
+        f"{PING_URL}/",
+        f"{PING_URL}/fail",
+        f"{PING_URL}\n{PING_URL}",
+    ],
+)
+def test_another_form_of_url_is_never_used(server, run, url_file, text):
+    """With a query, for example, `/fail` would get lost."""
+    url_file.write_text(text, encoding="utf-8")
+    result = run("website")
+    assert (result.status, result.delivery) == (1, "ValueError")
+    assert server.pings == []
+
+
+def test_the_url_file_must_be_private(server, run, url_file):
+    url_file.chmod(0o640)
+    assert run("website").delivery == "PermissionError"
+    url_file.unlink()
+    assert run("website").delivery == "FileNotFoundError"
+    assert server.pings == []
+
+
+@pytest.mark.parametrize("name", heartbeat.CHECKS)
+@pytest.mark.usefixtures("server")
+def test_the_installed_unit_runs_each_check(url_file, name):
+    """Use the unit's own interpreter options, without site packages."""
+    unit = configparser.ConfigParser(interpolation=None)
+    unit.optionxform = str
+    unit.read(ROOT / "deploy/systemd/depositarai-heartbeat@.service")
+    service = unit["Service"]
+    python, *options, script, argument = service["ExecStart"].split()
+    assert (python, script, argument) == (
+        "/usr/bin/python3",
+        "${HEARTBEAT_SCRIPT}",
+        "%i",
+    )
+    assert service["Environment"].startswith("HEARTBEAT_URL_FILE=%h/")
+    assert service["TimeoutStartSec"] == "2min"
+    assert heartbeat.CHECK_SECONDS + heartbeat.REPORT_SECONDS < 120
+    # Another process can't reach the test's ping service, so stop it earlier.
+    url_file.write_text(PING_URL + "?", encoding="utf-8")
+    result = subprocess.run(
+        [
+            sys.executable,
+            *options,
+            ROOT / "scripts/operations/heartbeat.py",
+            name,
+        ],
+        capture_output=True,
+        text=True,
+        env=dict(os.environ),
+        timeout=30,
+    )
+    assert result.stderr == ""
+    report = json.loads(result.stdout)
+    assert report["delivery"] == "ValueError"
+    assert re.fullmatch("ok|refresh_[a-z]+", report["code"])
+    assert PING_ID not in result.stdout

@@ -23,7 +23,6 @@ from typing import Mapping
 from search.serialization import strict_json
 
 SCHEMA_VERSION = 1
-DIRECTORY = "eligibility"
 FILE_NAME = "withdrawn.json"
 CHECKED_AT = "checked_at"
 CONTAINER_ROOT = Path("/run/eligibility")
