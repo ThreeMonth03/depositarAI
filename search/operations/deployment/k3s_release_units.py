@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from search.operations.deployment.k3s_refresh_record import NAMESPACE
 from search.operations.deployment.k3s_release_commands import (
     ReleaseError,
     _require,
@@ -98,7 +99,7 @@ def user_unit_directory():
     return directory
 
 
-def _replace_unit(path, data):
+def _replace_file(path, data):
     with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temporary = Path(stream.name)
         try:
@@ -138,6 +139,18 @@ def _show(name, *fields):
         f"{name} {', '.join(fields)} read-back mismatch",
     )
     return properties
+
+
+def require_stopped_refresh():
+    """Refuse a release while the nightly refresh runs or can start."""
+    for name in (SERVICE, TIMER):
+        live = _show(name, "ActiveState", "UnitFileState")
+        _require(
+            live["ActiveState"] in {"inactive", "failed"}
+            and not live["UnitFileState"].startswith("enabled"),
+            f"run systemctl --user disable --now {TIMER}, and wait until "
+            f"{SERVICE} ends",
+        )
 
 
 def _loaded(name, unit_dir, *fields):
@@ -223,7 +236,7 @@ def install_units(unit_dir, rendered):
     if drift:
         unit_dir.mkdir(parents=True, exist_ok=True)
         for name in drift:
-            _replace_unit(unit_dir / name, rendered[name])
+            _replace_file(unit_dir / name, rendered[name])
     _systemctl("daemon-reload")
     _verify_loaded(unit_dir, rendered)
     _systemctl("enable", "--no-reload", "--now", TIMER)
@@ -236,3 +249,25 @@ def install_units(unit_dir, rendered):
             raise ReleaseError(f"{error}. {stop_error}") from None
         raise
     return "installed" if drift else "unchanged", next_elapse
+
+
+def require_vector_comparison(binding, result):
+    """Refuse a new embedding image until a result names both digests."""
+    scope = ("--kubeconfig", binding["kubeconfig"], "--namespace", NAMESPACE)
+    args = ("deployment", "filtered-embedding", "-o", "json")
+    live = strict_json(_run("kubectl", scope, "get", args, timeout=20))
+    [container] = live["spec"]["template"]["spec"]["containers"]
+    new = container["image"].rpartition("@")[2]
+    # The embedding image whose vectors match those in the catalog index.
+    record = Path(binding["root"]) / "compared-embedding-digest"
+    old = record.read_text().strip() if record.exists() else ""
+    _require(old, f"first record the embedding image of the index in {record}")
+    if old == new:
+        return
+    path = Path(result or "")
+    text = path.read_text() if path.is_file() else ""
+    _require(
+        old in text and new in text,
+        f"the timer stays off until a comparison result names {old} and {new}",
+    )
+    _replace_file(record, new.encode())

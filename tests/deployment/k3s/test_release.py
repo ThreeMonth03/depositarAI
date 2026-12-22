@@ -43,9 +43,10 @@ VERSION = {
     "conversation_contract_version": verify.CONVERSATION_CONTRACT_VERSION,
 }
 BASELINE = {**VERSION, "revision": "d" * 40}
+OLD_EMBEDDING, NEW_EMBEDDING = "sha256:" + "4" * 64, "sha256:" + "5" * 64
 
 
-def deployment(name, image, *, slot="seed", annotations=None):
+def deployment(name, image, *, slot="seed", annotations=None, revision=None):
     labels = {commands.SLOT: slot}
     requests = {"cpu": "2", "memory": "2Gi"}
     container = {
@@ -54,6 +55,8 @@ def deployment(name, image, *, slot="seed", annotations=None):
         "resources": {"requests": requests},
         "env": [{"name": "SEARCH_API_MANIFEST_SHA256", "value": MANIFEST}],
     }
+    if revision:
+        container["env"].append({"name": release.REVISION, "value": revision})
     init = {"name": "private-files", "image": image}
     return {
         "kind": "Deployment",
@@ -106,7 +109,7 @@ class FakeCommands:
         self.mode = mode
         seed = deployment(release.API, OLD)
         self.applied = deployment(
-            release.API, NEW, annotations={"fixture": "new"}
+            release.API, NEW, annotations={"fixture": "new"}, revision=REVISION
         )
         self.render_slot = (
             SLOT if mode == "rendered-non-seed" else slot or "seed"
@@ -434,9 +437,11 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.unit_dir = self.root / "systemd/user"
         self.config = self.root / "refresh config.json"
         seed = {"revision": REVISION}
-        self.config.write_text(
-            json.dumps({"root": str(self.root), "seed": seed})
-        )
+        binding = {"root": str(self.root), "seed": seed, "kubeconfig": "own"}
+        self.config.write_text(json.dumps(binding))
+        self.embedding = OLD_EMBEDDING
+        self.compared = self.root / "compared-embedding-digest"
+        self.compared.write_text(OLD_EMBEDDING)
         self.journal = self.root / "refresh.json"
         self.write_binding(REVISION)
         self.checkout = repository_root()
@@ -463,13 +468,19 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.journal.write_text(json.dumps({"active": active}))
         self.journal.chmod(0o600)
 
-    def run_units(self, mode="--refresh-units"):
+    def run_units(self, mode="--refresh-units", *comparison):
         out, err = StringIO(), StringIO()
         with (
             patch.object(
                 sys,
                 "argv",
-                ["release", mode, sys.executable, str(self.config)],
+                [
+                    "release",
+                    mode,
+                    sys.executable,
+                    str(self.config),
+                    *map(str, comparison),
+                ],
             ),
             patch.object(release.Path, "cwd", return_value=self.checkout),
             patch.dict(
@@ -492,8 +503,14 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             code = release.main()
         return code, out.getvalue().splitlines(), err.getvalue(), ctl
 
-    def systemctl(self, tool, scope, action, args, *, timeout, env_extra):
+    def systemctl(self, tool, scope, action, args, *, timeout, env_extra=None):
         self.assertEqual(20, timeout)
+        if tool == "kubectl":
+            self.assertEqual(("--kubeconfig", "own"), scope[:2])
+            self.assertEqual(("deployment", "filtered-embedding"), args[:2])
+            image = f"embedding@{self.embedding}"
+            row = {"template": {"spec": {"containers": [{"image": image}]}}}
+            return json.dumps({"spec": row}).encode()
         self.assertEqual(
             f"/run/user/{os.getuid()}", env_extra["XDG_RUNTIME_DIR"]
         )
@@ -520,6 +537,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             properties = {
                 "FragmentPath": str(self.unit_dir / name),
                 "DropInPaths": "",
+                "ActiveState": "inactive",
+                "UnitFileState": "disabled",
                 "ExecStart": (
                     f"{{ path={sys.executable} ; argv[]={command} ; "
                     "ignore_errors=no }"
@@ -597,7 +616,7 @@ class RefreshUnitReleaseTests(unittest.TestCase):
             },
             json.loads(out[0])["refresh_unit_drift"],
         )
-        ctl.assert_not_called()
+        self.assertEqual({"show"}, {c.args[2] for c in ctl.call_args_list})
         service_path = self.unit_dir / units.SERVICE
         with service_path.open("rb") as previous:
             code, out, err, ctl = self.run_units()
@@ -609,6 +628,43 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assertIn(f'"{self.config}" --scheduled\n', installed)
         self.assert_systemctl(ctl)
         self.assert_receipt(out, "installed")
+
+    def test_a_release_waits_until_the_refresh_is_stopped(self):
+        for name, field, value in (
+            (units.SERVICE, "ActiveState", "activating"),
+            (units.TIMER, "ActiveState", "active"),
+            (units.TIMER, "UnitFileState", "enabled-runtime"),
+        ):
+            with self.subTest(name=name, field=field):
+                self.show_overrides = {name: {field: value}}
+                code, out, err, _ = self.run_units("--check-refresh-units")
+                self.assertEqual((1, []), (code, out))
+                self.assertIn(f"disable --now {units.TIMER}", err)
+        # A refresh that failed last night has ended too.
+        self.show_overrides = {units.SERVICE: {"ActiveState": "failed"}}
+        self.assertEqual(0, self.run_units("--check-refresh-units")[0])
+
+    def test_a_new_embedding_image_needs_a_comparison_result(self):
+        result = self.root / "comparison.txt"
+        self.embedding = NEW_EMBEDDING
+        for text in ("", OLD_EMBEDDING, NEW_EMBEDDING):
+            with self.subTest(text=text):
+                result.write_text(text)
+                paths = [result] if text else []
+                code, out, err, _ = self.run_units("--refresh-units", *paths)
+                self.assertEqual((1, [], False), (code, out, self.active))
+                self.assertIn(f"{OLD_EMBEDDING} and {NEW_EMBEDDING}", err)
+        result.write_text(f"{OLD_EMBEDDING} equals {NEW_EMBEDDING}")
+        self.assertEqual(0, self.run_units("--refresh-units", result)[0])
+        self.assertEqual(0, self.run_units()[0])
+
+    def test_an_unknown_old_embedding_image_keeps_the_timer_off(self):
+        self.compared.unlink()
+        result = self.root / "comparison.txt"
+        result.write_text(OLD_EMBEDDING)
+        code, _, err, _ = self.run_units("--refresh-units", result)
+        self.assertIn("first record the embedding image", err)
+        self.assertEqual((1, False), (code, self.active))
 
     def test_matching_units_are_unchanged_and_timer_is_restored(self):
         self.write_installed(*self.rendered.values())
@@ -700,7 +756,8 @@ class RefreshUnitReleaseTests(unittest.TestCase):
         self.assertIn("show-environment failed", err)
         self.assertEqual([], out)
         self.assertEqual(
-            ["show-environment"], [call.args[2] for call in ctl.call_args_list]
+            ["get", "show-environment"],
+            [call.args[2] for call in ctl.call_args_list],
         )
         self.assertTrue(self.active)
         self.assertEqual(
@@ -837,6 +894,31 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(0, code, err)
         self.assertEqual(fake.binding, retry.binding)
         self.assertFalse(retry.binding_replaced)
+
+    def test_a_release_of_the_same_image_changes_the_reported_commit(self):
+        old, new = "d" * 40, "e" * 40
+        before = deployment(ROUTED, NEW, slot=SLOT, revision=old)
+        seed = deployment(release.API, NEW, revision=new)
+        row = deepcopy(before)
+        for restore, commit in ((False, new), (True, old)):
+            patch_arguments = release._routed_patch(
+                row, before, seed, restore=restore
+            )
+            for change in json.loads(patch_arguments[-1])[1:]:
+                FakeCommands.patch_template(row["spec"]["template"], change)
+            self.assertEqual((30, None, commit), release._routed_settings(row))
+            [container] = row["spec"]["template"]["spec"]["containers"]
+            self.assertEqual(
+                "SEARCH_API_MANIFEST_SHA256", container["env"][0]["name"]
+            )
+            self.assertIsNone(
+                release._routed_patch(row, before, seed, restore=restore)
+            )
+        row["spec"]["template"]["spec"]["containers"][0]["env"][-1][
+            "value"
+        ] = "unplanned"
+        with self.assertRaisesRegex(commands.ReleaseError, "or revision"):
+            release._routed_patch(row, before, seed)
 
     def test_unsuccessful_upgrade_preserves_incumbent_binding(self):
         for mode, answers in (("failed", ()), ("helm-first", (503,))):
@@ -976,10 +1058,13 @@ class ReleaseTests(unittest.TestCase):
         rolled, restored = fake.routed_templates
         self.assertEqual(NEW, release._api_image(rolled))
         self.assertEqual(
-            (145, {"sleep": {"seconds": 8}}), release._drain_values(rolled)
+            (145, {"sleep": {"seconds": 8}}, REVISION),
+            release._routed_settings(rolled),
         )
         self.assertEqual(OLD, release._api_image(restored))
-        self.assertEqual((45, None), release._drain_values(restored))
+        self.assertEqual((45, None, None), release._routed_settings(restored))
+        # An empty variable would override the commit that the image reports.
+        self.assertNotIn(release.REVISION, json.dumps(restored))
 
     def test_capacity_refusal_precedes_upgrade(self):
         fake, code, out, _ = self.run_release("low-cpu")

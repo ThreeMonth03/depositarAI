@@ -135,7 +135,7 @@ spec:
           {{- fail "an immutable image reference is required for catalog staging" }}
           {{- end }}
           image: {{ $image | quote }}
-          imagePullPolicy: Never
+          imagePullPolicy: IfNotPresent
           workingDir: /catalog/source
           command: [python, -B, scripts/depositarai.py]
           args: [stage-catalog, --existing-service, /run/catalog-stage/inputs.json, --wall-seconds, {{ $stage.wallSeconds | quote }}]

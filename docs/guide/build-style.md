@@ -160,9 +160,9 @@ are public, so keep private data out of build inputs.
 A published image keeps its operating-system packages, even when newer ones
 exist. When a scan finds a vulnerability that has a fix, raise the pin or the
 minimum version, for example in `scripts/ci/os-packages/`. That changes the
-recipe, so CI builds and publishes a new image. The scheduled scan checks a
-new build of every image, which can have newer packages than the published
-image.
+recipe, so CI builds and publishes a new image. The scheduled scan checks the
+published images of the current `main`, and builds only the images that aren't
+in the registry. An older release that still runs isn't scanned again.
 
 The recipe leaves out the value of `SOURCE_REVISION`. The revision label
 therefore names the commit that built the image, not the latest commit.

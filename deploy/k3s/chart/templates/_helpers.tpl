@@ -147,7 +147,7 @@ timeoutSeconds: 5
 {{- define "shadow.privateFiles" -}}
 - name: private-files
   image: {{ include "shadow.image" . | quote }}
-  imagePullPolicy: Never
+  imagePullPolicy: IfNotPresent
   command: [/bin/sh, -ec]
   {{- if .trace }}
   args:
@@ -189,7 +189,7 @@ timeoutSeconds: 5
 {{- $c := .contract }}
 - name: {{ $name }}
   image: {{ include "shadow.image" . | quote }}
-  imagePullPolicy: Never
+  imagePullPolicy: IfNotPresent
   {{- if .sidecar }}
   restartPolicy: Always
   {{- end }}
