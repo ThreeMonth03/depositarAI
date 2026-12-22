@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -65,6 +65,72 @@ for (const file of [
       assert.equal((await ruleErrors(source, file, rule)).length, 1, rule);
   });
 }
+
+const kinds = ["js", "jsx", "cjs", "mjs", "ts", "tsx", "cts", "mts"];
+
+function trackedScripts() {
+  const patterns = kinds.map((kind) => ":/*." + kind);
+  const files = execFileSync("git", ["ls-files", "--", ...patterns], {
+    encoding: "utf8",
+  });
+  // The public contract generates these files.
+  return files
+    .trim()
+    .split("\n")
+    .filter((file) => !file.startsWith("src/generated/"));
+}
+
+test("ESLint checks every JavaScript and TypeScript file", async () => {
+  const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+  assert.match(scripts["lint:eslint"], / \. \.\.$/);
+  const added = ["src/", "tests/", "../", "../scripts/"].flatMap((directory) =>
+    kinds.map((kind) => directory + "new-file." + kind),
+  );
+  const missed = [];
+  for (const file of [...trackedScripts(), ...added]) {
+    const config = await eslint.calculateConfigForFile(file);
+    if (!config?.rules?.complexity) missed.push(file);
+  }
+  assert.deepEqual(missed, []);
+});
+
+test("Prettier checks every JavaScript and TypeScript file", () => {
+  // The check names every file in its scope when it expects CRLF.
+  const { stderr } = spawnSync(
+    "npm",
+    // Hosted CI turns colors on, which would hide the names from the pattern.
+    ["run", "format:check", "--", "--no-color", "--end-of-line", "crlf"],
+    { encoding: "utf8" },
+  );
+  const checked = new Set(
+    Array.from(stderr.matchAll(/^\[warn\] (.+)$/gm), ([, file]) => file),
+  );
+  assert.deepEqual(
+    trackedScripts().filter((file) => !checked.has(file)),
+    [],
+  );
+});
+
+test("njs modules mark an unused catch binding with an underscore", async () => {
+  for (const [name, count] of [
+    ["error", 1],
+    ["_error", 0],
+  ]) {
+    const source =
+      "export default (a) => { try { a(); } catch (" +
+      name +
+      ") { a = null; } };";
+    for (const file of [
+      "edge-tls/vm-maintenance.js",
+      "config/public-entry/antibot/abuse-control.js",
+    ])
+      assert.equal(
+        (await ruleErrors(source, "../deploy/" + file, "no-unused-vars"))
+          .length,
+        count,
+      );
+  }
+});
 
 test("njs modules reject syntax that nginx cannot parse", async () => {
   const filePath = "../deploy/edge-tls/vm-maintenance.js";

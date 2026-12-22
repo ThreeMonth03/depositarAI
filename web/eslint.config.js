@@ -10,13 +10,14 @@ import tseslint from "typescript-eslint";
 // The root eslint.config.mjs applies this configuration outside web/.
 export { includeIgnoreFile } from "eslint/config";
 
+const kinds = "*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}";
 const njsModules = ["deploy/**/*.js"];
 
 export default defineConfig(
   globalIgnores(["dist/", "playwright-report/", "test-results/"]),
   { ignores: ["src/generated/**"] },
   {
-    files: ["**/*.{js,cjs,mjs,ts,tsx}"],
+    files: ["**/" + kinds],
     plugins: { "simple-import-sort": simpleImportSort, sonarjs },
     rules: {
       "simple-import-sort/imports": [
@@ -38,7 +39,7 @@ export default defineConfig(
     extends: [js.configs.recommended],
   },
   {
-    files: ["**/*.{js,mjs,ts,tsx}"],
+    files: ["**/*.{js,jsx,mjs,ts,tsx,cts,mts}"],
     ignores: njsModules,
     extends: [
       tseslint.configs.recommended,
@@ -46,7 +47,7 @@ export default defineConfig(
     ],
   },
   {
-    files: ["src/**/*.{ts,tsx}"],
+    files: ["src/**/*.{ts,tsx,cts,mts}"],
     extends: [tseslint.configs.strictTypeChecked],
     rules: {
       "sonarjs/deprecation": "error",
@@ -62,15 +63,15 @@ export default defineConfig(
     },
   },
   {
-    files: ["src/**/*.tsx"],
+    files: ["src/**/*.{jsx,tsx}"],
     extends: [jsxA11y.configs.recommended],
   },
   {
-    files: ["src/**/*.{js,ts,tsx}"],
+    files: ["src/**/" + kinds],
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ["*.{js,ts}", "{acceptance,scripts,tests}/**/*.{cjs,mjs,ts,tsx}"],
+    files: [kinds, "{acceptance,scripts,tests}/**/" + kinds],
     languageOptions: { globals: globals.node },
   },
   {
@@ -99,7 +100,7 @@ export default defineConfig(
           ":function[generator=true]",
         ].map((selector) => ({ selector, message: "njs can't parse this." })),
       ],
-      "no-unused-vars": ["error", { caughtErrors: "none" }],
+      "no-unused-vars": ["error", { caughtErrorsIgnorePattern: "^_" }],
     },
   },
   {
@@ -110,7 +111,7 @@ export default defineConfig(
       "no-unused-vars": [
         "error",
         {
-          caughtErrors: "none",
+          caughtErrorsIgnorePattern: "^_",
           varsIgnorePattern: "^(blocked|publishCounts|record|sampled|subject)$",
         },
       ],

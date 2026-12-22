@@ -146,7 +146,8 @@ and Vite build the app.
 
 nginx runs the scripts under `deploy/` with its njs engine, which supports
 only part of ES2015. ESLint rejects the syntax that njs can't parse. Keep the
-catch binding and index loops in these files.
+index loops in these files, and keep every catch binding. Start the name of an
+unused one with `_`.
 
 The source settings in `web/tsconfig.json` enable `noImplicitReturns`,
 `noUnusedLocals`, and `noUnusedParameters`. Verify whether exported entry points

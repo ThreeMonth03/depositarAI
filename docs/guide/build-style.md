@@ -302,6 +302,12 @@ has a limit of 30 because a contract test keeps its assertions there.
 Its installer verifies the source rock and unpacks the checksummed Ubuntu
 Lua 5.4, Argparse, and LuaFileSystem packages beside the launcher.
 
+### Lint coverage
+
+`tests/ci/test_lint_coverage.py` and `web/lint-gates.test.js` compare the
+tracked source files with the files that each linter checks. A new source file
+outside a linter's scope fails the shared lint job or `web-static`.
+
 ### Shell checks
 
 The shared lint job checks every tracked `.sh` and `.bash` file. Two optional

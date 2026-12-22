@@ -38,6 +38,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.root.mkdir()
         for relative in (
             "Makefile",
+            "conftest.py",
             "ruff.toml",
             "scripts/ci/python-lint.sh",
             "scripts/ci/lint_tool_policy.py",

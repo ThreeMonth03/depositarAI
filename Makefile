@@ -68,7 +68,7 @@ static-lint:
 	actionlint -color=false
 	python3 -B -m scripts.ci.unittest_proof yaml-lint -v tests.ci.test_yaml_lint
 	bash scripts/ci/static-check.sh yaml
-	python3 -B -m scripts.ci.unittest_proof lua-lint -v tests.ci.test_lua_lint
+	python3 -B -m scripts.ci.unittest_proof lua-lint -v tests.ci.test_lua_lint tests.ci.test_lint_coverage
 	bash scripts/ci/static-check.sh lua
 	zizmor --offline --collect=workflows,actions .github
 
