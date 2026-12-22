@@ -33,8 +33,8 @@ access. Sanitized summaries must not imply that unperformed checks succeeded.
   secrets, network access or repository write permission. Use ephemeral hosted
   runners, pinned actions and read-only tokens. Do not add privileged PR triggers
   that check out or execute untrusted head code.
-- Existing secret scanning and source packaging remain part of normal CI.
-  These checks do not prove that screenshots, private data or intent are safe;
+- CI scans every commit that the checked-out revision can reach for secrets.
+  The scan does not prove that screenshots, private data or intent are safe;
   inspect content before publishing it.
 - If a secret was exposed, stop spreading it and follow the authorized revocation
   or rotation process. Deleting a public post does not revoke a credential.

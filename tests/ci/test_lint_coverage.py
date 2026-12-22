@@ -62,8 +62,8 @@ class LintCoverageTests(unittest.TestCase):
         self.check(tracked("*.py"), lines(*RUFF.split(), *roots.split()))
 
     def test_shell(self):
-        command = gate("Makefile", r'^\tbash .*-ec "(.+ shellcheck .+)"$')
-        checked = passed_to("shellcheck", "bash", "-c", command)
+        command = ("bash", "scripts/ci/static-check.sh", "shell-tree")
+        checked = passed_to("shellcheck", *command)
         self.check(tracked("*.sh", "*.bash"), checked)
 
     def test_lua(self):

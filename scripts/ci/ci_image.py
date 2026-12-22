@@ -82,9 +82,7 @@ OFFLINE_LANES = {
     "core-host-contracts",
     "core-host-runtime",
     "core-host-tests",
-    "core-shell",
     "core-source",
-    "core-syntax",
     "core-unit",
     "docs",
     "duplication",
@@ -564,7 +562,6 @@ def run_command(
         "TMPDIR": str(temporary),
         "GITHUB_WORKSPACE": str(checkout),
         "GITLEAKS_BINARY": "/usr/local/bin/gitleaks",
-        "SHELLCHECK_BINARY": f"{ENVIRONMENT}/lint/bin/shellcheck",
         **(extra_env or {}),
     }
     for key, value in environment.items():

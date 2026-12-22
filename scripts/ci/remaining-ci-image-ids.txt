@@ -6,5 +6,3 @@ docs
 duplication
 inventory
 inventory-sarif
-package-restore
-package-source

@@ -4,7 +4,7 @@ import os
 import sys
 
 if sys.argv[1:] == ["version"]:
-    print(os.environ.get("TEST_SCANNER_VERSION", "8.30.1"))
+    print(os.environ["TEST_SCANNER_VERSION"])
     sys.exit(0)
 with open(os.environ["TEST_SCAN_LOG"], "w") as output:
     ignore = sys.argv[sys.argv.index("--gitleaks-ignore-path") + 1]

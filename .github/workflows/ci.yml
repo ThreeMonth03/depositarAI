@@ -216,8 +216,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bash scripts/ci/ci.sh public-diff
 
-      # The source check creates a private destination parent in the container.
-      - name: Scan selected history and verify source packaging
+      - name: Scan the reachable Git history for secrets
         id: core-source
         run: bash scripts/ci/ci.sh core-source
 
@@ -264,12 +263,6 @@ jobs:
         env: &core-coverage
           COVERAGE_FILE: ${{ github.event_name == 'pull_request' && format('{0}/python-coverage/coverage', steps.source.outputs.runner_temp) || '' }}
         run: bash scripts/ci/ci.sh core-unit
-      - name: Check core shell scripts
-        id: core-shell
-        run: bash scripts/ci/ci.sh core-shell
-      - name: Check core Python syntax
-        id: core-syntax
-        run: bash scripts/ci/ci.sh core-syntax
       - name: Run offline geo maintenance tests
         id: geo-maintenance
         shell: *core-image-shell

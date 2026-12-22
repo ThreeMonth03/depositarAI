@@ -23,8 +23,7 @@ speed, data volume, and certificate issuance affect the estimates below.
 
 ## Rebuild from scratch
 
-Recover the reviewed Git revision or
-[restore an exact source package](development/SOURCE_PACKAGE.md#在本機打包與還原).
+Clone the public repository and check out the recorded Git revision.
 Obtain the pinned models below, verify the release image digests, and prepare
 private inputs and local Retain volumes using the
 [Helm prerequisites](guide/operations.md#k3s-offline-prep). Use newly issued

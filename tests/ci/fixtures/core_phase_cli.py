@@ -28,15 +28,11 @@ if context_check:
 with open(os.environ["CI_FAKE_TRACE"], "a") as trace:
     trace.write(json.dumps({"tool": tool, "argv": logged}) + "\n")
 failure = os.environ.get("CI_FAKE_FAILURE", "")
-if tool == "shellcheck":
-    sys.exit(22 if failure == "shellcheck" else 0)
 if tool == "python3":
     if context_check:
         sys.exit(26 if failure == "api-context" else 0)
     if args[:2] == ["-B", "scripts/ci/registry.py"]:
         os.execv(sys.executable, [sys.executable, *args])
-    if args == ["scripts/ci/search_syntax.py"]:
-        sys.exit(18 if failure == "syntax" else 0)
     if args == ["-B", "-m", "scripts.ci.api_payload", "verify"]:
         sys.exit(24 if failure == "api-payload" else 0)
     if "pytest" in args and failure == "host":

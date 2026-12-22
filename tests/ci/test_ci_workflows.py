@@ -75,6 +75,18 @@ def workflow_job_steps(name):
     }
 
 
+def workflow_job_sources(source):
+    """Return the YAML text of each job, by job name."""
+    return {
+        match[1]: match[2]
+        for match in re.finditer(
+            r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
+            source.split("\njobs:\n", 1)[1],
+            re.S,
+        )
+    }
+
+
 def literal_run_blocks(source: str) -> list[str]:
     """Extract literal shell blocks from this repository's workflow files."""
     lines = source.splitlines()
@@ -578,7 +590,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
     def test_ci_aggregates_keep_required_names_when_ready(self) -> None:
         source = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-        jobs = SourcePackageWorkflowTests.jobs(source)
+        jobs = workflow_job_sources(source)
         for name in ("validate", "private-website"):
             with self.subTest(job=name):
                 self.assertIn(
@@ -672,7 +684,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
     def test_container_image_security_requires_the_selected_scans(self):
         workflow = ROOT / ".github/workflows/container-images.yml"
-        jobs = SourcePackageWorkflowTests.jobs(workflow.read_text())
+        jobs = workflow_job_sources(workflow.read_text())
         aggregate = jobs["container-image-security"]
         self.assertIn("name: Container image security", aggregate)
         self.assertIn(
@@ -913,7 +925,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
 
     def test_pr_catalog_summary_reports_only_changed_recipe_inputs(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
-        source = SourcePackageWorkflowTests.jobs(ci)["core-source"]
+        source = workflow_job_sources(ci)["core-source"]
         advisory = next(
             block
             for block in source.split("      - name: ")
@@ -1017,14 +1029,11 @@ class WorkflowSyntaxTests(unittest.TestCase):
             run_summary(),
         )
 
-    def test_compose_jobs_and_source_package_share_the_pinned_installer(
-        self,
-    ) -> None:
+    def test_compose_jobs_share_the_pinned_installer(self) -> None:
         installer = (
             'bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"'
         )
         ci = workflow_job_steps("ci")
-        package = workflow_job_steps("package")
         for job in (
             "core-host-docker",
             *(
@@ -1056,16 +1065,6 @@ class WorkflowSyntaxTests(unittest.TestCase):
                         for step in ci[job]
                     )
                 )
-        for job in ("validate", "private-website"):
-            self.assertIn(
-                installer, [step.get("run") for step in package[job]]
-            )
-        checkout = next(
-            step
-            for step in package["validate"]
-            if step.get("uses") == "./.github/actions/checkout-tests"
-        )
-        self.assertEqual(checkout["with"]["extra-group"], "lint-ci")
 
     def test_hosted_ci_image_product_tests_run_as_ci(self) -> None:
         jobs = workflow_job_steps("ci")
@@ -1089,23 +1088,6 @@ class WorkflowSyntaxTests(unittest.TestCase):
                     f"bash scripts/ci/run-as-ci-user.sh {shard} {{0}}",
                     step["shell"],
                 )
-
-    def test_new_ci_helpers_are_in_the_core_syntax_and_unit_checks(
-        self,
-    ) -> None:
-        suite = (ROOT / "scripts/ci/check-core-shell.sh").read_text(
-            encoding="utf-8"
-        )
-        for required in (
-            "scripts/ci/check-core-shell.sh",
-            "scripts/ci/run-as-ci-user.sh",
-            "scripts/ci/start-python-coverage.sh",
-            "scripts/ci/install-compose.sh",
-            "scripts/ci/install-test-engine.sh",
-            "scripts/ci/install-registry-mirror.sh",
-        ):
-            with self.subTest(required=required):
-                self.assertIn(required, suite)
 
     def test_public_entry_regressions_install_engine_on_the_system_socket(
         self,
@@ -1228,20 +1210,17 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
 
     def test_fixture_runners_configure_the_pull_mirror_before_the_gates(self):
         ci = workflow_job_steps("ci")
-        package = workflow_job_steps("package")
         installer = 'bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"'
         engine = 'bash scripts/ci/install-test-engine.sh "$RUNNER_TEMP"'
         for job, gate in (
             (
                 ci["core-host-docker"],
-                "make test-integration SUITE=runtime-docker",
+                "bash scripts/ci/test-integration.sh runtime-docker",
             ),
-            (package["validate"], "make ci SUITE=core"),
-            (package["private-website"], "make test-web"),
             *(
                 (
                     ci[f"private-website-{suite}"],
-                    "make test-web",
+                    "bash scripts/test-search-web.sh",
                 )
                 for suite, _ in WEBSITE_SUITES
             ),
@@ -1264,57 +1243,14 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         self.assertIn('"registry-mirrors" = [$mirror]', setup)
 
 
-class SourcePackageWorkflowTests(unittest.TestCase):
+class CiWorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.package = (ROOT / ".github/workflows/package.yml").read_text(
-            encoding="utf-8"
-        )
         self.ci = (ROOT / ".github/workflows/ci.yml").read_text(
             encoding="utf-8"
         )
 
-    @staticmethod
-    def jobs(source):
-        return {
-            match[1]: match[2]
-            for match in re.finditer(
-                r"(?m)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:|\Z)",
-                source.split("\njobs:\n", 1)[1],
-                re.S,
-            )
-        }
-
-    def test_product_and_website_gates_must_pass_before_artifact_is_created(
-        self,
-    ):
-        jobs = self.jobs(self.package)
-        self.assertEqual(
-            {
-                "validate",
-                "private-website",
-                "package",
-            },
-            set(jobs),
-        )
-        self.assertIn(
-            "needs: [validate, private-website]",
-            jobs["package"],
-        )
-        self.assertNotIn("always()", jobs["package"])
-        package_steps = workflow_job_steps("package")
-        for name, command in (
-            ("validate", "make ci SUITE=core"),
-            ("private-website", "make test-web"),
-        ):
-            with self.subTest(job=name):
-                self.assertIn(
-                    command,
-                    [
-                        workflow_program(step.get("run", ""))
-                        for step in package_steps[name]
-                    ],
-                )
-        ci_jobs = self.jobs(self.ci)
+    def test_the_website_gate_waits_for_every_suite(self):
+        ci_jobs = workflow_job_sources(self.ci)
         for suite, _ in WEBSITE_SUITES:
             check = f"private-website-{suite}"
             self.assertIn(
@@ -1332,78 +1268,28 @@ class SourcePackageWorkflowTests(unittest.TestCase):
             workflow_jobs("ci")["private-website"]["if"].startswith("always()")
         )
 
-    def test_jobs_work_in_public_repositories_and_use_explicit_event_sha(self):
-        for workflow, source in (("ci", self.ci), ("package", self.package)):
-            for name, steps in workflow_job_steps(workflow).items():
-                if not steps:
-                    uses = workflow_jobs(workflow)[name]["uses"]
-                    called = Path(uses.split()[0]).stem
-                    steps = next(iter(workflow_job_steps(called).values()))
-                with self.subTest(workflow=workflow, job=name):
-                    checkout = next(
-                        step
-                        for step in steps
-                        if step.get("uses", "").startswith("actions/checkout@")
-                    )
-                    self.assertEqual(
-                        checkout["with"]["ref"], "${{ github.sha }}"
-                    )
-                    self.assertIs(
-                        checkout["with"]["persist-credentials"], False
-                    )
-            self.assertNotIn("ref: main", source)
-            self.assertNotIn("github.event.pull_request.head.sha", source)
-        self.assertIn("fetch-depth: 0", self.jobs(self.package)["package"])
-        self.assertNotIn("github.event.repository.private", self.package)
-        self.assertIn("name: Source package\n", self.package)
-
-    def test_scanning_and_exact_restore_precede_source_upload(self):
-        block = self.jobs(self.package)["package"]
-        ordered = (
-            "bash scripts/ci/github-env.sh install-gitleaks",
-            "bash scripts/ci/ci.sh package-source",
-            "bash scripts/ci/ci.sh package-restore",
-            "uses: actions/upload-artifact@",
-        )
-        positions = [block.index(value) for value in ordered]
-        self.assertEqual(sorted(positions), positions)
-        package, restore = [
-            workflow_program(step["run"])
-            for step in workflow_job_steps("package")["package"]
-            if step.get("run", "").startswith("bash scripts/ci/ci.sh")
-        ]
-        self.assertIn('"$GITHUB_SHA" "$GITLEAKS_BINARY"', package)
-        self.assertIn(
-            '"$RUNNER_TEMP/depositar-ai-release" "$GITHUB_SHA"', restore
-        )
-        self.assertIn("path: ${{ runner.temp }}/depositar-ai-release/", block)
-        self.assertIn("if-no-files-found: error", block)
-        self.assertIn("retention-days: 7", block)
-
-    def test_release_workflow_never_deploys_or_uses_licensed_secret_action(
-        self,
-    ):
-        self.assertIn("contents: read", self.package)
-        for forbidden in (
-            "contents: write",
-            "pull_request_target",
-            "gitleaks/gitleaks-action",
-            "GITLEAKS_LICENSE",
-            "docker push",
-            "gh release",
-            "ssh production-host",
-            "search-web-up",
-            "search-api-deploy",
-            "continue-on-error",
-        ):
-            with self.subTest(value=forbidden):
-                self.assertNotIn(forbidden, self.package)
+    def test_jobs_check_out_the_explicit_event_sha(self):
+        for name, steps in workflow_job_steps("ci").items():
+            if not steps:
+                uses = workflow_jobs("ci")[name]["uses"]
+                called = Path(uses.split()[0]).stem
+                steps = next(iter(workflow_job_steps(called).values()))
+            with self.subTest(job=name):
+                checkout = next(
+                    step
+                    for step in steps
+                    if step.get("uses", "").startswith("actions/checkout@")
+                )
+                self.assertEqual(checkout["with"]["ref"], "${{ github.sha }}")
+                self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.assertNotIn("ref: main", self.ci)
+        self.assertNotIn("github.event.pull_request.head.sha", self.ci)
 
 
 class WebsiteAggregateTests(unittest.TestCase):
     def setUp(self):
         self.job_config = workflow_jobs("ci")
-        self.jobs = SourcePackageWorkflowTests.jobs(
+        self.jobs = workflow_job_sources(
             (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         )
         self.aggregate = next(
@@ -1874,14 +1760,14 @@ CORE_PHASES = (
     (
         "core-host",
         "core-host-tests",
-        "make test-integration SUITE=core-offline",
+        "bash scripts/ci/test-integration.sh core-offline",
     ),
     (
         "core-host-contracts",
         "core-host-runtime",
-        "make test-integration SUITE=runtime-offline",
+        "bash scripts/ci/test-integration.sh runtime-offline",
     ),
-    ("core-api", "check", "make test-api"),
+    ("core-api", "check", "bash scripts/test-search-api.sh"),
 )
 
 STATIC_GATE_JOBS = (
@@ -1895,7 +1781,7 @@ STATIC_GATE_JOBS = (
 class CoreAggregateTests(unittest.TestCase):
     def setUp(self):
         self.job_config = workflow_jobs("ci")
-        self.jobs = SourcePackageWorkflowTests.jobs(
+        self.jobs = workflow_job_sources(
             (ROOT / ".github/workflows/ci.yml").read_text()
         )
         blocks = literal_run_blocks(self.jobs["validate"])

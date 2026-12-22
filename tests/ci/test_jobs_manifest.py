@@ -173,8 +173,6 @@ def test_migrated_core_and_k3s_checks_use_the_same_local_command():
     jobs = manifest(ROOT)
     for name in (
         "core-unit",
-        "core-shell",
-        "core-syntax",
         "core-host-tests",
         "core-host-contracts",
         "core-host-runtime",

@@ -115,7 +115,10 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
     )
     scope = ci_image_scope.scope(root, base, head, "pull_request")
     local, outcomes = ci_image_dev.plan(scope)
-    assert local["core-unit"]["command"] == "make test"
+    assert (
+        local["core-unit"]["command"]
+        == "bash scripts/ci/run-pytest.sh --core-unit"
+    )
     browser = outcomes["private-website-browser"]
     assert (browser["result"] == "hosted") is website
     assert {

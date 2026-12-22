@@ -29,7 +29,7 @@ verification and quotas.
 From the repository root, run
 `python3 -B -m pytest tests/website_backend/test_website_deploy.py -m web_contract` to check
 the frontend configuration contract without containers. In an isolated
-development environment, `make test-web` runs the website suites with the
+development environment, `bash scripts/test-search-web.sh` runs the website suites with the
 [website fixture assets](../tests/fixtures/website/). Use the reviewed
 [k3s deployment](guide/operations.md#k3s-offline-prep) for a site.
 
@@ -289,7 +289,7 @@ selecting candidates. The private API returns `filter_scope` as
 metadata. An empty candidate set does not rule out matches elsewhere in
 the catalog. See the [private API contract](API.md).
 
-After changing the website, run `make test-web` for the HTTP contract,
+After changing the website, run `bash scripts/test-search-web.sh` for the HTTP contract,
 backend, formatting, build, and browser flows through Nginx, the BFF, and
 the API. By default it runs all website suites. Assess model quality
 separately with real model runs. See the [search guide](guide/using-search.md)

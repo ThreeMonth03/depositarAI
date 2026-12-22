@@ -27,9 +27,14 @@ BARE_MODULE = re.compile(
 
 # Each tuple permits one reference to that module in that file.
 EXCEPTIONS = {
-    # Explicit unittest targets for Make's checkout checks.
-    "Makefile": (
+    # Explicit unittest targets for the CI checks.
+    "scripts/ci/jobs.toml": (
         "tests.ci.test_programs_in_strings",
+        "tests.ci.test_contribution",
+        "tests.ci.test_contribution",
+        "tests.deployment.observability.test_chart",
+    ),
+    "scripts/ci/lint.sh": (
         "tests.ci.test_tool_policy",
         "tests.ci.test_dependency_versions",
         "tests.ci.test_python_lint_gate",
@@ -39,7 +44,8 @@ EXCEPTIONS = {
         "tests.ci.test_yaml_lint",
         "tests.ci.test_lint_coverage",
         "tests.ci.test_lua_lint",
-        "tests.ci.test_contribution",
+    ),
+    "scripts/ci/k3s-fixtures.sh": (
         "tests.deployment.k3s.test_affinity",
         "tests.deployment.k3s.test_preflight",
         "tests.deployment.k3s.test_chart",
@@ -49,7 +55,8 @@ EXCEPTIONS = {
         "tests.deployment.k3s.test_capacity",
         "tests.deployment.k3s.test_release",
         "tests.deployment.k3s.test_scratch_cleanup",
-        "tests.deployment.observability.test_chart",
+    ),
+    "scripts/ci/image-policy.sh": (
         "tests.ci.test_container_scan",
         "tests.ci.test_container_scope",
         "tests.ci.test_chart_scan",
@@ -67,8 +74,6 @@ EXCEPTIONS = {
         "tests.integration.public_entry.test_product_health_alerts",
         "tests.integration.public_entry.test_observability_pipeline",
     ),
-    # The developer command is an entry point for the overview test replay.
-    "scripts/ci/overview_replay.py": ("tests.support.overview_replay",),
     # The inventory unittest runs before selecting the image scan matrix.
     "scripts/ci/select-scan-images.sh": (
         "tests.ci.test_container_scan",

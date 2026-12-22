@@ -9,7 +9,7 @@ says otherwise. See [Development](development.md) for environment setup.
 
 | Layer | Rule and example | Enforcing check |
 | --- | --- | --- |
-| Python packages | Declare packages in the appropriate group in `dependencies/pyproject.toml`. Commit the resolved versions and artifact hashes in `dependencies/uv.lock`. The `docs` group declares MkDocs. | The `lint` job runs `uv lock --check --project dependencies --no-python-downloads` through `make static-lint`. `scripts/ci/exception_lifecycle.py --dependency-versions` requires current reviews for Python version splits. |
+| Python packages | Declare packages in the appropriate group in `dependencies/pyproject.toml`. Commit the resolved versions and artifact hashes in `dependencies/uv.lock`. The `docs` group declares MkDocs. | The `lint` job runs `uv lock --check --project dependencies --no-python-downloads` through `scripts/ci/lint.sh`. `scripts/ci/exception_lifecycle.py --dependency-versions` requires current reviews for Python version splits. |
 | JavaScript packages | Keep two scopes, `web/package-lock.json` and `scripts/ci/jscpd/package-lock.json`, with their adjacent `package.json` files. For example, `jscpd` belongs in the detector scope. | `scripts/ci/install-npm.sh` uses `npm ci`, which checks the manifest against its lock. `tests/ci/test_dependency_versions.py` checks Dependabot coverage. The dependency-version check reports npm version splits for review. |
 | Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/tools.env`. For example, `install-hadolint.sh` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install-common.sh` verifies the downloaded bytes. |
 | Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `search/operations/dockerfile.py`. | `tests/deployment/images/test_dockerfile_policy.py` checks the declarations, repeated references outside Dockerfiles, and registered exceptions. |
@@ -240,27 +240,28 @@ image, including OS packages and packages outside that interpreter's path.
 
 ### Make
 
-Use `make help` as the starting point. The current public list is frozen and
-may only shrink. `tests/ci/test_ci_scope.py` checks every Make target
-name against the explicit allowlist. For example, `make format` delegates
-to `scripts/ci/python-lint.sh format`.
+`make help` lists the six targets. They are shortcuts for people, and CI does
+not call them.
 
-| Use | Current targets |
+| Target | What it does |
 | --- | --- |
-| Start and check | `help`, `ci-dev`, `ci`, `lint`, `format`, `regenerate-lint`, `typecheck`, `check-embedded-programs` |
-| Tests | `test`, `test-integration`, `test-image`, `verify-api-images`, `test-api`, `test-web` |
-| Static checks | `static`, `static-lint`, `static-types`, `static-public-diff`, `static-contribution`, `static-contribution-fixtures`, `static-source`, `static-duplication`, `static-web`, `static-docs` |
-| Static deployment checks | `static-k3s-lint`, `static-k3s-fixtures`, `static-observability-lint`, `static-observability-fixtures`, `static-image-policy`, `static-chart-config`, `static-chart-scan`, `static-chart-policy` |
-| Product status and inputs | `product-doctor`, `product-status`, `product-sync` |
-| Images | `images` |
+| `make ci-dev` | Runs the CI checks in the pinned CI image |
+| `make test` | Runs the fast Python unit tests |
+| `make format` | Formats the Python files |
+| `make images` | Builds and loads the images that k3s runs |
+| `make release` | [Releases](operations.md#k3s-release-transaction) the images that `main` published |
+| `make help` | Lists the targets |
+
+A new check gets an entry in `scripts/ci/jobs.toml`, not a Make target.
+`tests/ci/test_ci_scope.py` rejects a new target.
 
 ### CI runner and operator CLI
 
 A shell check step in a workflow is one `bash scripts/ci/ci.sh <ID>` line.
 Put the command in `scripts/ci/jobs.toml`. For example, the handbook step
 calls `bash scripts/ci/ci.sh docs`, and the `docs` entry calls
-`make static-docs`. The runner uses Python 3.11 or newer for TOML support.
-It accepts `--local` for jobs with local inputs. Keep triggers,
+`scripts/ci/static-check.sh docs`. The runner uses Python 3.11 or newer for
+TOML support. It accepts `--local` for jobs with local inputs. Keep triggers,
 permissions, services, and other runner setup in workflow YAML.
 Use `covered_by` and a `local.command` for a local component whose hosted
 parent already runs the check.
@@ -327,7 +328,6 @@ base and diff filter as the Ruff import check.
 
 Put a program longer than five lines in a file and call it from the
 entry point. For example, the `core-host-tests` manifest job calls
-`make test-integration SUITE=core-offline`, which delegates to
 `scripts/ci/test-integration.sh`. `scripts/ci/programs_in_strings.py` runs in
 `embedded-programs`. It checks Python and shell snippets, shell heredocs,
 and composite-action steps at five lines, with a separate 15-line limit
@@ -369,7 +369,7 @@ recently used unlocked environments to keep `CI_IMAGE_CACHE_KEEP` entries
 (default 8), always retaining the environment in use.
 
 The local `search-tests` lane uses the same marker and subject-path selection
-as `make test-api`. It runs in the pinned CI image with checkout dependencies.
+as `scripts/test-search-api.sh`. It runs in the pinned CI image with checkout dependencies.
 Hosted `core-api` runs that selection in the API test image.
 
 Hosted CI runs the checks that require Docker or hosted services. For
@@ -385,47 +385,6 @@ The optional [pre-commit hooks](development.md#format-code) `ruff-check` and
 `ruff-format` in `.pre-commit-config.yaml` call `scripts/ci/python-lint.sh`,
 as the `lint` job does. They read only the changed Python files under
 `search/`, `scripts/`, `tests/` and `deploy/`.
-
-### CI scheduling report
-
-Use Python 3.11 or newer and an authenticated `gh` with Actions and pull
-request read access. Select an inclusive start and exclusive end in UTC
-(or with explicit offsets). Use `--pr 12 34` to capture runs associated
-with specific PRs during their lifetimes.
-
-```sh
-report_dir=$(mktemp -d /var/tmp/ci-schedule.XXXXXXXX)
-python3 -m scripts.ci.ci_schedule_report --repo OWNER/REPO \
-  --window 2026-01-01T12:00:00Z 2026-01-01T18:00:00Z \
-  --snapshot "$report_dir/raw.json" --json "$report_dir/report.json" \
-  > "$report_dir/report.md"
-```
-
-Keep raw snapshots private and outside the checkout. Replay one with
-`--offline --snapshot FILE --json REPORT`. Capture uses paginated GETs,
-waits for quota reset at 50 remaining requests, and caps a capture at
-2,000 requests. Use `--max-requests` to lower the cap or split the window.
-The snapshot embeds the lane manifest used for replay.
-
-Run counts use unique IDs and their visible conclusions. Job counts
-include reruns and skipped records. Runner time sums completed minus
-started timestamps for jobs assigned a runner. Sum seconds before rounding
-each displayed minute total half up. Calculate the cancelled share from
-the unrounded seconds and round to one decimal half up. Queue samples use
-started minus created timestamps for runner-assigned jobs. Round the median
-half up to a second and use nearest-rank p90. Empty rates and queue samples
-display no value.
-
-Draft state uses job start time and the PR's ready and draft timeline events.
-Use the Actions PR association when present, otherwise match repository,
-head branch and PR lifetime. The draft metric covers repository workflows.
-Ready attribution takes the first run per repository workflow within 60
-seconds of a ready event and uses its first attempt. The API exposes the PR
-trigger but omits its activity subtype, so nearby PR updates can affect
-attribution. Match manifest workflow/job IDs and matrix suffixes, with step
-names as a fallback. Show unclassified jobs separately. Failure denominators
-include successful jobs, failures, timeouts and startup failures. A run fails
-a lane type if any of its evaluated jobs of that type fails.
 
 ### Python coverage collection
 

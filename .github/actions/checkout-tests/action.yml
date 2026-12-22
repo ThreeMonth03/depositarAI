@@ -1,9 +1,5 @@
 name: Install checkout test dependencies
 description: Select Python and install the locked test environment.
-inputs:
-  extra-group:
-    description: Optional locked uv group for additional CI tools.
-    required: false
 runs:
   using: composite
   steps:
@@ -14,8 +10,6 @@ runs:
       with:
         python-version: ${{ steps.ci-tools.outputs.python }}
     - shell: bash
-      env:
-        EXTRA_GROUP: ${{ inputs.extra-group }}
       # The PATH entry uses only the runner-owned temporary directory and a fixed suffix.
       run: | # zizmor: ignore[github-env]
         bash scripts/ci/install-checkout-tests.sh

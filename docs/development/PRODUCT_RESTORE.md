@@ -1,7 +1,7 @@
 # 產品包離線驗證與來源還原
 
 目前的 k3s 站台交接依[站台回復與交接](../guide/operations.md#k3s-recovery)。
-使用[原始碼打包與交接](SOURCE_PACKAGE.md)還原驗證過的 Git 原始碼。
+原始碼從公開的 Git repository clone，再切換到交接紀錄中的 revision。
 
 ## 使用方式
 

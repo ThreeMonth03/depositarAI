@@ -3,7 +3,7 @@ set -euo pipefail
 suite=${1-all}
 if (( $# > 1 )); then exit 64; fi
 case "$suite" in
-  all|core|contracts|runtime|core-offline|runtime-offline|runtime-docker) ;;
+  all|contracts|runtime|core-offline|runtime-offline|runtime-docker) ;;
   *) exit 64 ;;
 esac
 
@@ -16,12 +16,7 @@ if [[ "$suite" == core-offline || "$suite" == contracts ]]; then
   parallel=(-n "$workers" --maxprocesses=4 --dist loadgroup -q)
 fi
 
-if [[ "$suite" == all || "$suite" == core ]]; then
-  bash scripts/ci/check-core-shell.sh
-  python3 scripts/ci/search_syntax.py
-fi
-
-if [[ "$suite" == all || "$suite" == core || "$suite" == core-offline ]]; then
+if [[ "$suite" == all || "$suite" == core-offline ]]; then
   DEPOSITAR_TEST_HOST_CORE=1 bash scripts/ci/run-pytest.sh \
     --ci-test-suite=host-core "${parallel[@]}" --check-test-tiers \
     -m 'host_search or (integration and not (dedicated or host_runtime or host_contracts))'

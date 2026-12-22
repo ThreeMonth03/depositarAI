@@ -50,7 +50,6 @@ LOCK_GROUPS = {
 
 def unittest_commands():
     paths = [
-        ROOT / "Makefile",
         ROOT / "scripts/test-search-api.sh",
         ROOT / "scripts/ci/jobs.toml",
         *sorted((ROOT / "scripts/ci").glob("*.sh")),

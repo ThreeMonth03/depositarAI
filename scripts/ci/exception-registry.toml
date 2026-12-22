@@ -237,7 +237,6 @@ reason = "The checkout action writes only a fixed runner-owned directory to GITH
 ".github/workflows/observability-offline.yml self-repository 7da7708a139615110b7ceb45355e3f5a6f9f6a6cc31908826db25761456c0798" = 1
 ".github/workflows/observability-offline.yml self-repository fdbb3553b2a056ab4b653aaf8ccdc2cc40e287ca09c7b23a5c5316ea9fdd65ee" = 2
 ".github/workflows/observability-offline.yml unpinned-images a80a1c2532f6288c4da3ee885c512057d37f080e2cb1b87023f0b218d8a7fcbe" = 1
-".github/workflows/package.yml self-repository c88d059288cb72796924f34d0b6faf40d0414a27b1af34b89de0b2f6303e36e6" = 1
 
 [[source]]
 name = "python-version-forks"
