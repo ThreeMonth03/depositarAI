@@ -184,24 +184,22 @@ class ConditionMessageTests(ConversationHTTPCase):
                 self.assertEqual(SEARCH["formats"], value["state"]["formats"])
 
     def test_a_subject_that_ends_the_conditions_says_so(self):
-        """The planner took it for a change of the search in force."""
         for query, topic in (
             ("只看高山的", "高山"),
             ("那蟾蜍呢", "蟾蜍"),
             ("only electric ones", "electric"),
             ("look for ferries too", "ferries"),
         ):
-            for kind, notices in (
-                ("refine", ["已清除的條件：時間、檔案格式。"]),
-                ("new_search", []),
-            ):
+            for kind in ("refine", "new_search"):
                 with self.subTest(query, kind=kind):
                     self.backend.plan = {"kind": kind, "topic": topic}
                     status, _, value = self.outcome(query)
                     self.assertEqual("ok", status)
                     self.assertEqual(topic, value["state"]["topic"])
                     self.assertIsNone(value["state"]["time"])
-                    self.assertEqual(notices, value["notices"])
+                    self.assertEqual(
+                        ["已清除的條件：時間、檔案格式。"], value["notices"]
+                    )
 
     def test_a_clarification_or_refusal_leaves_the_search_untouched(self):
         before = SearchState.model_validate(SEARCH).model_dump()

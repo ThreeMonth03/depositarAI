@@ -4,7 +4,6 @@ import pytest
 
 from search.api.conversation.commit import turn_notices
 from search.api.conversation.turn.apply import apply_roles
-from search.api.conversation.turn.ask import Reply
 from search.api.conversation.turn.mentions import read_mentions
 from search.api.conversation.wire_types import SearchState
 
@@ -25,7 +24,7 @@ def cleared(query, roles, state=None, topic=None):
     return [
         label["value"]
         for notice in turn_notices(
-            query, previous, mentions, applied, Reply("refine")
+            query, previous, mentions, applied, "refine"
         )
         for item in notice.items
         if item.get("code") == "conditions_cleared"

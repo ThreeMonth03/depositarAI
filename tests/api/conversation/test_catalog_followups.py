@@ -215,7 +215,10 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual("ok", reply.status)
         self.assertEqual(topic, reply.state.topic)
-        self.assertEqual(["未套用的條件：下一期。"], reply.notices)
+        self.assertEqual(
+            ["未套用的條件：下一期。", "已清除的條件：檔案格式。"],
+            reply.notices,
+        )
 
     async def test_a_missing_adjacent_period_is_read_from_the_record(self):
         # The answer step sees the listed files, and no search replaces them.

@@ -24,7 +24,6 @@ from .notice_codes import coded, join_notices
 from .planner_models import PlaceEdit, SearchAction, TurnPlan
 from .public_replies import MESSAGES
 from .turn.apply import Applied
-from .turn.ask import Reply
 from .turn.mentions import Mention
 from .wire_types import PLACE_FIELDS, SearchState
 
@@ -124,7 +123,7 @@ def turn_notices(
     previous: SearchState,
     mentions: tuple[Mention, ...],
     applied: Applied,
-    reply: Reply,
+    kind: str,
 ) -> list[str]:
     """Name what the search left out and how it read the rest."""
     kept = [
@@ -138,9 +137,9 @@ def turn_notices(
         (mention.field, mention.cue) for mention in kept
     }:
         notices.append(clear_all_notice(previous, state))
-    elif reply.switches:
+    elif kind == "new_search":
         notices.append(_ended_notice(previous, state))
-    elif reply.kind == "refine" and any(
+    elif kind == "refine" and any(
         mention.field == "time" and mention.cue != "any" for mention in kept
     ):
         notices.append(_opened_end_notice(previous.time, state.time))

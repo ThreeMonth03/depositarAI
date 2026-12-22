@@ -109,7 +109,9 @@ def test_a_pattern_does_not_retry_repeated_words(pattern):
                 pattern.search(f"{first} {run}")
 
     if loops:
-        assert cost_ratio(scan, 8, 16, rounds=2) < 6
+        # Twice the words cost at most eight times as much when no word is
+        # read in two ways, and over thirty times when one is.
+        assert cost_ratio(scan, 8, 16, rounds=2) < 12
 
 
 @pytest.mark.parametrize("fragment", FRAGMENTS)
