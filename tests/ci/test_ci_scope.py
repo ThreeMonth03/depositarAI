@@ -139,7 +139,7 @@ class SearchCIScopeTests(unittest.TestCase):
         self.assertIn(
             "run: bash scripts/ci/ci.sh private-website-browser", workflow
         )
-        self.assertNotIn("run: make ci", workflow)
+        self.assertNotIn("run: make ", workflow)
 
     def test_search_suite_has_no_legacy_service_dependency(self) -> None:
         script = (ROOT / "scripts/ci/test-integration.sh").read_text(
@@ -170,42 +170,7 @@ class SearchCIScopeTests(unittest.TestCase):
             if name != ".PHONY"
         }
         # This public target list may only shrink as entry points retire.
-        allowed = {
-            "check-embedded-programs",
-            "ci",
-            "ci-dev",
-            "format",
-            "help",
-            "lint",
-            "regenerate-lint",
-            "static",
-            "static-chart-config",
-            "static-chart-policy",
-            "static-chart-scan",
-            "static-contribution",
-            "static-contribution-fixtures",
-            "static-docs",
-            "static-duplication",
-            "static-image-policy",
-            "static-k3s-fixtures",
-            "static-k3s-lint",
-            "static-lint",
-            "static-observability-fixtures",
-            "static-observability-lint",
-            "static-public-diff",
-            "static-source",
-            "static-types",
-            "static-web",
-            "test",
-            "test-api",
-            "test-image",
-            "test-integration",
-            "test-web",
-            "typecheck",
-            "verify-api-images",
-            "images",
-            "release",
-        }
+        allowed = {"ci-dev", "format", "help", "images", "release", "test"}
         self.assertFalse(
             targets - allowed,
             f"New public Make targets: {', '.join(sorted(targets - allowed))}",
@@ -336,7 +301,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
             self.scope.validate_scopes(ROOT)
         for path in (
             "dependencies/uv.lock",
-            "Makefile",
+            "scripts/ci/jobs.toml",
             "docs/../search/catalog/query.py",
             "docs/report\nmalformed.md",
         ):
@@ -745,7 +710,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         source_job = jobs["core-source"]
         self.assertEqual("prepare-ci-image", source_job["needs"])
         self.assertIn(
-            "make static-source",
+            "python3 -I -S -B scripts/ci/secret_scan.py",
             [
                 workflow_program(step.get("run", ""))
                 for step in source_job["steps"]
@@ -761,7 +726,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         self.assertEqual(AGGREGATE_GUARD, aggregate["if"])
         for step in aggregate["steps"]:
             self.assertNotIn(
-                "make test-web", workflow_program(step.get("run", ""))
+                "test-search-web.sh", workflow_program(step.get("run", ""))
             )
         # PyYAML's YAML 1.1 resolver can read the unquoted `on` as True.
         events = workflow.get("on", workflow.get(True))
@@ -804,7 +769,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         )
         self.assertEqual(WEBSITE_SCOPE_GUARD, steps["website"]["if"])
         self.assertEqual(
-            f"make test-web SUITE={suite}",
+            f"bash scripts/test-search-web.sh --suite {suite}",
             workflow_program(steps["website"]["run"]),
         )
         for field, value in (
@@ -859,7 +824,9 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 self.assertNotIn(
                     "web/node_modules", step.get("with", {}).get("path", "")
                 )
-                if "make test-web" in workflow_program(step.get("run", "")):
+                if "test-search-web.sh" in workflow_program(
+                    step.get("run", "")
+                ):
                     self.assertNotIn("cache-hit", step.get("if", ""))
                     self.assertNotIn("cache-hit", job.get("if", ""))
 
@@ -2097,21 +2064,15 @@ class CorePhaseInvocationTests(unittest.TestCase):
         )
         return result, rows
 
-    def test_full_local_gate_equals_the_ordered_union_of_host_and_api(self):
-        complete, all_rows = self.invoke("make", "ci", "SUITE=core")
-        self.assertEqual(0, complete.returncode, complete.stderr)
-        separate = []
-        for target in ("test", "test-integration", "test-image"):
-            result, calls = self.invoke("make", target)
-            self.assertEqual(0, result.returncode, result.stderr)
-            if target == "test":
-                self.assertTrue(calls)
-                self.assertTrue(all(row["tool"] == "python3" for row in calls))
-            separate.extend(calls)
-        api_calls = calls
-        self.assertEqual(all_rows, separate)
+    def test_unit_tests_run_without_docker(self):
+        result, calls = self.invoke("make", "test")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual({"python3"}, {row["tool"] for row in calls})
 
-        images, preparation = self.invoke("make", "-s", "verify-api-images")
+    def test_api_stages_share_the_verified_images(self):
+        images, preparation = self.invoke(
+            "bash", "scripts/ci/verify-api-images.sh"
+        )
         self.assertEqual(0, images.returncode, images.stderr)
         runtime, tests = images.stdout.split()
         self.assertEqual("sha256:" + "a" * 64, runtime)
@@ -2152,13 +2113,14 @@ class CorePhaseInvocationTests(unittest.TestCase):
         self.assertEqual(f"ids={runtime} {tests}\n", self.outputs.read_text())
 
         result, consumer = self.invoke(
-            "make", "test-api", image_ids=images.stdout.strip()
+            "bash",
+            "scripts/test-search-api.sh",
+            image_ids=images.stdout.strip(),
         )
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(api_calls, preparation + consumer)
         image_runs = [
             [arg for arg in row["argv"] if arg in (runtime, tests)]
-            for row in api_calls
+            for row in preparation + consumer
             if row["tool"] == "docker" and row["argv"][0] == "run"
         ]
         self.assertEqual(
@@ -2174,8 +2136,8 @@ class CorePhaseInvocationTests(unittest.TestCase):
 
     def test_api_search_uses_shared_pytest_selection(self):
         result, consumer = self.invoke(
-            "make",
-            "test-api",
+            "bash",
+            "scripts/test-search-api.sh",
             image_ids=f"sha256:{'a' * 64} sha256:{'b' * 64}",
         )
         self.assertEqual(0, result.returncode, result.stderr)
@@ -2293,7 +2255,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr or result.stdout)
 
     def test_split_host_failures_keep_their_unittest_exit_status(self):
-        for suite in ("core-offline", "contracts", "runtime"):
+        for suite in ("all", "core-offline", "contracts", "runtime"):
             with self.subTest(suite=suite):
                 result, _ = self.invoke(
                     "bash",
@@ -2311,24 +2273,6 @@ class CorePhaseInvocationTests(unittest.TestCase):
                 )
                 self.assertEqual(64, result.returncode)
                 self.assertEqual([], rows)
-
-    def test_host_failures_prevent_api_and_preserve_exact_exit_status(self):
-        for failure, code in (
-            ("host", 17),
-        ):
-            with self.subTest(failure=failure):
-                result, calls = self.invoke(
-                    "make", "ci", "SUITE=core", failure=failure
-                )
-                self.assertNotEqual(0, result.returncode)
-                self.assertIn(f"Error {code}", result.stderr)
-                self.assertFalse(
-                    any(
-                        row["argv"][:2] == ["buildx", "bake"]
-                        and row["argv"][-1] != "api-context"
-                        for row in calls
-                    )
-                )
 
     def test_api_failures_preserve_exit_and_never_report_success(self):
         verify = "scripts/ci/verify-api-images.sh"
@@ -2356,8 +2300,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
                 result, calls = self.invoke(
                     "bash", "scripts/ci/check-api-images.sh", failure=failure
                 )
-                self.assertEqual(2, result.returncode, result.stderr)
-                self.assertIn(f"Error {code}", result.stderr)
+                self.assertEqual(code, result.returncode, result.stderr)
                 self.assertEqual("", result.stdout)
                 self.assertFalse(self.outputs.exists())
                 self.assertFalse(
@@ -2378,8 +2321,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
                     "scripts/ci/check-api-images.sh",
                     failure="image-id-" + image_tag,
                 )
-                self.assertEqual(2, result.returncode, result.stderr)
-                self.assertIn("Error 1", result.stderr)
+                self.assertEqual(1, result.returncode, result.stderr)
                 self.assertNotIn("check=build-image-ids", result.stderr)
                 self.assertFalse(self.outputs.exists())
 

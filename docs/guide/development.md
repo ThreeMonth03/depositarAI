@@ -65,7 +65,7 @@ reader in `search/catalog/bundle.py`.
 
 In the frontend, `useSearchSession` owns access checks, session versions,
 search messages, expiry, and reset. `main.tsx` renders the search interface
-and messages. `web/src/api.ts` owns HTTP types, transport, and error
+and messages. `web/src/api/` owns HTTP types, transport, and error
 classification. Use the shared session state when changing interactions.
 
 Keep operational controllers out of request handling. Shared HTTP and JSON
@@ -222,8 +222,9 @@ npx prettier --write src/main.tsx
 cd ..
 ```
 
-`make regenerate-lint` applies the safe Ruff, ESLint and Prettier fixes to the
-whole tree. Start it from a clean commit, with the web packages installed.
+`bash scripts/ci/regenerate-lint.sh` applies the safe Ruff, ESLint and Prettier
+fixes to the whole tree. Start it from a clean commit, with the web packages
+installed.
 
 `pre-commit install` adds an optional Git hook. It runs Ruff on the Python
 files in each commit, using the active environment. It finds simple mistakes
@@ -250,24 +251,25 @@ make test
 | Command | Checks |
 | --- | --- |
 | `make test` | Fast Python unit tests, with no Docker. |
-| `make test-integration` | Checkout contracts and runtime fixtures. |
-| `make test-image` | Verify the API images, then run the API code tests using those images. |
-| `make test-web` | Website contracts, lint, build, OSS gateway, Redis and browser fixtures. |
+| `bash scripts/ci/test-integration.sh` | Checkout contracts and runtime fixtures. |
+| `bash scripts/test-search-web.sh` | Website contracts, lint, build, OSS gateway, Redis and browser fixtures. |
 
-The integration, image and website targets require Docker and Compose.
-CI invokes the same targets and passes `SUITE` for its existing shards.
-To run the API stages separately on the same Docker engine, capture the two
-image IDs from verification and pass them to the code tests:
+The two scripts need Docker and Compose. CI passes a suite name to run one
+part of them, such as `test-integration.sh contracts` or
+`test-search-web.sh --suite browser`.
+
+The API code tests run in the API images. Build and check the two images
+first, then pass their IDs to the tests:
 
 ```sh
-image_ids=$(make -s verify-api-images) &&
-  API_IMAGE_IDS="$image_ids" make test-api
+image_ids=$(bash scripts/ci/verify-api-images.sh) &&
+  API_IMAGE_IDS="$image_ids" bash scripts/test-search-api.sh
 ```
 
-`make test-integration SUITE=core-offline` and `SUITE=contracts` use
-pytest-xdist with up to four available CPUs. In `make ci-dev`, each suite
-uses two workers. Set `PYTEST_WORKERS` when invoking a suite directly to
-choose a worker count of up to four, or use `0` for a serial run.
+The `core-offline` and `contracts` suites use pytest-xdist with up to four
+available CPUs. In `make ci-dev`, each suite uses two workers. Set
+`PYTEST_WORKERS` when invoking a suite directly to choose a worker count of up
+to four, or use `0` for a serial run.
 
 Put Python tests in the subject folders under `tests/` and shared helpers
 in `tests/support/`. Catalog, metadata sync, and deployment use top-level
@@ -327,8 +329,7 @@ changed lines covered. The run also provides a Cobertura XML artifact. The
 report has no minimum coverage threshold.
 
 To collect coverage locally, set `COVERAGE_FILE` to a path outside the
-checkout, then use the same Make targets. Combine the data from the tests
-you ran before reporting it.
+checkout, then run the tests. Combine the data before you report it.
 
 ```sh
 export COVERAGE_FILE=/absolute/private/coverage

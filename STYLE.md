@@ -155,8 +155,8 @@ are still needed by checking their callers.
 
 Separate formatting, refactoring, and behavior changes. Explain each batch's
 purpose and list the checks you ran. Start with affected tests, then complete
-the required checks before merging. `make test`, `make test-integration`, and
-`make test-image` run the core tests used by the `validate` gate. Use the [CI workflow](.github/workflows/ci.yml) to check
+the required checks before merging. The development guide lists the
+[test commands](docs/guide/development.md#run-tests-while-you-edit). Use the [CI workflow](.github/workflows/ci.yml) to check
 the separate website OSS and browser jobs, their selection rules, and their
 combined result. Test behavior, contracts, or meaningful evidence. Avoid
 assertions on incidental layout or duplication in documentation.

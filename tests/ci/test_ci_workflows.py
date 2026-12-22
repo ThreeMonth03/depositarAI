@@ -1215,12 +1215,12 @@ class RegistryMirrorWorkflowTests(unittest.TestCase):
         for job, gate in (
             (
                 ci["core-host-docker"],
-                "make test-integration SUITE=runtime-docker",
+                "bash scripts/ci/test-integration.sh runtime-docker",
             ),
             *(
                 (
                     ci[f"private-website-{suite}"],
-                    "make test-web",
+                    "bash scripts/test-search-web.sh",
                 )
                 for suite, _ in WEBSITE_SUITES
             ),
@@ -1760,14 +1760,14 @@ CORE_PHASES = (
     (
         "core-host",
         "core-host-tests",
-        "make test-integration SUITE=core-offline",
+        "bash scripts/ci/test-integration.sh core-offline",
     ),
     (
         "core-host-contracts",
         "core-host-runtime",
-        "make test-integration SUITE=runtime-offline",
+        "bash scripts/ci/test-integration.sh runtime-offline",
     ),
-    ("core-api", "check", "make test-api"),
+    ("core-api", "check", "bash scripts/test-search-api.sh"),
 )
 
 STATIC_GATE_JOBS = (

@@ -47,6 +47,6 @@ no general parser for academic years, fiscal years, historical eras, or
 arbitrary calendars.
 
 When changing these rules, check `tests/api/conversation/test_conversation*.py` and run
-`make test-web` to cover era clarification, leap days, format retention,
+`bash scripts/test-search-web.sh` to cover era clarification, leap days, format retention,
 and date replacement across turns. Evaluate real model quality separately
 with a fixed set of queries.

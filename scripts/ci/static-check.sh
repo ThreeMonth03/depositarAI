@@ -31,6 +31,11 @@ case "${1:?Select a static check}" in
     ;;
   yaml) bash "$(dirname -- "${BASH_SOURCE[0]}")/yaml-check.sh" ;;
   lua) bash "$(dirname -- "${BASH_SOURCE[0]}")/lua-check.sh" ;;
+  shell-tree)
+    git ls-files -z -- '*.sh' '*.bash' |
+      xargs -0 -r shellcheck --enable=add-default-case,require-double-brackets \
+        --external-sources --source-path=SCRIPTDIR --source-path=.
+    ;;
   shell)
     base=$(base_commit)
     bash scripts/ci/shellcheck-changed.sh "$base"
