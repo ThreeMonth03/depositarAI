@@ -1038,10 +1038,7 @@ class HelmTests(unittest.TestCase):
                 )
 
     def test_services_use_the_expected_images_devices_and_mounts(self):
-        from search.operations.deployment.public_entry.profile import (
-            APISIX_IMAGE,
-        )
-        from search.operations.image_recipes import ANUBIS_IMAGE
+        from search.operations.image_recipes import ANUBIS_IMAGE, APISIX_IMAGE
 
         images = {
             **yaml.safe_load(FIXTURE.read_text())["images"],

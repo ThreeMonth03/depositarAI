@@ -13,8 +13,7 @@ from urllib.parse import SplitResult, urlsplit
 
 from search.operations.config import native_gateway_network
 from search.operations.deployment import (
-    edge_assets,
-    edge_tls_config,
+    edge_tls_assets,
     tls,
 )
 from search.operations.shared import private_io
@@ -24,13 +23,6 @@ from search.serialization import strict_json
 from .policy import QUOTA_DEFAULTS, EntryQuotas, normalize_trusted_proxies
 from .quota import CEILINGS
 
-APISIX_IMAGE = (
-    "apache/apisix:3.21.0-debian@sha256:"
-    "1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380"
-)
-APISIX_AUDIT_HTTP = edge_assets.APISIX_AUDIT_HTTP
-REDIS_CONFIG = edge_assets.REDIS_CONFIG
-PROJECT = "depositar-ai-public-entry"
 MAX_CONFIG_BYTES = 16384
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 PRIVATE_IPV4 = tuple(
@@ -532,7 +524,7 @@ def _native_config(value, parsed, repo_root, uid):
 def _parse_edge_tls(value, parsed):
     native_subnet = parsed.get("native_gateway_subnet")
     _require(native_subnet is not None, "edge_tls_native_gateway_required")
-    network = edge_tls_config.link_network(value["edge_tls_subnet"])
+    network = native_gateway_network(value["edge_tls_subnet"])
     peers = (native_subnet, *parsed.get("network_subnets", {}).values())
     _require(
         all(
@@ -541,7 +533,7 @@ def _parse_edge_tls(value, parsed):
         "edge_tls_subnet_overlap",
     )
     _require(not parsed["trusted_proxy_cidrs"], "edge_tls_proxy_conflict")
-    edge_tls_config.public_authority(parsed["public_origin"])
+    edge_tls_assets.public_authority(parsed["public_origin"])
     return str(network)
 
 

@@ -1,20 +1,34 @@
 """Compose services for disposable browser challenge tests."""
 
+import ipaddress
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from search.operations.deployment import tls
 from search.operations.deployment.public_entry.antibot import (
-    INGRESS,
-    NETWORK,
-    pinned_edge,
     render_challenge_assets,
 )
 from search.operations.deployment.public_entry.identity import CHALLENGE_HOURS
 from search.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
 from search.operations.shared.container_logging import logging_config
 from tests.support import public_entry_modes as modes
+
+NETWORK = "antibot-gateway"
+INGRESS = "public-ingress"
+
+
+def pinned_edge(subnet):
+    """Return the dynamic range and the edge's fixed address in ``subnet``.
+
+    The gateway trusts the edge's address, which nginx would otherwise
+    resolve once at start and keep after the edge restarts elsewhere.
+    Other containers draw from the lower half, so the last host address
+    stays free for the edge.
+    """
+    network = ipaddress.ip_network(subnet, strict=True)
+    lower = next(network.subnets(prefixlen_diff=1))
+    return str(lower), str(network.broadcast_address - 1)
 
 
 def _mount(source, target, *, read_only=True):

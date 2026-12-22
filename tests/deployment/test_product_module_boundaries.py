@@ -115,7 +115,6 @@ K3S_ENTRY_POINTS = (
 
 # Public-entry assets and the office VM have later cutovers.
 COMPOSE_OPERATOR_MODULES = (
-    "search.operations.deployment.edge_tls_config",
     "search.operations.deployment.public_entry.profile",
     "search.operations.lifecycle",
     "search.operations.state",

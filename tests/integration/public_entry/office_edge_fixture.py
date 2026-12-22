@@ -19,7 +19,6 @@ from urllib.parse import urlsplit
 
 from search.operations.deployment import (
     edge_tls_assets,
-    edge_tls_config,
     office_edge_config,
 )
 from search.operations.shared.container_logging import logging_config
@@ -30,10 +29,14 @@ from tests.integration.public_entry.office_edge_probe import (
     assert_maintenance,
     assert_response_policy,
 )
+from tests.support import public_entry_compose
 
 ORIGIN_NAME = "origin.example.test"
 DOWNLOAD_PATH = "/_fixture-download"
 DOWNLOAD_BYTES = 8 * 1024 * 1024
+MATERIAL = ("server.crt", "server.key", "vm-ca.crt")
+FILES = ("nginx.conf", edge_tls_assets.FINGERPRINT_SCRIPT, *MATERIAL)
+NGINX = "/usr/sbin/nginx"
 
 
 class ForwardConnection(BaseRequestHandler):
@@ -132,7 +135,7 @@ class OfficeEdgeFixture:
         self.name = fixture.project + "-tls-origin"
         self.container = None
         fixture.enterClassContext(
-            patch.object(edge_tls_config, "LINK", self.link)
+            patch.object(public_entry_compose, "EDGE_LINK", self.link)
         )
         self._create_link()
         script = repository_root() / "scripts/generate-edge-tls-test-certs.sh"
@@ -152,7 +155,6 @@ class OfficeEdgeFixture:
             bundle.write((self.certs / "ca/vm-next.crt").read_bytes())
 
     def _create_link(self):
-        ipam = edge_tls_config.link_ipam(self.subnet)
         self.docker(
             [
                 "network",
@@ -160,13 +162,13 @@ class OfficeEdgeFixture:
                 "--driver",
                 "bridge",
                 "--label",
-                edge_tls_config.LINK_LABEL + "=1",
+                "io.depositar.edge-tls.link=1",
                 "--subnet",
-                ipam["Subnet"],
+                str(self.subnet),
                 "--gateway",
-                ipam["Gateway"],
+                str(self.subnet[1]),
                 "--ip-range",
-                ipam["IPRange"],
+                f"{self.subnet[4]}/30",
                 self.link,
             ]
         )
@@ -183,7 +185,7 @@ class OfficeEdgeFixture:
             for cert in ("vm/client.crt", "probe/expired.crt")
         ]
         directory = Path(mkdtemp(prefix="office-origin-", dir=self.root))
-        for name in edge_tls_config.MATERIAL:
+        for name in MATERIAL:
             destination = directory / name
             destination.touch(mode=0o600)
             destination.write_bytes(
@@ -203,7 +205,7 @@ class OfficeEdgeFixture:
         return directory
 
     def _start_container(self, directory):
-        edge = edge_tls_config
+        edge = edge_tls_assets
         logging = logging_config()
         args = [
             "container",
@@ -234,7 +236,7 @@ class OfficeEdgeFixture:
             "--memory",
             "64m",
             "--tmpfs",
-            "/tmp:" + edge.TMPFS,
+            "/tmp:rw,nosuid,nodev,noexec,size=16777216,mode=1777",
             "--env",
             "NVIDIA_VISIBLE_DEVICES=void",
             "--log-driver",
@@ -242,7 +244,7 @@ class OfficeEdgeFixture:
         ]
         for key, value in logging["options"].items():
             args += ["--log-opt", f"{key}={value}"]
-        for name in edge.FILES:
+        for name in FILES:
             source, target = directory / name, f"{edge.DIRECTORY}/{name}"
             args += [
                 "--mount",
@@ -252,9 +254,12 @@ class OfficeEdgeFixture:
             [
                 *args,
                 "--entrypoint",
-                edge.ENTRYPOINT,
+                NGINX,
                 office_vm_service()["image"],
-                *edge.ARGS,
+                "-c",
+                edge.DIRECTORY + "/nginx.conf",
+                "-g",
+                "daemon off;",
             ]
         ).strip()
         if not re.fullmatch(r"[0-9a-f]{64}", identifier):
@@ -266,7 +271,7 @@ class OfficeEdgeFixture:
                 "container",
                 "exec",
                 identifier,
-                edge.ENTRYPOINT,
+                NGINX,
                 "-t",
                 "-c",
                 f"{edge.DIRECTORY}/nginx.conf",
@@ -283,13 +288,9 @@ class OfficeEdgeFixture:
         with socket() as reserved:
             reserved.bind(("127.0.0.1", 0))
             self.origin_port = reserved.getsockname()[1]
-        source = edge_tls_config.origin_source(
-            transport,
-            edge_tls_assets.LOOPBACK
-            if transport == edge_tls_assets.SSH_REVERSE
-            else str(self.subnet[4]),
-            self.subnet,
-        )
+        # Nginx sees the loopback publication as the bridge gateway.
+        reverse = transport == edge_tls_assets.SSH_REVERSE
+        source = str(self.subnet[1 if reverse else 4])
         self.origin_directory = self._prepare_origin(source)
         self.fixture.addClassCleanup(self._remove_container)
         self._start_container(self.origin_directory)
@@ -588,7 +589,7 @@ class OfficeEdgeFixture:
             f"{edge_tls_assets.DIRECTORY}/{name}": str(
                 self.origin_directory / name
             )
-            for name in edge_tls_config.FILES
+            for name in FILES
         }
         if mounts != expected or any(
             mount["Type"] != "tmpfs" and mount["Destination"] not in expected

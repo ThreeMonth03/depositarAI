@@ -22,10 +22,13 @@ from typing import ClassVar
 import pytest
 
 from search.operations.deployment.public_entry.profile import (
-    APISIX_IMAGE,
     validate_public_entry_config,
 )
-from search.operations.image_recipes import NGINX_BASE, REDIS_BASE
+from search.operations.image_recipes import (
+    APISIX_IMAGE,
+    NGINX_BASE,
+    REDIS_BASE,
+)
 from search.operations.shared.paths import repository_root
 from tests.integration.network_fixture import compose_networks
 from tests.integration.public_entry.entry_fixture import (

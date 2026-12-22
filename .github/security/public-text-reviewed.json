@@ -178,8 +178,7 @@
     },
     "search/operations/deployment/edge_assets.py": {
       "host_port": [
-        "0544bdfb3de467059cfa8f31ea0506294c2d5f034af40ea93619c3585f2169ac",
-        "0fd8195fa70847dd2ee9a7c6fa324cd2f28ea514a0ea2e3292d5489837db5615"
+        "0544bdfb3de467059cfa8f31ea0506294c2d5f034af40ea93619c3585f2169ac"
       ]
     },
     "search/operations/deployment/tls.py": {

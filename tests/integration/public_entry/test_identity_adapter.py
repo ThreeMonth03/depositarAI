@@ -6,10 +6,8 @@ import unittest
 
 import pytest
 
-from search.operations.deployment.public_entry.profile import (
-    APISIX_AUDIT_HTTP,
-    APISIX_IMAGE,
-)
+from search.operations.deployment.edge_assets import APISIX_AUDIT_HTTP
+from search.operations.image_recipes import APISIX_IMAGE
 from search.operations.shared.paths import repository_root
 from tests.support.public_entry.networks import CLIENT_NETWORKS
 

@@ -22,13 +22,10 @@ import pytest
 from scripts.ci import web_sessions
 from search.operations.config import native_gateway_network
 from search.operations.deployment import (
-    edge_tls_config,
+    edge_tls_assets,
     office_edge_config,
     redis_session_assets,
     tls,
-)
-from search.operations.deployment.public_entry.antibot import (
-    INGRESS,
 )
 from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
@@ -63,6 +60,7 @@ from tests.integration.public_entry.office_edge_probe import (
     assert_response_policy,
 )
 from tests.support import public_entry_modes as modes
+from tests.support.public_entry_antibot import INGRESS
 from tests.support.public_entry_compose import publishing_subnet
 from tests.support.public_entry_gateway import gateway_routes
 from tests.support.public_entry_images import (
@@ -910,7 +908,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
     @classmethod
     def configure_website(cls, root, services):
         super().configure_website(root, services)
-        cls.office.start_origin(transport=edge_tls_config.SSH_REVERSE)
+        cls.office.start_origin(transport=edge_tls_assets.SSH_REVERSE)
 
     def assert_vm_ready(self):
         deadline = time.monotonic() + 5
@@ -1011,7 +1009,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
         self.assertIn("Service temporarily unavailable", body)
         self.assertIn("Please try again shortly.", body)
         self.assertNotIn(ORIGIN_NAME, body)
-        self.assertNotIn(edge_tls_config.LOOPBACK, body)
+        self.assertNotIn(edge_tls_assets.LOOPBACK, body)
         self.assertNotIn('"error"', body)
         self.assertNotIn("Traceback", body)
 
@@ -1054,7 +1052,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
 
     def assert_vm_rejects_unlisted_peer(self):
         with create_connection(
-            (edge_tls_config.LOOPBACK, self.public_port),
+            (edge_tls_assets.LOOPBACK, self.public_port),
             timeout=2,
             source_address=("127.0.0.2", 0),
         ) as peer:
@@ -1224,7 +1222,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
     def test_incomplete_office_transfers_release_the_source_budget(self):
         # Connect on the fixture bridge so the Docker publish proxy does not
         # add buffering between the paused reader and the VM.
-        limit = edge_tls_config.ConnectionBudget().peer
+        limit = edge_tls_assets.ConnectionBudget().peer
         for kind in ("handshake", "headers", "body", "download"):
             with self.subTest(kind=kind), ExitStack() as peers:
                 started = time.monotonic()
@@ -1248,7 +1246,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
     def open_office_transfer(self, peers, kind):
         if kind == "handshake":
             peer = create_connection(
-                (str(self.office.subnet[4]), edge_tls_config.PORT), timeout=2
+                (str(self.office.subnet[4]), edge_tls_assets.PORT), timeout=2
             )
             return peers.enter_context(peer)
         receive_buffer = 4096 if kind == "download" else None
@@ -1285,7 +1283,7 @@ class NativePublicGatewayTests(OfficeGatewayFixture):
 
     def assert_office_budget_reusable(self):
         with ExitStack() as peers:
-            for _ in range(edge_tls_config.ConnectionBudget().peer):
+            for _ in range(edge_tls_assets.ConnectionBudget().peer):
                 connection = peers.enter_context(
                     closing(self.office.vm_connection())
                 )

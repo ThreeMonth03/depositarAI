@@ -6,32 +6,28 @@ from itertools import chain
 from urllib.parse import urlsplit
 
 from search.operations.config import _BRIDGE_RANGES, native_gateway_network
-from search.operations.deployment import (
-    edge_assets,
-    edge_tls_config,
-    tls,
-)
+from search.operations.deployment import edge_assets, tls
 from search.operations.deployment.public_entry import redis_disk
-from search.operations.deployment.public_entry.antibot import (
-    INGRESS,
-    NETWORK,
-    pinned_edge,
-)
 from search.operations.deployment.public_entry.profile import (
-    APISIX_IMAGE,
-    PROJECT,
     PublicEntryConfig,
     _require,
     validate_public_entry_config,
 )
 from search.operations.deployment.public_entry.quota import CEILINGS
-from search.operations.image_recipes import REDIS_BASE
+from search.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
 from search.operations.shared.container_logging import logging_config
 from search.web.origin import NATIVE_PUBLIC_VERSION
 from tests.support import public_entry_modes as modes
-from tests.support.public_entry_antibot import render_antibot
+from tests.support.public_entry_antibot import (
+    INGRESS,
+    NETWORK,
+    pinned_edge,
+    render_antibot,
+)
 
 GATEWAY_INGRESS = "depositar-ai-gateway_ingress"
+PROJECT = "depositar-ai-public-entry"
+EDGE_LINK = "depositar-edge-tls-link"
 
 
 def _mount(source, target, *, read_only=True):
@@ -70,13 +66,21 @@ def publishing_subnet(config):
     )
 
 
+def _website_upstream(config):
+    host, port = "public-frontend", 8080
+    if config.native_gateway_subnet is not None:
+        host = native_gateway_network(config.native_gateway_subnet)[2]
+        port = edge_assets.PUBLIC_GATEWAY_PORT
+    return f"{host}:{port}"
+
+
 def _entry_plan(config):
     plan = {
         "schema_version": 1,
         "status": "public_entry_prepared_requires_web_binding",
         "public_origin": config.public_origin,
         "runtime_verified": False,
-        "upstream": edge_assets.website_upstream(config),
+        "upstream": _website_upstream(config),
         "external_https_proxy_required": True,
         "quota_counts": "admitted_requests_except_proven_busy",
         "anonymous_ai": True,
@@ -144,14 +148,36 @@ def _apisix_healthcheck(config):
     }
 
 
+def _apisix_assets(config):
+    routes = edge_assets.render_policy_routes(
+        config,
+        public_origin=config.public_origin,
+        trusted_networks=(
+            *config.trusted_proxy_cidrs,
+            *config.network_subnets.values(),
+        ),
+        website=_website_upstream(config),
+        gateway_tls=bool(config.native_gateway_subnet),
+    )
+    _, edge_peer = pinned_edge(config.network_subnets[NETWORK])
+    serial = None
+    if config.native_gateway_subnet is not None:
+        serial = tls.certificate_serial(
+            config.native_gateway_tls / "public-edge.pem"
+        )
+    return edge_assets.render_apisix_config(
+        routes, edge_peer=edge_peer, tls_client_serial=serial
+    )
+
+
 def _attach_origin_link(config, compose):
     if config.edge_tls_subnet is None:
         return
     name = "edge-tls"
-    network = edge_tls_config.link_network(config.edge_tls_subnet)
+    network = native_gateway_network(config.edge_tls_subnet)
     compose["networks"][name] = {
         "external": True,
-        "name": edge_tls_config.LINK,
+        "name": EDGE_LINK,
     }
     entry = compose["services"]["public-edge"]
     if isinstance(entry["networks"], list):
@@ -176,9 +202,7 @@ def render_public_entry(config, *, uid=None, gid=None):
     startup = (
         "/etc/depositar" if config.native_gateway_subnet else "/run/entry"
     )
-    assets, apisix_config, routes_config = edge_assets.render_apisix_assets(
-        config
-    )
+    assets, apisix_config, routes_config = _apisix_assets(config)
     runtime = {
         "user": f"{uid}:{gid}",
         "runtime": "runc",
