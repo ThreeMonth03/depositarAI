@@ -499,6 +499,13 @@ def _same_clause(text, span):
     )
 
 
+# 從 2022 年開始 is an open period, not only a new start.
+_OPEN_ENDS: dict[tuple[str, Cue], Cue] = {
+    ("from", "start"): "from",
+    ("until", "end"): "until",
+}
+
+
 def _time_cue(text, item, around, guard, singles) -> Cue:
     """Read the wording around one period; a range has both its bounds."""
     if lifts_value(" ".join(around)):
@@ -509,9 +516,7 @@ def _time_cue(text, item, around, guard, singles) -> Cue:
     if guard == "ambiguous" or not singles:
         return added
     if bound := bound_noun(*around):
-        # 從 2022 年開始 is an open period, not only a new start.
-        opens = (guard, bound) in {("from", "start"), ("until", "end")}
-        return guard if opens else bound
+        return _OPEN_ENDS.get((guard, bound), bound)
     if guard is None:
         doubt = _may_be_bound(text, item, around, singles)
         whole: Cue = "whole" if replaces_period(around[0].strip()) else added
