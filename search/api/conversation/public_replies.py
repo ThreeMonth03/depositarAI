@@ -18,7 +18,7 @@ CLARIFICATION_CAPABILITY = "1"
 OverviewLanguage = Literal["zh-TW", "en"]
 
 MAX_OVERVIEW_DATASETS = 5
-MAX_OVERVIEW_SENTENCE_CHARS = 200
+MAX_OVERVIEW_SENTENCE_CHARS = 400
 
 
 class OverviewRequest(StrictModel):

@@ -43,7 +43,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             return_value=rows,
         ):
             client = self.facet_test_client()
-            search, _ = self.facet_search(client)
+            search = self.facet_search(client)
         cards = {card["dataset_id"]: card for card in search["cards"]}
         self.assertEqual(
             cards[IDS[0]]["coverage_counties"], ["63000", "65000"]

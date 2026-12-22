@@ -3,7 +3,7 @@
 import asyncio
 import json
 from threading import Event
-from time import monotonic, sleep
+from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -209,26 +209,18 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual([op for op, _, _ in self.backend.calls], ["scope"])
 
     def test_first_search_after_readiness_uses_preloaded_facets(self):
-        loaded = False
-
-        def load_bundle(settings):
-            nonlocal loaded
-            self.assertEqual(self.settings, settings)
-            if not loaded:
-                sleep(0.15)
-                loaded = True
-            return {
-                dataset_id: {"publisher": ("Bay Lab",)} for dataset_id in IDS
-            }
-
+        labels = {
+            dataset_id: {"publisher": ("Bay Lab",)} for dataset_id in IDS
+        }
         with patch(
             "search.api.shared.catalog.read_facet_metadata",
-            side_effect=load_bundle,
+            return_value=labels,
         ) as load:
             client = self.facet_test_client()
-            first, cold_seconds = self.facet_search(client)
-            _, warm_seconds = self.facet_search(client)
-            self.assertLessEqual(cold_seconds - warm_seconds, 0.05)
+            # Readiness includes the read, so no search has to wait for it.
+            load.assert_called_once_with(self.settings)
+            first = self.facet_search(client)
+            self.facet_search(client)
             load.assert_called_once_with(self.settings)
         self.assertEqual(
             [{"value": "Bay Lab", "count": len(first["cards"])}],
@@ -336,13 +328,13 @@ class ConversationHTTPTests(ConversationHTTPCase):
                 self.assertLess(monotonic() - start, 30)
                 self.assertFalse(done.is_set())
                 self.assertEqual([("ready", {}, 25)], self.backend.calls)
-                search, _ = self.facet_search(client)
+                search = self.facet_search(client)
                 self.assertTrue(search["cards"])
                 self.assertNotIn("facets", search)
             finally:
                 release.set()
             self.assertTrue(done.wait(2))
-            search, _ = self.facet_search(client)
+            search = self.facet_search(client)
             self.assertEqual(
                 [{"value": "Bay Lab", "count": len(search["cards"])}],
                 search["facets"]["publisher"],

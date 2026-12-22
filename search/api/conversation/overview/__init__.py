@@ -126,7 +126,9 @@ PROMPT = _PROMPT.format(
 )
 _ENGLISH_PROMPT = _PROMPT.format(
     language="Write the overview in English (en).",
-    length=f"at most {MAX_SENTENCE_CHARS} characters",
+    # A sentence that quotes long titles may run over. The schema limit is
+    # higher because it cuts the text, and a cut sentence is dropped.
+    length="at most 200 characters",
     titles=(
         "Quote the original title verbatim or use one contiguous excerpt "
         "from it in quotes. Do not translate the title. Use only English "
