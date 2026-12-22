@@ -26,14 +26,19 @@ async function challengeAssets() {
         { timeout: 20_000 },
       ),
     );
-    const proofRequest = page.waitForRequest((request) => isProof(request.url()));
-    const challenge = page.goto("https://public.test:9443/verify").then(
-      async (response) => {
+    const proofRequest = page.waitForRequest((request) =>
+      isProof(request.url()),
+    );
+    const challenge = page
+      .goto("https://public.test:9443/verify")
+      .then(async (response) => {
         assert.equal(response.status(), 403);
         const faces = await page.evaluate(async () => {
           const loaded = await document.fonts.load("16px Geist", "Anubis");
           const rules = [...document.styleSheets].flatMap((sheet) =>
-            [...sheet.cssRules].filter((rule) => rule instanceof CSSFontFaceRule),
+            [...sheet.cssRules].filter(
+              (rule) => rule instanceof CSSFontFaceRule,
+            ),
           );
           return {
             loaded: loaded.some((face) => face.status === "loaded"),
@@ -43,8 +48,7 @@ async function challengeAssets() {
           };
         });
         assert(faces.loaded && faces.embedded, "embedded font did not load");
-      },
-    );
+      });
     try {
       const [worker, locale, stylesheet] = await Promise.all([
         ...assets,
@@ -56,7 +60,9 @@ async function challengeAssets() {
       }
     } catch (error) {
       const paths = [...observed].slice(0, 20);
-      throw new Error(`${error.message}\nObserved paths: ${JSON.stringify(paths)}`);
+      throw new Error(
+        `${error.message}\nObserved paths: ${JSON.stringify(paths)}`,
+      );
     }
   } finally {
     await browser.close();
