@@ -9,6 +9,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from search.api.conversation.check import files, format_members
 from search.api.conversation.extract import read
 from search.api.conversation.mention_edits import (
     SlotEdits,
@@ -23,6 +24,7 @@ from search.api.conversation.mention_slots import (
     Mention,
     checked_roles,
 )
+from search.api.conversation.notices import stated_condition_labels
 from search.api.conversation.planner_schema import slotted_plan_schema
 from search.api.conversation.wire_types import SearchState, TurnRequest
 from search.api.conversation.worker import plan
@@ -540,60 +542,28 @@ _EN_TIDE = (
 @pytest.mark.parametrize(
     ("initial", "followup", "role"),
     [
-        pytest.param(
-            _ZH_TW_TIDE,
-            "請撤銷只收 PNG 的規定",
-            "include_only",
-            id="zh-tw-leading-verb",
-        ),
-        pytest.param(
-            _ZH_TW_TIDE,
-            "PNG 的檔案格式限制請拿掉",
-            "include_add",
-            id="zh-tw-trailing-verb",
-        ),
-        pytest.param(
-            _ZH_TW_TIDE,
-            "PNG 也行，各種檔案格式都可接受",
-            "optional",
-            id="zh-tw-widening",
-        ),
-        pytest.param(
-            _ZH_CN_TIDE,
-            "撤掉仅限 PNG 的要求",
-            "include_only",
-            id="zh-cn-leading-verb",
-        ),
-        pytest.param(
-            _ZH_CN_TIDE,
-            "PNG 的文件格式限制请解除",
-            "include_add",
-            id="zh-cn-trailing-verb",
-        ),
-        pytest.param(
-            _ZH_CN_TIDE,
-            "PNG 也行，其他文件格式也能接受",
-            "include_add",
-            id="zh-cn-widening",
-        ),
-        pytest.param(
-            _EN_TIDE,
-            "Please lift the restriction to PNG",
-            "include_add",
-            id="en-leading-verb",
-        ),
-        pytest.param(
+        (_ZH_TW_TIDE, "請撤銷只收 PNG 的規定", "include_only"),
+        (_ZH_TW_TIDE, "PNG 的檔案格式限制請拿掉", "include_add"),
+        (_ZH_TW_TIDE, "PNG 也行，各種檔案格式都可接受", "optional"),
+        (_ZH_CN_TIDE, "撤掉仅限 PNG 的要求", "include_only"),
+        (_ZH_CN_TIDE, "PNG 的文件格式限制请解除", "include_add"),
+        (_ZH_CN_TIDE, "PNG 也行，其他文件格式也能接受", "include_add"),
+        (_EN_TIDE, "Please lift the restriction to PNG", "include_add"),
+        (
             _EN_TIDE,
             "The PNG file format restriction can be lifted",
             "include_only",
-            id="en-trailing-verb",
         ),
-        pytest.param(
+        (
             _EN_TIDE,
             "PNG is okay but any other file format works too",
             "include_add",
-            id="en-widening",
         ),
+    ],
+    ids=[
+        f"{language}-{cue}"
+        for language in ("zh-tw", "zh-cn", "en")
+        for cue in ("leading-verb", "trailing-verb", "widening")
     ],
 )
 def test_format_withdrawal_preserves_committed_coverage(
@@ -699,6 +669,27 @@ def test_format_withdrawal_requires_cue_and_planner_agreement(
     assert disclosed(result) == (
         [f"remove_included_format {name}"] if omitted else []
     )
+
+
+@pytest.mark.parametrize("consumer", ["files", "format_members", "notices"])
+@pytest.mark.parametrize(
+    "query", ["Show clear PNG scans", "顯示清除 PNG 雜訊的檔案"]
+)
+def test_shared_format_cues_keep_catalogue_topic_words(consumer, query):
+    if consumer == "files":
+        plan = SimpleNamespace(formats="keep", topic=None)
+        assert files.reconcile_formats(query, plan, None) == (None, ["PNG"])
+    elif consumer == "format_members":
+        assert format_members.turn_reading(query, None) == (
+            {"PNG"},
+            set(),
+            set(),
+        )
+    else:
+        state = SearchState(
+            topic="Tide gauge", formats=FormatCondition(include=["PNG"])
+        )
+        assert stated_condition_labels(query, state, None, ()) == []
 
 
 def test_withdrawal_beyond_slot_limit_is_not_a_missing_inclusion(api):

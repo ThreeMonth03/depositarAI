@@ -403,6 +403,13 @@ def _checked_files(state, slots, field, entries):
     kind = FormatCondition if field == "formats" else ExtensionCondition
     previous = getattr(state, field)
     blocked = cross_field_alternatives(query)
+    if field == "formats" and slots.paired_formats:
+        entries = [
+            (m, role)
+            for m, role in entries
+            if role not in _INCLUDE
+            or not slots.paired_formats.issuperset(m.values)
+        ]
     edits, missed = _file_member_roles(
         slots, field, entries, blocked, previous
     )
@@ -449,23 +456,16 @@ def _file_member_roles(slots, field, entries, blocked, previous):
     edits, missed = [], []
     withdrawn = file_polarities(query, field)[1] if field == "formats" else ()
     for mention, role in entries:
-        values = set(mention.values)
-        if (
-            field == "formats"
-            and role in _INCLUDE
-            and values <= slots.paired_formats
+        if role == "withdraw" and slots.format_withdrawals.issuperset(
+            mention.values
         ):
+            edits.append((mention.values, role))
             continue
         polarity = _file_member_polarity(query, mention, withdrawn)
-        canceled = role == "withdraw" and values <= slots.format_withdrawals
-        veto = (
-            None
-            if canceled
-            else _file_veto(
-                mention, role, polarity, optional, subjects, previous
-            )
+        veto = _file_veto(
+            mention, role, polarity, optional, subjects, previous
         )
-        if veto or blocked and not canceled and role in _FILE_EDITS:
+        if veto or blocked and role in _FILE_EDITS:
             missed.extend(_file_labels(mention, veto or role))
         elif role not in _FILE_EDITS and required.intersection(mention.values):
             missed.extend(_file_labels(mention, "include_only"))

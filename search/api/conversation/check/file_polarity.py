@@ -24,6 +24,7 @@ from ..file_grounding import (
     extension_filter_operand,
     file_evidence_text,
     format_evidence,
+    group_commands,
     literal_format_patch,
     names_extension,
     split_clauses,
@@ -103,13 +104,20 @@ _RESTRICTION_TAIL = re.compile(
 )
 _COMMAND = re.compile(
     r"(?:^|[,.!?;，。！？；]|\b(?:and|but|then)\b|但(?:是)?|[並并]且|然[後后])"
+    r"\s*(?:(?:from the (?:accepted|allowed|included) formats?\s+|"
+    r"[從从]?(?:可接受|允[許许]|包含)的格式[裡里中]\s*))?"
     r"\s*(?:(?:please|just|now|(?:can|could|would) you)\s+|"
     r"[請请幫帮先把]\s*)*$",
     re.I,
 )
+_DIRECT_END = re.compile(
+    r"^\s*(?:(?:files?|formats?|[檔档]案|文件|格式)\s*)?"
+    r"(?:$|[,.!?;，。！？；]|\b(?:and|but|or)\b|但|或|[吧了])",
+    re.I,
+)
 _RESTATES = re.compile(
-    r"(?:\b(?:only|just|use|keep|include|want)\s+(?:the\s+)?|"
-    r"(?:[只僅仅](?:要|用|限|收)?|保留|改[要用]|使用)\s*)$",
+    r"(?:\b(?:only|just|use|keep|retain|include|want)\s+(?:the\s+)?|"
+    r"(?:[只僅仅](?:要|用|限|收)?|保留|[維维]持|改[要用]|使用)\s*)$",
     re.I,
 )
 _OPTIONAL = re.compile(
@@ -137,6 +145,11 @@ def widening_format_members(query):
             return stated_formats(
                 " ".join(clauses[: index + 1])
             ) - stated_formats(" ".join(clauses[index + 1 :]))
+        if (
+            group_commands((clauses[index],), "formats").get("include")
+            == "keep"
+        ):
+            break
     return None
 
 
@@ -214,7 +227,7 @@ def file_polarities(query, field):
         ):
             withdrawn.update(values)
             negative.difference_update(values)
-        elif _RESTATES.search(before):
+        elif _RESTATES.search(before) or _KEEP_TAIL.match(after):
             withdrawn.difference_update(values)
             negative.difference_update(values)
     if field == "extensions":
@@ -233,7 +246,10 @@ def _scoped_withdrawal(cue, after):
         )
     if re.match(r"(?:instead|in place|no (?:longer|need))\b", cue[0], re.I):
         return True
-    return bool(_COMMAND.search(cue.string, 0, cue.start()))
+    return bool(
+        _COMMAND.search(cue.string, 0, cue.start())
+        and (_DIRECT_END.match(after) or _LIST.fullmatch(after))
+    )
 
 
 def _suffix_exclusions(text, tokens):
