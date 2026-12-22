@@ -102,30 +102,71 @@ def test_a_pair_is_listed_once_and_not_inside_one_file(repo, report):
     assert report(base) == (2, [])
 
 
-def test_a_change_of_every_function_gives_no_list(repo, report, monkeypatch):
-    monkeypatch.setattr(similar_functions, "MAX_CHANGED", 1)
-    base = repo.commit()
+def test_a_copy_is_new_also_if_the_original_stays(repo, report):
     repo.write("search/links.py", CHECK)
+    base = repo.commit()
+    repo.write("search/copy.py", CHECK)
+    repo.write("search/links.py", "# A comment\n" + CHECK)
+    count, (new, old) = report(base)
+    assert count == 1
+    assert re.fullmatch(r"search/copy\.py:1 is_dataset_link", new)
+    assert re.fullmatch(r"  1\.00  search/links\.py:2 is_dataset_link", old)
+
+
+def test_a_file_that_python_cannot_read_is_skipped(repo, report):
+    repo.write("search/links.py", CHECK)
+    repo.write("search/broken.py", "def broken(:\n")
+    base = repo.commit()
+    # Without a changed function, there is no need to read the other files.
+    repo.write("search/links.py", "# A comment\n" + CHECK)
+    assert report(base) == (0, [])
+    repo.write("search/also_broken.py", "\0")
+    (repo.root / "search/link.py").symlink_to("links.py")
     repo.write("search/pages.py", OTHER_WORDS)
-    assert report(base) == (2, [])
+    count, lines = report(base)
+    assert count == 1
+    assert len(lines) == 3
+    assert lines[-1] == "Skipped 3 files that Python can't read."
 
 
-def test_only_copied_code_can_fail_the_check(tmp_path):
+def test_other_signs_in_a_name_are_not_printed(repo, report):
+    repo.write("search/a\n::error::b.py", CHECK)
+    base = repo.commit()
+    repo.write("search/pages\u202e.py", OTHER_WORDS)
+    count, (new, old) = report(base)
+    assert count == 1
+    assert new == "a function with other signs"
+    assert re.fullmatch(r"  0\.\d\d  a function with other signs", old)
+
+
+@pytest.mark.parametrize(
+    ("copies", "similar", "status", "complete"),
+    [
+        ("exit 0", "exit 0", 0, True),
+        ("exit 0", "exit 1", 0, False),
+        ("exit 0", "exec sleep 5", 0, False),
+        ("exit 1", "exit 0", 1, True),
+    ],
+)
+def test_only_copied_code_can_fail_the_check(
+    tmp_path, copies, similar, status, complete
+):
     program = tmp_path / "python3"
+    program.write_text(
+        '#!/bin/sh\ncase "$*" in *duplication.py*)\n'
+        f"{copies} ;; *)\n{similar} ;; esac\n"
+    )
+    program.chmod(0o700)
     command = ci_job.manifest(ROOT)["duplication"]["command"]
-    for broken, status in (("similar_functions", 0), ("duplication.py", 1)):
-        program.write_text(
-            f'#!/bin/sh\n! expr "$*" : ".*{broken}" >/dev/null\n'
-        )
-        program.chmod(0o700)
-        result = subprocess.run(
-            ci_job.shell_argv(command, local=False),
-            env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert result.returncode == status
-        assert ("list of similar functions is missing" in result.stdout) is (
-            broken == "similar_functions"
-        )
+    assert "timeout 30 " in command
+    result = subprocess.run(
+        ci_job.shell_argv(
+            command.replace("timeout 30 ", "timeout 1 "), local=False
+        ),
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == status
+    assert ("similar functions is missing" in result.stdout) is not complete

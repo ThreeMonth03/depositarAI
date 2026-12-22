@@ -19,11 +19,13 @@ from __future__ import annotations
 import argparse
 import ast
 import math
+import os
 import re
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from scripts.ci import python_size
@@ -35,10 +37,10 @@ WORDS, STRUCTURE = 0.6, 0.4
 # look. A limit of 0.45 would add 15 pairs, and only four of those were.
 MIN_SIMILARITY = 0.5
 SHOWN = 3
-# Nobody reads the list of a rename that touches every function.
-MAX_CHANGED = 300
 # A test runner or a program calls these by name, and they look alike anyway.
 CALLED_BY_NAME = re.compile(r"main|test.*|setUp.*|tearDown.*")
+# Other names could start a GitHub command or imitate a line of the log.
+PLAIN = re.compile(r"[\w./-]+:\d+ \w+", re.ASCII)
 WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 Bags = list[Counter[object]]
 
@@ -49,14 +51,26 @@ class Function:
     node: python_size.Definition
 
     def __str__(self) -> str:
-        return f"{self.path}:{self.node.lineno} {self.node.name}"
+        text = f"{self.path}:{self.node.lineno} {self.node.name}"
+        return text if PLAIN.fullmatch(text) else "a function with other signs"
 
 
-def functions(path: str, source: str) -> Iterator[Function]:
-    for node in python_size.Definitions(path, source).nodes.values():
-        lines = (node.end_lineno or node.lineno) - node.lineno + 1
-        if lines >= MIN_LINES and not CALLED_BY_NAME.fullmatch(node.name):
-            yield Function(path, node)
+def functions(
+    paths: set[str], source: Callable[[str], str], skipped: set[str]
+) -> list[Function]:
+    """Collect the functions of all files that Python can read."""
+    found = []
+    for path in sorted(paths):
+        try:
+            nodes = python_size.Definitions(path, source(path)).nodes.values()
+        except (OSError, RecursionError, SyntaxError, ValueError):
+            skipped.add(path)
+            continue
+        for node in nodes:
+            lines = (node.end_lineno or node.lineno) - node.lineno + 1
+            if lines >= MIN_LINES and not CALLED_BY_NAME.fullmatch(node.name):
+                found.append(Function(path, node))
+    return found
 
 
 def syntax_nodes(function: Function) -> Iterator[ast.AST]:
@@ -126,27 +140,28 @@ def similarities(
     return dict(scores)
 
 
-def changed(repo: Path, base: str, everything: list[Function]) -> set[int]:
-    """Choose the functions that the base has nowhere in the changed files."""
-    names = python_size.git(
-        repo, "diff", "--name-only", "--no-renames", "-z", base, "--"
-    )
-    paths = set(names.decode().split("\0"))
-    before = {
-        ast.dump(function.node)
-        for path in paths & python_size.python_paths(repo, base)
-        for function in functions(
-            path, python_size.git(repo, "show", f"{base}:{path}").decode()
-        )
-    }
-    return {
-        index
-        for index, function in enumerate(everything)
-        if function.path in paths and ast.dump(function.node) not in before
-    }
+def new(now: list[Function], before: list[Function]) -> set[int]:
+    """Choose the functions that occur more often than before.
+
+    A moved function isn't new, but a copy is, also if the original stays.
+    """
+    old = [(function.path, ast.dump(function.node)) for function in before]
+    stayed, left = set(old), Counter(text for _, text in old)
+    chosen = set()
+    rows = [
+        ((function.path, ast.dump(function.node)), index)
+        for index, function in enumerate(now)
+    ]
+    # A function that stayed in its file counts before its copies.
+    for (_, text), index in sorted(rows, key=lambda row: row[0] not in stayed):
+        if left[text]:
+            left[text] -= 1
+        else:
+            chosen.add(index)
+    return chosen
 
 
-def report(everything: list[Function], chosen: set[int]) -> Iterator[str]:
+def pairs(everything: list[Function], chosen: set[int]) -> Iterator[str]:
     listed = set()
     for index, scores in sorted(similarities(everything, chosen).items()):
         function = everything[index]
@@ -157,12 +172,36 @@ def report(everything: list[Function], chosen: set[int]) -> Iterator[str]:
             if scores[other] >= MIN_SIMILARITY
             and everything[other].path != function.path
         ][:SHOWN]
-        new = [other for other in partners if {index, other} not in listed]
-        if new:
+        unlisted = [row for row in partners if {index, row} not in listed]
+        if unlisted:
             yield str(function)
-        for other in new:
+        for other in unlisted:
             listed.add(frozenset({index, other}))
             yield f"  {scores[other]:.2f}  {everything[other]}"
+
+
+def report(repo: Path, base: str) -> Iterator[str]:
+    diff = ("diff", "--name-only", "--no-renames", "-z", base, "--")
+    touched = set(os.fsdecode(python_size.git(repo, *diff)).split("\0"))
+    paths = python_size.python_paths(repo)
+    skipped: set[str] = set()
+
+    def old_source(path: str) -> str:
+        return python_size.git(repo, "show", f"{base}:{path}").decode()
+
+    source = partial(python_size.working_source, repo)
+    now = functions(paths & touched, source, skipped)
+    old_paths = python_size.python_paths(repo, base) & touched
+    chosen = new(now, functions(old_paths, old_source, skipped))
+    yield f"Similar functions: compared {len(chosen)} new or changed ones."
+    if chosen:
+        rest = functions(paths - touched, source, skipped)
+        lines = list(pairs(now + rest, chosen))
+        if lines:
+            yield "Must both of a pair change together? Then share the code."
+        yield from lines
+    if skipped:
+        yield f"Skipped {len(skipped)} files that Python can't read."
 
 
 def main() -> int:
@@ -170,20 +209,8 @@ def main() -> int:
     parser.add_argument("--base", required=True)
     repo = Path.cwd()
     base = python_size.comparison_base(repo, parser.parse_args().base)
-    everything = [
-        function
-        for path in sorted(python_size.python_paths(repo))
-        for function in functions(path, python_size.working_source(repo, path))
-    ]
-    chosen = changed(repo, base, everything)
-    print(f"Similar functions: compared {len(chosen)} new or changed ones.")
-    if len(chosen) > MAX_CHANGED:
-        print(f"No list, because these are more than {MAX_CHANGED}.")
-        return 0
-    lines = list(report(everything, chosen))
-    if lines:
-        print("Must both of a pair change together? Then share the code.")
-        print("\n".join(lines))
+    for line in report(repo, base):
+        print(line)
     return 0
 
 
