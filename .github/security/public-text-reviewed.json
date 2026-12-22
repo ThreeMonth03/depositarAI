@@ -1,11 +1,4 @@
 {
-  "Application and policy text uses colon-delimited metadata or time literals.": {
-    "search/api/conversation/file_grounding.py": {
-      "host_port": [
-        "474633b5fe593fba47332c3a77343d945c623e009d2cbb9c5c6a5f0e5f39e4f3"
-      ]
-    }
-  },
   "Build or data-source entries contain image tags, source identifiers or local development settings.": {
     "tests/support/generate-edge-tls-test-certs.sh": {
       "host_port": [
@@ -447,27 +440,11 @@
         "db7c6791aa27198ff1e98ce64ef707513e159e8201dcad115a4685d34083f85d"
       ]
     },
-    "tests/api/conversation/test_conversation_decisions.py": {
-      "host_port": [
-        "26ad5679cdd1aca598f3d1a0d183d29617ad78c07448b2401ee8c2a1289b7b45",
-        "d62b97b6bca32f59784e88dcbb69cecb44412b2cb24bba1a66d3323bc57833d2"
-      ]
-    },
-    "tests/api/conversation/test_conversation_extract.py": {
-      "host_port": [
-        "11496eb342f8584162c616165a4db2d039174c57a3495f3b35f76ea1b29c2ec1"
-      ]
-    },
     "tests/api/conversation/test_conversation_retrieval.py": {
       "host_port": [
         "0c23b3474d09b40c0e9eda0292deb9fc7184ec48470c3467f1171a2d90c9cc04",
         "1824e665c77081c1485df58ca8a2503f12c159730a2704488acedabfcfd3100d",
-        "1aa4a9a90e38151c3371eab96be6c11889086e7e408bc2ef9502c3b236de5460",
-        "2349d14a95d6bcb8343d2a31291acf4159bb0b0e80fa23330efd25ab3ee3b44f",
-        "3ca24b4470e3cdf1e2e30c9bd15207718594e2e67148d769baf0c5775968f837",
-        "42f4f2742915ba516646975ea5a5c83851e0fae7b99212d0d71f347a304e3676",
         "5ed80dbc0d24cddc6e0bb475bc2706a8ceeb285ed253248c9424db2b9d912933",
-        "69a03f318d0d742f1783fd47f549ece54aad57bdcebf2d95c5e59a3fdc6cc4bd",
         "74729f1a1d3f8c4ca295f5a2997b7aace0f7cad04bc95b60d00f2c2021519bef",
         "96f2a48e73c9a037eb2a9b6325a88021e7c38047f197a6fe6c40bdbf0c028b13",
         "d4d9fd2eb563364607071c3cf6973e688e749b221e0440d31638387341e4c11a",

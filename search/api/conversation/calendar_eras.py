@@ -8,22 +8,13 @@ from search.planning.predicates import date_bounds
 _DIGITS = {c: i for i, c in enumerate("零一二三四五六七八九")}
 _DIGITS.update({"〇": 0, "○": 0, "兩": 2, "两": 2})
 _NUMBER = r"(?:[0-9]{1,4}|[零〇○一二三四五六七八九十百千兩两元]{1,7})"
+NUMBER_WORD = r"[0-9一二兩两三四五六七八九十]+"
 _ROC = r"(?:中華民國|中华民国|民國|民国|R\.?O\.?C\.?)"
 _CE = r"(?:西元|公元|西曆|西历|國曆|国历|公曆|公历)"
 _SERIES_TITLE = re.compile(
     r"(?P<series>.+?)(?:[\s:：–—-]+|(?<=[\u3400-\u9fff]))"
     r"(?:(?P<era>民國|民国|西元|公元)\s*)?"
     r"(?P<year>[0-9]{2,4})\s*年(?:\s*(?P<month>[0-9]{1,2})\s*月)?"
-)
-_SERIES_FOLLOWUP = re.compile(
-    rf"(?:我(?:手上|目前)(?:有|是)\s*(?P<anchor>{_NUMBER})\s*年"
-    rf"\s*{_NUMBER}\s*月(?:份)?\s*的?\s*[,，]\s*)?"
-    r"(?:那(?:麼|么)?\s*)?(?:請問\s*|有(?:沒[有]?)?\s*|想要\s*)?"
-    rf"(?:(?P<year>{_NUMBER})\s*年|同年)"
-    rf"(?:\s*(?P<month>{_NUMBER})\s*月(?:份)?)?"
-    r"\s*(?:的\s*)?(?P<format>[A-Za-z]{2,8})?\s*"
-    r"(?:呢|[嗎吗])?\s*[?？。]?",
-    re.I,
 )
 # Inclusive civil bounds. Year precision intentionally accepts both era
 # names in a transition year.
@@ -35,10 +26,6 @@ _JAPANESE_ERAS = {
     "令和": (date(2019, 5, 1), date.max),
 }
 _ERA = rf"(?:{_ROC}|{_CE}|{'|'.join(_JAPANESE_ERAS)})"
-_INVALID_ERA_DATE = (
-    "日本年號或日期無效。請確認年號與年份，或直接輸入西元日期。"
-)
-_INVALID_CIVIL_DATE = "日期無效。請確認年月日，並註明民國或西元。"
 
 
 _FISCAL_YEAR_OFFSETS = {
@@ -88,16 +75,12 @@ def fiscal_year_offset(text):
     return _FISCAL_YEAR_OFFSETS.get("".join(text.split()))
 
 
-class InvalidEraDate(ValueError):
-    """A year or civil date outside the named Japanese era's bounds."""
-
-
 def _gregorian_year(year, era):
     if era in _JAPANESE_ERAS:
         first, last = _JAPANESE_ERAS[era]
         result = first.year + year - 1
         if not first.year <= result <= last.year:
-            raise InvalidEraDate
+            raise ValueError("year outside the era")
         return result
     if year < 1:
         raise ValueError("nonpositive year")
@@ -131,21 +114,6 @@ def series_title_period(title, roc_coverage):
     return match["series"].casefold(), era, period
 
 
-def series_followup(query):
-    """Read only follow-ups consisting of an issue date and optional format."""
-    match = _SERIES_FOLLOWUP.fullmatch(query)
-    if not match or not (year := match["year"] or match["anchor"]):
-        return None
-    try:
-        short = 0 < number(year) < 1000
-    except ValueError:
-        return None
-    if not short:
-        return None
-    month = f"{match['month']}月" if match["month"] else ""
-    return f"{year}年{month}", match["format"]
-
-
 def _civil_value(match, year):
     if value := match.groupdict().get("iso"):
         if "/" in value:
@@ -165,17 +133,10 @@ def _civil_value(match, year):
 
 
 def _checked_civil_value(match, era):
-    try:
-        value = _civil_value(
-            match, _gregorian_year(number(match["year"]), era)
-        )
-        low, high, precision = date_bounds(value)
-    except ValueError as error:
-        if era in _JAPANESE_ERAS:
-            raise InvalidEraDate from error
-        raise
+    value = _civil_value(match, _gregorian_year(number(match["year"]), era))
+    low, high, precision = date_bounds(value)
     if era in _JAPANESE_ERAS and precision != "year":
         first, last = _JAPANESE_ERAS[era]
         if high < first.toordinal() or low > last.toordinal():
-            raise InvalidEraDate
+            raise ValueError("date outside the era")
     return value

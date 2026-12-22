@@ -1,27 +1,17 @@
 """Extract spatial intent from the user's words and resolve pinned areas."""
 
-import os
 import re
 from functools import lru_cache
 
 from search.catalog import spatial
 from search.catalog.formats import EXTENSION_FORMATS
-from search.catalog.query import MAX_QUERY_CHARS
-from search.catalog.regions import current_place_code, lookup_query_place
+from search.catalog.regions import lookup_query_place
 from search.planning.conditions import FORMATS, is_area_preference
 
-from ..shared.stages import ConditionOutcome
 from . import cues, english_regions, place_names
 from . import notices as condition_notices
 from .calendar_eras import number
-from .check import ConditionResult
-from .condition_edits import ConditionEditRequest
-from .decisions import MAX_SHOWN_TITLE_CHARS, PlaceAnchor, ShownPlace
-from .file_grounding import _file_exclusion_evidence, _mask_file_edits
-from .notice_codes import coded
-from .notices import PlaceNotice as PlaceNotice
-from .notices import area_label as area_label
-from .notices import is_direction_omission
+from .file_grounding import _exclusion_clauses, _mask_spans
 
 DIRECTION_CONDITION = condition_notices.DIRECTION_CONDITION
 _DIRECTIONS = re.compile(cues.CHINESE_REGIONS)
@@ -59,10 +49,6 @@ _NEAR_BEFORE = re.compile(
     rf"(?<![^{_CLAUSE_SEPARATOR}])(?P<prefix>[^{_CLAUSE_SEPARATOR}]*)"
     rf"(?:{_NEAR})"
 )
-_ADJACENT_BEFORE = re.compile(
-    rf"(?P<prefix>[^{_CLAUSE_SEPARATOR}]*?)(?P<near>{_ADJACENT})"
-    rf"|[^{_CLAUSE_SEPARATOR}]++"
-)
 _NEAREST = re.compile(r"最近\s*的?")
 _NEAREST_FEATURE = re.compile(
     r"\s*(?:(?:[氣气]象|水文|雨量|水位|空[氣气]品[質质])?[測测]站"
@@ -76,15 +62,6 @@ _EN_NEAR = re.compile(
 _EN_NEAR_PLACE = re.compile(
     rf"\b(?:near|nearby|around)\s+({cues._ENGLISH_PLACE.pattern})",
     re.I,
-)
-_EN_DISTANCE_ANCHOR = re.compile(
-    rf"\b(?:near|nearby|around)\s+{cues._ENGLISH_PLACE.pattern}"
-    rf"|{cues._ENGLISH_PLACE.pattern}\s+nearby\b",
-    re.I,
-)
-_NAMED_FEATURE = re.compile(
-    r"[\u3400-\u9fff]{1,7}(?:市|縣|县|鎮|镇|鄉|乡|區|区|"
-    r"山|河|溪|湖|島|岛|灣|湾|港|站|橋|桥)(?:[上下]游)?"
 )
 _EN_NEAREST = re.compile(r"(?a:\bnearest\s+to)(?=\s)", re.I)
 _RELATIVE_LOCATION = re.compile(
@@ -117,13 +94,6 @@ _AREA_LIST_JOIN = re.compile(
     rf"{_AREA_LIST_CONJUNCTION}|[和跟與与及或/&])\s*",
     re.I,
 )
-_AREA_ITEM_END = re.compile(r"(?:[\s的]|[.!?。！？;；:：]|$)")
-
-_UNKNOWN_AREA = re.compile(
-    r"(?:[\u3400-\u9fff]{1,8}?[市縣县鄉乡鎮镇區区]"
-    r"|(?i:(?:[a-z][a-z-]+\s+){1,3}(?:city|county|district)\b))"
-)
-_UNRESOLVED_NAME = re.compile(r"[A-Z][a-z-]+(?=[.!?。！？]*$)")
 
 
 def _lon_lat(match):
@@ -152,16 +122,6 @@ def _radius(text):
         sign
         * (amount or 0)
         / (1000 if unit.lower() in {"公尺", "meter", "meters"} else 1)
-    )
-
-
-def invalid_coordinate_radius(text):
-    text = cues._TITLE_OR_QUOTE.sub(" ", text)
-    radius = _radius(text)
-    return (
-        radius is not None
-        and not spatial.valid_radius(radius)
-        and bool(_SEPARATE_AXES.search(text) or _COORDINATES.search(text))
     )
 
 
@@ -258,19 +218,6 @@ def _turn_place_names():
     )
 
 
-def _unexcluded_place_text(query):
-    text = _place_words(query)
-    name = _turn_place_names()
-    spans = [
-        match.span("x")
-        for pattern, _ in cues._PLACE_EXCLUSIONS
-        for match in pattern.finditer(text)
-        if match["x"]
-        and (name.search(match["x"]) or _UNKNOWN_AREA.search(match["x"]))
-    ]
-    return _mask_file_edits(text, ((span, True) for span in spans))
-
-
 def _place_words(text):
     names = _turn_place_names()
     text = place_names.mask_historical_places(
@@ -279,14 +226,14 @@ def _place_words(text):
     return place_names.mask_proper_names(text, names)
 
 
-def stated_places(query, *, include_excluded=False):
+def stated_places(query):
     """Read place names throughout the turn, with their possible area keys."""
     names = _turn_place_names()
     found = place_names.historical_mentions(
         cues._without_quoted_text(query), names
     )
-    read = _place_words if include_excluded else _unexcluded_place_text
-    for part in re.finditer(rf"[^{_CLAUSE_SEPARATOR}]+", text := read(query)):
+    text = _place_words(query)
+    for part in re.finditer(rf"[^{_CLAUSE_SEPARATOR}]+", text):
         for operand in _area_list_parts(part[0]):
             if not place_names.foreign_areas(operand):
                 found.update(_place_mentions(operand, text[part.end() :]))
@@ -339,41 +286,6 @@ def _nearest_as_nearby(text):
         if match and _english_admin(match[1]):
             return text[: cue.start()] + "near" + text[cue.end() :]
     return text
-
-
-def without_distance(text):
-    return cues.without_distance(_nearest_as_nearby(text))
-
-
-def distance_evidence(text):
-    """Recognize an expressed distance operand or a named nearby anchor."""
-    text = cues._TITLE_OR_QUOTE.sub(" ", _nearest_as_nearby(text))
-    for match in cues._SPATIAL_WORDING.finditer(text):
-        if re.search(r"\d", match[0]) or _RADIUS.search(match[0]):
-            return True
-    for match in _ADJACENT_BEFORE.finditer(text):
-        if match["near"] is None:
-            continue
-        anchor = _place_prefix(match["prefix"])
-        if _named_anchor(anchor) or (
-            match["near"] == "附近"
-            and re.fullmatch(r"[\u3400-\u9fff]{2,8}", anchor)
-            and _NAMED_PLACE.match(text, match.end())
-        ):
-            return True
-    if _EN_DISTANCE_ANCHOR.search(text):
-        return True
-    match = _EN_NEAR.search(text.rstrip(" .!?"))
-    return bool(match and _named_anchor(match[1]))
-
-
-def _named_anchor(name):
-    return bool(
-        _english_admin(name)
-        or _NAMED_PLACE.fullmatch(name)
-        or cues.stated_foreign_places(name) == (name,)
-        or _NAMED_FEATURE.fullmatch(name)
-    )
 
 
 def _foreign_qualifies_place(tail):
@@ -469,49 +381,6 @@ def _preferred_area(text):
     return None
 
 
-def filter_operand(text):
-    """Read a whole administrative place as a filter, without a subject."""
-    text = text.rstrip(" .!?。")
-    if key := english_regions.stated_region_key(text):
-        return key
-    codes, tail = _administrative_prefix(text)
-    if len(codes) == 1 and not tail.strip():
-        return f"county:{codes[0]}"
-    return None
-
-
-def ambiguous_area_operand(text):
-    """Whether the whole operand is a shared administrative place name."""
-    codes, tail = _administrative_prefix(text.rstrip(" .!?。"))
-    return len(codes) > 1 and not tail.strip()
-
-
-def _area_list_item(text, *, at_end):
-    text = text.strip().strip("()（）").strip()
-    if _EXCLUSION.search(text):
-        return None
-
-    def at_edge(match):
-        return match.end() == len(text) if at_end else match.start() == 0
-
-    explicit = next(
-        (m for m in _UNKNOWN_AREA.finditer(text) if at_edge(m)), None
-    )
-    if token := next((t for t in _place_tokens(text) if at_edge(t[0])), None):
-        match, options = token
-        if match[0].isascii() and explicit and explicit.end() > match.end():
-            return explicit[0], ()
-        if (
-            at_end
-            or match["town"]
-            or match[0].isascii()
-            or _AREA_ITEM_END.match(text, match.end())
-        ):
-            return match[0], options
-    match = explicit or _UNRESOLVED_NAME.match(text)
-    return (match[0], ()) if match else None
-
-
 @lru_cache(maxsize=1)
 def _names_with_joiners():
     names = {
@@ -532,127 +401,8 @@ def _area_list_parts(text):
     yield text[start:]
 
 
-def _listed_areas(query):
-    # A separator joins places only when both adjacent fragments name a place.
-    # Examine both sides so a search subject can surround the list.
-    text = _place_words(query)
-    parts = tuple(_area_list_parts(text))
-    runs, run = [], {}
-    preceding = None
-    for left, right in zip(parts, parts[1:]):
-        first = _area_list_item(left, at_end=True)
-        last = _area_list_item(right, at_end=False)
-        if not first or first != preceding:
-            runs.append(run)
-            run = {}
-        if first and last:
-            run.update((first, last))
-        preceding = last
-    return {
-        name: options
-        for group in (*runs, run)
-        if any(group.values()) or all(map(is_direction_omission, group))
-        for name, options in group.items()
-    }
-
-
-def area_list_operand(query):
-    """Recognize a list whose entire clause supplies area names."""
-    names = _listed_areas(query)
-    parts = tuple(_area_list_parts(query.rstrip(" .!?。！？")))
-    return len(parts) > 1 and all(part.strip() in names for part in parts)
-
-
-def _area_list_query(request):
-    query = request.query
-    parts = _CLAUSE_BREAK.split(query)
-    for index in range(len(parts) - 1, -1, -1):
-        if cues.topic_switch_target(parts[index].strip(), request.state.topic):
-            return ", ".join(parts[index:])
-    return query
-
-
-def _exact_list_area(areas, partial=False):
-    if any(len(options) != 1 for options in areas.values()):
-        return None
-    keys = {options[0] for options in areas.values()}
-    towns = set().union(*map(_area_codes, keys))
-    for key in (*sorted(keys), *(f"region:{r}" for r in spatial.regions())):
-        if _area_codes(key) == towns:
-            return _applied_area(key, "preference") if partial else key
-    return None
-
-
-def waives_area(query):
-    return place_names.waives_area(_place_words(query))
-
-
 def restricts_place(query, names):
     return place_names.restricts_place(_place_words(query), names)
-
-
-def listed_place(request, state, supported):
-    """Filter by a whole list, prefer part of one, or keep each name."""
-    query = _area_list_query(request)
-    if waives_area(query) or not (areas := _listed_areas(query)):
-        return None
-    if (found := cues.read(query)).value_question or found.places:
-        return None
-    words = {n: areas[n] for n in areas if not is_direction_omission(n)}
-    key = supported and _exact_list_area(
-        words, partial=words != areas or not restricts_place(query, words)
-    )
-    labels = [f"地區（{'、'.join(areas)}）"]
-    if key or not words:
-        state = state.with_place(key or None)
-        labels = sorted({*areas} - {*words})
-    else:
-        topic = state.topic.casefold()
-        missing = " ".join(n for n in words if n.casefold() not in topic)
-        state = with_keyword(state, missing).with_place(None)
-    omission = ConditionResult(
-        "place", ConditionOutcome.DROPPED_WITH_NOTICE, tuple(labels)
-    )
-    return state, omission if labels else None
-
-
-def ambiguous_keyword(
-    query: str, choices: tuple[str, ...] = ()
-) -> tuple[str, PlaceNotice]:
-    prefixed, tail = _administrative_prefix(query)
-    codes = tuple(dict.fromkeys(choices or prefixed))
-    if len(codes) < 2:
-        return "", PlaceNotice(condition_notices.omitted_notice(["附近地區"]))
-    labels = [spatial.area_name(code) for code in codes]
-    if shared := condition_notices.shared_town_notice(codes, labels):
-        name, notice = shared
-        return name, PlaceNotice(notice)
-    if set(codes).issubset(prefixed):
-        name = _administrative_text(query).removesuffix(tail).strip()
-        options = "、".join(dict.fromkeys(labels))
-    else:
-        name = os.path.commonprefix(labels)
-        options = "或".join(dict.fromkeys(labels))
-    return name, PlaceNotice(
-        coded(
-            "ambiguous_place",
-            f"{name or '地區'}可指{options}，可在地區選單指定。",
-            value=name,
-            options=list(dict.fromkeys(labels)),
-            count=len(set(labels)),
-        )
-    )
-
-
-def with_keyword(state, keyword):
-    if not keyword or keyword in state.topic:
-        return state
-    return state.model_copy(
-        update={
-            "topic": f"{keyword} {state.topic}"[:MAX_QUERY_CHARS].rstrip(),
-            "browse": False,
-        }
-    ).with_place(None)
 
 
 def relative_location(text):
@@ -663,74 +413,41 @@ def relative_location(text):
     return bool(match and not _place_prefix(match["prefix"]))
 
 
-def _anchor_codes(text, *, from_topic=False):
-    text = (
-        cues.without_independent_place_exclusion(
-            text, cues.excluded_places(text)
-        )
-        or text
-    )
+def _anchor_codes(text):
     text = _place_words(text)
-    if cues.stated_foreign_places(text):
-        return set()
     codes = _place_codes(text)
-    # A county inside a saved topic may only qualify an unresolved locality.
-    if not from_topic:
-        for place in cues._ENGLISH_PLACE.finditer(text):
-            codes.update(_english_admin(place[0]))
+    for place in cues._ENGLISH_PLACE.finditer(text):
+        codes.update(_english_admin(place[0]))
     return codes - {code[:5] for code in codes if len(code) == 8}
 
 
-def _relative_area(text, anchor, topic):
+def _relative_area(text):
     if _radius(text) is not None or cues.stated_foreign_places(text):
         return None
     codes = _anchor_codes(text)
-    if not codes:
-        kind, _, value = (anchor or "").partition(":")
-        if kind == "radius":
-            area = spatial.coordinate_area(*map(float, value.split(",")))
-            return area if area == anchor else None
-        if kind in {"near", "prefer", "county"}:
-            code = current_place_code(value)
-            return "near:" + code if code in spatial.areas() else None
-        codes = _anchor_codes(topic, from_topic=True)
     return "near:" + codes.pop() if len(codes) == 1 else None
 
 
-def resolve_area(text, pending=None, *, anchor=None, topic=""):
+def resolve_area(text):
+    """Return (area key, omission label, choices) for one message."""
     area, omitted, choices = _resolve_literal_area(text)
     if (
         relative_location(text)
         and not choices
         and (not area or is_area_preference(area))
     ):
-        relative = _relative_area(text, anchor, topic)
+        relative = _relative_area(text)
         return relative, None if relative else "附近或距離篩選", ()
-    if (area and not is_area_preference(area)) or omitted or not pending:
-        return area, omitted, choices
-    previous, _, options = _resolve_literal_area(pending)
-    if relative_location(pending) and not previous and not options:
-        codes = _english_admin(text)
-        if len(codes) == 1:
-            return "near:" + codes[0], None, ()
-    if options:
-        named = tuple(
-            code for code in _query_area_codes(text) if code in options
-        )
-        if len(named) == 1:
-            return "near:" + named[0], None, ()
-        return None, None, options
-    # A clarification about another condition keeps the literal area.
-    return area or previous, None, ()
+    return area, omitted, choices
 
 
 def _resolve_literal_area(text):
-    """Return (area key, omission label, choices) for one literal turn."""
     # Literal dataset titles may contain geographic wording.
     text = _place_words(text)
     # An exclusion can constrain a different clause, for example a format.
-    edits = tuple(_file_exclusion_evidence(text, "formats"))
-    text = _mask_file_edits(text, edits)
+    text = _mask_spans(
+        text, [edit.span() for edit in _exclusion_clauses(text)]
+    )
     clauses = re.split(r"([,，。！？?!;；])", text)
     text = "".join(
         " " if _EXCLUSION.search(clause) else clause for clause in clauses
@@ -767,51 +484,6 @@ def _nearby_area(text, word, broad):
     return None
 
 
-_AREA_UPDATE = re.compile(
-    r"(?:^|[，,。!?]\s*)(?:(?:那)?如果\s*)?"
-    r"(?:改(?:成|找|查|[為为])|[換换]成|放寬到)\s*(?:整個|全|隔壁一帶的)?"
-    r"(?P<place>[\u3400-\u9fff]{2,8})\s*(?=[,，。!?？]|$)"
-)
-_UPDATE_SUBJECT = re.compile(r"(?:如果)?(?:只)?想(?:看|找|查)\s*([^,，。]+)")
-_PLACE_TOPIC_PREFIX = re.compile(
-    r"^[\u3400-\u9fff]{1,7}[鄉鎮區市縣村里港站]\s+"
-)
-_WEB_VIEW = re.compile(
-    r"(?:網頁|网页|瀏覽器)(?:上|中)?(?:直接)?(?:看|開|浏览)"
-)
-
-
-def area_update(query, *, whole=False):
-    """Resolve a closed replacement clause without consuming the subject."""
-    find = _AREA_UPDATE.fullmatch if whole else _AREA_UPDATE.search
-    if match := find(query):
-        name = match["place"]
-        codes = _query_area_codes(name) or _query_area_codes(f"{name}鄉")
-    else:
-        name = cues.place_replacement_target(query) or ""
-        codes = _english_admin(name)
-    if len(codes) == 1:
-        return name, "prefer:" + codes[0]
-    return None
-
-
-def _without_leading_area(topic):
-    codes, tail = _administrative_prefix(topic)
-    return tail.lstrip(" 的") if codes else _PLACE_TOPIC_PREFIX.sub("", topic)
-
-
-def area_update_topic(query, previous, planned, update):
-    name, _ = update
-    if match := _UPDATE_SUBJECT.search(query):
-        return f"{name} {match[1].strip()}"
-    subject = _without_leading_area(
-        (planned or "").replace(name, "").strip()
-    ) or (_without_leading_area(previous) or previous)
-    if _WEB_VIEW.search(query) and "網頁" not in subject:
-        subject += " 網頁"
-    return f"{name} {subject}".strip()
-
-
 def supported_anchor(key):
     """Validate a previously resolved administrative or coordinate anchor."""
     if not key:
@@ -832,297 +504,3 @@ def supported_anchor(key):
     if kind in {"near", "county", "prefer"} and value in spatial.areas():
         return key
     return None
-
-
-def named_area(text, role):
-    """Resolve a selected place span using the catalog's geographic index."""
-    area, omission, choices = _resolve_literal_area(text)
-    if choices:
-        return None, choices
-    if area and not is_area_preference(area) and role != "preference":
-        return supported_anchor(area), ()
-    if area and is_area_preference(area) and role == "preference":
-        return supported_anchor(area), ()
-    if omission and distance_evidence(text):
-        return None, ()
-    codes = _anchor_codes(text)
-    if len(codes) != 1:
-        return None, tuple(sorted(codes))
-    kind = "prefer" if role == "preference" else "county"
-    return supported_anchor(f"{kind}:{codes.pop()}"), ()
-
-
-def shown_places(identifiers, metadata):
-    return [
-        ShownPlace(position=pos, title=title[:MAX_SHOWN_TITLE_CHARS], key=key)
-        for pos, identifier in enumerate(identifiers, 1)
-        if (row := metadata.get(identifier))
-        and (title := row.get("title"))
-        and (key := _record_anchor(row))
-    ]
-
-
-def _record_anchor(row):
-    extent = row.get("extent", {})
-    codes = extent.get("codes", ())
-    if extent.get("provenance") != "geometry" or len(codes) != 1:
-        return None
-    return supported_anchor("near:" + codes[0])
-
-
-def area_includes(outer, inner):
-    """Check broadening for existing executable place representations."""
-    if not outer or not inner or outer == inner:
-        return True
-    if outer.startswith("bbox:") or inner.startswith("bbox:"):
-        return False
-    if outer.startswith("radius:") and inner.startswith("radius:"):
-        center, _, radius = outer.rpartition(",")
-        origin, _, previous = inner.rpartition(",")
-        return center == origin and float(radius) >= float(previous)
-    return _area_codes(inner) <= _area_codes(outer)
-
-
-def _area_codes(key):
-    kind, _, area = key.partition(":")
-    if kind == "county":
-        return set(spatial.townships((area,)))
-    if kind in {"near", "region"}:
-        return set(spatial.area_definition(key)[1])
-    # An unmatched radius or preference is not equivalent to an empty area.
-    return {key}
-
-
-def manual_area(request, clears_all):
-    if request.map_area:
-        return request.map_area
-    if request.state.has_map_area and not clears_all(request.query):
-        return request.state.place
-    return None
-
-
-def _turn_area(request):
-    if request.state.topic and (update := area_update(request.query)):
-        return update[1], None, ()
-    area, omitted, choices = resolve_area(
-        request.query,
-        request.pending,
-        anchor=_prior_anchor(request.state),
-        topic=request.state.topic,
-    )
-    if (
-        area
-        and area.startswith("region:")
-        and not any(
-            area in keys
-            and place_names.positive_area_mention(request.query, name)
-            for name, keys in stated_places(request.query).items()
-        )
-    ):
-        area = None
-    return area, omitted, choices
-
-
-def missing_place_anchor(request, clears_all):
-    if manual_area(request, clears_all) or not relative_location(
-        request.query
-    ):
-        return False
-    area, _, choices = _turn_area(request)
-    return not (area or choices)
-
-
-def legacy_place(
-    request, state, response, supported, *, clears_all, unavailable
-):
-    if isinstance(request, ConditionEditRequest):
-        return request.apply_area(state), None
-    if area := manual_area(request, clears_all):
-        if not supported:
-            return response("unavailable", unavailable)
-        return state.with_place(area, source="map"), None
-    if state.browse and (browse := _browse_area(request.query, state)):
-        return browse
-    area, omitted, choices = _turn_area(request)
-    if not supported:
-        return state, omitted if is_direction_omission(omitted) else None
-    if state.has_map_area:
-        return state.with_place(None), None
-    return _literal_place_result(request, state, area, omitted, choices)
-
-
-def _standalone_areas(query):
-    return dict.fromkeys(
-        area
-        for clause in re.split(r"[,，、;；]", query)
-        if (area := filter_operand(clause.strip()))
-    )
-
-
-def _browse_area(query, state):
-    areas = _standalone_areas(query)
-    if not areas:
-        return None
-    if len(areas) == 1:
-        return state.with_place(next(iter(areas))), None
-    return None
-
-
-def _literal_place_result(request, state, area, omitted, choices):
-    if invalid_coordinate_radius(request.query):
-        return state.with_place(None), PlaceNotice(
-            coded("radius_out_of_range", "半徑超出範圍，未套用距離條件。")
-        )
-    keyword, notice = _ambiguous_turn_keyword(request.query, choices, area)
-    if choices or (keyword and not area):
-        state = with_keyword(state, keyword)
-        return state.with_place(None), notice
-    if area or omitted or cues.place_replacement_target(request.query):
-        state = state.with_place(area)
-    return state, omitted
-
-
-def _ambiguous_turn_keyword(query, choices, area):
-    keyword, notice = ambiguous_keyword(query, choices)
-    if keyword or area:
-        return keyword, notice
-    for part in re.split(r"[,，、;；]", query):
-        if ambiguous_area_operand(clause := part.strip()):
-            return ambiguous_keyword(clause)
-    return keyword, notice
-
-
-def _prior_anchor(state):
-    stored = state.place_anchor
-    return supported_anchor(stored.key if stored else state.place)
-
-
-def decided_place(plan, request, state, supported, *, keeps_condition):
-    if (
-        supported
-        and state.browse
-        and not request.state.has_search
-        and plan.decisions.place.operation in {"keep", "clear"}
-        and (result := _browse_area(request.query, state))
-    ):
-        return result
-    outcome = _apply_place_decision(
-        plan, request, state, supported, keeps_condition
-    )
-    if request.state.has_map_area:
-        return outcome
-    candidate, _ = outcome
-    if not (candidate.place or candidate.place_anchor):
-        _, omitted, _ = _turn_area(request)
-        if is_direction_omission(omitted):
-            return candidate, omitted
-    return outcome
-
-
-def _apply_place_decision(plan, request, state, supported, keeps_condition):
-    decision = plan.decisions.place
-    previous = request.state
-    prior = _prior_anchor(previous)
-    saved = previous.place_anchor
-    if saved is None and prior:
-        saved = PlaceAnchor(key=prior, source="committed_area")
-    if keeps_condition(plan, decision):
-        if not supported and previous.place:
-            return state.with_place(None, saved), decision.text
-        return state.with_place(
-            previous.place, saved, source=previous.place_source
-        ), None
-    if decision.operation in {"clear", "keep"}:
-        return state.with_place(None), None
-    if decision.reference == "named" and place_names.guards_operand(
-        request.query, decision.text, _turn_place_names()
-    ):
-        return state, None
-    role = _decision_area_role(request.query, decision)
-    outcome = _set_decided_place(
-        decision.model_copy(update={"role": role}),
-        state,
-        saved,
-        plan.place_evidence,
-        supported,
-    )
-    if decision.operation != "relax":
-        return outcome
-    candidate, omission = outcome
-    if isinstance(omission, PlaceNotice) or (
-        area_includes(candidate.place, previous.place) and not omission
-    ):
-        return outcome
-    return state.with_place(
-        previous.place, saved, source=previous.place_source
-    ), decision.text
-
-
-def _decided_place_operand(decision, saved, record):
-    area, choices = None, ()
-    if decision.reference == "previous" and saved:
-        area = saved.key
-        if area.startswith(("prefer:", "county:")) and decision.role == "area":
-            area = "near:" + area.split(":", 1)[1]
-    elif decision.reference == "record" and record:
-        area = record.key
-    elif decision.reference == "named":
-        area, choices = named_area(decision.text or "", decision.role)
-    return area, choices
-
-
-def _decision_area_role(query, decision):
-    return place_names.decided_area_role(
-        _unexcluded_place_text(query),
-        decision,
-        filter_operand(decision.text or ""),
-        distance_evidence(query) or relative_location(query),
-    )
-
-
-def _set_decided_place(decision, state, saved, record, supported):
-    area, choices = _decided_place_operand(decision, saved, record)
-    if (
-        choices
-        or decision.reference == "unresolved"
-        or (not area and decision.reference in {"previous", "record"})
-    ):
-        keyword, notice = _unresolved_place(
-            decision.text, state.topic, choices
-        )
-        return with_keyword(state.with_place(None), keyword), notice
-    anchor = (saved if decision.reference == "previous" else record) or (
-        PlaceAnchor(key=area, source="turn") if area else None
-    )
-    applied = (
-        _applied_area(area, decision.role) if supported and area else None
-    )
-    omitted = (
-        decision.text if not applied and decision.role != "anchor" else None
-    )
-    return state.with_place(applied, anchor), omitted
-
-
-def _unresolved_place(text, topic, choices):
-    keyword, notice = ambiguous_keyword(text or "", choices)
-    if (
-        not keyword
-        and text
-        and (
-            _turn_place_names().search(text)
-            or text.casefold() in topic.casefold()
-        )
-    ):
-        notice = PlaceNotice(condition_notices.omitted_notice([text]))
-    return keyword, notice
-
-
-def _applied_area(area, role):
-    if role == "anchor":
-        return None
-    if role == "preference":
-        kind, value = area.split(":", 1)
-        return (
-            f"prefer:{value}" if kind in {"county", "near", "prefer"} else None
-        )
-    return area

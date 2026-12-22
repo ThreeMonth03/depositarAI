@@ -2,46 +2,29 @@
 
 import re
 import unicodedata
-from datetime import date
-from typing import Literal
 
 from search.catalog.formats import EXTENSION_FORMATS, literal_extension
 from search.planning.conditions import (
-    ADDED_FORMATS,
     FORMAT_SPELLINGS,
     FORMATS,
 )
 
-from ..shared.dates import Interval
 from .calendar import calendar_text
 from .civil_dates import stated_civil_periods
-from .condition_edits import ConditionChoice
 from .file_edits import (
     FORMAT_ALIASES,
     FORMAT_FULL_NAMES,
     FORMAT_SPECIFIER,
-    MAX_FORMAT_VALUES,
     NEGATIVE_OPERATION,
     REPLACEMENT,
-    ConditionFormatEdit,
-    ConditionIncludeEdit,
-    ExtensionEdit,
-    ExtensionInclude,
-    ExtensionValues,
-    FormatConflict,
-    FormatEdit,
-    IncludeEdit,
-    canonical_format_edit,
     exclusion_pattern,
     format_word_values,
-    remove_excluded_inclusion,
     specifies_spreadsheet,
 )
-from .planner_models import TurnPlan
 from .time import literal_spec, relative_literals
 
 _MAX_FORMAT_TEXT_CHARS = 512
-_MAX_FORMAT_CANDIDATES = 32
+MAX_FORMAT_CANDIDATES = 32
 
 
 # A bare value is stated only in the list right after an extension word:
@@ -62,44 +45,6 @@ _EXTENSION_LIST = re.compile(
     rf"{_EXTENSION_WORD}(?P<link>{_EXTENSION_LINK})"
     rf"(?P<values>{_EXTENSION_VALUES})"
 )
-
-
-def stated_extension(value, text):
-    """Whether text states one canonical extension.
-
-    Dotted anywhere (".abc123", "monitoring.csv.gz"), or bare in the list
-    right after an extension word. Elsewhere a bare word may be a format
-    or topic, as in 「CSV 格式」. Model output alone never grounds one.
-    """
-    text = unicodedata.normalize("NFKC", text).casefold()
-    # Whole suffix only: "csv" is not stated by ".csv.gz" or ".csv2".
-    body = re.escape(value) + r"(?![a-z0-9]|\.[a-z0-9])"
-    if re.search(r"\." + body, text):
-        return True
-    return any(
-        value == item.removeprefix(".")
-        for listed in _EXTENSION_LIST.finditer(text)
-        for item in re.split(_LIST_SEPARATOR, listed["values"])
-    )
-
-
-def names_extension(text):
-    """Recognize a literal suffix or a labelled extension list."""
-    text = unicodedata.normalize("NFKC", text).casefold()
-    return bool(
-        _STANDALONE_SUFFIX.search(text) or _EXTENSION_LIST.search(text)
-    )
-
-
-def ungrounded_extensions(plan, state, texts):
-    """Check changed extension conditions against the user's wording."""
-    return _ungrounded_file_groups(
-        plan,
-        state.extensions,
-        texts,
-        "extensions",
-        stated_extension,
-    )
 
 
 def _format_tokens(names):
@@ -168,7 +113,6 @@ _OFFICE_WORD = (
     r"|(?:\bSPREADSHEETS?\b|[試试]算表)"
     r"|(?:可[編编][輯辑]的?\s*文件|\bEDITABLE\s+DOCUMENTS?\b)"
 )
-_OFFICE_FORMAT = re.compile(rf"(?<![a-z0-9.])(?:{_OFFICE_WORD})", re.I)
 # Singular and plural short names share the same trailing word boundary.
 _FORMAT_TOKEN = (
     rf"{_FULL_FORMAT_WORDS}s?+|{_SHORT_FORMAT_WORDS}s?+"
@@ -176,10 +120,6 @@ _FORMAT_TOKEN = (
 )
 _FORMAT_WORD = re.compile(
     rf"(?<![a-z0-9.])(?:{_FORMAT_TOKEN})(?![a-z0-9])", re.I
-)
-_FILE_CONDITION = re.compile(
-    rf"{_FORMAT_WORD.pattern}|{_DOTTED_SUFFIX}|副[檔档]名|\bextensions?\b",
-    re.IGNORECASE,
 )
 # Dotted canonical names still count against the candidate budget.
 _FORMAT_CANDIDATE = re.compile(
@@ -195,14 +135,9 @@ def _bounded_format_text(text):
     if len(text) > _MAX_FORMAT_TEXT_CHARS:
         return None
     for count, _ in enumerate(_FORMAT_CANDIDATE.finditer(text), 1):
-        if count > _MAX_FORMAT_CANDIDATES:
+        if count > MAX_FORMAT_CANDIDATES:
             return None
     return text
-
-
-def format_parse_within_budget(text):
-    """Check the format parser's input and candidate limits."""
-    return _bounded_format_text(text) is not None
 
 
 def stated_formats(text: str) -> set[str]:
@@ -242,144 +177,6 @@ def _format_evidence(text: str) -> tuple[set[str], set[str]]:
         for value in values
     }
     return stated, alternatives - stated
-
-
-def narrow_adjacent_format_inclusion(plan, state, texts):
-    """Remove alternatives authorized only by an adjacent family word."""
-    edit = plan.formats
-    if not isinstance(edit, FormatEdit) or not isinstance(
-        edit.include, IncludeEdit
-    ):
-        return None
-    _, alternatives = _format_evidence(texts[0])
-    values = [
-        value for value in edit.include.values if value not in alternatives
-    ]
-    if not values or values == edit.include.values:
-        return None
-    include = edit.include.model_copy(update={"values": values})
-    formats = edit.model_copy(update={"include": include})
-    narrowed = plan.model_copy(update={"formats": formats})
-    return None if ungrounded_formats(narrowed, state, texts) else narrowed
-
-
-def ungrounded_formats(plan, state, texts):
-    """Check both format groups against the stated and committed values."""
-    return _ungrounded_file_groups(
-        plan,
-        state.formats,
-        texts,
-        "formats",
-        lambda value, text: value in stated_formats(text),
-    )
-
-
-def _ungrounded_file_groups(plan, current, texts, field, stated):
-    edit = getattr(plan, field)
-    if isinstance(edit, str):
-        return False
-    commands = _group_commands(texts, field)
-    clearing = "clear" in commands.values()
-    for group, other in (("include", "exclude"), ("exclude", "include")):
-        planned = getattr(edit, group)
-        command = commands.get(group)
-        if command == "keep" or isinstance(planned, str):
-            continue
-        values = planned.values if group == "include" else planned
-        held = (
-            getattr(current, other)
-            if current and commands.get(other) == "keep"
-            else ()
-        )
-        committed = _committed_file_values(
-            current,
-            planned,
-            group,
-            values,
-            allow_subset=plan.action == "refine" and not clearing,
-        )
-        if command == "clear" or (clearing and not committed):
-            # Pending wording and old values cannot authorize a replacement.
-            if not _grounded_after_clear(
-                planned, group, texts[0], field, stated
-            ):
-                return True
-            continue
-        sources = tuple(_file_group_sources(texts, field, group))
-        if any(
-            _ungrounded_value(v, held, committed, sources, stated)
-            for v in values
-        ):
-            return True
-    return False
-
-
-def _grounded_after_clear(planned, group, text, field, stated):
-    if group == "include":
-        return _stated_inclusion_after_clear(planned, text, field)
-    sources = tuple(_file_group_sources((text,), field, group, strict=True))
-    return all(any(stated(v, source) for source in sources) for v in planned)
-
-
-def _stated_inclusion_after_clear(planned, text, field):
-    value_set = set(planned.values)
-    for clause in _file_group_sources((text,), field, "include"):
-        for part in _split_clauses(clause):
-            part = part.strip()
-            if field == "extensions":
-                if (
-                    _EXTENSION_LIST.fullmatch(part)
-                    and (len(value_set) == 1 or planned.mode == "any")
-                    and all(
-                        stated_extension(value, part) for value in value_set
-                    )
-                ):
-                    return True
-            elif _stated_format_inclusion(part, value_set, planned.mode):
-                return True
-    return False
-
-
-def _stated_format_inclusion(clause, values, mode):
-    edit = (
-        _required_format_replacement(clause)
-        or _format_addition(clause, None)
-        or _written_format_inclusion(clause)
-    )
-    if edit:
-        return set(edit["values"]) == values and (
-            len(values) == 1 or edit["mode"] == mode
-        )
-    return mode == "all" and required_together(clause) == values
-
-
-def _written_format_inclusion(clause):
-    match = _WRITTEN_FORMAT_INCLUDE.fullmatch(
-        _affirmative_format_text(clause).strip()
-    )
-    if match is None:
-        return None
-    return {
-        "mode": "all" if match["all"] else "any",
-        "values": sorted(stated_formats(match[0])),
-    }
-
-
-def _committed_file_values(current, planned, group, values, *, allow_subset):
-    if not current or (group == "include" and planned.mode != current.mode):
-        return ()
-    committed = getattr(current, group)
-    # A restatement has the same meaning even when the topic changes.
-    if allow_subset or set(values) == set(committed):
-        return committed
-    return ()
-
-
-def _ungrounded_value(value, held, committed, sources, stated):
-    return value in held or (
-        value not in committed
-        and not any(stated(value, text) for text in sources)
-    )
 
 
 def _stated_branch_times(text):
@@ -446,8 +243,8 @@ _FORMAT_DESCRIPTION = (
     r"files?|archives?|documents?|formats?|versions?)\b))?+"
 )
 _FORMAT_ITEM = rf"(?:{_FORMAT_WORD.pattern}){_FORMAT_DESCRIPTION}"
-_MORE_FORMATS = f"{{0,{_MAX_FORMAT_CANDIDATES - 1}}}"
-_MULTIPLE_FORMATS = f"{{1,{_MAX_FORMAT_CANDIDATES - 1}}}"
+_MORE_FORMATS = f"{{0,{MAX_FORMAT_CANDIDATES - 1}}}"
+_MULTIPLE_FORMATS = f"{{1,{MAX_FORMAT_CANDIDATES - 1}}}"
 _FORMAT_LIST = rf"{_FORMAT_ITEM}(?:{_FORMAT_AND}{_FORMAT_ITEM}){_MORE_FORMATS}"
 _FORMAT_CHOICE = rf"\s*+(?:{_OR.pattern})\s*+"
 _WRITTEN_FORMAT_INCLUDE = re.compile(
@@ -467,12 +264,6 @@ _REPLACE_FORMATS = re.compile(
     rf"(?P<any>{_FORMAT_ITEM}(?:{_FORMAT_CHOICE}{_FORMAT_ITEM}){_MORE_FORMATS}|"
     rf"(?P<joined>{_FORMAT_LIST}))"
     r"(?:\s*+(?:任一(?:即可|就好)?|都可(?:以)?))?)",
-    re.IGNORECASE,
-)
-_ADD_FORMATS = re.compile(
-    r"(?:(?P<required>(?:也|還|还)要有?)|(?:再|也|還|还)?\s*+(?:加上|加入)"
-    r"|(?:also\s+allow|add)\b)"
-    rf"\s*+{_FORMAT_LIST}",
     re.IGNORECASE,
 )
 _OTHER_KNOWN_FORMATS = {*EXTENSION_FORMATS.values(), "PARQUET"} - set(FORMATS)
@@ -566,59 +357,6 @@ def _replacement_match(text):
     return _REPLACE_FORMATS.fullmatch(edit) if edit else None
 
 
-_REPLACE_NAMED_FORMAT = re.compile(
-    rf"replace\s+{_FORMAT_ITEM}\s+with\s+(?P<value>{_FORMAT_ITEM})"
-    r"(?:\s+as\s+the\s+only\s+(?:file\s+)?format)?",
-    re.I,
-)
-_REMOVE_INCLUDED_FORMAT = re.compile(
-    rf"(?:從|从)?(?:可接受的|接受的)?(?:檔案)?格式(?:裡|內|中|清單)?"
-    rf"(?:拿掉|移除|去掉)\s*(?P<zh>{_FORMAT_ITEM})"
-    rf"|(?:remove|drop)\s+(?P<en>{_FORMAT_ITEM})\s+from\s+"
-    r"(?:the\s+)?(?:accepted|allowed|required|included)\s+(?:file\s+)?formats?",
-    re.I,
-)
-
-
-def _required_format_replacement(query, *, require_explicit_mode=False):
-    return _replacement_values(
-        _file_format_text(query), require_explicit_mode=require_explicit_mode
-    )
-
-
-def _replacement_values(text, *, require_explicit_mode=False):
-    text = text.rstrip(" .!?。")
-    if named := _REPLACE_NAMED_FORMAT.fullmatch(text):
-        return {
-            "mode": "any",
-            "values": sorted(stated_formats(named["value"])),
-        }
-    match = _REPLACE_FORMATS.fullmatch(text)
-    if match is None or (require_explicit_mode and match["joined"]):
-        return None
-    return {
-        "mode": "all" if match["all"] else "any",
-        "values": sorted(
-            stated_formats(match["all"] or match["any"] or match["joined"])
-        ),
-    }
-
-
-def format_replacement(query, *, allow_other_clauses=False):
-    """Read a stated format replacement with an explicit operand."""
-    if allow_other_clauses:
-        replacement, _ = _format_replacement_sources((query,))
-    else:
-        replacement = _required_format_replacement(
-            query, require_explicit_mode=True
-        )
-    if replacement and 0 < len(replacement["values"]) <= MAX_FORMAT_VALUES:
-        return ConditionFormatEdit(
-            include=ConditionIncludeEdit(**replacement), exclude="keep"
-        )
-    return None
-
-
 _DATE_BEFORE_FORMAT = re.compile(
     r"(?:的\s*)?(?:原[圖图]|原始[檔档]|[資资]料(?:集)?|影像|[檔档]案)?\s*"
     rf"[,;]?\s*(?P<edit>{_FORMAT_EDIT_PREFIX}(?:改|[換换]).+)"
@@ -635,52 +373,11 @@ _KEEP_FILE_GROUP = (
     r"沿用|保留|照[舊旧]|(?:維持|维持|保持)(?:\s*(?:原[樣样]|不[變变]))?"
     r"|不[變变]|同[樣样]|\b(?:keep|retain|same)\b"
 )
-_CLEAR_FILE_GROUP = r"不限(?:制)?|取消|清除|移除|解除|\b(?:clear|remove)\b"
 _TIME_SCOPE = (
     r"(?:(?:涵[蓋盖])?(?:日[期子]|時間|时间|年份|年代|期間|期间)"
     r"|涵[蓋盖]年|\b(?:coverage|dates?|time|years?)\b)"
 )
 _PREVIOUS_GROUP = r"(?:剛才|刚才|剛剛|刚刚|原本|原[來来]|先前|之前)的?"
-_FILE_GROUPS = ("include", "exclude")
-_CONDITION_JOIN = re.compile(
-    r"\s*(?:和|跟|與|与|及|以及|、|並且?|并且?|\band\b)\s*", re.I
-)
-
-
-def _file_group_command(scope):
-    # Match a complete clause. Merely discussing formats or quoting a command
-    # as part of a title does not authorize an edit to a committed group.
-    operation = rf"{_KEEP_FILE_GROUP}|{_CLEAR_FILE_GROUP}"
-    group = r"(?:包含|[必需]要|required|排除|exclude(?:d)?)"
-    return re.compile(
-        rf"\s*(?:[請请]\s*)?(?:(?:這|这)(?:次|回)\s*)?"
-        rf"(?:用|(?:use|for)\s+(?:the\s+)?)?"
-        rf"(?P<before>{operation})?\s*(?:(?:the|those)\s+|"
-        rf"{_PREVIOUS_GROUP}\s*)?"
-        rf"(?P<leading>{group})?\s*{scope}\s*"
-        rf"(?(leading)|(?P<trailing>{group})?)"
-        rf"\s*(?:限制|[條条]件|filters?)?\s*"
-        rf"(?:(?:都|皆|一律)?\s*(?P<after>{operation}))?\s*了?\s*",
-        re.I,
-    )
-
-
-_GROUP_COMMANDS = {
-    "formats": _file_group_command(_FORMAT_SCOPE),
-    "extensions": _file_group_command(_EXTENSION_WORD),
-    "time": _file_group_command(_TIME_SCOPE),
-}
-_ANY_FILE = {
-    field: re.compile(
-        rf"(?:(?:任何|各[種种])\s*{scope}\s*(?:都|也)?可(?:以)?|"
-        rf"\bany\s+{scope}\s*(?:will do|is fine)?)",
-        re.I,
-    )
-    for field, scope in (
-        ("formats", _FORMAT_SCOPE),
-        ("extensions", _EXTENSION_WORD),
-    )
-}
 
 
 def _dated_format_edit_text(head, tail):
@@ -691,12 +388,6 @@ def _dated_format_edit_text(head, tail):
     if match := _DATE_BEFORE_FORMAT.fullmatch(tail):
         return re.sub(r"^改(?![成為为])\s*", "改成 ", match["edit"])
     return None
-
-
-def dated_format_replacement(head, tail):
-    """Read an explicit format replacement attached to one civil date."""
-    edit = _dated_format_edit_text(head, tail)
-    return format_replacement(edit) if edit else None
 
 
 _CLAUSE_PARTS = re.compile(
@@ -716,243 +407,17 @@ def _split_clauses(text):
     yield text[start:]
 
 
-def _group_target(text):
-    for field, pattern in _GROUP_COMMANDS.items():
-        if match := pattern.fullmatch(text):
-            if match["before"] and match["after"]:
-                break
-            group = match["leading"] or match["trailing"]
-            groups = _FILE_GROUPS
-            if group:
-                groups = (
-                    ("exclude",)
-                    if re.match(r"排除|exclude", group, re.I)
-                    else ("include",)
-                )
-            verb = match["before"] or match["after"]
-            operation = None
-            if verb:
-                operation = (
-                    "keep"
-                    if re.fullmatch(_KEEP_FILE_GROUP, verb, re.I)
-                    else "clear"
-                )
-            return field, groups, operation
-    return None
-
-
-def _clause_group_commands(clause):
-    restated = re.fullmatch(
-        r"(.+?)\s*(?:跟|與|与)\s*(?:前次|上次|剛才|刚才)\s*(?:一致|相同)",
-        clause,
-    )
-    if restated:
-        clause = "保留" + restated[1]
-    parts = _CONDITION_JOIN.split(clause)
-    targets = [target for part in parts if (target := _group_target(part))]
-    operations = {op for _, _, op in targets if op}
-    # Share a verb only across a list of recognized condition targets.
-    shared = (
-        next(iter(operations))
-        if len(operations) == 1 and len(targets) == len(parts)
-        else None
-    )
-    for field, groups, operation in targets:
-        if operation or shared:
-            yield field, groups, operation or shared
-
-
-def _group_commands(texts, field):
-    commands = {}
-    for text in reversed(texts):
-        if (text := _bounded_format_text(text)) is None:
-            continue
-        for clause in _split_clauses(_QUOTED.sub("「」", text)):
-            clause = clause.strip(" .")
-            if field in _ANY_FILE and _ANY_FILE[field].fullmatch(clause):
-                commands.update(dict.fromkeys(_FILE_GROUPS, "clear"))
-            for target, groups, op in _clause_group_commands(clause):
-                if target == field:
-                    commands.update(dict.fromkeys(groups, op))
-    return commands
-
-
-def carries_time(query):
-    """Whether a complete current clause explicitly keeps coverage."""
-    return _group_commands((query,), "time") == dict.fromkeys(
-        _FILE_GROUPS, "keep"
-    )
-
-
-def carries_formats(query):
-    """Whether a complete current clause explicitly keeps file formats."""
-    return _group_commands((query,), "formats") == dict.fromkeys(
-        _FILE_GROUPS, "keep"
-    )
-
-
-def clears_files(query):
-    """Recognize a standalone file-filter cancellation."""
-    text = _bounded_format_text(query)
-    if not text:
-        return False
-    clause = text.strip(" .!?。")
-    if re.fullmatch(r"[檔档]案(?:格式)?\s*(?:[隨随]意|不拘)", clause):
-        return True
-    if any(pattern.fullmatch(clause) for pattern in _ANY_FILE.values()):
-        return True
-    target = _group_target(clause)
-    return bool(target and target[0] in _ANY_FILE and target[2] == "clear")
-
-
-def _mentions_extension_values(query):
-    text = query.casefold()
-    return bool(
-        _STANDALONE_SUFFIX.search(text) or _EXTENSION_LIST.search(text)
-    )
-
-
-_EXTENSION_TOKEN = "\0"
-_EXTENSION_TOKEN_LIST = (
-    rf"{_EXTENSION_TOKEN}(?:{_LIST_SEPARATOR}{_EXTENSION_TOKEN})*"
-    r"(?:\s*+[檔档]案?+)?+"
-)
-_EXTENSION_EXCLUSION_WORDING = exclusion_pattern(_EXTENSION_TOKEN_LIST)
-_EXCLUDED_LABEL_VALUE = re.compile(NEGATIVE_OPERATION, re.I)
-
-
-def _file_exclusion_evidence(text, field):
-    if field == "formats":
-        for edit in _exclusion_clauses(text):
-            yield (
-                edit.span(),
-                edit.lastgroup in {"add", "replace", "postposed"},
-            )
-        return
-    labelled = tuple(_EXTENSION_LIST.finditer(text))
-    operands, starts = _extension_operands(text, labelled)
-    for edit in _EXTENSION_EXCLUSION_WORDING.finditer(operands):
-        start, end = edit.span()
-        yield (
-            (starts.get(start, start), end),
-            edit.lastgroup in {"add", "replace", "postposed"},
-        )
-    for match in labelled:
-        if _EXCLUDED_LABEL_VALUE.search(match["link"]):
-            yield match.span(), True
-
-
-def _extension_operands(text, labelled):
-    # Keep offsets so the exclusion parser can return the original operands.
-    # It sees file tokens after the extension parser has read their syntax.
-    masked = _mask_file_edits(
-        text, ((match.span(), True) for match in labelled)
-    )
-    spans = [*labelled, *_STANDALONE_SUFFIX.finditer(masked)]
-    operands = list(text)
-    starts = {}
-    for match in spans:
-        start, end = match.span()
-        starts[end - 1] = start
-        operands[start:end] = [" "] * (end - start - 1) + [_EXTENSION_TOKEN]
-    return "".join(operands), starts
-
-
-def _file_group_sources(texts, field, group, *, strict=False):
-    """Use the parsed operands of file edits as evidence for each group."""
-    for text in texts:
-        text = _file_evidence_text(text, field)
-        edits = tuple(_file_exclusion_evidence(text, field))
-        if group == "include":
-            yield _mask_file_edits(text, edits)
-        else:
-            yield from (text[a:b] for (a, b), active in edits if active)
-            if not strict:
-                # The planner also recognizes exclusions phrased outside a
-                # complete explicit edit. Main accepts their stated values.
-                yield _mask_file_edits(text, edits)
-
-
 def _file_evidence_text(text, field):
     if field == "formats":
         return _EXTENSION_LIST.sub(" ", _file_format_text(text).casefold())
     return _QUOTED.sub(" ", unicodedata.normalize("NFKC", text).casefold())
 
 
-def _mask_file_edits(text, edits):
-    if not edits:
-        return text
+def _mask_spans(text, spans):
     masked = list(text)
-    for (start, end), _ in edits:
+    for start, end in spans:
         masked[start:end] = " " * (end - start)
     return "".join(masked)
-
-
-def checked_file_groups(plan, state, texts, field, *, affirmative_formats=()):
-    """Protect existing groups before applying the planner's file edits."""
-    current = getattr(state, field)
-    commands = _group_commands(texts, field)
-    if not (current or commands):
-        return plan
-    planned = getattr(plan, field)
-    edit: dict[str, object] = (
-        dict.fromkeys(_FILE_GROUPS, planned)
-        if isinstance(planned, str)
-        else planned.model_dump()
-    )
-    mentions = (
-        stated_formats if field == "formats" else (_mentions_extension_values)
-    )
-    for group in _FILE_GROUPS:
-        mentioned = (group == "include" and affirmative_formats) or any(
-            mentions(t) for t in _file_group_sources(texts, field, group)
-        )
-        edit[group] = _protected_file_group(
-            edit[group],
-            group,
-            current,
-            commands.get(group),
-            mentioned,
-            plan.action,
-        )
-    model = ConditionFormatEdit if field == "formats" else ExtensionEdit
-    return plan.model_copy(
-        update={field: canonical_format_edit(model.model_validate(edit))}
-    )
-
-
-def _protected_file_group(edit, group, current, command, mentioned, action):
-    if command == "clear":
-        return edit if mentioned and not isinstance(edit, str) else "clear"
-    if command != "keep":
-        if (
-            action == "refine"
-            and current
-            and (edit == "clear" or not mentioned)
-        ):
-            return "keep"
-        return edit
-    values = getattr(current, group) if current else ()
-    if not values:
-        return "keep"
-    return (
-        {"mode": current.mode, "values": values}
-        if group == "include"
-        else values
-    )
-
-
-def _format_addition(text, current):
-    match = _ADD_FORMATS.fullmatch(text.rstrip(" .!?。"))
-    if match is None:
-        return None
-    stated = stated_formats(match[0])
-    if not stated:
-        return None
-    existing = current.include if current else []
-    added = sorted(stated - set(existing))
-    mode = "all" if match["required"] else (current.mode if current else "any")
-    return {"mode": mode, "values": [*existing, *added]}
 
 
 def _exclusion_clauses(text):
@@ -960,62 +425,11 @@ def _exclusion_clauses(text):
     if _REPLACE_FORMATS.fullmatch(text.strip(" .!?。")):
         return
     text = _QUOTED.sub(lambda title: " " * len(title[0]), text)
-    text = _mask_file_edits(
-        text,
-        (
-            (match.span(), True)
-            for match in _EXTENSION_LIST.finditer(text.casefold())
-        ),
-    )
+    labelled = _EXTENSION_LIST.finditer(text.casefold())
+    text = _mask_spans(text, [match.span() for match in labelled])
     yield from _EXCLUSION_EDIT.finditer(text)
 
 
-def _affirmative_format_text(text, *, exclusions=None):
-    if exclusions is None:
-        exclusions = _exclusion_clauses(text)
-    return _mask_file_edits(text, ((edit.span(), True) for edit in exclusions))
-
-
-def _apply_exclusion_clauses(values, clauses):
-    for match in clauses:
-        action = match.lastgroup
-        names = sorted(stated_formats(match[action]))
-        if not names and action != "clear":
-            continue
-        if action in {"add", "postposed"}:
-            values = list(dict.fromkeys([*values, *names]))
-        elif action.startswith("remove"):
-            values = [value for value in values if value not in names]
-        else:
-            values = names
-    return values
-
-
-def stated_format_conditions(query):
-    """Read values still requested after explicit file group edits."""
-    bounded = _bounded_format_text(query)
-    if bounded is None:
-        return set()
-    text = _file_format_clause(bounded)
-    if replacement := _replacement_values(text):
-        return set(replacement["values"])
-    exclusions = tuple(_exclusion_clauses(text))
-    values = set(_apply_exclusion_clauses([], exclusions))
-    values.update(
-        stated_formats(_affirmative_format_text(text, exclusions=exclusions))
-    )
-    return values
-
-
-_NEW_FILE_WORD = re.compile(
-    rf"(?<![a-z0-9.])(?:PNG|DOCX|TIFF?|GEOTIFF?|GPKG|GEOPACKAGE"
-    rf"|SHAPEFILE|{_OFFICE_WORD}|{_FULL_FORMAT_WORDS})"
-    r"(?![a-z0-9])",
-    re.I,
-)
-_FORMAT_PREFERENCE = re.compile(
-    r"最好|優先|优先|有就|\b(?:preferably|ideally|if possible)\b", re.I
-)
 _OTHER_FORMAT_NAME = r"[A-Za-z][A-Za-z0-9]{1,15}"
 _OTHER_FORMAT = re.compile(
     rf"(?:(?:格式|file type|format)\s*"
@@ -1065,19 +479,6 @@ def _other_format_names(text):
             yield match[1].upper()
 
 
-def unsupported_format_only(query):
-    """Match an unsupported file edit that supplies no search target."""
-    text = _file_format_text(query).rstrip(" .!?。")
-    return bool(
-        (
-            _OTHER_FORMAT_CLAUSE.fullmatch(text)
-            or _OTHER_FORMAT.fullmatch(text)
-            or _NAMED_OTHER_FORMAT.fullmatch(text)
-        )
-        and omitted_file_formats(text)
-    )
-
-
 def omitted_file_formats(query):
     """Read named file requirements with no corresponding format filter."""
     text = _QUOTED.sub(" ", _file_format_text(query))
@@ -1094,502 +495,16 @@ def omitted_file_formats(query):
     return sorted(names)
 
 
-def names_recoverable_file_format(query):
-    text = _file_format_text(query)
-    return bool(
-        _OFFICE_FORMAT.search(_EXTENSION_LIST.sub(" ", text.casefold()))
-        or stated_formats(text).intersection(ADDED_FORMATS)
+def excludes_formats(query):
+    """Whether the text rejects a supported format."""
+    return any(
+        edit.lastgroup in {"add", "replace", "postposed"}
+        and stated_formats(edit[edit.lastgroup])
+        for edit in _exclusion_clauses(_file_format_text(query))
     )
 
 
-_FILE_DESCRIPTION = re.compile(
-    r"\b(?:an?|the|and|with|need|want|preferably|editable|files?|formats?|"
-    r"versions?|documents?|only|if available|for download)\b|可[編编][輯辑]|"
-    r"[檔档]案?|格式|版本?|的|有就[給给]我|有[嗎吗]?|[嗎吗]|只要|"
-    r"都可以|可下[載载]",
-    re.I,
-)
-# Request verbs, pronouns, politeness and generic file nouns. English uses
-# whole words. Chinese fillers are trimmed at the edges of residual text.
-_FILE_REQUEST_EN = re.compile(
-    r"\b(?:if (?:available|possible)|for download|search for|look for|"
-    r"i['’](?:d|m)|you['’]d|"
-    r"a|an|the|i|me|you|we|us|can|could|would|may|do|is|are|there|what|which|"
-    r"please|kindly|specifically|thanks|want|need|like|to|have|give|show|list|find|search|"
-    r"get|see|view|help|provide|download|available|all|any|some|only|and|"
-    r"or|of|in|on|with|as|about|for|regarding|"
-    r"every|files?|formats?|documents?|datasets?|data|records?|versions?)\b",
-    re.I,
-)
-_FILE_REQUEST_ZH = (
-    r"[請请][問问]|[請请]|麻[煩烦]|可不可以|能不能|是否|可以|能否|可否|"
-    r"有[沒没]有|有哪些|哪[些種种]|有什[麼么]|"
-    r"我?想[要看找拿]?|希望|我要|[給给]我看?|[幫帮]我|我|你|您|"
-    r"[謝谢][謝谢]|提供|[顯显]示|只?列出|"
-    r"查找|[尋寻]找|找|搜尋|搜索|查詢|查看|[關关][於于]|有[關关]|"
-    r"所有|全部|任[何一]|只要|都要|都可以|就好|就行|也行|"
-    r"下載|下载|"
-    r"有的[話话]|如果有|有就|一下|[這这][裡里]|[嗎吗呢吧]|的|和|[與与]|以及|或"
-)
-_FILE_REQUEST_NOUNS = (
-    r"[資资]料(?:集)?|[數数][據据](?:集)?|[檔档]案?|文件|格式|版本"
-)
-_FILE_REQUEST_HEAD = re.compile(
-    rf"^(?:{_FILE_REQUEST_ZH}|(?:{_FILE_REQUEST_NOUNS})(?=\s|$))"
-)
-_FILE_REQUEST_TAIL = re.compile(
-    rf"(?:{_FILE_REQUEST_ZH}|{_FILE_REQUEST_NOUNS})$"
-)
-_FILE_REQUEST_OPERAND = re.compile(
-    rf"{_QUOTED.pattern}|{_EXTENSION_LIST.pattern}|"
-    rf"{_STANDALONE_SUFFIX.pattern}|"
-    rf"{_FORMAT_WORD.pattern}|{_NAMED_OTHER_FORMAT.pattern}",
-    re.I,
-)
-
-
-def file_request_words(text: str) -> str:
-    """Remove generic request words and punctuation around file operands."""
-    text = _FILE_REQUEST_EN.sub(" ", text)
-    text = "".join(
-        " " if unicodedata.category(char).startswith("P") else char
-        for char in text
-    )
-    while True:
-        cleaned = _FILE_REQUEST_TAIL.sub("", text.strip())
-        if cleaned in {"有", "看"}:
-            return ""
-        cleaned = _FILE_REQUEST_HEAD.sub("", cleaned).strip()
-        if cleaned == text:
-            return cleaned
-        text = cleaned
-
-
-def file_request_residual(query):
-    """Return the topic left after the named file operands and filler."""
-    text = _file_format_text(query)
-    if unsupported_format_only(text):
-        return ""
-    omitted = omitted_file_formats(text)
-    if not (
-        stated_formats(text) or omitted or _mentions_extension_values(text)
-    ):
-        return None
-    text = _OTHER_FORMAT.sub(
-        lambda match: (
-            " "
-            if (match["after"] or match["before"]).upper() in omitted
-            else match[0]
-        ),
-        _affirmative_format_text(text),
-    )
-    remainder = _FILE_REQUEST_OPERAND.sub(
-        lambda match: match[0] if _QUOTED.fullmatch(match[0]) else "\0",
-        text,
-    )
-    return " ".join(
-        part
-        for span in remainder.split("\0")
-        if (part := file_request_words(span))
-    )
-
-
-def request_extension_operand(query, *, with_topic=False):
-    """Read suffix operands after removing generic request wording."""
-    text = _file_format_text(query).casefold()
-    if operand := extension_filter_operand(text):
-        return operand
-    if not with_topic and file_request_residual(query) != "":
-        return None
-    if stated_formats(text) or not _mentions_extension_values(text):
-        return None
-    operands = [
-        match["values"] or match[0]
-        for match in _FILE_REQUEST_OPERAND.finditer(text)
-        if match["values"] or _STANDALONE_SUFFIX.fullmatch(match[0])
-    ]
-    if not operands:
-        return None
-    values = [v for item in operands for v in re.split(_LIST_SEPARATOR, item)]
-    edits = tuple(_file_exclusion_evidence(text, "extensions"))
-    if not edits:
-        return values, False
-    evidence = " ".join(text[a:b] for (a, b), active in edits if active)
-    if all(stated_extension(value.lstrip("."), evidence) for value in values):
-        return values, True
-    return None
-
-
-def only_file_format(query):
-    """Recognize a file operand without a separate search subject."""
-    return bool(
-        _required_format_replacement(query)
-        or (
-            not _mentions_extension_values(query)
-            and file_request_residual(query) == ""
-        )
-    )
-
-
-def file_format_filter(query):
-    """Whether a clause is entirely a format requirement or exclusion."""
-    return bool(
-        only_file_format(query)
-        or unsupported_format_only(query)
-        or _EXCLUSION_EDIT.fullmatch(_file_format_text(query))
-    )
-
-
-def without_file_description(query):
-    """Keep the unhandled part of a clause that also names a file format."""
-    text = _file_format_text(query).strip()
-    if not (stated_formats(text) or omitted_file_formats(text)):
-        return query
-    text = _OTHER_FORMAT.sub(" ", _NAMED_OTHER_FORMAT.sub(" ", text))
-    text = _FORMAT_WORD.sub(" ", text)
-    return " ".join(_FILE_DESCRIPTION.sub(" ", text).split()).strip(
-        " ,。.!?;:以及與和"
-    )
-
-
-_NON_REQUIRED_FORMAT = re.compile(
-    r"(?:確認|看看|查一下)(?:是否|有沒有|有没有)|"
-    r"\b(?:check (?:if|whether)|do not require|don['’]t require|"
-    r"not required|optional|(?:documents?|files?) about)\b",
-    re.I,
-)
-
-
-def stated_format_operands(query):
-    """Read current format requirements and exclusions."""
-    clauses = _split_clauses(_file_format_text(query))
-    text = "".join(
-        _REPLACE_NAMED_FORMAT.sub(
-            r"\g<value>", _REMOVE_INCLUDED_FORMAT.sub(" ", clause)
-        )
-        for clause in clauses
-        if not _NON_REQUIRED_FORMAT.search(clause)
-    )
-    included = stated_format_edit(text, include_standard=True)
-    excluded = _apply_exclusion_clauses([], _exclusion_clauses(text))
-    return included, set(excluded)
-
-
-def stated_format_exclusions(query):
-    """Read supported exclusions requested by the latest wording."""
-    return _apply_exclusion_clauses(
-        [], _exclusion_clauses(_file_format_text(query))
-    )
-
-
-def stated_format_edit(query, *, include_standard=False):
-    text = _file_format_text(query)
-    parts = list(_split_clauses(text))
-    for index in range(0, len(parts), 2):
-        if _FORMAT_PREFERENCE.search(parts[index]):
-            parts[index] = ""
-    required = "".join(parts)
-    if not include_standard and not _NEW_FILE_WORD.search(required):
-        return None
-    values = stated_formats(_affirmative_format_text(required))
-    values.difference_update(
-        _apply_exclusion_clauses([], _exclusion_clauses(text))
-    )
-    if 0 < len(values) <= MAX_FORMAT_VALUES:
-        return {
-            "mode": "all" if required_together(query) == values else "any",
-            "values": sorted(values),
-        }
-    return None
-
-
-_REQUIRED_FORMAT = re.compile(
-    rf"^(?:find|list|browse|show(?: me)?)\s+{_FORMAT_LIST}\s+datasets?\b|"
-    rf"(?:\b(?:only|require|must (?:be|have))\s+|只[要收需]|須為|格式[為为])"
-    rf"\s*{_FORMAT_LIST}|{_FORMAT_LIST}\s+(?:files?\s+)?only\b|"
-    rf"\bin\s+(?:{_FORMAT_ITEM}\s+or\s+in\s+)*{_FORMAT_LIST}"
-    r"(?=\s*(?:format\b|[.!?,;]|$))",
-    re.I,
-)
-
-
-def required_format_edit(query):
-    """Read an affirmative file requirement independently of the topic."""
-    clauses = []
-    for clause in _split_clauses(
-        _affirmative_format_text(_file_format_text(query))
-    ):
-        clause = clause.strip()
-        if re.search(
-            r"\b(?:not\s+only|do not require|don['’]t require)\b|不只",
-            clause,
-            re.I,
-        ) or (_FORMAT_PREFERENCE.search(clause)):
-            continue
-        if only_file_format(clause):
-            clauses.append(clause)
-        elif match := _REQUIRED_FORMAT.search(clause):
-            clauses.append(match[0])
-    return stated_format_edit(",".join(clauses), include_standard=True)
-
-
-def _format_spellings(query):
-    mentioned = set(omitted_file_formats(query))
-    stated = stated_formats(query)
-    mentioned.update(stated.intersection(ADDED_FORMATS))
-    if _NEW_FILE_WORD.search(query):
-        mentioned.update(stated)
-    aliases = {
-        key.lower()
-        for key, name in FORMAT_ALIASES.items()
-        if name in mentioned
-    }
-    for name, spellings in (
-        ("XLSX", ("spreadsheet", "spreadsheets")),
-        ("MATLAB", ("mat",)),
-        ("R SCRIPT", ("r",)),
-        ("GEOTIFF", ("tiff", "tif")),
-    ):
-        if name in mentioned:
-            aliases.update(spellings)
-    return aliases | {v.lower() for v in mentioned}
-
-
-def discard_mistaken_format_extensions(plan, texts):
-    """Remove inferred suffixes while preserving literal extension operands."""
-    spellings = _format_spellings(texts[0])
-    edit = plan.extensions
-    evidence = tuple(_file_evidence_text(text, "extensions") for text in texts)
-
-    def retain(values: list[str]) -> list[str]:
-        return [
-            value
-            for value in values
-            if value not in spellings
-            or any(stated_extension(value, text) for text in evidence)
-        ]
-
-    include: ExtensionInclude | Literal["keep", "clear"] = edit.include
-    exclude: ExtensionValues | Literal["keep", "clear"] = edit.exclude
-    if not isinstance(include, str):
-        values = retain(include.values)
-        include = (
-            include.model_copy(update={"values": values}) if values else "keep"
-        )
-    if not isinstance(exclude, str):
-        exclude = retain(exclude) or "keep"
-    return plan.model_copy(
-        update={
-            "extensions": ExtensionEdit.model_validate(
-                {"include": include, "exclude": exclude}
-            )
-        }
-    )
-
-
-def _format_replacement_sources(texts):
-    latest, *pending = texts
-    if replacement := _required_format_replacement(latest):
-        return replacement, pending
-    parts = list(_split_clauses(unicodedata.normalize("NFKC", latest)))
-    for index in reversed(range(0, len(parts), 2)):
-        if replacement := _required_format_replacement(parts[index].strip()):
-            parts[index] = ""
-            return replacement, ["".join(parts), *pending]
-    return None, texts
-
-
-def _format_removal(text, current):
-    if current and current.include:
-        for clause in _split_clauses(_file_format_text(text)):
-            if match := _REMOVE_INCLUDED_FORMAT.fullmatch(clause.strip()):
-                values = stated_formats(match["zh"] or match["en"])
-                remaining = [
-                    value for value in current.include if value not in values
-                ]
-                return (
-                    {"mode": current.mode, "values": remaining}
-                    if remaining
-                    else "clear"
-                )
-    return None
-
-
-def checked_format_edit(plan, state, texts):
-    """Apply explicit group edits with the same limits as a planned edit."""
-    current = state.formats if plan.action == "refine" else None
-    put, exclusion_sources = (
-        _format_replacement_sources(texts)
-        if plan.action == "refine"
-        else (None, texts)
-    )
-    add = (
-        _format_removal(texts[0], current)
-        or _format_addition(texts[0], current)
-        if plan.action == "refine"
-        else None
-    )
-    exclusions = [
-        clause
-        for text in reversed(exclusion_sources)
-        for clause in _exclusion_clauses(text)
-    ]
-    commands = _group_commands(texts, "formats")
-    if commands.get("include") == "keep":
-        put = add = None
-    if commands.get("exclude") == "keep":
-        exclusions = []
-    if not (put or add or exclusions):
-        return plan
-
-    edit: dict[str, object] = (
-        {"include": plan.formats, "exclude": plan.formats}
-        if isinstance(plan.formats, str)
-        else plan.formats.model_dump()
-    )
-    if put or add:
-        edit["include"] = put or add
-        if not exclusions and "exclude" not in commands:
-            edit["exclude"] = "keep"
-    if exclusions:
-        values = (
-            current.exclude
-            if current and commands.get("exclude") != "clear"
-            else []
-        )
-        proposed = edit["exclude"]
-        if isinstance(proposed, list) and set(values) <= set(proposed):
-            values = proposed
-        excluded = _apply_exclusion_clauses(values, exclusions)
-        edit["exclude"] = excluded or "clear"
-        remove_excluded_inclusion(edit, current, excluded)
-    return _checked_format_groups(plan, edit)
-
-
-def literal_format_patch(clause, state):
-    """Read a complete supported format clause using the normal edit rules."""
-    text = _file_format_text(clause)
-    positive = _affirmative_format_text(text).strip()
-    inclusion = _written_format_inclusion(positive)
-    if not inclusion and _FORMAT_ITEM_RE.fullmatch(positive):
-        inclusion = stated_format_edit(positive, include_standard=True)
-    if not (
-        inclusion
-        or _required_format_replacement(text)
-        or _format_addition(text, state.formats)
-        or _format_removal(text, state.formats)
-        or any(_exclusion_clauses(text))
-        or _group_commands((clause,), "formats")
-    ):
-        return None
-    plan = TurnPlan(
-        action="refine",
-        topic=None,
-        time_op="keep",
-        time=None,
-        formats=(
-            FormatEdit.model_validate(
-                {"include": inclusion, "exclude": "keep"}
-            )
-            if inclusion
-            else "keep"
-        ),
-        reason="none",
-    )
-    plan = checked_file_groups(plan, state, (clause,), "formats")
-    checked = checked_format_edit(plan, state, (clause,))
-    if checked is None:
-        raise FormatConflict("format edit exceeds its limit")
-    return checked.formats
-
-
-def _checked_format_groups(plan, edit):
-    include = edit["include"]
-    exclude = edit["exclude"]
-    if (
-        isinstance(include, dict)
-        and len(include["values"]) > MAX_FORMAT_VALUES
-        or isinstance(exclude, list)
-        and len(exclude) > MAX_FORMAT_VALUES
-    ):
-        return None
-    return TurnPlan.model_validate({**plan.model_dump(), "formats": edit})
-
-
-def stated_format_mode(plan, texts):
-    """Require every listed format when the user's wording says so.
-
-    A small model may read 「要有 CSV 也要有 PDF」 as any one of them. Only
-    an edit listing exactly the formats such wording names changes, and
-    only its mode; any other edit, and wording that merely names formats,
-    stays as planned.
-    """
-    edit = plan.formats
-    if isinstance(edit, str) or isinstance(edit.include, str):
-        return plan
-    if _group_commands(texts, "formats").get("include") == "keep":
-        return plan
-    stated = frozenset().union(*map(required_together, texts))
-    if (
-        edit.include.mode == "all"
-        or len(stated) < 2
-        or set(edit.include.values) != stated
-    ):
-        return plan
-    formats = edit.model_dump()
-    formats["include"]["mode"] = "all"
-    return TurnPlan.model_validate({**plan.model_dump(), "formats": formats})
-
-
-_PAIR_JOIN = re.compile(
-    rf"{_OR.pattern}|以及|和|與|与|跟|、|\band\b", re.IGNORECASE
-)
-
-
-def _civil_bounds(start, end):
-    first, last = date.fromordinal(start), date.fromordinal(end)
-    if (first.month, first.day, last.month, last.day) == (1, 1, 12, 31):
-        return Interval(start=f"{first.year:04}", end=f"{last.year:04}")
-    return Interval(start=first.isoformat(), end=last.isoformat())
-
-
-def _condition_branch(text):
-    if any(_exclusion_clauses(_file_format_text(text))):
-        return None
-    periods, formats = stated_civil_periods(text), stated_formats(text)
-    if len(periods) != 1 or len(formats) != 1:
-        return None
-    ((start, end),) = periods
-    if start > end:
-        return None
-    return ConditionChoice.model_validate(
-        {"time": _civil_bounds(start, end), "format": formats.pop()}
-    )
-
-
-def paired_conditions(text):
-    """Only offer typed shortcuts when each branch supplies its own pair."""
-    branches = _PAIR_JOIN.split(unicodedata.normalize("NFKC", text))
-    if not 2 <= len(branches) <= MAX_FORMAT_VALUES:
-        return []
-    choices = [
-        choice for part in branches if (choice := _condition_branch(part))
-    ]
-    if len(choices) != len(branches):
-        return []
-    if len({choice.format for choice in choices}) < 2:
-        return []
-    if len({(choice.time.start, choice.time.end) for choice in choices}) < 2:
-        return []
-    return choices
-
-
-group_commands = _group_commands
-format_evidence = _format_evidence
 split_clauses = _split_clauses
-exclusion_clauses = _exclusion_clauses
-format_addition = _format_addition
-format_removal = _format_removal
 file_evidence_text = _file_evidence_text
 EXTENSION_LIST = _EXTENSION_LIST
 FORMAT_WORD = _FORMAT_WORD

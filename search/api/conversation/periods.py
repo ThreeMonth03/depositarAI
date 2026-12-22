@@ -18,10 +18,8 @@ from ..retrieval.schemas import ConditionCounts, Conditions, RetrievalResponse
 from ..shared.catalog import sealed_bundle, withdrawals
 from ..shared.dates import Interval
 from . import catalog_answers
-from .calendar_eras import number, series_title_period
-from .choice_grounding import NUMBER_WORD
+from .calendar_eras import series_title_period
 from .civil_dates import stated_civil_periods
-from .decisions import MAX_SHOWN_TITLE_CHARS, ShownPeriod
 from .time import month_shift
 
 
@@ -39,18 +37,6 @@ def _period(metadata):
         return Interval(start=start, end=end, role="record_period")
     except ValueError:
         return None
-
-
-def shown_periods(identifiers, metadata):
-    return [
-        ShownPeriod(
-            position=pos, title=title[:MAX_SHOWN_TITLE_CHARS], period=period
-        )
-        for pos, key in enumerate(identifiers, 1)
-        if (row := metadata.get(key))
-        and (title := row.get("title"))
-        and (period := _period(row)) is not None
-    ]
 
 
 def _date_spellings(value):
@@ -71,35 +57,6 @@ _ADJACENT = re.compile(
     r"(?P<following>preceding|following)\b",
     re.IGNORECASE,
 )
-_RANK = re.compile(
-    rf"第\s*(?P<han>{NUMBER_WORD})\s*(?:[筆笔景]|[個个份]?(?:結果|结果|資料集))"
-    r"|\b(?P<ordinal>first|second|third|fourth|fifth|\d+(?:st|nd|rd|th))"
-    r"\s+(?:displayed\s+)?(?:card|record|result|dataset|scene)\b"
-    r"|\b(?:card|record|result|dataset)\s*(?:#|number\s+)?\s*(?P<rank>\d+)\b",
-    re.IGNORECASE,
-)
-_COMPARE = re.compile(
-    r"並[列排]|并[列排]|一起|[對对]照|比[較较]"
-    r"|\b(?:compare|side by side|both|alongside)\b",
-    re.IGNORECASE,
-)
-_RECORD_REFERENCE = re.compile(
-    r"(?:[這这那該该此](?:一)?[期筆笔景份]|[它牠]的|同[軌轨]|同一(?:系列|筆|笔))"
-    r"|\b(?:this|that|same|shown|displayed)\s+"
-    r"(?:series|orbit|record|dataset|card|scene|edition)\b"
-    r"|\b(?:its|of it)\b",
-    re.IGNORECASE,
-)
-_SHORT_REQUEST = re.compile(
-    r"[\s.!?。！？]*"
-    r"(?:(?:請|请)?(?:幫我|帮我)?(?:把|給我|找|查|看)?\s*"
-    r"(?:也)?(?:找出來|找出来|查一下|看一下|找找|呢|吧)?"
-    r"|(?:please\s+)?(?:(?:show|find|give|look up)\s+)?"
-    r"(?:me\s+)?(?:the\s*)?)"
-    r"[\s.!?。！？]*",
-    re.IGNORECASE,
-)
-_ORDINALS = ("first", "second", "third", "fourth", "fifth")
 _EDITION = re.compile(
     r"第\s*(\d+)\s*[期版屆届]|\b(?:edition|issue)[ ._-]*(\d+)\b", re.I
 )
@@ -121,62 +78,7 @@ def adjacent_request(query):
     unit = (match["unit"] or match["kind"] or "").lower()
     if unit in {"筆", "笔"} and not re.search(r"期|同軌|同轨|一景", query):
         return None
-    return offset, unit, bool(_COMPARE.search(query))
-
-
-def _rank(match):
-    if ordinal := match["ordinal"]:
-        ordinal = ordinal.lower()
-        return (
-            _ORDINALS.index(ordinal) + 1
-            if ordinal in _ORDINALS
-            else int(ordinal[:-2])
-        )
-    try:
-        return number(match["han"] or match["rank"])
-    except ValueError:
-        return 0
-
-
-def _named_ranks(query, records):
-    text = query.casefold()
-    return {
-        row.rank
-        for row in records
-        if row.title and row.title.casefold() in text
-    }
-
-
-def refers_to_shown(query, records):
-    """Distinguish a record follow-up from a new time-qualified topic."""
-    return (
-        _RANK.search(query)
-        or _named_ranks(query, records)
-        or _RECORD_REFERENCE.search(query)
-        or _SHORT_REQUEST.fullmatch(_ADJACENT.sub("", query).strip())
-    )
-
-
-def adjacent_record(query, records, focused_rank, planned_rank, current_topic):
-    """Use an explicit shown reference before implicit planner context."""
-    ranks = {_rank(match) for match in _RANK.finditer(query)}
-    ranks.update(_named_ranks(query, records))
-    if not ranks:
-        if focused_rank:
-            ranks = {focused_rank}
-        else:
-            ranks = {
-                row.rank
-                for row in records
-                if row.title.casefold() == current_topic.casefold()
-            }
-    if not ranks:
-        ranks = {planned_rank}
-        if ranks == {None} and len(records) == 1:
-            return records[0]
-    if len(ranks) == 1:
-        return next((row for row in records if row.rank in ranks), None)
-    return None
+    return offset, unit
 
 
 def _resource_interval(row):
@@ -349,8 +251,8 @@ def _record_cadence(anchor, dated, named, metadata, shown):
     return 12, 0
 
 
-def adjacent_period(query, resources, metadata, shown, offset, unit):
-    """Return the verified anchor, target dates, and matching W5 citations."""
+def adjacent_resources(query, resources, metadata, shown, offset, unit):
+    """Return the files of the adjacent period with their citations."""
     named = catalog_answers._named_resource(query, resources)
     dated = [
         (row, evidence)
@@ -365,12 +267,12 @@ def adjacent_period(query, resources, metadata, shown, offset, unit):
         or unit in {"edition", "issue", "version", "版", "版本", "屆", "届"}
     ):
         if tagged := _adjacent_editions(resources, named, offset):
-            return anchor, None, tagged
+            return tagged
     if anchor is None:
-        return None, None, []
+        return []
     cadence = _record_cadence(anchor, dated, named_period, metadata, shown)
     target = _adjacent_interval(anchor, cadence, offset, year)
-    return anchor, target, _matching_resources(target, dated, named_period)
+    return _matching_resources(target, dated, named_period)
 
 
 def _matching_resources(target, dated, named):
@@ -392,20 +294,6 @@ def _covers_period(bounds, low, high, coverage):
     )
 
 
-def period_topic(title, anchor):
-    """Remove a verified date from a record title for a series search."""
-    for value in dict.fromkeys((anchor.start, anchor.end)):
-        for token in sorted(_date_spellings(value), key=len, reverse=True):
-            if match := re.search(rf"(?<!\d){re.escape(token)}(?!\d)", title):
-                prefix, suffix = title[: match.start()], title[match.end() :]
-                subject = (
-                    f"{prefix.strip(' _-/')} {suffix.strip(' _-/')}".strip()
-                )
-                if any(char.isalpha() for char in subject):
-                    return subject
-    return title
-
-
 def _series_key(metadata, period):
     if not metadata.get("publisher") or period.start != period.end:
         return None
@@ -425,59 +313,6 @@ def _series_key(metadata, period):
     if not signature or len(signature) < 4:
         return None
     return metadata["publisher"], prefix, suffix
-
-
-def _neighbor(anchor, period, direction, metadata, excluded):
-    family = _series_key(anchor, period)
-    if family is None:
-        return None
-    low, high = period.compile()
-    found = []
-    for key, row in metadata.items():
-        if key in excluded or row["publisher"] != anchor["publisher"]:
-            continue
-        other = _period(row)
-        if other is None or period.precision != other.precision:
-            continue
-        first, last = other.compile()
-        order = last if direction == -1 and last < low else None
-        if direction == 1 and first > high:
-            order = -first
-        if order is not None and _series_key(row, other) == family:
-            found.append((order, key, other))
-    if not found:
-        return None
-    found.sort(reverse=True)
-    if len(found) > 1 and found[0][0] == found[1][0]:
-        return None
-    _, key, selected = found[0]
-    return key, selected
-
-
-def _select(side, identifiers, metadata, excluded):
-    if side.position > len(identifiers):
-        return None
-    key = identifiers[side.position - 1]
-    if key in excluded or key not in metadata:
-        return None
-    row = metadata[key]
-    if (period := _period(row)) is None:
-        return None
-    if not side.offset:
-        return key, period
-    return _neighbor(row, period, side.offset, metadata, excluded)
-
-
-def resolve_periods(sides, identifiers, metadata, excluded):
-    candidates = [
-        _select(side, identifiers, metadata, excluded) for side in sides
-    ]
-    selected = [item for item in candidates if item is not None]
-    if len(selected) != len(candidates):
-        return None
-    if len({key for key, _ in selected}) != len(selected):
-        return None
-    return selected
 
 
 def _condition_parts(key, row, conditions, area_ids):

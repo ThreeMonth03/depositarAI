@@ -1,33 +1,19 @@
 """Parse month and range wording and construct civil intervals."""
 
 import re
-from datetime import date
 
 from search.planning.predicates import date_bounds
 
 from .calendar_cache import _memoize_for_turn
-from .calendar_eras import _NUMBER, number
 from .calendar_masking import (
     DATE_CLAUSE,
     without_quoted_titles,
     without_titles,
 )
 from .civil_dates import (
-    _COMPACT_MONTH_RANGE,
     _COVERAGE_LINK,
-    _DATE,
-    _RANGE_LINK,
-    _SEASONS,
-    _SHARED_YEAR_MONTH,
-    _YEAR_PART,
-    _dated_iso,
     _linked_date_pairs,
-    _normalize_civil_matches,
     _stated_range_bounds,
-    date_edit_text,
-    stated_coverage_dates,
-    stated_month_ranges,
-    stated_years,
 )
 
 
@@ -47,13 +33,6 @@ def range_text(start, end):
     if len(start) == len(end) == 4:
         return f"{start}～{end} 年"
     return f"{_date_text(start)}～{_date_text(end)}"
-
-
-def reversed_range_message(start, end):
-    """Ask whether the user meant start～end; both are checked dates."""
-    return (
-        f"要搜尋 {range_text(start, end)}嗎？請回覆「是」，或輸入另一段期間。"
-    )
 
 
 def excluded_range_label(bounds):
@@ -107,9 +86,12 @@ def excludes_period(before, after):
         flags=re.I,
     )[-1]
     after = _RANGE_TAIL_JOIN.split(after, maxsplit=1)[0]
+    # 2022年除了台北以外 excludes the place.
+    other = re.search(r"除了|\b(?:except|other than)\b", after, re.I)
     return bool(
         _RANGE_EXCLUSION_PREFIX.search(before)
-        or _RANGE_EXCLUSION_SUFFIX.search(after)
+        or not other
+        and _RANGE_EXCLUSION_SUFFIX.search(after)
     )
 
 
@@ -170,23 +152,6 @@ def coverage_bound(before, after):
         return True, year_end
     if prefix and prefix["lower"]:
         return False, False
-    return None
-
-
-def excluded_open_bound(query):
-    """Read an explicitly excluded one-ended civil period outside titles."""
-    text = without_quoted_titles(without_titles(query))
-    dates = list(stated_coverage_dates(text))
-    if len(dates) != 1:
-        return None
-    ((match, _),) = dates
-    before, after = text[: match.start()], text[match.end() :]
-    prefix, suffix = open_bound_parts(before, after)
-    if suffix:
-        after = after[suffix.end() :]
-    if (bound := suffix or prefix) and excludes_period(before, after):
-        _, (value,), _ = _normalize_civil_matches(text, (match,))
-        return (None, value) if upper_bound(bound) else (value, None)
     return None
 
 
@@ -338,124 +303,3 @@ PERIOD_REPLACEMENT = (
     rf"(?:(?:it|(?:the\s+)?{_PERIOD_EDIT_NAME})"
     r"\s+)?to"
 )
-_PERIOD_EDIT_PREFIX = re.compile(
-    rf"^(?:{PERIOD_REPLACEMENT}\s+)?"
-    rf"(?:(?:the\s+)?{_PERIOD_EDIT_NAME}\s+)?"
-    r"(?:(?:從|从)\s*|from\s+)?"
-    r"(?:(?:期間|期间|時間|时间|日期)\s*)?"
-    r"(?:(?:改[成為为]|限(?:定|於|于)?)\s*)?"
-    r"(?:(?:同一?年|[該该那]一?年)\s*)?",
-    re.I,
-)
-_PERIOD_EDIT_SUFFIX = re.compile(
-    r"\s*(?:的?\s*[資资]料(?:集)?|\b(?:data|datasets?))$", re.I
-)
-
-
-def _period_edit_text(query):
-    text = _PERIOD_EDIT_PREFIX.sub("", date_edit_text(query), count=1)
-    return _PERIOD_EDIT_SUFFIX.sub("", text).strip()
-
-
-_MONTH_EDIT_RANGE = re.compile(
-    rf"(?P<first>{_NUMBER})\s*月(?:份)?{_SHARED_YEAR_MONTH.pattern}"
-)
-
-
-_SEASON = re.compile(
-    r"([春夏秋冬])(?:天|季)?|(spring|summer|autumn|fall|winter)", re.I
-)
-_SEASON_LINK = re.compile(
-    rf"{_RANGE_LINK.pattern}|\s*\b(?:to|through|until)\b\s*", re.I
-)
-
-
-def _season_months(text):
-    if season := _SEASON.fullmatch(text):
-        return _SEASONS[(season[1] or season[2]).lower()]
-    part = _YEAR_PART.fullmatch(text)
-    if part and not part["half"]:
-        first = 3 * number(part["quarter"] or part["quarter_code"]) - 2
-        return first, first + 2
-    return None
-
-
-def _season_edit(text, year):
-    if (match := _DATE.match(text)) and (
-        match["year"] or not _dated_iso(match)
-    ):
-        years = stated_years(text)
-        if len(years) == 1:
-            year = f"{years[0][1]:04d}"
-            text = text[match.end() :].strip()
-    parts = _SEASON_LINK.split(text)
-    if len(parts) != 2:
-        return None
-    start, end = map(_season_months, parts)
-    if start is None or end is None:
-        return None
-    first, last = start[0], end[1]
-    if first > start[1] or end[0] > last:
-        return ()
-    return _month_edit_bounds(year, first, last)
-
-
-def _month_edit_bounds(year, first, last):
-    if year and 1 <= first <= last <= 12:
-        return f"{year}-{first:02d}", f"{year}-{last:02d}"
-    return ()
-
-
-def month_or_season_edit(
-    text: str, year: str | None
-) -> tuple[str, str] | tuple[()] | None:
-    """Match a complete month or season operand in a coverage edit."""
-    if ranges := stated_month_ranges(text):
-        first = _DATE.match(text)
-        if (
-            len(ranges) == 1
-            and first
-            and (
-                _SHARED_YEAR_MONTH.fullmatch(text, first.end())
-                or _COMPACT_MONTH_RANGE.fullmatch(text, first.end())
-            )
-        ):
-            start, end = ranges.pop()
-            return (
-                date.fromordinal(start).isoformat()[:7],
-                date.fromordinal(end).isoformat()[:7],
-            )
-    if match := _MONTH_EDIT_RANGE.fullmatch(text):
-        if not match["day"]:
-            return _month_edit_bounds(
-                year, number(match["first"]), number(match["month"])
-            )
-    if match := _ENGLISH_MONTH_RANGE.fullmatch(text):
-        if not (match["first_year"] or match["last_year"]):
-            return _month_edit_bounds(
-                year,
-                _ENGLISH_MONTHS[match["first"].lower()],
-                _ENGLISH_MONTHS[match["last"].lower()],
-            )
-    return _season_edit(text, year)
-
-
-def covering_range(time, added):
-    """The one range covering the current interval and an added period.
-
-    An open end of the current interval stays open.
-    """
-    start, end = time.start, time.end
-    if start is not None and date_bounds(added[0])[0] < date_bounds(start)[0]:
-        start = added[0]
-    if end is not None and date_bounds(added[1])[1] > date_bounds(end)[1]:
-        end = added[1]
-    return start, end
-
-
-def period_touches(time, added):
-    """Include overlap and adjacency at the dates' stated precision."""
-    low, high = date_bounds(added[0])[0], date_bounds(added[1])[1]
-    return (time.end is None or low <= date_bounds(time.end)[1] + 1) and (
-        time.start is None or high >= date_bounds(time.start)[0] - 1
-    )
