@@ -101,7 +101,6 @@ def _identity(value):
         "production_revision",
         "catalog_manifest_sha256",
         "bundle_id",
-        "request_policy_sha256",
         "model_manifest_sha256",
         "resident_models",
         "gpu_compute_sha256",
@@ -124,7 +123,6 @@ def _identity(value):
     for name in (
         "catalog_manifest_sha256",
         "bundle_id",
-        "request_policy_sha256",
         "model_manifest_sha256",
         "gpu_compute_sha256",
     ):

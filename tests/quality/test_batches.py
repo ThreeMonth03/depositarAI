@@ -32,7 +32,6 @@ def fixture_identity():
         "active_backend_revision": "6" * 40,
         "catalog_manifest_sha256": "b" * 64,
         "bundle_id": "1" * 64,
-        "request_policy_sha256": "e" * 64,
         "model_manifest_sha256": "f" * 64,
         "resident_models": [
             {
@@ -506,7 +505,6 @@ class BatchAggregationTests(unittest.TestCase):
             ("control_epoch", 2),
             ("active_backend_revision", "7" * 40),
             ("bundle_id", "6" * 64),
-            ("request_policy_sha256", "6" * 64),
             ("model_manifest_sha256", "6" * 64),
             ("candidate_runtime", {"start_identity_sha256": "6" * 64}),
             ("resident_models", [{"role": "scope", "digest": "6" * 64}]),
@@ -532,7 +530,6 @@ class BatchAggregationTests(unittest.TestCase):
         for key in (
             "candidate_revision",
             "catalog_manifest_sha256",
-            "request_policy_sha256",
             "provider_anchor_sha256",
             "control_roles_sha256",
             "active_backend_revision",

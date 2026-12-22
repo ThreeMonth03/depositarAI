@@ -33,7 +33,7 @@ check-search-quality \
 
 每個 case 建立新 session，依序送出各輪，最後清除 session。查詢失敗時保存原始
 失敗結果，尚未執行的輪次留缺；不要悄悄重試或把後續輪次往前遞補。跨版本比較
-使用相同計畫摘要、catalog manifest、模型及 request policy，並另外保留來源版本。
+使用相同計畫摘要、catalog manifest 及模型，並另外保留來源版本。
 人工判讀後可以修正不合理的預期，但須更換計畫摘要、重跑兩邊，不能只修改一邊。
 更新現行案例檔後，既有擷取仍須搭配當時保存的計畫；新的計畫摘要需要重新擷取。
 不能改寫舊擷取中的 `expected`，將原有結果套到修正後的預期。
@@ -68,7 +68,7 @@ check-search-batches \
 digest；詳細報告含 case、卡片與來源身分，寫入指定的 `0600` 檔案，勿提交 Git。
 
 工具核對檔案 bytes／SHA256、實際 query／expected、outcomes 計數、來源／catalog／
-模型／policy 的完整身分，以及回應的 revision／manifest。預設採第一份身分已驗證
+模型的完整身分，以及回應的 revision／manifest。預設採第一份身分已驗證
 的收據作為 baseline；也可用 `--baseline "$private_dir/identity.json"` 明確指定完整身分。
 摘要與私有檔案權限無法證明收據作者身分；仍須由受控擷取流程保存證據。
 

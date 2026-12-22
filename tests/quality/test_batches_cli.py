@@ -177,7 +177,7 @@ class BatchCLITests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual("passed", summary["status"])
         self.output = self.root / "mismatched-baseline.json"
-        baseline["request_policy_sha256"] = "9" * 64
+        baseline["model_manifest_sha256"] = "9" * 64
         self.write(baselinefile, baseline)
         self.rejected(extra=("--baseline", str(baselinefile)))
         self.assertFalse(self.output.exists())
