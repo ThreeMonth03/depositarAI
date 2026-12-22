@@ -51,18 +51,26 @@ _RANGE_TAIL_JOIN = re.compile(
 )
 _RANGE_EXCLUSION_PREFIX = re.compile(
     r"\b(?:exclud(?:e|es|ing)|except|omit(?:ting)?|skip(?:ping)?|without|"
+    r"ignor(?:e|ing)|never|nothing(?!\s+(?:but|before|after)\b)|"
     r"(?:leave|leaving|filter|filtering|rule)\s+out|remove|drop|avoid|outside|"
     r"(?:do not|don['’]t|not(?!\s+(?:before|after)\b))(?!\s+only\b))\b"
     r"|排除|剔除|略[過过]|跳[過过]|排掉|避[開开]|不要(?!只)|不[計计]|"
-    r"不(?:含|包括|包含|納入|收錄|列入|需要|用|必)|[無无毋][需須须]",
+    r"不(?:含|包括|包含|納入|收錄|列入|需要|用|必)|[無无毋][需須须]"
+    r"|扣[掉除]|忽略|[沒没]有?要(?!求)"
+    # These negate the date only directly before it.
+    r"|(?<!是)(?:不(?:是|想)?\s*(?:[看找查]|搜[尋寻索])|不是|非)\s*$"
+    r"|\b(?:no|(?:apart|aside)\s+from"
+    r"|no\s+(?:data(?:sets?)?|records?|results?)\s+(?:from|in|between|of|for))"
+    r"(?:\s+the)?\s*$",
     re.I,
 )
 _RANGE_EXCLUSION_SUFFIX = re.compile(
     r"\b(?:excluded|omitted|skipped|(?:left|filtered)\s+out|"
     r"not\s+(?:be\s+)?(?:included|counted|needed|wanted|covered)|"
     r"(?:leave|keep)\s+(?:it|(?:that|this|the)\s+(?:period|range))\s+out)\b"
-    r"|以外|之外|除外|(?:排除|剔除|略[過过]|跳[過过]|避[開开]|"
-    r"不要(?!只)|不[計计]|"
+    r"|(?:is|are)(?:n['’]t|\s+not)\s+(?:what|the\s+ones?)\b[^,;]*"
+    r"|以外|之外|除外|(?:(?:排除|剔除)掉?|[去拿扣]掉|略[過过]|跳[過过]|避[開开]|"
+    r"不要(?!只)|不需要|不[計计]|"
     r"不(?:含|包括|包含|(?:用|必|需要)?(?:納入|收錄|列入|計入))"
     r"|(?:無須|無需)納入)\s*[吧呢]?\s*$",
     re.I,

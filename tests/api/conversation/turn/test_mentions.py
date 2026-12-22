@@ -604,6 +604,51 @@ def test_a_direction_without_an_end_is_left_to_the_planner(query):
     assert (values, cue) == (("2019", "2019"), "unclear_bound")
 
 
+@pytest.mark.parametrize("period", ["2010-2015", "2019"])
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "別給我{}的雨量",
+        "除了{}都可以",
+        "雨量，不是{}的",
+        "雨量，扣掉{}",
+        "我不想看{}的",
+        "我沒有要{}的雨量",
+        "雨量，{}的我不需要",
+        "雨量，{}的拿掉",
+        "anything but {}",
+        "nothing from {}",
+        "no data from {}",
+        "apart from {}",
+        "{} is not what I want",
+    ],
+)
+def test_a_negated_period_cannot_be_applied(wording, period):
+    dates = [item for item in read(wording.format(period)) if item[2]]
+    assert [item[3] for item in dates] == ["exclude"]
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "是不是{}的",
+        "有沒有{}的雨量",
+        "為什麼沒有{}的",
+        "差不多{}",
+        "不過{}也行",
+        "不要 PDF，{}",
+        "無障礙設施 {}",
+        "不動產交易 {}",
+        "把{}的也算進去",
+        "nothing but {}",
+        "no PDF, {}",
+    ],
+)
+def test_a_negation_of_something_else_leaves_the_period(wording):
+    dates = [i for i in read(wording.format("2010-2015")) if i[0] == "time"]
+    assert [item[3] for item in dates] == [""]
+
+
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])
 def test_reading_a_repeated_word_takes_linear_time(phrase):
     def read(length):
