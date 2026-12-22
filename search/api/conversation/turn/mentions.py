@@ -28,6 +28,7 @@ from ..civil_dates import (
     lunar_date_text,
     stated_years,
 )
+from ..condition_edits import MAX_CONDITION_YEAR, MIN_CONDITION_YEAR
 from ..file_grounding import (
     cross_field_alternatives,
     required_together,
@@ -130,8 +131,7 @@ MAX_MENTIONS = 12
 _QUOTED_VALUE = re.compile(r"\s*[「『“\"][^」』”\"]{1,16}[」』”\"]")
 # A distance or a coordinate, and not only 附近.
 _MEASURED = re.compile(r"\d|公[里尺]|km|met(?:er|re)|mile", re.I)
-# An earlier number is often an age, as in 千年神木.
-_YEARS = range(1700, 2101)
+_YEARS = range(MIN_CONDITION_YEAR, MAX_CONDITION_YEAR + 1)
 
 
 @dataclass(frozen=True)

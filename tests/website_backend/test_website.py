@@ -366,7 +366,7 @@ class PublicReplyTests(unittest.TestCase):
                 {"id": "b" * 64, "label": "2024", "revision": "internal"}
             ],
             "formats": ["CSV"],
-            "min_year": 1900,
+            "min_year": 1700,
             "max_year": 2100,
             "max_formats": 4,
         }

@@ -322,7 +322,7 @@ condition IDs if committed. If confirmed uncommitted, the client can
 resubmit the original attempt.
 
 - Time uses `group: "time"` and the fields `start_year` and `end_year`.
-  Years are integers from 1900 to 2100. One endpoint may be `null`. When set,
+  Years are integers from 1700 to 2100. One endpoint may be `null`. When set,
   the start and end use January 1 and December 31 of their respective years.
   An edit modifies the existing time condition if present.
 - Formats use `group: "formats_include"` or `"formats_exclude"` and

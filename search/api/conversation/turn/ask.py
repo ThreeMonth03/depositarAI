@@ -18,11 +18,29 @@ from ..notices import area_label, period_label
 from ..wire_types import SearchState
 from .mentions import MAX_MENTIONS, Mention, numbered
 from .roles import KINDS, SEARCH_KINDS, allowed_roles
+from .wording import is_connecting
 
 MAX_TOPIC_CHARS = 256
 MAX_SHOWN_RECORDS = 20
 MAX_TITLE_CHARS = 128
 _WORD = re.compile(r"[a-z0-9]+|[^\W\d_a-z]")
+_JOIN = r"\s*(?:以及|[和與与及跟或、/&]|\b(?:and|or)\b)\s*"
+_PART_BEFORE = re.compile(
+    r"(?:^|[,.;:!?。])\s*(?:(?:please|find|show|get|give|search|look(?:ing)?"
+    r"|for|me|i|want|need|list)\s+|[請请找想要查搜尋寻看]|[幫帮給给]?我)*"
+    rf"(?P<part>[^,.;:!?。]{{2,40}}?){_JOIN}$",
+    re.I,
+)
+_PART_AFTER = re.compile(
+    rf"{_JOIN}(?P<part>[^,.;:!?。]{{2,40}}?)(?:\s*的?\s*(?:資料集?|资料集?"
+    r"|數據|数据|[檔档]案?)|\s+(?:data(?:sets?)?|files?|records?))?"
+    r"\s*[嗎吗呢]?\s*(?:[,.;:!?。]|$)",
+    re.I,
+)
+# A clause with its own subject or a refusal is no part of the topic.
+_NO_PART = re.compile(
+    r"[我你不沒没無无別别]|\b(?:i|you|no|not|without)\b", re.I
+)
 _JSON_TYPES = {
     "object": dict,
     "string": str,
@@ -267,9 +285,36 @@ def read_reply(
             _words(raw["topic"]), _words(*given), _words(*shown.values())
         ):
             raise ValueError("the topic is not in the message")
+        if raw["kind"] in SEARCH_KINDS:
+            raw["topic"] = _with_both_parts(raw["topic"], query, mentions)
         conditions = _words(*(mention.text for mention in mentions))
         raw["kind"] = _kind(raw, state.topic, query, conditions)
     return Reply(**raw)
+
+
+def _with_both_parts(topic, query, mentions):
+    """Add the part that the planner left out of 河川水質與地下水水質."""
+    query = unicodedata.normalize("NFKC", query)
+    start = query.casefold().find(topic.casefold())
+    if start < 0:
+        return topic
+    whole = start, end = start, start + len(topic)
+    before = _PART_BEFORE.search(query[:start])
+    after = _PART_AFTER.match(query[end:])
+    if before and _is_subject(before["part"], mentions):
+        start = before.start("part")
+    if after and _is_subject(after["part"], mentions):
+        end += after.end("part")
+    if (start, end) == whole:
+        return topic
+    return checked_query(query[start:end][:MAX_TOPIC_CHARS])
+
+
+def _is_subject(part, mentions):
+    """Whether the words name something, and not only a condition."""
+    for mention in mentions:
+        part = part.replace(mention.text, " ", 1)
+    return not (is_connecting(part) or _NO_PART.search(part))
 
 
 def _kind(raw, subject, query, conditions):

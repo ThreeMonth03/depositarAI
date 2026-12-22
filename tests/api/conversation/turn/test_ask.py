@@ -407,6 +407,41 @@ def test_message_bounds_the_shown_titles():
     assert max(next(enums(record["anyOf"][1]))) == 20
 
 
+@pytest.mark.parametrize(
+    ("query", "topic", "searched"),
+    [
+        ("潮間帶貝類與底棲魚類", "潮間帶貝類", "潮間帶貝類與底棲魚類"),
+        ("找潮間帶貝類和底棲魚類的資料", "底棲魚類", "潮間帶貝類和底棲魚類"),
+        ("2020 年的夜市與廟會", "廟會", "2020 年的夜市與廟會"),
+        (
+            "Find ferry routes and harbour traffic data",
+            "harbour traffic",
+            ("ferry routes and harbour traffic"),
+        ),
+        (
+            "bridge inspections or tunnel leaks, as CSV",
+            "bridge inspections",
+            ("bridge inspections or tunnel leaks"),
+        ),
+        # Both parts are there, or the other one is no subject.
+        ("夜市與廟會", "夜市與廟會", "夜市與廟會"),
+        ("夜市與廟會", "夜市 廟會", "夜市 廟會"),
+        ("夜市和 CSV", "夜市", "夜市"),
+        ("夜市和我家附近無關", "夜市", "夜市"),
+        ("2020 年和 2021 年夜市", "夜市", "夜市"),
+        ("ferry routes and only CSV", "ferry routes", "ferry routes"),
+        ("rivers, not lakes and ponds", "rivers", "rivers"),
+    ],
+)
+def test_the_topic_has_both_parts_of_the_subject(query, topic, searched):
+    mentions = read_mentions(query, CLOCK)
+    roles = {str(n): "unsure" for n in range(1, len(mentions) + 1)}
+    raw = {"kind": "new_search", "roles": roles, "topic": topic}
+    text = json.dumps(raw, ensure_ascii=False)
+    reply = read_reply(text, query, SearchState(), mentions, {})
+    assert reply.topic == searched
+
+
 def test_a_second_try_says_what_was_wrong():
     planner = Mock(spec_set=LocalPlanner)
     request = planner_request("蛙類", IBIS, (), {})

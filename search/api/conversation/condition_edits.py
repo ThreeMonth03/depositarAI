@@ -54,7 +54,9 @@ def removable_conditions(state: SearchState) -> list[ConditionGroup]:
     return groups
 
 
-MIN_CONDITION_YEAR = 1900
+# A message can set the same years. An earlier number is often an age, as in
+# 千年神木.
+MIN_CONDITION_YEAR = 1700
 MAX_CONDITION_YEAR = 2100
 ConditionYear = Annotated[
     int, Field(ge=MIN_CONDITION_YEAR, le=MAX_CONDITION_YEAR)
