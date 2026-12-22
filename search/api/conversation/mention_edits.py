@@ -13,6 +13,7 @@ from ..retrieval.schemas import ExtensionCondition, FormatCondition
 from ..shared.dates import Interval
 from . import cues
 from . import notices as condition_notices
+from .calendar_cache import _memoize_for_turn
 from .calendar_masking import DATE_CLAUSE, QUOTED_TITLE, catalog_date_clause
 from .calendar_ranges import (
     PERIOD_REPLACEMENT,
@@ -779,21 +780,26 @@ def _time_guard(query, mention, endpoint_roles):
     return None
 
 
+@_memoize_for_turn
+def _excluded_ranges(query):
+    """Read the excluded ranges of a turn once, for every date in it."""
+    return tuple(
+        (clause, bounds)
+        for clause in list(split_clauses(query))[::2]
+        for before, after, bounds in stated_range_parts(clause)
+        if bounds and excludes_range(before, after)
+    )
+
+
 def _excluded_date(query, mention):
     start, end = mention.span
     if excludes_period(query[:start], query[end:]):
         return True
-    for clause in list(split_clauses(query))[::2]:
-        if mention.text not in clause:
-            continue
-        for before, after, bounds in stated_range_parts(clause):
-            if (
-                bounds
-                and excludes_range(before, after)
-                and any(value in mention.values for value in bounds)
-            ):
-                return True
-    return False
+    return any(
+        mention.text in clause
+        and any(value in mention.values for value in bounds)
+        for clause, bounds in _excluded_ranges(query)
+    )
 
 
 def _supported_date(mention):

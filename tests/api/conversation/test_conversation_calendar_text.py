@@ -7,7 +7,11 @@ from datetime import date
 
 import pytest
 
-from search.api.conversation import calendar_masking, civil_dates
+from search.api.conversation import (
+    calendar_masking,
+    civil_dates,
+    mention_edits,
+)
 from search.api.conversation.calendar import (
     calendar_text,
     corrected_pending,
@@ -56,6 +60,7 @@ class CalendarTextTests(unittest.TestCase):
             calendar_masking._quantity_spans,
             civil_dates._date_matches,
             english_month_text,
+            mention_edits._excluded_ranges,
         ):
             with self.subTest(parser=parse.__name__):
                 asyncio.run(check(parse))

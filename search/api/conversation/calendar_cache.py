@@ -1,7 +1,7 @@
 """Cache repeated full-text parsing during a single turn."""
 
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from functools import lru_cache, wraps
 from typing import TypeVar, cast
@@ -20,9 +20,9 @@ _turn_cache: ContextVar[_TurnCache | None] = ContextVar(
 )
 
 
-@asynccontextmanager
-async def calendar_turn_cache() -> AsyncIterator[None]:
-    """Keep full-text parser results only while one turn is running."""
+@contextmanager
+def parser_cache() -> Iterator[None]:
+    """Keep full-text parser results only while the block is running."""
     cache = _TurnCache()
     token = _turn_cache.set(cache)
     try:
@@ -31,6 +31,13 @@ async def calendar_turn_cache() -> AsyncIterator[None]:
         # Child tasks may still have a copy of the context.
         cache.parsers = None
         _turn_cache.reset(token)
+
+
+@asynccontextmanager
+async def calendar_turn_cache() -> AsyncIterator[None]:
+    """Keep full-text parser results only while one turn is running."""
+    with parser_cache():
+        yield
 
 
 def _memoize_for_turn(parse: _ParserFunc) -> _ParserFunc:
