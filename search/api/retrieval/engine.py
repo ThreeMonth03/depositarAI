@@ -66,6 +66,7 @@ from ..shared.backend_contract import (
 )
 from ..shared.catalog import withdrawals
 from ..shared.stages import current_trace, stage_status
+from .pins import _exact_title, _literal, _verified_conditions, exact_pin
 from .ranking import ordered_rows
 from .results import RANKING, ValidatedSearch, add_card_area
 
@@ -77,8 +78,6 @@ _PLAIN = contextvars.ContextVar("plain_search", default=False)
 # Han ideographs; Latin words, kana and Hangul mark other languages.
 _HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _OTHER = re.compile("[A-Za-z]+|[\u3040-\u30ff\uac00-\ud7af]")
-_DATE_IDENTIFIER = re.compile(r"[12][0-9]{3}(?:-[0-9]{2,4}){0,2}")
-
 # Pauses before asking the shared reranker again after it answered busy.
 RERANK_BUSY_PAUSES_S = (0.25, 0.5, 1.0)
 RERANK_SCORE_CACHE_SIZE = 2048
@@ -479,66 +478,6 @@ def _record_rank_group(replay, rows, group, payload, sent):
     )
 
 
-def _literal(text):
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
-
-
-def _bounded_identifier(query, value):
-    return bool(
-        re.search(
-            rf"(?<![a-z0-9_.-]){re.escape(value)}(?![a-z0-9_-]|\.[a-z0-9])",
-            query,
-        )
-    )
-
-
-def _exact_title(query, title):
-    if query == title:
-        return True
-    if len(_HAN.findall(title)) < 4 and len(title.split()) < 2:
-        return bool(title) and any(
-            left + title + right in query
-            for left, right in ('""', "“”", "《》", "「」", "『』", "«»")
-        )
-    start = r"(?<![a-z0-9])" if title[0].isascii() else ""
-    end = r"(?![a-z0-9])" if title[-1].isascii() else ""
-    return bool(re.search(start + re.escape(title) + end, query))
-
-
-def _exact_slug(query, slug):
-    if query == slug:
-        return True
-    return (
-        not _DATE_IDENTIFIER.fullmatch(slug)
-        and bool(re.search(r"[0-9_-]", slug))
-        and len(slug) >= 5
-        and _bounded_identifier(query, slug)
-    ) or _bounded_identifier(query, "/dataset/" + slug)
-
-
-def _exact_identifier(row, query, exact_ids):
-    if exact_ids is not None:
-        return row["dataset_id"] in exact_ids
-    return _bounded_identifier(query, row["dataset_id"]) or _exact_slug(
-        query, _literal(row["name"])
-    )
-
-
-def _exact_candidate(rows, query, exact_ids):
-    matches = []
-    for row in rows:
-        if _exact_identifier(row, query, exact_ids) or _exact_title(
-            query, _literal(row["title"])
-        ):
-            matches.append(row["dataset_id"])
-    return matches[0] if len(matches) == 1 else None
-
-
-def _verified_conditions(result, identifier):
-    states = result.get("_condition_states")
-    return states is None or states.get(identifier) == "match"
-
-
 def _verified_subject(request, result, first, rows, literal_query):
     """Qualify a unique literal subject with independently matched evidence."""
     identifier = first["dataset_id"]
@@ -563,7 +502,8 @@ def _verified_subject(request, result, first, rows, literal_query):
     matches = [
         row["dataset_id"]
         for row in rows
-        if _exact_title(_literal(row["title"]), subject)
+        if _literal(row["title"]) != subject
+        and _exact_title(_literal(row["title"]), subject)
     ]
     return matches == [identifier]
 
@@ -571,11 +511,10 @@ def _verified_subject(request, result, first, rows, literal_query):
 def _guard_ranked_first(request, result, rows, literal_query, exact_ids):
     if result["rerank_status"] != "applied" or not rows:
         return
-    query = _literal(request.query)
     literal = _literal(literal_query) if literal_query else None
-    pinned = _exact_candidate(rows, literal or query, exact_ids)
-    if pinned and not _verified_conditions(result, pinned):
-        pinned = None
+    pinned = exact_pin(
+        rows, literal or _literal(request.query), exact_ids, result
+    )
     relevant = result.get("_relevant")
     if relevant is not None and not relevant and not pinned:
         first = ordered_rows(rows, result)[0]
@@ -1218,8 +1157,10 @@ class RetrievalEngine:
         parts = result.get("_condition_parts", {})
         result["cards"] = found.cards()
         metadata = self._facet_metadata or {}
-        for card in result["cards"]:
+        for card, row in zip(result["cards"], found.rows, strict=True):
             identifier = card["dataset_id"]
+            if organization := row["organization_id"]:
+                card["organization_id"] = organization
             card["condition_status"] = states.get(identifier, "not_checked")
             card["condition_parts"] = parts.get(identifier, {})
             add_card_area(card, metadata.get(identifier, {}))

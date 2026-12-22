@@ -341,6 +341,7 @@ class PublicReplyTests(unittest.TestCase):
             dataset_ids=["11111111-1111-1111-1111-111111111111"],
         )
         session.overview_version = 1
+        session.previous_dataset_ids = tuple(session.overview.dataset_ids)
         summary = self.client.post(
             "/api/overview", json={"version": 1}, headers=self.headers
         )

@@ -310,6 +310,115 @@ class WebOverviewTests(unittest.TestCase):
         self.assertEqual(1, len(self.upstream.overviews))
         self.assertEqual(1, self.store.get(self.token).version)
 
+    def test_publisher_cap_keeps_confirmed_sources_and_browser_card_ranks(
+        self,
+    ):
+        search = self.result.search
+        search.cards = [
+            card.model_copy(
+                update={
+                    "organization_id": "shared" if i < 3 else f"publisher-{i}",
+                    "organization_title": f"Display name {i}",
+                    "condition_status": "unknown" if i == 1 else "match",
+                }
+            )
+            for i, card in enumerate(search.cards)
+        ]
+        search.relevant_count = len(search.cards)
+        for version, (locale, query, text) in enumerate(
+            (
+                ("en", "Find coastal surveys", "Records include CSV."),
+                ("zh-TW", "尋找沿岸調查", "調查提供 CSV。"),
+            )
+        ):
+            with self.subTest(locale=locale):
+                self.upstream.sentences = OverviewResponse(
+                    status="ok",
+                    revision="b" * 40,
+                    sentences=[{"text": text, "sources": [1, 3, 4]}],
+                )
+                turn = self.turn(version=version, query=query)
+                self.assertEqual(200, turn.status_code)
+                self.assertNotIn(
+                    "organization_id",
+                    turn.json()["result"]["search"]["cards"][0],
+                )
+                response = self.client.post(
+                    "/api/overview",
+                    json={"version": version + 1, "locale": locale},
+                    headers=self.headers,
+                )
+                self.assertEqual(200, response.status_code, response.text)
+                request = self.upstream.overviews[-1]
+                self.assertEqual(
+                    [IDS[i] for i in (0, 1, 3, 4)], request["dataset_ids"]
+                )
+                self.assertEqual([1, 3, 4], request["confirmed_sources"])
+                self.assertEqual(
+                    [{"text": text, "sources": [1, 4, 5]}],
+                    response.json()["overview"]["sentences"],
+                )
+
+    def test_overview_refills_from_relevant_publishers_after_rank_five(self):
+        search = self.result.search
+        ids = [*IDS, "00000000-0000-0000-0000-000000000008"]
+        search.cards = [
+            search.cards[0].model_copy(
+                update={
+                    "rank": i + 1,
+                    "dataset_id": identifier,
+                    "organization_id": "shared" if i < 5 else None,
+                    "organization_title": "" if i < 5 else f"Catalog {i}",
+                }
+            )
+            for i, identifier in enumerate(ids)
+        ]
+        for version, (query, count, expected) in enumerate(
+            (
+                ("Coastal surveys", 8, [1, 2, 6, 7, 8]),
+                ("沿岸調查", 6, [1, 2, 6]),
+            )
+        ):
+            with self.subTest(query=query):
+                search.relevant_count = count
+                self.upstream.sentences = OverviewResponse(
+                    status="ok",
+                    revision="b" * 40,
+                    sentences=[{"text": query + ".", "sources": [3]}],
+                )
+                self.assertEqual(200, self.turn(version, query).status_code)
+                reply = self.overview(version + 1)
+                self.assertEqual(200, reply.status_code, reply.text)
+                self.assertEqual(
+                    [6], reply.json()["overview"]["sentences"][0]["sources"]
+                )
+                self.assertEqual(
+                    [ids[i - 1] for i in expected],
+                    self.upstream.overviews[-1]["dataset_ids"],
+                )
+
+    def test_private_publisher_ids_are_negotiated_and_empty_ids_are_omitted(
+        self,
+    ):
+        api = ConversationHTTPFixture(self, ScoredFixture())
+        for query, compatible in (
+            ("Coastal surveys", False),
+            ("沿岸調查", True),
+        ):
+            with self.subTest(query=query):
+                if compatible:
+                    api.headers["X-Depositar-Overview-Publishers"] = "1"
+                reply = api.turn(query=query)
+                self.assertEqual(200, reply.status_code, reply.text)
+                raw = reply.json()
+                card = raw["search"]["cards"][0]
+                self.assertEqual(compatible, "organization_id" in card)
+                card["organization_id"] = ""
+                decoded = TurnResponse.model_validate(raw).model_dump()
+                self.assertNotIn(
+                    "organization_id", decoded["search"]["cards"][0]
+                )
+
     def test_only_the_latest_turn_version_can_be_summarized(self):
         self.turn()
         self.turn(version=1, query="改成 2024 年")
@@ -382,13 +491,40 @@ class WebOverviewTests(unittest.TestCase):
 
 
 class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
+    def pending(self, request, card_ids=None):
+        return Session(
+            0,
+            version=1,
+            overview=request,
+            overview_version=1,
+            previous_dataset_ids=tuple(request.dataset_ids)
+            if card_ids is None
+            else card_ids,
+        )
+
+    async def test_missing_or_unrelated_card_ranks_fail_closed(self):
+        for query, ids in (("Coastal surveys", ()), ("沿岸調查", (IDS[1],))):
+            with self.subTest(query=query):
+                request = OverviewRequest(
+                    query=query,
+                    catalog_manifest_sha256="b" * 64,
+                    dataset_ids=[IDS[0]],
+                )
+                session = self.pending(request, ids)
+                upstream = OverviewUpstream(None)
+                reply = await admitted_overview(
+                    session, 1, upstream, FairQueue(1), problem
+                )
+                self.assertEqual(409, reply.status_code)
+                self.assertEqual([], upstream.overviews)
+
     async def test_busy_overview_keeps_the_request_for_a_retry(self):
         request = OverviewRequest(
             query="找氣候資料",
             catalog_manifest_sha256="b" * 64,
-            dataset_ids=[IDS[0]],
+            dataset_ids=IDS[:2],
         )
-        session = Session(0, version=1, overview=request, overview_version=1)
+        session = self.pending(request)
         upstream = OverviewUpstream(None)
         line = FairQueue(1, waiting=0)
         async with line.claim("other"):
@@ -408,9 +544,10 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
                 overview=OverviewRequest(
                     query="找氣候資料",
                     catalog_manifest_sha256="b" * 64,
-                    dataset_ids=[IDS[0]],
+                    dataset_ids=IDS[:2],
                 ),
                 overview_version=1,
+                previous_dataset_ids=tuple(IDS[:2]),
             )
 
         upstream = OverviewUpstream(None)
@@ -447,9 +584,9 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         request = OverviewRequest(
             query="找氣候資料",
             catalog_manifest_sha256="b" * 64,
-            dataset_ids=[IDS[0]],
+            dataset_ids=IDS[:2],
         )
-        session = Session(0, version=1, overview=request, overview_version=1)
+        session = self.pending(request)
         upstream = OverviewUpstream(None)
         upstream.overview_error = UpstreamError(429, 5)
         busy = await admitted_overview(
@@ -472,9 +609,9 @@ class BusyOverviewTests(unittest.IsolatedAsyncioTestCase):
         request = OverviewRequest(
             query="找氣候資料",
             catalog_manifest_sha256="b" * 64,
-            dataset_ids=[IDS[0]],
+            dataset_ids=IDS[:2],
         )
-        session = Session(0, version=1, overview=request, overview_version=1)
+        session = self.pending(request)
         upstream = OverviewUpstream(None)
         upstream.gate = asyncio.Event()
         upstream.overview_error = UpstreamError(429)

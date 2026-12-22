@@ -6,6 +6,7 @@ from pydantic import MISSING, BaseModel, ConfigDict, Field
 
 from search.api.conversation.notice_codes import PublicNotice
 from search.api.retrieval.schemas import CatalogLabel
+from search.catalog.query import MAX_TOP_K
 from search.planning.conditions import PLACE_KEY
 from search.trace.contract import CaptureStatus, DeletionStatus
 
@@ -327,7 +328,7 @@ class PublicTurnReply(PublicModel):
 
 class PublicOverviewSentence(PublicModel):
     text: str = Field(min_length=1, max_length=200, pattern=r"\S")
-    sources: list[Annotated[int, Field(ge=1, le=5)]] = Field(
+    sources: list[Annotated[int, Field(ge=1, le=MAX_TOP_K)]] = Field(
         min_length=1, max_length=3
     )
 

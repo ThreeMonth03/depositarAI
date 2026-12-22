@@ -14778,16 +14778,16 @@ var import_validators = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin((
 																	return false;
 																}
 																if (typeof data5 == "number" && isFinite(data5)) {
-																	if (data5 > 5 || isNaN(data5)) {
+																	if (data5 > 20 || isNaN(data5)) {
 																		validate107.errors = [{
 																			instancePath: instancePath + "/sentences/" + i0 + "/sources/" + i1,
 																			schemaPath: "#/$defs/PublicOverviewSentence/properties/sources/items/maximum",
 																			keyword: "maximum",
 																			params: {
 																				comparison: "<=",
-																				limit: 5
+																				limit: 20
 																			},
-																			message: "must be <= 5"
+																			message: "must be <= 20"
 																		}];
 																		return false;
 																	} else if (data5 < 1 || isNaN(data5)) {

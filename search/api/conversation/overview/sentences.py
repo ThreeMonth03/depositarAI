@@ -1078,12 +1078,6 @@ def _observe_candidate(trace, item, reason):
         trace.overview_candidate(sources, reason or "kept")
 
 
-def _observe_sentence_limit(trace, candidates):
-    if trace is not None:
-        for item in candidates[MAX_SENTENCES:MAX_OVERVIEW_CANDIDATES]:
-            _observe_candidate(trace, item, "sentence_limit")
-
-
 def _candidates(value):
     if (
         type(value) is not dict
@@ -1094,32 +1088,31 @@ def _candidates(value):
     return value["sentences"]
 
 
-def _check_candidates(candidates, evidence, question, trace, *, english):
-    sentences = []
+def _record_candidates(candidates, checked, kept, backfill, fallback, trace):
     removed = Counter()
     if len(candidates) > MAX_SENTENCES:
         removed["sentence_limit"] = len(candidates) - MAX_SENTENCES
-    for item in candidates[:MAX_SENTENCES]:
-        sentence, reason = _checked_sentence(
-            item, evidence, question, english=english
-        )
-        if reason is None:
-            sentences.append(sentence)
-        else:
+    for i, (item, (_, reason)) in enumerate(zip(candidates, checked)):
+        if i in backfill:
+            continue
+        if i not in kept:
+            reason = reason or "sentence_limit"
             removed[_LOG_REASON.get(reason, reason)] += 1
         _observe_candidate(trace, item, reason)
-    _log_validation(candidates, sentences, removed)
-    return sentences
-
-
-def _log_validation(candidates, sentences, removed):
+    # The BFF checks accepted citations in the order they appear in the reply.
+    for sentence in fallback:
+        _observe_candidate(trace, sentence, "metadata_fallback")
+    for i in backfill:
+        _observe_candidate(trace, candidates[i], None)
+    for item in candidates[MAX_SENTENCES:MAX_OVERVIEW_CANDIDATES]:
+        _observe_candidate(trace, item, "sentence_limit")
     LOGGER.info(
         "%s",
         json.dumps(
             {
                 "event": "overview_validation",
                 "input_sentences": len(candidates),
-                "kept_sentences": len(sentences),
+                "kept_sentences": len(kept) + len(backfill),
                 "removed_by_reason": removed,
             },
             separators=(",", ":"),

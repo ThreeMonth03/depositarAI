@@ -16,7 +16,10 @@ from search.api.conversation.public_replies import (
     CLARIFICATION_HEADER,
     OverviewResponse,
 )
-from search.api.conversation.turn_replies import TurnResponse
+from search.api.conversation.turn_replies import (
+    OVERVIEW_PUBLISHER_HEADER,
+    TurnResponse,
+)
 from search.api.conversation.wire_types import EligibilityReply
 from search.api.retrieval.metadata import (
     MAX_TURN_LANGUAGE_BYTES,
@@ -290,6 +293,7 @@ class Upstream:
         """Run one turn with any opaque keys set by the website."""
         keys = {
             CLARIFICATION_HEADER: CLARIFICATION_CAPABILITY,
+            OVERVIEW_PUBLISHER_HEADER: "1",
             CLIENT_HEADER: client,
             NETWORK_HEADER: network,
             RERANK_REPLAY_HEADER: "1" if capture_replay else None,

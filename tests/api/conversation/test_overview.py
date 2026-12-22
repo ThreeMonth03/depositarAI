@@ -74,6 +74,39 @@ def sentence(text, *sources):
     return {"text": text, "sources": list(sources)}
 
 
+class PublisherTextTests(unittest.TestCase):
+    def test_deferred_drafts_leave_card_rank_fallback_slots(self):
+        for locale, titles, ending in (
+            (
+                "en",
+                ["Forest Survey", "Shore Survey", "River Survey"],
+                " has CSV.",
+            ),
+            (
+                "zh-TW",
+                ["森林植物調查", "潮間帶調查", "河川調查"],
+                "提供 CSV。",
+            ),
+        ):
+            with self.subTest(locale=locale):
+                draft = sentence(titles[2] + ending, 3)
+                datasets = [
+                    model_input(title=title, formats=["CSV"])
+                    for title in titles
+                ]
+                result = overview.checked_sentences(
+                    {"sentences": [draft] * 3},
+                    datasets,
+                    confirmed_sources=[2, 1, 3],
+                    fill_from_metadata=True,
+                    output_language=locale,
+                )
+                self.assertEqual(
+                    [[3], [1], [2]], [item["sources"] for item in result]
+                )
+                self.assertEqual(draft, result[0])
+
+
 class CheckedSentenceTests(unittest.TestCase):
     def check(self, *items):
         return overview.checked_sentences({"sentences": list(items)}, DATASETS)
@@ -1818,23 +1851,33 @@ class GenerateTests(unittest.TestCase):
             sentence(f"{title}提供 CSV 與 MP4 格式。", 1),
         ]
         for drafts in (grounded, grounded[:2]):
-            with self.subTest(drafts=len(drafts)):
+            with (
+                self.subTest(drafts=len(drafts)),
+                capture_stages(True) as trace,
+            ):
                 planner = FakePlanner({"sentences": drafts})
                 result = overview.generate(
                     self.payload(
-                        query="平均流量是多少？", dataset_ids=IDS[:2]
+                        query="平均流量是多少？",
+                        dataset_ids=IDS[:2],
+                        confirmed_sources=[1] if drafts == grounded else None,
                     ),
                     planner,
                     self.settings,
                 )
                 expected = drafts.copy()
                 if len(drafts) < 3:
-                    expected.append(
+                    expected.insert(
+                        1,
                         sentence(
                             "資料集〈Survey of Three Rivers〉提供 MP4。", 2
-                        )
+                        ),
                     )
                 self.assertEqual(expected, result["sentences"])
+                self.assertEqual(
+                    [row["sources"] for row in expected],
+                    [row["sources"] for row in trace.overview],
+                )
 
     def test_statistic_dataset_search_keeps_grounded_scope(self):
         zh = "年平均降雨量資料涵蓋三座測站，提供 CSV 格式。"
@@ -2803,10 +2846,10 @@ class GenerateTests(unittest.TestCase):
                 result = overview.generate(
                     self.payload(query=query), planner, self.settings
                 )
-                self.assertEqual(
-                    [*expected, sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 1)],
-                    result["sentences"],
+                expected.insert(
+                    1, sentence("資料集〈珊瑚礁魚類〉提供 CSV。", 1)
                 )
+                self.assertEqual(expected, result["sentences"])
         self.assertIn("Never state a measured value", overview.PROMPT)
 
     def test_incomplete_generation_is_unavailable(self):

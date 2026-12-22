@@ -202,12 +202,30 @@ def _with_language_label(sentence, language, evidence, question, *, english):
     return checked
 
 
+def _prioritize_drafts(checked, eligible):
+    eligible = set(eligible)
+    covered = set()
+    kept, deferred = [], []
+    for index, (sentence, _) in enumerate(checked):
+        if sentence is None:
+            continue
+        sources = set(sentence["sources"])
+        if eligible - covered and sources <= covered:
+            deferred.append(index)
+        else:
+            kept.append(index)
+            covered.update(sources)
+    if eligible <= covered:
+        return sorted(kept + deferred), []
+    return kept, deferred
+
+
 def _fill_from_metadata(
     sentences,
     datasets,
     evidence,
     question,
-    trace,
+    sources,
     load_dataset_languages,
     confirmed_sources,
     *,
@@ -218,11 +236,6 @@ def _fill_from_metadata(
     }
     limit = min(MAX_SENTENCES, len(sentences) + MAX_FALLBACK_SENTENCES)
     dataset_languages = None
-    sources = (
-        range(1, len(datasets) + 1)
-        if confirmed_sources is None
-        else confirmed_sources
-    )
     for source in sources:
         if len(sentences) == limit:
             break
@@ -253,8 +266,6 @@ def _fill_from_metadata(
         if sentence is None:
             continue
         sentences.append(sentence)
-        if trace is not None:
-            trace.overview_candidate([source], "metadata_fallback")
 
 
 def _require_confirmed_citation(sentences, confirmed_sources):

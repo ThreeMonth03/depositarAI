@@ -34,6 +34,7 @@ from .reply import (
     OverviewEngine,
     _fill_from_metadata,
     _model_unavailable,
+    _prioritize_drafts,
     _require_confirmed_citation,
     _worker_reply,
 )
@@ -46,9 +47,9 @@ from .sentences import (
     MAX_SENTENCES,
     MIN_SUPPORT,
     _candidates,
-    _check_candidates,
+    _checked_sentence,
     _normalized,
-    _observe_sentence_limit,
+    _record_candidates,
     answers_request,
 )
 
@@ -332,8 +333,8 @@ def checked_sentences(
         "records" indicates a question about the record total itself.
     :param catalog_conditions: sealed time evidence in the same source order,
         when available. Older captured inputs have only the model fields.
-    :param fill_from_metadata: after checking drafts, cite other datasets
-        using their catalog titles and recorded file formats.
+    :param fill_from_metadata: give uncovered eligible datasets a chance
+        to receive a metadata sentence before adding repeat descriptions.
     :param load_dataset_languages: optional reader of language codes by
         source number, called only when a metadata sentence can be added.
     :param confirmed_sources: ordered source numbers eligible for metadata
@@ -349,19 +350,33 @@ def checked_sentences(
         trace.overview_input(candidates)
     evidence = _index_datasets(datasets, catalog_conditions)
     english = output_language == "en"
-    sentences = _check_candidates(
-        candidates, evidence, question, trace, english=english
+    checked = [
+        _checked_sentence(item, evidence, question, english=english)
+        for item in candidates[:MAX_SENTENCES]
+    ]
+    eligible = (
+        range(1, len(datasets) + 1)
+        if confirmed_sources is None
+        else sorted(confirmed_sources)
     )
+    kept, deferred = _prioritize_drafts(
+        checked, eligible if fill_from_metadata else ()
+    )
+    sentences = [checked[index][0] for index in kept]
     if fill_from_metadata:
         _fill_from_metadata(
             sentences,
             datasets,
             evidence,
             question,
-            trace,
+            eligible,
             load_dataset_languages,
             confirmed_sources,
             english=english,
         )
-    _observe_sentence_limit(trace, candidates)
+    backfill = deferred[: MAX_SENTENCES - len(sentences)]
+    _record_candidates(
+        candidates, checked, kept, backfill, sentences[len(kept) :], trace
+    )
+    sentences.extend(checked[index][0] for index in backfill)
     return sentences

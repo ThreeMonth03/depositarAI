@@ -414,6 +414,69 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 if expected == IDS[2]:
                     self.assertEqual([-18.0, 2.0], search.rerank_scores)
 
+    async def test_title_coverage_controls_below_cutoff_promotion(self):
+        for title, long_query in (
+            ("Coastal Atlas", "Coastal Atlas winter habitat migration"),
+            ("沿岸生態圖冊", "沿岸生態圖冊冬季候鳥遷徙"),
+        ):
+            for query, score, pinned in (
+                (long_query, -16.0, False),
+                (long_query, 1.0, False),
+                (title, -16.0, True),
+            ):
+                with self.subTest(query=query, score=score):
+                    self.backend.retrieval = report(query, count=2)
+                    self.backend.retrieval["results"][1]["title"] = title
+                    self.backend.rerank = rank_scores([3.0, score])
+                    request = RetrievalRequest(query=query, top_k=2)
+                    reply = await self.engine.search(request, "test")
+                    self.assertEqual(
+                        IDS[int(pinned)], reply["cards"][0]["dataset_id"]
+                    )
+                    self.assertEqual(
+                        2 if pinned or score > 0 else 1,
+                        reply["relevant_count"],
+                    )
+
+    async def test_longer_title_and_oldest_identical_record_keep_the_pin(self):
+        for title, short, query in (
+            (
+                "Coastal Habitat Atlas",
+                "Coastal Habitat",
+                "Show me Coastal Habitat Atlas.",
+            ),
+            ("沿岸潮間帶生態圖冊", "潮間帶生態", "請找沿岸潮間帶生態圖冊"),
+        ):
+            for other in (short, title):
+                with self.subTest(query=query, other=other):
+                    self.backend.retrieval = report(query, count=2)
+                    first, second = self.backend.retrieval["results"]
+                    first.update(
+                        title=other, metadata_created="2026-05-10T00:00:00"
+                    )
+                    second.update(
+                        title=title, metadata_created="2020-01-01T00:00:00Z"
+                    )
+                    self.backend.rerank = rank_scores([4.0, -15.0])
+                    request = RetrievalRequest(query=query, top_k=2)
+                    reply = await self.engine.search(request, "test")
+                    self.assertEqual(IDS[1], reply["cards"][0]["dataset_id"])
+
+    async def test_literal_title_beats_a_copy_with_the_search_wrapper(self):
+        for title, query in (
+            ("Coastal Habitat Atlas", "Find Coastal Habitat Atlas"),
+            ("沿岸潮間帶生態圖冊", "請找沿岸潮間帶生態圖冊"),
+        ):
+            with self.subTest(query=query):
+                self.backend.retrieval = report(query, count=2)
+                copy, original = self.backend.retrieval["results"]
+                copy["title"], original["title"] = query, title
+                self.backend.rerank = rank_scores([4.0, -15.0])
+                result = await self.engine.search(
+                    RetrievalRequest(query=query), "test"
+                )
+                self.assertEqual(IDS[1], result["cards"][0]["dataset_id"])
+
     async def test_count_matching_a_slug_does_not_pin_an_ordinary_result(self):
         query = "Find 76576 rainfall measurements"
         self.backend.retrieval = report(query, count=2)

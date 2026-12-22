@@ -481,7 +481,7 @@ export async function sendTurn(
 }
 
 export function overviewSources(search: TurnResult["search"]): number {
-  return search?.relevant_count ? Math.min(search.relevant_count, 5) : 0;
+  return search?.relevant_count ?? 0;
 }
 
 export function decodeSession(value: unknown): Session {

@@ -1515,7 +1515,7 @@
         },
         "sources": {
           "items": {
-            "maximum": 5,
+            "maximum": 20,
             "minimum": 1,
             "type": "integer"
           },
