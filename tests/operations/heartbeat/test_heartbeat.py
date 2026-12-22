@@ -26,6 +26,8 @@ from zipfile import ZipFile
 import pytest
 
 from search.operations import cli, config
+from search.operations.deployment import k3s_refresh_status
+from search.operations.deployment.frontend import health as frontend_health
 from search.operations.heartbeat import operator, runner, settings, units
 from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json, strict_json
@@ -35,7 +37,8 @@ pytestmark = pytest.mark.unit
 
 HOST_ID = "8421812e-4ced-409d-abae-789c97d625e8"
 OFFICE_ID = "c560a26a-c71e-45fa-8f84-c455668663b1"
-PING_IDS = (HOST_ID, OFFICE_ID)
+REFRESH_ID = "c390f792-f2e3-44ec-b50c-ab774355f195"
+PING_IDS = (HOST_ID, OFFICE_ID, REFRESH_ID)
 PING_HOST = "ping.example.test"
 URLS = dict(
     zip(settings.CHECKS, (f"https://{PING_HOST}/{x}" for x in PING_IDS))
@@ -322,6 +325,26 @@ class HeartbeatSettingsTests(HeartbeatFixtures):
             settings.read_urls(self.urls_path, (PING_HOST,)), URLS
         )
 
+    def test_refresh_url_is_optional_but_must_be_valid_and_distinct(self):
+        refresh = f"https://{PING_HOST}/{REFRESH_ID}"
+        self.write(self.urls_path, {**URLS, "refresh": refresh})
+        self.assertEqual(
+            settings.read_urls(self.urls_path, (PING_HOST,)),
+            {**URLS, "refresh": refresh},
+        )
+        with patch.object(
+            k3s_refresh_status, "STATUS_FILE", self.root / "missing"
+        ):
+            _, report = self.call_cli(
+                "doctor", "--heartbeat-only", heartbeat=self.config.to_dict()
+            )
+        self.assertEqual(report["heartbeat"]["refresh"], "refresh_unavailable")
+        for value in (URLS["host"], None, "http://example.test/refresh"):
+            with self.subTest(value=value):
+                self.write(self.urls_path, {**URLS, "refresh": value})
+                with self.assertRaises(settings.HeartbeatSettingsError):
+                    settings.read_urls(self.urls_path, (PING_HOST,))
+
     def test_secret_url_scheme_host_and_shape(self):
         examples = (
             (
@@ -549,6 +572,77 @@ class HeartbeatDeliveryTests(HeartbeatFixtures):
         for path in self.receipts.rglob("*.json"):
             self.assert_sanitized(path.read_bytes())
         return result
+
+    def run_host(self, status_file, *, refresh=True):
+        urls = {"host": self.url}
+        if refresh:
+            urls["refresh"] = self.url.replace(HOST_ID, REFRESH_ID)
+        config = SimpleNamespace(
+            state_root=self.root,
+            heartbeat=settings.parse({"enabled": True}, self.root),
+        )
+        self.sink.pings.clear()
+        with (
+            patch.object(settings, "read_urls", return_value=urls),
+            patch.object(
+                frontend_health, "LOOPBACK_PORT", self.website.server_port
+            ),
+            patch.object(k3s_refresh_status, "STATUS_FILE", status_file),
+        ):
+            result = operator.command(
+                config, SimpleNamespace(heartbeat_action="run-host")
+            )
+        self.assert_sanitized(result)
+        return result, [
+            (path.removeprefix("/"), body["code"])
+            for path, body in self.sink.pings
+        ]
+
+    def test_refresh_and_home_page_report_to_their_own_checks(self):
+        status_file = self.root / "last-run.json"
+        with patch.object(k3s_refresh_status, "STATUS_FILE", status_file):
+            k3s_refresh_status.record({"status": "refreshed"})
+        self.assertEqual(
+            self.run_host(status_file)[1],
+            [(HOST_ID, "ok"), (REFRESH_ID, "ok")],
+        )
+        status_file.unlink()
+        result, pings = self.run_host(status_file)
+        self.assertEqual(
+            pings,
+            [(HOST_ID, "ok"), (REFRESH_ID + "/fail", "refresh_unavailable")],
+        )
+        self.assertEqual(result["status"], "ok")
+        self.website.home = b"invalid homepage"
+        with self.assertLogs(
+            "search.operations.deployment.frontend.alert", logging.INFO
+        ):
+            result, pings = self.run_host(status_file)
+        self.assertEqual(
+            pings,
+            [
+                (HOST_ID + "/fail", "homepage_failed"),
+                (REFRESH_ID + "/fail", "refresh_unavailable"),
+            ],
+        )
+        self.assertEqual(result["transitions"], ["fault"])
+
+    def test_undelivered_refresh_result_fails_the_host_run(self):
+        self.sink.ping_status.extend((200, 404))
+        result, pings = self.run_host(self.root / "last-run.json")
+        self.assertEqual(len(pings), 2)
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["last_attempt"]["delivery"], "delivered")
+        self.assertEqual(
+            result["refresh"],
+            {"code": "refresh_unavailable", "delivery": "http_error"},
+        )
+
+    def test_host_run_without_a_refresh_url_checks_only_the_home_page(self):
+        result, pings = self.run_host(self.root / "missing", refresh=False)
+        self.assertEqual(pings, [(HOST_ID, "ok")])
+        self.assertEqual(result["status"], "ok")
+        self.assertNotIn("refresh", result)
 
     def test_fresh_success_failure_dedup_recovery_and_sanitized_delivery(self):
         with self.assertLogs(

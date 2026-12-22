@@ -10,8 +10,10 @@ from dataclasses import asdict
 from io import BytesIO
 from pathlib import Path
 from shlex import join
+from time import monotonic
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from search.operations.deployment import k3s_refresh_status
 from search.operations.heartbeat import runner, settings, units
 from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json, strict_json
@@ -185,13 +187,13 @@ def heartbeat_report(config, target=None):
     heartbeat = config.heartbeat
     if heartbeat is None or not heartbeat.enabled:
         return {"configuration": "disabled"}
-    code = "ok"
+    code, urls = "ok", {}
     try:
-        settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
+        urls = settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
         _office_origin(config)
     except settings.HeartbeatSettingsError as error:
         code = str(error)
-    return {
+    report = {
         "configuration": "ready" if code == "ok" else "incomplete",
         "code": code,
         "host": runner.delivery_status(config.state_root / "heartbeat"),
@@ -199,6 +201,9 @@ def heartbeat_report(config, target=None):
         if target is None
         else _office_status(target),
     }
+    if settings.REFRESH_CHECK in urls:
+        report["refresh"] = k3s_refresh_status.check()
+    return report
 
 
 def _host(action, config, config_path, heartbeat):
@@ -237,11 +242,13 @@ def _host(action, config, config_path, heartbeat):
 def _run_host(config, heartbeat):
     from search.operations.deployment.frontend.health import LOOPBACK_PORT
 
+    deadline = monotonic() + heartbeat.host.timeout_seconds * 0.9
     urls = settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
+    worker = runner.host_worker()
     try:
         result = runner.run_once(
             config.state_root / "heartbeat",
-            runner.host_worker(),
+            worker,
             urls["host"],
             f"http://127.0.0.1:{LOOPBACK_PORT}",
             heartbeat.host_check == "frontend",
@@ -251,8 +258,15 @@ def _run_host(config, heartbeat):
         raise HeartbeatOperationError("heartbeat_busy") from None
     except (OSError, ValueError):
         raise HeartbeatOperationError("heartbeat_run_failed") from None
-    delivered = result["last_attempt"]["delivery"] == "delivered"
-    return {"status": "ok" if delivered else "blocked", **result}
+    deliveries = {result["last_attempt"]["delivery"]}
+    if url := urls.get(settings.REFRESH_CHECK):
+        # The home page result goes first, so this check cannot delay it.
+        code = k3s_refresh_status.check()
+        delivery = runner.deliver(worker, url, code, deadline)
+        result["refresh"] = {"code": code, "delivery": delivery}
+        deliveries.add(delivery)
+    status = "ok" if deliveries == {"delivered"} else "blocked"
+    return {"status": status, **result}
 
 
 def command(config, options):

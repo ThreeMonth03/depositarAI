@@ -29,6 +29,7 @@ from search.operations.catalog.transport import MAX_CA_BYTES, OpenSearchClient
 from search.operations.deployment import (
     k3s_capacity,
     k3s_certificates,
+    k3s_refresh_status,
     k3s_tls,
 )
 from search.operations.deployment.k3s_refresh_record import (
@@ -79,6 +80,11 @@ class Progress:
     candidate_scale_down_error: str | None = None
     idle_api: str = "skipped"
     capacity: dict | None = None
+
+    def details(self):
+        names = ("candidate_scale_down_error", "idle_api", "capacity")
+        values = {name: getattr(self, name) for name in names}
+        return {name: value for name, value in values.items() if value}
 
 
 @dataclass(frozen=True)
@@ -971,8 +977,8 @@ def main(argv=None):
         result = error.report
         exit_code = 1
     except BlockingIOError:
-        result = refresh_policy.skipped(failed=args.scheduled)
-        exit_code = int(any((args.preflight, args.scheduled)))
+        result = refresh_policy.skipped()
+        exit_code = int(args.preflight)
     except Exception as error:  # noqa: BLE001
         # The CLI reports unexpected failures with a fixed result schema.
         result = {
@@ -986,14 +992,9 @@ def main(argv=None):
         if subcommand := getattr(error, "kubectl_subcommand", None):
             result["kubectl_subcommand"] = subcommand
         exit_code = 1
-    if progress.candidate_scale_down_error:
-        result["candidate_scale_down_error"] = (
-            progress.candidate_scale_down_error
-        )
     if not args.preflight:
-        result = {**result, "idle_api": progress.idle_api}
-    if progress.capacity is not None:
-        result = {**result, "capacity": progress.capacity}
-    late = args.scheduled and result.get("reason") == "outside_start_window"
-    print(json.dumps({**result, "status": "failed"} if late else result))
-    return exit_code or int(late or result["status"] == "paused")
+        result = {**result, **progress.details()}
+    if args.scheduled:
+        result = k3s_refresh_status.record(result)
+    print(json.dumps(result))
+    return exit_code or int(result["status"] in {"failed", "paused"})

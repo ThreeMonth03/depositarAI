@@ -192,7 +192,8 @@ def _probe_code(worker, origin, homepage, ca, budget):
     return code if code in _PROBE_CODES else "checker_" + code
 
 
-def _deliver(worker, url, code, deadline):
+def deliver(worker, url, code, deadline):
+    """Send one result, with a single retry inside the shared deadline."""
     task = {"action": "ping", "url": url, "code": code}
     result = _call(worker, task, (deadline - monotonic()) / 2, _DELIVERY_CODES)
     if result in _RETRYABLE:
@@ -351,7 +352,7 @@ def run_once(root, worker, url, origin, homepage, timeout, *, ca=None):
     try:
         fd = open_state(root)
     except (OSError, ValueError):
-        delivery = _deliver(worker, url, _STATE_UNAVAILABLE, deadline)
+        delivery = deliver(worker, url, _STATE_UNAVAILABLE, deadline)
         return {
             **_save_delivery(None, _STATE_UNAVAILABLE, delivery),
             "transitions": [],
@@ -364,7 +365,7 @@ def run_once(root, worker, url, origin, homepage, timeout, *, ca=None):
         # A damaged local observer cannot silence the independent ping.
         with suppress(OSError, ValueError):
             transitions = _observe(fd, root, code, homepage)
-        delivery = _deliver(worker, url, code, deadline)
+        delivery = deliver(worker, url, code, deadline)
         return {
             **_save_delivery(fd, code, delivery),
             "transitions": transitions,

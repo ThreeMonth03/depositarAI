@@ -12,6 +12,8 @@ from search.operations.shared import private_io
 from search.serialization import strict_json
 
 CHECKS = ("host", "office_vm")
+# Adding this URL turns on the scheduled refresh check.
+REFRESH_CHECK = "refresh"
 HOST_CHECK_NAME = "depositar-host"
 OFFICE_CHECK_NAME = "depositar-office-vm"
 URL_LIMIT = 8192
@@ -204,10 +206,10 @@ def read_urls(path, hosts, names=CHECKS):
         raise HeartbeatSettingsError("heartbeat_urls_missing") from None
     except (OSError, ValueError):
         raise HeartbeatSettingsError("heartbeat_urls_unsafe") from None
-    return decode_urls(raw, hosts, names)
+    return decode_urls(raw, hosts, names, optional=(REFRESH_CHECK,))
 
 
-def decode_urls(raw, hosts, names, *, marker=None):
+def decode_urls(raw, hosts, names, *, optional=(), marker=None):
     try:
         value = strict_json(raw)
     except (ValueError, RecursionError):
@@ -216,6 +218,7 @@ def decode_urls(raw, hosts, names, *, marker=None):
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
     if marker and value.pop("managed_by", None) != marker:
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
+    names = (*names, *(name for name in optional if name in value))
     if value.keys() != set(names):
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
     urls = {name: ping_url(value[name], hosts) for name in names}

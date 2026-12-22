@@ -45,10 +45,10 @@ def review(diff, max_missing, max_changed, *, explicit_profiles=False):
     return "changed", None, counts
 
 
-def skipped(*, failed=False):
+def skipped():
     """The result when another product operation holds the lock."""
     return {
         "schema_version": 1,
-        "status": "failed" if failed else "skipped",
+        "status": "skipped",
         "reason": "product_operation_busy",
     }
