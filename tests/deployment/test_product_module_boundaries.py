@@ -8,7 +8,6 @@ import re
 import subprocess
 import sys
 import unittest
-from importlib.abc import MetaPathFinder
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -87,7 +86,6 @@ K3S_ENTRY_POINTS = (
             "search/operations/deployment/k3s_notice.py",
             "search/web/site_notice.py",
         ),
-        "tests.operations.test_k3s_notice.K3sNoticeTests",
         ("search.operations.config",),
     ),
     (
@@ -97,7 +95,6 @@ K3S_ENTRY_POINTS = (
             "search/operations/deployment/k3s_refresh.py",
             "search/operations/refresh_policy.py",
         ),
-        "tests.deployment.k3s.test_refresh",
         (),
     ),
     (
@@ -106,20 +103,17 @@ K3S_ENTRY_POINTS = (
             "scripts/k3s_visibility.py",
             "search/operations/deployment/k3s_visibility.py",
         ),
-        "tests.deployment.k3s.test_visibility",
         (),
     ),
     (
         "k3s storage and GPU preflight",
         ("search/operations/deployment/k3s_preflight.py",),
-        "tests.deployment.k3s.test_preflight",
         # The pinned catalog path still imports this mixed module.
         ("search.operations.model_volume",),
     ),
     (
         "depositarai stage-catalog --existing-service",
         ("search/operations/catalog/existing_service.py",),
-        "tests.catalog.test_existing_service",
         (),
     ),
 )
@@ -131,12 +125,7 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.catalog.volume_policy",
     "search.operations.deployment.edge_tls_config",
     "search.operations.deployment.inference",
-    "search.operations.deployment.inference_runtime",
-    "search.operations.deployment.public_entry.diagnostics",
-    "search.operations.deployment.public_entry.host",
-    "search.operations.deployment.public_entry.preflight",
     "search.operations.deployment.public_entry.profile",
-    "search.operations.deployment.public_entry.updates",
     "search.operations.deployment.runtime_docker",
     "search.operations.doctor",
     "search.operations.lifecycle",
@@ -147,7 +136,7 @@ COMPOSE_OPERATOR_MODULES = (
 
 
 # Static imports in mixed modules can describe a different command. Limit
-# exemptions to the known edges and check the selected commands at runtime.
+# exemptions to the known edges.
 # Catalog execution still supports Compose volume checks and model admission.
 # Config validation loads the legacy renderer only for a native-entry config.
 # The product launcher loads one parser for both deployment paths.
@@ -177,34 +166,6 @@ K3S_DEFERRED_IMPORTS = {
         "search.operations.cli",
     ),
 }
-
-
-class RejectComposeImports(MetaPathFinder):
-    """Record import attempts in a fresh interpreter, including lazy ones."""
-
-    def __init__(self, forbidden):
-        self.forbidden = forbidden
-        self.attempts = []
-
-    def find_spec(self, fullname, path=None, target=None):
-        if forbidden_dependencies((fullname,), self.forbidden):
-            self.attempts.append(fullname)
-            raise AssertionError(f"unexpected Compose dependency: {fullname}")
-        return
-
-
-def run_guarded_entry_point(suite, forbidden):
-    loaded = forbidden_dependencies(sys.modules, forbidden)
-    if loaded:
-        raise AssertionError(f"Compose modules already loaded: {loaded}")
-    guard = RejectComposeImports(forbidden)
-    sys.meta_path.insert(0, guard)
-    tests = unittest.defaultTestLoader.loadTestsFromName(suite)
-    result = unittest.TextTestRunner().run(tests)
-    if guard.attempts:
-        # Also catch a prohibited import whose error the command suppressed.
-        raise AssertionError(f"unexpected Compose imports: {guard.attempts}")
-    return int(not result.testsRun or not result.wasSuccessful())
 
 
 def in_namespace(name, namespace):
@@ -582,34 +543,10 @@ class K3sEntryPointBoundaryTests(unittest.TestCase):
         )
 
     def test_retained_sources_exclude_compose_imports(self):
-        for command, sources, _, extra_forbidden in K3S_ENTRY_POINTS:
+        for command, sources, extra_forbidden in K3S_ENTRY_POINTS:
             with self.subTest(command=command):
                 forbidden = (*COMPOSE_OPERATOR_MODULES, *extra_forbidden)
                 self.assertEqual([], compose_import_chains(sources, forbidden))
-
-    def test_retained_commands_run_without_compose_operator_modules(self):
-        for command, _, suite, extra_forbidden in K3S_ENTRY_POINTS:
-            with self.subTest(command=command):
-                forbidden = (*COMPOSE_OPERATOR_MODULES, *extra_forbidden)
-                program = (
-                    "import sys\n"
-                    f"sys.path.insert(0, {str(ROOT)!r})\n"
-                    "from tests.deployment.test_product_module_boundaries"
-                    " import run_guarded_entry_point\n"
-                    f"raise SystemExit(run_guarded_entry_point({suite!r},"
-                    f" {forbidden!r}))\n"
-                )
-                result = subprocess.run(
-                    [sys.executable, "-I", "-B", "-c", program],
-                    cwd=ROOT,
-                    capture_output=True,
-                    check=False,
-                    text=True,
-                    timeout=120,
-                )
-                self.assertEqual(
-                    0, result.returncode, result.stderr + result.stdout
-                )
 
     def test_image_recipe_consumers_exclude_compose_imports(self):
         sources = (

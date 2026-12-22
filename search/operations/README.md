@@ -54,11 +54,9 @@ the legacy volume operation calls it.
 The k3s notice continues to use the shared record validation in
 [site_notice.py](../web/site_notice.py).
 
-The [checkout dependency tests][entrypoint-check] trace imports from the
-retained roots and run their fixture commands in fresh interpreters that
-reject Compose-operator imports. The static trace allows named edges in
-mixed catalog and config modules for the legacy commands. The runtime tests
-also check those edges when the k3s commands exercise the same modules.
+The [checkout dependency tests][entrypoint-check] follow the imports of these
+entry points and fail if one reaches the old Docker operator modules. A short
+list in the test names the few imports that are still allowed.
 
 [entrypoint-check]: ../../tests/deployment/test_product_module_boundaries.py
 
