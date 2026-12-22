@@ -33,6 +33,7 @@ from tests.support.dataset_fixtures import (
     ConversationHTTPFixture,
     condition_document,
 )
+from tests.support.overview_fixtures import draft
 from tests.support.web_support import ORIGIN, SETTINGS, FakeUpstream
 
 
@@ -80,13 +81,9 @@ class LandUseFixture(ScoredFixture):
             "model_http_ms": 1.0,
             "visible_output": json.dumps(
                 {
-                    "sentences": [
-                        {
-                            "text": self.title
-                            + " 包含 CSV 檔，記錄 25 個池塘的"
-                            "土地利用類別與景觀指標。",
-                            "sources": [1],
-                        }
+                    "datasets": [
+                        draft(2, "提供 JPEG 檔，見 https://example.test"),
+                        draft(1, "收錄池塘周圍的土地利用類別與景觀指標"),
                     ]
                 }
             ),
@@ -134,7 +131,7 @@ class LandUseFixture(ScoredFixture):
 
 
 class OverviewRoundTripTests(unittest.TestCase):
-    def test_rejected_land_use_draft_falls_back_to_confirmed_csv_card(self):
+    def test_land_use_summary_states_the_confirmed_record(self):
         with tempfile.TemporaryDirectory() as temporary:
             key = Path(temporary) / "key"
             key.write_text(KEY + "\n")
@@ -180,9 +177,6 @@ class OverviewRoundTripTests(unittest.TestCase):
                             "sealed_bundle",
                             return_value=backend.bundle,
                         ),
-                        patch.object(
-                            overview, "catalog_languages", return_value={}
-                        ),
                         self.assertLogs(overview.LOGGER, level="INFO") as logs,
                     ):
                         reply = client.post(
@@ -192,16 +186,16 @@ class OverviewRoundTripTests(unittest.TestCase):
                         )
         self.assertEqual(200, reply.status_code, reply.text)
         validation = json.loads(logs.records[0].getMessage())
-        self.assertEqual(
-            {"unsupported_content": 1}, validation["removed_by_reason"]
-        )
-        title = backend.title.removesuffix(" (2026)")
+        self.assertEqual({"invalid_text": 1}, validation["removed_by_reason"])
         self.assertEqual(
             {
                 "status": "ok",
                 "sentences": [
                     {
-                        "text": f"資料集〈{title}〉提供 CSV、TXT、XLSX、ZIP。",
+                        "text": "〈Water quality and multi-scale landscape "
+                        "metrics of 25 ponds in Taoyuan, Taiwan…〉收錄池塘周圍"
+                        "的土地利用類別與景觀指標（2026 年 1 月至 10 月，"
+                        "CSV）。",
                         "sources": [1],
                     }
                 ],

@@ -229,16 +229,18 @@ the rule above.
 ## Read the AI summary
 
 When relevant results are available, the **AI summary** can show one to three
-sentences above the results. It describes potentially useful datasets and
-what they contain. Citation numbers at the end of each sentence link to the
-corresponding cards. The summary uses cited metadata such as titles,
-descriptions, tags, and resource names. A check removes a sentence when its
-main terms, numbers, or formats lack support in the cited metadata or when
-the sentence instructs the reader or the AI to do something.
+sentences above the results. Each sentence names a dataset that fits your
+request and says what it holds. The number at the end of the sentence links
+to its card.
 
-You may see fewer sentences, or none. The check compares wording and can
-preserve errors in source metadata or omit accurate paraphrases. For
-measurements and comparisons, consult the original dataset pages.
+An AI model writes the description from the title, description, tags and file
+names in the catalog. The website itself adds the title, the period and the
+formats you asked for, so these always agree with the card. If no dataset
+matches exactly, the summary says so and names the closest one.
+
+The description can still be incomplete or repeat an error in the catalog.
+The summary doesn't give measured values or say which place is best. For
+those, open the original dataset page.
 
 ## Download the result list
 
