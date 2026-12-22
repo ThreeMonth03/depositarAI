@@ -70,3 +70,8 @@ docstring-code-format = false
 
 # Temporary file/rule exceptions are reviewed in the CI exception registry.
 "tests/unit/deployment/k3s/test_chart.py" = ["RET504"]
+
+[lint.isort]
+# Lint lanes that run inside product images lack some packages, so name
+# the first-party roots instead of letting Ruff infer them from the tree.
+known-first-party = ["scripts", "search", "tests"]
