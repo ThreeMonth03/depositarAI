@@ -23,13 +23,7 @@ class FakePlanner:
 
 def draft(source, contains, match="yes"):
     """One dataset as the answer model describes it."""
-    return {
-        "source": source,
-        "missing": "nothing",
-        "names": "",
-        "contains": contains,
-        "match": match,
-    }
+    return {"source": source, "contains": contains, "match": match}
 
 
 def document(dataset_id, **values):

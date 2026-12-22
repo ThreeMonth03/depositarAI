@@ -730,23 +730,29 @@ available and falls back to `query`.
   formats that the request names. A sentence reads “〈title〉explanation
   （period，format）。” in Traditional Chinese and `“title” explanation
   (period, format).` in English. Titles longer than about 80 columns are
-  shortened.
+  shortened. Quotation marks in a title are changed so that it cannot end
+  its own quotes, and a title that is a site notice is replaced by “this
+  dataset”. An invalid period is left out. If a sentence is longer than the
+  limit of 400 characters, formats and file-name years are left out first.
 - An explanation is shown when it describes one of the listed datasets that
   no earlier entry describes; has fewer than 200 characters; has no number,
   contact detail, link, domain, markup or hidden character; and is written
   in the output language. A name with a digit is allowed when the cited
   record has the same name. A name in another script is allowed when the
-  record has it. A text that stands in the record word for word is not
-  shown, because a publisher could have dictated it.
+  record has it. A file format is allowed when the record lists or names it.
+  A text that stands in the record word for word is not shown, because a
+  publisher could have dictated it. Case, spacing and punctuation make no
+  difference.
 - Where the model copies the mark of a left-out number, the explanation ends
   before that clause.
 - Entries that match come before entries that match partly, and entries with
   another subject are left out. If every dataset has another subject, one
   sentence says that none clearly matches and names the closest one. If no
   explanation can be shown, one sentence gives the title and period of the
-  first match without an explanation.
-- If conditions were applied and no sentence cites a dataset that meets all
-  of them, the overview is empty.
+  first match without an explanation. A dataset without an explanation is not
+  named beside one that has an explanation.
+- If conditions were applied, datasets that meet all of them come first. If
+  no sentence cites such a dataset, the overview is empty.
 - Response `status` is `ok` with at least one sentence in `sentences`,
   `none` when no sentence passes (HTTP 200), or `unavailable` on model
   failure, timeout, or missing requested datasets (HTTP 503).
@@ -782,7 +788,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "deployment/$api_deployment" \
 | `no_match` | The dataset has another subject. |
 | `invalid_sentence` | The entry has a missing or unknown value. |
 | `invalid_sources` | The dataset is not in the list or is already described. |
-| `invalid_text` | The text is too long or has a number, contact detail, link, markup or hidden character, or is copied from the record. |
+| `invalid_text` | The text is too long, has a number, unlisted format, contact detail, link, markup or hidden character, or is copied from the record. |
 | `wrong_language` | The text is not in the output language. |
 
 [Voluntary search captures](development/SEARCH_TRACES.md) keep the reason for

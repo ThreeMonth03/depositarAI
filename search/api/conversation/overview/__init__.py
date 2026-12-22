@@ -178,7 +178,11 @@ def generate(payload, planner=None, settings=None):
     tick = time.perf_counter()
     sentences = require_confirmed_citation(
         checked_sentences(
-            _draft(result), datasets, request.query, english=english
+            _draft(result),
+            datasets,
+            request.query,
+            english=english,
+            confirmed_sources=request.confirmed_sources,
         ),
         request.confirmed_sources,
     )

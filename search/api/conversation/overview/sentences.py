@@ -3,7 +3,7 @@
 The model explains what a dataset holds. The code writes the title, the
 period and every other number from the same catalog record, so only the
 explanation needs a check: its source, its language and that it has no
-number, contact detail or markup.
+number, unlisted format, contact detail or markup.
 """
 
 import calendar
@@ -13,8 +13,12 @@ import re
 import unicodedata
 from collections import Counter
 
+from search.catalog.formats import canonical_format
+
+from ...retrieval.metadata import coverage_status
 from ...shared.stages import current_trace
-from .publisher_text import has_contact
+from ..public_replies import MAX_OVERVIEW_SENTENCE_CHARS
+from .publisher_text import clean_publisher_label, has_contact
 
 LOGGER = logging.getLogger("uvicorn.error.overview")
 
@@ -42,6 +46,10 @@ _MARKUP = re.compile(
 _HIDDEN = frozenset({"Cc", "Cf", "Co", "Cs", "Cn"})
 _HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0003ffff]")
 _LONG_LATIN_WORD = re.compile(r"[^\W\d_]{4,}")
+# Inside a title, marks that look like the quotes around it.
+_TITLE_QUOTES = str.maketrans(
+    '“”„‟"＂″〝〞〟❝❞〈〉\u2329\u232a⟨⟩❬❭', "‘’‘‘''’‘’’‘’「」「」「」「」"
+)
 
 
 def without_numbers(value):
@@ -92,7 +100,9 @@ def _normal(text):
     return text.replace("\u2010", "-").replace("\u2011", "-")
 
 
-def checked_sentences(drafts, datasets, request, *, english):
+def checked_sentences(
+    drafts, datasets, request, *, english, confirmed_sources=None
+):
     """Compose the shown sentences from the model's drafts.
 
     Record each draft's verdict in the trace and log the counts.
@@ -100,6 +110,8 @@ def checked_sentences(drafts, datasets, request, *, english):
     :param drafts: the model's list of described datasets, best first.
     :param datasets: the catalog facts of the datasets, in source order.
     :param request: the person's request, which selects the shown formats.
+    :param confirmed_sources: the datasets that meet all applied conditions,
+        which come first, or None when there were no conditions.
     :return: at most three ``{"text", "sources"}`` sentences. When the model
         found no match, one sentence that says so and names the closest. When
         no explanation can be shown, one sentence that names the first match.
@@ -111,9 +123,20 @@ def checked_sentences(drafts, datasets, request, *, english):
         checked.append((draft, reason))
         if reason is None:
             used.add(draft["source"])
+
+    def unconfirmed(source):
+        return confirmed_sources is not None and (
+            source not in confirmed_sources
+        )
+
     usable = [draft for draft, reason in checked if reason is None]
+    usable.sort(
+        key=lambda draft: (
+            unconfirmed(draft["source"]),
+            draft["match"] != "yes",
+        )
+    )
     matching = [draft for draft in usable if draft["match"] != "no"]
-    matching.sort(key=lambda draft: draft["match"] != "yes")
     shown = matching[:MAX_SENTENCES] or usable[:1]
     named = [
         draft["source"]
@@ -121,7 +144,8 @@ def checked_sentences(drafts, datasets, request, *, english):
         if reason in ("invalid_text", "wrong_language")
         and draft["match"] != "no"
         and not shown
-    ][:1]
+    ]
+    named = sorted(named, key=unconfirmed)[:1]
     _record_verdicts(checked, shown, named)
     parts = [(draft["source"], draft["contains"]) for draft in shown]
     parts += [(source, None) for source in named]
@@ -221,11 +245,26 @@ def rejection(text, record, *, english):
         or any(char.isnumeric() and not _HAN.match(char) for char in unnamed)
         or _MARKUP.search(checked)
         or has_contact(checked)
+        or _formats(checked) - _formats(record)
         # A record can dictate a text. The model's own words differ from it.
-        or checked.rstrip(" .。").casefold() in record.casefold()
+        or _letters(checked) in _letters(record)
     ):
         return "invalid_text"
     return None if _in_language(checked, record, english) else "wrong_language"
+
+
+def _formats(text):
+    """The file formats a text names, from the catalog's list of formats."""
+    words = re.findall(r"[A-Za-z0-9]+", text)
+    return {
+        canonical_format(word) or canonical_format(word.removesuffix("s"))
+        for word in words
+    } - {None}
+
+
+def _letters(text):
+    """A text without the spaces, punctuation and case it is written with."""
+    return "".join(filter(str.isalnum, text.casefold()))
 
 
 def _in_language(text, record, english):
@@ -263,31 +302,40 @@ def sentence(dataset, explanation, request, *, english, matches=True):
     :param matches: whether any dataset matches the request.
     """
     title = _short_title(dataset["title"])
-    facts = _facts(dataset, request, english)
     if english:
-        lead = f"“{title}” "
+        name = f"“{title}”" if title else "this dataset"
+        lead = f"{name[0].upper()}{name[1:]} "
         if not matches:
             lead = (
                 "None of these datasets clearly matches. "
-                f"The closest is “{title}”, which "
+                f"The closest is {name}, which "
             )
         elif explanation is None:
-            lead = f"The closest match is “{title}”"
-        tail = f" ({', '.join(facts)})." if facts else "."
+            lead = f"The closest match is {name}"
     else:
-        lead = f"〈{title}〉"
+        lead = f"〈{title}〉" if title else "這個資料集"
         if not matches:
             lead = f"沒有明確符合的資料集，最接近的是{lead}，"
         elif explanation is None:
             lead = f"最接近的是{lead}"
-        tail = f"（{'，'.join(facts)}）。" if facts else "。"
-    return lead + _explanation(explanation or "", title, english) + tail
+    text = lead + _explanation(explanation or "", title, english)
+    facts = _facts(dataset, request, english)
+    # The API limits a sentence. The last facts are the least useful.
+    while len(text + _tail(facts, english)) > MAX_OVERVIEW_SENTENCE_CHARS:
+        facts.pop()
+    return text + _tail(facts, english)
+
+
+def _tail(facts, english):
+    if english:
+        return f" ({', '.join(facts)})." if facts else "."
+    return f"（{'，'.join(facts)}）。" if facts else "。"
 
 
 def _explanation(text, title, english):
     text = " ".join(text.replace("\u2011", "-").split())
     text = text.rstrip(" .。,，;；")
-    if text.casefold().startswith(title.casefold() + " "):
+    if title and text.casefold().startswith(title.casefold() + " "):
         text = text[len(title) + 1 :]
     if english:
         return text
@@ -298,6 +346,10 @@ def _explanation(text, title, english):
 
 
 def _short_title(title):
+    """Return a title that is safe between quotes, or "" for a notice."""
+    title = clean_publisher_label(title).translate(_TITLE_QUOTES)
+    # Two single quotes look like a double one.
+    title = re.sub(r"(['‘’])['‘’]+", r"\1", title)
     title = " ".join(
         "".join(
             char if unicodedata.category(char) not in _HIDDEN else " "
@@ -322,6 +374,8 @@ def _facts(dataset, request, english):
     request = unicodedata.normalize("NFKC", request)
     facts = []
     start, end = dataset["coverage"]["start"], dataset["coverage"]["end"]
+    if coverage_status(start, end) == "invalid":
+        start = end = None
     if start or end:
         facts.append(_period(start, end, english))
     if years := _other_file_years(dataset, start, end, request):
