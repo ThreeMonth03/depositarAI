@@ -276,7 +276,8 @@ argument handling and dispatch without loading configuration for help.
 ### YAML checks
 
 The shared lint job checks syntax, duplicate keys, anchors, and ambiguous
-boolean values in every tracked YAML file. The `truthy` rule checks values
+boolean values in every tracked YAML file. It also rejects unquoted octal
+numbers such as `0644`, because YAML 1.1 and 1.2 parsers read them differently. The `truthy` rule checks values
 only because GitHub Actions uses the literal mapping key `on`. The check
 opts into those rules to keep existing formatting conventions.
 
