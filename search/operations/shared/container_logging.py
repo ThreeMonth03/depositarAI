@@ -6,8 +6,3 @@ def logging_config():
         "driver": "local",
         "options": {"max-size": "10m", "max-file": "3"},
     }
-
-
-def inspect_config():
-    config = logging_config()
-    return {"Type": config["driver"], "Config": config["options"]}

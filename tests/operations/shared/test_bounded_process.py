@@ -1,7 +1,5 @@
 """Importing bounded capture provides a helper without starting operator IO."""
 
-import hashlib
-import json
 import os
 import signal
 import subprocess
@@ -18,8 +16,11 @@ ROOT = repository_root()
 
 class BoundedProcessCleanupTests(unittest.TestCase):
     def sleeping_process(self):
+        return self.start("import time; time.sleep(10)")
+
+    def start(self, program):
         process = subprocess.Popen(
-            [sys.executable, "-c", "import time; time.sleep(10)"],
+            [sys.executable, "-c", program],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -28,6 +29,48 @@ class BoundedProcessCleanupTests(unittest.TestCase):
         # Keep the negative control safe when a broken helper skips cleanup.
         self.addCleanup(self.cleanup_process, process)
         return process
+
+    def capture(self, program, *, maximum=1024, timeout=5):
+        process = self.start(program)
+        with (
+            patch.object(
+                bounded_process.os, "killpg", wraps=os.killpg
+            ) as killed,
+            bounded_process.captured_pipes(
+                process,
+                timeout=timeout,
+                max_bytes=maximum,
+                timeout_error=TimeoutError,
+                output_error=LookupError,
+            ) as (remaining, stdout, stderr),
+        ):
+            self.assertEqual(0, process.wait(timeout=remaining))
+        killed.assert_called_once_with(process.pid, signal.SIGKILL)
+        return b"".join(stdout), b"".join(stderr)
+
+    def test_both_full_pipes_are_captured_in_binary(self):
+        program = (
+            "import os; os.write(1, b'\\xff' * 65536); "
+            "os.write(2, b'\\x00' * 65536); os.write(1, b'end')"
+        )
+        self.assertEqual(
+            (b"\xff" * 65536 + b"end", b"\x00" * 65536),
+            self.capture(program, maximum=2 * 65536 + 3),
+        )
+
+    def test_output_over_the_limit_stops_a_real_process(self):
+        with self.assertRaises(LookupError):
+            self.capture("import os; os.write(1, b'x' * 65536)", maximum=4096)
+
+    def test_a_child_that_keeps_the_pipe_open_meets_the_deadline(self):
+        # The main process exits at once, but its child holds the pipe.
+        program = (
+            "import os, time; child = os.fork(); "
+            "time.sleep(10) if child == 0 else os._exit(0)"
+        )
+        for source in ("import time; time.sleep(10)", program):
+            with self.subTest(source=source), self.assertRaises(TimeoutError):
+                self.capture(source, timeout=0.5)
 
     @staticmethod
     def cleanup_process(process):
@@ -135,200 +178,10 @@ class BoundedProcessImportTests(unittest.TestCase):
         self.assertEqual("", result.stderr)
 
 
-class BoundedInputTests(unittest.TestCase):
-    def spawn(self, program, *, arguments=(), pass_fds=()):
-        process = subprocess.Popen(
-            [sys.executable, "-I", "-S", "-B", "-c", program, *arguments],
-            env={},
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-            pass_fds=pass_fds,
-        )
-        self.addCleanup(self.cleanup, process)
-        return process
-
-    def filled_input(self, program):
-        gate_read, gate_write = os.pipe()
-        try:
-            process = self.spawn(
-                "import os,sys\n"
-                "os.read(int(sys.argv[1]), 1)\n"
-                "os.close(int(sys.argv[1]))\n" + program,
-                arguments=(str(gate_read),),
-                pass_fds=(gate_read,),
-            )
-            os.close(gate_read)
-            gate_read = None
-            os.set_blocking(process.stdin.fileno(), False)
-            prefix = bytearray()
-            while len(prefix) <= 2 * 1024**2:
-                try:
-                    size = os.write(process.stdin.fileno(), b"p" * 65536)
-                except BlockingIOError:
-                    break
-                prefix.extend(b"p" * size)
-            self.assertTrue(prefix)
-            self.assertLessEqual(len(prefix), 2 * 1024**2)
-            os.write(gate_write, b"go")
-            return process, bytes(prefix)
-        finally:
-            if gate_read is not None:
-                os.close(gate_read)
-            os.close(gate_write)
-
-    @staticmethod
-    def cleanup(process):
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        if process.poll() is None:
-            process.wait(timeout=5)
-        for stream in (process.stdin, process.stdout, process.stderr):
-            stream.close()
-
-    def assert_closed_and_reaped(self, process):
-        self.assertIsNotNone(process.returncode)
-        with self.assertRaises(ChildProcessError):
-            os.waitpid(process.pid, os.WNOHANG)
-        for stream in (process.stdin, process.stdout, process.stderr):
-            self.assertTrue(stream.closed)
-
-    def capture(self, process, payload, *, maximum=1024, timeout=2):
-        with bounded_process.captured_pipes(
-            process,
-            timeout=timeout,
-            max_bytes=maximum,
-            timeout_error=TimeoutError,
-            output_error=ValueError,
-            input_bytes=payload,
-        ) as (remaining, stdout, stderr):
-            self.assertEqual(process.wait(timeout=remaining), 0)
-            return b"".join(stdout), b"".join(stderr)
-
-    def test_binary_input_reaches_only_the_consumer_and_stdin_is_closed(self):
-        program = (
-            """
-import hashlib, json, sys
-raw = sys.stdin.buffer.read()
-print(json.dumps({'bytes': len(raw), 'sha256': """
-            """hashlib.sha256(raw).hexdigest()}))
-"""
-        )
-        payload = b"private-input-sentinel-100\x00\xff\n"
-        process = self.spawn(program)
-        self.assertNotIn(payload[:26].decode(), repr(process.args))
-        output, errors = self.capture(process, payload)
-        self.assertEqual(
-            json.loads(output),
-            {
-                "bytes": len(payload),
-                "sha256": hashlib.sha256(payload).hexdigest(),
-            },
-        )
-        self.assertEqual(errors, b"")
-        self.assertNotIn(payload, output + errors)
-        self.assert_closed_and_reaped(process)
-
-    def test_partial_writes_and_a_temporarily_full_pipe_preserve_exact_bytes(
-        self,
-    ):
-        process = self.spawn(
-            "import hashlib,sys; "
-            "print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())"
-        )
-        payload = b"private-input-sentinel-100\x00\xff"
-        original = os.write
-        input_fd = process.stdin.fileno()
-        attempts = []
-
-        def write(descriptor, data):
-            if descriptor == input_fd:
-                attempts.append(len(data))
-                if len(attempts) == 1:
-                    raise BlockingIOError()
-                return original(descriptor, data[:7])
-            return original(descriptor, data)
-
-        with patch.object(bounded_process.os, "write", side_effect=write):
-            output, errors = self.capture(process, payload)
-        self.assertGreater(len(attempts), 2)
-        self.assertEqual(
-            output.strip(), hashlib.sha256(payload).hexdigest().encode()
-        )
-        self.assertEqual(errors, b"")
-        self.assert_closed_and_reaped(process)
-
-    def test_input_and_output_backpressure_are_drained_concurrently(self):
-        program = (
-            """
-import hashlib, json, os, sys
-os.write(1, b'o' * 65536)
-os.write(2, b'e' * 65536)
-raw = sys.stdin.buffer.read()
-print(json.dumps({'bytes': len(raw), 'sha256': """
-            """hashlib.sha256(raw).hexdigest()}))
-"""
-        )
-        payload = b"private-input-sentinel-100" * 150
-        process, prefix = self.filled_input(program)
-        output, errors = self.capture(process, payload, maximum=132000)
-        self.assertEqual(output[:65536], b"o" * 65536)
-        self.assertEqual(errors, b"e" * 65536)
-        self.assertEqual(
-            json.loads(output[65536:]),
-            {
-                "bytes": len(prefix + payload),
-                "sha256": hashlib.sha256(prefix + payload).hexdigest(),
-            },
-        )
-        self.assertNotIn(payload, output + errors)
-        self.assert_closed_and_reaped(process)
-
-    def test_consumer_closing_stdin_early_still_closes_and_reaps(self):
-        process = self.spawn(
-            "import os,time; os.close(0); "
-            "os.write(1,b'closed'); time.sleep(10)"
-        )
-        self.assertEqual(process.stdout.read(6), b"closed")
-        with self.assertRaises(BrokenPipeError):
-            self.capture(process, b"private-input-sentinel-100")
-        self.assert_closed_and_reaped(process)
-
-    def test_full_input_pipe_keeps_the_absolute_capture_deadline(self):
-        process, _ = self.filled_input("import time; time.sleep(10)")
-        with self.assertRaises(TimeoutError):
-            self.capture(process, b"private-input-sentinel-100", timeout=0.1)
-        self.assert_closed_and_reaped(process)
-
-    def test_output_overflow_while_input_is_blocked_closes_and_reaps(self):
-        process, _ = self.filled_input(
-            "import os,time; os.write(2,b'e'*65536); time.sleep(10)"
-        )
-        with self.assertRaises(ValueError):
-            self.capture(process, b"private-input-sentinel-100", maximum=64)
-        self.assert_closed_and_reaped(process)
-
-    def test_selector_failure_also_closes_the_input_pipe(self):
-        process = self.spawn("import time; time.sleep(10)")
-        with (
-            patch.object(
-                bounded_process.selectors,
-                "DefaultSelector",
-                side_effect=OSError("selector unavailable"),
-            ),
-            self.assertRaises(OSError),
-        ):
-            self.capture(process, b"private-input-sentinel-100")
-        self.assert_closed_and_reaped(process)
-
-
 class BoundedPipeContractTests(unittest.TestCase):
     def setUp(self):
-        self.pipes = {name: Mock() for name in ("stdin", "stdout", "stderr")}
-        for descriptor, stream in enumerate(self.pipes.values(), 10):
+        self.pipes = {name: Mock() for name in ("stdout", "stderr")}
+        for descriptor, stream in enumerate(self.pipes.values(), 11):
             stream.fileno.return_value = descriptor
         self.process = Mock(pid=424242, **self.pipes)
         self.process.poll.return_value = 0
@@ -347,7 +200,6 @@ class BoundedPipeContractTests(unittest.TestCase):
         self.constructor = Mock(return_value=self.selector)
         self.clock = Mock(side_effect=[10.0, 10.1, 10.2, 10.3])
         self.read = Mock(side_effect=[b"abc", b"de", b"", b""])
-        self.write = Mock()
         self.killed = Mock()
         patches = (
             patch.object(
@@ -355,7 +207,6 @@ class BoundedPipeContractTests(unittest.TestCase):
             ),
             patch.object(bounded_process.os, "set_blocking"),
             patch.object(bounded_process.os, "read", self.read),
-            patch.object(bounded_process.os, "write", self.write),
             patch.object(bounded_process.os, "killpg", self.killed),
             patch.object(bounded_process.time, "monotonic", self.clock),
         )
@@ -368,7 +219,6 @@ class BoundedPipeContractTests(unittest.TestCase):
             (self.killed, "kill"),
             (self.process.poll, "poll"),
             (self.process.wait, "wait"),
-            (self.pipes["stdin"].close, "stdin_close"),
             (self.pipes["stdout"].close, "stdout_close"),
             (self.pipes["stderr"].close, "stderr_close"),
         ):
@@ -378,14 +228,13 @@ class BoundedPipeContractTests(unittest.TestCase):
         self.timeout_error = Mock(return_value=self.timeout_failure)
         self.output_error = Mock(return_value=self.output_failure)
 
-    def capture(self, *, payload=None, maximum=5):
+    def capture(self, *, maximum=5):
         return bounded_process.captured_pipes(
             self.process,
             timeout=1,
             max_bytes=maximum,
             timeout_error=self.timeout_error,
             output_error=self.output_error,
-            input_bytes=payload,
         )
 
     def assert_normal_cleanup(self):
@@ -395,7 +244,6 @@ class BoundedPipeContractTests(unittest.TestCase):
                 call.selector_close(),
                 call.kill(self.process.pid, signal.SIGKILL),
                 call.poll(),
-                call.stdin_close(),
                 call.stdout_close(),
                 call.stderr_close(),
             ],
@@ -428,83 +276,6 @@ class BoundedPipeContractTests(unittest.TestCase):
         self.output_error.assert_called_once_with()
         self.timeout_error.assert_not_called()
         self.assertEqual(self.read.call_count, 2)
-        self.assert_normal_cleanup()
-
-    def test_invalid_input_is_refused_before_selector_creation(self):
-        for payload in ("text", bytearray(b"x"), b"x" * 4097):
-            with (
-                self.subTest(kind=type(payload).__name__),
-                self.assertRaisesRegex(ValueError, "^process_input_invalid$"),
-            ):
-                with self.capture(payload=payload):
-                    self.fail("invalid input was accepted")
-        self.constructor.assert_not_called()
-        self.clock.assert_not_called()
-        self.read.assert_not_called()
-        self.write.assert_not_called()
-        self.assertEqual(self.killed.call_count, 3)
-
-    def test_empty_input_closes_before_capture_and_again_during_cleanup(self):
-        with self.capture(payload=b"") as (_, stdout, stderr):
-            self.assertEqual((stdout, stderr), ([b"abc"], [b"de"]))
-        self.write.assert_not_called()
-        self.assertEqual(self.cleaned.mock_calls[0], call.stdin_close())
-        self.assertEqual(
-            self.pipes["stdin"].close.call_count,
-            2,
-        )
-        self.selector.register.assert_any_call(
-            self.pipes["stdout"],
-            bounded_process.selectors.EVENT_READ,
-            "stdout",
-        )
-        self.assertEqual(self.selector.register.call_count, 2)
-
-    def test_maximum_input_preserves_bytes_and_unregisters_before_eof(self):
-        payload = b"x" * 4096
-        self.write.return_value = len(payload)
-        output_keys = self.selector.select.return_value
-        self.selector.select.side_effect = [
-            [(self.keys["stdin"], bounded_process.selectors.EVENT_WRITE)]
-            + output_keys,
-            output_keys,
-        ]
-        with self.capture(payload=payload) as (_, stdout, stderr):
-            self.assertEqual((stdout, stderr), ([b"abc"], [b"de"]))
-        self.write.assert_called_once_with(10, payload)
-        self.assertEqual(
-            self.selector.unregister.call_args_list,
-            [
-                call(self.pipes["stdin"]),
-                call(self.pipes["stdout"]),
-                call(self.pipes["stderr"]),
-            ],
-        )
-
-    def test_zero_write_is_a_fixed_oserror_and_still_cleans_up(self):
-        self.write.return_value = 0
-        self.selector.select.return_value = [
-            (self.keys["stdin"], bounded_process.selectors.EVENT_WRITE)
-        ]
-        with self.assertRaises(OSError) as raised:
-            with self.capture(payload=b"input"):
-                self.fail("a zero write was accepted")
-        self.assertEqual(raised.exception.args, ("process_input_closed",))
-        self.output_error.assert_not_called()
-        self.timeout_error.assert_not_called()
-        self.assert_normal_cleanup()
-
-    def test_broken_input_pipe_preserves_the_original_exception(self):
-        failure = BrokenPipeError("synthetic closed stdin")
-        self.write.side_effect = failure
-        self.selector.select.return_value = [
-            (self.keys["stdin"], bounded_process.selectors.EVENT_WRITE)
-        ]
-        with self.assertRaises(BrokenPipeError) as raised:
-            with self.capture(payload=b"input"):
-                self.fail("broken input was accepted")
-        self.assertIs(raised.exception, failure)
-        self.read.assert_not_called()
         self.assert_normal_cleanup()
 
     def test_read_error_is_not_wrapped_or_converted_to_a_factory_error(self):
@@ -552,13 +323,12 @@ class BoundedPipeContractTests(unittest.TestCase):
             [
                 call.selector_close(),
                 call.kill(self.process.pid, signal.SIGKILL),
-                call.stdin_close(),
                 call.stdout_close(),
                 call.stderr_close(),
             ],
         )
 
-    def test_wait_failure_still_closes_all_three_pipes(self):
+    def test_wait_failure_still_closes_both_pipes(self):
         failure = subprocess.TimeoutExpired("synthetic child", 5)
         self.process.poll.return_value = None
         self.process.wait.side_effect = failure
@@ -568,8 +338,8 @@ class BoundedPipeContractTests(unittest.TestCase):
         self.assertIs(raised.exception, failure)
         self.process.wait.assert_called_once_with(timeout=5)
         self.assertEqual(
-            self.cleaned.mock_calls[-3:],
-            [call.stdin_close(), call.stdout_close(), call.stderr_close()],
+            self.cleaned.mock_calls[-2:],
+            [call.stdout_close(), call.stderr_close()],
         )
 
     def test_keyboard_interrupt_in_the_body_keeps_original_cleanup(self):

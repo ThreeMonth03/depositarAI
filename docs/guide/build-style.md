@@ -205,8 +205,8 @@ base-image update because the edits change the catalog backend and document
 extractor identities, respectively, and fix Redis when its data volume
 ownership changes.
 
-The conversation API, web, reranker and web-nginx images are sealed: a release
-builds them from a private copy of their committed inputs. Each image's
+The conversation API, web, reranker and web-nginx images are sealed: their
+build context has only the files that CI expects. Each image's
 `Dockerfile.dockerignore` owns its file set, and
 `search/operations/image_recipes.py` applies the rules to the tracked files.
 After the leading `**`, a rule admits one named file or every file of one type
@@ -229,7 +229,7 @@ repositories with the recipe and uses `search/operations/dockerfile.py` to
 check `COPY` and `ADD` sources against the image's files. For example, a
 tag or digest bump for the web image's `web-python-base` keeps its stage
 identity, while copying a missing file or changing the base repository
-fails. `tests/deployment/payload/test_source_bundle.py` exercises those cases.
+fails. `tests/deployment/images/test_image_recipes.py` exercises those cases.
 The frozen catalog recipe inputs keep their separate byte pins.
 
 The Python image lock check compares distributions on the isolated import path

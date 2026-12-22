@@ -2,7 +2,6 @@
 
 import argparse
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -20,24 +19,6 @@ def _hsts_argument(command):
         action=argparse.BooleanOptionalAction,
         default=True,
         help="one-day HSTS by default; use --no-hsts for lab-only names",
-    )
-
-
-def _vm_cutover_arguments(commands):
-    switch = commands.add_parser(
-        "vm-switch-gateway", help="switch behind the retained VM listener"
-    )
-    downtime = commands.add_parser("vm-downtime")
-    for operation in (switch, downtime):
-        operation.add_argument("--vm-dir", type=Path, required=True)
-        operation.add_argument("command", nargs=argparse.REMAINDER)
-    downtime.add_argument("--public-origin", required=True)
-    downtime.add_argument("--ca-file", type=Path)
-    downtime.add_argument("--restore-at", help="ISO 8601 time with offset")
-    downtime.add_argument(
-        "--rollback-to-legacy",
-        action="store_true",
-        help="require the pre-rotation VM listener policy before reopening",
     )
 
 
@@ -60,7 +41,6 @@ def main():
     vm.add_argument("--origin-name", required=True)
     vm.add_argument("--origin-address", required=True)
     vm.add_argument("--origin-port", type=int, required=True)
-    _vm_cutover_arguments(commands)
     inventory = commands.add_parser(
         "inventory-vm", help="report VM certificate expiry and key metadata"
     )
@@ -71,8 +51,6 @@ def main():
     try:
         if options.action == "inventory-vm":
             return _vm_inventory(options.vm_dir)
-        if options.action in ("vm-downtime", "vm-switch-gateway"):
-            return _vm_cutover(options)
         return _operate(options)
     except (
         tls.ConnectionBudgetError,
@@ -83,7 +61,6 @@ def main():
     except (
         ValueError,
         OSError,
-        subprocess.SubprocessError,
         KeyError,
         TypeError,
     ):
@@ -115,28 +92,4 @@ def _operate(options):
             hsts=options.hsts,
         )
     )
-    return 0
-
-
-def _vm_cutover(options):
-    from search.operations.deployment import office_edge
-
-    command = options.command
-    if len(command) < 2 or command[0] != "--":
-        raise ValueError("vm_cutover_command_required")
-    try:
-        if options.action == "vm-switch-gateway":
-            office_edge.vm_switch_gateway(options.vm_dir, command[1:])
-        else:
-            office_edge.vm_downtime(
-                options.vm_dir,
-                options.public_origin,
-                command[1:],
-                restore_at=options.restore_at,
-                ca_file=options.ca_file,
-                rollback_to_legacy=options.rollback_to_legacy,
-            )
-    except office_edge.VmListenerError as error:
-        print(error, file=sys.stderr)
-        return 1
     return 0

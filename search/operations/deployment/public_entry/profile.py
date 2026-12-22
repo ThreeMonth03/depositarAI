@@ -28,7 +28,6 @@ APISIX_IMAGE = (
     "apache/apisix:3.21.0-debian@sha256:"
     "1741a8e1186e5c39ea10e6b4fb3e682534d1705efb8328195de5b41ad0657380"
 )
-_json = edge_assets.asset_json
 APISIX_AUDIT_HTTP = edge_assets.APISIX_AUDIT_HTTP
 REDIS_CONFIG = edge_assets.REDIS_CONFIG
 PROJECT = "depositar-ai-public-entry"

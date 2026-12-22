@@ -2831,6 +2831,10 @@ HTTPS 回應維護狀態，並在產品主機完成適用的重建後保存期�
 目標世代寫入維護標記。Compose 啟動與保存期限檢查都成功後才移除標記。若任一步驟
 失敗，先排除原因，再用同一世代重試。
 
+停止現役代理前，先確認它回應維護頁。在現役世代目錄寫入內容為 `unknown` 的 `maintenance`
+檔，再執行 `curl --cacert "$office_ca" --silent --show-error --output /dev/null --dump-header - "$public_origin/" | grep -Eic '^HTTP/[0-9.]+ 503|^X-DepositAR-Maintenance: planned'`。
+輸出 `2` 才停止代理，代表回應是 503，而且標頭有 `X-DepositAR-Maintenance: planned`。若是其他數字，刪除 `maintenance` 檔恢復服務並排除原因。
+
 ```bash
 office_vm_direct_compose() {
   docker compose -f deploy/edge-tls/vm.compose.json "$@"
@@ -3162,7 +3166,7 @@ VM 憑證私鑰才能通過主機驗證。
    systemctl --user daemon-reload
    ```
 
-   進入維護窗口後，先在 VM 用原本的 Compose 檔與原世代停止現役代理。若原本是
+   進入維護窗口後，先確認現役代理[回應維護頁](#office-vm-start-gate)，再於 VM 用原本的 Compose 檔與原世代停止它。若原本是
    直連，執行 `EDGE_TLS_VM_DIR="$direct_vm_dir" office_vm_direct_compose stop edge`。
    若是原先手動轉送的入口，沿用其部署時的停止命令並保留設定。核對 k3s loopback listener 後，在主機啟動反向轉送服務。
 
@@ -3195,7 +3199,7 @@ VM 憑證私鑰才能通過主機驗證。
 #### 切換或回退辦公室入口的傳輸模式
 
 保留直連與反向模式的 VM 世代目錄。切換前依 [k3s office mTLS 驗證](#k3s-office-mtls-preflight)
-核對目的 listener、來源及憑證。進入維護後使用目標世代與對應的 Compose 設定，
+核對目的 listener、來源及憑證。確認現役代理[回應維護頁](#office-vm-start-gate)後停止它，再使用目標世代與對應的 Compose 設定，
 沿用 [VM 啟動及保存期限檢查](#office-vm-start-gate)。反向模式先核對 VM loopback
 轉送。切換或回退後依[辦公室入口驗收](#office-entry-smoke)驗證 HTTPS、搜尋與配額。
 
@@ -3464,10 +3468,6 @@ kubeconfig 確認節點 Ready，核對工作負載就緒、Redis 與索引 claim
 依[現役身分](#k3s-serving-identity)讀回 Service selector、catalog 和具認證的
 readiness，確認辦公室搜尋與兩條心跳後才恢復排程。若有 pending，依
 [catalog promotion 復原](#k3s-catalog-recovery)處理。
-
-若 CLI 回報 Docker client 錯誤碼，依
-[錯誤碼說明](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PRODUCT_LIFECYCLE.md#共用-docker-client-錯誤碼)
-定位失敗類別；服務狀態與恢復方式仍須依 state、操作收據及現場檢查判斷。
 
 查詢參數時使用 `python3 scripts/depositarai.py --help` 或子命令的 `--help`。
 使用搜尋介面請看[搜尋使用說明](using-search.md)；調整程式與文件請看[開發與文件](development.md)。

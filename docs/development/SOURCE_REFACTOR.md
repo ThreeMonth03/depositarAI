@@ -22,7 +22,6 @@
 | 有界 HTTP request／response／transport | `search.transport.http` |
 | 純 JSON 解析、私有 service-key 檔案讀取 | `search.serialization`、`search.secrets` |
 | 已建立 process 的雙 pipe 擷取與清理 | `search.operations.shared.bounded_process` |
-| Runtime Docker client、完成映像證據 | `search.operations.deployment.runtime_docker`、`images.authority` |
 | 離線案例載入及擷取 | `search.quality.capture` |
 | 離線 metadata 正規化、封存及 builder CLI | `search.catalog.build` 的明確子模組；入口為 `python3 -m search.catalog.build` |
 | 封存資料與精確 inventory | `search.catalog.bundle`、`inventory` |
@@ -101,8 +100,7 @@ Metadata manifest 的 `builder.source_sha256` 由 `search.catalog.build.identity
 3. 執行受影響的 lint、行為／依賴測試及必要的 image-import 檢查。
 
 可重用資料放在 `tests/support/dataset_fixtures.py`，BFF doubles 放在
-`tests/support/web_support.py`；operator image fixtures 在
-`tests/deployment/images/fixtures.py`。
+`tests/support/web_support.py`。
 由使用它的 test 管理 assertions 與 cleanup，不借用另一個 `TestCase` 當 setup。
 
 目錄規範見 [repository layout](REPOSITORY_LAYOUT.md)，日常檢查見

@@ -21,10 +21,7 @@ DOCKER_FIXTURE = (
 
 
 def stage_context(image: str, destination: Path) -> None:
-    recipe = image_recipes.reviewed_recipes(
-        {image: image_recipes.RECIPES[image]}
-    )[image]
-    for relative in recipe["inputs"]:
+    for relative in image_recipes.reviewed_recipes()[image]["inputs"]:
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / relative, target)

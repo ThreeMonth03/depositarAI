@@ -202,13 +202,9 @@ class EdgeTransportTests(unittest.TestCase):
             line.rsplit("|", 1)[-1].strip()
             for line in render.stderr.splitlines()
         }
-        for suffix in (
-            "edge_tls",
-            "edge_tls_config",
-            "cutover",
-            "runtime_docker",
-        ):
-            self.assertNotIn(f"search.operations.deployment.{suffix}", modules)
+        self.assertNotIn(
+            "search.operations.deployment.edge_tls_config", modules
+        )
         direct = render.stdout
         self.assertIn("listen 8443 backlog=64;", direct)
         self.assertIn(

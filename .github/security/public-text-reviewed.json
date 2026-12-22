@@ -667,11 +667,6 @@
         "52a8c8e34a6497ac1ef47c476091d8e944fcae10abb7395744aaec14ddefc64c"
       ]
     },
-    "tests/deployment/images/test_build.py": {
-      "host_port": [
-        "835e2ddec2b8264efac7a198c182b7730d4b4d34eeae449a26f31cf047998179"
-      ]
-    },
     "tests/deployment/k3s/test_chart.py": {
       "host_port": [
         "66245e28d528325e94625f6c05f4d419d32ed652f5e6cc0757f94a1b1c025a33",

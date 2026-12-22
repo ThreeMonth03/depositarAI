@@ -339,8 +339,8 @@ manifest SHA256。詳細參數、來源還原與大素材保留規則見
 ## 退出碼與故障處理
 
 CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要寫入 stderr。
-錯誤摘要可附固定的 `error_code` 與受允許的診斷欄位。秘密、catalog 文字、原始 Docker
-output 和上游例外訊息都留在輸出之外，其他錯誤使用 `product_operation_failed`。
+錯誤摘要可附固定的 `error_code` 與受允許的診斷欄位。秘密、catalog 文字
+和上游例外訊息都留在輸出之外，其他錯誤使用 `product_operation_failed`。
 舊 Compose gateway 與 release 的故障碼見[原始版本的退出碼說明](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRODUCT_LIFECYCLE.md#退出碼與故障處理)。
 參數／缺少設定等 argparse 錯誤使用一般 CLI 用法訊息，不是操作結果 JSON。
 
@@ -358,24 +358,6 @@ output 和上游例外訊息都留在輸出之外，其他錯誤使用 `product_
 請參考[站台回復與交接](../guide/operations.md#k3s-recovery)。
 
 請依[k3s 預檢](../guide/operations.md#k3s-preflight)操作。
-
-### 共用 Docker client 錯誤碼
-
-本機 CLI 的 Docker client 會回報下列固定碼。保留 state 與操作收據，定位失敗
-步驟，再決定恢復方式。`inference_` 前綴沿用於本機 CPU catalog 操作。
-
-| `error_code` | 含義與下一步 |
-|---|---|
-| `inference_command_budget_invalid` | 呼叫端提供的命令數預算不合法。核對工具版本與呼叫端參數。 |
-| `inference_client_guard_invalid` | 驗證 callback 設定不合法。由維護者檢查呼叫端程式。 |
-| `inference_command_budget` | 本次命令將超過呼叫數上限，或執行前共用 deadline 已耗盡。檢查各步驟的耗時與呼叫累積。 |
-| `inference_command_invalid` | runner 回傳型別不符契約。核對 stdout、stderr、退出碼的型別與 runner 版本。 |
-| `inference_output_limit` | 單次或累積輸出超出限額。於私有環境找出產生大量輸出的步驟。 |
-| `inference_command_timeout` | 命令回傳時已超過共用時限。查明該命令的副作用，再安排後續操作。 |
-| `inference_command_failed` | 非零退出，或 runner 發生 `OSError`、`TimeoutExpired` 等例外。此碼未細分原因；從失敗步驟檢查 Docker 連線、權限與私有執行紀錄。 |
-| `inference_image_inspection_invalid` | 映像查詢回傳結構異常。核對映像身分與 Docker 輸出格式。 |
-| `inference_container_inventory_invalid` | ID 格式、編碼、唯一性或容器數不符合預期。核對該 project 的實際容器與 ownership。 |
-| `inference_network_inventory_invalid` | 網路清單結構、名稱、唯一性或數量不符合預期。核對該 project 的實際網路與 ownership。 |
 
 實作入口是 [CLI parser](../../search/operations/cli.py) 與
 [operations modules](../../search/operations/README.md)。新增或調整命令時，同步維護此頁的
