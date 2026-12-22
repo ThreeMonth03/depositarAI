@@ -27,6 +27,10 @@ ROOT = repository_root()
 WORKFLOWS = ROOT / ".github/workflows"
 PR_ACTIVITY_TYPES = ("opened", "synchronize", "reopened", "ready_for_review")
 DRAFT_GATE = "github.event.pull_request.draft != true"
+SARIF_UPLOAD_GATE = (
+    "(github.event_name != 'push' || needs.inventory.outputs.images != '[]' "
+    "|| needs.inventory.outputs.releases != '[]')"
+)
 FULL_PUSH_GATE = (
     "(github.event_name != 'push' || needs.main-mode.outputs.mode != 'light')"
 )
@@ -441,15 +445,54 @@ class WorkflowSyntaxTests(unittest.TestCase):
             "'Changed image inventory' || 'inventory'",
             jobs["inventory"]["name"],
         )
-        for step in inventory[2:]:
+        self.assertEqual("github.event_name == 'push'", inventory[2]["if"])
+        for step in inventory[3:]:
             self.assertTrue(
                 step["if"].startswith("github.event_name == 'pull_request'")
             )
-        self.assertIn(
-            "(github.event_name != 'push' || "
-            "needs.inventory.outputs.images != '[]')",
-            jobs["publish"]["if"],
+        self.assertIn(SARIF_UPLOAD_GATE, jobs["publish"]["if"])
+
+    def test_only_a_main_push_can_publish_a_scanned_image(self) -> None:
+        jobs = workflow_jobs("container-images")
+        writers = {
+            name
+            for name, job in jobs.items()
+            if job.get("permissions", {}).get("packages") == "write"
+        }
+        self.assertEqual({"release-images"}, writers)
+        release, scan = jobs["release-images"], jobs["scan"]
+        self.assertEqual(
+            "github.event_name == 'push' && github.ref == 'refs/heads/main' "
+            "&& needs.inventory.outputs.releases != '[]'",
+            release["if"],
         )
+        self.assertEqual("inventory", release["needs"])
+        self.assertFalse(release["strategy"]["fail-fast"])
+        self.assertEqual(
+            {
+                "group": "release-${{ matrix.name }}-${{ matrix.recipe }}",
+                "cancel-in-progress": False,
+            },
+            release["concurrency"],
+        )
+        self.assertEqual(scan["steps"], release["steps"])
+        *_, gate, publish = release["steps"]
+        self.assertEqual("bash scripts/ci/ci.sh scan-gate", gate["run"])
+        self.assertEqual(
+            "bash scripts/ci/ci.sh release-publish", publish["run"]
+        )
+        # Without a status function, every earlier step must have passed.
+        self.assertEqual(
+            "github.event_name == 'push' && matrix.recipe != ''",
+            publish["if"],
+        )
+        token = {
+            step["run"].split()[-1]
+            for step in release["steps"]
+            if "GITHUB_TOKEN" in step.get("env", {})
+        }
+        self.assertEqual({"release-publish"}, token)
+        self.assertNotIn("github.token", str(release["env"]))
 
     def test_nightly_starts_the_full_main_graph(self) -> None:
         for name in (
@@ -628,17 +671,26 @@ class WorkflowSyntaxTests(unittest.TestCase):
         jobs = SourcePackageWorkflowTests.jobs(workflow.read_text())
         aggregate = jobs["container-image-security"]
         self.assertIn("name: Container image security", aggregate)
-        self.assertIn("needs: [inventory, chart-config, scan]", aggregate)
+        self.assertIn(
+            "needs: [inventory, chart-config, scan, release-images]", aggregate
+        )
         self.assertIn(
             f"if: always() && {DRAFT_GATE}",
             aggregate,
         )
-        self.assertIn(
-            "INVENTORY_RESULT: ${{ needs.inventory.result }}\n"
-            "          CHART_RESULT: ${{ needs.chart-config.result }}\n"
-            "          SCAN_RESULT: ${{ needs.scan.result }}\n"
-            "          SELECTED_IMAGES: ${{ needs.inventory.outputs.images }}",
-            aggregate,
+        (_, require) = workflow_jobs("container-images")[
+            "container-image-security"
+        ]["steps"]
+        self.assertEqual(
+            {
+                "INVENTORY_RESULT": "${{ needs.inventory.result }}",
+                "CHART_RESULT": "${{ needs.chart-config.result }}",
+                "SCAN_RESULT": "${{ needs.scan.result }}",
+                "SELECTED_IMAGES": "${{ needs.inventory.outputs.images }}",
+                "RELEASE_RESULT": "${{ needs.release-images.result }}",
+                "RELEASE_IMAGES": "${{ needs.inventory.outputs.releases }}",
+            },
+            require["env"],
         )
         self.assertIn(
             "run: bash scripts/ci/ci.sh container-image-security\n",
@@ -661,8 +713,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertEqual(
             f"{DRAFT_GATE} && "
             "!cancelled() && needs.inventory.result == 'success' && "
-            "(github.event_name != 'push' || "
-            "needs.inventory.outputs.images != '[]')",
+            f"{SARIF_UPLOAD_GATE}",
             publisher["if"],
         )
         checkout, download, partition, primary, overflow, check = publisher[
@@ -720,7 +771,7 @@ class WorkflowSyntaxTests(unittest.TestCase):
         self.assertTrue(retain_skipped["with"]["path"].endswith(".sarif"))
 
         scan = jobs["scan"]["steps"]
-        prepare, retain, raw, gate = scan[-4:]
+        prepare, retain, raw, gate, _ = scan[-5:]
         self.assertIn("container_scan sarif", workflow_program(prepare["run"]))
         self.assertTrue(
             retain["with"]["name"].startswith("container-sarif-image-")

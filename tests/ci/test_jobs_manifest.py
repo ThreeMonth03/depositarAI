@@ -65,6 +65,8 @@ WORKFLOW_CONTROL = {
     "Record checkout for gateway shard B",
     "Read Dependabot commit authors",
 }
+# This job repeats every step of the scan job with permission to publish.
+REPEATED_JOBS = {("container-images", "release-images"): "scan"}
 PLATFORM_STEPS = {
     ("ci", "validate", "Require successful core jobs"): "validate-jobs",
     (
@@ -91,6 +93,10 @@ def workflow_jobs(workflows):
             continue
         document = yaml.safe_load(workflow.read_text())
         for job, definition in document["jobs"].items():
+            if original := REPEATED_JOBS.get((workflow.stem, job)):
+                repeated = document["jobs"][original]["steps"]
+                assert definition["steps"] == repeated, job
+                continue
             yield (workflow.stem, job), definition
 
 

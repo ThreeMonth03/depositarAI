@@ -4,10 +4,6 @@ import os
 
 
 def main() -> int:
-    scan = os.getenv("SCAN_RESULT", "")
-    images = os.getenv("SELECTED_IMAGES", "")
-    scan_passed = scan == "success" or (scan == "skipped" and images == "[]")
-
     inventory = os.getenv("INVENTORY_RESULT", "")
     chart = os.getenv("CHART_RESULT", "")
     status = 0
@@ -17,12 +13,18 @@ def main() -> int:
             f"is {chart}. Inspect those jobs for details."
         )
         status = 1
-    if not scan_passed:
-        print(
-            f"::error::Image matrix result is {scan}. "
-            "Inspect the Trivy image jobs for details."
-        )
-        status = 1
+    for label, result, images in (
+        ("Image", "SCAN_RESULT", "SELECTED_IMAGES"),
+        ("Release image", "RELEASE_RESULT", "RELEASE_IMAGES"),
+    ):
+        scan = os.getenv(result, "")
+        nothing_selected = os.getenv(images, "") == "[]"
+        if scan != "success" and not (scan == "skipped" and nothing_selected):
+            print(
+                f"::error::{label} matrix result is {scan}. "
+                "Inspect the Trivy image jobs for details."
+            )
+            status = 1
     return status
 
 

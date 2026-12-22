@@ -432,6 +432,14 @@ container = false
 scope = "skipped_images"
 local = { command = 'python3 -B -m scripts.ci.container_scan skipped "$RUNNER_TEMP/skipped.sarif" "$CI_SKIPPED_IMAGES"' }
 
+[jobs.release-select]
+workflow = "container-images"
+job = "inventory"
+step = "Find our images in the registry"
+command = "/usr/bin/python3 -B -m scripts.ci.release_images select"
+container = true
+hosted = "GitHub container registry"
+
 [jobs.chart-config]
 workflow = "container-images"
 job = "chart-config"
@@ -500,6 +508,14 @@ step = "Enforce the fixable HIGH and CRITICAL gate"
 command = "bash -e scripts/ci/gate-image-findings.sh"
 container = true
 scope = "images"
+
+[jobs.release-publish]
+workflow = "container-images"
+job = "scan"
+step = "Publish the scanned image"
+command = "/usr/bin/python3 -B -m scripts.ci.release_images publish"
+container = true
+hosted = "GitHub container registry"
 
 [jobs.container-image-security]
 workflow = "container-images"

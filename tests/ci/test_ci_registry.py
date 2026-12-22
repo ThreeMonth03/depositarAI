@@ -74,6 +74,17 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("Rate exceeded", self.stderr.getvalue())
         self.assertIn(f"Pulling CI image {IMAGE}", self.stdout.getvalue())
 
+    def test_push_retries_the_same_tag(self):
+        self.docker_run.side_effect = [
+            (1, "received unexpected HTTP status: 503\n"),
+            (0, ""),
+        ]
+        self.assertEqual(registry.push_image(IMAGE, timeout=60), 0)
+        self.assertEqual(
+            [attempt.args[0] for attempt in self.docker_run.call_args_list],
+            [["docker", "push", IMAGE]] * 2,
+        )
+
     def test_exhaustion_preserves_final_exit_status(self):
         self.docker_run.side_effect = [(1, "")] + [
             (status, "HTTP/1.1 429\n") for status in (1, 2, 3, 27)

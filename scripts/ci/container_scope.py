@@ -12,6 +12,7 @@ import yaml
 
 from scripts.ci import container_inventory, container_scan, image_python_lock
 from search.operations import image_recipes
+from search.operations.recipe_hash import build_files
 
 FULL_SCAN_PATHS = {
     ".github/workflows/container-images.yml",
@@ -27,6 +28,7 @@ FULL_SCAN_PATHS = {
     "scripts/ci/registry.py",
     image_recipes.RECIPE_PATH,
     "search/operations/dockerfile.py",
+    "search/operations/recipe_hash.py",
     str(container_scan.ALLOWLIST),
 }
 PYTHON_LOCK_PATHS = {
@@ -46,15 +48,10 @@ def matches(pattern, path):
 
 
 def build_changed(image, paths, recipes):
-    dockerfile = image["dockerfile"]
     name = image["name"]
-    recipe = recipes.get(name, {})
-    exact = {dockerfile, dockerfile + ".dockerignore"}
-    exact.update(image_recipes.BUILD_RECIPES[name].inputs)
-    exact.update(recipe.get("inputs", ()))
-    return not exact.isdisjoint(paths) or any(
+    return not build_files(name, recipes).isdisjoint(paths) or any(
         matches(pattern, path)
-        for pattern in recipe.get("patterns", ())
+        for pattern in recipes.get(name, {}).get("patterns", ())
         for path in paths
     )
 
