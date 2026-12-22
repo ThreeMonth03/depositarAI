@@ -6,14 +6,27 @@ import os
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import mkdtemp
 
 from scripts.ci import registry
 
+OCI_INDEX = "application/vnd.oci.image.index.v1+json"
 OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
+OCI_CONFIG = "application/vnd.oci.image.config.v1+json"
 DOCKER_MANIFEST = "application/vnd.docker.distribution.manifest.v2+json"
+REFERENCE_TYPE = "vnd.docker.reference.type"
+ATTESTATION = "attestation-manifest"
 AMD64 = {"os": "linux", "architecture": "amd64"}
+
+
+@dataclass(frozen=True)
+class _ExportedImage:
+    descriptor: dict
+    config_digest: str
+    wrapped: bool
 
 
 def sha256(data):
@@ -21,7 +34,9 @@ def sha256(data):
 
 
 def valid_digest(digest):
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+    if not isinstance(digest, str) or not re.fullmatch(
+        r"sha256:[0-9a-f]{64}", digest
+    ):
         raise ValueError("Invalid image descriptor digest")
     return digest
 
@@ -37,26 +52,115 @@ def blob(layout, descriptor):
     raw = (layout / "blobs/sha256" / digest[7:]).read_bytes()
     if len(raw) != descriptor["size"]:
         raise ValueError("Image descriptor size mismatch")
-    return checked_json(raw, digest)
+    value = checked_json(raw, digest)
+    if not isinstance(value, dict):
+        raise TypeError(f"Expected an OCI object at {digest}")
+    return value
 
 
 def require_amd64(config):
+    if not isinstance(config, dict):
+        raise TypeError("Expected linux/amd64 platform metadata")
     if any(config.get(key) != value for key, value in AMD64.items()):
-        raise ValueError("Expected a linux/amd64 image")
+        platform = f"{config.get('os')}/{config.get('architecture')}"
+        raise ValueError(f"Expected a linux/amd64 image, found {platform}")
+
+
+def index_descriptor(index, name):
+    if not isinstance(index, dict):
+        raise TypeError(f"Expected an OCI index object in {name}")
+    entries = index.get("manifests")
+    media_type = index.get("mediaType")
+    if not isinstance(entries, list) or any(
+        not isinstance(entry, dict) for entry in entries
+    ):
+        raise ValueError(f"{name} mediaType={media_type!r} invalid manifests")
+    types = [entry.get("mediaType") for entry in entries]
+    annotations = [entry.get("annotations", {}) for entry in [index, *entries]]
+    if any(not isinstance(entry, dict) for entry in annotations):
+        raise ValueError(f"{name} has invalid descriptor annotations")
+    references = [
+        entry[REFERENCE_TYPE]
+        for entry in annotations
+        if REFERENCE_TYPE in entry
+    ]
+    details = (
+        f"{name} mediaType={media_type!r}, descriptor count={len(entries)}, "
+        f"descriptor mediaTypes={types!r}, {REFERENCE_TYPE}={references!r}"
+    )
+    if ATTESTATION in references:
+        raise ValueError(f"{details}. Attestation manifests are forbidden")
+    if (
+        index.get("schemaVersion") != 2
+        or index.get("mediaType", OCI_INDEX) != OCI_INDEX
+        or len(entries) != 1
+    ):
+        raise ValueError(f"{details}. Expected one descriptor in an OCI index")
+    return entries[0], details
+
+
+def _inspect_export(layout):
+    index = json.loads((layout / "index.json").read_bytes())
+    descriptor, details = index_descriptor(index, "index.json")
+    wrapped = descriptor.get("mediaType") == OCI_INDEX
+    try:
+        if wrapped:
+            require_amd64(descriptor.get("platform", AMD64))
+            descriptor, nested = index_descriptor(
+                blob(layout, descriptor), "child index"
+            )
+            details = f"{details}. {nested}"
+        if descriptor.get("mediaType") != OCI_MANIFEST:
+            raise ValueError("Expected one OCI image manifest")
+        require_amd64(descriptor.get("platform", AMD64))
+        manifest = blob(layout, descriptor)
+        config = manifest["config"]
+        if (
+            manifest.get("mediaType", OCI_MANIFEST) != OCI_MANIFEST
+            or not isinstance(config, dict)
+            or config.get("mediaType") != OCI_CONFIG
+        ):
+            raise ValueError(
+                "Expected OCI image manifest and config mediaTypes"
+            )
+        annotations = manifest.get("annotations", {})
+        if (
+            not isinstance(annotations, dict)
+            or annotations.get(REFERENCE_TYPE) == ATTESTATION
+            or "artifactType" in manifest
+            or "subject" in manifest
+        ):
+            raise ValueError("Expected a runnable image without attestations")
+        require_amd64(blob(layout, config))
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        raise ValueError(f"{details}. {error}") from error
+    return _ExportedImage(descriptor, config["digest"], wrapped)
 
 
 def exported_image(layout):
     """Read the manifest and config digests from a single-platform export."""
-    index = json.loads((layout / "index.json").read_bytes())
-    (descriptor,) = index["manifests"]
-    if descriptor["mediaType"] != OCI_MANIFEST:
-        raise ValueError(
-            "Expected one OCI image manifest without attestations"
+    image = _inspect_export(layout)
+    return image.descriptor["digest"], image.config_digest
+
+
+def scan_layout(layout, image):
+    if not image.wrapped:
+        return layout
+    # Trivy 0.77 resolves an explicit digest against the top-level descriptors.
+    # Expose the verified child there while retaining the original OCI export.
+    view = Path(mkdtemp(prefix="scan-oci-", dir=layout.parent))
+    for name in ("blobs", "oci-layout"):
+        (view / name).symlink_to((layout / name).resolve())
+    (view / "index.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": 2,
+                "mediaType": OCI_INDEX,
+                "manifests": [image.descriptor],
+            }
         )
-    manifest = blob(layout, descriptor)
-    config = manifest["config"]
-    require_amd64(blob(layout, config))
-    return descriptor["digest"], config["digest"]
+    )
+    return view
 
 
 def registry_manifest(pin):
@@ -123,8 +227,9 @@ def scan_input(root, name, pin):
         if json.loads((root / "source-binding").read_bytes()) != binding:
             raise ValueError("Image scan source differs from the Bake source")
         layout = root / "oci"
-        manifest, _ = exported_image(layout)
-        reference = f"{layout}@{manifest}"
+        exported = _inspect_export(layout)
+        manifest = exported.descriptor["digest"]
+        reference = f"{scan_layout(layout, exported)}@{manifest}"
         image = {"amd64_manifest": manifest, "oci_artifact": artifact(name)}
     root.mkdir(parents=True, exist_ok=True)
     scan_time = datetime.now(UTC).isoformat(timespec="seconds")
@@ -190,6 +295,7 @@ if __name__ == "__main__":
         main(sys.argv[1:])
     except (
         ValueError,
+        TypeError,
         OSError,
         KeyError,
         subprocess.SubprocessError,

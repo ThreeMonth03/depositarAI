@@ -6,6 +6,7 @@ import runpy
 import subprocess
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -33,24 +34,153 @@ def write_blob(layout, data):
     return {"digest": digest, "size": len(raw)}
 
 
-def write_image(layout, platform):
-    config = write_blob(layout, platform)
-    manifest = write_blob(layout, {"config": config, "layers": []})
-    manifest["mediaType"] = release_oci.OCI_MANIFEST
-    (layout / "index.json").write_text(json.dumps({"manifests": [manifest]}))
-    return manifest["digest"], config["digest"]
+def write_descriptor(layout, platform, media_type=release_oci.OCI_MANIFEST):
+    config = write_blob(
+        layout, platform | {"rootfs": {"type": "layers", "diff_ids": []}}
+    )
+    config["mediaType"] = (
+        "application/vnd.docker.container.image.v1+json"
+        if media_type == release_oci.DOCKER_MANIFEST
+        else release_oci.OCI_CONFIG
+    )
+    manifest = write_blob(
+        layout,
+        {
+            "schemaVersion": 2,
+            "mediaType": media_type,
+            "config": config,
+            "layers": [],
+        },
+    )
+    return manifest | {"mediaType": media_type}, config["digest"]
+
+
+def index_document(*descriptors):
+    return {
+        "schemaVersion": 2,
+        "mediaType": release_oci.OCI_INDEX,
+        "manifests": list(descriptors),
+    }
+
+
+def write_index(layout, descriptor):
+    # BuildKit client/ociindex writes the named exporter descriptor.
+    name = "docker.io/library/example:latest"
+    descriptor = descriptor | {
+        "annotations": descriptor.get("annotations", {})
+        | {
+            "io.containerd.image.name": name,
+            "org.opencontainers.image.ref.name": "latest",
+        }
+    }
+    (layout / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
+    (layout / "index.json").write_text(json.dumps(index_document(descriptor)))
+
+
+def wrap(layout, *descriptors):
+    return write_blob(layout, index_document(*descriptors)) | {
+        "mediaType": release_oci.OCI_INDEX,
+    }
+
+
+def write_image(layout, platform, *, wrapped=False):
+    descriptor, config = write_descriptor(layout, platform)
+    entry = (
+        wrap(layout, descriptor | {"platform": platform})
+        if wrapped
+        else descriptor
+    )
+    write_index(layout, entry)
+    return descriptor["digest"], config
 
 
 @pytest.mark.parametrize("architecture", ["amd64", "arm64"])
-def test_exported_image_reports_only_an_amd64_manifest(tmp_path, architecture):
-    expected = write_image(
-        tmp_path, {"os": "linux", "architecture": architecture}
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_exported_image_reports_only_an_amd64_manifest(
+    tmp_path, architecture, wrapped
+):
+    manifest, config = write_image(
+        tmp_path,
+        {"os": "linux", "architecture": architecture},
+        wrapped=wrapped,
     )
     if architecture == "amd64":
-        assert release_oci.exported_image(tmp_path) == expected
+        assert release_oci.exported_image(tmp_path) == (manifest, config)
     else:
-        with pytest.raises(ValueError, match="linux/amd64"):
+        with pytest.raises(ValueError, match="linux/amd64.*linux/arm64"):
             release_oci.exported_image(tmp_path)
+
+
+def test_export_rejects_attestation_in_child_index(tmp_path):
+    amd64 = release_oci.AMD64
+    image, _ = write_descriptor(tmp_path, amd64)
+    # BuildKit uses an unknown/unknown platform and a reference annotation.
+    unknown = {"os": "unknown", "architecture": "unknown"}
+    attestation, _ = write_descriptor(tmp_path, unknown)
+    attestation |= {
+        "platform": unknown,
+        "annotations": {
+            release_oci.REFERENCE_TYPE: "attestation-manifest",
+            "vnd.docker.reference.digest": image["digest"],
+        },
+    }
+    write_index(
+        tmp_path, wrap(tmp_path, image | {"platform": amd64}, attestation)
+    )
+    with pytest.raises(ValueError, match="Attestation manifests") as error:
+        release_oci.exported_image(tmp_path)
+    assert "index.json mediaType=" in str(error.value)
+    assert "child index mediaType=" in str(error.value)
+    assert "descriptor count=2" in str(error.value)
+    assert "vnd.docker.reference.type=['attestation-manifest']" in str(
+        error.value
+    )
+
+
+def test_export_rejects_multiple_platforms(tmp_path):
+    images = []
+    for architecture in ("amd64", "arm64"):
+        platform = {"os": "linux", "architecture": architecture}
+        image, _ = write_descriptor(tmp_path, platform)
+        images.append(image | {"platform": platform})
+    write_index(tmp_path, wrap(tmp_path, *images))
+    with pytest.raises(ValueError, match="descriptor count=2"):
+        release_oci.exported_image(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("document", "error"),
+    [
+        ([], "OCI index object"),
+        ({"manifests": [None]}, "invalid manifests"),
+        (index_document(), "descriptor count=0"),
+        (
+            index_document({"annotations": None}),
+            "invalid descriptor annotations",
+        ),
+    ],
+)
+def test_export_rejects_invalid_root_index(tmp_path, document, error):
+    (tmp_path / "index.json").write_text(json.dumps(document))
+    with pytest.raises((TypeError, ValueError), match=error):
+        release_oci.exported_image(tmp_path)
+
+
+def test_export_rejects_more_than_one_index_level(tmp_path):
+    image, _ = write_descriptor(tmp_path, release_oci.AMD64)
+    write_index(tmp_path, wrap(tmp_path, wrap(tmp_path, image)))
+    with pytest.raises(ValueError, match="Expected one OCI image manifest"):
+        release_oci.exported_image(tmp_path)
+
+
+def test_export_rejects_docker_manifest_media_type(tmp_path):
+    descriptor, _ = write_descriptor(
+        tmp_path, release_oci.AMD64, release_oci.DOCKER_MANIFEST
+    )
+    write_index(tmp_path, descriptor)
+    with pytest.raises(ValueError, match="descriptor count=1") as error:
+        release_oci.exported_image(tmp_path)
+    assert release_oci.DOCKER_MANIFEST in str(error.value)
 
 
 def test_manifest_blob_must_match_descriptor(tmp_path):
@@ -65,7 +195,7 @@ def test_manifest_blob_must_match_descriptor(tmp_path):
         release_oci.exported_image(tmp_path)
 
 
-def test_export_rejects_an_index_descriptor_and_malformed_digest(tmp_path):
+def test_export_rejects_malformed_digest(tmp_path):
     write_image(tmp_path, release_oci.AMD64)
     index = tmp_path / "index.json"
     document = json.loads(index.read_bytes())
@@ -74,9 +204,51 @@ def test_export_rejects_an_index_descriptor_and_malformed_digest(tmp_path):
     index.write_text(json.dumps(document))
     with pytest.raises(ValueError, match="Invalid image descriptor digest"):
         release_oci.exported_image(tmp_path)
-    descriptor["mediaType"] = "application/vnd.oci.image.index.v1+json"
-    index.write_text(json.dumps(document))
-    with pytest.raises(ValueError, match="without attestations"):
+
+
+def test_export_rejects_mislabeled_manifest(tmp_path):
+    manifest, _ = write_descriptor(
+        tmp_path, release_oci.AMD64, release_oci.DOCKER_MANIFEST
+    )
+    write_index(tmp_path, manifest | {"mediaType": release_oci.OCI_MANIFEST})
+    with pytest.raises(ValueError, match="manifest and config mediaTypes"):
+        release_oci.exported_image(tmp_path)
+
+
+def test_export_rejects_a_manifest_blob_that_is_not_an_object(tmp_path):
+    entry = write_blob(tmp_path, [])
+    write_index(tmp_path, entry | {"mediaType": release_oci.OCI_MANIFEST})
+    with pytest.raises(ValueError, match="Expected an OCI object"):
+        release_oci.exported_image(tmp_path)
+
+
+def test_export_rejects_invalid_platform_metadata(tmp_path):
+    entry, _ = write_descriptor(tmp_path, release_oci.AMD64)
+    write_index(tmp_path, entry | {"platform": None})
+    with pytest.raises(ValueError, match="Expected linux/amd64 platform"):
+        release_oci.exported_image(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("metadata", "error"),
+    [
+        (
+            {
+                "annotations": {
+                    release_oci.REFERENCE_TYPE: "attestation-manifest"
+                }
+            },
+            "without attestations",
+        ),
+        ({"config": []}, "manifest and config mediaTypes"),
+    ],
+)
+def test_export_rejects_non_image_manifest(tmp_path, metadata, error):
+    descriptor, _ = write_descriptor(tmp_path, release_oci.AMD64)
+    manifest = release_oci.blob(tmp_path, descriptor) | metadata
+    entry = write_blob(tmp_path, manifest)
+    write_index(tmp_path, entry | {"mediaType": release_oci.OCI_MANIFEST})
+    with pytest.raises(ValueError, match=error):
         release_oci.exported_image(tmp_path)
 
 
@@ -211,8 +383,9 @@ def test_dirty_dockerfile_refuses_the_build(tmp_path, monkeypatch):
     assert "requires a clean tracked tree" in result.stderr
 
 
+@pytest.mark.parametrize("wrapped", [False, True])
 def test_scan_input_and_aggregate_require_matching_image_records(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, wrapped
 ):
     pin = "example.test/reviewed@sha256:" + "d" * 64
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
@@ -225,16 +398,27 @@ def test_scan_input_and_aggregate_require_matching_image_records(
         "inventory",
         lambda: [{"name": "local"}, {"name": "remote", "pin": pin}],
     )
-    manifest, _ = write_image(tmp_path / "oci", release_oci.AMD64)
+    layout = tmp_path / "oci"
+    manifest, _ = write_image(layout, release_oci.AMD64, wrapped=wrapped)
+    original_index = (layout / "index.json").read_bytes()
     binding = tmp_path / "source-binding"
     binding.write_text(json.dumps(BINDING | {"source_tree_sha": "c" * 40}))
     with pytest.raises(ValueError, match="differs from the Bake source"):
         release_oci.scan_input(tmp_path, "local", "")
     binding.write_text(json.dumps(BINDING))
-    assert (
-        release_oci.scan_input(tmp_path, "local", "")
-        == f"{tmp_path}/oci@{manifest}"
+    scan_path, digest = release_oci.scan_input(tmp_path, "local", "").split(
+        "@"
     )
+    assert digest == manifest
+    scan = Path(scan_path)
+    if wrapped:
+        assert scan != layout
+        assert (scan / "blobs").resolve() == layout / "blobs"
+        assert (scan / "oci-layout").resolve() == layout / "oci-layout"
+    else:
+        assert scan == layout
+    assert release_oci.exported_image(scan)[0] == manifest
+    assert (layout / "index.json").read_bytes() == original_index
     with pytest.raises(ValueError, match="image inventory"):
         release_oci.receipt(tmp_path)
     assert release_oci.scan_input(tmp_path, "remote", pin) == pin
