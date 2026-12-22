@@ -13,7 +13,7 @@ import pytest
 
 from search.catalog.errors import BundleError
 from search.operations import lifecycle, local_status, state
-from tests.deployment.test_composition import product
+from tests.support.product_config import product
 
 pytestmark = pytest.mark.unit
 

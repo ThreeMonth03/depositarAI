@@ -25,7 +25,6 @@ from search.operations.shared.paths import repository_root
 ASSETS = repository_root() / "deploy/config/public-entry"
 PUBLIC_GATEWAY_PORT = 8081
 NATIVE_PUBLIC_TARGET = PUBLIC_GATEWAY_PORT
-PRIVATE_LISTENER_ALIAS = "depositar-private-listener"
 APISIX_TLS_PORT = 9443
 # Request rate per source network on the anonymous API routes. A network is
 # a whole /24 or /48 site, so it gets more room than one address does.
@@ -54,26 +53,6 @@ http {
     }
 }
 """
-
-
-def gateway_routes(alias, *, native_public=None):
-    """Render the private gateway and its optional Compose mTLS listener."""
-    private = "    include /etc/nginx/website.conf;"
-    public = ""
-    if native_public is not None:
-        from search.operations.config import native_gateway_network
-
-        network = native_gateway_network(native_public["subnet"])
-        public = _mtls_gateway_server(
-            f"{network[2]}:{NATIVE_PUBLIC_TARGET}",
-            native_public["apisix_serial"],
-        )
-        private = f"""    server {{
-        listen 127.0.0.1:8080;
-        listen {PRIVATE_LISTENER_ALIAS}:8080;
-        include /etc/nginx/website-private.conf;
-    }}"""
-    return _gateway_config(f"{alias}:8000 resolve", private, public)
 
 
 def render_cluster_gateway(apisix_serial, *, cpu_fixture):

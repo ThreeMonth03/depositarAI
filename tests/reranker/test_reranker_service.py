@@ -361,6 +361,18 @@ class HTTPTests(unittest.TestCase):
         )
         self.ranker._score_batch.assert_not_called()
 
+    def test_a_body_over_one_mebibyte_is_refused_from_its_length(self):
+        raw = json.dumps({"query": "x", "passages": ["y"]})
+        self.assertEqual(200, self.request(raw.ljust(1048576))[0])
+        self.ranker._score_batch.reset_mock()
+        # Send only the headers: the server must answer without the body.
+        headers = {
+            "Content-Type": "application/json",
+            "Content-Length": "1048577",
+        }
+        self.assertEqual(400, self.request("", headers=headers)[0])
+        self.ranker._score_batch.assert_not_called()
+
     def rank_before(self, passages, deadline):
         return self.request(
             json.dumps({"query": "fixture", "passages": passages}),

@@ -18,10 +18,7 @@ pytest_selection() {
     --core-unit) pytest_args=(tests -m unit) ;;
     --geo-maintenance) pytest_args=(tests/catalog -m geo_maintenance) ;;
     --host-contracts)
-      pytest_args=(
-        tests/ci/test_ci_scope.py tests/deployment/candidate/test_policy.py
-        -m host_contracts
-      )
+      pytest_args=(tests/ci/test_ci_scope.py -m host_contracts)
       ;;
     --host-runtime)
       suite=${2:-host-runtime}

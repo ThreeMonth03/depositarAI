@@ -9,7 +9,6 @@ ASSET_MIME_TYPES = {
     "css": frozenset({"text/css"}),
     "js": frozenset({"text/javascript", "application/javascript"}),
 }
-LOOPBACK_PORT = 18083
 DOCUMENT_LIMIT = 256 * 1024
 ASSET_LIMIT = 4 * 1024 * 1024
 

@@ -118,8 +118,6 @@ class PythonLintGateTests(unittest.TestCase):
         self.write("search/operations/deployment/inference.py", "")
         self.write("search/operations/deployment/runtime_docker.py", "")
         self.write("search/operations/deployment/inference_runtime.py", "")
-        self.write("search/operations/deployment/gpu/__init__.py", "")
-        self.write("search/operations/deployment/credentials.py", "")
         self.write("tests/deployment/gateway/test_activation.py", "")
         self.write("search/operations/deployment/public_entry/host.py", "")
         self.write("search/operations/deployment/public_entry/profile.py", "")

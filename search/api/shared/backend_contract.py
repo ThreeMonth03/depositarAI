@@ -6,11 +6,9 @@ from contextvars import ContextVar
 from socket import SHUT_RDWR
 from threading import Event, Lock
 
-# The shared request-policy projection reads this as a plain assignment.
-current_deadline = ContextVar(
-    "backend_deadline",
-    default=None,
-)  # type: ContextVar[CallDeadline | None]
+current_deadline: ContextVar["CallDeadline | None"] = ContextVar(
+    "backend_deadline", default=None
+)
 rerank_deadline = ContextVar("rerank_deadline", default=None)
 
 

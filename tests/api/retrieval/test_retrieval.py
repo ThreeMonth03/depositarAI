@@ -36,7 +36,6 @@ from search.api.shared.backend import (
     LocalBackend,
 )
 from search.api.shared.config import Settings
-from search.operations.shared.paths import package_parent
 from search.reranker.contract import (
     DEADLINE_HEADER,
     LOCK_WAIT_S,
@@ -970,27 +969,15 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval = report("氣候", count=1)
         self.assertEqual([("氣候", 1)], await ranked())
         self.assertEqual([], await ranked())
-        with patch(
-            "search.api.retrieval.engine.runtime_request_policy_sha256",
-            return_value="e" * 64,
-        ) as policy_digest:
-            self.assertEqual([("氣候", 1)], await ranked())
-            self.assertEqual([], await ranked())
-            policy_digest.assert_called_with(package_parent())
-        with patch(
-            "search.api.retrieval.engine.runtime_request_policy_sha256",
-            return_value=None,
-        ):
-            self.assertEqual([("氣候", 1)], await ranked())
-            self.assertEqual([("氣候", 1)], await ranked())
         self.backend.retrieval = report("海洋", count=1)
         self.assertEqual([("海洋", 1)], await ranked("海洋"))
 
         self.backend.retrieval = report("氣候", count=1)
         self.backend.retrieval["results"][0]["notes"] += " 新說明。"
         self.assertEqual([("氣候", 1)], await ranked())
-        with patch("search.api.retrieval.engine.MODEL_REVISION", "other"):
-            self.assertEqual([("氣候", 1)], await ranked())
+        for name in ("MODEL_ID", "MODEL_REVISION"):
+            with patch(f"search.api.retrieval.engine.{name}", "other"):
+                self.assertEqual([("氣候", 1)], await ranked())
 
         self.engine.settings = dataclasses.replace(
             self.settings, manifest_sha256="c" * 64
@@ -998,6 +985,25 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval["manifest_sha256"] = "c" * 64
         self.assertEqual([("氣候", 1)], await ranked())
         self.assertEqual([], await ranked())
+
+    async def test_a_new_engine_never_reuses_scores_from_an_earlier_one(self):
+        # A release replaces the API process and its engine. The new one must
+        # rank again, even for the same session, catalog and model.
+        async def ranked(query, score):
+            self.backend.retrieval = report(query, count=1)
+            self.backend.rerank = rank_scores([score])
+            self.backend.calls.clear()
+            result = await self.engine.search(
+                RetrievalRequest(query=query), "test", SESSION
+            )
+            return result["rerank_scores"], self.rerank_calls()
+
+        self.assertEqual(([2.0], [("氣候", 1)]), await ranked("氣候", 2.0))
+        self.assertEqual(([2.0], []), await ranked("氣候", 3.0))
+        self.engine = RetrievalEngine(self.backend, self.settings)
+        # An engine reads its cache only after a first scored reply.
+        self.assertEqual(([1.0], [("海洋", 1)]), await ranked("海洋", 1.0))
+        self.assertEqual(([3.0], [("氣候", 1)]), await ranked("氣候", 3.0))
 
     async def test_cached_scores_evict_the_least_recently_used(self):
         self.backend.rerank = rank_scores([0.0])

@@ -48,9 +48,6 @@ MODULE_MOVES = {
     "search/operations/deployment/image_staging.py": (
         "search/operations/deployment/images/staging.py"
     ),
-    "search/operations/deployment/shared_request_policy.py": (
-        "search/request_policy.py"
-    ),
     "search/operations/deployment/shared_batch_capture.py": (
         "search/quality/capture.py"
     ),

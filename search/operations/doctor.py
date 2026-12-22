@@ -312,9 +312,9 @@ def _network_capacity(report, config, runner):
         )
         return
     report["network_pools"] = pools
-    needed = network_pool.initial_dynamic_bridge_count()
     for name, capacity in pools.items():
-        low = capacity["remaining"] < needed
+        # A local catalog build creates one bridge.
+        low = capacity["remaining"] < 1
         report["checks"].append(
             {
                 "name": name + "_network_pool",
@@ -463,7 +463,6 @@ def _storage_checks(report, config, runner, uid, docker_ok):
 
 
 def _persistent_stores(config):
-    from search.operations.deployment import session_store
     from search.trace.limits import TraceLimits
 
     usage = persistent_usage
@@ -475,7 +474,7 @@ def _persistent_stores(config):
             {"select": usage.operation_receipt_entry},
         ),
         "session_redis": (
-            config.state_root / session_store.DIRECTORY / "data",
+            config.state_root / "sessions/data",
             usage.SESSION_REDIS_BYTES,
             allocated,
         ),

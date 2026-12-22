@@ -7,14 +7,13 @@ import time
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from socket import socket
-from unittest.mock import patch
 
 from search.operations.config import native_gateway_network
-from search.operations.deployment import composition, edge_assets, tls
+from search.operations.deployment import tls
 from search.operations.shared import private_io
 from search.operations.shared.container_logging import logging_config
 from search.web.origin import OPERATOR_PREFIX
-from tests.integration.public_entry import preflight
+from tests.support.public_entry_gateway import PRIVATE_LISTENER_ALIAS
 
 ROUTE_ROOT = "/etc/nginx/routes"
 
@@ -98,7 +97,6 @@ class GatewaySwitchFixture:
 
     def _service(self):
         directory = self.fixture.profile.native_gateway_tls
-        contract = composition.NATIVE_GATEWAY_VERSION
         return {
             "init": True,
             "image": self.image,
@@ -120,7 +118,6 @@ class GatewaySwitchFixture:
                 "-g",
                 "daemon off;",
             ],
-            "labels": {composition.NATIVE_PUBLIC_LABEL: contract},
             "volumes": [
                 _mount(self.routes, ROUTE_ROOT),
                 *[
@@ -131,7 +128,7 @@ class GatewaySwitchFixture:
             "networks": {
                 "route": {},
                 "ingress": {"ipv4_address": str(self.subnet[2])},
-                "private": {"aliases": [edge_assets.PRIVATE_LISTENER_ALIAS]},
+                "private": {"aliases": [PRIVATE_LISTENER_ALIAS]},
             },
             "ports": [
                 {
@@ -141,7 +138,18 @@ class GatewaySwitchFixture:
                     "protocol": "tcp",
                 }
             ],
-            "healthcheck": composition.gateway_health(),
+            "healthcheck": {
+                "test": [
+                    "CMD-SHELL",
+                    "wget -q -O /dev/null http://127.0.0.1:8080/healthz",
+                ],
+                "interval": "20s",
+                "timeout": "5s",
+                "retries": 5,
+                "start_period": "30s",
+                # Probe each second so a gateway start does not wait 20 s.
+                "start_interval": "1s",
+            },
         }
 
     def compose(self, *arguments, timeout=30):
@@ -191,16 +199,6 @@ class GatewaySwitchFixture:
     def cleanup_gateway(self):
         if (self.root / "compose.json").is_file():
             self.compose("down", "--timeout", "2", timeout=60)
-
-    def verify(self):
-        # The read-only verifier expects the supported singleton name.
-        # Point it at this isolated project's published listener for the probe.
-        with (
-            patch.object(composition, "GATEWAY_PROJECT", self.project),
-            patch.object(composition, "GATEWAY_INGRESS", self.ingress),
-            patch.object(composition, "LOOPBACK_PORT", self.port),
-        ):
-            preflight.verify_bound_backend(self.fixture.composition)
 
     def _nginx(self, *arguments):
         self.compose("exec", "-T", "web-nginx", "nginx", *arguments)

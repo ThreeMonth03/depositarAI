@@ -34,7 +34,6 @@ depositarAI/
 │   ├── trace/                 自願測試紀錄、私有保存與離線匯出
 │   ├── scope.py               搜尋用途分類
 │   ├── model_policy.py        固定模型身分與 request 限額
-│   ├── request_policy.py      API 排序分數重用的請求策略驗證
 │   ├── transport/             有界 HTTP transport
 │   ├── serialization.py       純 strict JSON parsing
 │   ├── secrets.py             私有 service-key 檔案驗證與讀取
@@ -43,12 +42,10 @@ depositarAI/
 │   │   ├── cli.py             產品命令參數、dispatch 與安全診斷
 │   │   ├── catalog/           索引、匯入、投影與向量
 │   │   ├── deployment/        映像、模型、release、gateway、入口與打包
-│   │   │   ├── payload/       素材契約、規劃、archive 驗證、輸出與離線還原
 │   │   │   ├── images/        映像建置、產品 staging 與完成證據
-│   │   │   ├── gpu/           GPU ownership 契約、純快照驗證與主機收集
 │   │   │   ├── candidate/     共用模型的 CPU 候選與獨立 catalog 權限
 │   │   │   │   └── batch/    有界多輪查詢、私有擷取與 session probes
-│   │   │   ├── frontend/      開發前端政策、trace 掛載與既有告警收據
+│   │   │   ├── frontend/      開發前端政策、trace 掛載與健康檢查
 │   │   │   ├── gateway/       路由準備、啟用及 probes
 │   │   │   ├── release/       CPU release 協調、runtime 與 probe
 │   │   │   └── public_entry/  訪客驗證、配額與入口生命週期

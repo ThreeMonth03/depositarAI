@@ -13,10 +13,9 @@ catalog，也讓資料準備不直接改動使用者入口。這頁說明元件�
 | Inference | GPU：scope 一張、planner 兩張、reranker 一張 | 用途檢查、搜尋條件規劃與候選排序；相同推論配方可跨網站版本沿用既有模型服務 |
 | Release 與 gateway | CPU：網站／session BFF、conversation API、query embedding、Nginx | 私有 release 提供查詢；獨立 singleton gateway 管理使用者入口 |
 
-Catalog、inference 與候選 release 均不發布 host ports。正常產品入口由 gateway
-綁定 IPv4 loopback 的 18083 埠；CPU release 不另啟一套 GPU 模型。服務的 CPU、RAM、PIDs、
-mount 與 network 限制來自配置及 Compose，啟動和重用時仍核對實際 Docker 狀態。
-這些資源上限不代表實測用量或可承載流量。
+The Helm chart sets the CPU, memory, mounts and network access of every
+container. Its Ingress sends outside traffic to the public edge only. The limits
+don't describe measured use or how much traffic the site can handle.
 
 ## 查詢資料流
 
@@ -51,31 +50,23 @@ LLM 負責用途檢查與結構化搜尋條件，搜尋結果來自索引及排�
 重用仍核對 immutable images、實際索引 inventory、vectors、投影及查詢權限。
 完成收據不能單獨授權目前的 runtime，資料相容也不會略過失敗的安全檢查。
 
-Compose renderer 只產生配置 plan，不讀憑證、不 build 或啟動服務。
-Plan 中的 image tags 不構成 immutable image proof；實際服務須核對 committed
-source、固定 image IDs，以及對應的 container、network 與完成收據。
+## GPU assignment
 
-## GPU 資源與 runtime 身分
+The site uses four GPUs: one for the scope model, two for the search planner and
+one for the reranker. The NVIDIA device plugin offers only the cards whose UUIDs
+you list in the `depositarai-gpu-handoff` ConfigMap. Identify a card by its UUID,
+because its index number can change after a restart.
 
-四張 GPU 以互不重疊的實體 UUID 指定：scope 一張、planner 兩張、reranker 一張。
-主機 GPU index 與容器內重新編號都不是穩定的資源身分。
+Kubernetes gives each card to one Pod at a time. An admission policy rejects a
+Pod that asks for a GPU or for direct access to the host. The only exceptions are
+the three model Pods and Pods in the device plugin's namespace, on the node you
+approved. The manifests are in [deploy/k3s/gpu](../../deploy/k3s/gpu/).
 
-推論部署依固定模型、reranker 完整來源與 GPU 執行配方識別。只改網站時，可重用
-已完成的 schema 2 推論紀錄，保留原 image ID、建置 revision 與封存素材；舊 schema 1
-runtime 須安排明確交接，不自動接管或改寫收據。詳見[應用映像與推論](PRODUCT_LIFECYCLE.md#應用映像與推論)。
-
-Ownership 檢查盤點所有 running containers，包括尚未執行推論的 GPU claims，
-並核對 host compute PID。允許共用的既有服務須先證明 exact container ID、
-image ID、role 與 GPU UUID；容器名稱或 image tag 不能代替這份證明。
-
-這項檢查遇到未知或不符狀態即拒絕，但只是有界的狀態快照，不是排他資源
-reservation。它不能阻止其他管理員在檢查後啟動工作或修改 runtime；模型已存在、
-容器 healthy 與 ownership 通過，也不能各自證明 GPU residency 或推論效能。
-
-驗證程式也會核對容器掛載的 Docker local volume。呼叫端要先提供每個 volume 的名稱、
-驅動程式、建立時間與掛載點；程式再確認這些資料和容器的實際掛載一致，而且清單裡沒有
-多餘的項目。只要有一項不符就拒絕。它不會連線到 Docker，也不檢查 volume 裡的檔案。
-過去負責收集這些資料的工具，已隨 Docker 部署一起移除。
+Kubernetes can't see a process that uses a GPU outside the cluster. Before you
+copy data or move GPUs, list what is running in Kubernetes, in Docker and on the
+host, then run the [preflight](../guide/operations.md#k3s-preflight). It stops if
+anything on your list uses one of the site's GPUs or storage paths. The list is a
+snapshot, so the preflight doesn't catch a workload that starts later.
 
 ## Catalog 平台配置
 
@@ -119,10 +110,12 @@ container to make it pass.
 
 ## 秘密與查詢權限
 
-產品 API key 由產品自己的私有狀態管理，在 product lock 下建立或核對，API 與
-web 透過唯讀檔案 mount 使用。Key 及其私有驗證 digest 不輸出到終端或操作報告；
-更新應用程式來源或 metadata 不自動 rotate key。產品根目錄的身分與完成收據
-也會阻止 key 目錄遺失後靜默再生；未知或部分狀態須保留並交由操作人員處理。
+The website and the Conversation API share one API key. You create it once, and
+Kubernetes stores it in the Secret that `inputs.queryCredentials` names. See
+[Read-only catalog query binding](../guide/operations.md#k3s-query-binding) for
+the commands. Both services check the file whenever they read the key. It must
+hold 64 lowercase hexadecimal digits, and only the service's own user may read
+it. A code or catalog update doesn't change the key.
 
 Catalog 查詢身分與管理身分分開：OpenSearch query role 限定一個 physical index。
 建置器持有管理憑證。查詢準備須核對正常

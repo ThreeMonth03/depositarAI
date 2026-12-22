@@ -34,7 +34,6 @@ NEUTRAL_SOURCES = (
     "search/serialization.py",
     "search/secrets.py",
     "search/model_policy.py",
-    "search/request_policy.py",
     "search/api/shared/admission.py",
 )
 NEUTRAL_MODULES = {
@@ -43,7 +42,6 @@ NEUTRAL_MODULES = {
     "search.serialization",
     "search.secrets",
     "search.model_policy",
-    "search.request_policy",
     "search.api.shared.admission",
 }
 NEUTRAL_PARENTS = {"search", "search.api", "search.api.shared"}
@@ -51,15 +49,12 @@ NEUTRAL_PARENTS = {"search", "search.api", "search.api.shared"}
 # Python 3.9, which predates sys.stdlib_module_names.
 PRIMITIVE_STDLIB = {
     "__future__",
-    "ast",
     "asyncio",
     "collections",
     "contextlib",
     "contextvars",
-    "copy",
     "dataclasses",
     "functools",
-    "hashlib",
     "http",
     "json",
     "math",
@@ -68,7 +63,6 @@ PRIMITIVE_STDLIB = {
     "re",
     "socket",
     "stat",
-    "textwrap",
     "time",
     "typing",
     "urllib",
@@ -135,7 +129,6 @@ K3S_ENTRY_POINTS = (
 # is deferred. Public-entry assets and the office VM have later cutovers.
 COMPOSE_OPERATOR_MODULES = (
     "search.operations.catalog.volume_policy",
-    "search.operations.deployment.composition",
     "search.operations.deployment.edge_tls_config",
     "search.operations.deployment.inference",
     "search.operations.deployment.inference_runtime",
@@ -145,7 +138,6 @@ COMPOSE_OPERATOR_MODULES = (
     "search.operations.deployment.public_entry.profile",
     "search.operations.deployment.public_entry.updates",
     "search.operations.deployment.runtime_docker",
-    "search.operations.deployment.session_store",
     "search.operations.doctor",
     "search.operations.lifecycle",
     "search.operations.local_status",
@@ -325,34 +317,6 @@ class CodeMapTests(unittest.TestCase):
 
 
 class ProductModuleBoundaryTests(unittest.TestCase):
-    def test_gpu_contract_and_snapshot_exclude_host_collection(self):
-        directory = ROOT / "search/operations/deployment/gpu"
-        forbidden = (
-            "subprocess",
-            "selectors",
-            "signal",
-            "search.operations.deployment.gpu.collect",
-            "search.operations.deployment.images",
-            "search.operations.deployment.inference",
-            "search.operations.catalog",
-        )
-        for name in ("contract", "snapshot"):
-            with self.subTest(module=name):
-                found = source_dependencies(directory / (name + ".py"))
-                self.assertEqual([], forbidden_dependencies(found, forbidden))
-        self.assertEqual(
-            [],
-            forbidden_dependencies(
-                source_dependencies(directory / "contract.py"),
-                ("search.operations.deployment.gpu.snapshot",),
-            ),
-        )
-        initializer = ast.parse((directory / "__init__.py").read_text())
-        self.assertEqual(len(initializer.body), 1)
-        self.assertIsInstance(initializer.body[0], ast.Expr)
-        self.assertIsInstance(initializer.body[0].value, ast.Constant)
-        self.assertIsInstance(initializer.body[0].value.value, str)
-
     def test_import_parser_resolves_package_and_module_contexts(self):
         for relative, expected in (
             (
@@ -743,7 +707,6 @@ class RuntimeDockerBoundaryTests(unittest.TestCase):
     ):
         forbidden = (
             "search.operations.deployment.inference",
-            "search.operations.deployment.gpu",
             "search.operations.lifecycle",
             "search.operations.doctor",
             "search.operations.models.preparation",
@@ -830,13 +793,7 @@ class ImageAuthorityBoundaryTests(unittest.TestCase):
         self,
     ):
         package = "search.operations.deployment"
-        forbidden = tuple(
-            package + "." + name
-            for name in (
-                "inference",
-                "gpu",
-            )
-        ) + (
+        forbidden = tuple(package + "." + name for name in ("inference",)) + (
             "search.operations.lifecycle",
             "search.operations.doctor",
             "search.operations.models.preparation",

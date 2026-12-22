@@ -125,7 +125,6 @@ class ProductConfig:
     model_digests: ModelDigests | None = None
     native_public_entry: NativePublicEntry | None = None
     trace_directory: Path | None = None
-    trace_protected_inputs: tuple[Path, ...] = ()
     model_volume: str | None = None
     heartbeat: heartbeat_settings.Heartbeat | None = None
     session_project: str = DEFAULT_SESSION_PROJECT
@@ -317,7 +316,7 @@ def _trace_options(
     value, roots, protected, *, config_path, repo_root, home, uid
 ):
     if native_traces.FIELD not in value:
-        return None, ()
+        return None
     raw = value[native_traces.FIELD]
     native_traces.source_path(raw)
     path = _root_path(raw, repo_root=repo_root, home=home)
@@ -328,7 +327,7 @@ def _trace_options(
         _directory(path, uid, private=True)
     except OSError:
         raise ValueError("release_trace_directory_unavailable") from None
-    return path, protected
+    return path
 
 
 def _validate_model_volume(name, digests):
@@ -422,7 +421,7 @@ def validate_config(
     entry, entry_inputs = _native_public_entry(
         value, repo_root=repo_root, uid=uid, inspect_tls=inspect_tls
     )
-    trace_directory, trace_inputs = _trace_options(
+    trace_directory = _trace_options(
         value,
         roots.values(),
         entry_inputs,
@@ -440,7 +439,6 @@ def validate_config(
         native_public_entry=entry,
         catalog_storage=catalog_storage,
         trace_directory=trace_directory,
-        trace_protected_inputs=trace_inputs,
         model_digests=digests,
         model_volume=value.get("model_volume"),
         session_project=validate_session_project(

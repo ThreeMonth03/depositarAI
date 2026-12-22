@@ -334,13 +334,13 @@ class RuntimeImportGateTests(unittest.TestCase):
                 self.assertNotIn(name, forbidden_calls)
 
     def test_gateway_fixture_validates_then_reloads_the_selected_bff(self):
-        from search.operations.deployment.edge_assets import gateway_routes
         from search.operations.deployment.public_entry.profile import (
             PRIVATE_IPV4,
         )
         from tests.integration.public_entry.gateway_switch_fixture import (
             GatewaySwitchFixture,
         )
+        from tests.support.public_entry_gateway import gateway_routes
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

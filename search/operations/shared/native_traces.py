@@ -1,10 +1,8 @@
-"""Define the private native trace path and mount contract."""
+"""Validate the host directory that stores private search traces."""
 
 from pathlib import PurePosixPath
 
-TARGET = "/run/depositar/traces"
 FIELD = "trace_directory"
-INPUTS = "trace_protected_inputs"
 
 
 def source_path(value):
@@ -38,18 +36,3 @@ def require_separate(source, paths):
         for path in protected
     ):
         raise ValueError("release_trace_directory_overlaps_input")
-
-
-def configure(directory, environment, volumes):
-    """Append the same environment and mount to rendered and verified plans."""
-    source = source_path(directory)
-    environment["WEB_TRACE_ROOT"] = TARGET
-    volumes.append(
-        {
-            "type": "bind",
-            "source": str(source),
-            "target": TARGET,
-            "read_only": False,
-            "bind": {"create_host_path": False},
-        }
-    )

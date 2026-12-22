@@ -12,7 +12,6 @@ component contracts. Each procedure and contract has one primary reference.
 | Docker and website configuration | [Deployment directory](../deploy/README.md), [website configuration](SEARCH_WEBSITE.md) |
 | Office HTTPS | [VM edge](guide/operations.md#office-edge-tls) |
 | Model and retrieval services | [Private runtime](development/PRIVATE_RUNTIME.md) |
-| Existing frontend monitoring receipts | [Interpreting alerts](development/FRONTEND_MONITORING.md) |
 | Catalog reuse and metadata comparison | [Catalog cache](development/CATALOG_CACHE.md), [sync and candidate indexing](development/PRODUCT_LIFECYCLE.md#metadata-%E8%88%87%E5%80%99%E9%81%B8%E7%B4%A2%E5%BC%95) |
 | Data freshness, removals, and scheduled checks | [Data freshness and removals](development/DATA_FRESHNESS.md) |
 | Offline CSV and PDF extraction and caching | [Resource profiles](development/RESOURCE_PROFILES.md) |

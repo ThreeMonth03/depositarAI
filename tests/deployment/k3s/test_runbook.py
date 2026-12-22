@@ -1,6 +1,7 @@
 """Exercise the documented k3s maintenance guard with a fixed UTC clock."""
 
 import ast
+import os
 import re
 import shlex
 import subprocess
@@ -11,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from search.operations.shared.paths import repository_root
+from search.secrets import read_secret
 
 # This module is also imported under unittest without pytest.
 if "pytest" in sys.modules:
@@ -93,14 +95,17 @@ def read_fixture(name):
     return (FIXTURES / name).read_text(encoding="utf-8")
 
 
+def handbook_commands(anchor, fence="```"):
+    section = HANDBOOK.read_text().split(f'id="{anchor}"', 1)[1]
+    return section.split(f"{fence}bash\n", 1)[1].split(fence, 1)[0]
+
+
 def image_guard():
-    section = HANDBOOK.read_text().split('id="k3s-image-filesystem"', 1)[1]
-    return section.split("```bash\n", 1)[1].split("```", 1)[0]
+    return handbook_commands("k3s-image-filesystem")
 
 
 def release_guard():
-    section = HANDBOOK.read_text().split('id="k3s-internal-tls"', 1)[1]
-    return section.split("```bash\n", 1)[1].split("```", 1)[0]
+    return handbook_commands("k3s-internal-tls")
 
 
 def run_at(now, shell):
@@ -118,6 +123,58 @@ def run_at(now, shell):
         timeout=5,
         check=False,
     )
+
+
+class ApiKeyTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.keys = self.root / "keys"
+        self.keys.mkdir(mode=0o700)
+        self.key = self.keys / "api_key"
+
+    def create(self):
+        return subprocess.run(
+            ["bash", "-c", handbook_commands("k3s-api-key", "~~~")],
+            cwd=ROOT,
+            env={
+                **os.environ,
+                "API_KEY_FILE": str(self.key),
+                "PATH": f"{self.root}:{os.environ['PATH']}",
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+
+    def test_creates_a_valid_key_once(self):
+        created = self.create()
+        self.assertEqual(0, created.returncode, created.stderr)
+        value = read_secret(self.key)
+        self.assertNotIn(value, created.stdout + created.stderr)
+        self.assertNotEqual(0, self.create().returncode)
+        self.assertEqual(value, read_secret(self.key))
+        self.assertEqual([self.key], list(self.keys.iterdir()))
+
+    def test_does_not_follow_an_existing_link(self):
+        target = self.root / "target"
+        self.key.symlink_to(target)
+        self.assertNotEqual(0, self.create().returncode)
+        self.assertFalse(target.exists())
+        self.assertEqual([self.key], list(self.keys.iterdir()))
+
+    def test_refuses_an_incomplete_key(self):
+        openssl = self.root / "openssl"
+        for status in (0, 1):
+            with self.subTest(status=status):
+                openssl.write_text(
+                    f'#!/bin/sh\nprintf abc >"$4"\nexit {status}\n'
+                )
+                openssl.chmod(0o700)
+                self.assertNotEqual(0, self.create().returncode)
+                self.assertEqual([], list(self.keys.iterdir()))
 
 
 class RunbookTests(unittest.TestCase):

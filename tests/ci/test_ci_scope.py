@@ -239,7 +239,6 @@ class SearchCIScopeTests(unittest.TestCase):
             "product-import-index",
             "product-prepare-index",
             "product-prepare-query",
-            "product-prepare-secrets",
             "product-reconcile-index",
             "product-start-index",
             "product-status",

@@ -15,14 +15,6 @@ from search.serialization import strict_json
 POOL_VARIABLE = "DEPOSITARAI_NETWORK_POOL"
 DEFAULT_POOL = "10.253.0.0/17"
 BRIDGE_PREFIX = 28
-INFERENCE_BRIDGE_ROLES = ("inference", "ranking")
-_INITIAL_DYNAMIC_BRIDGES = (
-    "catalog-search-backend",
-    *INFERENCE_BRIDGE_ROLES,
-    "release-website",
-    "session-store-private",
-    "gateway-ingress-or-private",
-)
 _DOCKER_DEFAULTS = (
     ("172.17.0.0/16", 16),
     ("172.18.0.0/16", 16),
@@ -34,13 +26,6 @@ _DOCKER_DEFAULTS = (
 )
 _INSPECT_FORMAT = (
     '{"name":{{json .Name}},"ipam":{{json .IPAM.Config}},"id":{{json .Id}}}'
-)
-_FIXED_BRIDGE_FORMAT = (
-    '{"name":{{json .Name}},"id":{{json .Id}},"driver":{{json .Driver}},'
-    '"scope":{{json .Scope}},"internal":{{json .Internal}},'
-    '"project":{{json (index .Labels "com.docker.compose.project")}},'
-    '"role":{{json (index .Labels "com.docker.compose.network")}},'
-    '"ipam":{{json .IPAM.Config}}}'
 )
 _ID = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -90,12 +75,6 @@ def ingress_reservations(config):
     if entry is None or entry.ingress_subnet is None:
         return ()
     return (entry.ingress_subnet,)
-
-
-def initial_dynamic_bridge_count():
-    """Count dynamic bridges for one catalog, inference, release and edge."""
-    # Native public mode uses fixed ingress and one dynamic private bridge.
-    return len(_INITIAL_DYNAMIC_BRIDGES)
 
 
 def product_pool():
@@ -236,7 +215,7 @@ def _bridge_addresses(rows, identifiers):
                 yield _FixedBridge(row["id"], subnet, gateway)
 
 
-def _inventory(call, own_bridge=None, *, retiring=()):
+def _inventory(call, *, retiring=()):
     raw = call(["network", "ls", "--quiet", "--no-trunc"])
     ids = raw.decode("ascii") if type(raw) is bytes else raw
     ids = ids.splitlines()
@@ -248,15 +227,11 @@ def _inventory(call, own_bridge=None, *, retiring=()):
         raise ValueError
     rows = _inspect(call, ids)
     excluded = set(retiring)
-    if own_bridge is not None:
-        excluded.add(own_bridge.identifier)
     if sorted(row["id"] for row in rows) != sorted(ids) or not excluded <= set(
         ids
     ):
         raise ValueError
     bridges = list(_bridge_addresses(rows, retiring))
-    if own_bridge is not None:
-        bridges.append(own_bridge)
     rows = [row for row in rows if row["id"] not in excluded]
     subnets = [
         ip_network(spec["Subnet"])
@@ -474,77 +449,3 @@ def _verify_created(call, created):
         subprocess.SubprocessError,
     ):
         raise NetworkPoolError("network_create_failed") from None
-
-
-def _fixed_bridge(call, name, project, role, subnet):
-    raw = call(
-        [
-            "network",
-            "ls",
-            "--quiet",
-            "--no-trunc",
-            "--filter",
-            "name=^" + re.escape(name) + "$",
-        ]
-    )
-    if isinstance(raw, bytes):
-        raw = raw.decode("ascii")
-    ids = raw.splitlines()
-    if not ids:
-        return None
-    (identifier,) = ids
-    if _ID.fullmatch(identifier) is None:
-        raise ValueError
-    row = _json(
-        call(
-            [
-                "network",
-                "inspect",
-                "--format",
-                _FIXED_BRIDGE_FORMAT,
-                identifier,
-            ]
-        )
-    )
-    if (
-        (
-            row["id"],
-            row["name"],
-            row["driver"],
-            row["scope"],
-            row["project"],
-            row["role"],
-        )
-        != (identifier, name, "bridge", "local", project, role)
-        or row["internal"] is not False
-        or [ip_network(item["Subnet"]) for item in row["ipam"]] != [subnet]
-    ):
-        raise NetworkPoolError("network_subnet_conflict")
-    gateway = IPv4Address(row["ipam"][0]["Gateway"])
-    if gateway not in subnet:
-        raise NetworkPoolError("network_subnet_conflict")
-    return _FixedBridge(identifier, subnet, gateway)
-
-
-def preflight_fixed_bridge(call, project, role, subnet):
-    """Check a fixed publishing bridge, including routes on the local host."""
-    require_local_daemon(call)
-    try:
-        expected = IPv4Network(subnet)
-        name = f"{project}_{role}"
-        own = _fixed_bridge(call, name, project, role, expected)
-        names, occupied = _inventory(call, own)
-    except NetworkPoolError:
-        raise
-    except (
-        OSError,
-        ValueError,
-        TypeError,
-        KeyError,
-        AttributeError,
-        RecursionError,
-        subprocess.SubprocessError,
-    ):
-        raise NetworkPoolError("network_pool_inventory_failed") from None
-    if name in names or any(expected.overlaps(other) for other in occupied):
-        raise NetworkPoolError("network_subnet_conflict")

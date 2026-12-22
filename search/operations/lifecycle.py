@@ -29,19 +29,6 @@ from search.operations.state import (
 ROOT = repository_root()
 
 
-class UpPrivateError(ValueError):
-    """Closed diagnostics for the first private activation flow."""
-
-
-def _inactive_step(report, status):
-    if (
-        type(report) is not dict
-        or report.get("status") != status
-        or report.get("active_changed") is not False
-    ):
-        raise UpPrivateError("product_private_step_unverified")
-
-
 def revision(repo_root=ROOT):
     return require_clean_revision(repo_root)
 
@@ -295,41 +282,6 @@ def status(
             "metadata_runs": retention.summary(store),
             "runtime_verified": False,
         }
-
-
-def prepare_secrets(config: ProductConfig, *, repo_root=ROOT, runner=None):
-    """Create/reverify the private product API key; no ports or service
-    starts.
-    """
-    source_revision = revision(repo_root)
-    with locked_state(config, create=True) as store:
-        return _prepare_secrets_locked(
-            config,
-            store,
-            source_revision,
-            repo_root=repo_root,
-            runner=runner,
-        )
-
-
-def _prepare_secrets_locked(
-    config,
-    store,
-    source_revision,
-    *,
-    repo_root,
-    runner=None,
-):
-    from search.operations.deployment.credentials import prepare_api_key
-
-    _require_revision(source_revision, repo_root)
-    with operation(store, "prepare-secrets", source_revision):
-        report = prepare_api_key(
-            config, store, source_revision, repo_root=repo_root, runner=runner
-        )
-        _require_revision(source_revision, repo_root)
-        _inactive_step(report, "secrets-ready")
-        return report
 
 
 def prepare_index(

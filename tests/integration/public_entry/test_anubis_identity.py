@@ -5,7 +5,6 @@ import os
 import re
 import shutil
 import ssl
-import subprocess
 import tempfile
 import time
 import uuid
@@ -23,8 +22,6 @@ import pytest
 from scripts.ci import web_sessions
 from search.operations.config import native_gateway_network
 from search.operations.deployment import (
-    composition,
-    edge_assets,
     edge_tls_config,
     office_edge_config,
     redis_session_assets,
@@ -37,11 +34,12 @@ from search.operations.deployment.public_entry.profile import (
     validate_public_entry_config,
 )
 from search.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
-from search.operations.shared import native_traces, private_io
+from search.operations.shared import private_io
 from search.web.origin import OPERATOR_PREFIX
 from search.web.site_notice import ALLOWANCE_KEY_FILE, DELETION_CONTACT_FILE
 from search.web.site_notice import DIRECTORY as NOTICE_DIRECTORY
-from tests.integration.public_entry import native_listener_probe, preflight
+from search.web.site_notice import MOUNT as NOTICE_MOUNT
+from tests.integration.public_entry import native_listener_probe
 from tests.integration.public_entry import test_runtime as runtime_fixture
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
@@ -49,6 +47,7 @@ from tests.integration.public_entry.entry_fixture import (
 )
 from tests.integration.public_entry.gateway_switch_fixture import (
     GatewaySwitchFixture,
+    _mount,
     _port,
 )
 from tests.integration.public_entry.office_edge_fixture import (
@@ -64,6 +63,7 @@ from tests.integration.public_entry.office_edge_probe import (
     assert_response_policy,
 )
 from tests.support import public_entry_modes as modes
+from tests.support.public_entry_gateway import gateway_routes
 from tests.support.public_entry_images import (
     OLD_ANUBIS_IMAGE,
     PROBE_IMAGE,
@@ -478,7 +478,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
         runtime_fixture._install_counter_reader(root)
         cls.gateway.prepare_gateway()
 
-    render_route = staticmethod(edge_assets.gateway_routes)
+    render_route = staticmethod(gateway_routes)
 
     @classmethod
     def configure_release_bffs(cls, root, services, base):
@@ -587,7 +587,6 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
             timeout=70,
         )
         cls.gateway.start_gateway()
-        cls.gateway.verify()
         try:
             super().start_entry()
         except AssertionError as error:
@@ -638,9 +637,8 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
         cls.trace_root = root / "traces"
         cls.trace_root.mkdir(mode=0o700)
         web = services["release-a"]
-        native_traces.configure(
-            str(cls.trace_root), web["environment"], web["volumes"]
-        )
+        web["environment"]["WEB_TRACE_ROOT"] = "/run/depositar/traces"
+        web["volumes"].append(f"{cls.trace_root}:/run/depositar/traces")
         cls.configure_capture_allowances(root, services, web)
 
     @classmethod
@@ -670,7 +668,9 @@ class NativePublicTraceTests(NativePublicGatewayFixture):
             )
         finally:
             os.close(fd)
-        web["volumes"].append(composition.notice_mount(root))
+        web["volumes"].append(
+            _mount(root / NOTICE_DIRECTORY, str(NOTICE_MOUNT))
+        )
 
     def test_both_listeners_capture_consented_turns(self):
         self.check_public_capture()
@@ -745,12 +745,10 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
         return {**super().profile_overrides(root), "loopback_port": _port()}
 
     @staticmethod
-    def render_route(alias, *, native_public=None):
+    def render_route(alias, *, native_public):
         # Label the TLS hop without changing its keepalive behavior.
         include = "include /etc/nginx/public-website.conf;"
-        return edge_assets.gateway_routes(
-            alias, native_public=native_public
-        ).replace(
+        return gateway_routes(alias, native_public=native_public).replace(
             include,
             include + "\n        add_header X-Fixture-Connection $connection;",
         )
@@ -843,9 +841,6 @@ class NativePublicKeepaliveTests(NativePublicGatewayFixture):
         self.assertEqual(
             [item["Subnet"] for item in bridge["IPAM"]["Config"]],
             [item["subnet"] for item in configured],
-        )
-        preflight.verify_ingress_subnet(
-            self.composition, runner=subprocess.run
         )
         self.assertEqual(set(bridge["Containers"]), {edge["Id"]})
         expected_networks = {
@@ -1408,10 +1403,6 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
     def change_route(self, revision):
         with self.monitor_office_edge():
             self.gateway.switch(revision)
-        self.verify_gateway()
-
-    def verify_gateway(self):
-        self.gateway.verify()
 
     def assert_direct_denied(self):
         authority = urlsplit(self.profile.public_origin).netloc
@@ -1534,7 +1525,6 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
         entry = self.compose(
             "ps", "-q", "public-entry", "quota-redis", "antibot"
         ).stdout
-        self.verify_gateway()
         self.assert_direct_denied()
         self.bridge_client()
         self.compose(

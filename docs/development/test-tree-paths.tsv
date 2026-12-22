@@ -214,7 +214,6 @@ tests/unit/ci/test_verify_main_tree.py	tests/ci/test_verify_main_tree.py
 tests/unit/ci/test_web_contrast.py	tests/ci/test_web_contrast.py
 tests/unit/ci/test_yaml_lint.py	tests/ci/test_yaml_lint.py
 tests/unit/deployment/__init__.py	tests/deployment/__init__.py
-tests/unit/deployment/candidate/test_policy.py	tests/deployment/candidate/test_policy.py
 tests/unit/deployment/catalog_fixtures.py	tests/deployment/catalog_fixtures.py
 tests/unit/deployment/fixtures/context_inventory_docker.sh	tests/deployment/images/fixtures/context_inventory_docker.sh
 tests/unit/deployment/fixtures/conversation_version_import.py	tests/deployment/fixtures/conversation_version_import.py
@@ -233,18 +232,11 @@ tests/unit/deployment/fixtures/source_artifact_scanner.py	tests/deployment/fixtu
 tests/unit/deployment/frontend/__init__.py	tests/deployment/frontend/__init__.py
 tests/unit/deployment/frontend/fixtures/frontend_docker.py	tests/deployment/frontend/fixtures/frontend_docker.py
 tests/unit/deployment/frontend/fixtures/frontend_git.py	tests/deployment/frontend/fixtures/frontend_git.py
-tests/unit/deployment/frontend/fixtures/observe_cron_receipt.py	tests/deployment/frontend/fixtures/observe_cron_receipt.py
 tests/unit/deployment/frontend/test_access.py	tests/deployment/frontend/test_access.py
-tests/unit/deployment/frontend/test_alert.py	tests/deployment/frontend/test_alert.py
 tests/unit/deployment/frontend/test_policy.py	tests/deployment/frontend/test_policy.py
 tests/unit/deployment/frontend/test_traces.py	tests/deployment/frontend/test_traces.py
 tests/unit/deployment/gateway/fixtures/nginx_bootstrap.sh	tests/deployment/gateway/fixtures/nginx_bootstrap.sh
 tests/unit/deployment/gateway/test_activation.py	tests/deployment/gateway/test_activation.py
-tests/unit/deployment/gpu/__init__.py	tests/deployment/gpu/__init__.py
-tests/unit/deployment/gpu/fixtures.py	tests/deployment/gpu/fixtures.py
-tests/unit/deployment/gpu/test_collect.py	tests/deployment/gpu/test_collect.py
-tests/unit/deployment/gpu/test_snapshot.py	tests/deployment/gpu/test_snapshot.py
-tests/unit/deployment/gpu/test_volumes.py	tests/deployment/gpu/test_volumes.py
 tests/unit/deployment/images/__init__.py	tests/deployment/images/__init__.py
 tests/unit/deployment/images/fixtures.py	tests/deployment/images/fixtures.py
 tests/unit/deployment/images/test_authority.py	tests/deployment/images/test_authority.py
@@ -284,7 +276,6 @@ tests/unit/deployment/public_entry/test_antibot.py	tests/deployment/public_entry
 tests/unit/deployment/public_entry/test_fixture.py	tests/deployment/public_entry/test_fixture.py
 tests/unit/deployment/public_entry/test_identity_adapter.py	tests/deployment/public_entry/test_identity_adapter.py
 tests/unit/deployment/public_entry/test_k3s_office_fixture.py	tests/deployment/public_entry/test_k3s_office_fixture.py
-tests/unit/deployment/public_entry/test_preflight.py	tests/deployment/public_entry/test_preflight.py
 tests/unit/deployment/public_entry/test_profile.py	tests/deployment/public_entry/test_profile.py
 tests/unit/deployment/public_entry/test_profile_validation.py	tests/deployment/public_entry/test_profile_validation.py
 tests/unit/deployment/test_chart_scan.py	tests/ci/test_chart_scan.py
@@ -293,12 +284,10 @@ tests/unit/deployment/test_ci_engine_install.py	tests/ci/test_ci_engine_install.
 tests/unit/deployment/test_ci_gitleaks_install.py	tests/ci/test_ci_gitleaks_install.py
 tests/unit/deployment/test_ci_registry.py	tests/ci/test_ci_registry.py
 tests/unit/deployment/test_ci_workflows.py	tests/ci/test_ci_workflows.py
-tests/unit/deployment/test_composition.py	tests/deployment/test_composition.py
 tests/unit/deployment/test_container_scan.py	tests/ci/test_container_scan.py
 tests/unit/deployment/test_container_scope.py	tests/ci/test_container_scope.py
 tests/unit/deployment/test_container_security.py	tests/ci/test_container_security.py
 tests/unit/deployment/test_contribution.py	tests/ci/test_contribution.py
-tests/unit/deployment/test_credentials.py	tests/deployment/test_credentials.py
 tests/unit/deployment/test_cutover.py	tests/deployment/test_cutover.py
 tests/unit/deployment/test_dockerfile_policy.py	tests/deployment/images/test_dockerfile_policy.py
 tests/unit/deployment/test_edge_tls.py	tests/deployment/edge_tls/test_edge_tls.py
@@ -380,8 +369,6 @@ tests/unit/operations/test_volume_config.py	tests/operations/test_volume_config.
 tests/unit/operations/test_withdrawals.py	tests/metadata_sync/test_withdrawals.py
 tests/unit/quality/__init__.py	tests/quality/__init__.py
 tests/unit/quality/fixtures.py	tests/quality/fixtures.py
-tests/unit/quality/test_batches.py	tests/quality/test_batches.py
-tests/unit/quality/test_batches_cli.py	tests/quality/test_batches_cli.py
 tests/unit/quality/test_capture.py	tests/quality/test_capture.py
 tests/unit/quality/test_cli.py	tests/quality/test_cli.py
 tests/unit/quality/test_evaluator.py	tests/quality/test_evaluator.py

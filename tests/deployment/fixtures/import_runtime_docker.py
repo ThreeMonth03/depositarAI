@@ -14,7 +14,6 @@ def main():
     for name in (
         "search.operations.deployment.inference",
         "search.operations.deployment.inference_runtime",
-        "search.operations.deployment.gpu",
         "search.operations.models.preparation",
         "torch",
         "fastapi",

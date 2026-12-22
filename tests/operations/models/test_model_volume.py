@@ -26,7 +26,6 @@ from search.operations.config import (
     model_volume_name,
     validate_config,
 )
-from search.operations.deployment.gpu import snapshot
 from search.operations.shared import persistent_usage, private_io
 from tests.operations.models.test_model_cache import ModelFixture
 
@@ -216,7 +215,7 @@ class ModelVolumeTests(ModelFixture):
             self.assertRegex(name, r"^depositar-model-helper-[0-9a-f]{32}$")
             self.assertEqual(f"name=^/{name}$", run.call_args.args[0][-1])
 
-    def test_catalog_and_gpu_admission_require_the_exact_subpath(self):
+    def test_catalog_admission_requires_the_exact_subpath(self):
         name = model_volume_name(ModelDigests(*(["0" * 64] * 3)))
         compose = {"volumes": model_mount.compose_volumes(name)}
         approved = model_mount.compose_mount(name, "embedding", "/models")
@@ -240,23 +239,6 @@ class ModelVolumeTests(ModelFixture):
                 "Subpath": "cache/models/embedding",
             },
         }
-        gpu_spec = {
-            "Source": name,
-            "Target": "/models",
-            "ReadOnly": True,
-            "NoCopy": True,
-            "Subpath": "cache/models/embedding",
-            "DriverConfigPresent": False,
-        }
-        expected_mount = name, "/models", "cache/models/embedding"
-        snapshot._check_volume_subpath(actual, gpu_spec, expected_mount)
-        for changes in ({"Subpath": "cache/models"}, {"ReadOnly": False}):
-            with self.assertRaisesRegex(
-                ValueError, "gpu_ownership_mount_inventory_mismatch"
-            ):
-                snapshot._check_volume_subpath(
-                    actual, {**gpu_spec, **changes}, expected_mount
-                )
         policy._validate_mount_profile(
             compose,
             "ollama-embedding",

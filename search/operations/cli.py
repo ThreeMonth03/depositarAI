@@ -552,13 +552,6 @@ def parser():
     )
     _tls_inventory_options(status)
     commands.add_parser(
-        "prepare-secrets",
-        help=(
-            "create/reverify product-owned API key; never emit or "
-            "rotate its bytes"
-        ),
-    )
-    commands.add_parser(
         "check-visibility",
         help=(
             "withdraw catalogued datasets that the public source no longer "
@@ -797,7 +790,6 @@ def _runtime_report(options):
         )
     actions = {
         "check-visibility": lifecycle.check_visibility,
-        "prepare-secrets": lifecycle.prepare_secrets,
         "build-catalog-images": lifecycle.build_catalog_images,
         "prepare-query": lifecycle.prepare_query,
         "prepare-index": lifecycle.prepare_index,
@@ -880,7 +872,7 @@ def _heartbeat_report(options):
     from search.operations.heartbeat import configuration, operator
 
     if _heartbeat_only(options):
-        config = configuration.load(options.config, repo_root=ROOT)
+        config = configuration.load(options.config)
         heartbeat = operator.heartbeat_report(
             config, options.heartbeat_office_ssh
         )
@@ -890,9 +882,7 @@ def _heartbeat_report(options):
         return {"schema_version": 1, "status": status, "heartbeat": heartbeat}
     if options.heartbeat_action == "run-host":
         return operator.command(
-            configuration.load(
-                options.config, repo_root=ROOT, inspect_office=False
-            ),
+            configuration.load(options.config, inspect_office=False),
             options,
         )
 
