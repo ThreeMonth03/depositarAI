@@ -183,7 +183,7 @@ def _overview_question(query) -> bool | Literal["records"]:
     if _RECORD_COUNT_QUESTION.search(text):
         return "records"
     return bool(
-        _OVERVIEW_QUESTION.search(text) or cues.read(text).value_question
+        _OVERVIEW_QUESTION.search(text) or cues.is_value_question(text)
     )
 
 

@@ -10,11 +10,6 @@ from ..shared.schemas import StrictModel
 from .notice_codes import FixedCode, coded
 from .wire_types import DatasetId
 
-# Optional v14 extension to the strict turn response.
-CLARIFICATION_HEADER = "X-Depositar-Clarification"
-CLARIFICATION_CAPABILITY = "1"
-
-
 OverviewLanguage = Literal["zh-TW", "en"]
 
 MAX_OVERVIEW_DATASETS = 5

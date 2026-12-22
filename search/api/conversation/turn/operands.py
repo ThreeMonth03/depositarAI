@@ -1,29 +1,41 @@
-"""Read closed-vocabulary operands and recency wording."""
+"""Find written dates, formats and suffixes with their stored values."""
 
 import re
 import unicodedata
 from calendar import monthrange
-from dataclasses import replace
+from dataclasses import dataclass
 from datetime import date
+from typing import Literal
 
 from search.planning.predicates import date_bounds
 
-from . import cues
-from .calendar_masking import QUOTED_TITLE
-from .calendar_ranges import english_date_mentions
-from .civil_dates import stated_date_literals, stated_years
-from .file_edits import format_word_values
-from .file_grounding import (
+from .. import cues
+from ..calendar_masking import QUOTED_TITLE
+from ..calendar_ranges import english_date_mentions
+from ..civil_dates import stated_date_literals, stated_years
+from ..file_edits import format_word_values
+from ..file_grounding import (
     EXTENSION_LIST,
     FORMAT_WORD,
     LIST_SEPARATOR,
+    MAX_FORMAT_CANDIDATES,
     STANDALONE_SUFFIX,
     SUFFIX_MEMBER,
     split_clauses,
     stated_formats,
 )
-from .mention_slots import MAX_MENTION_SLOTS, Mention
-from .time import durations
+from ..time import durations
+
+
+@dataclass(frozen=True)
+class Operand:
+    """One written value. A date has two civil endpoints."""
+
+    field: Literal["time", "formats", "extensions"]
+    span: tuple[int, int]
+    text: str
+    values: tuple[str, ...] = ()
+
 
 _EXTENSION_MEMBER = re.compile(SUFFIX_MEMBER, re.I)
 _EXTENSION_SEPARATOR = re.compile(LIST_SEPARATOR, re.I)
@@ -50,18 +62,10 @@ _ENGLISH_NARRATIVE_RECENT = re.compile(
 
 
 def has_bare_recent(query):
-    """Conservative lexical guard, not a general natural-language date parser.
+    """Recognize 最近 and "recent" without a number of years or months.
 
-    A quantified duration still goes to the planner. Unqualified recency must
-    be clarified even if the model would silently drop it or invent a range.
-    A rolling duration in the same text (近十年) is the time the user
-    means: it ends today, so it keeps the recent data bare recency asks
-    for. A named period or a date could leave that out and is still asked
-    about. 最近 telling the user's own activity is no time condition.
-    Inspect only this turn, so an explicit answer can resolve pending recency.
-
-
-    T09.
+    近十年 already says how recent the data must be, and 我最近在寫論文 tells
+    about the user.
     """
     if durations(query):
         return False
@@ -88,11 +92,13 @@ def _date_mentions(query):
         match.span(): _civil_slot_values(bounds)
         for match, bounds in stated_date_literals(query)
     }
-    for match, _ in stated_years(query):
-        civil.setdefault(match.span(), ())
+    for match, year in stated_years(query):
+        # 氣候2024 is a year or a name, which the planner's role settles.
+        glued = (f"{year:04d}",) * 2 if match[0].isdigit() else ()
+        civil.setdefault(match.span(), glued)
     for span, values in civil.items():
         if not any(start <= span[0] < end for start, end in english):
-            yield Mention("time", span, query[slice(*span)], values)
+            yield Operand("time", span, query[slice(*span)], values)
     for span, value in english.items():
         try:
             date_bounds(value)
@@ -100,13 +106,17 @@ def _date_mentions(query):
             values = ()
         else:
             values = value, value
-        yield Mention("time", span, query[slice(*span)], values)
+        yield Operand("time", span, query[slice(*span)], values)
 
 
 def _format_mentions(query, suffix_spans):
     """Reuse stated_formats for aliases and explicit quoted edits."""
     stated = stated_formats(query)
     if not stated:
+        # Above its limit, that reader returns nothing.
+        words = list(FORMAT_WORD.finditer(query))
+        if len(words) > MAX_FORMAT_CANDIDATES:
+            yield words[0].span(), ()
         return
     masked = re.sub(
         EXTENSION_LIST.pattern,
@@ -122,7 +132,9 @@ def _format_mentions(query, suffix_spans):
         active = stated_formats(clause) if quoted else stated
         for match in FORMAT_WORD.finditer(clause):
             values = format_word_values(match[0])
-            if set(values) <= active and _valid_file_span(match, quoted):
+            if set(values) <= active and _stands_alone(
+                match.start(), match[0], quoted
+            ):
                 yield (
                     (offset + match.start(), offset + match.end()),
                     tuple(sorted(values)),
@@ -130,13 +142,11 @@ def _format_mentions(query, suffix_spans):
         offset += len(clause)
 
 
-def _valid_file_span(match, quoted):
+def _stands_alone(start, text, quoted):
+    """Whether a file word is outside titles, or quoted by itself."""
     for title in quoted:
-        if title.start() <= match.start() < title.end():
-            return (
-                title[0][1:-1].strip() == match[0]
-                and title[0][0] not in "《〈"
-            )
+        if title.start() <= start < title.end():
+            return title[0][1:-1].strip() == text and title[0][0] not in "《〈"
     return True
 
 
@@ -144,6 +154,8 @@ def _extension_mentions(query, dates):
     suffixes = {
         match.span(): match[0]
         for match in re.finditer(STANDALONE_SUFFIX.pattern, query, re.I)
+        # .5 is a number.
+        if not match[0].strip(". ").isdigit()
     }
     for listed in re.finditer(EXTENSION_LIST.pattern, query, re.I):
         values = listed["values"]
@@ -154,8 +166,9 @@ def _extension_mentions(query, dates):
     # extension list. Ordinary words need an explicit extension label.
     for listed in _UNLABELLED_EXTENSION_LIST.finditer(query):
         _mixed_extension_members(listed, suffixes)
+    quoted = tuple(QUOTED_TITLE.finditer(query))
     return [
-        Mention(
+        Operand(
             "extensions",
             span,
             query[slice(*span)],
@@ -163,6 +176,7 @@ def _extension_mentions(query, dates):
         )
         for span, value in sorted(suffixes.items())
         if not any(item.span[0] <= span[0] < item.span[1] for item in dates)
+        and _stands_alone(span[0], query[slice(*span)], quoted)
     ]
 
 
@@ -196,28 +210,13 @@ def _mixed_extension_members(listed, suffixes):
         suffixes.update(bare)
 
 
-def all_condition_mentions(query):
-    """Read canonical operands in written order and retain every occurrence."""
+def written_operands(query):
+    """Read every operand in written order, repeated ones too."""
     query = unicodedata.normalize("NFKC", query)
     dates = tuple(_date_mentions(query))
     suffixes = _extension_mentions(query, dates)
     formats = (
-        Mention("formats", span, query[slice(*span)], values)
+        Operand("formats", span, query[slice(*span)], values)
         for span, values in _format_mentions(query, [m.span for m in suffixes])
     )
-    unique = {}
-    for item in sorted(
-        (*dates, *formats, *suffixes), key=lambda item: item.span
-    ):
-        key = (item.field, item.values or item.text.casefold())
-        if first := unique.get(key):
-            item = replace(
-                first, repeated_spans=(*first.repeated_spans, item.span)
-            )
-        unique[key] = item
-    return tuple(unique.values())
-
-
-def condition_mentions(query):
-    """Detect written operands for the planner to classify."""
-    return all_condition_mentions(query)[:MAX_MENTION_SLOTS]
+    return sorted((*dates, *formats, *suffixes), key=lambda item: item.span)

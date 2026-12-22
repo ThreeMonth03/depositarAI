@@ -5,6 +5,7 @@ something that the committed state cannot hold.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Literal, NamedTuple
@@ -13,16 +14,15 @@ from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.contract import checked_query
 from search.planning.predicates import date_bounds
 
+from ...shared.dates import Interval
 from .. import cues, places
 from ..calendar import calendar_text
 from ..calendar_cache import parser_cache
 from ..calendar_masking import DATE_CLAUSE, catalog_date_clause, without_titles
-from ..check.file_polarity import optional_members, suffix_operation
 from ..civil_dates import (
     _RELATIVE_PREFIX,
     _YEAR_PART,
     _date_matches,
-    date_edit_text,
     lunar_date_text,
     stated_years,
 )
@@ -31,17 +31,6 @@ from ..file_grounding import (
     required_together,
     split_clauses,
 )
-from ..mention_edits import (
-    _FROM_PREFIX,
-    _PERIOD_REPLACEMENT_PREFIX,
-    _file_member_polarity,
-    _near_time_bound,
-    _time_guard,
-    _written_endpoints,
-)
-from ..mention_read import all_condition_mentions, has_bare_recent
-from ..mention_slots import MAX_MENTION_SLOTS
-from ..mention_slots import Mention as WrittenOperand
 from ..time import (
     _FROM_YEAR,
     _NAMED_RE,
@@ -51,6 +40,20 @@ from ..time import (
     literal_spec,
     relative_spans,
     resolve_relative,
+)
+from .file_polarity import (
+    continues_list,
+    file_polarity,
+    optional_members,
+    suffix_operation,
+)
+from .operands import Operand, has_bare_recent, written_operands
+from .time_cues import (
+    FROM_PREFIX,
+    near_time_bound,
+    replaces_period,
+    time_guard,
+    written_ranges,
 )
 from .wording import (
     APPROXIMATE,
@@ -107,6 +110,10 @@ Cue = Literal[
 ]
 
 
+MAX_MENTIONS = 12
+_QUOTED_VALUE = re.compile(r"\s*[「『“\"][^」』”\"]{1,16}[」』”\"]")
+# A distance or a coordinate, and not only 附近.
+_MEASURED = re.compile(r"\d|公[里尺]|km|met(?:er|re)|mile", re.I)
 # An earlier number is often an age, as in 千年神木.
 _YEARS = range(1700, 2101)
 
@@ -125,6 +132,26 @@ class _Found(NamedTuple):
     field: Field
     values: tuple[str, ...] = ()
     cue: Cue = ""
+
+
+def names_place(mention: Mention) -> bool:
+    """Whether the phrase is a place name, and no distance or 那附近."""
+    return mention.field == "place" and (
+        bool(mention.values)
+        or not (mention.cue or _MEASURED.search(mention.text))
+    )
+
+
+def numbered(mentions: Sequence[Mention]) -> dict[str, Mention]:
+    """Give each mention the number that the planner knows it by."""
+    return {str(number): item for number, item in enumerate(mentions, 1)}
+
+
+def committed_year(time: Interval | None) -> str | None:
+    """Return the year in force, when the period lies in a single year."""
+    if time and time.start and time.end and time.start[:4] == time.end[:4]:
+        return time.start[:4]
+    return None
 
 
 @parser_cache()
@@ -161,11 +188,7 @@ def read_mentions(
 
 
 def _found(text, context):
-    operands = [
-        replace(item, span=span, text=text[slice(*span)], repeated_spans=())
-        for item in all_condition_mentions(text)
-        for span in item.spans
-    ]
+    operands = written_operands(text)
     unquoted = cues._without_quoted_text(text)
     files = [item for item in operands if item.field != "time"]
     # Excel 試算表 is more specific than 試算表, so the longer name wins.
@@ -179,7 +202,13 @@ def _found(text, context):
     found += _unread(_other_conditions(unquoted), found)
     named = _unread(_named_places(text, unquoted), found)
     lifted = lifted_fields(unquoted, [item.span for item in named])
-    found += [*named, *(_Found(*item, cue="any") for item in lifted)]
+    found += named
+    for span, field in lifted:
+        # 清除格式「PDF」 lifts one value and not the whole limit.
+        if quoted := _QUOTED_VALUE.match(text, span[1]):
+            found.append(_Found((span[0], quoted.end()), field))
+        else:
+            found.append(_Found(span, field, cue="any"))
     found += kept
     return found + _without_values(unknown_limits(unquoted), found, "other")
 
@@ -309,20 +338,20 @@ def _times(text, dates, context):
     unquoted = cues._without_quoted_text(text)
     periods = [
         match.span()
-        for pattern in (PERIOD, YEAR_PART, _TO_DATE, _NAMED_RE)
+        for pattern in (PERIOD, YEARLESS, _TO_DATE, _NAMED_RE)
         for match in pattern.finditer(unquoted)
     ]
     vague = [at for at in periods if APPROXIMATE.search(text[slice(*at)])]
     found = _without_values([*vague, *_recency_spans(text)], ())
     if phrase := lunar_date_text(text):
         span = (at := text.find(phrase)), at + len(phrase)
-        lunar = _time(text, WrittenOperand("time", span, phrase, ()))
+        lunar = _time(text, Operand("time", span, phrase, ()))
         found += _unread([lunar._replace(cue=lunar.cue or "lunar")], found)
     dates = _unread([*dates, *_relative_periods(text, context)], found)
     dates.sort(key=lambda item: item.span)
-    found += _dates(text, unquoted, dates[:MAX_MENTION_SLOTS])
+    found += _dates(text, unquoted, dates[:MAX_MENTIONS])
     # Keep a number for every other period, without reading its wording.
-    spans = [item.span for item in dates[MAX_MENTION_SLOTS:]]
+    spans = [item.span for item in dates[MAX_MENTIONS:]]
     if calendar_text(text).reason in {"ambiguous_era", "invalid_date"}:
         spans += (m.span() for m in _date_matches(without_titles(text)))
     return found + _without_values([*spans, *periods], found)
@@ -333,7 +362,9 @@ def _without_values(spans, found, field: Field = "time"):
 
 
 def _recency_spans(text):
-    if has_bare_recent(text):
+    # 淡水區最近的測站 asks for the nearest station, not for recent data.
+    nearest = places._nearest_as_nearby(text) != text
+    if has_bare_recent(text) and not nearest:
         for word in cues.bare_recency_words(text):
             yield (at := text.find(word)), at + len(word)
 
@@ -355,7 +386,7 @@ def _relative_periods(text, context):
     spans = relative_spans(text)
     for index, match in enumerate(spans):
         # The resolver rejects 近三年以前, so it needs the words around it.
-        alone = list(text if index < MAX_MENTION_SLOTS else "")
+        alone = list(text if index < MAX_MENTIONS else "")
         for other in spans if alone else ():
             if other is not match:
                 alone[slice(*other.span())] = " " * len(other[0])
@@ -363,17 +394,17 @@ def _relative_periods(text, context):
         start, end = match.span()
         if now := _year_to_present(text, match):
             start, end = len(_FROM_YEAR.sub("", text[:start])), now.end()
-        yield WrittenOperand("time", (start, end), text[start:end], bounds)
+        yield Operand("time", (start, end), text[start:end], bounds)
 
 
 def _written_ranges(text, dates):
     """Give a written range one number, so that it needs only one role."""
-    endpoints = _written_endpoints(text, [(item, "single") for item in dates])
+    ranges = written_ranges(text, dates)
     chains = [[item] for item in dates[:1]]
     for first, last in pairwise(dates):
-        sides = endpoints.get(first.span), endpoints.get(last.span)
         between = text[first.span[1] : last.span[0]]
-        if sides == ("start", "end") or _joined(first, between, last):
+        linked = (first.span, last.span) in ranges
+        if linked or _joined(first, between, last):
             chains[-1].append(last)
         else:
             chains.append([last])
@@ -381,7 +412,7 @@ def _written_ranges(text, dates):
         if rest:
             span = first.span[0], rest[-1].span[1]
             values = _envelope((first, *rest))
-            yield WrittenOperand("time", span, text[slice(*span)], values)
+            yield Operand("time", span, text[slice(*span)], values)
 
 
 def _joined(first, between, last):
@@ -404,7 +435,7 @@ def _envelope(dates):
 def _time(text, item, singles=0):
     """Read one period; singles counts the separate dates of the message."""
     around = _same_clause(text, item.span)
-    guard = _time_guard(text, item, {})
+    guard = time_guard(text, item)
     cue = _time_cue(text, item, around, guard, singles)
     known = {int(value[:4]) in _YEARS for value in item.values} == {True}
     if singles and guard == "ambiguous" or not known:
@@ -442,23 +473,17 @@ def _time_cue(text, item, around, guard, singles) -> Cue:
     if guard is None:
         single = len(set(item.values)) == 1
         if (
-            _near_time_bound(text, item)
-            or _FROM_PREFIX.match(around[0].strip())
+            near_time_bound(text, item)
+            or FROM_PREFIX.match(around[0].strip())
             or around[0].rstrip().endswith("到")
             or single
             and (singles > 1 or OPEN_SYMBOL.search("\0".join(around)))
         ):
             return "unclear_bound"
-        return "whole" if _replaces_period(around[0].strip()) else ""
+        return "whole" if replaces_period(around[0].strip()) else ""
     if catalog_date_clause(*around):
         return ""
     return _TIME_CUES.get(guard, "")
-
-
-def _replaces_period(before):
-    """Whether 改成 or "change it to" leads to the date."""
-    named = _PERIOD_REPLACEMENT_PREFIX.sub("", date_edit_text(before))
-    return bool(before) and not named
 
 
 def _files(text, operands):
@@ -467,14 +492,18 @@ def _files(text, operands):
         "extensions": frozenset(_suffixes_together(text)),
     }
     optional = {field: optional_members(text, field) for field in together}
-    for item in operands:
-        polarity = _file_member_polarity(text, item, ())
-        cue: Cue = "remove" if polarity == "withdraw" else polarity or ""
+    head = last = 0
+    for item in sorted(operands, key=lambda item: item.span):
+        start, end = item.span
+        if not (last and continues_list(text[last:start])):
+            head = start
+        cue: Cue = file_polarity(text[:head], text[end:]) or ""
         if not cue and item.values:
             if together[item.field].issuperset(item.values):
                 cue = "together"
             elif optional[item.field].issuperset(item.values):
                 cue = "optional"
+        last = end
         yield _Found(item.span, item.field, item.values, cue)
 
 
@@ -485,13 +514,21 @@ def _suffixes_together(text):
 
 
 def _places(text):
-    named = places.stated_places(text, include_excluded=True)
-    for name in cues.stated_foreign_places(text):
-        named.setdefault(name, ())
-    # Prefer the occurrence that names the place over one inside a name.
-    readings = places._place_words(text), cues._without_quoted_text(text), text
+    named = places.stated_places(text)
     area, omission, _ = places.resolve_area(text)
     kind, _, around = (area or "").partition(":")
+    beside = {
+        match[0]: keys
+        for match, keys in places._place_tokens(text)
+        if f"county:{around}" in keys
+    }
+    if beside.keys() <= named.keys():
+        for name in cues.stated_foreign_places(text):
+            named.setdefault(name, ())
+    # In 花蓮的日本旅客, the country belongs to the subject.
+    named = {**beside, **named}
+    # Prefer the occurrence that names the place over one inside a name.
+    readings = places._place_words(text), cues._without_quoted_text(text), text
     for name, keys in named.items():
         start = next(at for t in readings if (at := t.find(name)) >= 0)
         cue: Cue = ""
@@ -524,12 +561,12 @@ def _is_excluded(text, name):
 def _distances(text, named, area, omission):
     """Read coordinates as an area and keep other distances unresolved."""
     spatial = [m for m in cues._SPATIAL_WORDING.finditer(text) if m["spatial"]]
-    if spatial and area and area.startswith("radius:"):
+    if spatial and area and (area.startswith("radius:") or not named):
         span = _phrase(spatial[0])[0], _phrase(spatial[-1])[1]
         yield _Found(span, "place", (area,))
         return
     # A named place already carries an adjacency cue such as 附近.
-    spatial = [m for m in spatial if not named or re.search(r"\d", m[0])]
+    spatial = [m for m in spatial if not named or _MEASURED.search(m[0])]
     if omission and not (named or spatial):
         spatial = [
             match
@@ -537,7 +574,7 @@ def _distances(text, named, area, omission):
             if (match := pattern.search(text))
         ][:1]
     for match in spatial:
-        cue: Cue = "" if re.search(r"\d", match[0]) else "nearby"
+        cue: Cue = "" if _MEASURED.search(match[0]) else "nearby"
         yield _Found(_phrase(match), "place", cue=cue)
 
 

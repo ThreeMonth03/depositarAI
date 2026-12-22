@@ -1,0 +1,80 @@
+"""Hold what one conversation turn needs from its arrival to its reply."""
+
+import time
+from collections.abc import Sequence
+from dataclasses import KW_ONLY, dataclass, field
+from typing import Any
+
+from ..retrieval.engine import RetrievalEngine
+from ..shared.admission import ScoreSession
+from .condition_edits import ConditionEditRequest
+from .notice_codes import NoticeText, coded
+from .planner_models import CommittedPlan
+from .turn_replies import TurnResponse
+from .wire_types import TurnRequest
+
+# From arrival, including any wait for a slot; below the website's deadline.
+TURN_DEADLINE_S = 120
+
+
+@dataclass
+class TurnContext:
+    settings: Any
+    backend: Any
+    retrieval: RetrievalEngine
+    request: TurnRequest | ConditionEditRequest
+    request_id: str
+    session: ScoreSession | None = None
+    capture_replay: bool = False
+    _: KW_ONLY
+    arrived: float
+    # Set again when a slot is free, so the total excludes the wait.
+    started: float
+    timing: dict[str, float] = field(default_factory=dict)
+    # Names the step that failed, for the log.
+    stage: str = "scope"
+    exact_ids: Sequence[str] = ()
+    # A failure after the commit still reports the plan.
+    plan: CommittedPlan | None = None
+    latest_first: bool = False
+
+    @property
+    def deadline(self) -> float:
+        return self.arrived + TURN_DEADLINE_S
+
+    @property
+    def clock(self) -> dict[str, str] | None:
+        context = self.request.context
+        return context.model_dump() if context else None
+
+    async def call(self, operation, payload, timeout):
+        """Call the backend and time the call under its operation."""
+        self.stage = operation
+        started = time.monotonic()
+        try:
+            return await self.backend.call(operation, payload, timeout)
+        finally:
+            self.timing[operation] = _elapsed_ms(started)
+
+    def response(self, status, message, **fields) -> TurnResponse:
+        """Build a reply that keeps the committed state by default."""
+        if (
+            status == "clarification_required"
+            and message
+            and not isinstance(message, NoticeText)
+        ):
+            message = coded(
+                "clarification", message, kind=fields.get("reason", "none")
+            )
+        self.timing["total"] = _elapsed_ms(self.started)
+        return TurnResponse(
+            status=status,
+            message=message,
+            timing_ms=self.timing,
+            revision=self.settings.revision,
+            **{"state": self.request.state, "plan": self.plan, **fields},
+        )
+
+
+def _elapsed_ms(started):
+    return round((time.monotonic() - started) * 1000, 3)

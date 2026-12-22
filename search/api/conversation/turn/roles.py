@@ -9,7 +9,7 @@ from search.planning.predicates import date_bounds
 from .mentions import Mention
 
 SEARCH_KINDS = ("new_search", "refine")
-KINDS = ("clarify", *SEARCH_KINDS, "record_question", "off_topic", "unsafe")
+KINDS = ("clarify", *SEARCH_KINDS, "record_question", "unsafe")
 
 _FILES = ("unsure", "include", "also", "only", "topic", "remove", "exclude")
 _TIME = ("unsure", "include", "from", "until", "topic", "remove", "exclude")

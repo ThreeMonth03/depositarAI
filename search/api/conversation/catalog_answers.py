@@ -38,7 +38,6 @@ from ..retrieval.ranking import score_bands
 from ..retrieval.schemas import Conditions, ResourceLink
 from . import cues
 from .calendar import calendar_text
-from .check import place as place_check
 from .file_grounding import stated_formats
 from .public_replies import MESSAGES
 from .time import (
@@ -148,6 +147,20 @@ def shown_records(settings, request):
         for rank, key in enumerate(request.previous_dataset_ids, 1)
         if key not in excluded and (row := bundle.condition_metadata.get(key))
     ]
+
+
+async def condition_metadata(settings, identifiers):
+    """Read the current catalog rows of datasets that are still eligible."""
+    try:
+        bundle = await asyncio.to_thread(sealed_bundle, settings)
+        withdrawn = withdrawals(settings).ids
+    except (BundleError, EligibilityError, OSError):
+        return {}
+    return {
+        key: row
+        for key in identifiers
+        if key not in withdrawn and (row := bundle.condition_metadata.get(key))
+    }
 
 
 def _compact(value, limit):
@@ -621,33 +634,10 @@ def render_answer(output, evidence, question, english):
     return status, _record_text(document, summary, message, rows, lang), links
 
 
-def _matches_target(row, role, fmt, canonical):
-    fields = row.name, row.description
-    return (
-        not role
-        or any(role in catalog_comparison_key(field) for field in fields)
-    ) and (
-        not fmt
-        or fmt == catalog_comparison_key(row.format)
-        or bool(canonical & stated_formats(row.format))
-    )
-
-
-def resource_links(settings, cards, target, query):
-    role = catalog_comparison_key(target.role or "")
-    fmt = catalog_comparison_key(target.format or "")
-    query_key = catalog_comparison_key(query)
-    canonical = stated_formats(target.format or "")
-    if not (role or fmt) or target.role and not role:
-        return {}
-    if target.format and not fmt:
-        return {}
-    if role and role not in query_key:
-        return {}
-    if fmt and fmt not in query_key and not canonical & stated_formats(query):
-        return {}
-    matches = {}
+def resource_links(settings, cards, name, query):
+    """Link the files of each card in one canonical format."""
     wanted = _terms(query)
+    matches = {}
     for document, metadata in _catalog_rows(
         settings, (card.dataset_id for card in cards)
     ):
@@ -659,7 +649,7 @@ def resource_links(settings, cards, target, query):
         links = [
             row.link
             for row in resources
-            if row.link and _matches_target(row, role, fmt, canonical)
+            if row.link and name in stated_formats(row.format)
         ]
         if links:
             matches[document["dataset_id"]] = links[:3]
@@ -761,7 +751,7 @@ async def publish_area_preference(search, result, preferred_area_matches):
     )
     search = order_by_area(
         search,
-        _with_subject(search.cards, matched, place, result.retrieval_text),
+        _with_subject(search.cards, matched or (), result.retrieval_text),
     )
     applied = search.applied_conditions or Conditions()
     return search.model_copy(
@@ -771,21 +761,16 @@ async def publish_area_preference(search, result, preferred_area_matches):
     ), notices
 
 
-def _with_subject(cards, matched, place, text):
-    """Return the covered cards whose text shares the place-free subject.
+def _with_subject(cards, matched, text):
+    """Return the covered cards whose text shares the subject.
 
-    Rank text without the preferred area's words already scores the
-    subject alone. When it keeps them, a card that only names the area
-    can score near subject matches, so a covered card moves within its
-    band only when at least half of the subject terms of a ranking form,
-    read without the area and generic words, appear in its title or
-    snippet. With no such term, no card moves.
+    The ranked text also names the preferred area, so a card that only names
+    the area can score near the subject matches. A covered card moves within
+    its band only when at least half of the subject terms of one language,
+    without generic words, appear in its title or snippet.
     """
     forms = (text.query, text.query_zh or "", *text.query_en) if text else ()
-    stripped = [place_check.ranking_subject(form, place) for form in forms]
-    if not matched or stripped == list(forms):
-        return matched
-    subjects = [terms for form in stripped if (terms := _subject_terms(form))]
+    subjects = [terms for form in forms if (terms := _subject_terms(form))]
     return {
         card.dataset_id
         for card in cards
@@ -862,7 +847,7 @@ def _pick_version(versions, request, state, month):
     return VersionResource(name=name, date=day.isoformat(), url=url)
 
 
-async def version_answer(request, result, settings, catalog_evidence):
+async def version_answer(request, result, settings):
     if not isinstance(request, TurnRequest) or result.status != "ok":
         return result
     operand = cues.resource_version(request.query)
@@ -873,7 +858,7 @@ async def version_answer(request, result, settings, catalog_evidence):
     month = None if operand == "latest" else _resource_month(operand, request)
     if operand != "latest" and not month:
         return result
-    metadata = await catalog_evidence(settings, [identifier])
+    metadata = await condition_metadata(settings, [identifier])
     versions = metadata.get(identifier, {}).get("dated_versions", ())
     version = _pick_version(versions, request, result.state, month)
     notice = "目錄未能確認符合條件的檔案版本。"

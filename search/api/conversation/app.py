@@ -69,11 +69,7 @@ from .condition_edits import ConditionEditRequest, InvalidCatalogCondition
 from .engine import ConversationEngine
 from .notice_codes import notice_details
 from .overview import OverviewEngine
-from .public_replies import (
-    CLARIFICATION_CAPABILITY,
-    CLARIFICATION_HEADER,
-    OverviewRequest,
-)
+from .public_replies import OverviewRequest
 from .turn_replies import OVERVIEW_PUBLISHER_HEADER, TurnResponse
 from .wire_types import EligibilityCheck, EligibilityReply, TurnRequest
 from .worker import ConversationBackend
@@ -404,7 +400,7 @@ class SlotSearch(PrivateView):
         )
 
     def response_data(self, value):
-        data = value.model_dump(exclude={"plan": {"negated_time"}})
+        data = value.model_dump()
         if isinstance(value, TurnResponse) and (
             details := notice_details(value)
         ):
@@ -460,12 +456,6 @@ class Turn(SlotSearch):
             for card in data["search"]["cards"]:
                 card.pop("organization_id", None)
         _fit_turn_facets(data)
-        if (
-            self.request.headers.get(CLARIFICATION_HEADER)
-            != CLARIFICATION_CAPABILITY
-            and (plan := data["plan"]) is not None
-        ):
-            plan.pop("clarification", None)
         replay = value.search._rerank_replay if value.search else None
         if (
             replay is not None

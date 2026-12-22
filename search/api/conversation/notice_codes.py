@@ -125,6 +125,7 @@ PublicNotice = (
     | Coded[Literal["calendar_converted"], Conversion]
     | Coded[Literal["ambiguous_place"], PlaceChoice]
     | Coded[Literal["clarification"], Clarification]
+    # No turn writes this code now; the public schema still names it.
     | Coded[Literal["condition_warning"], Guidance]
     | TextNotice
 )
@@ -134,7 +135,6 @@ class NoticeDetails(NoticeRecord):
     message: NotRequired[PublicNotice]
     notices: NotRequired[list[PublicNotice]]
     followup_notice: NotRequired[PublicNotice]
-    condition_warning: NotRequired[PublicNotice]
 
 
 class NoticeItem(TypedDict):
@@ -188,7 +188,7 @@ NoticeString = Annotated[str, WrapValidator(_preserve_notice)]
 def notice_details(turn):
     details = {
         field: getattr(turn, field).items[0]
-        for field in ("message", "followup_notice", "condition_warning")
+        for field in ("message", "followup_notice")
         if isinstance(getattr(turn, field), NoticeText)
     }
     if any(isinstance(value, NoticeText) for value in turn.notices):

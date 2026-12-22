@@ -16,8 +16,6 @@ from ..retrieval.schemas import (
     checked_resource_url,
 )
 from ..shared.schemas import StrictModel
-from .condition_edits import ConditionChoice
-from .file_edits import MAX_FORMAT_VALUES
 from .notice_codes import NoticeDetails, NoticeString
 from .planner_models import CatalogTurnPlan, CommittedPlan
 from .wire_types import DatasetId, SearchState
@@ -69,21 +67,11 @@ class TurnResponse(StrictModel):
     comparison_visible_count: int | None = Field(
         default=None, ge=1, le=20, exclude_if=lambda value: value is None
     )
-    condition_choices: list[ConditionChoice] = Field(
-        default_factory=list,
-        max_length=MAX_FORMAT_VALUES,
-        exclude_if=lambda v: not v,
-    )
-    condition_warning: NoticeString | None = Field(
-        default=None, exclude_if=lambda v: v is None
-    )
     retrieval_text: RetrievalText | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    # The validated plan behind this reply: the one applied to the state,
-    # or the model's own reject/clarify decision; null when a rule or
-    # failure ended the turn before a plan was used. Only the website trace
-    # keeps it.
+    # The edits applied to the state, or the question about a shown record.
+    # Only the website trace keeps it.
     plan: CommittedPlan | None = None
 
     @model_validator(mode="after")
@@ -129,30 +117,5 @@ TRACE_ONLY = {
         "rerank_scores": True,
         "cards": {"__all__": {"organization_id"}},
     },
-    "condition_choices": True,
     "retrieval_text": True,
 }
-
-
-class BrowserTurnResponse(TurnResponse):
-    """The plan-free turn accepted by private website release probes."""
-
-    search_anyway: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-
-    @model_validator(mode="before")
-    @classmethod
-    def without_trace_fields(cls, value):
-        search = value.get("search") if isinstance(value, dict) else None
-        if isinstance(value, dict) and (
-            "plan" in value
-            or "catalog_record_id" in value
-            or "retrieval_text" in value
-            or (isinstance(search, dict) and "rerank_scores" in search)
-        ):
-            raise ValueError("trace-only field in a browser reply")
-        return value
-
-    @model_validator(mode="after")
-    def search_has_its_plan(self):
-        # Replaces the API's rule: the website removed the plan.
-        return self

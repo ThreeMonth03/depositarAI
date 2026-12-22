@@ -6,11 +6,6 @@ from typing import Literal
 
 from ..calendar_masking import DATE_CLAUSE, without_titles
 from ..calendar_ranges import _MONTH_WORD
-from ..check.language_cues import (
-    _DATASET_LANGUAGE_PREFIX,
-    _LANGUAGE_CONDITION,
-)
-from ..choice_grounding import _RETAIN_CONDITIONS
 from ..civil_dates import (
     _RANGE_LINK,
     _YEAR_PART,
@@ -26,10 +21,11 @@ from ..file_grounding import (
     _KEEP_FILE_GROUP,
     _PREVIOUS_GROUP,
     _TIME_SCOPE,
+    FORMAT_WORD,
     omitted_file_formats,
 )
-from ..mention_slots import Mention as WrittenOperand
 from ..time import _E, _N
+from .operands import Operand
 
 # 四季 alone means every season, not the fourth quarter.
 YEAR_PART = re.compile(rf"(?![\s一二三四])(?:{_YEAR_PART.pattern})", re.I)
@@ -110,7 +106,10 @@ _HAN = (
     r"(?:\d{1,2}(?!\d)"
     r"|[〇零一二三四五六七八九十百兩两幾几數数多好半餘余]{1,5})"
 )
-_UNIT = r"(?:年代|[學学]?年度?|[學学]期|季度?|月|[週周]|世[紀纪])"
+_UNIT = (
+    r"(?:年代|[學学]?年度?|[學学]?期(?![間间刊末望限待貨货])|季度?|月|[週周]"
+    r"|世[紀纪])"
+)
 _EN_UNIT = (
     r"(?:years?|yrs?|quarters?|months?|weeks?|decades?|centur(?:y|ies)"
     r"|spring|summer|autumn|winter)\b"
@@ -259,8 +258,12 @@ _LIFT_RUN = re.compile(
 _EDGE = r"(?:\s|[的了和跟與与及、請请]|\b(?:the|and|or|please|on|is|are)\b)+"
 _EDGES = re.compile(rf"^{_EDGE}|{_EDGE}$", re.I)
 _REST = r"(?:其[他它餘余]|\b(?:else|other|rest)\b)"
+_RETAIN = (
+    r"(?:沿用|照[舊旧]|保留|維持|维持|不[變变]|原[樣样]|照之前"
+    r"|(?:之前|先前|上次|前次|原[本先])[^,。;]{0,30}(?:一[樣样]|相同|一致))"
+)
 _KEEP = (
-    rf"(?:{_RETAIN_CONDITIONS.pattern}|{_KEEP_FILE_GROUP}"
+    rf"(?:{_RETAIN}|{_KEEP_FILE_GROUP}"
     r"|一[樣样]|相同|同一[個个]?)"
 )
 _AND = r"(?:以及|[並并]且?|而且?)"
@@ -286,6 +289,9 @@ _LIFTED_VALUE = re.compile(
     re.I,
 )
 
+_ASKING = re.compile(
+    r"(?:[請请]|[幫帮](?:我|忙)|我[想要]*|想|要|[尋寻]?找|[搜查][尋寻詢询]?)*"
+)
 _PUBLISHER = re.compile(
     r"(?:由\s*)?[^\s,;。、的]{1,16}?(?:[局署部處处院所館馆]|中心|政府"
     r"|公司|大[學学]|[協协學学]?[會会])所?(?:[發发][布佈]|提供|出版)"
@@ -294,13 +300,40 @@ _PUBLISHER = re.compile(
     re.I,
 )
 # The catalog records these two languages; others only reach a notice.
+_LANGUAGE_CONDITION = re.compile(
+    r"(英文|英語|英语|中文|華語|华语|漢語|汉语|日文|日語|日语)(?:版本?)?的?\s*"
+    r"(?:資料集|资料集|資料|资料|數據|数据)"
+    r"|(?:語言|语言)(?:是|為|为|要|限|限定)?\s*(英文|英語|中文|華語|日文)"
+    r"|(?:以|用)(英文|英語|中文|日文)(?:撰寫|撰写|寫成|写成|書寫|描述|呈現)"
+    r"|\b(english|chinese|mandarin|japanese)(?:-language)?\s+"
+    r"(?:datasets?|data|metadata)\b"
+    r"|\b(?:datasets?|data)\s+(?:written\s+)?in\s+"
+    r"(english|chinese|mandarin|japanese)\b",
+    re.IGNORECASE,
+)
+_DATASET_LANGUAGE_PREFIX = re.compile(
+    r"^((?:請|请)?\s*(?:幫我|帮我)?\s*(?:查找|搜尋|搜索|找)\s*)"
+    r"(中文|英文)的\s*(?![或和及與与且、])(?=\S)"
+)
 _LANGUAGE_CODES = {
     "zho": re.compile(r"中文|[華华漢汉][語语]|chinese|mandarin", re.I),
     "eng": re.compile(r"英[文語语]|english", re.I),
 }
+# 取消格式排除 lifts one half of a file limit, which no role can say.
+_HALF = r"(?:排除|包含|\bexclu\w+|\binclu\w+|\brequired\b)"
+# 清除格式「PDF」 lifts one value.
+_PART_OF_LIMIT = re.compile(
+    rf"\s*(?:{_HALF}|[「『“\"]?\s*(?:{FORMAT_WORD.pattern}))", re.I
+)
 _UNKNOWN_LIMIT = re.compile(
     rf"(?:{_CANCEL})[^\s,;。]{{1,12}}?{_LIMIT}"
-    rf"|\b(?:clear|remove|drop|lift)\s+(?:\w+\s+){{1,3}}?{_LIMIT}",
+    rf"|\b(?:clear|remove|drop|lift)\s+(?:\w+\s+){{1,3}}?{_LIMIT}"
+    rf"|(?:{_CANCEL}|\b(?:clear|remove|drop|lift)\b)"
+    r"(?=[^,;。]{0,24}(?:格式|副[檔档]名|\b(?:formats?|extensions?)\b))"
+    rf"[^,;。]{{0,16}}?{_HALF}(?:\s*(?:的?格式|副[檔档]名|formats?|extensions?))?"
+    rf"|(?:{_CANCEL})[^\s,;。a-z]{{0,6}}{_HALF}(?=\s*(?:$|[,;。!?]))"
+    # 只保留實驗區東南角內的測點 names an area that no reader knows.
+    r"|只(?:保留|要|看|限)[^\s,;。]{2,20}?[內内](?=的|\s*(?:$|[,;。!?]))",
     re.I,
 )
 
@@ -324,7 +357,7 @@ def era_forms(query, years):
     With fewer than three digits, 30年 is more often a duration.
     """
     inferred, _ = _resolve_short_years(
-        without_titles(query), None, (years[0], years[-1])
+        without_titles(query), (years[0], years[-1])
     )
     for start, _ in inferred:
         if _ROC_YEAR.match(query, start):
@@ -349,11 +382,11 @@ def tool_operands(query):
     """Read programs and file types that the shared reader leaves out."""
     for match in _TOOL.finditer(query):
         values = format_word_values("excel") if match["excel"] else ()
-        yield WrittenOperand("formats", match.span(), match[0], values)
+        yield Operand("formats", match.span(), match[0], values)
     for name in omitted_file_formats(query):
         named = re.search(re.escape(name), query, re.I)
         if match := named or _ARCHIVE_FORMAT.search(query):
-            yield WrittenOperand("formats", match.span(), match[0], ())
+            yield Operand("formats", match.span(), match[0], ())
 
 
 def lifted_fields(
@@ -372,7 +405,8 @@ def lifted_fields(
     for run in _LIFT_RUN.finditer(query):
         text = _EDGES.sub("", run[0])
         start = query.index(text, run.start())
-        if not _negated(query[:start]):
+        half = _PART_OF_LIMIT.match(query, run.end())
+        if not half and not _negated(query[:start]):
             for field in _named_fields(text):
                 yield (start, start + len(text)), field
 
@@ -439,7 +473,9 @@ def latest_words(query):
 
 def publishers(query):
     """Find publishers, which the committed state cannot hold yet."""
-    return (match.span() for match in _PUBLISHER.finditer(query))
+    for match in _PUBLISHER.finditer(query):
+        named = _ASKING.sub("", match[0], count=1)
+        yield match.end() - len(named), match.end()
 
 
 def unknown_limits(query):

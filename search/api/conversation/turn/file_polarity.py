@@ -3,35 +3,18 @@
 import re
 import unicodedata
 
-from pydantic import ValidationError
-
-from search.catalog.formats import canonical_format
-from search.planning.conditions import FORMATS
-
 from ..file_edits import (
-    REPLACEMENT,
-    FormatConflict,
-    apply_format_edit,
     format_word_values,
 )
 from ..file_grounding import (
-    _FORMAT_SCOPE,
     EXTENSION_LIST,
     FORMAT_WORD,
     LIST_SEPARATOR,
     STANDALONE_SUFFIX,
-    _file_exclusion_evidence,
     extension_filter_operand,
     file_evidence_text,
-    format_evidence,
-    group_commands,
-    literal_format_patch,
-    names_extension,
     split_clauses,
-    stated_extension,
-    stated_formats,
 )
-from ..wire_types import SearchState
 
 _NEGATIVE = (
     r"\b(?:except(?:\s+for)?|other\s+than|rather\s+than|minus|without|"
@@ -55,10 +38,10 @@ _WITHDRAW = (
     r"forget(?:\s+about)?|no longer need|no need to exclude|instead\s+of|"
     rf"in\s+place\s+of)\b|(?:{_WITHDRAW_CHINESE})"
     r"(?:\s*(?:排除|只(?:收|要|限)|[僅仅]限))?|"
-    r"不(?:要|用|必)\s*排除|免排除|別再限制[為为]|[刪删](?:除|掉)"
+    r"(?:不(?:要|用|必)|別|别)\s*再?\s*排除|免排除|別再限制[為为]|[刪删](?:除|掉)"
 )
 _LEAD = re.compile(
-    rf"(?:(?P<negative>{_NEGATIVE})|(?P<withdraw>{_WITHDRAW})|"
+    rf"(?:(?P<withdraw>{_WITHDRAW})|(?P<negative>{_NEGATIVE})|"
     r"(?P<ambiguous>\b(?:trade|clear)\b))"
     r"\s*(?:(?:the|my|any|all|of|against|on|for|to|only|files?|formats?|"
     rf"extensions?|suffixes?|exclusion|{_RESTRICTION_EN})\s+|"
@@ -82,18 +65,17 @@ _TAIL = re.compile(
     r"(?P<negative>\b(?:(?:is|are|to\s+be)\s+)?"
     r"(?:not\s+(?:needed|required|wanted|included|necessary)|excluded|"
     r"unnecessary|left\s+out|omitted|out)\b|(?:isn|aren)[’']t\s+(?:needed|"
-    r"required|wanted|necessary)\b|(?:先|就|也|都)?"
-    r"(?:不[用要必選选]|不需要|除外|免用|排除)"
+    r"required|wanted|necessary)\b|(?:的\s*)?(?:[請请]\s*)?(?:先|就|也|都)?"
+    r"(?:不[用要必選选]|不需要|除外|免用|排除|剔除)"
     r"(?=\s*(?:[嗎吗呢吧]\s*)?(?:$|[,，、;；。.!?！？)）]))|"
     r"[以之]外))",
     re.I,
 )
 _LIST = re.compile(rf"{LIST_SEPARATOR}|\s*跟\s*", re.I)
 _CONCESSIVE = re.compile(r"^\s*(?:以外|之外)?[，,]?\s*(?:也|[還还])要")
-_OUTSIDE = re.compile(r"\s*[以之]外")
+_OUTSIDE = re.compile(rf"(?:{LIST_SEPARATOR}[.\w]+?)*\s*[以之]外", re.I)
 _NEGATION = re.compile(_NEGATIVE, re.I)
 _EXCEPTION = re.compile(r"\s*(?:except|other\s+than|rather\s+than|除了)", re.I)
-_PLURAL_TAIL = re.compile(r"都|\b(?:are|both)\b", re.I)
 _RESTRICTION = re.compile(
     rf"\b(?:{_RESTRICTION_EN})\b|{_RESTRICTION_ZH}", re.I
 )
@@ -115,42 +97,12 @@ _DIRECT_END = re.compile(
     r"(?:$|[,.!?;，。！？；]|\b(?:and|but|or)\b|但|或|[吧了])",
     re.I,
 )
-_RESTATES = re.compile(
-    r"(?:\b(?:only|just|use|keep|retain|include|want)\s+(?:the\s+)?|"
-    r"(?:[只僅仅](?:要|用|限|收)?|保留|[維维]持|改[要用]|使用)\s*)$",
-    re.I,
-)
 _OPTIONAL = re.compile(
     r"(?:\bwhether\s+or\s+not|\bregardless\s+of(?:\s+whether)?|"
     r"\bno\s+matter\s+(?:if|whether)|不[論论管]|無論|无论)"
     r"(?:\s*(?:there\s+(?:is|are)|an?|the|any|有沒有|有没有))*\s*$",
     re.I,
 )
-_WIDEN_FORMATS = re.compile(
-    r"(?:^|(?:\b(?:but|or|and)\b|但(?:是)?|或(?:者|是)?|[並并]且)\s*)"
-    r"(?:(?:任何|各[種种]|其他|其它|[別别]的)\s*(?:[檔档]案|文件|[資资]料)?格式"
-    r"\s*(?:都|也|皆|均)?\s*(?:可以|可接受|能接受|行|可)"
-    rf"|(?:any(?:\s+other)?|other)\s+{_FORMAT_SCOPE}\s+"
-    r"(?:(?:is|are)\s+(?:fine|ok(?:ay)?|acceptable)|will\s+(?:do|work)|works?)"
-    r"(?:\s+(?:too|as well))?)$",
-    re.I,
-)
-
-
-def widening_format_members(query):
-    """Return named formats widened by the last such clause, if present."""
-    clauses = list(split_clauses(file_evidence_text(query, "formats")))[::2]
-    for index in reversed(range(len(clauses))):
-        if _WIDEN_FORMATS.search(clauses[index].strip()):
-            return stated_formats(
-                " ".join(clauses[: index + 1])
-            ) - stated_formats(" ".join(clauses[index + 1 :]))
-        if (
-            group_commands((clauses[index],), "formats").get("include")
-            == "keep"
-        ):
-            break
-    return None
 
 
 def _tokens(text, field):
@@ -180,9 +132,6 @@ def _suffix_tokens(text):
             yield token.span(), (token[0][1:],)
 
 
-_REPLACED_MEMBER = re.compile(rf"\s*(?:{REPLACEMENT})\s*")
-
-
 _KEEP_TAIL = re.compile(r"^\s*(?:留[著着]|保留|\bkept\b)", re.I)
 
 
@@ -197,7 +146,12 @@ def _member_cue(after, leading, has_next):
     return tail or leading
 
 
-def slot_conflict_polarity(before, after):
+def continues_list(between):
+    """Whether 不要 ZIP 和 SHP has one polarity for both values."""
+    return bool(_LIST.fullmatch(between)) and not re.search("[,，]", between)
+
+
+def file_polarity(before, after):
     """Read direct polarity as a veto on the role of this single span."""
     lead = _LEAD.search(before)
     if _negated_complement(before, after) or _concessive_inclusion(
@@ -213,32 +167,7 @@ def slot_conflict_polarity(before, after):
         cue.lastgroup == "ambiguous" or cue["chinese_clear"]
     ) and not _scoped_withdrawal(cue, after):
         return None
-    return "withdraw"
-
-
-def file_polarities(query, field):
-    """Return names scoped by exclusion or withdrawal cues."""
-    text = file_evidence_text(query, field)
-    tokens = sorted(_tokens(text, field))
-    negative, withdrawn = set(), set()
-    cues = dict(_token_cues(text, tokens))
-    for index, before, after in _token_contexts(text, tokens):
-        values = tokens[index][1]
-        cue = cues.get(index)
-        if cue and cue.lastgroup == "negative":
-            negative.update(values)
-            withdrawn.difference_update(values)
-        elif (cue and _scoped_withdrawal(cue, after)) or (
-            index + 1 < len(tokens) and _REPLACED_MEMBER.fullmatch(after)
-        ):
-            withdrawn.update(values)
-            negative.difference_update(values)
-        elif _RESTATES.search(before) or _KEEP_TAIL.match(after):
-            withdrawn.difference_update(values)
-            negative.difference_update(values)
-    if field == "extensions":
-        negative.update(_suffix_exclusions(text, tokens))
-    return negative, withdrawn
+    return "remove"
 
 
 def _scoped_withdrawal(cue, after):
@@ -258,74 +187,10 @@ def _scoped_withdrawal(cue, after):
     )
 
 
-def _suffix_exclusions(text, tokens):
-    return {
-        value
-        for (start, end), active in _file_exclusion_evidence(
-            text, "extensions"
-        )
-        if active
-        for _, values in tokens
-        for value in values
-        if stated_extension(value, text[start:end])
-    }
-
-
-def _token_contexts(text, tokens):
-    for index, ((start, end), _) in enumerate(tokens):
-        previous = tokens[index - 1][0][1] if index else 0
-        following = (
-            tokens[index + 1][0][0] if index + 1 < len(tokens) else len(text)
-        )
-        yield index, text[previous:start], text[end:following]
-
-
-def _token_cues(text, tokens):
-    leading = None
-    for index, before, after in _token_contexts(text, tokens):
-        lead = _LEAD.search(before)
-        if _negated_complement(before, after) or _concessive_inclusion(
-            lead, after
-        ):
-            leading = None
-            continue
-        if (
-            lead
-            or not _LIST.fullmatch(before)
-            or _exception_ends(leading, before)
-        ):
-            leading = lead
-        if cue := _member_cue(after, leading, index + 1 < len(tokens)):
-            yield index, cue
-        if cue and cue is not leading and _PLURAL_TAIL.search(cue[0]):
-            yield from _listed_before(text, tokens, index, cue)
-
-
 def _concessive_inclusion(lead, after):
     return _CONCESSIVE.match(after) and (
         lead and lead[0].lstrip().startswith("除了") or _OUTSIDE.match(after)
     )
-
-
-def _listed_before(text, tokens, index, cue):
-    # "CSV 或 PDF 都不要" and "CSV and PDF are not needed" cover the list.
-    while index and _LIST.fullmatch(
-        text[tokens[index - 1][0][1] : tokens[index][0][0]]
-    ):
-        index -= 1
-        yield index, cue
-
-
-def listed_with(query, members, field="formats"):
-    """Return members written in one list with any of the given members."""
-    text = file_evidence_text(query, field)
-    runs, previous = [], None
-    for (start, end), values in sorted(_tokens(text, field)):
-        if previous is None or not _LIST.fullmatch(text[previous:start]):
-            runs.append(set())
-        runs[-1].update(values)
-        previous = end
-    return {value for run in runs if run & set(members) for value in run}
 
 
 _SUFFIX_PREFERENCE = re.compile(
@@ -368,145 +233,6 @@ def _negated_complement(before, after):
         and lead.lastgroup == "negative"
         and not _EXCEPTION.fullmatch(lead[0].strip())
     )
-
-
-def formats_excepted_from_negation(query):
-    text = file_evidence_text(query, "formats")
-    tokens = sorted(_tokens(text, "formats"))
-    return {
-        value
-        for index, before, after in _token_contexts(text, tokens)
-        if _negated_complement(before, after)
-        for value in tokens[index][1]
-    }
-
-
-def unnamed_file_negation(clause):
-    text = file_evidence_text(clause, "formats")
-    return bool(_NEGATION.search(text)) and not (
-        FORMAT_WORD.search(text) or names_extension(clause)
-    )
-
-
-def _exception_ends(leading, before):
-    # An exception names one member; a comma then starts the main clause.
-    return bool(
-        leading
-        and _EXCEPTION.match(leading[0])
-        and before.strip() in {",", "，"}
-    )
-
-
-_FILTER_CUE = re.compile(
-    r"\b(?:only|files?|formats?|downloads?)\b|[檔档]|格式|只", re.I
-)
-_FILTER_LEAD = re.compile(r"(?:\b(?:only|in|as|use|using)|[用只])\s*$", re.I)
-# Nouns about a format itself: "NetCDF tools", "CSV parsing errors".
-_SUBJECT_HEAD = re.compile(
-    r"\s*(?:(?:tool(?:s|ing)?|librar(?:y|ies)|pars(?:ers?|ing)|readers?|"
-    r"writers?|convert(?:ers?|ing)|conversion|transformation|validat(?:ors?|ion)|"
-    r"specifications?|specs?|standards?|schemas?|errors?|bugs?|software|"
-    r"plugins?|packages?|compatibility|accessibility|tutorials?)\b|工具|"
-    r"驗證|验证|[讀读]取|相容性|兼容性|[剖解]析|[轉转](?:換|换|譯|译)|"
-    r"規[格範]|规[格范]|[標标]準|[標标]准|"
-    r"[錯错][誤误]|函式庫|套件|程式|無障礙|无障碍|格式[轉转]譯|格式[轉转]译|[軟软]體|[軟软]件|教[學学程]|notebooks?\b)",
-    re.I,
-)
-
-
-_CONVERTER = re.compile(
-    rf"\bconvert(?:ers?|ing|s)?\s+(?:from\s+)?$"
-    rf"|\bconvert(?:ers?|ing|s)?\s+(?:from\s+)?"
-    rf"{FORMAT_WORD.pattern}\s+(?:in)?to\s+$",
-    re.I,
-)
-
-
-def format_subjects(text):
-    """Return names used as subjects without a separate filter occurrence."""
-    subjects, filters = set(), set()
-    for clause in list(split_clauses(text))[::2]:
-        for (start, end), words in _tokens(clause, "formats"):
-            head = _SUBJECT_HEAD.match(clause, end) or (
-                "IPYNB" in words
-                and re.match(r"\s+about\b", clause[end:], re.I)
-            )
-            if _CONVERTER.search(clause, 0, start) or (
-                head
-                and not _FILTER_CUE.search(clause, 0, start)
-                and not _FILTER_LEAD.search(clause, 0, start)
-            ):
-                subjects.update(words)
-            else:
-                filters.update(words)
-    return subjects - filters
-
-
-def without_format_subjects(query):
-    if not (names := format_subjects(query)):
-        return query
-    return FORMAT_WORD.sub(
-        lambda match: (
-            " " * len(match[0])
-            if names.issuperset(format_word_values(match[0]))
-            else match[0]
-        ),
-        query,
-    )
-
-
-def negative_suffix_formats(query):
-    values, _ = file_polarities(query, "extensions")
-    return {
-        name
-        for value in values
-        if (name := canonical_format(value)) and name in FORMATS
-    }
-
-
-def grounded_names(request, sources, quote, field):
-    current = getattr(request.state, field)
-    names = stated_formats if field == "formats" else suffix_names
-    inclusion_sources = (
-        tuple(
-            clause
-            for source in sources
-            for clause in list(split_clauses(source))[::2]
-            if quote in clause
-        )
-        or (quote,)
-        if quote
-        else sources
-    )
-    included = set().union(*map(names, inclusion_sources))
-    excluded = set().union(*map(names, sources))
-    if field == "formats":
-        _, superseded = format_evidence(sources[0])
-        included -= superseded | format_subjects(sources[0])
-        excluded -= format_subjects(sources[0])
-    return (
-        included | set(getattr(current, "include", ())),
-        excluded | set(getattr(current, "exclude", ())),
-    )
-
-
-def suffix_names(query):
-    text = file_evidence_text(query, "extensions")
-    return {value for _, values in _suffix_tokens(text) for value in values}
-
-
-def applied_format_clause(clause, plan):
-    if plan is None or plan.formats == "keep":
-        return False
-    try:
-        edit = literal_format_patch(clause, SearchState())
-        if edit is None:
-            return False
-        return apply_format_edit(None, edit) == apply_format_edit(
-            None, plan.formats
-        )
-    except (FormatConflict, ValidationError):
-        return False
 
 
 _SUFFIX_ALL = re.compile(
