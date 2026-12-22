@@ -60,9 +60,11 @@ from .wording import (
     BACK_LINK,
     COUNT_FROM_DATE,
     INFORMAL_REGION,
+    OF_THAT_YEAR,
     OPEN_SYMBOL,
     PERIOD,
     RANGE_LINK,
+    THAT_YEAR,
     YEAR_PART,
     YEARLESS,
     bound_noun,
@@ -278,11 +280,27 @@ def _civil_forms(text, context, year):
     # Without a year in force, a quarter is one of this year.
     parts = YEARLESS if year else YEAR_PART
     for part in parts.finditer("" if dated else without_titles(text)):
-        this_year = _civil_literal("今年", context, text[: part.start()])
-        if year and part[0].isascii() and part[0].isalpha():
-            yield part.span(), f"{part[0]} {year}"
-        elif literal := f"西元{year}年" if year else this_year:
+        before = text[: part.start()]
+        if year:
+            yield part.span(), _part_of_year(part, year)
+        elif re.search(rf"{THAT_YEAR}$", before):
+            continue
+        elif literal := _civil_literal("今年", context, before):
             yield part.span(), literal + part[0]
+
+
+def _part_of_year(part, year):
+    """Write 那年3到6月 with the year in force instead of 那年."""
+    literal = f"西元{year}年"
+    if half := part["english_half"]:
+        return literal + ("上半年" if half.lower() == "first" else "下半年")
+    text = re.sub(rf"^{THAT_YEAR}|{OF_THAT_YEAR}$", "", part[0], flags=re.I)
+    if text.isascii() and text.isalpha():
+        return f"{text} {year}"
+    if first := part["first_month"]:
+        last = text.partition(part["link"])[2].strip()
+        return f"{literal}{first}月到{literal}{last}"
+    return literal + text
 
 
 def _rewritten(text, origin, edits):
@@ -344,7 +362,7 @@ def _times(text, dates, context):
     unquoted = cues._without_quoted_text(text)
     periods = [
         match.span()
-        for pattern in (PERIOD, YEARLESS, _TO_DATE, _NAMED_RE)
+        for pattern in (YEARLESS, PERIOD, _TO_DATE, _NAMED_RE)
         for match in pattern.finditer(unquoted)
     ]
     vague = [at for at in periods if APPROXIMATE.search(text[slice(*at)])]

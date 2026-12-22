@@ -29,10 +29,17 @@ from .operands import Operand
 
 # 四季 alone means every season, not the fourth quarter.
 YEAR_PART = re.compile(rf"(?![\s一二三四])(?:{_YEAR_PART.pattern})", re.I)
+_MONTH_NUMBER = r"(?:1[0-2]|[1-9]|十[一二]?|[一二三四五六七八九])"
+THAT_YEAR = r"(?:同一?|那一?|[該该當当])年度?\s*的?\s*"
+OF_THAT_YEAR = r"\s+of\s+(?:that|the(?:\s+same)?)\s+year\b"
 # A part of a year that takes its year from the search in force.
 YEARLESS = re.compile(
-    rf"{YEAR_PART.pattern}|(?<![\d年])(?:1[0-2]|[1-9]|十[一二]?|[一二三四五六七八九])\s*月"
-    rf"|(?!may\s+(?!to\b|through\b|until\b)\w){_MONTH_WORD}",
+    rf"(?:{THAT_YEAR}|(?<![\d年]))"
+    rf"(?:(?P<first_month>{_MONTH_NUMBER})\s*(?P<link>[到至~～-])\s*)?"
+    rf"{_MONTH_NUMBER}\s*月"
+    rf"|(?:{THAT_YEAR})?{YEAR_PART.pattern}(?:{OF_THAT_YEAR})?"
+    rf"|(?!may\s+(?!to\b|through\b|until\b|of\b)\w){_MONTH_WORD}(?:{OF_THAT_YEAR})?"
+    rf"|(?:the\s+)?(?P<english_half>first|second)\s+half{OF_THAT_YEAR}",
     re.I,
 )
 _WITHIN = r"\s*(?:以?[內内]|[間间]?以?[來来])"

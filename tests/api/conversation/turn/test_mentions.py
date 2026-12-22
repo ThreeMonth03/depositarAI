@@ -701,6 +701,26 @@ def test_reads_an_open_end(query, cue):
     assert first[2:] == (("2015", "2015"), cue)
 
 
+@pytest.mark.parametrize(
+    ("query", "values"),
+    [
+        ("同年 8 月", ("2016-08", "2016-08")),
+        ("那年的下半年", ("2016-07", "2016-12")),
+        ("該年第三季", ("2016-07", "2016-09")),
+        ("3 到 6 月", ("2016-03", "2016-06")),
+        ("那年3-6月", ("2016-03", "2016-06")),
+        ("August of that year", ("2016-08", "2016-08")),
+        ("the second half of that year", ("2016-07", "2016-12")),
+    ],
+)
+def test_a_part_of_that_year_takes_the_year_in_force(query, values):
+    (mention,) = read_mentions(f"只看{query}", CLOCK, "2016")
+    assert (mention.text, mention.values) == (query, values)
+    # Without a year in force, nothing says which year is meant.
+    (mention,) = read_mentions(f"只看{query}", CLOCK)
+    assert (mention.text, mention.values) == (query, ())
+
+
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])
 def test_reading_a_repeated_word_takes_linear_time(phrase):
     def read(length):
