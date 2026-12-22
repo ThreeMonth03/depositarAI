@@ -27,9 +27,6 @@
   "search/operations/catalog/runtime.py": {
     "d0dcf4d9459031d4908acb0394bebe5ab64182501972973cee15132efa9c3ca9": 2
   },
-  "search/operations/deployment/credentials.py": {
-    "f7c99fc7b503dab6afa59178323ee430db8e86b81693a3a8647e7cc7094c675d": 2
-  },
   "search/operations/deployment/images/build.py": {
     "5ea3b40281335b8d88281700922e309a2b5878b1d38bdc7330be731ba581fb8c": 1
   },
