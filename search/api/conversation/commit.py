@@ -24,6 +24,7 @@ from .notice_codes import coded, join_notices
 from .planner_models import PlaceEdit, SearchAction, TurnPlan
 from .public_replies import MESSAGES
 from .turn.apply import Applied
+from .turn.ask import Reply
 from .turn.mentions import Mention
 from .wire_types import PLACE_FIELDS, SearchState
 
@@ -123,7 +124,7 @@ def turn_notices(
     previous: SearchState,
     mentions: tuple[Mention, ...],
     applied: Applied,
-    kind: str,
+    reply: Reply,
 ) -> list[str]:
     """Name what the search left out and how it read the rest."""
     kept = [
@@ -137,7 +138,9 @@ def turn_notices(
         (mention.field, mention.cue) for mention in kept
     }:
         notices.append(clear_all_notice(previous, state))
-    elif kind == "refine" and any(
+    elif reply.switches:
+        notices.append(_ended_notice(previous, state))
+    elif reply.kind == "refine" and any(
         mention.field == "time" and mention.cue != "any" for mention in kept
     ):
         notices.append(_opened_end_notice(previous.time, state.time))
@@ -174,20 +177,25 @@ def _unread_clauses(query, mentions):
 
 
 def clear_all_notice(previous: SearchState, state: SearchState) -> str:
+    """Name the conditions that ended, or say that there were none."""
+    if any(getattr(previous, field) for field, _ in _CONDITION_LABELS):
+        return _ended_notice(previous, state)
+    return coded("conditions_cleared", "目前沒有已套用的條件。", labels=[])
+
+
+def _ended_notice(previous, state):
     """Name the conditions that ended, and not those that the user kept."""
-    held = [
-        (field, label)
+    ended = {
+        field: label
         for field, label in _CONDITION_LABELS
-        if getattr(previous, field)
-    ]
-    cleared = [item for item in held if not getattr(state, item[0])]
-    if held and not cleared:
+        if getattr(previous, field) and not getattr(state, field)
+    }
+    if not ended:
         return ""
-    removed = "、".join(label for _, label in cleared)
     return coded(
         "conditions_cleared",
-        f"已清除的條件：{removed}。" if removed else "目前沒有已套用的條件。",
-        labels=[{"kind": "category", "value": field} for field, _ in cleared],
+        f"已清除的條件：{'、'.join(ended.values())}。",
+        labels=[{"kind": "category", "value": field} for field in ended],
     )
 
 

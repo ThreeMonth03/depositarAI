@@ -497,7 +497,7 @@ class ConversationEngine:
         return CommittedTurn(
             plan,
             applied.state,
-            turn_notices(request.query, state, mentions, applied, reply.kind),
+            turn_notices(request.query, state, mentions, applied, reply),
             omitted,
             latest_first="order" in applied.placed.values(),
             translate=translate,

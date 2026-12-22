@@ -155,6 +155,8 @@ class Reply:
     topic: str | None = None
     roles: dict[str, str] = field(default_factory=dict)
     record: int | None = None
+    # The topic is another one, although the planner did not say so.
+    switches: bool = False
 
 
 Values = tuple[Any, ...]
@@ -276,6 +278,7 @@ def read_reply(
     raw = strict_json(text.encode())
     if not _matches(raw, reply_schema(state, mentions, shown)):
         raise ValueError("the reply does not match the schema")
+    planned = raw["kind"]
     if raw["topic"] is not None:
         raw["topic"] = checked_query(raw["topic"])
         given = query, state.topic
@@ -287,7 +290,8 @@ def read_reply(
             raw["topic"] = _with_both_parts(raw["topic"], query, mentions)
         conditions = _words(*(mention.text for mention in mentions))
         raw["kind"] = _kind(raw, state.topic, query, conditions)
-    return Reply(**raw)
+    switches = planned != raw["kind"] == "new_search"
+    return Reply(**raw, switches=switches)
 
 
 def _with_both_parts(topic, query, mentions):
