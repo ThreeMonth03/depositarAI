@@ -67,8 +67,6 @@ EXCEPTIONS = {
         "tests.integration.public_entry.test_product_health_alerts",
         "tests.integration.public_entry.test_observability_pipeline",
     ),
-    # The developer command is an entry point for the overview test replay.
-    "scripts/ci/overview_replay.py": ("tests.support.overview_replay",),
     # The inventory unittest runs before selecting the image scan matrix.
     "scripts/ci/select-scan-images.sh": (
         "tests.ci.test_container_scan",

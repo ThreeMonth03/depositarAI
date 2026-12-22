@@ -284,30 +284,6 @@ every module collects and each test belongs to a profile.
 The unit lane also checks that the API image's pytest selections collect
 with web-only Python packages blocked.
 
-To verify the test-tree migration, use the same pinned Python environment
-in both worktrees. From the new checkout root, set `base_checkout` to the
-absolute path of the base worktree and run:
-
-```sh
-collector="$PWD/scripts/ci/collect_test_tree.py"
-proof_dir=$(mktemp -d)
-run_id=${proof_dir##*/}
-(cd "$base_checkout" &&
-  python "$collector" "$proof_dir/before.tsv" --run-id "$run_id") &&
-  python "$collector" "$proof_dir/after.tsv" --run-id "$run_id" &&
-  python -m scripts.ci.compare_test_tree \
-    "$proof_dir/before.tsv" "$proof_dir/after.tsv" --run-id "$run_id"
-```
-
-The collector records Python selections and skips declared at collection.
-Use a fresh run ID for each comparison. The comparator requires both manifests
-to start with a `run_id` row carrying that ID, followed by the columns
-`tier`, `job`, `profile`, `status`, and `test_id`. It counts repeated
-executions per profile and normalizes relocated Python paths through the
-[test path map](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/test-tree-paths.tsv).
-The inventory covers selection parity. Execution parity requires outcomes
-from both matching CI runs, including runtime skips.
-
 For candidate search evaluation, use the release on the k3s test site.
 Replay saved captures with the
 [offline quality tools](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/SEARCH_QUALITY.md).
