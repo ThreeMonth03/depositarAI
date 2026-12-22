@@ -422,7 +422,7 @@ def _assert_written_values(reply, previous, written, permitted_notices):
     ],
 )
 @slot_replies("single")
-def test_open_bound_keeps_main_state_and_discloses_written_cue(
+def test_open_bound_updates_only_the_written_endpoint(
     api, query, quote, role, year, planned
 ):
     previous = {"topic": "storm drain inventory", "time": _PRIOR_SPAN}
@@ -435,15 +435,8 @@ def test_open_bound_keeps_main_state_and_discloses_written_cue(
         time=dict(zip(("start", "end"), planned)),
         decisions={"time": decision("set", quote)},
     )
-    assert reply["state"]["time"] == previous["time"]
-    assert_omitted(reply, f"set_coverage_{role} {year}")
-    bound = "after" if role == "start" else "before"
-    _assert_written_values(
-        reply,
-        previous,
-        {"time": {role: year}},
-        {f"set_coverage_{role} {year}", f"period_{bound} {year}"},
-    )
+    assert reply["state"]["time"] == {**_PRIOR_SPAN, role: year}
+    assert reply["notices"] == []
 
 
 @pytest.mark.parametrize(
@@ -585,9 +578,7 @@ def test_place_miss_discloses_the_unapplied_area(
         ("觀測期間請到 2014 年為止", "2014"),
     ],
 )
-@slot_replies(
-    "not_time", variants={("2014",): ("single",), ("2014 年",): ("single",)}
-)
+@slot_replies("not_time")
 def test_missed_written_time_names_the_operand(api, query, expected):
     reply = run_search(
         api,

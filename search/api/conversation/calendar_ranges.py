@@ -73,7 +73,7 @@ _RANGE_TAIL_JOIN = re.compile(
 _RANGE_EXCLUSION_PREFIX = re.compile(
     r"\b(?:exclud(?:e|es|ing)|except|omit(?:ting)?|skip(?:ping)?|without|"
     r"(?:leave|leaving|filter|filtering|rule)\s+out|remove|drop|avoid|outside|"
-    r"(?:do not|don['’]t|not)(?!\s+only\b))\b"
+    r"(?:do not|don['’]t|not(?!\s+(?:before|after)\b))(?!\s+only\b))\b"
     r"|排除|剔除|略[過过]|跳[過过]|排掉|避[開开]|不要(?!只)|不[計计]|"
     r"不(?:含|包括|包含|納入|收錄|列入|需要|用|必)|[無无毋][需須须]",
     re.I,
@@ -128,9 +128,10 @@ def stated_range_parts(query):
 
 
 OPEN_TIME_PREFIX = re.compile(
-    r"(?:從|从|自|(?P<upper>截至|截止[至於于]|早於)|晚於)\s*"
-    r"|\b(?:(?P<earlier>before|(?P<inclusive_upper>until|up\s+to)|as of)"
-    r"|after|since|from|starting(?: on)?)\s+",
+    r"(?:從|从|自|(?P<upper>截至|截止[至於于]|早[於于]|不晚[於于])|晚[於于])\s*"
+    r"|(?P<lower>不早[於于]|\b(?:after|since|no\s+earlier\s+than|not\s+before)\b)\s*"
+    r"|\b(?:(?P<earlier>before|as\s+of|(?P<inclusive_upper>"
+    r"until|up\s+to|no\s+later\s+than|not\s+after))|from|starting(?: on)?)\s+",
     re.I,
 )
 OPEN_BOUND_SUFFIX = (
@@ -154,11 +155,9 @@ def open_bound_parts(before, after):
 
 
 _COVERAGE_UPPER = re.compile(
-    r"\b(?:on or before|no later than|through)\s*$"
-    r"|(?:截止|截至|不晚[於于])\s*$",
+    r"\b(?:on or before|through)\s*$|截止\s*$",
     re.I,
 )
-_COVERAGE_PREFIX = re.compile(r"(?:^|\b)(?:since|after)\s*$", re.I)
 
 
 def coverage_bound(before, after):
@@ -169,7 +168,7 @@ def coverage_bound(before, after):
     year_end = bool(re.match(r"\s*年?[底末]", after))
     if prefix and upper_bound(prefix) or _COVERAGE_UPPER.search(before):
         return True, year_end
-    if _COVERAGE_PREFIX.search(before):
+    if prefix and prefix["lower"]:
         return False, False
     return None
 
@@ -334,10 +333,13 @@ def _english_mixed_edits(text):
 
 
 _PERIOD_EDIT_NAME = r"(?:coverage|(?:date\s+|time\s+)?range|period)"
-_PERIOD_EDIT_PREFIX = re.compile(
-    r"^(?:(?:please\s+)?(?:change|switch|set|limit)\s+"
+PERIOD_REPLACEMENT = (
+    r"(?:please\s+)?(?:change|switch|set|limit)\s+"
     rf"(?:(?:it|(?:the\s+)?{_PERIOD_EDIT_NAME})"
-    r"\s+)?to\s+)?"
+    r"\s+)?to"
+)
+_PERIOD_EDIT_PREFIX = re.compile(
+    rf"^(?:{PERIOD_REPLACEMENT}\s+)?"
     rf"(?:(?:the\s+)?{_PERIOD_EDIT_NAME}\s+)?"
     r"(?:(?:從|从)\s*|from\s+)?"
     r"(?:(?:期間|期间|時間|时间|日期)\s*)?"
