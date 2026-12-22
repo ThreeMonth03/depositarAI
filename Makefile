@@ -20,7 +20,7 @@ lint:
 
 check-embedded-programs:
 	python3 -B -m scripts.ci.unittest_proof embedded-programs -v tests.ci.test_programs_in_strings
-	python3 -B -m scripts.ci.programs_in_strings --base "$${PROGRAMS_BASE:-$${BASE_SHA:-origin/main}}"
+	python3 -B -m scripts.ci.programs_in_strings
 
 format:
 	bash scripts/ci/python-lint.sh format

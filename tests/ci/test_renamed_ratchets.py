@@ -1,4 +1,4 @@
-"""Exercise shrink-only baselines across test file moves."""
+"""Exercise the change-based checks across file moves."""
 
 import json
 import subprocess
@@ -12,7 +12,6 @@ from scripts.ci import (
 )
 from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
-from tests.ci.test_programs_in_strings import PYTHON, baseline, python_source
 
 pytestmark = pytest.mark.unit
 OLD = "tests/unit/test_example.py"
@@ -60,62 +59,23 @@ def repo(tmp_path):
     return Repo(tmp_path)
 
 
-def test_programs_in_strings_inherits_fingerprint_only(repo):
-    source = python_source(PYTHON)
-    (original,) = programs_in_strings.python_strings(OLD, source)
-    repo.write(OLD, source)
-    repo.write(programs_in_strings.BASELINE, baseline(original).decode())
-    base = repo.commit()
-    repo.move(OLD, NEW)
-    (moved,) = programs_in_strings.python_strings(NEW, source)
-    repo.write(programs_in_strings.BASELINE, baseline(moved).decode())
-    repo.commit()
-    listed = programs_in_strings.read_baseline(
-        (repo.root / programs_in_strings.BASELINE).read_bytes()
-    )
-    previous = programs_in_strings.inherited(repo.root, base, listed)
-    assert programs_in_strings.ratchet([moved], listed, previous) == []
-
-    (changed,) = programs_in_strings.python_strings(
-        NEW, python_source(PYTHON.replace("value_0 = 0", "value_0 = 20"))
-    )
-    assert (
-        "extract to a real file"
-        in programs_in_strings.ratchet([changed], listed, previous)[0]
-    )
-
-
-def test_install_sites_inherit_count_and_reject_added_call(repo):
-    old = "tests/unit/ci/fixture.sh"
-    new = "tests/ci/fixture.sh"
+def test_zero_debt_checks_reject_a_program_and_install_after_a_move(repo):
     npm = "npm"
-    call = f"{npm} ci\n"
-    (probe,) = install_policy.scan(old, call)
-    site, _ = probe
-    repo.write(old, call)
-
-    def set_baseline(path):
-        repo.write(
-            install_policy.BASELINE,
-            json.dumps(
-                {
-                    "version": install_policy.BASELINE_VERSION,
-                    "sites": [[path, site.command, site.fingerprint, 1, 1]],
-                }
-            ),
-        )
-
-    set_baseline(old)
-    base = repo.commit()
-    repo.move(old, new)
-    set_baseline(new)
+    old, new = "tests/unit/ci/fixture.sh", "tests/ci/fixture.sh"
+    program = "\n".join(f"value_{n} = {n}" for n in range(6))
+    repo.write(OLD, f"program = {program!r}\n")
+    repo.write(old, f"{npm} ci\n")
     repo.commit()
-    assert list(install_policy.repository_errors(repo.root, base)) == []
-
-    repo.write(new, call * 2)
-    repo.commit()
-    (error,) = install_policy.repository_errors(repo.root, base)
-    assert f"{new}:2: direct npm command" in error
+    for program_path, install_path in ((OLD, old), (NEW, new)):
+        # The base already has both, but nothing records an exception.
+        if program_path == NEW:
+            repo.move(OLD, NEW)
+            repo.move(old, new)
+            repo.commit()
+        (snippet,) = programs_in_strings.inventory(repo.root)
+        assert snippet.path == program_path
+        (error,) = install_policy.repository_errors(repo.root)
+        assert error.startswith(f"{install_path}:1: direct npm command")
 
 
 def test_exception_lifecycle_rejects_baseline_growth_after_rename(repo):

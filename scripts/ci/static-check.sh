@@ -39,9 +39,9 @@ case "${1:?Select a static check}" in
     bash scripts/ci/shellcheck-changed.sh "$base"
     ;;
   type-baseline)
-    base=$(base_commit)
-    python3 -I -S -B scripts/ci/typecheck-baseline.py "$base"
-    ;;
+    if [[ -e .basedpyright/baseline.json ]] || grep -q baselineFile pyproject.toml; then
+      echo 'Fix the type errors instead of recording them in a baseline.' >&2; exit 1
+    fi ;;
   public-diff) base=$(base_commit); head=$(git rev-parse HEAD); python3 -I -S -B scripts/ci/contribution.py --diff "$base" "$head" ;;
   contribution)
     if [[ -n "${PR_EVENT:-}" ]]; then

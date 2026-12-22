@@ -23,7 +23,6 @@ from scripts.ci import (
     container_scan,
     dependency_versions,
     image_python_lock,
-    programs_in_strings,
     public_text,
     python_audit,
 )
@@ -215,32 +214,6 @@ def platform_entries(
         row = {**review, "issue": source.issue}
         yield temporary(key, row, today, strict=strict)
         check_renewal(row, previous.get(key, {}))
-
-
-def embedded_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    base: str | None,
-    strict: bool,
-) -> Iterator[Entry]:
-    review = source_review(repo, source, today, base, strict)
-    listed = programs_in_strings.read_baseline(repo.read(source.path))
-    inherited = (
-        programs_in_strings.inherited(repo.root, base, listed)
-        if base
-        else listed
-    )
-    snippets = list(programs_in_strings.inventory(repo.root))
-    errors = programs_in_strings.ratchet(snippets, listed, inherited)
-    require(not errors, "\n".join(errors))
-    for key, entry in listed.items():
-        yield Entry(
-            f"{key.path} {key.kind} {key.sha256}",
-            review.issue,
-            review.expires,
-            entry.count,
-        )
 
 
 def zizmor_entries(
@@ -727,14 +700,8 @@ def verify_scope(repo: Repository, name: str, key: str) -> None:
 
 
 def debt_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    base: str | None,
-    strict: bool,
+    repo: Repository, source: Source, base: str | None
 ) -> Iterator[Entry]:
-    if source.name == "embedded-programs":
-        return embedded_entries(repo, source, today, base, strict)
     if source.name == "dockerfile-style":
         # The lint lane also checks live findings and first-time adoption.
         return baseline(repo, source, None)
@@ -776,7 +743,7 @@ def entries_for(
     if name == "gitleaks":
         return gitleaks_entries(repo, source)
     if source.kind == DEBT:
-        return debt_entries(repo, source, today, base, strict)
+        return debt_entries(repo, source, base)
     require(
         name
         in {
@@ -822,8 +789,6 @@ def load_sources(repo: Repository) -> list[Source]:
                 row.path == dependency_versions.PYTHON_LOCK,
                 "use the repository Python dependency lock",
             )
-        if row.name == "embedded-programs":
-            require(row.kind == DEBT, "classify embedded programs as debt")
         if row.kind == POLICY and row.name not in {"noqa", "eslint-disable"}:
             require(reason(row.reason), f"{row.name}: add a policy reason")
         if row.path != ".":

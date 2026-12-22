@@ -44,15 +44,6 @@ def debt_keys(name: str, data: bytes) -> Iterator[tuple[str, str, int]]:
     if name == "dockerfile-style":
         yield from dockerfile_debt_keys(value)
         return
-    if name == "typecheck":
-        for path, rows in value["files"].items():
-            for row in rows:
-                yield (
-                    path.removeprefix("./"),
-                    json.dumps(row, sort_keys=True),
-                    1,
-                )
-        return
     for path, rows in value.items():
         for key, count in rows.items():
             yield f"web/{path}", key, count["count"]

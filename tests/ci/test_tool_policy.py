@@ -3,10 +3,8 @@
 import json
 import sys
 import unittest
-from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 from scripts.ci import install_policy, pin_policy, tool_policy
 from search.operations.shared.paths import repository_root
@@ -180,28 +178,20 @@ class ToolPolicyTests(unittest.TestCase):
         )
         for filename, source in cases:
             with self.subTest(filename=filename, source=source):
-                sites = list(install_policy.scan(filename, source))
-                self.assertEqual(len(sites), 1)
-                (error,) = install_policy.ratchet(sites, Counter(), Counter())
+                (error,) = self.repository_errors(filename, source)
                 self.assertIn(f"{filename}:", error)
                 self.assertIn("belongs in a shared installer", error)
 
-    def test_removal_requires_pruning_the_baseline(self):
-        npm = "npm"
-        (site,) = install_policy.scan("Dockerfile", f"RUN {npm} ci")
-        old = Counter({site[0]: 2})
-        (stale,) = install_policy.ratchet([site], old, old)
-        self.assertIn("remove stale", stale)
-        pruned = Counter({site[0]: 1})
-        self.assertEqual(list(install_policy.ratchet([site], pruned, old)), [])
-        self.assertEqual(list(install_policy.ratchet([], Counter(), old)), [])
-
-    def test_baseline_cannot_register_a_new_site(self):
-        npm = "npm"
-        (site,) = install_policy.scan("Dockerfile", f"RUN {npm} ci")
-        added = Counter({site[0]: 1})
-        (error,) = install_policy.ratchet([site], added, Counter())
-        self.assertIn("grew shrink-only", error)
+    def repository_errors(self, filename, source):
+        """Check one tracked file, with nothing recorded as an exception."""
+        with TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            path = repo / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source)
+            install_policy.git(repo, "init", "--quiet")
+            install_policy.git(repo, "add", "--force", "--", filename)
+            return list(install_policy.repository_errors(repo))
 
     def test_runtime_probe_and_authorized_installer(self):
         curl = "curl"
@@ -620,69 +610,6 @@ class ToolPolicyTests(unittest.TestCase):
                             list(install_policy.scan("probe.sh", command))
                         )
 
-    def test_prune_preserves_phases_and_refuses_new_sites(self):
-        npm = "npm"
-        (existing,) = install_policy.scan("Dockerfile", f"RUN {npm} ci")
-        (added,) = install_policy.scan("new.sh", f"{npm} ci")
-        site, _ = existing
-        with TemporaryDirectory() as temporary:
-            repo = Path(temporary)
-            baseline = repo / install_policy.BASELINE
-            baseline.parent.mkdir(parents=True)
-            row = [*site, 2, 4]
-            version = install_policy.BASELINE_VERSION
-            source = json.dumps({"version": version, "sites": [row]})
-            baseline.write_text(source)
-            with patch.object(
-                install_policy, "inventory", return_value=[existing, added]
-            ):
-                self.assertTrue(install_policy.prune(repo))
-            self.assertEqual(baseline.read_text(), source)
-            with patch.object(
-                install_policy, "inventory", return_value=[existing]
-            ):
-                self.assertEqual(install_policy.prune(repo), [])
-            self.assertEqual(
-                json.loads(baseline.read_text()),
-                {"version": version, "sites": [[*site, 1, 4]]},
-            )
-            with patch.object(install_policy, "inventory", return_value=[]):
-                self.assertEqual(install_policy.prune(repo), [])
-            self.assertEqual(
-                json.loads(baseline.read_text()),
-                {"version": version, "sites": []},
-            )
-
-    def test_legacy_baseline_requires_migration(self):
-        with self.assertRaisesRegex(ValueError, "unsupported policy version"):
-            install_policy.baseline_document("[]")
-
-    def test_new_policy_adopts_only_exact_inherited_sites(self):
-        tool = "curl"
-        path = "check.sh"
-        base_source = f"{tool} https://example.test/one"
-        (inherited,) = install_policy.scan(path, base_source)
-        (changed,) = install_policy.scan(
-            path, f"{tool} https://example.test/two"
-        )
-        listed = Counter({inherited[0]: 1, changed[0]: 1})
-        new_baseline = json.dumps(
-            {"version": install_policy.BASELINE_VERSION, "sites": []}
-        )
-        prefix = ["base\n", "baseline", "[]", path, base_source]
-        for responses, expected in (
-            (prefix, Counter({inherited[0]: 1})),
-            (["base\n", "baseline", new_baseline], Counter()),
-        ):
-            with (
-                self.subTest(expected=expected),
-                patch.object(install_policy, "git", side_effect=responses),
-            ):
-                self.assertEqual(
-                    install_policy.inherited(Path(), "main", listed),
-                    expected,
-                )
-
     def test_runtime_inputs_need_the_manifest_step(self):
         manifest_step = {"id": "ci-tools", "run": tool_policy.VERSION_STEP}
         for tool in ("node", "python"):
@@ -785,12 +712,12 @@ class PinLiteralTests(unittest.TestCase):
         )
         for path, source, expected in cases:
             with self.subTest(path=path, source=source):
-                (site,) = [
-                    ((path, kind, literal), line)
+                pins = [
+                    (path, line, kind, literal)
                     for kind, literal, line in pin_policy.scan(path, source)
                     if kind == expected
                 ]
-                (error,) = pin_policy.ratchet([site], Counter(), Counter())
+                (error,) = pin_policy.pin_errors(pins)
                 self.assertIn(f"{expected} literal", error)
                 self.assertIn(pin_policy.OWNERS[expected], error)
 
@@ -825,27 +752,20 @@ class PinLiteralTests(unittest.TestCase):
         )
         self.assertIn(f"fixture package pin belongs in {owner}", error)
 
-    def test_os_exception_matches_exact_path_version_and_count(self):
-        path = "deploy/docker/fixture/Dockerfile"
-        key = (path, "os", "fixture=99.8.7")
-        listed = Counter({key: 1})
-        site = (key, 1)
-        self.assertEqual(list(pin_policy.ratchet([site], listed, listed)), [])
-        for changed in (
-            ("other/Dockerfile", "os", key[2]),
-            (path, "os", "fixture=99.8.8"),
-            key,
-        ):
-            with self.subTest(changed=changed):
-                (error,) = pin_policy.ratchet(
-                    [site, (changed, 2)], listed, listed
-                )
-                self.assertIn("belongs in", error)
-
-        self.assertIn(
-            "remove stale", next(pin_policy.ratchet([], listed, listed))
-        )
-        self.assertIn(
-            "grew shrink-only",
-            next(pin_policy.ratchet([site], listed, Counter())),
-        )
+    def test_a_tracked_pin_literal_fails_the_repository_check(self):
+        apt = "apt-get"
+        source = f"RUN {apt} install -y fixture=99.8.7\n"
+        with TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            for name in pin_policy.OS_PACKAGE_LISTS:
+                path = repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text((repository_root() / name).read_text())
+            install_policy.git(repo, "init", "--quiet")
+            install_policy.git(repo, "add", ".")
+            self.assertEqual(list(pin_policy.repository_errors(repo)), [])
+            (repo / "Dockerfile").write_text(source)
+            install_policy.git(repo, "add", "Dockerfile")
+            (error,) = pin_policy.repository_errors(repo)
+        self.assertTrue(error.startswith("Dockerfile:"))
+        self.assertIn("os literal fixture=99.8.7 belongs in", error)

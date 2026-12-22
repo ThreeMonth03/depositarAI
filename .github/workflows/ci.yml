@@ -103,13 +103,9 @@ jobs:
 
       - name: Check retained embedded programs and baseline
         id: embedded-programs
-        env:
-          PROGRAMS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh embedded-programs
       - name: Check Python types and baseline
         id: python-types
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/ci/ci.sh python-types
       - &write-ci-receipt
         name: Write CI receipt

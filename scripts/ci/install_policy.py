@@ -1,17 +1,13 @@
-"""Ratchet the direct install and download commands still in the repository."""
+"""Keep install and download commands in the shared installers."""
 
 from __future__ import annotations
 
-import argparse
 import ast
 import hashlib
 import json
-import os
 import re
 import shlex
 import subprocess
-import sys
-from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
@@ -19,10 +15,7 @@ from typing import NamedTuple
 import yaml
 
 from scripts.ci import programs_in_strings
-from scripts.ci.duplication import renamed_paths
 
-BASELINE = Path("scripts/ci/remaining-install-sites.json")
-BASELINE_VERSION = 2
 INSTALLERS = {
     "scripts/ci/install-common.sh": {"download"},
     "deploy/docker/extractor/install-jars.sh": {"download"},
@@ -377,7 +370,7 @@ def download_args(
 def python_argv(
     node: ast.List | ast.Tuple, parent: ast.AST, argv_tools: re.Pattern[str]
 ) -> Argv | None:
-    args = [programs_in_strings.literal(el)[0] or "$value" for el in node.elts]
+    args = [programs_in_strings.literal(el) or "$value" for el in node.elts]
     if not any(argv_tools.fullmatch(arg.rsplit("/", 1)[-1]) for arg in args):
         return None
     literal = (
@@ -392,10 +385,10 @@ def python_argv(
 
 
 def python_text(node: ast.AST, parent: ast.AST | None) -> str:
-    text, parameters = programs_in_strings.literal(node)
+    text = programs_in_strings.literal(node)
     if text in {"curl", "wget"}:
         return ""
-    if parameters or isinstance(
+    if programs_in_strings.PLACEHOLDER in text or isinstance(
         parent,
         (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.BinOp, ast.NamedExpr),
     ):
@@ -598,124 +591,9 @@ def inventory(repo: Path):
             yield from scan(path, file.read_text(errors="replace"))
 
 
-def baseline_document(source: str, *, legacy: bool = False):
-    document = json.loads(source)
-    if legacy and isinstance(document, list):
-        return 1, document
-    if (
-        not isinstance(document, dict)
-        or document.get("version") != BASELINE_VERSION
-    ):
-        raise ValueError(f"{BASELINE}: unsupported policy version")
-    return document["version"], document["sites"]
-
-
-def baseline_counts(rows) -> Counter[Site]:
-    result: Counter[Site] = Counter()
-    for path, command, fingerprint, count, phase in rows:
-        site = Site(path, command, fingerprint)
-        if (
-            site in result
-            or type(count) is not int
-            or count < 1
-            or phase not in {1, 2, 3, 4, 5}
-            or not re.fullmatch("[0-9a-f]{64}", fingerprint)
-        ):
-            raise ValueError(f"{BASELINE}: invalid #1019 entry for {path}")
-        result[site] = count
-    return result
-
-
-def inherited(repo: Path, ref: str, listed: Counter[Site]) -> Counter[Site]:
-    base = git(repo, "merge-base", "--", ref, "HEAD").strip()
-    if git(repo, "ls-tree", base, "--", str(BASELINE)):
-        version, rows = baseline_document(
-            git(repo, "show", f"{base}:{BASELINE}"), legacy=True
+def repository_errors(repo: Path):
+    for site, lineno in inventory(repo):
+        yield (
+            f"{site.path}:{lineno}: direct {site.command} command "
+            "belongs in a shared installer"
         )
-        if version == BASELINE_VERSION:
-            return baseline_counts(rows)
-    # When adopting the policy, count only exact sites present on the base.
-    # Once both trees use the same version, the baseline can only shrink.
-    counts: Counter[Site] = Counter()
-    for path in sorted({site.path for site in listed}):
-        if git(repo, "ls-tree", base, "--", path):
-            counts.update(
-                site
-                for site, _ in scan(path, git(repo, "show", f"{base}:{path}"))
-            )
-    return counts
-
-
-def ratchet(sites, listed: Counter[Site], previous: Counter[Site]):
-    observed: Counter[Site] = Counter()
-    for site, lineno in sites:
-        observed[site] += 1
-        if observed[site] > listed[site]:
-            yield (
-                f"{site.path}:{lineno}: direct {site.command} command "
-                "belongs in a shared installer"
-            )
-    for site in sorted(listed - observed):
-        yield f"{site.path}: remove stale {site.command} entry from {BASELINE}"
-    for site in sorted(listed - previous):
-        yield f"{site.path}: {site.command} entry grew shrink-only {BASELINE}"
-
-
-def repository_errors(repo: Path, base: str | None = None):
-    _, rows = baseline_document((repo / BASELINE).read_text())
-    listed = baseline_counts(rows)
-    previous = inherited(
-        repo, base or os.getenv("BASE_SHA") or "origin/main", listed
-    )
-    ref = base or os.getenv("BASE_SHA") or "origin/main"
-    moved = renamed_paths(
-        repo, git(repo, "merge-base", "--", ref, "HEAD").strip()
-    )
-    remapped = Counter(
-        {
-            site._replace(path=moved.get(site.path, site.path)): count
-            for site, count in previous.items()
-        }
-    )
-    yield from ratchet(inventory(repo), listed, remapped)
-
-
-def prune(repo: Path) -> list[str]:
-    path = repo / BASELINE
-    source = path.read_text()
-    version, previous_rows = baseline_document(source)
-    listed = baseline_counts(previous_rows)
-    sites = list(inventory(repo))
-    observed = Counter(site for site, _ in sites)
-    errors = list(ratchet(sites, listed & observed, listed))
-    if errors:
-        return errors
-    rows = [
-        [name, command, fingerprint, count, phase]
-        for name, command, fingerprint, _, phase in previous_rows
-        if (count := observed[Site(name, command, fingerprint)])
-    ]
-    entries = ",\n".join("    " + json.dumps(row) for row in rows)
-    if entries:
-        entries = f"\n{entries}\n  "
-    path.write_text(
-        f'{{\n  "version": {version},\n  "sites": [{entries}]\n}}\n'
-    )
-    return []
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--prune", action="store_true", help="drop stale baseline entries"
-    )
-    args = parser.parse_args()
-    repo = Path.cwd()
-    errors = prune(repo) if args.prune else list(repository_errors(repo))
-    for error in errors:
-        print(error, file=sys.stderr)
-    return int(bool(errors))
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -123,16 +123,14 @@ curl --disable --fail --silent --show-error --max-time 10 --max-filesize 1048576
 The extractor verifies each JAR against its own lock. Shared tool-installer
 edits leave the extractor recipe identity unchanged.
 
-`scripts/ci/remaining-install-sites.json` records inherited sites by path,
-command, fingerprint, count and planned removal phase. It is now empty. The
-document source download is not an install: the policy classifies it as a
-data fetch, matching its fixed curl arguments and the reviewed Python runner
-that validates the response and stores it in the document cache.
+The `lint` job rejects every install or download command outside the shared
+installers, and every version literal outside its owner file. There is no list
+of exceptions. The document source download is not an install: the policy
+classifies it as a data fetch, matching its fixed curl arguments and the
+reviewed Python runner that validates the response and stores it in the
+document cache.
 The hosted handbook uses `scripts/ci/docs-env.sh` to install the locked
 `docs` profile.
-When you remove a retained command, run
-`python3 -m scripts.ci.install_policy --prune` from the repository root.
-The check rejects growth and stale entries.
 
 ## Images
 
@@ -148,7 +146,7 @@ Context and target come from the build recipe.
 | Template | Current rule | 目前規則 |
 | --- | --- | --- |
 | Base image | Put the tag and digest in a literal `FROM … AS name-base`. Later stages refer to that alias, as the API's `runtime` stage refers to `python-base`. | 在字面 `FROM … AS name-base` 指令中指定標籤與摘要。後續階段引用該別名，例如 API 的 `runtime` 使用 `python-base`。 |
-| Installer | Use the shared installer when the image already integrates it. The CI image calls `install-ci-image-tools.sh`, which invokes the verified standalone tool installers. The remaining image install commands are tracked in `remaining-install-sites.json`. | 映像已接入共用安裝程式時，請沿用該入口。CI 映像呼叫 `install-ci-image-tools.sh`，再由它呼叫會驗證下載檔的獨立工具安裝程式。其餘映像安裝指令記錄於 `remaining-install-sites.json`。 |
+| Installer | Use the shared installer when the image already integrates it. The CI image calls `install-ci-image-tools.sh`, which invokes the verified standalone tool installers. `lint` rejects any other direct install command. | 映像已接入共用安裝程式時，請沿用該入口。CI 映像呼叫 `install-ci-image-tools.sh`，再由它呼叫會驗證下載檔的獨立工具安裝程式。`lint` 不接受其他直接安裝的指令。 |
 | Runtime user | Set a numeric non-root `USER` in the shipped stage or inherit it from an earlier stage. For example, the API ends with `USER 1000:1000`. | 在交付階段設定非 root 的數字 `USER`，或從先前階段繼承。例如 API 以 `USER 1000:1000` 結尾。 |
 | Labels | Keep the existing labels for the image's role. The API, web, web-nginx and reranker use `org.opencontainers.image.revision=$SOURCE_REVISION`. The CI image uses `org.opencontainers.image.source`. Preserve each role's existing `io.depositar.ai.*.version` contract labels. | 保留各映像角色現有的標籤。API、web、web-nginx 與 reranker 使用 `org.opencontainers.image.revision=$SOURCE_REVISION`。CI 映像使用 `org.opencontainers.image.source`。各角色現有的 `io.depositar.ai.*.version` 契約標籤也須保留。 |
 
@@ -293,12 +291,8 @@ and composite-action steps at five lines, with a separate 15-line limit
 for workflow YAML. The manifest test still requires one line for shell
 check steps. Dockerfile `RUN` heredocs use the separate Dockerfile test.
 
-`scripts/ci/programs-in-strings.json` records retained snippets by path,
-kind, fingerprint and count, plus existing lint findings. Prune occurrences
-and findings as they disappear. The check compares both against the base
-and runs static checks on retained snippets.
-`tests/ci/test_programs_in_strings.py` exercises the detectors and
-the shrink-only baseline.
+The check accepts no exceptions. `scripts/ci/programs-in-strings.md`
+describes what it detects.
 
 ## Local and hosted CI
 

@@ -1,13 +1,14 @@
-"""Exercise the embedded-program detectors and shrink-only baseline."""
+"""Exercise the embedded-program detectors and the command."""
 
-import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
 
 from scripts.ci import programs_in_strings as programs
+from search.operations.shared.paths import repository_root
 
 # This module is also imported under unittest without pytest.
 if "pytest" in sys.modules:
@@ -15,6 +16,7 @@ if "pytest" in sys.modules:
 
     pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
+ROOT = repository_root()
 PYTHON = "\n".join(f"value_{n} = {n}" for n in range(6))
 SHELL = "\n".join(f"echo fixture-{n}" for n in range(6))
 
@@ -23,24 +25,6 @@ def python_source(*values):
     return "\n".join(
         f"snippet_{n} = {value!r}" for n, value in enumerate(values)
     )
-
-
-def baseline(snippet):
-    return json.dumps(
-        {
-            "kind": "debt baseline",
-            "tracking_issue": 913,
-            "entries": [
-                {
-                    "path": snippet.path,
-                    "kind": snippet.kind,
-                    "sha256": snippet.key.sha256,
-                    "count": 1,
-                    "reason": "Existing fixture program.",
-                }
-            ],
-        }
-    ).encode()
 
 
 class ProgramsInStringsTests(TestCase):
@@ -71,7 +55,6 @@ class ProgramsInStringsTests(TestCase):
         implicit, template = programs.python_strings("script.py", source)
         self.assertEqual(implicit.code, PYTHON)
         self.assertIn(programs.PLACEHOLDER, template.code)
-        self.assertIn("value", template.parameters)
 
     def test_heredoc_operators_and_tab_stripping(self):
         lines = [
@@ -108,67 +91,23 @@ class ProgramsInStringsTests(TestCase):
         self.assertEqual(snippet.line, 20)
         self.assertEqual(snippet.code.count("\n"), 0)
 
-    def test_composite_baseline_adopts_only_the_existing_program(self):
-        path = programs.CHECKOUT_PROGRAM.path
-        source = "\n".join(
-            [
-                "runs:",
-                "  using: composite",
-                "  steps:",
-                "    - shell: bash",
-                "      run: |",
-                *(f"        echo fixture-{n}" for n in range(13)),
-                "",
-            ]
-        )
-        with TemporaryDirectory() as directory:
-            repo = Path(directory)
-            programs.git(repo, "init", "--quiet")
-            action = repo / path
-            action.parent.mkdir(parents=True)
-            action.write_text(source, encoding="utf-8")
-            book = repo / programs.BASELINE
-            book.parent.mkdir(parents=True)
-            book.write_text(
-                '{"kind":"debt baseline","tracking_issue":913,"entries":[]}',
-                encoding="utf-8",
+    def test_composite_step_threshold(self):
+        for lines in (5, 6):
+            source = "\n".join(
+                [
+                    "runs:",
+                    "  using: composite",
+                    "  steps:",
+                    "    - shell: bash",
+                    "      run: |",
+                    *(f"        echo fixture-{n}" for n in range(lines)),
+                    "",
+                ]
             )
-            programs.git(repo, "add", ".")
-            programs.git(
-                repo,
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.test",
-                "commit",
-                "--quiet",
-                "-m",
-                "Base",
+            snippets = programs.github_blocks(
+                ".github/actions/fixture/action.yml", source
             )
-
-            [snippet] = programs.inventory(repo)
-            self.assertIn(
-                "extract to a real file",
-                programs.ratchet([snippet], {}, {})[0],
-            )
-            with patch.object(programs, "CHECKOUT_PROGRAM", snippet.key):
-                listed = programs.read_baseline(baseline(snippet))
-                previous = programs.inherited(repo, "HEAD", listed)
-                self.assertEqual(
-                    programs.ratchet([snippet], listed, previous), []
-                )
-
-                action.write_text(
-                    source.replace("fixture-0", "changed"), encoding="utf-8"
-                )
-                [changed] = programs.inventory(repo)
-                grown = programs.read_baseline(baseline(changed))
-                for book in (listed, grown):
-                    previous = programs.inherited(repo, "HEAD", book)
-                    self.assertIn(
-                        "extract to a real file",
-                        programs.ratchet([changed], book, previous)[0],
-                    )
+            self.assertEqual(len(list(snippets)), int(lines > 5))
 
     def test_run_in_unrecognised_yaml_fails_even_when_short(self):
         path = ".github/config/extra.yaml"
@@ -195,131 +134,55 @@ class ProgramsInStringsTests(TestCase):
         [snippet] = programs.github_blocks(path, "\n".join(lines))
         self.assertEqual(snippet.language, "python3")
 
-    def test_existing_entry_passes_new_duplicate_and_stale_entry_fail(self):
-        path = "script.py"
-        for source in (PYTHON, SHELL):
-            with self.subTest(source=source.splitlines()[0]):
-                [snippet] = programs.python_strings(
-                    path, python_source(source)
-                )
-                listed = programs.read_baseline(baseline(snippet))
-                self.assertEqual(
-                    programs.ratchet([snippet], listed, listed), []
-                )
-                self.assertIn(
-                    "extract to a real file",
-                    programs.ratchet([snippet], {}, {})[0],
-                )
-                self.assertIn(
-                    "extract to a real file",
-                    programs.ratchet([snippet, snippet], listed, listed)[0],
-                )
-                self.assertIn(
-                    "prune stale entry",
-                    programs.ratchet([], listed, listed)[0],
-                )
-
-    def test_empty_baseline_rejects_a_new_heredoc(self):
-        script = "\n".join(("bash <<'EOF'", SHELL, "EOF"))
-        (snippet,) = programs.shell_heredocs("script.sh", script)
-        for listed in ({}, programs.read_baseline(baseline(snippet))):
-            messages = programs.ratchet([snippet], listed, {})
-            self.assertTrue(
-                any(
-                    "extract to a real file" in message for message in messages
-                )
-            )
-
-    def test_baseline_edit_cannot_admit_an_added_program(self):
-        [snippet] = programs.python_strings("script.py", python_source(PYTHON))
-        listed = programs.read_baseline(baseline(snippet))
+    def test_the_command_rejects_every_program_in_the_index(self):
+        heredoc = "\n".join(("bash <<'EOF'", SHELL, "EOF", ""))
+        workflow = "\n".join(
+            [
+                "jobs:",
+                "  verify:",
+                "    steps:",
+                "      - run: |",
+                *("          echo fixture" for _ in range(16)),
+                "",
+            ]
+        )
         with TemporaryDirectory() as directory:
             repo = Path(directory)
             programs.git(repo, "init", "--quiet")
-            programs.git(
-                repo,
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.test",
-                "commit",
-                "--quiet",
-                "--allow-empty",
-                "-m",
-                "Base",
-            )
-            parent = programs.git(repo, "rev-parse", "HEAD").decode().strip()
-            for data in (
-                None,
-                baseline(snippet).replace(b'"count": 1', b'"count": 0'),
-            ):
-                if data is None:
-                    previous = programs.inherited(repo, parent, listed)
-                    self.assertEqual(previous, {})
-                    self.assertTrue(
-                        programs.ratchet([snippet], listed, previous)
+            sources = {
+                "strings.py": python_source(PYTHON, SHELL),
+                "heredoc.sh": heredoc,
+                ".github/workflows/fixture.yml": workflow,
+            }
+            for name, source in sources.items():
+                path = repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source, encoding="utf-8")
+            self.assertEqual(self.run_command(repo), (0, []))
+
+            programs.git(repo, "add", ".")
+            status, errors = self.run_command(repo)
+            self.assertEqual(status, 1)
+            self.assertEqual(
+                errors,
+                [
+                    f"{location}: extract to a real file."
+                    for location in (
+                        "'.github/workflows/fixture.yml':4 (workflow-run)",
+                        "'heredoc.sh':2 (heredoc)",
+                        "'strings.py':1 (python-string)",
+                        "'strings.py':2 (shell-string)",
                     )
-                else:
-                    with self.assertRaises(ValueError):
-                        programs.read_baseline(data)
-            (repo / snippet.path).write_text(
-                python_source(PYTHON), encoding="utf-8"
-            )
-            programs.git(repo, "add", snippet.path)
-            programs.git(
-                repo,
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.test",
-                "commit",
-                "--quiet",
-                "-m",
-                "Existing snippet",
-            )
-            previous = programs.inherited(repo, "HEAD", listed)
-            self.assertEqual(programs.ratchet([snippet], listed, previous), [])
-            file = repo / programs.BASELINE
-            file.parent.mkdir(parents=True)
-            file.write_bytes(baseline(snippet))
-            programs.git(repo, "add", str(programs.BASELINE))
-            programs.git(
-                repo,
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.test",
-                "commit",
-                "--quiet",
-                "-m",
-                "Baseline",
-            )
-            [changed] = programs.python_strings(
-                snippet.path, python_source(PYTHON.replace("= 0", "= -1"))
-            )
-            grown = programs.read_baseline(baseline(changed))
-            previous = programs.inherited(repo, "HEAD", grown)
-            self.assertIn(
-                "extract to a real file",
-                programs.ratchet([changed], grown, previous)[0],
+                ],
             )
 
-    def test_lint_diagnostics_must_match_recorded_findings(self):
-        [snippet] = programs.python_strings("script.py", python_source(PYTHON))
-        listed = programs.read_baseline(baseline(snippet))
-        finding = "F821@2:3"
-        with patch.object(
-            programs, "lint_snippets", return_value={snippet.key: {finding}}
-        ):
-            self.assertIn(
-                f"fix {finding}", programs.lint_ratchet([snippet], listed)[0]
-            )
-        expanded = {snippet.key: programs.Entry(1, frozenset({finding}))}
-        self.assertIn(
-            "shrink-only", programs.ratchet([snippet], expanded, listed)[0]
+    def run_command(self, repo):
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "scripts.ci.programs_in_strings"],
+            cwd=repo,
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
+            capture_output=True,
+            text=True,
+            check=False,
         )
-        with patch.object(programs, "lint_snippets", return_value={}):
-            self.assertIn(
-                f"prune stale finding {finding}",
-                programs.lint_ratchet([snippet], expanded)[0],
-            )
+        return result.returncode, result.stderr.splitlines()

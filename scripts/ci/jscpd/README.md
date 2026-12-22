@@ -21,7 +21,6 @@ names and line ranges for new occurrences that overlap added lines in
 
 To run the check, commit your work and run `make ci-dev LANES=duplication`.
 
-
 The check scans the merge base too and compares the number of occurrences for
 each path and SHA-256 of the matched text, after trimming line edges and
 dropping blank lines. An occurrence that the merge base already has can move

@@ -83,26 +83,34 @@ class PythonGateTests(unittest.TestCase):
             check=False,
         )
 
-    def test_empty_type_baseline_rejects_new_entries(self):
-        path = ".basedpyright/baseline.json"
-        self.write(path, '{"files": {}}')
-        self.commit_base()
+    def test_a_type_baseline_is_rejected(self):
+        settings = "[tool.basedpyright]\n"
+        self.write("pyproject.toml", settings)
         command = [
-            sys.executable,
-            "-I",
-            "-B",
-            str(ROOT / "scripts/ci/typecheck-baseline.py"),
-            self.base,
+            "bash",
+            str(ROOT / "scripts/ci/static-check.sh"),
+            "type-baseline",
         ]
-        self.assertEqual(
-            subprocess.run(command, cwd=self.repo, check=False).returncode, 0
-        )
-        self.write(path, '{"files": {"search/example.py": [{}]}}')
-        result = subprocess.run(
-            command, cwd=self.repo, capture_output=True, text=True, check=False
-        )
+
+        def check():
+            return subprocess.run(
+                command,
+                cwd=self.repo,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        self.assertEqual(check().returncode, 0)
+        # Even an empty baseline fails, so nobody can start to fill it.
+        self.write(".basedpyright/baseline.json", '{"files": {}}')
+        result = check()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("Type baseline grew from 0 to 1.", result.stderr)
+        self.assertIn("Fix the type errors", result.stderr)
+        self.git("rm", "--quiet", "--force", ".basedpyright/baseline.json")
+        self.assertEqual(check().returncode, 0)
+        self.write("pyproject.toml", settings + 'baselineFile = "debt.json"\n')
+        self.assertEqual(check().returncode, 1)
 
     def assert_gate_fails(self, gate, *messages):
         result = self.run_gate(gate)
