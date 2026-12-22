@@ -58,6 +58,7 @@ from .time_cues import (
 from .wording import (
     APPROXIMATE,
     BACK_LINK,
+    COUNT_FROM_DATE,
     INFORMAL_REGION,
     OPEN_SYMBOL,
     PERIOD,
@@ -342,7 +343,12 @@ def _times(text, dates, context):
         for match in pattern.finditer(unquoted)
     ]
     vague = [at for at in periods if APPROXIMATE.search(text[slice(*at)])]
-    found = _without_values([*vague, *_recency_spans(text)], ())
+    counted = [
+        (item.span[0], count.end())
+        for item in dates
+        if (count := COUNT_FROM_DATE.match(text, item.span[1]))
+    ]
+    found = _without_values([*counted, *vague, *_recency_spans(text)], ())
     if phrase := lunar_date_text(text):
         span = (at := text.find(phrase)), at + len(phrase)
         lunar = _time(text, Operand("time", span, phrase, ()))

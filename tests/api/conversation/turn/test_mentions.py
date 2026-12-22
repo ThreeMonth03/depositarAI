@@ -562,6 +562,26 @@ def test_two_dates_in_two_clauses_are_not_one_range(years):
     assert [item[1] for item in read(query)] == [*years]
 
 
+@pytest.mark.parametrize(
+    "period",
+    [
+        "2020年前五年",
+        "2020 年之前五年",
+        "2020年以後兩年",
+        "2024年8月1日前三天",
+        "2024-08-01 前一週",
+        "2024年8月後 3 個月",
+    ],
+)
+def test_a_count_from_a_date_is_not_an_open_period(period):
+    assert read(f"找{period}的雨量") == [("time", period, (), "")]
+
+
+def test_a_number_after_an_open_bound_can_belong_to_the_topic():
+    (date,) = read("2020年前 3 號測站的雨量")
+    assert date == ("time", "2020年", ("2020", "2020"), "until")
+
+
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])
 def test_reading_a_repeated_word_takes_linear_time(phrase):
     def read(length):

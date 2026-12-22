@@ -132,6 +132,10 @@ PERIOD = re.compile(
     r"|(?<!\w)['’]\d\d\b",
     re.I | re.A,
 )
+# 2020年前五年 is five years, not every year before 2020.
+COUNT_FROM_DATE = re.compile(
+    rf"\s*[以之]?[前後后]\s*(?:\d{{1,3}}|{_HAN})\s*(?:[個个]\s*)?[年月日天週周]"
+)
 # The shared readers take 兩三年 for 23 years.
 APPROXIMATE = re.compile(
     r"[幾几數数多好餘余]|近[年月]|^recent\s+(?:years|months|weeks)|年代|世[紀纪]|\ds$|[至到~-](?!今|to\b|date)"

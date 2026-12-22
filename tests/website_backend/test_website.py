@@ -1671,7 +1671,6 @@ class WebHTTPTests(unittest.TestCase):
         previous_year = ("2025-01-01", "2025-12-31")
         last_quarter = ("2025-01-01", "2025-03-31")
         previous_week = ("2026-09-07", "2026-09-13")
-        anchored_week = ("2024-07-25", "2024-07-31")
         full_range = ("2022-01-01", "2023-12-31")
         start, end = "2022 年 1 月 1 日", "2023 年 12 月 31 日"
 
@@ -1694,8 +1693,8 @@ class WebHTTPTests(unittest.TestCase):
             ("找下一年度的河川水質資料", ("2027-01-01", "2027-12-31")),
             ("前一週", previous_week),
             ("找前一週的河川水質資料", previous_week),
-            ("2024 年 8 月 1 日前一週", anchored_week),
-            ("找 2024 年 8 月 1 日前一週的河川水質資料", anchored_week),
+            ("2024 年 8 月 1 日前一週", None),
+            ("找 2024 年 8 月 1 日前一週的河川水質資料", None),
             ("上一年度第一季", last_quarter),
             ("上一年度（第一季）", last_quarter),
             ("上一年度 Q1", last_quarter),
