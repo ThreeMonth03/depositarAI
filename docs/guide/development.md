@@ -263,8 +263,9 @@ early and does not replace the `lint` lane.
 The `python-types` lane checks `search/` and `scripts/` with Basedpyright. Any
 error fails, and so does a stored baseline, because it would hide errors.
 
-To shrink the baseline of the `duplication` lane, follow the
-[copy-paste ratchet guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/jscpd/README.md).
+The `duplication` lane fails when your branch adds copied code. For what it
+scans, see the
+[copy-paste guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/jscpd/README.md).
 
 ### Run tests while you edit
 
