@@ -326,7 +326,8 @@ IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-
 設定、各路由的邊界程式與身分銜接程式及真實加密 cookie；Anubis 的判定與 APISIX 本體由
 替身代替。
 
-網站 CI 的 `oss-policy-anubis` 與 `oss-policy-native` 使用固定 digest 的 Anubis、
+網站 CI 的 `private-website-oss-policy` 與 `private-website-oss-policy-native`
+使用固定 digest 的 Anubis、
 正式渲染的 Nginx／APISIX 設定及 Redis，分別執行
 `tests.integration.public_entry.test_anubis_identity` 的其餘類別與
 `NativePublicGatewayTests`。測試解真實挑戰，檢查通行
@@ -338,8 +339,7 @@ cookie 的名稱、屬性與 24 小時期限，以及狀態查詢、建立 sessi
 `PROBE_IMAGE` 所指定的映像，再以一般使用者執行同一模組：
 
 ```sh
-DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 \
-  python3 -m unittest -v tests.integration.public_entry.test_anubis_identity
+python3 -B -m pytest tests/integration/public_entry/test_anubis_identity.py -m docker
 ```
 
 正式 HTTPS、手機及機構入口依發布計畫驗收。

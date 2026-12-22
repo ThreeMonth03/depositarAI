@@ -246,7 +246,7 @@ not call them.
 | Target | What it does |
 | --- | --- |
 | `make ci-dev` | Runs the CI checks in the pinned CI image |
-| `make test` | Runs the fast Python unit tests |
+| `make test` | Runs the Python tests that need no Docker |
 | `make format` | Formats the Python files |
 | `make images` | Builds and loads the images that k3s runs |
 | `make release` | [Releases](operations.md#k3s-release-transaction) the images that `main` published |
@@ -327,8 +327,8 @@ base and diff filter as the Ruff import check.
 ### Programs belong in files
 
 Put a program longer than five lines in a file and call it from the
-entry point. For example, the `core-host-tests` manifest job calls
-`scripts/ci/test-integration.sh`. `scripts/ci/programs_in_strings.py` runs in
+entry point. For example, the `core-host` manifest job calls
+`scripts/ci/run-pytest.sh`. `scripts/ci/programs_in_strings.py` runs in
 `embedded-programs`. It checks Python and shell snippets, shell heredocs,
 and composite-action steps at five lines, with a separate 15-line limit
 for workflow YAML. The manifest test still requires one line for shell
@@ -361,19 +361,15 @@ Test lanes declare required `runner/suite` entries in
 `scripts/ci/jobs.toml`. The launcher prints their selected, executed, and
 skipped totals by runner. Local receipts store those totals in each lane's
 `test_counts` field. A missing suite, an empty selection, an incomplete run,
-or a skip without a reason fails the lane. The merge helper checks the
+or a skipped test fails the lane. The merge helper checks the
 recorded counts against the source manifest before accepting a local receipt.
 
 After a successful bootstrap or run, the local CI cache evicts the least
 recently used unlocked environments to keep `CI_IMAGE_CACHE_KEEP` entries
 (default 8), always retaining the environment in use.
 
-The local `search-tests` lane uses the same marker and subject-path selection
-as `scripts/test-search-api.sh`. It runs in the pinned CI image with checkout dependencies.
-Hosted `core-api` runs that selection in the API test image.
-
 Hosted CI runs the checks that require Docker or hosted services. For
-example, `api-images`, `core-api`, `private-website-browser` and `scan`
+example, `core-api`, `private-website-browser` and `scan`
 need a Docker engine for builds, container-backed tests, or scans.
 `python-audit` needs the live advisory service. `dependency-review`,
 `contribution` and `publish` need GitHub facilities or event data.
@@ -397,6 +393,12 @@ directory to the container's system Git `safe.directory` list, so local
 clones of the checkout work even when a test sets its own `HOME`. CI-image jobs mount an anonymous volume at
 `/tmp`, like the disk-backed `/tmp` of `make ci-dev`, because the product's
 local-storage checks reject the container's overlay root.
+
+Local runs differ in one way. In hosted CI, root owns the checkout and `ci`
+runs the tests. With `make ci-dev`, your user owns the checkout and runs the
+tests. The `private_io` helpers refuse files that belong to another user. A
+test that gives them a path in the checkout therefore passes locally and fails
+in hosted CI. Copy the files to `tmp_path` first.
 
 In a container job, the `runner.temp` context names the host path, and
 the runner maps only the leading host prefix of each input or variable.

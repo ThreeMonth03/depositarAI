@@ -113,7 +113,10 @@ Each check is called a lane. These are the ones you will use most.
 | `public-diff` | Private addresses and email addresses in the lines you added |
 | `duplication` | Copied code in the lines you added |
 | `embedded-programs` | Long programs inside strings, YAML and heredocs |
-| `core-unit` | Fast Python unit tests, the same as `make test` |
+| `core-host` | Python tests of the product, except the search API |
+| `core-host-api` | Python tests of the search API |
+| `core-host-contracts` | Python tests of the CI scripts |
+| `k3s-offline` | Python tests of the Kubernetes chart and tools |
 
 `scripts/ci/jobs.toml` defines all of them. If a name is wrong, the command
 prints every lane it can run and stops before it starts Docker. Some lanes
@@ -240,51 +243,52 @@ scans, see the
 ### Run tests while you edit
 
 Run the tests that cover your change in the
-[Python environment](#set-up-the-python-checkout). For example, test the
-import boundaries, then run all the fast unit tests:
+[Python environment](#set-up-the-python-checkout). Name a folder or a file, or
+leave `TESTS` out to run everything that needs no Docker:
 
 ```sh
-python3 -B -m pytest tests/deployment/test_product_module_boundaries.py
+make test TESTS=tests/deployment/test_product_module_boundaries.py
 make test
 ```
 
-| Command | Checks |
+Put a Python test in the subject folder under `tests/`, and helpers that
+several tests share in `tests/support/`. CI runs a new test file without any
+registration, because the folder decides which job runs it:
+
+| Folder | CI job |
 | --- | --- |
-| `make test` | Fast Python unit tests, with no Docker. |
-| `bash scripts/ci/test-integration.sh` | Checkout contracts and runtime fixtures. |
-| `bash scripts/test-search-web.sh` | Website contracts, lint, build, OSS gateway, Redis and browser fixtures. |
+| `tests/api/` | `core-host-api` |
+| `tests/ci/` | `core-host-contracts` |
+| `tests/deployment/k3s/` | `k3s-offline` |
+| `tests/deployment/observability/` | `observability-offline` |
+| `tests/integration/observability/` | `observability-producers` |
+| Every other folder in `tests/` | `core-host` |
 
-The two scripts need Docker and Compose. CI passes a suite name to run one
-part of them, such as `test-integration.sh contracts` or
-`test-search-web.sh --suite browser`.
+Browser tests live with their npm package under `web/`.
 
-The API code tests run in the API images. Build and check the two images
-first, then pass their IDs to the tests:
+A test that starts containers also names its CI job with the `docker` marker.
+The folder no longer matters then, and only that job runs the test:
 
-```sh
-image_ids=$(bash scripts/ci/verify-api-images.sh) &&
-  API_IMAGE_IDS="$image_ids" bash scripts/test-search-api.sh
+```python
+pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 ```
 
-The `core-offline` and `contracts` suites use pytest-xdist with up to four
-available CPUs. In `make ci-dev`, each suite uses two workers. Set
-`PYTEST_WORKERS` when invoking a suite directly to choose a worker count of up
-to four, or use `0` for a serial run.
+To run such a test on a machine with Docker, select the marker:
 
-Put Python tests in the subject folders under `tests/` and shared helpers
-in `tests/support/`. Catalog, metadata sync, and deployment use top-level
-subject folders. Browser tests live with their npm package under `web/`.
+```sh
+python3 -B -m pytest tests/integration/public_entry/test_runtime.py -m docker
+```
 
-In each pytest module, import `pytest` and set `pytestmark = pytest.mark.unit`
-at module scope for fast checkout tests. Choose `integration`, `image`, or
-`web` for the other tiers. Use a `pytestmark` list when the module also needs
-fixture or shard markers. Declare exactly one tier in the module and keep
-tier markers off individual tests. Update newly added test modules when you
-rebase a PR onto a `main` that enforces explicit tiers. CI also checks that
-every module collects and each test belongs to a profile.
+A few tests check the image itself, so they run inside it with `unittest`,
+because the image has no pytest. The `unittest/` entries in
+`scripts/ci/jobs.toml` name them, and the other jobs leave them out.
 
-The unit lane also checks that the API image's pytest selections collect
-with web-only Python packages blocked.
+Each job counts the tests that it selected. It fails if one of them did not
+run, and a skip counts as not run. It also fails if a test file in its folder
+supplies no test. Give the test what it needs, or delete it.
+
+Pytest runs in up to four processes. Set `PYTEST_WORKERS` to use fewer in
+`scripts/ci/run-pytest.sh`, or to `0` to run the tests one by one.
 
 For candidate search evaluation, use the release on the k3s test site.
 Replay saved captures with the
@@ -323,17 +327,18 @@ parity or describe intended differences in the PR.
 
 ### Python coverage
 
-Full PR runs combine line coverage from the checkout unit and integration jobs.
-Open the CI run summary for total coverage and the percentage of executable
+Full PR runs combine line coverage from `core-host`, `core-host-api`,
+`core-host-contracts` and `k3s-offline`. Open the CI run summary for total coverage and the percentage of executable
 changed lines covered. The run also provides a Cobertura XML artifact. The
 report has no minimum coverage threshold.
 
 To collect coverage locally, set `COVERAGE_FILE` to a path outside the
-checkout, then run the tests. Combine the data before you report it.
+checkout, then run pytest through `coverage`. Combine the data before you
+report it.
 
 ```sh
 export COVERAGE_FILE=/absolute/private/coverage
-make test
+python -m coverage run --parallel-mode -m pytest -n 4 --dist loadgroup
 python -m coverage combine
 python -m coverage report
 ```

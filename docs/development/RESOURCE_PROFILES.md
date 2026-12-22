@@ -292,8 +292,7 @@ CSV 的 `rows_observed` 是有界觀察數，`rows_complete` 不承諾完整資�
 請使用有 Docker 權限的非 root 帳號，先取得獨占測試窗口，避免與資源批次並行。
 
 ```sh
-DEPOSITAR_TEST_DOCUMENT_EXTRACTOR_RUNTIME=1 \
-  python3 -m unittest tests.integration.documents.test_extractor
+python3 -B -m unittest tests.integration.documents.test_extractor
 ```
 
-未設定環境變數時，這些整合測試會略過；日常 CPU 單元測試不會因此啟動 Docker。
+`make test` 不會執行這些測試，也不會啟動 Docker。CI 掃描抽取器映像時，會用同一個映像執行它們。
