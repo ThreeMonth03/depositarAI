@@ -308,11 +308,20 @@ def cluster_policy():
     )
 
 
-RESTRICTED = {
-    "allowPrivilegeEscalation": False,
-    "readOnlyRootFilesystem": True,
-    "capabilities": {"drop": ["ALL"]},
-}
+def assert_restricted(case, pod):
+    """Refuse root and extra privileges in every container of the Pod."""
+    case.assertTrue(pod["securityContext"]["runAsNonRoot"])
+    case.assertGreater(pod["securityContext"]["runAsUser"], 0)
+    for container in pod.get("initContainers", []) + pod["containers"]:
+        case.assertEqual(
+            {
+                "allowPrivilegeEscalation": False,
+                "readOnlyRootFilesystem": True,
+                "capabilities": {"drop": ["ALL"]},
+            },
+            container["securityContext"],
+            container["name"],
+        )
 
 
 class AssetsTests(unittest.TestCase):
@@ -1052,10 +1061,15 @@ class HelmTests(unittest.TestCase):
                     self.assertEqual(count, resources.get("nvidia.com/gpu", 0))
                 self.assertEqual(bool(count), "runtimeClassName" in pod)
                 self.assertFalse(pod["automountServiceAccountToken"])
-                self.assertTrue(pod["securityContext"]["runAsNonRoot"])
-                self.assertEqual(RESTRICTED, container["securityContext"])
                 self.assertIn("readinessProbe", container)
                 self._assert_mounts(role, pod, container)
+
+    def test_pods_run_without_root_or_extra_privileges(self):
+        office = yaml.safe_load_all(CutoverChartTests().render_office())
+        for obj in (*self.objects, *office):
+            if obj["kind"] in {"Deployment", "StatefulSet"}:
+                with self.subTest(name=obj["metadata"]["name"]):
+                    assert_restricted(self, obj["spec"]["template"]["spec"])
 
     def _assert_mounts(self, role, pod, container):
         read_only, writable = mounts_by_source(pod, container)
@@ -1599,8 +1613,7 @@ class CatalogStagingChartTests(unittest.TestCase):
             self.assertNotIn(
                 "nvidia.com/gpu", container["resources"]["limits"]
             )
-            self.assertTrue(pod["securityContext"]["runAsNonRoot"])
-            self.assertEqual(RESTRICTED, container["securityContext"])
+        assert_restricted(self, pod)
         self.assert_mounts(pod, cli)
         self.assert_network(objects, spec)
         self.assert_inputs(objects, pod, embed, embedding_cpu=3)

@@ -83,9 +83,8 @@ source-bound receipts are operational material. The product does not write
 search history into these locations. The read-only app container roots
 leave request scratch data in memory-backed mounts. APISIX sends request
 audit output to stdout. Keep query slow logs and request audit indexing
-disabled in OpenSearch. The offline Docker catalog and model containers use
-the same local driver limits as the office VM. The optional k3s trace volume is dedicated to consented records. Alloy batches
-in memory and does not configure a disk WAL.
+disabled in OpenSearch. The optional k3s trace volume is dedicated to
+consented records. Alloy batches in memory and does not configure a disk WAL.
 Session and trace payloads are the interactive files under
 the private deploy roots. Operator exports, crash dumps and backups must
 follow the original record's expiry and are not part of the managed
@@ -520,23 +519,44 @@ release、catalog manifest 和具認證的 readiness 後再繼續。
    以[下節的來源與 bundle 指令](#k3s-bootstrap-rehearsal)
    填入 digest、文件數、chunk 數及 known ID。準備 source、bundle、字典、
    OpenSearch 設定與 Secret，另掛唯讀 model cache。
-
-   For the dictionary volume, copy everything in
-   `deploy/config/opensearch/dictionary`, including `SHA256SUMS`. Run this
-   command in the volume's folder before OpenSearch starts:
-
-   ~~~sh
-   sha256sum --strict --check SHA256SUMS
-   ~~~
-
-   Continue only if every file says `OK`. A wrong dictionary file may cause no
-   error later, but it changes how text is split into words.
-
    OpenSearch 用 Git 內的 `deploy/config/opensearch` 設定範本，以新 CA
    簽發 `opensearch-search` 節點憑證（含同名 DNS SAN、`127.0.0.1` IP
    SAN 和設定中的 node DN）。用新產生的 64 位十六進位 admin 密碼及
    BCrypt cost 12 hash 填入 `internal_users.yml.in`，依 chart 的檔名
    以新 ConfigMap 和 Secrets 提供。
+
+   For the dictionary volume, copy everything in
+   `deploy/config/opensearch/dictionary`. Before you start OpenSearch, run this
+   block in the approved checkout. It compares the files on the volume, the
+   OpenSearch settings and the admin account with that checkout. Set
+   `DICTIONARY_DIR` to the volume's folder and `STAGING_NAMESPACE` to the
+   release's namespace. Set `SETTINGS_CONFIGMAP` and `TLS_SECRET` to the names
+   in `inputs.catalogSettings` and `inputs.catalogTLS`.
+
+   ~~~bash
+   (
+     set -euo pipefail
+     templates=$PWD/deploy/config/opensearch
+     (cd "$DICTIONARY_DIR" &&
+       sha256sum --strict --check "$templates/dictionary/SHA256SUMS")
+     for file in opensearch.yml roles.yml roles_mapping.yml; do
+       kubectl -n "$STAGING_NAMESPACE" get configmap "$SETTINGS_CONFIGMAP" -o json |
+         jq -j --arg file "$file" '.data[$file]' | cmp - "$templates/$file"
+     done
+     kubectl -n "$STAGING_NAMESPACE" get secret "$TLS_SECRET" -o json |
+       jq -j '.data["internal_users.yml"] | @base64d' |
+       sed -E -e 's|__ADMIN_HASH__|not set|' \
+         -e 's|^  hash: "\$2[aby]\$12\$[./A-Za-z0-9]{53}"$|  hash: "__ADMIN_HASH__"|' |
+       cmp - "$templates/internal_users.yml.in"
+     echo "All files match."
+   )
+   ~~~
+
+   Continue only if the last line is `All files match.` The only line that may
+   differ is `hash` in `internal_users.yml`. It must be a BCrypt hash with
+   cost 12. A wrong dictionary file may cause no error later, but it changes
+   how text is split into words.
+
    在新的 `depositarai-shadow` release 設定
    `cpuOnly=true`、`indexOnly=true`、`catalogStaging.enabled=true`、
    `catalogStaging.bootstrap=true`、`route.enabled=false`、`storage.index=32Gi`。
