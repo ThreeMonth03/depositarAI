@@ -12,7 +12,8 @@ from search.operations.catalog.policy import RuntimeError
 from search.operations.shared import private_io
 from search.serialization import strict_json
 
-MAX_EXPORT_BYTES = 256 * 1024**2
+# 3,699 datasets needed 262 MiB in December 2026.
+MAX_EXPORT_BYTES = 4 * 1024**3
 
 
 def _require(condition):
@@ -44,22 +45,25 @@ def _direct_profile(compose):
 
 
 def routed_lookup(client, candidate, active, current_identity):
-    """Reuse verified vectors from the last write-blocked routed generation."""
+    """Reuse verified vectors from the last write-blocked routed generation.
+
+    Return the lookup and the number of unchanged datasets above the limit.
+    """
     bundle = CatalogBundle.load(
         Path(active["bundle_path"]),
         expected_manifest_sha256=active["manifest"],
     )
     if bundle.embedding_identity not in (None, current_identity):
-        return lambda *_: None
+        return (lambda *_: None), 0
     index = catalog_index(bundle.bundle_id, active.get("generation"))
     settings = projection._ok(client, "GET", "/" + index)[index]["settings"]
     _require(schema._settings(settings["index"]).get("blocks.write") == "true")
     targets = {row["dataset_id"]: row for row in candidate.documents}
     titles = {row["dataset_id"]: row["title"] for row in bundle.documents}
-    cache, stored_bytes = {}, 0
+    cache, stored_bytes, over_limit = {}, 0, 0
 
     def capture(identifier, original, content, vectors):
-        nonlocal stored_bytes
+        nonlocal stored_bytes, over_limit
         target = targets.get(identifier)
         if (
             target
@@ -72,6 +76,8 @@ def routed_lookup(client, candidate, active, current_identity):
             if stored_bytes + len(raw) <= MAX_EXPORT_BYTES:
                 cache[identifier] = raw
                 stored_bytes += len(raw)
+            else:
+                over_limit += 1
 
     proof = projection.verify_vectors(client, bundle, index, capture=capture)
     _require(proof["vectors_sha256"] == active["vectors_sha256"])
@@ -84,4 +90,4 @@ def routed_lookup(client, candidate, active, current_identity):
                 return value["content_chunk_vector"]
         return None
 
-    return load
+    return load, over_limit
