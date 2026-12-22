@@ -872,7 +872,7 @@ def _heartbeat_report(options):
     from search.operations.heartbeat import configuration, operator
 
     if _heartbeat_only(options):
-        config = configuration.load(options.config, repo_root=ROOT)
+        config = configuration.load(options.config)
         heartbeat = operator.heartbeat_report(
             config, options.heartbeat_office_ssh
         )
@@ -882,9 +882,7 @@ def _heartbeat_report(options):
         return {"schema_version": 1, "status": status, "heartbeat": heartbeat}
     if options.heartbeat_action == "run-host":
         return operator.command(
-            configuration.load(
-                options.config, repo_root=ROOT, inspect_office=False
-            ),
+            configuration.load(options.config, inspect_office=False),
             options,
         )
 

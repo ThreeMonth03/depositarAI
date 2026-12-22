@@ -1,6 +1,5 @@
 """Connect product configuration, user units and the office SSH installer."""
 
-import os
 import re
 import ssl
 import subprocess
@@ -30,8 +29,6 @@ ERROR_CODES = frozenset(
         "heartbeat_office_ssh_failed",
         "heartbeat_office_ca_invalid",
         "heartbeat_install_failed",
-        "heartbeat_run_failed",
-        "heartbeat_busy",
         "heartbeat_unit_conflict",
         "heartbeat_install_directory_unsafe",
         "heartbeat_unit_argument_invalid",
@@ -93,7 +90,9 @@ def _office_origin(config):
 def _office_payload(config, heartbeat, path):
     origin = _office_origin(config)
     ca = _office_ca(path)
-    urls = settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
+    urls = settings.read_urls(
+        heartbeat.urls_file, heartbeat.allowed_hosts, ("office_vm",)
+    )
     schedule = asdict(heartbeat.office_vm)
     probe = {
         "origin": origin,
@@ -187,30 +186,34 @@ def heartbeat_report(config, target=None):
     heartbeat = config.heartbeat
     if heartbeat is None or not heartbeat.enabled:
         return {"configuration": "disabled"}
-    code, urls = "ok", {}
+    code = "ok"
     try:
-        urls = settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
+        settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
         _office_origin(config)
     except settings.HeartbeatSettingsError as error:
         code = str(error)
-    report = {
+    return {
         "configuration": "ready" if code == "ok" else "incomplete",
         "code": code,
-        "host": runner.delivery_status(config.state_root / "heartbeat"),
         "office_vm": {"state": "remote"}
         if target is None
         else _office_status(target),
+        "refresh": k3s_refresh_status.check(),
     }
-    if settings.REFRESH_CHECK in urls:
-        report["refresh"] = k3s_refresh_status.check()
-    return report
 
 
-def _host(action, config, config_path, heartbeat):
+def _refresh_url(heartbeat):
+    urls = settings.read_urls(
+        heartbeat.urls_file, heartbeat.allowed_hosts, ("refresh",)
+    )
+    return urls["refresh"]
+
+
+def _host(action, config_path, heartbeat):
     root = Path.home() / ".config"
     kwargs = {}
     if action == "install":
-        settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
+        _refresh_url(heartbeat)
         kwargs["unit_files"] = units.render(
             units.HOST_UNIT,
             [
@@ -229,8 +232,6 @@ def _host(action, config, config_path, heartbeat):
             check_name=heartbeat.host.name,
         )
     try:
-        if action == "install":
-            os.close(runner.open_state(config.state_root / "heartbeat"))
         units.configure(action, root, units.HOST_UNIT, **kwargs)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         code = str(error)
@@ -239,34 +240,16 @@ def _host(action, config, config_path, heartbeat):
         raise HeartbeatOperationError(code) from None
 
 
-def _run_host(config, heartbeat):
-    from search.operations.deployment.frontend.health import LOOPBACK_PORT
-
+def _run_host(heartbeat):
     deadline = monotonic() + heartbeat.host.timeout_seconds * 0.9
-    urls = settings.read_urls(heartbeat.urls_file, heartbeat.allowed_hosts)
-    worker = runner.host_worker()
-    try:
-        result = runner.run_once(
-            config.state_root / "heartbeat",
-            worker,
-            urls["host"],
-            f"http://127.0.0.1:{LOOPBACK_PORT}",
-            heartbeat.host_check == "frontend",
-            heartbeat.host.timeout_seconds,
-        )
-    except runner.HeartbeatBusy:
-        raise HeartbeatOperationError("heartbeat_busy") from None
-    except (OSError, ValueError):
-        raise HeartbeatOperationError("heartbeat_run_failed") from None
-    deliveries = {result["last_attempt"]["delivery"]}
-    if url := urls.get(settings.REFRESH_CHECK):
-        # The home page result goes first, so this check cannot delay it.
-        code = k3s_refresh_status.check()
-        delivery = runner.deliver(worker, url, code, deadline)
-        result["refresh"] = {"code": code, "delivery": delivery}
-        deliveries.add(delivery)
-    status = "ok" if deliveries == {"delivered"} else "blocked"
-    return {"status": status, **result}
+    url = _refresh_url(heartbeat)
+    code = k3s_refresh_status.check()
+    delivery = runner.deliver(runner.host_worker(), url, code, deadline)
+    return {
+        "status": "ok" if delivery == "delivered" else "blocked",
+        "code": code,
+        "delivery": delivery,
+    }
 
 
 def command(config, options):
@@ -277,9 +260,9 @@ def command(config, options):
     ):
         return {"status": "disabled"}
     if action == "run":
-        return _run_host(config, heartbeat)
+        return _run_host(heartbeat)
     if endpoint == "host":
-        _host(action, config, options.config, heartbeat)
+        _host(action, options.config, heartbeat)
     else:
         data = (
             _office_payload(config, heartbeat, options.office_ca)

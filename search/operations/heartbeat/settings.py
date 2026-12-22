@@ -11,9 +11,8 @@ from urllib.parse import urlsplit
 from search.operations.shared import private_io
 from search.serialization import strict_json
 
-CHECKS = ("host", "office_vm")
-# Adding this URL turns on the scheduled refresh check.
-REFRESH_CHECK = "refresh"
+CHECKS = ("office_vm", "refresh")
+# The saved product identity includes this default, so it keeps its old value.
 HOST_CHECK_NAME = "depositar-host"
 OFFICE_CHECK_NAME = "depositar-office-vm"
 URL_LIMIT = 8192
@@ -28,7 +27,6 @@ ERROR_CODES = frozenset(
         "heartbeat_schedule_invalid",
         "heartbeat_urls_path_invalid",
         "heartbeat_hosts_invalid",
-        "heartbeat_checker_invalid",
         "heartbeat_urls_missing",
         "heartbeat_urls_unsafe",
         "heartbeat_urls_invalid",
@@ -57,7 +55,6 @@ class Heartbeat:
     allowed_hosts: tuple[str, ...]
     host: Schedule
     office_vm: Schedule
-    host_check: str
 
     def to_dict(self):
         return {
@@ -66,7 +63,6 @@ class Heartbeat:
             "allowed_hosts": list(self.allowed_hosts),
             "host": asdict(self.host),
             "office_vm": asdict(self.office_vm),
-            "host_check": self.host_check,
         }
 
 
@@ -129,16 +125,13 @@ def parse(raw, home):
             "allowed_hosts",
             "host",
             "office_vm",
-            "host_check",
+            "host_check",  # Retired. Older files may still set it.
         },
         "heartbeat_settings_invalid",
     )
     enabled = raw.get("enabled", False)
     if type(enabled) is not bool:
         raise HeartbeatSettingsError("heartbeat_settings_invalid")
-    checker = raw.get("host_check", "frontend")
-    if checker not in ("frontend", "healthz"):
-        raise HeartbeatSettingsError("heartbeat_checker_invalid")
     return Heartbeat(
         enabled,
         _urls_path(
@@ -147,7 +140,6 @@ def parse(raw, home):
         allowed_hosts(raw.get("allowed_hosts", list(_DEFAULT_HOSTS))),
         schedule(raw.get("host", {}), HOST_CHECK_NAME),
         schedule(raw.get("office_vm", {}), OFFICE_CHECK_NAME),
-        checker,
     )
 
 
@@ -192,7 +184,7 @@ def office_origin(raw: object) -> str:
     return raw
 
 
-def read_urls(path, hosts, names=CHECKS):
+def read_urls(path, hosts, required=CHECKS):
     """Read one owned 0600 file and return only validated delivery URLs."""
     try:
         parent = private_io.open_directory_path(path.parent)
@@ -206,10 +198,10 @@ def read_urls(path, hosts, names=CHECKS):
         raise HeartbeatSettingsError("heartbeat_urls_missing") from None
     except (OSError, ValueError):
         raise HeartbeatSettingsError("heartbeat_urls_unsafe") from None
-    return decode_urls(raw, hosts, names, optional=(REFRESH_CHECK,))
+    return decode_urls(raw, hosts, required)
 
 
-def decode_urls(raw, hosts, names, *, optional=(), marker=None):
+def decode_urls(raw, hosts, required, *, marker=None):
     try:
         value = strict_json(raw)
     except (ValueError, RecursionError):
@@ -218,10 +210,10 @@ def decode_urls(raw, hosts, names, *, optional=(), marker=None):
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
     if marker and value.pop("managed_by", None) != marker:
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
-    names = (*names, *(name for name in optional if name in value))
-    if value.keys() != set(names):
+    value.pop("host", None)  # Retired. Older files may still hold it.
+    if not set(required) <= value.keys() <= set(CHECKS):
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
-    urls = {name: ping_url(value[name], hosts) for name in names}
-    if len(set(urls.values())) != len(names):
+    urls = {name: ping_url(url, hosts) for name, url in value.items()}
+    if len(set(urls.values())) != len(urls):
         raise HeartbeatSettingsError("heartbeat_urls_invalid")
     return urls

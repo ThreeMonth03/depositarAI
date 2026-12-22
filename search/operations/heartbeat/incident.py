@@ -103,7 +103,7 @@ def log_event(event):
     _LOG.info("%s", private_io.canonical(event).decode("ascii").rstrip())
 
 
-def _event(incident_open, observed_at, frontend_checked, event_id):
+def _event(incident_open, observed_at, event_id):
     return {
         "schema_version": 1,
         "event_id": event_id,
@@ -114,9 +114,7 @@ def _event(incident_open, observed_at, frontend_checked, event_id):
         "exit_code": None,
         "frontend_revision": "unknown",
         "api_revision": "unknown",
-        "frontend": "ok"
-        if not incident_open and frontend_checked
-        else "unknown",
+        "frontend": "unknown" if incident_open else "ok",
         "upstream_tls": "unknown",
         "gpu": "unknown",
         "storage": "unknown",
@@ -133,10 +131,7 @@ def _valid_pending(event, incident_open):
         timestamp(observed_at) is not None
         and matches(_EVENT_ID, event_id)
         and type(event.get("schema_version")) is int
-        and event
-        == _event(
-            incident_open, observed_at, event.get("frontend") == "ok", event_id
-        )
+        and event == _event(incident_open, observed_at, event_id)
     )
 
 
@@ -170,8 +165,8 @@ def _finish_pending(fd, state, transitions):
         transitions.append(event["kind"])
 
 
-def observe_live(fd, *, observed_at, healthy, frontend_checked):
-    """Record a new local probe while the caller holds the incident lock."""
+def observe_live(fd, *, observed_at, healthy):
+    """Record a new website probe while the caller holds the incident lock."""
     state, _ = read_state(fd, _decode_live_state)
     state = state or _STATE_DEFAULTS.copy()
     transitions = []
@@ -184,7 +179,7 @@ def observe_live(fd, *, observed_at, healthy, frontend_checked):
     if incident_open != state["incident_open"]:
         state["incident_open"] = incident_open
         state["pending_event"] = _event(
-            incident_open, observed_at, frontend_checked, uuid4().hex
+            incident_open, observed_at, uuid4().hex
         )
     write_state(fd, state)
     _finish_pending(fd, state, transitions)

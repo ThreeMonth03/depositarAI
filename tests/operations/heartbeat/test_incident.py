@@ -25,9 +25,7 @@ class IncidentStateTests(unittest.TestCase):
         self.addCleanup(os.close, self.fd)
 
     def observe(self, healthy, now=FIRST):
-        return incident.observe_live(
-            self.fd, observed_at=now, healthy=healthy, frontend_checked=True
-        )
+        return incident.observe_live(self.fd, observed_at=now, healthy=healthy)
 
     def state(self):
         return json.loads(self.primary.read_bytes())

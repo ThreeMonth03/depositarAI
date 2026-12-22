@@ -17,7 +17,6 @@ class PublicOrigin:
 
 @dataclass(frozen=True)
 class HeartbeatConfig:
-    state_root: Path
     heartbeat: settings.Heartbeat | None
     native_public_entry: PublicOrigin | None
 
@@ -56,29 +55,22 @@ def _public_origin(value):
     return PublicOrigin(settings.office_origin(data.get("public_origin")))
 
 
-def load(path, *, repo_root, inspect_office=True):
-    """Load heartbeat settings and state without admitting a deployment."""
+def load(path, *, inspect_office=True):
+    """Load heartbeat settings without admitting a deployment."""
     _, value = config_file.read_product_document(path)
-    if type(value) is not dict or "state_root" not in value:
+    if type(value) is not dict:
         raise ValueError("product_config_fields")
     if (
         type(value.get("schema_version")) is not int
         or value["schema_version"] != 2
     ):
         raise ValueError("product_config_schema")
-    home = Path.home()
-    state = config_file.root_path(
-        value["state_root"], repo_root=repo_root, home=home
-    )
-    config_file.directory(
-        state if state.exists() else state.parent, os.geteuid(), private=True
-    )
     heartbeat = (
-        settings.parse(value["heartbeat"], home)
+        settings.parse(value["heartbeat"], Path.home())
         if "heartbeat" in value
         else None
     )
     entry = None
     if inspect_office and heartbeat is not None and heartbeat.enabled:
         entry = _public_origin(value.get("native_public_entry"))
-    return HeartbeatConfig(state, heartbeat, entry)
+    return HeartbeatConfig(heartbeat, entry)

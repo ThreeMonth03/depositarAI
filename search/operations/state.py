@@ -206,6 +206,9 @@ def _identity(config):
     identity.pop("cache_ttl_seconds")
     identity.pop("native_public_entry", None)
     identity.pop(native_traces.FIELD, None)
+    if "heartbeat" in identity:
+        # Existing markers include the default of this retired setting.
+        identity["heartbeat"]["host_check"] = "frontend"
     if config.model_digests is not None:
         for role in config.model_roots():
             del identity[f"{role}_model_root"]

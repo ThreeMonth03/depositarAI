@@ -1,4 +1,4 @@
-"""Run fresh read-only probes and deliver fixed-code heartbeat payloads."""
+"""Probe the website, and deliver fixed-code heartbeat payloads."""
 
 from __future__ import annotations
 
@@ -56,15 +56,12 @@ class HeartbeatBusy(Exception):
 
 
 def _connection(url, timeout, ca=None):
-    if url.scheme == "https":
-        return http.client.HTTPSConnection(
-            url.hostname,
-            url.port,
-            timeout=timeout,
-            context=ssl.create_default_context(cadata=ca),
-        )
-    # The only HTTP probe in production is the host's fixed loopback gateway.
-    return http.client.HTTPConnection(url.hostname, url.port, timeout=timeout)
+    return http.client.HTTPSConnection(
+        url.hostname,
+        url.port,
+        timeout=timeout,
+        context=ssl.create_default_context(cadata=ca),
+    )
 
 
 def _get(connection, path, limit):
@@ -101,7 +98,7 @@ def _probe(task):
         body = _get(conn, "/healthz", 4096)
         if len(body) > 4096 or not health.health_ok(body):
             return "health_failed"
-        if task["homepage"] and not _website_ok(conn):
+        if not _website_ok(conn):
             return "homepage_failed"
     return "ok"
 
@@ -182,10 +179,10 @@ def _call(worker, task, timeout, codes):
     )
 
 
-def _probe_code(worker, origin, homepage, ca, budget):
+def _probe_code(worker, origin, ca, budget):
     code = _call(
         worker,
-        {"action": "probe", "origin": origin, "homepage": homepage, "ca": ca},
+        {"action": "probe", "origin": origin, "ca": ca},
         budget,
         _PROBE_CODES | _PROBE_NETWORK,
     )
@@ -296,7 +293,7 @@ def _save_delivery(fd, code, delivery):
     return receipt
 
 
-def _observe(fd, root, code, homepage):
+def _observe(fd, root, code):
     private_io.verify_directory(fd, root)
     child = _open_state_child(fd, "incident")
     try:
@@ -305,7 +302,6 @@ def _observe(fd, root, code, homepage):
             child,
             observed_at=_timestamp(),
             healthy=code == "ok",
-            frontend_checked=homepage,
         )
     finally:
         os.close(child)
@@ -345,7 +341,7 @@ def _lock_state(fd):
         raise HeartbeatBusy("heartbeat_busy") from None
 
 
-def run_once(root, worker, url, origin, homepage, timeout, *, ca=None):
+def run_once(root, worker, url, origin, timeout, *, ca=None):
     """Probe and send an observation without contacting runtime controls."""
     started = monotonic()
     deadline = started + timeout * 0.9
@@ -360,11 +356,11 @@ def run_once(root, worker, url, origin, homepage, timeout, *, ca=None):
     try:
         _lock_state(fd)
         budget = started + timeout * 0.5 - monotonic()
-        code = _probe_code(worker, origin, homepage, ca, budget)
+        code = _probe_code(worker, origin, ca, budget)
         transitions = []
         # A damaged local observer cannot silence the independent ping.
         with suppress(OSError, ValueError):
-            transitions = _observe(fd, root, code, homepage)
+            transitions = _observe(fd, root, code)
         delivery = deliver(worker, url, code, deadline)
         return {
             **_save_delivery(fd, code, delivery),
@@ -423,7 +419,6 @@ def _vm_run(root):
         worker,
         urls["office_vm"],
         settings.office_origin(config["origin"]),
-        True,
         schedule.timeout_seconds,
         ca=config["ca"],
     )
