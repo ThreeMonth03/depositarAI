@@ -170,6 +170,17 @@ for (const { name, width, height } of languageViewports) {
   });
 }
 
+test("a typed language becomes a condition of the current search", async ({
+  page,
+}) => {
+  await firstSearch(page, "水質資料");
+  const reply = await followUp(page, "只要英文資料");
+  expect(reply.result.search?.applied_conditions?.language?.include).toEqual([
+    "eng",
+  ]);
+  await expect(byName(page, "修改條件：語言 英文（含推測）")).toBeVisible();
+});
+
 test("language exclusion names a different inferred language", async ({
   page,
 }) => {
@@ -878,11 +889,6 @@ test("catalog filters show exact counts and combine with time and format", async
     { value: "科學資料", count: 0 },
   ]);
 
-  const typed = await followUp(page, "只要英文資料");
-  expect(typed.result.state.language).toBeUndefined();
-  expect(typed.result.search?.applied_conditions).toEqual(
-    dataType.result.search?.applied_conditions,
-  );
   await byName(page, "語言").click();
   await toolbar(page).getByRole("checkbox", { name: "英文 1 筆" }).check();
   const english = await apply(page);

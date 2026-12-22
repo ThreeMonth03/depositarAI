@@ -34,6 +34,24 @@ BROWSER_HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
+TURN_REPLY = {
+    "status": "ok",
+    "message": "isolated fixture",
+    "state": {"topic": "fixture", "time": None, "formats": None},
+    "reason": "none",
+    "revision": "a" * 40,
+    "timing_ms": {},
+    "search": None,
+    # A successful turn names the plan that produced its state.
+    "plan": {
+        "action": "new_search",
+        "topic": "fixture",
+        "time_op": "keep",
+        "time": None,
+        "formats": "keep",
+    },
+}
+
 
 def _backend_get(handler, path, root, version_requests, counter, counter_lock):
     if path.path == "/v1/version":
@@ -96,24 +114,7 @@ def _turn_response(handler, root, counter, counter_lock, *, long_turn=False):
         if time.monotonic() >= deadline:
             return handler.reply(504, {"error": {"code": "fixture_timeout"}})
         time.sleep(0.02)
-    return handler.reply(
-        200,
-        {
-            "status": "ok",
-            "message": "isolated fixture",
-            "state": {"topic": "fixture", "time": None, "formats": None},
-            "reason": "none",
-            "revision": "a" * 40,
-            "timing_ms": {},
-            "search": None,
-            # A successful turn names the plan that produced its state.
-            "plan": {
-                "kind": "new_search",
-                "topic": "fixture",
-                "relative_time": None,
-            },
-        },
-    )
+    return handler.reply(200, TURN_REPLY)
 
 
 def _client_source(account):

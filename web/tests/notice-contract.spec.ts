@@ -6,6 +6,9 @@ import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
 
 type Notice = Extract<PublicTurnResult["message"], { code: string }>;
 
+// Replies no longer carry condition_warning; only its public schema remains.
+type SentCode = Exclude<Notice["code"], "condition_warning">;
+
 const copy = {
   off_topic: "Tell us what public dataset you’re looking for.",
   unsafe: "I can’t process that request.",
@@ -27,7 +30,6 @@ const copy = {
   ambiguous_place: "Choose an area from the location menu.",
   degraded: "Search is busy. I searched using your original words",
   plan_unavailable: "I searched using your original words",
-  condition_warning: "Results may still cover 2022.",
   followup_not_answered: "I can’t answer this question directly.",
   file_contents_unavailable: "I can’t read or calculate values from the files.",
   language_unapplied: "Language filters aren’t applied to this search.",
@@ -42,14 +44,13 @@ const copy = {
   lunar_time_unapplied: "The lunar date filter wasn’t applied.",
   direct_value_unavailable: "I can’t answer or compare the values directly.",
   version_excluded: "I excluded the specified version",
-} satisfies Record<Notice["code"], string>;
+} satisfies Record<SentCode, string>;
 
 function replyHasCode(result: PublicTurnResult, code: string) {
   return [
     result.message,
     ...(result.notices ?? []),
     result.followup_notice,
-    result.condition_warning,
   ].some((value) => value && "code" in value && value.code === code);
 }
 
@@ -147,8 +148,8 @@ test("the English turn renders every notice label in English", async ({
   browser,
 }) => {
   for (const [query, label] of [
-    ["Find coastal erosion in northern Canada", "area filter"],
-    ["Find noise measurements for 2020 in CSV.", "2020"],
+    ["Find coastal erosion in northern Canada", "Canada"],
+    ["Find noise measurements in CSV, but not 2020.", "exclude 2020"],
   ]) {
     const page = await browser.newPage({ baseURL });
     try {

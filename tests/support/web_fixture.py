@@ -48,6 +48,7 @@ def key():
 _FILE_CARD_TOPIC = "檔案呈現樣本"
 # The subject that the planner names in a first message with these words.
 _TOPICS = {
+    LANGUAGE_TOPIC: LANGUAGE_TOPIC,
     "海岸侵蝕": "海岸侵蝕",
     "coastal erosion": "coastal erosion",
     "kite launch counts": "kite launch counts",
@@ -502,7 +503,6 @@ _NOTICE_PARAMS = {
         "options": ["A", "B"],
         "count": 2,
     },
-    "condition_warning": {"kind": "exclude_year", "year": 2022},
     "degraded": {"labels": []},
     "plan_unavailable": {"labels": []},
 }
@@ -556,13 +556,6 @@ def _notice_fixture_result(reply, code, value):
             update={
                 "followup_notice": "測試備用文字",
                 "notice_details": {"followup_notice": value},
-            }
-        )
-    if code == "condition_warning":
-        return reply.model_copy(
-            update={
-                "condition_warning": "測試備用文字",
-                "notice_details": {"condition_warning": value},
             }
         )
     return reply.model_copy(
