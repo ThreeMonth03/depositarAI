@@ -154,9 +154,6 @@ tests/unit/catalog/test_volumes.py	tests/catalog/test_volumes.py
 tests/unit/catalog/volume_fixtures.py	tests/catalog/volume_fixtures.py
 tests/unit/ci/fixtures/ci-job.toml	tests/ci/fixtures/ci-job.toml
 tests/unit/ci/fixtures/ci-lock-installer.sh	tests/ci/fixtures/ci-lock-installer.sh
-tests/unit/ci/fixtures/ci-parity-failure/scripts/ci/jobs.toml	tests/ci/fixtures/ci-parity-failure/scripts/ci/jobs.toml
-tests/unit/ci/fixtures/ci-parity-failure/status.txt	tests/ci/fixtures/ci-parity-failure/status.txt
-tests/unit/ci/fixtures/ci-parity-jobs.toml	tests/ci/fixtures/ci-parity-jobs.toml
 tests/unit/ci/fixtures/ci-registry.sh	tests/ci/fixtures/ci-registry.sh
 tests/unit/ci/fixtures/ci-schedule.json	tests/ci/fixtures/ci-schedule.json
 tests/unit/ci/fixtures/ci-slot-controller.sh	tests/ci/fixtures/ci-slot-controller.sh
@@ -167,8 +164,6 @@ tests/unit/ci/fixtures/execution_probe.py	tests/ci/fixtures/execution_probe.py
 tests/unit/ci/fixtures/hypothesis_probe.py	tests/ci/fixtures/hypothesis_probe.py
 tests/unit/ci/fixtures/install-jars-stub.sh	tests/ci/fixtures/install-jars-stub.sh
 tests/unit/ci/fixtures/install-scratch-mode.sh	tests/ci/fixtures/install-scratch-mode.sh
-tests/unit/ci/fixtures/ready-lint-hosted.json	tests/ci/fixtures/ready-lint-hosted.json
-tests/unit/ci/fixtures/ready-lint-local.json	tests/ci/fixtures/ready-lint-local.json
 tests/unit/ci/fixtures/ruff-ratchet.py.txt	tests/ci/fixtures/ruff-ratchet.py.txt
 tests/unit/ci/fixtures/shellcheck-optional.sh.txt	tests/ci/fixtures/shellcheck-optional.sh.txt
 tests/unit/ci/fixtures/socket_probe.py	tests/ci/fixtures/socket_probe.py
@@ -185,7 +180,7 @@ tests/unit/ci/test_ci_image_dev.py	tests/ci/test_ci_image_dev.py
 tests/unit/ci/test_ci_image_graph.py	tests/ci/test_ci_image_graph.py
 tests/unit/ci/test_ci_image_slots.py	tests/ci/test_ci_image_slots.py
 tests/unit/ci/test_ci_job.py	tests/ci/test_ci_job.py
-tests/unit/ci/test_ci_parity.py	tests/ci/test_ci_parity.py
+tests/unit/ci/test_ci_parity.py	tests/ci/test_ci_image_receipt.py
 tests/unit/ci/test_ci_schedule_report.py	tests/ci/test_ci_schedule_report.py
 tests/unit/ci/test_coverage_gate.py	tests/ci/test_coverage_gate.py
 tests/unit/ci/test_dependency_versions.py	tests/ci/test_dependency_versions.py

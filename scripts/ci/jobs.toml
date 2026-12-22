@@ -6,7 +6,6 @@
 # scope defaults to the workflow's event/path selector. Matrix scopes expand
 # against the selected image inventory. needs lists offline artifact producers.
 # hosted_events lists events allowed by hosted job or step conditions.
-# hosted_event_guard = "job" allows the hosted receipt to omit an excluded job.
 # hosted explains checks that need services, platform actions or job data.
 # suites lists required runner/suite records. local.suites can override it.
 # coverage_exclusions lists exact hosted-only lines by source path and blob.
@@ -286,7 +285,6 @@ command = "bash scripts/ci/collect-python-coverage.sh"
 container = false
 scope = "pull_request"
 hosted_events = ["pull_request"]
-hosted_event_guard = "job"
 profile = "coverage-report"
 
 [jobs.python-coverage]
@@ -298,7 +296,6 @@ command = "bash scripts/ci/report-python-coverage.sh"
 container = false
 scope = "pull_request"
 hosted_events = ["pull_request"]
-hosted_event_guard = "job"
 profile = "coverage-report"
 needs = [
   "core-unit",
@@ -593,7 +590,6 @@ step = "Update the rolling exception review"
 command = "/usr/bin/python3 -B -m scripts.ci.exception_report"
 container = false
 hosted_events = ["schedule"]
-hosted_event_guard = "job"
 hosted = "Scheduled GitHub issue update"
 
 [jobs.verify-main-tree]

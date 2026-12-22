@@ -194,16 +194,9 @@ def test_ci_image_hosted_events_match_workflow_conditions():
             continue
         job = definitions[entry["workflow"], entry["job"]]
         step = next(step for step in job["steps"] if step.get("id") == name)
-        job_events = guarded_events(job)
-        guards = [
-            events for events in (job_events, guarded_events(step)) if events
-        ]
+        guards = list(filter(None, map(guarded_events, (job, step))))
         expected = sorted(set.intersection(*guards)) if guards else None
         assert entry.get("hosted_events") == expected, name
-        job_guard = expected is not None and job_events == set(expected)
-        assert entry.get("hosted_event_guard") == (
-            "job" if job_guard else None
-        ), name
 
 
 def test_migrated_core_and_k3s_checks_use_the_same_local_command():
