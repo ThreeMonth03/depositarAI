@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# Every merge keeps its own run, so publishing always finishes.
+concurrency:
+  group: main-push-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
   verify-main-tree:
     permissions: {actions: read, contents: read, pull-requests: read}

@@ -121,6 +121,27 @@ def preparation_step(step_id):
     )
 
 
+def test_only_two_jobs_can_write_packages():
+    writers = set()
+    for path in (ci_image.ROOT / ".github/workflows").glob("*.y*ml"):
+        workflow = yaml.safe_load(path.read_text())
+        for name, job in workflow["jobs"].items():
+            granted = job.get("permissions", workflow.get("permissions"))
+            if path.name == "ci-image.yml":
+                # This job inherits what its caller grants.
+                assert granted is None
+                continue
+            assert isinstance(granted, dict), f"{path.name}: {name}"
+            if job.get("uses") == "./.github/workflows/ci-image.yml":
+                assert granted.keys() == {"contents", "packages"}, path.name
+            if granted.get("packages") == "write":
+                writers.add((path.stem, name))
+    assert writers == {
+        ("ci", "prepare-ci-image"),
+        ("main-push", "prepare-ci-image"),
+    }
+
+
 def test_workflow_key_step_matches_local_image_and_environment(tmp_path):
     output = tmp_path / "outputs"
     subprocess.run(

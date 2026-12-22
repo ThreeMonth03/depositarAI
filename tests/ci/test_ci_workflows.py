@@ -368,6 +368,8 @@ class WorkflowSyntaxTests(unittest.TestCase):
         )
         self.assertEqual("verify-main-tree", jobs["prepare-ci-image"]["needs"])
         self.assertIs(jobs["prepare-ci-image"]["with"]["allow-publish"], True)
+        source = (WORKFLOWS / "main-push.yml").read_text()
+        self.assertIn("  cancel-in-progress: false\n", source)
         self.assertNotIn("if", jobs["verify-main-tree"])
         proof = workflow_jobs("verify-main-tree")["verify-main-tree"]
         step = next(
