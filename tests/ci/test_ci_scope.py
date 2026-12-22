@@ -245,6 +245,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "product-status",
             "product-sync",
             "regenerate-lint",
+            "release",
             "static",
             "static-chart-config",
             "static-chart-policy",

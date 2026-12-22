@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help lint check-embedded-programs format regenerate-lint typecheck test \
-  test-integration test-image verify-api-images test-api test-web ci ci-dev images
+  test-integration test-image verify-api-images test-api test-web ci ci-dev images release
 
 help:
 	@printf '%s\n' \
@@ -10,6 +10,7 @@ help:
 	  'Website development: docs/SEARCH_WEBSITE.md' \
 	  'Checks: test (no Docker), test-integration, test-image, verify-api-images, test-api, test-web, lint, typecheck, ci' \
 	  'Build the k3s images: make images' \
+	  'Promote scanned k3s images: make release RELEASE_ARGS="..."' \
 	  'Pinned offline check profiles: make ci-dev' \
 	  'PR static checks: make static (see docs/guide/development.md for setup)' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
@@ -163,6 +164,9 @@ images:
 	  RECIPE_IDENTITIES=$$(python3 -B -m search.operations.image_recipes k3s-identities); \
 	  export RECIPE_IDENTITIES; \
 	  docker buildx bake -f deploy/docker/bake.json --load k3s
+
+release:
+	@python3.13 -B -m search.operations.deployment.k3s_release $(RELEASE_ARGS)
 
 verify-api-images:
 	@bash scripts/ci/verify-api-images.sh

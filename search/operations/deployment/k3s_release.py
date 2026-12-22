@@ -1,9 +1,11 @@
 """Run the Helm release and the routed API image change as one transaction."""
 
+import argparse
 import json
 import math
 import os
 import re
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -64,6 +66,9 @@ ROLLBACK_RESTORE_SECONDS = 30
 RESERVES = ROLLBACK_RESTORE_SECONDS + ROLLBACK_READBACK_SECONDS
 ROLLBACK_SECONDS = HELM_WAIT_SECONDS + COMMAND_TIMEOUT_GRACE + 40 + RESERVES
 TRANSACTION_FLAGS = {
+    "--",
+    "--dry-run",
+    "--verify-layouts",
     "--atomic",
     "--rollback-on-failure",
     "--timeout",
@@ -517,7 +522,7 @@ class Release(SlotSync, RoutedVerification):
             )
         return _image_values(preview)
 
-    def apply(self, workloads, options):
+    def apply(self, workloads, options, *, dry_run=False):
         _check_options(options)
         for row in workloads:
             if row["kind"] == "Service" and row["metadata"]["name"] == API:
@@ -526,9 +531,22 @@ class Release(SlotSync, RoutedVerification):
         options = (*options, *self.pin_input_checksums(rendered))
         previous, live, api_patch = self.plan(rendered)
         candidate = rendered[API] if self.routed else None
-        if candidate:
+        if candidate and not dry_run:
             self.version_plan = self.read_versions(live[self.routed])
         self.plan_budget(previous, live, candidate)
+        started = time.monotonic()
+        _promote_images(workloads, dry_run=dry_run)
+        if dry_run:
+            return None
+        self.deadline += time.monotonic() - started
+        if latest := self.resume or previous:
+            current = self.status()
+            _require(
+                current["version"] == latest["version"]
+                and _status(current) == _status(latest)
+                and current["manifest"] == latest["manifest"],
+                "incumbent Helm revision changed during image promotion",
+            )
         if self.resume:
             previous = self.sync_slot(previous)
         values_policy = ("--reset-values",) if previous else ()
@@ -699,7 +717,21 @@ def _move_refresh_binding(root, fd, active, target):
         ) from error
 
 
-def _apply_release(name, namespace, refresh_root, path, options):
+def _promote_images(workloads, *, dry_run):
+    command = [sys.executable, "-B", "-m", "scripts.ci.release_promote"]
+    if dry_run:
+        command.append("--dry-run")
+    try:
+        subprocess.run(
+            command,
+            input=json.dumps(workloads).encode(),
+            check=True,
+        )
+    except subprocess.SubprocessError:
+        raise ReleaseError("scanned image promotion failed") from None
+
+
+def _apply_release(name, namespace, refresh_root, path, options, **promotion):
     workloads = read_release_workloads(Path(path), namespace)
     fields = {}
     if refresh_root:
@@ -712,14 +744,17 @@ def _apply_release(name, namespace, refresh_root, path, options):
             transaction = Release(
                 name, namespace, active["slot"], active["manifest"]
             )
-            revision = transaction.apply(workloads, options)
-            _move_refresh_binding(root, fd, active, target)
+            revision = transaction.apply(workloads, options, **promotion)
+            if revision is not None:
+                _move_refresh_binding(root, fd, active, target)
         finally:
             os.close(fd)
         fields["refresh_source_revision"] = target
     else:
         transaction = Release(name, namespace, "")
-        revision = transaction.apply(workloads, options)
+        revision = transaction.apply(workloads, options, **promotion)
+    if revision is None:
+        return
     print(f"release_revision={revision}")
     _print_receipt(
         revision=revision,
@@ -757,14 +792,27 @@ def _release_refresh_units(mode, python, config):
 
 def main():
     try:
-        args = sys.argv[1:]
+        parser = argparse.ArgumentParser(allow_abbrev=False)
+        parser.add_argument("--dry-run", action="store_true")
+        flags, args = parser.parse_known_args()
         mode = args[0] if args else ""
         if mode in {"--check-refresh-units", "--refresh-units"}:
+            _require(
+                not flags.dry_run,
+                "Promotion flags require a release render",
+            )
             _, python, config = args
             _release_refresh_units(mode, python, config)
         else:
             name, namespace, refresh_root, path, *options = args
-            _apply_release(name, namespace, refresh_root, path, options)
+            _apply_release(
+                name,
+                namespace,
+                refresh_root,
+                path,
+                options,
+                dry_run=flags.dry_run,
+            )
     except (OSError, ValueError, KeyError, TypeError) as error:
         detail = (
             str(error)

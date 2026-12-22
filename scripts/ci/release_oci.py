@@ -25,6 +25,7 @@ AMD64 = {"os": "linux", "architecture": "amd64"}
 @dataclass(frozen=True)
 class _ExportedImage:
     descriptor: dict
+    manifest: dict
     config_digest: str
     wrapped: bool
 
@@ -99,7 +100,8 @@ def index_descriptor(index, name):
     return entries[0], details
 
 
-def _inspect_export(layout):
+def inspect_export(layout):
+    """Admit the single image descriptor used for scanning and promotion."""
     index = json.loads((layout / "index.json").read_bytes())
     descriptor, details = index_descriptor(index, "index.json")
     wrapped = descriptor.get("mediaType") == OCI_INDEX
@@ -134,12 +136,12 @@ def _inspect_export(layout):
         require_amd64(blob(layout, config))
     except (KeyError, OSError, TypeError, ValueError) as error:
         raise ValueError(f"{details}. {error}") from error
-    return _ExportedImage(descriptor, config["digest"], wrapped)
+    return _ExportedImage(descriptor, manifest, config["digest"], wrapped)
 
 
 def exported_image(layout):
     """Read the manifest and config digests from a single-platform export."""
-    image = _inspect_export(layout)
+    image = inspect_export(layout)
     return image.descriptor["digest"], image.config_digest
 
 
@@ -163,30 +165,34 @@ def scan_layout(layout, image):
     return view
 
 
+def amd64_child(index):
+    (descriptor,) = (
+        entry
+        for entry in index["manifests"]
+        if entry.get("platform") == AMD64
+        and entry["mediaType"] in {OCI_MANIFEST, DOCKER_MANIFEST}
+    )
+    return valid_digest(descriptor["digest"])
+
+
 def registry_manifest(pin):
     """Resolve and verify the amd64 manifest of an immutable registry pin."""
     reference, digest = pin.rsplit("@", 1)
     with registry.image_inspections() as inspect:
         manifest = checked_json(inspect(pin, "--raw"), digest)
         if "manifests" in manifest:
-            (descriptor,) = (
-                entry
-                for entry in manifest["manifests"]
-                if entry.get("platform") == AMD64
-                and entry["mediaType"] in {OCI_MANIFEST, DOCKER_MANIFEST}
-            )
-            digest = valid_digest(descriptor["digest"])
+            digest = amd64_child(manifest)
         reference = f"{reference}@{digest}"
         config = inspect(reference, "--format", "{{json .Image}}")
     require_amd64(json.loads(config))
     return reference
 
 
-def source_binding():
+def checkout_binding(expected_revision=None):
     revision, tree = subprocess.check_output(
         ["git", "rev-parse", "HEAD", "HEAD^{tree}"], text=True, timeout=10
     ).splitlines()
-    if revision != os.environ["GITHUB_SHA"]:
+    if expected_revision is not None and revision != expected_revision:
         raise ValueError("Image scan checkout does not match GITHUB_SHA")
     if subprocess.check_output(
         ["git", "status", "--porcelain", "--untracked-files=no"], timeout=10
@@ -200,11 +206,18 @@ def source_binding():
         raise ValueError(
             "Image scan Bake definition differs from the source commit"
         )
-    workflow, _, _ = os.environ["GITHUB_WORKFLOW_REF"].partition("@")
     return {
         "source_sha": revision,
         "source_tree_sha": tree,
         "bake_sha256": sha256(bake),
+    }
+
+
+def source_binding():
+    checkout = checkout_binding(os.environ["GITHUB_SHA"])
+    workflow, _, _ = os.environ["GITHUB_WORKFLOW_REF"].partition("@")
+    return {
+        **checkout,
         "event": os.environ["GITHUB_EVENT_NAME"],
         "ref": os.environ["GITHUB_REF"],
         "workflow_path": workflow.split("/", 2)[2],
@@ -227,7 +240,7 @@ def scan_input(root, name, pin):
         if json.loads((root / "source-binding").read_bytes()) != binding:
             raise ValueError("Image scan source differs from the Bake source")
         layout = root / "oci"
-        exported = _inspect_export(layout)
+        exported = inspect_export(layout)
         manifest = exported.descriptor["digest"]
         reference = f"{scan_layout(layout, exported)}@{manifest}"
         image = {"amd64_manifest": manifest, "oci_artifact": artifact(name)}

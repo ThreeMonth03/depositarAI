@@ -968,9 +968,21 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 
 #### Release 交易與 refresh 憑證預檢
 
+Run the release on the image-store node with Python 3.13 and access to
+containerd. From the target checkout, set `K3S_IMAGE_STORE` and
+`K3S_RUNTIME_ENDPOINT`. Use `K3S_RELEASE_RUN_ID` and
+`K3S_RELEASE_RUN_ATTEMPT` with `gh` Actions read access for scanned imports.
+A built image is admitted by its target scan or its local recipe label.
+APISIX and Anubis use the target chart pins. A separately built catalog
+image uses the prepared catalog plan and its staged image identity.
+Use `K3S_CATALOG_CONFIG` and `K3S_CATALOG_PLAN` for that check.
+`make release` accepts `--dry-run` in `RELEASE_ARGS` for read-only admission.
+The receipt records each image's scan run or `none`.
+
 1. 已啟用 refresh 的站台，發行須避開每日 19:25–20:48 UTC。先停用 timer，
    確認 refresh service 已結束，再取得站台 lease 和同一 refresh root 的
-   目錄鎖，持有到發行收尾完成。以 refresh 帳號在目標 checkout 執行下列函式：
+   目錄鎖，持有到發行收尾完成。發行函式由 root 在目標 checkout 執行。
+   Refresh 站台使用同一個帳號持有 journal 與操作 user units。
    `REFRESH_PYTHON` 和 `REFRESH_CONFIG` 設為 refresh service 所用 Python 與
    設定檔的絕對路徑，第三個參數傳入設定中的 `root`。函式先比對已安裝的
    service 和 timer，內容不同的 unit 列在 `refresh_unit_drift`，附上不同的
@@ -1060,9 +1072,9 @@ k3s_release() (
   local -a slot_check=()
   shift 3 || exit 1
   if [[ -n $refresh_root ]]; then
-    python3 -B -m search.operations.deployment.k3s_release --check-refresh-units \
+    python3.13 -B -m search.operations.deployment.k3s_release --check-refresh-units \
       "$REFRESH_PYTHON" "$REFRESH_CONFIG" || exit 1
-    slot=$(python3 -B -m search.operations.deployment.k3s_preflight \
+    slot=$(python3.13 -B -m search.operations.deployment.k3s_preflight \
       --active-refresh-slot "$refresh_root") || { printf '%s\n' "$slot" >&2; exit 1; }
     slot=$(jq -er '.slot' <<<"$slot") || exit 1
     set -- "$@" --set-string "cutover.refreshSlot=$slot"
@@ -1071,9 +1083,9 @@ k3s_release() (
   render=$(mktemp) || exit 1
   trap 'rm -f -- "$render"' EXIT
   helm template "$release" deploy/k3s/chart --namespace "$namespace" "$@" >"$render" || exit 1
-  python3 -B -m search.operations.deployment.k3s_preflight --release-tls "$render" \
+  python3.13 -B -m search.operations.deployment.k3s_preflight --release-tls "$render" \
     --kubeconfig "$KUBECONFIG" --namespace "$namespace" "${slot_check[@]}" || exit 1
-  guard_image_space python3 -B -m search.operations.deployment.k3s_release \
+  guard_image_space python3.13 -B -m search.operations.deployment.k3s_release \
     "$release" "$namespace" "$refresh_root" "$render" "$@"
 )
 ```

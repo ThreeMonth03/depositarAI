@@ -374,10 +374,11 @@ def test_selected_bake_targets_verify_built_image_ids(monkeypatch, field):
     targets = ["conversation-api", "web"]
     images = {name: "sha256:" + str(i) * 64 for i, name in enumerate(targets)}
 
-    def run(command, *, check):
+    def run(command, *, check, env):
         assert command[:3] == ["docker", "buildx", "bake"]
         assert "--load" in command
         assert command[-2:] == targets
+        assert set(json.loads(env["RECIPE_IDENTITIES"])) == set(targets)
         assert check
         metadata = Path(command[command.index("--metadata-file") + 1])
         metadata.write_text(
@@ -402,13 +403,14 @@ def fake_bake(monkeypatch, records):
     """Record the Bake command, extra Bake targets and verified images."""
     calls = {"verified": []}
 
-    def run(command, *, check):
+    def run(command, *, check, env):
         assert check
         metadata = Path(command[command.index("--metadata-file") + 1])
         extra = metadata.parent / "observability.json"
         added = extra.exists() and json.loads(extra.read_text())["target"]
         calls.update(scratch=metadata.parent, command=command)
         calls["extra"] = sorted(added or {})
+        calls["labelled"] = set(json.loads(env["RECIPE_IDENTITIES"]))
         metadata.write_text(json.dumps(records))
 
     def verify(name, image):
@@ -437,12 +439,13 @@ def test_bake_requests_targets_and_the_observability_file(
     calls = fake_bake(monkeypatch, {k: {field: v} for k, v in images.items()})
     assert image_python_lock.bake(targets)
     scratch = calls["scratch"]
-    files = ["--file", image_python_lock.BAKE]
+    files = ["--file", str(image_python_lock.BAKE)]
     files += ["--file", str(scratch / "observability.json")] if extra else []
     metadata = ["--metadata-file", str(scratch / "metadata.json")]
     command = ["docker", "buildx", "bake", *files, "--load", *metadata]
     assert calls["command"] == [*command, *requested]
     assert calls["extra"] == extra
+    assert calls["labelled"] == set(selected) - set(extra)
     assert calls["verified"] == list(images.items())
     assert not scratch.exists()
 

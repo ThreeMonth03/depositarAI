@@ -43,6 +43,7 @@ VERSION = {
     "conversation_contract_version": verify.CONVERSATION_CONTRACT_VERSION,
 }
 BASELINE = {**VERSION, "revision": "d" * 40}
+RUN_GIT = subprocess.run
 
 
 def deployment(name, image, *, slot="seed", annotations=None):
@@ -104,6 +105,7 @@ def manifest(seed, slot):
 class FakeCommands:
     def __init__(self, mode, *, slot=SLOT, promoted=False, answers=()):
         self.mode = mode
+        self.slot = slot
         seed = deployment(release.API, OLD)
         self.applied = deployment(
             release.API, NEW, annotations={"fixture": "new"}
@@ -145,6 +147,8 @@ class FakeCommands:
             ] = 45
         self.routed_templates = []
         self.mutations = []
+        self.promotion = None
+        self.image_admission = None
         self.calls = []
         self.order = []
         self.api_ready = Event()
@@ -179,7 +183,16 @@ class FakeCommands:
             "manifest": manifest(seed, slot),
         }
 
-    def run(self, args, *, timeout, env, **_kwargs):
+    def run(self, args, *, timeout=None, env=None, **kwargs):
+        if args[0] == "git":
+            return RUN_GIT(args, timeout=timeout, env=env, **kwargs)
+        if args[2:4] == ["-m", "scripts.ci.release_promote"]:
+            self.promotion = (args[4:], json.loads(kwargs["input"]))
+            if self.mode == "promotion-race":
+                self.current = dict(self.current, version=7)
+            if self.image_admission:
+                self.image_admission(self.promotion[1])
+            return subprocess.CompletedProcess(args, 0)
         assert "HELM_MAX_HISTORY" not in env
         tool, _, _, *args = args
         self.calls.append((args, timeout))
@@ -211,8 +224,13 @@ class FakeCommands:
         if "--no-hooks" in args:
             return self.slot_sync(args)
         if "--dry-run=server" in args:
+            image = release._api_image(self.applied) if self.applied else NEW
             return self.status(
-                7, "pending-upgrade", NEW, self.applied, slot=self.render_slot
+                7,
+                "pending-upgrade",
+                image,
+                self.applied,
+                slot=self.render_slot,
             )
         return self.upgrade()
 
@@ -275,12 +293,13 @@ class FakeCommands:
         return True
 
     def upgrade(self):
-        self.mutations.append(("upgrade", NEW))
+        image = release._api_image(self.applied) if self.applied else NEW
+        self.mutations.append(("upgrade", image))
         if self.mode == "no-revision":
             return False
         revision = self.current["version"] + 1
         self.current = self.status(
-            revision, "pending-upgrade", NEW, self.applied
+            revision, "pending-upgrade", image, self.applied
         )
         self.live_slot = self.render_slot
         if self.applied is None:
@@ -294,7 +313,7 @@ class FakeCommands:
             return False
         failed = self.mode in {"failed", "both-fail"}
         self.current = self.status(
-            revision, "failed" if failed else "deployed", NEW, self.applied
+            revision, "failed" if failed else "deployed", image, self.applied
         )
         self.order.append("helm")
         self.helm_finished.set()
@@ -734,81 +753,151 @@ class ReleaseTests(unittest.TestCase):
         fake = FakeCommands(
             mode, slot=slot, promoted=promoted, answers=answers
         )
+        with TemporaryDirectory() as directory:
+            return self.run_at(
+                fake,
+                Path(directory),
+                options,
+                incumbent_chart=incumbent_chart,
+                binding=binding,
+            )
+
+    def run_at(
+        self,
+        fake,
+        root,
+        options=(),
+        *,
+        incumbent_chart=True,
+        binding=None,
+        revisions=(BASELINE["revision"], REVISION),
+        journal_error=None,
+    ):
+        incumbent, target = revisions
         clock = release.time.monotonic
-        if mode == "slow-endpoint":
+        if fake.mode == "slow-endpoint":
             fake.live[ROUTED]["spec"]["template"]["spec"][
                 "terminationGracePeriodSeconds"
             ] = 145
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            render = root / "rendered.yaml"
-            render.write_text(manifest(fake.applied, fake.render_slot))
-            journal = root / "refresh.json"
-            active = {
-                "slot": slot,
-                "manifest": MANIFEST,
-                "revision": BASELINE["revision"],
-            }
-            initial = (
-                {"active": active, "day": "2026-12-21"}
-                if binding is None
-                else binding
-            )
+        render = root / "rendered.yaml"
+        render.write_text(manifest(fake.applied, fake.render_slot))
+        journal = root / "refresh.json"
+        active = {
+            "slot": fake.slot,
+            "manifest": MANIFEST,
+            "revision": incumbent,
+        }
+        initial = (
+            {"active": active, "day": "2026-12-21"}
+            if binding is None
+            else binding
+        )
+        if not journal.exists():
             journal.write_text(json.dumps(initial))
             journal.chmod(0o600)
-            chart = root / "incumbent"
-            if promoted and incumbent_chart:
-                chart.mkdir()
-            out, err = StringIO(), StringIO()
-            with (
-                journal.open() as old_journal,
-                patch.object(
-                    sys,
-                    "argv",
-                    [
-                        "release",
-                        "fixture",
-                        "fixture",
-                        str(root) if slot else "",
-                        str(render),
-                        *options,
-                    ],
-                ),
-                patch.object(subprocess, "run", fake.run),
-                patch.object(
-                    release.source_identity,
-                    "require_clean_revision",
-                    return_value=REVISION,
-                ),
-                patch.object(verify, "HTTPConnection", fake.connect),
-                patch.object(
-                    verify, "read_secret", return_value="fixture-key"
-                ),
-                patch.object(
-                    release.time,
-                    "monotonic",
-                    side_effect=lambda: clock() + fake.clock_offset,
-                ),
-                patch.dict(
-                    os.environ,
-                    {
-                        "K3S_RELEASE_REVISION": REVISION,
-                        "K3S_INCUMBENT_REVISION": BASELINE["revision"],
-                        "API_KEY_FILE": "/example/key",
-                        "K3S_INCUMBENT_CHART": str(chart),
-                        "HELM_MAX_HISTORY": "1",
-                    },
-                ),
-                redirect_stdout(out),
-                redirect_stderr(err),
-            ):
-                code = release.main()
-                fake.binding = json.loads(journal.read_text())
-                fake.binding_replaced = (
-                    os.fstat(old_journal.fileno()).st_ino
-                    != journal.stat().st_ino
-                )
+        chart = root / "incumbent"
+        if (
+            incumbent_chart
+            and fake.previous["config"]["cutover"]["refreshSlot"]
+            == FORMER_SLOT
+        ):
+            chart.mkdir()
+        out, err = StringIO(), StringIO()
+        with (
+            journal.open() as old_journal,
+            patch.object(
+                sys,
+                "argv",
+                [
+                    "release",
+                    "fixture",
+                    "fixture",
+                    str(root) if fake.slot else "",
+                    str(render),
+                    *options,
+                ],
+            ),
+            patch.object(subprocess, "run", fake.run),
+            patch.object(
+                release.source_identity,
+                "require_clean_revision",
+                return_value=target,
+            ),
+            patch.object(
+                release.private_io,
+                "write_json",
+                wraps=release.private_io.write_json,
+                side_effect=journal_error,
+            ),
+            patch.object(verify, "HTTPConnection", fake.connect),
+            patch.object(verify, "read_secret", return_value="fixture-key"),
+            patch.object(
+                release.time,
+                "monotonic",
+                side_effect=lambda: clock() + fake.clock_offset,
+            ),
+            patch.dict(
+                os.environ,
+                {
+                    "K3S_RELEASE_REVISION": target,
+                    "K3S_INCUMBENT_REVISION": incumbent,
+                    "API_KEY_FILE": "/example/key",
+                    "K3S_INCUMBENT_CHART": str(chart),
+                    "HELM_MAX_HISTORY": "1",
+                },
+            ),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = release.main()
+            fake.binding = json.loads(journal.read_text())
+            fake.binding_replaced = (
+                os.fstat(old_journal.fileno()).st_ino != journal.stat().st_ino
+            )
         return fake, code, out.getvalue(), err.getvalue()
+
+    def test_dry_run_positions_forward_flags_without_mutations(self):
+        flags = ("--dry-run",)
+        fake, code, out, err = self.run_release("helm-first", options=flags)
+        self.assertEqual(0, code, err)
+        self.assertIsNotNone(fake.promotion)
+        sent, desired = fake.promotion
+        self.assertEqual(list(flags), sent)
+        self.assertIn(fake.applied, desired)
+        self.assertEqual([], fake.mutations)
+        self.assertFalse(fake.binding_replaced)
+        self.assertNotIn("release_revision=", out)
+
+    def test_leading_dry_run_is_parsed(self):
+        args = [
+            "release",
+            "--dry-run",
+            "fixture",
+            "fixture",
+            "",
+            "render.yaml",
+        ]
+        with (
+            patch.object(sys, "argv", args),
+            patch.object(release, "_apply_release") as apply,
+        ):
+            self.assertEqual(0, release.main())
+        apply.assert_called_once_with(
+            "fixture",
+            "fixture",
+            "",
+            "render.yaml",
+            [],
+            dry_run=True,
+        )
+
+    def test_helm_revision_is_rechecked_after_promotion(self):
+        fake, code, _, err = self.run_release("promotion-race")
+        self.assertIsNotNone(fake.promotion)
+        self.assertEqual(1, code)
+        self.assertIn("incumbent Helm revision changed", err)
+        self.assertEqual([], fake.mutations)
+        self.assertFalse(fake.binding_replaced)
 
     def test_release_moves_binding_and_retry_keeps_the_same_file(self):
         fake, code, out, err = self.run_release("helm-first")

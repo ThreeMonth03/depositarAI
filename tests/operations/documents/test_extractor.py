@@ -132,7 +132,14 @@ class FakeDocker:
         assert json.loads((Path(argv[4]) / "config.json").read_text()) == {
             "auths": {}
         }
-        assert set(environment) == {"PATH", "LANG", "LC_ALL"}
+        allowed = {"PATH", "LANG", "LC_ALL"}
+        if argv[5:7] == ["buildx", "bake"]:
+            allowed.add("RECIPE_IDENTITIES")
+            [label] = json.loads(environment["RECIPE_IDENTITIES"]).values()
+            assert len(label) == 64 and all(
+                c in "0123456789abcdef" for c in label
+            )
+        assert set(environment) == allowed
 
 
 class ReportContractTests(unittest.TestCase):

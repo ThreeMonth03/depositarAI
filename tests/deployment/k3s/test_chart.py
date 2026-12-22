@@ -2659,6 +2659,30 @@ class CutoverChartTests(unittest.TestCase):
                 },
             )
 
+    def test_conversation_pin_changes_only_its_pod_template(self):
+        pin = "depositar-search-conversation@sha256:" + "e" * 64
+        stale = "images.public-entry=apache/apisix@sha256:" + "f" * 64
+
+        def templates(manifest):
+            return {
+                (row["kind"], row["metadata"]["name"]): row["spec"]["template"]
+                for row in yaml.safe_load_all(manifest)
+                if "template" in row.get("spec", {})
+            }
+
+        base = templates(self.render_office())
+        changed = templates(
+            self.render_office(
+                "--set-string",
+                f"images.conversation-api={pin},{stale}",
+            )
+        )
+        self.assertEqual(base.keys(), changed.keys())
+        self.assertEqual(
+            {("Deployment", "conversation-api")},
+            {key for key in base if base[key] != changed[key]},
+        )
+
     def test_office_and_edge_input_checksums_roll_only_the_consumer(self):
         def deployments(manifest):
             return k3s_release._deployments(
