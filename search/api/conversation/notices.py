@@ -15,6 +15,7 @@ from .file_grounding import (
     stated_formats,
 )
 from .notice_codes import NoticeText, coded
+from .public_replies import MESSAGES
 
 DIRECTION_CONDITION = "地區篩選"
 DISTANCE_CONDITION = "附近或距離篩選"
@@ -183,6 +184,18 @@ def omitted_notice(values, explanation=None):
         + _OMISSION_EXPLANATIONS.get(explanation or "", ""),
         labels=list(omission_labels(values)),
         **({"explanation": explanation} if explanation else {}),
+    )
+
+
+def excluded_places_notice(names):
+    """Name the places that the search cannot leave out, and say so."""
+    if not names:
+        return ""
+    labels = [f"排除 {name}" for name in names]
+    return coded(
+        "place_exclusion_unapplied",
+        omitted_notice(labels) + MESSAGES["place_exclusion_unapplied"],
+        labels=list(omission_labels(labels)),
     )
 
 

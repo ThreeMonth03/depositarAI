@@ -194,7 +194,6 @@ def test_refinement_changes_only_the_named_field(query, roles, change):
         ("2018年以後、2012年以前", ["include"] * 2, "2018年、2012年"),
         # The state has no such form.
         ("2006年", ["exclude"], "排除 2006年"),
-        ("花蓮", ["exclude"], "排除 花蓮"),
         ("2011 和 2016", ["include", "include"], "2011、2016"),
         ("2012年以後", ["include"], "2012年"),
         ("CSV 更好", ["unsure"], "CSV"),
@@ -235,6 +234,16 @@ def test_other_roles_keep_the_search_and_name_the_condition(
     assert applied.state == SearchState.model_validate(IBIS)
     assert applied.notices == (f"未套用的條件：{omitted}。",)
     assert set(applied.placed.values()) == {"notice"}
+
+
+def test_excluded_places_share_a_notice_that_explains_the_limit():
+    roles = ["exclude", "exclude", "include"]
+    applied = run("不要花蓮，不要宜蘭，SPSS 檔", roles, state=IBIS)
+    assert applied.state == SearchState.model_validate(IBIS)
+    omitted, excluded = applied.notices
+    assert omitted == "未套用的條件：SPSS。"
+    assert excluded.startswith("未套用的條件：排除 花蓮、排除 宜蘭。目前不")
+    assert excluded.items[0]["code"] == "place_exclusion_unapplied"
 
 
 @pytest.mark.parametrize(

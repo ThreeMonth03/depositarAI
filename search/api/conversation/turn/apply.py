@@ -18,7 +18,11 @@ from .. import cues
 from ..calendar_masking import QUOTED_TITLE
 from ..calendar_ranges import open_bound_parts
 from ..file_grounding import _FORMAT_DESCRIPTION, _FORMAT_SCOPE
-from ..notices import ambiguous_place_notice, omitted_notice
+from ..notices import (
+    ambiguous_place_notice,
+    excluded_places_notice,
+    omitted_notice,
+)
 from ..places import _nearest_as_nearby, resolve_area, supported_anchor
 from ..public_replies import MESSAGES
 from ..wire_types import PLACE_FIELDS, LunarTime, SearchState
@@ -156,17 +160,18 @@ def _applied(state, slots, roles, kept, *notices):
         for key, mention in slots.items()
         if kept.get(key, "text") == "text"
     }
-    omitted = []
+    omitted, places = [], []
     for key, mention in left.items():
         excluded = "exclude" in {mention.cue, roles.get(key)}
         if mention.field == "place" and len(mention.values) > 1:
             codes = [value.partition(":")[2] for value in mention.values]
             notices = (*notices, ambiguous_place_notice(mention.text, codes))
+        elif mention.field == "place" and excluded:
+            places.append(mention.text)
         else:
             omitted.append(("排除 " if excluded else "") + mention.text)
-    if omitted:
-        notices = (*notices, omitted_notice(omitted))
-    return Applied(state, notices, placed)
+    named = omitted_notice(omitted), excluded_places_notice(places)
+    return Applied(state, (*notices, *filter(None, named)), placed)
 
 
 def _loose_places(slots, settled, edited):

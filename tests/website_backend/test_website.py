@@ -3221,7 +3221,8 @@ class TransportTests(unittest.TestCase):
         )
         self.assertEqual(
             [
-                "未套用的條件：排除 台北市。",
+                "未套用的條件：排除 台北市。"
+                + MESSAGES["place_exclusion_unapplied"],
                 "未套用的條件：偏好測站資料。"
                 + MESSAGES["preference_unapplied"],
                 MESSAGES["value_not_answered"],
