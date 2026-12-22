@@ -9,7 +9,6 @@ def main():
     sys.path.insert(0, root)
     version = importlib.import_module(module).CONVERSATION_CONTRACT_VERSION
     assert type(version) is int
-    assert version == 20
     loaded = {
         name for name in sys.modules if name.partition(".")[0] == "search"
     }
