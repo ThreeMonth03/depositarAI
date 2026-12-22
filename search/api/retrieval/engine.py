@@ -804,7 +804,7 @@ class RetrievalEngine:
         )
 
     def _cached_scores(self, keys, reuse):
-        scores = [None] * len(keys)  # type: list
+        scores: list = [None] * len(keys)
         versions = set()
         if reuse and self.reranker_scores is True:
             for i, key in enumerate(keys):
