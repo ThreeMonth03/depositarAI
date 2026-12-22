@@ -6,9 +6,13 @@ from collections import deque
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.api.conversation import engine, worker
 from search.tests.conversation_test_support import with_slot_reply
 from search.tests.fixtures import IDS, ConversationHTTPFixture, browse_bundle
+
+pytestmark = pytest.mark.image
 
 
 class CapturedPlanHTTPTests(unittest.TestCase):

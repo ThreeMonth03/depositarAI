@@ -11,6 +11,8 @@ from hashlib import sha256
 from ipaddress import IPv4Address, IPv6Address, ip_network
 from pathlib import Path
 
+from search.operations.shared.paths import repository_root
+
 PRIVATE_NETWORKS = tuple(
     ip_network(network)
     for network in (
@@ -66,8 +68,7 @@ REVIEWABLE = {"private_ipv4", "email", "host_port"}
 HUNK = re.compile(rb"@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@")
 
 REVIEWED_PATH = (
-    Path(__file__).resolve().parents[2]
-    / ".github/security/public-text-reviewed.json"
+    repository_root() / ".github/security/public-text-reviewed.json"
 )
 Reviewed = set[tuple[str, str, str]]
 

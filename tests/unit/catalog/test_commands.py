@@ -9,9 +9,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from search.operations.catalog import commands
+import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
+from search.operations.catalog import commands
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.unit
+
+ROOT = repository_root()
 
 
 class CatalogCommandTests(unittest.TestCase):

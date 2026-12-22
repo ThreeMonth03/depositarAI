@@ -19,6 +19,7 @@ from search.operations.deployment.public_entry.policy import (
     EntryQuotas,
     normalize_trusted_proxies,
 )
+from search.operations.shared.paths import repository_root
 
 ORIGIN = "https://depositarai.test"
 CPU_ORIGIN = f"{ORIGIN}:30443"
@@ -153,7 +154,7 @@ def _office_listener(nginx, networks):
 
 def _fixture_session_start():
     template = (
-        Path(__file__).resolve().parents[3]
+        repository_root()
         / "deploy/config/session-redis/fixture-bootstrap.sh.template"
     ).read_text(encoding="utf-8")
     bootstrap = (

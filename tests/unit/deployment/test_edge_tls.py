@@ -14,10 +14,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.deployment import edge_tls_cli, edge_tls_ssh
 from search.operations.deployment import edge_tls_config as edge
 from search.operations.deployment import office_edge_config as vm
+from search.operations.shared.paths import repository_root
 from tests.support.public_entry_images import WEB_COMMAND
+
+pytestmark = pytest.mark.integration
 
 
 class EdgeTransportTests(unittest.TestCase):
@@ -349,9 +354,7 @@ class EdgeTransportTests(unittest.TestCase):
 
 class VmRunbookTests(unittest.TestCase):
     def test_vm_deployments_share_retention_gate(self):
-        handbook = (
-            Path(__file__).resolve().parents[3] / "docs/guide/operations.md"
-        ).read_text()
+        handbook = (repository_root() / "docs/guide/operations.md").read_text()
 
         def blocks(anchor, next_anchor):
             section = handbook.split(f'id="{anchor}"', 1)[1]

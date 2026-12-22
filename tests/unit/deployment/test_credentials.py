@@ -10,11 +10,15 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.config import GPUConfig, ProductConfig
 from search.operations.deployment import credentials
 from search.operations.shared import private_io
 from search.operations.state import locked_state
 from search.secrets import read_secret
+
+pytestmark = pytest.mark.integration
 
 REVISION = "a" * 40
 

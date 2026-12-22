@@ -1,15 +1,15 @@
 """Exercise workflow completion events and rolling Issue updates offline."""
 
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
 
 from scripts.ci import main_alert, main_workflows
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
-WORKFLOWS = Path(__file__).resolve().parents[3] / ".github/workflows"
+WORKFLOWS = repository_root() / ".github/workflows"
 NAME = "Container image security"
 TITLE = f"Main is failing · {NAME}"
 URL = "https://example.test/actions/runs/10"

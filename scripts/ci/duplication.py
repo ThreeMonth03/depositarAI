@@ -22,7 +22,11 @@ MIN_TOKENS = 50
 MIN_LINES = 8
 TEST_MIN_TOKENS = 100
 TEST_MIN_LINES = 16
-TEST_ROOTS = ("tests", "web/acceptance", "web/src", "web/tests")
+SOURCE_CODE_ROOTS = ("search", "scripts")
+YAML_SOURCE_ROOTS = (".github", "deploy")
+WEB_SOURCE_ROOT = "web/src"
+SOURCE_ROOTS = (*SOURCE_CODE_ROOTS, *YAML_SOURCE_ROOTS, WEB_SOURCE_ROOT)
+TEST_ROOTS = ("tests", "web/acceptance", "web/tests")
 SHELL_SUFFIXES = {".sh", ".bash"}
 WEB_TEST_SUFFIXES = {".ts", ".tsx"}
 SOURCE_SUFFIXES = SHELL_SUFFIXES | WEB_TEST_SUFFIXES | {".py", ".js", ".jsx"}
@@ -67,11 +71,8 @@ def is_dockerfile_variant(path: Path) -> bool:
 
 def is_added_source(path: Path) -> bool:
     return (
-        (
-            path.parts[0] in {".github", "deploy"}
-            and path.suffix in YAML_SUFFIXES
-        )
-        or (path.is_relative_to("web/src") and path.suffix == ".css")
+        (path.parts[0] in YAML_SOURCE_ROOTS and path.suffix in YAML_SUFFIXES)
+        or (path.is_relative_to(WEB_SOURCE_ROOT) and path.suffix == ".css")
         or path.name == "Dockerfile"
         or path.suffix.lower() == ".dockerfile"
         or is_dockerfile_variant(path)
@@ -91,8 +92,8 @@ def is_source(path: Path) -> bool:
     if path.is_relative_to("deploy"):
         return path.suffix in SHELL_SUFFIXES
     return path.suffix in SOURCE_SUFFIXES and (
-        path.parts[0] in {"search", "scripts"}
-        or path.is_relative_to("web/src")
+        path.parts[0] in SOURCE_CODE_ROOTS
+        or path.is_relative_to(WEB_SOURCE_ROOT)
     )
 
 
@@ -242,22 +243,43 @@ def scan_scope(
     return reports, occurrences
 
 
-def scan(repo: Path, revision: str) -> tuple[list[dict], set[Occurrence]]:
+def validate_roots(paths: set[str], roots: tuple[str, ...]) -> None:
+    missing = [
+        root
+        for root in roots
+        if not any(path.startswith(root + "/") for path in paths)
+    ]
+    if missing:
+        raise ValueError(
+            f"No tracked duplication source in: {', '.join(missing)}"
+        )
+
+
+def scan(
+    repo: Path, revision: str, *, require_roots: bool = False
+) -> tuple[list[dict], set[Occurrence]]:
     with TemporaryDirectory(prefix="duplication-") as temporary:
         root = Path(temporary)
         source = root / "source"
         tests = root / "tests"
+        source_paths = snapshot(repo, revision, source, (), is_source)
+        # Source scanning already validates web/src. Co-located tests are
+        # eligible when present, even when this checkout has none there.
+        test_paths = snapshot(
+            repo,
+            revision,
+            tests,
+            (*TEST_ROOTS, WEB_SOURCE_ROOT),
+            is_test_source,
+        )
+        if require_roots:
+            validate_roots(source_paths, SOURCE_ROOTS)
+            validate_roots(test_paths, TEST_ROOTS)
         reports, occurrences = scan_scope(
-            source,
-            snapshot(repo, revision, source, (), is_source),
-            MIN_TOKENS,
-            MIN_LINES,
+            source, source_paths, MIN_TOKENS, MIN_LINES
         )
         test_reports, test_occurrences = scan_scope(
-            tests,
-            snapshot(repo, revision, tests, TEST_ROOTS, is_test_source),
-            TEST_MIN_TOKENS,
-            TEST_MIN_LINES,
+            tests, test_paths, TEST_MIN_TOKENS, TEST_MIN_LINES
         )
     return reports + test_reports, occurrences | test_occurrences
 
@@ -391,7 +413,7 @@ def base_occurrences(
 
 def check(repo: Path, base: str, *, prune: bool) -> int:
     base = git(repo, "merge-base", "--", base, "HEAD").decode().strip()
-    _, head = scan(repo, "HEAD")
+    _, head = scan(repo, "HEAD", require_roots=True)
     head_counts = Counter(clone.key for clone in head)
     touched = touched_occurrences(repo, f"{base}...HEAD", head)
     file = repo / BASELINE
@@ -426,7 +448,10 @@ def main() -> int:
     args = parser.parse_args()
     try:
         return check(Path.cwd(), args.base, prune=args.prune)
-    except (OSError, subprocess.CalledProcessError, ValueError, KeyError):
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
+    except (OSError, subprocess.CalledProcessError, KeyError):
         print(
             "Could not read Git, the duplication baseline, or jscpd output.",
             file=sys.stderr,

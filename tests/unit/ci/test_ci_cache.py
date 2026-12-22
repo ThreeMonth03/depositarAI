@@ -7,6 +7,8 @@ import pytest
 
 from scripts.ci import ci_cache, ci_image
 
+pytestmark = pytest.mark.integration
+
 
 def key(number):
     return f"{number:012x}" + "a" * 52 + "-" + "b" * 64 + "-" + "c" * 64

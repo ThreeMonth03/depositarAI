@@ -7,8 +7,12 @@ from functools import partial
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from search.operations.deployment.gpu import collect as gpu_collect
 from search.operations.deployment.gpu import contract as gpu_contract
+
+pytestmark = pytest.mark.integration
 
 
 class MetadataCollectionTests(unittest.TestCase):

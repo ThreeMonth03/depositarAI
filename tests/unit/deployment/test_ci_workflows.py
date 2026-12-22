@@ -14,12 +14,16 @@ from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import yaml
 
 from scripts.ci import ci_image_scope, registry
+from search.operations.shared.paths import repository_root
 from tests.support.ci_workflow import workflow_program
 
-ROOT = Path(__file__).resolve().parents[3]
+pytestmark = pytest.mark.integration
+
+ROOT = repository_root()
 WORKFLOWS = ROOT / ".github/workflows"
 PR_ACTIVITY_TYPES = ("opened", "synchronize", "reopened", "ready_for_review")
 DRAFT_GATE = "github.event.pull_request.draft != true"

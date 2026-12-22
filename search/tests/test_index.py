@@ -43,7 +43,7 @@ from search.tests.language_fixture import language_bundle, language_report
 from search.tests.sealed_catalog_fixture import evaluate
 from search.transport.http import HTTPResponse
 
-pytestmark = pytest.mark.host_search
+pytestmark = [pytest.mark.image, pytest.mark.host_search]
 
 INDEX = "fess.20260917120000"
 

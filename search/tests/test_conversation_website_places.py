@@ -6,6 +6,8 @@ from search.tests import web_fixture
 from search.tests.asgi_client import ASGITestClient
 from search.tests.fixtures import KEY
 
+pytestmark = pytest.mark.image
+
 
 @pytest.fixture
 def website_turn(monkeypatch, tmp_path):

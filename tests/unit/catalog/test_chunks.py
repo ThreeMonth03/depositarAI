@@ -5,7 +5,11 @@ from __future__ import annotations
 import copy
 import unittest
 
+import pytest
+
 from search.operations.catalog import chunks
+
+pytestmark = pytest.mark.unit
 
 
 def vector():

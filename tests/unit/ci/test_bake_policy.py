@@ -5,8 +5,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from scripts.ci import bake_policy, ci_image
 from search.operations import image_recipes
+
+pytestmark = pytest.mark.integration
 
 
 class BakePolicyTest(unittest.TestCase):

@@ -4,6 +4,8 @@ import unittest
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 
 class Probe(unittest.TestCase):
     def test_pass(self):

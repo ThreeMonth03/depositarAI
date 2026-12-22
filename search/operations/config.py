@@ -22,11 +22,11 @@ from search.operations.shared.config_file import (
 )
 from search.operations.shared.config_file import root_path as _root_path
 from search.operations.shared.gpu_identity import GPU_UUID
-from search.operations.shared.paths import paths_overlap
+from search.operations.shared.paths import paths_overlap, repository_root
 from search.serialization import canonical_json
 from search.transport.concurrency import CONCURRENCY_FIELD, AIConcurrency
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = repository_root()
 DEFAULT_SESSION_PROJECT = "depositar-search-sessions"
 _LOCAL_FILESYSTEMS = frozenset(
     {"bcachefs", "btrfs", "ext2", "ext3", "ext4", "f2fs", "xfs", "zfs"}

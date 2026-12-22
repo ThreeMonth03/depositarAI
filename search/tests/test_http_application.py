@@ -21,7 +21,7 @@ from search.http.body import bounded_body, replay_body
 from search.http.responses import json_response
 from search.http.views import APIView
 
-pytestmark = pytest.mark.web_common
+pytestmark = [pytest.mark.image, pytest.mark.web_common]
 
 
 def http_scope():

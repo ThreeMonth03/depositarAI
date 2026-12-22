@@ -4,12 +4,21 @@ import ast
 import re
 import shlex
 import subprocess
+import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parents[4]
+from search.operations.shared.paths import repository_root
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
+
+ROOT = repository_root()
 HANDBOOK = ROOT / "docs/guide/operations.md"
 # Map any approved direct operator command's repository path to its rationale.
 # The release transaction's guarded restoration uses saved annotations.

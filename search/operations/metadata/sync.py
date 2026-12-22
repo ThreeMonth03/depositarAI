@@ -46,7 +46,7 @@ from search.catalog.bundle import (
     CatalogBundle,
 )
 from search.operations.metadata import source, storage
-from search.operations.shared import private_io
+from search.operations.shared import paths, private_io
 
 MAX_RUNS = 128
 CONSISTENCY_RETRY_DELAYS = ((120, 150), (240, 270))
@@ -74,7 +74,7 @@ MAX_TTL_SECONDS = 7 * 86400
 ONLINE_CONSISTENCY = frozenset(
     {"two_matching_full_scans", "two_reconciled_full_scans"}
 )
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = paths.repository_root()
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 MARKER = {
     "schema_version": 1,

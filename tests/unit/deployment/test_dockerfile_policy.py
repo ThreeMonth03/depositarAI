@@ -1,6 +1,7 @@
 """Check repository Dockerfile ownership and Dependabot coverage."""
 
 import subprocess
+import sys
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -9,8 +10,15 @@ import yaml
 
 from scripts.ci import dockerfile_style
 from search.operations.dockerfile import Instruction, instructions
+from search.operations.shared.paths import repository_root
 
-ROOT = Path(__file__).resolve().parents[3]
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.integration
+
+ROOT = repository_root()
 
 FROZEN_DOCKERFILE = Path("deploy/docker/opensearch/Dockerfile")  # #910
 # Frozen catalog files (#910), independently pinned runtimes and historical

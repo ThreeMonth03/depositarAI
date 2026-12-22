@@ -5,7 +5,11 @@ from contextlib import redirect_stdout
 from datetime import date
 from io import StringIO
 
+import pytest
+
 from scripts.ci import python_audit
+
+pytestmark = pytest.mark.integration
 
 TODAY = date(2026, 12, 17)
 ADVISORY = "PYSEC-2099-123"

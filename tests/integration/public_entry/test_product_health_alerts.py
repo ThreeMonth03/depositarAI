@@ -1,6 +1,7 @@
 """Exercise the mounted product health rules and their metric inputs."""
 
 import importlib.util
+import sys
 import unittest
 from base64 import b64encode
 from pathlib import Path
@@ -19,6 +20,12 @@ from tests.unit.deployment.observability.test_chart import (
     render,
     workload,
 )
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.integration
 
 SPEC = importlib.util.spec_from_file_location(
     "product_health", CHART / "files/product-health.py"

@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
+
 from search.operations.catalog import (
     commands,
     execution,
@@ -18,6 +20,8 @@ from search.operations.catalog import (
 )
 from tests.unit.catalog import volume_fixtures
 from tests.unit.catalog.volume_fixtures import IMAGE, CatalogVolumeFixture
+
+pytestmark = pytest.mark.unit
 
 
 class CatalogVolumeTests(unittest.TestCase):

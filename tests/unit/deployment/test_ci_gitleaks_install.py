@@ -6,9 +6,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.ci.tool_policy import MANIFEST, read_manifest
+import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
+from scripts.ci.tool_policy import MANIFEST, read_manifest
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.integration
+
+ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/install-gitleaks.sh"
 PINS = read_manifest((ROOT / MANIFEST).read_text())
 

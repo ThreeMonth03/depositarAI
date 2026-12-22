@@ -74,7 +74,13 @@ def toml_debt_keys(name: str, value: dict) -> Iterator[tuple[str, str, int]]:
     elif name == "ruff":
         lint = value["lint"]
         require(
-            set(lint) <= {"select", "ignore", "mccabe", "per-file-ignores"},
+            set(lint)
+            <= {"select", "ignore", "mccabe", "per-file-ignores", "isort"},
+            "register new Ruff exclusion fields",
+        )
+        # Import-root names change sort order but suppress nothing.
+        require(
+            set(lint.get("isort", {})) <= {"known-first-party"},
             "register new Ruff exclusion fields",
         )
         for rule in lint.get("ignore", []):

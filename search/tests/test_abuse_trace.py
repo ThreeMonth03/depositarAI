@@ -21,6 +21,7 @@ from threading import Event
 from unittest.mock import Mock, patch
 
 import httpx
+import pytest
 from django.core.exceptions import BadRequest, PermissionDenied
 from django.http import Http404
 from uvicorn import Config, Server
@@ -38,6 +39,8 @@ from search.tests.fixtures import IDS, KEY, ConversationFixture
 from search.tests.web_support import ORIGIN, SETTINGS
 from search.web.app import create_app as website
 from search.web.sessions import SessionError, Sessions
+
+pytestmark = pytest.mark.image
 
 IP = "192.0.2.37"
 NETWORK = "192.0.2.0/24"

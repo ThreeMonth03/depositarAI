@@ -9,6 +9,8 @@ from search.operations.deployment.public_entry.profile import (
     PublicEntryError,
 )
 
+pytestmark = pytest.mark.integration
+
 
 def test_publishing_subnet_requires_configured_networks():
     config = PublicEntryConfig(

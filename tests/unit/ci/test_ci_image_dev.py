@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from contextlib import nullcontext
 from pathlib import Path
+from runpy import run_path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
@@ -20,9 +21,10 @@ from scripts.ci import (
     ci_image_scope,
     ci_job,
 )
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 def git(checkout, *args):
@@ -145,6 +147,21 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         assert stage not in local
 
 
+@pytest.fixture(scope="module")
+def scope_paths():
+    selector = run_path(str(ROOT / "scripts/ci/changed-scope.py"))
+    tracked = git(ROOT, "ls-files", "-z").split("\0")
+    return {
+        next(
+            path
+            for path in tracked
+            if selector["_matches_scope"]([path], (pattern,))
+        )
+        for patterns in selector["PATH_SCOPES"].values()
+        for pattern in patterns
+    }
+
+
 @pytest.mark.parametrize(
     ("workflow", "event", "path", "expected"),
     [
@@ -164,9 +181,16 @@ def test_selected_lanes(checkout, monkeypatch, path, website, scans, extra):
         ("observability-offline", "workflow_dispatch", "README.md", "true"),
     ],
 )
-def test_workflow_scope_step(checkout, workflow, event, path, expected):
+def test_workflow_scope_step(
+    checkout, scope_paths, workflow, event, path, expected
+):
     job = "build" if workflow == "docs" else workflow
-    root, base = checkout
+    root, _ = checkout
+    for location in scope_paths:
+        destination = root / location
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.touch()
+    base = commit(root)
     changed = root / path
     changed.parent.mkdir(parents=True, exist_ok=True)
     changed.touch()

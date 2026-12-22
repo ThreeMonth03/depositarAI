@@ -3,7 +3,11 @@
 import copy
 import unittest
 
+import pytest
+
 from search.operations.deployment import process_identity
+
+pytestmark = pytest.mark.integration
 
 ROLES = (
     "scope-model",

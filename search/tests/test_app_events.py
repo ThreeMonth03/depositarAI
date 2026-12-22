@@ -10,6 +10,8 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.api.retrieval.schemas import CatalogCondition, Conditions
 from search.api.shared.schemas import Feedback
 from search.http.abuse import (
@@ -30,6 +32,8 @@ from search.tests.fixtures import KEY, ConversationHTTPFixture
 from search.tests.web_support import ORIGIN, SETTINGS
 from search.web.app import create_app
 from search.web.upstream import Upstream
+
+pytestmark = pytest.mark.image
 
 QUESTION = "  氣候資料  fixture@example.test  "
 SESSION_ID = "a" * 64

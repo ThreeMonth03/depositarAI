@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from search.operations.shared.paths import repository_root
 from search.secrets import read_secret
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_search]
@@ -30,7 +31,7 @@ class SecretTests(unittest.TestCase):
     def test_fifo_without_a_writer_is_rejected_without_blocking(self):
         fifo = self.root / "fifo"
         os.mkfifo(fifo, 0o600)
-        source = Path(__file__).resolve().parents[2]
+        source = repository_root()
         probe = source / "search/tests/fixtures/reject_secret_fifo.py"
         result = subprocess.run(
             [

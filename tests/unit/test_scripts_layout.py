@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import tomllib
 
+from search.operations.shared.paths import repository_root
+
 pytestmark = pytest.mark.unit
 
 BASELINE = Path(__file__).with_name("scripts_layout.toml")
@@ -86,7 +88,7 @@ def _violations(
 def test_scripts_layout():
     with BASELINE.open("rb") as baseline:
         limits = tomllib.load(baseline)
-    failures = _violations(Path(__file__).resolve().parents[2], **limits)
+    failures = _violations(repository_root(), **limits)
     assert not failures, "\n".join(failures)
 
 

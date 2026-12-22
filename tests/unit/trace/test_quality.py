@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from search.catalog.bundle import CatalogBundle
 from search.catalog.errors import BundleError
 from search.quality.evaluator import evaluate
@@ -22,6 +24,8 @@ from .fixtures import (
     plan,
     sealed_bundle,
 )
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common, pytest.mark.web_trace]
 
 PDF = {"mode": "any", "include": ["PDF"], "exclude": []}
 

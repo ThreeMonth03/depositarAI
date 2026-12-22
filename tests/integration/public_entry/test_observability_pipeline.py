@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import time
 import unittest
@@ -37,6 +38,12 @@ from tests.unit.deployment.observability.test_chart import (
     command,
     render,
 )
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 PROMTOOL = shutil.which("promtool")
 EDGE_TOTALS = {

@@ -8,12 +8,16 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 
+import pytest
+
 from search.operations.jobs import execution, profiles, queue
 from search.operations.jobs.pueue import JobError
 from search.operations.shared import private_io
 from search.quality.contract import plan_digest
 from tests.unit.quality.fixtures import capture, turn
 from tests.unit.quality.test_batches import encoded, make_record, rewrite
+
+pytestmark = pytest.mark.integration
 
 
 class ExecutionTests(unittest.TestCase):

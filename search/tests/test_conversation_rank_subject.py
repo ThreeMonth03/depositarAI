@@ -20,6 +20,8 @@ from search.planning.conditions import REGION_ALIASES
 from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
 from search.tests.fixtures import KEY, PLAN, report
 
+pytestmark = pytest.mark.image
+
 TAIPEI_CODE = "63000"
 TAIPEI = f"prefer:{TAIPEI_CODE}"
 TAIPEI_FILTER = f"county:{TAIPEI_CODE}"

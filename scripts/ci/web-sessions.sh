@@ -18,7 +18,6 @@ session_unittest() {
 
 run_shared_sessions() {
   local project_dir=$1
-  local restart_tests=search.tests.test_shared_sessions.SharedSessionsTests
   local -a checkpoint_options
   session_fixture="$(mktemp -d "${TMPDIR:-/tmp}/depositar-codex-sessions-ci.XXXXXX")"
   session_project="depositar-codex-sessions-ci-$$-${session_fixture##*.}"
@@ -35,9 +34,11 @@ run_shared_sessions() {
     --mount "type=bind,src=$session_fixture/checkpoint,dst=/checkpoint"
   )
   session_unittest "$project_dir" "${checkpoint_options[@]}" depositar-search-web:ci \
-    python -B /app/unittest_proof.py session-checkpoint-write "$restart_tests.test_write_restart_checkpoint" -v
+    python -B /app/unittest_proof.py session-checkpoint-write \
+    search.tests.test_shared_sessions.SharedSessionsTests.test_write_restart_checkpoint -v
   "${store_compose[@]}" restart --timeout 10 session-redis
   "${store_compose[@]}" up --detach --no-recreate --no-build --pull never --wait --wait-timeout 60
   session_unittest "$project_dir" "${checkpoint_options[@]}" depositar-search-web:ci \
-    python -B /app/unittest_proof.py session-checkpoint-read "$restart_tests.test_read_restart_checkpoint" -v
+    python -B /app/unittest_proof.py session-checkpoint-read \
+    search.tests.test_shared_sessions.SharedSessionsTests.test_read_restart_checkpoint -v
 }

@@ -13,6 +13,9 @@ import pytest
 from scripts.ci import coverage_gate as gate
 from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.integration
 
 TODAY = date(2026, 12, 19)
 PATH = "search/live.py"
@@ -47,6 +50,25 @@ def test_summary_and_status(
     assert gate.main() == status
     assert f"Changed-line coverage: **{shown}**" in summary.read_text()
     assert "Total line coverage: **75%**" in summary.read_text()
+
+
+def test_gate_rejects_include_without_matching_file(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    Path("scripts/ci").mkdir(parents=True)
+    Path("scripts/ci/live.py").touch()
+    Path("search/empty.py").mkdir(parents=True)
+    monkeypatch.setattr(
+        gate.sys, "argv", ["gate", str(tmp_path), "base", "75", "--local"]
+    )
+    assert gate.main() == 1
+    assert (
+        "Coverage include 'search/**/*.py' matches no file"
+        in capsys.readouterr().err
+    )
+    Path("search/top_level.py").touch()
+    gate.require_coverage_sources()
 
 
 def test_review_only_excludes_its_file(monkeypatch, tmp_path):
@@ -130,10 +152,7 @@ def test_review_binds_pr_path_blob_and_expiry(monkeypatch, tmp_path):
 def test_local_report_combines_bound_shards_and_returns_gate_status(tmp_path):
     base = "a" * 40
     tree = "b" * 40
-    script = (
-        Path(__file__).resolve().parents[3]
-        / "scripts/ci/report-python-coverage.sh"
-    )
+    script = repository_root() / "scripts/ci/report-python-coverage.sh"
     shards = [
         tmp_path / f"local-{lane}"
         for lane in ("core-unit", "core-host-tests", "python-coverage-tests")
@@ -196,6 +215,8 @@ def test_local_gate_omits_uncovered_lines_bound_to_docker_lane(
     monkeypatch, tmp_path, capsys
 ):
     monkeypatch.chdir(tmp_path)
+    Path("scripts/ci").mkdir(parents=True)
+    Path("scripts/ci/live.py").touch()
     monkeypatch.setattr(
         gate,
         "manifest",

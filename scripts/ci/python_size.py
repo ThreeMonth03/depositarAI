@@ -139,17 +139,26 @@ def working_source(repo: Path, path: str) -> str:
 
 
 def inventory(repo: Path, gate: Gate) -> dict[str, dict[str, int]]:
+    paths = {path for path in python_paths(repo) if (repo / path).is_file()}
+    missing = [
+        root
+        for root in ROOTS
+        if not any(path.startswith(root + "/") for path in paths)
+    ]
+    if missing:
+        raise ValueError(f"No tracked Python source in: {', '.join(missing)}")
+
+    selected = {path for path in paths if gate.applies(path)}
+    if not selected:
+        raise ValueError("No tracked Python source selected by this size gate")
     entries = {}
-    for path in sorted(python_paths(repo)):
-        if gate.applies(path) and (repo / path).exists():
-            scores = gate.measure(path, working_source(repo, path))
-            over = {
-                name: score
-                for name, score in scores.items()
-                if score > gate.limit
-            }
-            if over:
-                entries[path] = over
+    for path in sorted(selected):
+        scores = gate.measure(path, working_source(repo, path))
+        over = {
+            name: score for name, score in scores.items() if score > gate.limit
+        }
+        if over:
+            entries[path] = over
     return entries
 
 

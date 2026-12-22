@@ -13,7 +13,11 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout, suppress
 from pathlib import Path
 from unittest.mock import call, patch
 
+import pytest
+
 from scripts.ci import registry
+
+pytestmark = pytest.mark.integration
 
 IMAGE = "registry.example.test/python@sha256:" + "a" * 64
 

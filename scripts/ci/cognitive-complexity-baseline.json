@@ -221,9 +221,6 @@
     "search/operations/deployment/payload/plan.py": {
       "catalog_images": 22
     },
-    "search/operations/deployment/runtime_docker.py": {
-      "_mount_sources": 16
-    },
     "search/operations/deployment/source_bundle.py": {
       "_closure": 19
     },

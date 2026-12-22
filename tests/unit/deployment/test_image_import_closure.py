@@ -10,10 +10,11 @@ from pathlib import Path
 import pytest
 
 from search.operations import dockerfile, image_recipes
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 PYTHON_IMAGES = ("conversation-api", "web", "reranker")
 
 

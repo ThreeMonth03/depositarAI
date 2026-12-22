@@ -1,6 +1,7 @@
 """Fixtures for the single-source CI tool rules."""
 
 import json
+import sys
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -8,6 +9,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.ci import install_policy, pin_policy, tool_policy
+from search.operations.shared.paths import repository_root
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.integration
 
 
 class ToolPolicyTests(unittest.TestCase):
@@ -52,9 +60,46 @@ class ToolPolicyTests(unittest.TestCase):
     def test_repository_passes_tool_policy(self):
         self.assertEqual(list(tool_policy.repository_errors()), [])
 
+    def test_scope_patterns_match_whole_paths(self):
+        project = {
+            "tool": {
+                "basedpyright": {"include": ["search"], "strict": ["search"]},
+                "coverage": {"report": {"include": ["missing/**"]}},
+            }
+        }
+        ruff = {
+            "lint": {
+                "per-file-ignores": {
+                    "search/**/example.py": [],
+                    "search/**/nested.py": [],
+                    "search/*/nested.py": [],
+                    "example.py": [],
+                }
+            },
+            "per-file-target-version": {"search/[e]xample.py": "py312"},
+        }
+        self.assertEqual(
+            list(
+                tool_policy.scope_errors(
+                    project,
+                    ruff,
+                    [
+                        Path("search/example.py"),
+                        Path("search/a/b/nested.py"),
+                    ],
+                )
+            ),
+            [
+                "coverage.include: 'missing/**' matches no tracked file",
+                "ruff.per-file-ignores: 'search/*/nested.py'"
+                " matches no tracked file",
+                "ruff.per-file-ignores: 'example.py' matches no tracked file",
+            ],
+        )
+
     def test_development_guide_uses_shared_installers(self):
         path = "docs/guide/development.md"
-        source = (Path(__file__).resolve().parents[3] / path).read_text()
+        source = (repository_root() / path).read_text()
         self.assertEqual(list(install_policy.scan(path, source)), [])
 
     def test_only_reviewed_exception_data_is_exempt(self):

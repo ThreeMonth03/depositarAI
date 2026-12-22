@@ -4,16 +4,16 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
 from scripts.ci.image_python_lock import BAKE, lock_packages
 from search.operations import dockerfile
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 
 
 def stage_commands(source: str, target: str):
@@ -80,7 +80,12 @@ def pytest_arguments(lane: str) -> list[str]:
 def test_api_lanes_collect_without_web_packages():
     blocked = ",".join(web_only_packages())
     # Pytest imports files before conftest assigns tiers and -m filters items.
-    for lane in ("--api-checkout", "--search-image"):
+    for lane in (
+        "--api-checkout",
+        "--search-image",
+        "--web-common",
+        "--web-trace",
+    ):
         result = subprocess.run(
             [
                 sys.executable,
@@ -103,3 +108,77 @@ def test_api_lanes_collect_without_web_packages():
             f"{lane} collection with web-only packages blocked ({blocked})\n"
             f"{result.stdout}{result.stderr}"
         )
+
+
+def test_missing_tier_explains_how_to_mark_the_module(tmp_path):
+    for relative in ("conftest.py", "pyproject.toml"):
+        (tmp_path / relative).write_bytes((ROOT / relative).read_bytes())
+    (tmp_path / "test_probe.py").write_text("def test_probe(): pass\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "test_probe.py"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == pytest.ExitCode.USAGE_ERROR
+    assert "test_probe.py::test_probe needs exactly one module tier" in (
+        result.stderr
+    )
+    assert "`pytestmark = pytest.mark.<tier>` at module scope" in result.stderr
+
+
+def test_tier_gate_rejects_marked_tests_outside_lane_paths(tmp_path):
+    for relative in (
+        "conftest.py",
+        "pyproject.toml",
+        "scripts/ci/run-pytest.sh",
+    ):
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / relative).read_bytes())
+    relative = "tests/unit/deployment/test_zz_lane_probe.py"
+    probe = tmp_path / relative
+    probe.parent.mkdir(parents=True)
+    source = (
+        "import pytest\n"
+        "pytestmark = [pytest.mark.integration, pytest.mark.api_checkout]\n"
+        "def test_checkout(): pass\n"
+        "@pytest.mark.host_runtime\n"
+        "def test_runtime(): pass\n"
+    )
+    for contents in (
+        source,
+        source.replace("pytestmark =", "pytestmark: list =")
+        + 'raise AssertionError("probe must not be imported")\n',
+        source.replace(
+            "import pytest\npytestmark =",
+            'import sys\nif "pytest" in sys.modules:\n'
+            "    import pytest\n    pytestmark =",
+        )
+        + 'raise AssertionError("probe must not be imported")\n',
+        source.replace("import pytest", "from pytest import mark").replace(
+            "pytest.mark", "mark"
+        ),
+    ):
+        probe.write_text(contents, encoding="utf-8")
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "--collect-only",
+                "--check-test-tiers",
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert result.returncode == pytest.ExitCode.USAGE_ERROR, (
+            result.stderr or result.stdout
+        )
+        for lane in ("api-checkout", "host-runtime"):
+            assert f"{lane} does not collect {relative}" in result.stderr

@@ -11,6 +11,8 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.catalog.bundle import CatalogBundle
 from search.operations import lifecycle, state
 from search.operations.catalog import backend, runtime, vectors
@@ -21,6 +23,8 @@ from search.operations.state import (
     locked_state,
     operation,
 )
+
+pytestmark = pytest.mark.unit
 
 REVISION = "a" * 40
 

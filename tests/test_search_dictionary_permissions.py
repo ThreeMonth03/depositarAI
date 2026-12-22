@@ -12,7 +12,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
+import pytest
+
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.integration
+
+ROOT = repository_root()
 HELPER = ROOT / "scripts/search_dictionary_permissions.py"
 SPEC = importlib.util.spec_from_file_location(
     "search_dictionary_permissions", HELPER

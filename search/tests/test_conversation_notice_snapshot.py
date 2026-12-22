@@ -17,6 +17,8 @@ from search.tests import (
 from search.tests.conversation_test_support import ConversationHTTPCase
 from search.tests.fixtures import formats
 
+pytestmark = pytest.mark.image
+
 _FACETS = ("topic", "time", "formats", "extensions", "place", "unapplied_time")
 # The historical comparison corpus keeps private narratives outside the repo.
 # The replay table includes every checked-in synthetic comparison case and

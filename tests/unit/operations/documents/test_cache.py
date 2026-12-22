@@ -9,8 +9,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.documents import cache, controller, source
 from search.operations.shared.private_io import canonical
+
+pytestmark = pytest.mark.unit
 
 
 class DocumentCacheTests(unittest.TestCase):

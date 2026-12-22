@@ -18,7 +18,7 @@ python3 -B -c '
 import sys
 from pathlib import Path
 
-from tests.unit.deployment.test_runtime_dependencies import check_api_context
+from scripts.ci.image_context import check_api_context
 
 check_api_context(Path(sys.argv[1]))
 ' "$output/ctx"

@@ -36,19 +36,18 @@ fi
 
 if [[ "$suite" == all || "$suite" == core || "$suite" == core-offline ]]; then
   DEPOSITAR_TEST_HOST_CORE=1 bash scripts/ci/run-pytest.sh \
-    --ci-test-suite=host-core "${parallel[@]}" tests search/tests \
+    --ci-test-suite=host-core "${parallel[@]}" --check-test-tiers \
     -m 'host_search or (integration and not (dedicated or host_runtime or host_contracts))'
 fi
 
 if [[ "$suite" == all || "$suite" == contracts ]]; then
-  bash scripts/ci/run-pytest.sh \
-    --ci-test-suite=host-contracts "${parallel[@]}" --check-test-tiers -m host_contracts
+  bash scripts/ci/run-pytest.sh --host-contracts "${parallel[@]}"
 fi
 
 case "$suite" in
-  all|runtime) marks=host_runtime ;;
-  runtime-offline) marks='host_runtime and not docker_daemon' ;;
-  runtime-docker) marks='host_runtime and docker_daemon' ;;
+  all|runtime|runtime-offline|runtime-docker) ;;
   *) exit 0 ;;
 esac
-bash scripts/ci/run-pytest.sh "--ci-test-suite=$suite" tests -m "$marks"
+source scripts/ci/run-pytest.sh
+pytest_selection --host-runtime "$suite"
+bash scripts/ci/run-pytest.sh "${pytest_args[@]}"

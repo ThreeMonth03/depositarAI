@@ -6,7 +6,11 @@ import random
 import sys
 import unittest
 
+import pytest
+
 from search.operations.shared import bounded_json
+
+pytestmark = pytest.mark.unit
 
 
 def _quoted_step(byte, escaped):

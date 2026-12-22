@@ -14,9 +14,14 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest import mock
 
-from search.operations.shared import source_artifact as artifact
+import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
+from search.operations.shared import source_artifact as artifact
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.integration
+
+ROOT = repository_root()
 
 
 class SourceArtifactTests(unittest.TestCase):

@@ -12,8 +12,9 @@ from subprocess import PIPE, run
 from scripts.ci.exception_debt import debt_keys
 from scripts.ci.install_policy import git
 from search.operations import dockerfile
+from search.operations.shared.paths import repository_root
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = repository_root()
 BASELINE = "scripts/ci/dockerfile-style-baseline.json"
 CONFIG = ".hadolint.yaml"
 DOCKER_ROOT = Path("deploy/docker")

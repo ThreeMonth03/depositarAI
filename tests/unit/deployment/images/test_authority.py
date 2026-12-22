@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from search.operations import dockerfile, image_recipes
 from search.operations.deployment import (
     inference,
@@ -16,13 +18,16 @@ from search.operations.deployment import (
 from search.operations.deployment.images import authority as image_authority
 from search.operations.deployment.images import build as image_build
 from search.operations.shared import private_io
+from search.operations.shared.paths import repository_root
 from search.operations.state import locked_state
 from tests.unit.deployment.images.fixtures import (
     ImageStagingFixture,
     fixture_tree,
 )
 
-ROOT = Path(__file__).resolve().parents[4]
+pytestmark = pytest.mark.integration
+
+ROOT = repository_root()
 
 
 class ImageAuthorityBoundaryTests(unittest.TestCase):

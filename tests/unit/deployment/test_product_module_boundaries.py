@@ -9,9 +9,19 @@ import subprocess
 import sys
 import unittest
 from importlib.abc import MetaPathFinder
-from importlib.util import resolve_name
 from pathlib import Path
 from urllib.parse import unquote
+
+import pytest
+
+from scripts.ci.source_imports import (
+    dependencies,
+    from_import_module,
+    module_context,
+    source_dependencies,
+)
+
+pytestmark = pytest.mark.integration
 
 ROOT = next(
     parent
@@ -206,41 +216,6 @@ def run_guarded_entry_point(suite, forbidden):
         # Also catch a prohibited import whose error the command suppressed.
         raise AssertionError(f"unexpected Compose imports: {guard.attempts}")
     return int(not result.testsRun or not result.wasSuccessful())
-
-
-def module_context(relative):
-    parts = Path(relative).with_suffix("").parts
-    if parts[-1] == "__init__":
-        module = ".".join(parts[:-1])
-        return module, module
-    module = ".".join(parts)
-    return module, module.rpartition(".")[0]
-
-
-def from_import_module(node, package):
-    """Resolve the absolute module named by an ``ast.ImportFrom``."""
-    module = node.module or ""
-    if node.level:
-        return resolve_name("." * node.level + module, package)
-    return module
-
-
-def dependencies(tree, package):
-    """Include deferred imports and members of relative ``from`` imports."""
-    found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            found.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            module = from_import_module(node, package)
-            found.add(module)
-            found.update(module + "." + alias.name for alias in node.names)
-    return found
-
-
-def source_dependencies(path):
-    _, package = module_context(path.relative_to(ROOT))
-    return dependencies(ast.parse(path.read_text(encoding="utf-8")), package)
 
 
 def in_namespace(name, namespace):
@@ -686,7 +661,7 @@ class K3sEntryPointBoundaryTests(unittest.TestCase):
             "scripts/ci/container_scope.py",
             "scripts/ci/api_payload.py",
             "scripts/ci/web_images.py",
-            "tests/unit/deployment/test_runtime_dependencies.py",
+            "scripts/ci/image_context.py",
         )
         forbidden = COMPOSE_OPERATOR_MODULES + (
             "search.operations.catalog.backend",

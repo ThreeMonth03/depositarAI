@@ -5,7 +5,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.heartbeat import units
+
+pytestmark = pytest.mark.unit
 
 
 class HeartbeatUnitTests(unittest.TestCase):

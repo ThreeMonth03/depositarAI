@@ -133,11 +133,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local-comparison", action="store_true")
     args = parser.parse_args()
+    checkout = Path.cwd()
+    missing = sorted(
+        path
+        for path in FULL_SCAN_PATHS | PYTHON_LOCK_PATHS
+        if not (checkout / path).is_file()
+    )
+    if missing:
+        parser.error(f"Scope paths match no file: {', '.join(missing)}")
     images = container_inventory.inventory()
     selected = select_images(
         images,
         os.environ,
-        cwd=Path.cwd(),
+        cwd=checkout,
         merge_commit=not args.local_comparison,
     )
     skipped = [image["name"] for image in images if image not in selected]

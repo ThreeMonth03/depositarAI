@@ -26,7 +26,7 @@ case "$suite" in
   oss-gateway-a) public_entry=oss_gateway_a ;;
   oss-gateway-b) public_entry=oss_gateway_b ;;
   oss-gateway) public_entry='oss_gateway_a or oss_gateway_b' ;;
-  *) public_entry='oss_policy_anubis or oss_policy_runtime or oss_gateway_a or oss_gateway_b' ;;
+  *) public_entry='' ;;
 esac
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_dir"
@@ -146,6 +146,7 @@ if (( run_common )); then
     --mount "type=bind,src=$project_dir/search/web,dst=/app/search/web,readonly" \
     --mount "type=bind,src=$project_dir/search/trace,dst=/app/search/trace,readonly" \
     --mount "type=bind,src=$project_dir/search/operations/shared/private_io.py,dst=/app/search/operations/shared/private_io.py,readonly" \
+    --mount "type=bind,src=$project_dir/search/operations/shared/paths.py,dst=/app/search/operations/shared/paths.py,readonly" \
     --mount "type=bind,src=$project_dir/search/catalog/build,dst=/app/search/catalog/build,readonly" \
     --mount "type=bind,src=$project_dir/conftest.py,dst=/app/conftest.py,readonly" \
     --mount "type=bind,src=$project_dir/pyproject.toml,dst=/app/pyproject.toml,readonly" \
@@ -226,8 +227,9 @@ if [[ "$fixture_mode" == produce ]]; then
 fi
 if [[ "$suite" == all || "$suite" == oss || "$suite" == oss-policy || "$suite" == oss-policy-common ]]; then
   begin_phase intranet-entry-runtime
+  pytest_selection --web-intranet
   DEPOSITAR_TEST_INTRANET_WEB_RUNTIME=1 \
-    python3 -m pytest -v --durations=25 --ci-test-suite=web-intranet tests/integration -m web_intranet
+    python3 -m pytest -v --durations=25 "${pytest_args[@]}"
 fi
 if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ]]; then
   # Start the bounded image check and download while other fixtures run.
@@ -251,10 +253,11 @@ if [[ "$suite" != browser && "$suite" != oss-policy-common ]]; then
     wait_for_browser_image
   fi
   begin_phase public-entry-runtime
+  pytest_selection --web-public-entry "$public_entry"
   DEPOSITAR_TEST_ANUBIS_BROWSER_IMAGE="$browser_image" \
   DEPOSITAR_TEST_PUBLIC_ENTRY_RUNTIME=1 DEPOSITAR_TEST_ANTIBOT_RUNTIME=1 \
   DEPOSITAR_TEST_GPU_LOCAL_VOLUME_RUNTIME=1 DEPOSITAR_TEST_NGINX_CONTAINER=1 \
-    python3 -m pytest -v --durations=25 --ci-test-suite=web-public-entry tests/integration -m "$public_entry"
+    python3 -m pytest -v --durations=25 "${pytest_args[@]}"
 fi
 if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||
       ( "$suite" == oss-policy-common && "$fixture_mode" == consume ) ]]; then
@@ -262,9 +265,9 @@ if [[ "$suite" == all || ( "$suite" == browser && "$fixture_mode" == local ) ||
   run_shared_sessions "$project_dir"
   begin_phase gateway-bootstrap
   bootstrap_image_id="$(docker image inspect --format '{{.Id}}' depositar-search-web-nginx:ci)"
+  pytest_selection --web-bootstrap
   DEPOSITAR_TEST_GATEWAY_IMAGE="$bootstrap_image_id" \
-    python3 -B -m pytest -v --durations=25 --ci-test-suite=web-bootstrap \
-      tests/unit/deployment/gateway/test_activation.py::NativeBootstrapTests
+    python3 -B -m pytest -v --durations=25 "${pytest_args[@]}"
 fi
 if [[ "$suite" == all || "$suite" == browser ]]; then
   run_browser_fixture "$ci_name" "$project_dir" "$browser_image" "$fixture_mode" "$node_image" "${npm_cache_dir:-}"

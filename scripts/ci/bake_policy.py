@@ -11,8 +11,9 @@ from pathlib import Path
 
 from scripts.ci import ci_image, image_python_lock
 from search.operations import dockerfile, image_recipes
+from search.operations.shared.paths import repository_root
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = repository_root()
 BAKE = "deploy/docker/bake.json"
 CHART = "deploy/k3s/chart/workloads.yaml"
 SCAN_WORKFLOW = ".github/workflows/container-images.yml"

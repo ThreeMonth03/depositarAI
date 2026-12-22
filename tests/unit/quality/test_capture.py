@@ -12,8 +12,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from search.quality import capture
 from search.quality.contract import plan_digest
+
+pytestmark = pytest.mark.unit
 
 
 def cases():

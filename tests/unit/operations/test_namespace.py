@@ -14,12 +14,17 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.shared import namespace
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.unit
 
 
 class NamespaceTests(unittest.TestCase):
     def test_shared_import_has_no_filesystem_io_or_domain_dependencies(self):
-        root = Path(__file__).resolve().parents[3]
+        root = repository_root()
         fixture = Path(__file__).with_name("fixtures") / "import_namespace.py"
         result = subprocess.run(
             [

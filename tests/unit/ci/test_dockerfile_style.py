@@ -1,12 +1,19 @@
 """Exercise Dockerfile discovery and the baseline against Git trees."""
 
 import json
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts.ci import dockerfile_style as style
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.integration
 
 DOCKERFILE = Path("deploy/docker/fixture/Dockerfile")
 VALID = (

@@ -2,14 +2,13 @@
 
 import os
 import subprocess
-from pathlib import Path
 
 import pytest
 
+from search.operations.shared.paths import repository_root
+
 pytestmark = pytest.mark.unit
-INSTALLER = (
-    Path(__file__).resolve().parents[3] / "scripts/ci/install-test-engine.sh"
-)
+INSTALLER = repository_root() / "scripts/ci/install-test-engine.sh"
 
 
 @pytest.fixture

@@ -16,12 +16,16 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.jobs import execution, pueue, queue
 from search.operations.shared import private_io
 from search.operations.shared.namespace import NamespaceError
 from search.quality.contract import plan_digest
 from tests.unit.quality.fixtures import capture, turn
 from tests.unit.quality.test_batches import encoded, make_record, rewrite
+
+pytestmark = pytest.mark.integration
 
 
 class FakePueue:

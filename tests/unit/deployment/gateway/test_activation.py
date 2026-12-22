@@ -24,6 +24,7 @@ FIXTURES = Path(__file__).with_name("fixtures")
     "native bootstrap smoke requires an explicit existing immutable "
     "Nginx image",
 )
+@pytest.mark.web_bootstrap
 class NativeBootstrapTests(unittest.TestCase):
     def run_bootstrap(self, config):
         """No pulls, models, bridge networks, published ports, or live

@@ -9,22 +9,26 @@ a stand-in plays Anubis's verdict. No Redis, Anubis, website or GPU is used.
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-import pytest
 
 from search.operations.deployment.public_entry.profile import (
     APISIX_IMAGE,
     validate_public_entry_config,
 )
+from search.operations.shared.paths import repository_root
 from tests.support.public_entry_compose import render_public_entry
 
-pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.web, pytest.mark.oss_policy_runtime]
 
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 SOURCE = "/source/tests/integration/public_entry"
 LUA_PATH = (
     SOURCE + "/?.lua;/usr/local/apisix/deps/share/lua/5.1/?.lua;"

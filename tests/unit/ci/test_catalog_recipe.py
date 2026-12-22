@@ -35,8 +35,11 @@ from search.catalog.codec import (
 )
 from search.catalog.policy import recipe_source_identity, valid_bundle_builder
 from search.operations.catalog import chunks, reuse
+from search.operations.shared.paths import repository_root
 
-ROOT = Path(__file__).resolve().parents[3]
+pytestmark = pytest.mark.unit
+
+ROOT = repository_root()
 ROLLBACK_BASE = "f22aff56385a1ba89f0d37b6a3e9bfcb275c97ce"
 VERSIONED_ROLLBACK_BASE = "49660f2caf52c7c382cc5c58823e3e535f146011"
 STOPWORDS = "deploy/config/opensearch/dictionary/en/stopwords.txt"

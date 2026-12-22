@@ -5,6 +5,8 @@ from itertools import product
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.api.conversation.catalog_answers import _with_subject
 from search.api.conversation.check.place import (
     ranking_subject,
@@ -20,6 +22,8 @@ from search.tests.conversation_test_support import (
     slot_replies,
 )
 from search.tests.fixtures import KEY, include, report, result
+
+pytestmark = pytest.mark.image
 
 YUNLIN = "10009"
 CHIAYI = "10010"

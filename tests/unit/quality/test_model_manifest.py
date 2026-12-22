@@ -1,7 +1,6 @@
 """Check serving-model provenance against checkout pins, without models."""
 
 import re
-from pathlib import Path
 
 import pytest
 import yaml
@@ -11,11 +10,14 @@ from search.catalog import embedding
 from search.operations.catalog.reuse import LEGACY_MANIFEST, LEGACY_MODEL
 from search.operations.deployment.payload import plan as package_plan
 from search.operations.models import preparation
+from search.operations.shared.paths import repository_root
 from search.reranker import contract
 from search.reranker import model as reranker
 from search.serialization import strict_json
 
-ROOT = Path(__file__).resolve().parents[3]
+pytestmark = pytest.mark.unit
+
+ROOT = repository_root()
 K3S = ROOT / "deploy/k3s"
 CHART = K3S / "chart"
 K3S_FIXTURES = ROOT / "tests/unit/deployment/k3s"

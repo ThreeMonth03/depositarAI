@@ -15,6 +15,8 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from search.operations import cli
 from search.operations import config as product_config
 from search.operations.config import (
@@ -24,7 +26,10 @@ from search.operations.config import (
     validate_gpu_inventory,
 )
 from search.operations.deployment import tls
+from search.operations.shared.paths import repository_root
 from search.operations.state import locked_state
+
+pytestmark = pytest.mark.unit
 
 UUIDS = tuple(
     f"GPU-00000000-0000-0000-0000-{index:012x}" for index in range(1, 5)
@@ -192,7 +197,7 @@ class ProductConfigTests(unittest.TestCase):
             target.write_bytes(
                 subprocess.check_output(
                     ["git", "show", f"{PRE_PUBLIC_ENTRY_MAIN}:{relative}"],
-                    cwd=Path(__file__).resolve().parents[3],
+                    cwd=repository_root(),
                     timeout=10,
                 )
             )

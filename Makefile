@@ -88,7 +88,7 @@ static-source:
 	bash scripts/ci/static-check.sh source
 
 static-duplication:
-	python3 -B -m pytest -v --ci-test-suite=duplication tests/unit/ci -m duplication
+	$(PYTEST) --duplication
 	bash scripts/ci/static-check.sh duplication
 
 static-web:
@@ -147,7 +147,7 @@ PYTEST = bash scripts/ci/run-pytest.sh
 export SUITE API_IMAGE_IDS
 
 test:
-	$(PYTEST) --ci-test-suite=core-unit tests -m unit
+	$(PYTEST) --core-unit
 
 test-integration:
 	bash scripts/ci/test-integration.sh "$${SUITE:-all}"

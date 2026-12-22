@@ -12,14 +12,19 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from search.operations.config import (
     CONFIG_KEYS,
     ProductConfig,
     load_config,
     validate_config,
 )
+from search.operations.shared.paths import repository_root
 
-ROOT = Path(__file__).resolve().parents[3]
+pytestmark = pytest.mark.unit
+
+ROOT = repository_root()
 PROJECT = "depositar-ai-catalog-" + "a" * 12 + "-" + "b" * 12
 
 

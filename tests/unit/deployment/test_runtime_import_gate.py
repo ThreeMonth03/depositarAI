@@ -14,9 +14,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from scripts.ci import runtime_imports
+import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
+from scripts.ci import runtime_imports
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.integration
+
+ROOT = repository_root()
 SCRIPT = ROOT / "scripts/ci/runtime-imports.sh"
 IMAGE = "depositar-runtime:unit-test"
 ROLE_MODULES = {

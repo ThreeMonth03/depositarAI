@@ -2,6 +2,8 @@
 
 from unittest.mock import patch
 
+import pytest
+
 from search.api.retrieval.engine import RetrievalEngine, executable_conditions
 from search.tests.conversation_test_support import (
     ConversationHTTPCase,
@@ -10,6 +12,8 @@ from search.tests.conversation_test_support import (
 from search.tests.fixtures import formats, include
 from search.tests.test_conversation_decisions import coverage, decision
 from search.web.public_reply import _browser_notices
+
+pytestmark = pytest.mark.image
 
 
 class LiteralConditionsTests(ConversationHTTPCase):

@@ -4,7 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from search.operations.state import StateStore, _locked_store
+
+pytestmark = pytest.mark.unit
 
 
 class StateStoreLockTests(unittest.TestCase):

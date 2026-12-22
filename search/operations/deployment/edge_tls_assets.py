@@ -6,9 +6,10 @@ from ipaddress import IPv4Address
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json
 
-ASSETS = Path(__file__).resolve().parents[3] / "deploy/edge-tls"
+ASSETS = repository_root() / "deploy/edge-tls"
 PORT = 8443
 DIRECTORY = "/run/edge-tls"
 FINGERPRINT_SCRIPT = "client-fingerprint.js"

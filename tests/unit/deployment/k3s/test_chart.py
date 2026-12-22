@@ -33,6 +33,7 @@ from search.operations.deployment import (
 from search.operations.deployment.public_entry.antibot import (
     challenge_store_secret,
 )
+from search.operations.shared.paths import repository_root
 from search.planning import index_filters
 from search.secrets import read_secret
 from search.transport.concurrency import AIConcurrency
@@ -40,7 +41,13 @@ from search.transport.version import CONVERSATION_CONTRACT_VERSION
 from search.web import site_notice
 from search.web.origin import validate_origin
 
-ROOT = Path(__file__).resolve().parents[4]
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
+
+ROOT = repository_root()
 DEPLOY = ROOT / "deploy"
 WEBSITE_FIXTURE = ROOT / "tests/fixtures/website/compose.yaml"
 CHART = DEPLOY / "k3s/chart"

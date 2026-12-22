@@ -6,6 +6,8 @@ import json
 import unittest
 from unittest.mock import Mock
 
+import pytest
+
 from search.api.shared.stages import capture_stages, measure_model_call
 from search.model_policy import (
     PLANNER_MODEL,
@@ -13,6 +15,8 @@ from search.model_policy import (
 )
 from search.planning.model import OPTIONS, LocalPlanner
 from search.transport.http import HTTPResponse
+
+pytestmark = pytest.mark.image
 
 
 class PlanningTransportTests(unittest.TestCase):

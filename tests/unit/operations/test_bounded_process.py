@@ -11,9 +11,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from search.operations.shared import bounded_process
+import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
+from search.operations.shared import bounded_process
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.unit
+
+ROOT = repository_root()
 
 
 class BoundedProcessCleanupTests(unittest.TestCase):

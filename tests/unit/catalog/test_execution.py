@@ -10,6 +10,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.catalog import commands, execution
 from tests.unit.catalog.test_module_boundaries import (
     dependencies,
@@ -17,6 +19,8 @@ from tests.unit.catalog.test_module_boundaries import (
     imports_namespace,
     source_tree,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class CatalogExecutionTests(unittest.TestCase):

@@ -14,9 +14,10 @@ from search.operations.deployment import source_bundle
 from search.operations.deployment.images import build as image_build
 from search.operations.deployment.images import staging as image_staging
 from search.operations.shared import private_io
+from search.operations.shared.paths import repository_root
 from search.operations.state import locked_state
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = repository_root()
 
 
 def blob(raw):

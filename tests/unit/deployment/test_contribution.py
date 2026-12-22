@@ -15,6 +15,12 @@ from unittest.mock import patch
 
 from scripts.ci import contribution, public_text
 
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.integration
+
 REPOSITORY = "example/project"
 DEPENDABOT_LOGIN = "dependabot[bot]"
 DEPENDABOT_COMMIT = {

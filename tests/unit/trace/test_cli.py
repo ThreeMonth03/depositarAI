@@ -9,6 +9,8 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from search.api.shared.stages import StageTrace
 from search.catalog.bundle import CatalogBundle
 from search.reranker.contract import text_sha256
@@ -28,6 +30,8 @@ from .fixtures import (
     plan,
     sealed_bundle,
 )
+
+pytestmark = [pytest.mark.web, pytest.mark.web_common, pytest.mark.web_trace]
 
 UNDISPLAYED = "00000000-0000-4000-8000-000000000002"
 

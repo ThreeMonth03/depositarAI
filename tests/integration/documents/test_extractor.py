@@ -4,15 +4,23 @@ import csv
 import hashlib
 import io
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from search.operations.documents import extractor
+from search.operations.shared.paths import repository_root
 from search.serialization import strict_json
 
-ROOT = Path(__file__).resolve().parents[3]
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
+
+ROOT = repository_root()
 
 
 def _stream(payload):

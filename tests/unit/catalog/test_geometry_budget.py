@@ -6,7 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.catalog import geometry_budget, geometry_limits, spatial
+
+pytestmark = pytest.mark.unit
 
 
 class GeometryBudgetTests(unittest.TestCase):

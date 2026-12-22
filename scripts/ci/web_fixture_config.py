@@ -3,9 +3,10 @@
 import json
 import os
 import subprocess
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+from search.operations.shared.paths import repository_root
+
+ROOT = repository_root()
 
 FIXTURE = ROOT / "tests/fixtures/website"
 WEBSITE_ENV = FIXTURE / "website.env"

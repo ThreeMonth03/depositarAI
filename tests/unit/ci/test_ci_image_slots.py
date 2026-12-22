@@ -8,7 +8,13 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-SCRIPT = Path(__file__).resolve().parents[3] / "scripts/ci/ci-image.sh"
+import pytest
+
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.integration
+
+SCRIPT = repository_root() / "scripts/ci/ci-image.sh"
 CONTROLLER = Path(__file__).with_name("fixtures") / "ci-slot-controller.sh"
 
 

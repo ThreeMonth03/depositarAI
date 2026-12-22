@@ -11,6 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.catalog.build.builder import build_bundle
 from search.operations.documents import (
     batches,
@@ -19,6 +21,8 @@ from search.operations.documents import (
     sets,
     source,
 )
+
+pytestmark = pytest.mark.unit
 
 IMAGE = {
     "image_id": "sha256:" + "a" * 64,

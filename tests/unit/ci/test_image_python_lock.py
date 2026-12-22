@@ -15,6 +15,8 @@ import pytest
 from scripts.ci import ci_image_inventory, image_python_lock
 from scripts.ci.image_python_lock import compare, lock_pins, package_index
 
+pytestmark = pytest.mark.integration
+
 IMAGE = "sha256:" + "a" * 64
 OBSERVABILITY = [image_python_lock.OBSERVABILITY]
 installer = image_python_lock.install_python_profile

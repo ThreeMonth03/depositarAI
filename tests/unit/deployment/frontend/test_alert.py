@@ -12,11 +12,16 @@ from pathlib import Path
 from stat import S_IMODE
 from tempfile import TemporaryDirectory
 
+import pytest
+
 from search.operations.deployment.frontend.alert import (
     AlertMonitorError,
     MockSink,
     replay_cron_receipt,
 )
+from search.operations.shared.paths import repository_root
+
+pytestmark = pytest.mark.integration
 
 TTL = 900
 FIRST = "2026-01-01T00:00:00Z"
@@ -304,7 +309,7 @@ class AlertTests(unittest.TestCase):
                 sys.executable,
                 "-B",
                 str(FIXTURES / "observe_cron_receipt.py"),
-                str(Path(__file__).resolve().parents[4]),
+                str(repository_root()),
                 str(self.state_root),
                 mode,
             ],

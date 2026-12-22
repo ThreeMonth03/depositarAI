@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from search.api.conversation.wire_types import SearchState
 from search.api.retrieval.engine import RetrievalEngine
 from search.tests.conversation_test_support import (
@@ -11,6 +13,8 @@ from search.tests.conversation_test_support import (
 )
 from search.tests.fixtures import IDS
 from search.transport.version import CONVERSATION_CONTRACT_VERSION
+
+pytestmark = pytest.mark.image
 
 FILTERS = {
     "place": "region:北部",

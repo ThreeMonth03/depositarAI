@@ -16,7 +16,7 @@ from search.operations.documents import (
     source,
 )
 from search.operations.shared import private_io
-from search.operations.shared.paths import paths_overlap
+from search.operations.shared.paths import paths_overlap, repository_root
 from search.operations.shared.source_identity import require_clean_revision
 
 MAX_BYTES = 20 * cache.MAX_FILE_BYTES
@@ -107,7 +107,7 @@ def _paths(source_bundle, source_state_root, bundle, state_root):
 
 def _operator_root(source_root):
     root = batches._source_root(source_root)
-    if root != Path(__file__).resolve().parents[3]:
+    if root != repository_root():
         raise DerivationError("document_derivation_operator_changed")
     return root
 

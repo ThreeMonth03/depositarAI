@@ -3,12 +3,16 @@
 from itertools import product
 from unittest.mock import patch
 
+import pytest
+
 from search.api.retrieval.engine import RetrievalEngine
 from search.tests.conversation_test_support import (
     ConversationHTTPCase,
     slot_replies,
 )
 from search.tests.test_conversation_decisions import decision
+
+pytestmark = pytest.mark.image
 
 NAMES = (
     ("苗栗17號豌豆的種子重量", "苗栗"),

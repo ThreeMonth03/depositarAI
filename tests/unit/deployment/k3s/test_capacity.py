@@ -1,8 +1,15 @@
 """Exercise release scheduler admission with synthetic node and Pod JSON."""
 
+import sys
 import unittest
 
 from search.operations.deployment.k3s_capacity import evaluate_capacity
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 NON_SURGING_STRATEGIES = (
     {"type": "Recreate"},

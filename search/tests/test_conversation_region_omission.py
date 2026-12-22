@@ -2,9 +2,13 @@
 
 from unittest.mock import patch
 
+import pytest
+
 from search.api.retrieval.engine import RetrievalEngine
 from search.tests.conversation_test_support import CLOCK, ConversationHTTPCase
 from search.tests.fixtures import KEY
+
+pytestmark = pytest.mark.image
 
 # Directions outside the catalog regions: a query with the written name,
 # the subject, the written name and the reported name.

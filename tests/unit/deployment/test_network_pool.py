@@ -7,9 +7,13 @@ import unittest
 from ipaddress import IPv4Address, IPv4Network
 from unittest.mock import patch
 
+import pytest
+
 from search.operations import cli
 from search.operations.shared import network_pool
 from tests.unit.deployment.network_fixtures import NetworkCommands
+
+pytestmark = pytest.mark.integration
 
 
 class HostRoutesTests(unittest.TestCase):

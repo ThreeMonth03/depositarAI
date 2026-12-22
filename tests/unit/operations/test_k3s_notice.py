@@ -13,9 +13,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.cli import main
+from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json
 from search.web import site_notice
+
+pytestmark = pytest.mark.unit
 
 KUBECTL_FIXTURE = Path(__file__).with_name("notice_kubectl_fixture.py")
 
@@ -243,9 +248,7 @@ class K3sNoticeTests(unittest.TestCase):
         self.assertFalse(self.calls.exists())
 
     def test_checkout_launcher_selects_the_k3s_notice(self):
-        launcher = (
-            Path(__file__).resolve().parents[3] / "scripts/depositarai.py"
-        )
+        launcher = repository_root() / "scripts/depositarai.py"
         output, errors = io.StringIO(), io.StringIO()
         with (
             patch.object(sys, "argv", [str(launcher), *self.target, "show"]),

@@ -23,6 +23,7 @@ from search.operations.deployment import (
     office_edge_config,
 )
 from search.operations.shared.container_logging import logging_config
+from search.operations.shared.paths import repository_root
 from tests.integration.public_entry.entry_fixture import office_vm_service
 from tests.integration.public_entry.office_edge_probe import (
     TLSConnection,
@@ -134,10 +135,7 @@ class OfficeEdgeFixture:
             patch.object(edge_tls_config, "LINK", self.link)
         )
         self._create_link()
-        script = (
-            Path(__file__).resolve().parents[3]
-            / "scripts/generate-edge-tls-test-certs.sh"
-        )
+        script = repository_root() / "scripts/generate-edge-tls-test-certs.sh"
         self.certs = directory / "office-certs"
         fixture.command(
             [

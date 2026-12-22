@@ -4,16 +4,16 @@ import shutil
 import subprocess
 import sys
 from argparse import Namespace
-from pathlib import Path
 
 import pytest
 
 from scripts.ci import ci_invocation, ci_job
 from scripts.ci.ci_image_dev import lane_counts
 from scripts.ci.ci_job import count_tests, run_job
+from search.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.unit
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 RUNNERS = ("pytest", "unittest", "node", "playwright")
 
 

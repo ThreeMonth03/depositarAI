@@ -23,6 +23,7 @@ from search.operations.shared import (
     network_pool,
     private_io,
 )
+from search.operations.shared.paths import repository_root
 from search.serialization import strict_json
 
 from .antibot import NETWORK
@@ -43,7 +44,7 @@ PRIVATE_IPV4 = tuple(
     ipaddress.IPv4Network(cidr)
     for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 )
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = repository_root()
 REQUIRED_FIELDS = frozenset(
     {
         "schema_version",

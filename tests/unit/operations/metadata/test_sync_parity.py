@@ -11,10 +11,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID
 
+import pytest
+
 from search.catalog.build import identity
 from search.operations import cli
 from search.operations.metadata import source, sync
 from tests.unit.operations.metadata.test_source import Response, dataset, wire
+
+pytestmark = pytest.mark.unit
 
 FIXTURE = Path(__file__).with_name("sync_parity.json")
 FIXTURE_BUILDER_SHA256 = (

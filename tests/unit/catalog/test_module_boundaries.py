@@ -8,6 +8,10 @@ from importlib.util import resolve_name
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 ROOT = next(
     path
     for path in Path(__file__).resolve().parents

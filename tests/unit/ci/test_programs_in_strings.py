@@ -1,12 +1,19 @@
 """Exercise the embedded-program detectors and shrink-only baseline."""
 
 import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
 from scripts.ci import programs_in_strings as programs
+
+# This module is also imported under unittest without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.integration, pytest.mark.dedicated]
 
 PYTHON = "\n".join(f"value_{n} = {n}" for n in range(6))
 SHELL = "\n".join(f"echo fixture-{n}" for n in range(6))

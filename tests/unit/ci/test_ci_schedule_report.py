@@ -9,7 +9,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
+
 from scripts.ci import ci_schedule_report as schedule
+
+pytestmark = pytest.mark.integration
 
 FIXTURE = Path(__file__).with_name("fixtures") / "ci-schedule.json"
 

@@ -85,6 +85,25 @@ def _matches_scope(paths: list[str], patterns: tuple[str, ...]) -> bool:
     )
 
 
+def validate_scopes(cwd: Path) -> None:
+    tracked = subprocess.check_output(
+        ["git", "ls-files", "--stage", "-z"], cwd=cwd, timeout=10
+    )
+    paths = [
+        os.fsdecode(row.split(b"\t", 1)[1])
+        for row in tracked.split(b"\0")
+        if row.startswith(b"100")
+    ]
+    patterns = {pattern for scope in PATH_SCOPES.values() for pattern in scope}
+    unmatched = sorted(
+        pattern
+        for pattern in patterns
+        if not _matches_scope(paths, (pattern,))
+    )
+    if unmatched:
+        raise ValueError(f"Scope patterns match no tracked files: {unmatched}")
+
+
 def required_jobs(
     paths: list[str], verified_content_edits: frozenset[str] = frozenset()
 ) -> frozenset[str]:
@@ -186,9 +205,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", choices=sorted(JOBS))
     options = parser.parse_args()
-    jobs = changed_jobs(
-        dict(os.environ), cwd=Path(__file__).resolve().parents[2]
-    )
+    cwd = Path(__file__).resolve().parents[2]
+    try:
+        validate_scopes(cwd)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        parser.error(str(error))
+    jobs = changed_jobs(dict(os.environ), cwd=cwd)
     print("run=" + ("true" if options.job in jobs else "false"))
 
 

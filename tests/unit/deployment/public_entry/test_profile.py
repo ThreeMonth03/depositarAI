@@ -17,6 +17,7 @@ import pytest
 from search.operations.deployment.public_entry import profile as edge
 from search.operations.deployment.public_entry.quota import CEILINGS
 from search.operations.deployment.public_entry.redis_disk import START_GUARD
+from search.operations.shared.paths import repository_root
 from tests.support import public_entry_modes as modes
 from tests.support.public_entry_compose import render_public_entry
 
@@ -112,7 +113,7 @@ class PublicEntryTests(unittest.TestCase):
         }
 
     def test_opt_in_guides_document_requirements_and_outcomes(self):
-        repository = Path(__file__).resolve().parents[4]
+        repository = repository_root()
         paths = (
             "docs/development/PUBLIC_ACCESS.md",
             "docs/guide/operations.md",
@@ -723,7 +724,7 @@ class PublicEntryTests(unittest.TestCase):
     def test_upstream_pool_expires_before_frontend_closes_idle_connections(
         self,
     ):
-        repo_root = Path(__file__).resolve().parents[4]
+        repo_root = repository_root()
         frontend = (
             repo_root / "deploy/config/web-nginx/http.conf"
         ).read_text()

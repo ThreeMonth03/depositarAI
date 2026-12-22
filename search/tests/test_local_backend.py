@@ -23,7 +23,11 @@ from search.api.shared.backend import (
 )
 from search.api.shared.config import Settings
 
-pytestmark = [pytest.mark.host_search, pytest.mark.web_common]
+pytestmark = [
+    pytest.mark.image,
+    pytest.mark.host_search,
+    pytest.mark.web_common,
+]
 
 
 class StubBackend(LocalBackend):

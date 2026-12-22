@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from pydantic import ValidationError
 
 from search.api import worker
@@ -35,6 +36,7 @@ from search.api.shared.backend import (
     LocalBackend,
 )
 from search.api.shared.config import Settings
+from search.operations.shared.paths import package_parent
 from search.reranker.contract import (
     DEADLINE_HEADER,
     LOCK_WAIT_S,
@@ -51,6 +53,8 @@ from search.tests.fixtures import (
     formats,
     report,
 )
+
+pytestmark = pytest.mark.image
 
 CSV = {"formats": {"include": ["CSV"]}}
 SESSION = ScoreSession("d" * 64, int(time.time() * 1000) + 600_000)
@@ -887,9 +891,10 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "search.api.retrieval.engine.runtime_request_policy_sha256",
             return_value="e" * 64,
-        ):
+        ) as policy_digest:
             self.assertEqual([("氣候", 1)], await ranked())
             self.assertEqual([], await ranked())
+            policy_digest.assert_called_with(package_parent())
         with patch(
             "search.api.retrieval.engine.runtime_request_policy_sha256",
             return_value=None,

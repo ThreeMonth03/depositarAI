@@ -11,12 +11,16 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from search.operations.evaluation import batches as cli
 from tests.unit.quality.test_batches import (
     full_fixture,
     make_record,
     unsupported_time_oracle,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class BatchCLITests(unittest.TestCase):

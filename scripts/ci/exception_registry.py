@@ -12,8 +12,9 @@ from pathlib import Path
 import tomllib
 
 from scripts.ci.exception_debt import exact, require
+from search.operations.shared.paths import repository_root
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = repository_root()
 REGISTRY = "scripts/ci/exception-registry.toml"
 TEMPORARY = "temporary risk acceptance"
 FALSE_POSITIVE = "confirmed false positive"

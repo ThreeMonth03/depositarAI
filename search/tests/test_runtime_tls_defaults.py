@@ -1,7 +1,14 @@
 """Guard the default HTTPS client context used for metadata downloads."""
 
 import ssl
+import sys
 import unittest
+
+# This module also runs under unittest in an environment without pytest.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = [pytest.mark.image, pytest.mark.dedicated]
 
 
 class RuntimeTLSDefaultsTests(unittest.TestCase):

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 import tomllib
 
+from scripts.ci import exception_debt
 from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
 from scripts.ci import exception_report as weekly
@@ -367,3 +368,20 @@ def test_weekly_report_against_recorded_issue_responses():
         "/77",
         {"body": report, "state": "open"},
     )
+
+
+@pytest.mark.parametrize(
+    ("lint", "accepted"),
+    [
+        ({"isort": {"known-first-party": ["search"]}}, True),
+        ({"isort": {"force-sort-within-sections": True}}, False),
+        ({"extend-ignore": ["E501"]}, False),
+    ],
+)
+def test_ruff_import_roots_are_not_exclusions(lint, accepted):
+    value = {"lint": {"select": ["I"], **lint}}
+    if accepted:
+        assert list(exception_debt.toml_debt_keys("ruff", value)) == []
+    else:
+        with pytest.raises(Exception, match="register new Ruff exclusion"):
+            list(exception_debt.toml_debt_keys("ruff", value))

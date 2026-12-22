@@ -7,6 +7,7 @@ import copy
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -27,6 +28,12 @@ from search.operations.shared import private_io
 from tests.unit.catalog.fixtures import host_context
 from tests.unit.catalog.test_projection import ProjectionClient
 from tests.unit.operations.test_metadata_sync import dataset
+
+# The production catalog-staging probe imports fixtures from this module.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.unit
 
 PROFILE = {
     "schema_version": 1,

@@ -21,12 +21,13 @@ from yaml.nodes import ScalarNode
 
 from scripts.ci.programs_in_strings import yaml_fields
 from search.operations import dockerfile
+from search.operations.shared.paths import repository_root
 from tests.support.ci_workflow import workflow_program
 
 pytestmark = [pytest.mark.integration, pytest.mark.host_contracts]
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repository_root()
 # Allow for Python startup under coverage and concurrent fixture processes.
 WEB_SCRIPT_TIMEOUT = 90 if "COVERAGE_PROCESS_CONFIG" in os.environ else 20
 WEB_MARKER_TIMEOUT = WEB_SCRIPT_TIMEOUT // 3
@@ -390,6 +391,14 @@ class SpecialistChangedScopeTests(unittest.TestCase):
                 )
 
     def test_shared_inputs_and_uncertain_diffs_keep_all_gates(self):
+        self.scope.validate_scopes(ROOT)
+        with (
+            patch.dict(
+                self.scope.PATH_SCOPES, {"docs": ("missing-directory/**",)}
+            ),
+            self.assertRaisesRegex(ValueError, "missing-directory"),
+        ):
+            self.scope.validate_scopes(ROOT)
         for path in (
             "dependencies/uv.lock",
             "Makefile",
@@ -1765,9 +1774,15 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                     1,
                     sum("web_contract" in args for args in python),
                 )
-                unit = next(args for args in docker if "web_common" in args)
+                unit = next(
+                    args
+                    for args in docker
+                    if "--ci-test-suite=web-common" in args
+                )
                 self.assertIn("pytest", unit)
-                self.assertEqual(["-m", "web_common"], unit[-2:])
+                self.assertEqual(
+                    ["-m", "web_common and not web_trace"], unit[-2:]
+                )
                 if suite == "browser":
                     fixture = next(
                         args
@@ -1834,11 +1849,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     suite == "browser",
-                    any(
-                        "tests/unit/deployment/gateway/test_activation.py::NativeBootstrapTests"
-                        in args
-                        for args in python
-                    ),
+                    any("web_bootstrap" in args for args in python),
                 )
                 self.assertEqual(
                     suite == "browser",
@@ -2257,7 +2268,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
                 "search/tests",
                 "--ignore=search/tests/test_shared_sessions.py",
                 "-m",
-                "image and not dedicated",
+                "image and not (dedicated or api_checkout)",
             ],
             calls[0]["argv"],
         )
@@ -2272,6 +2283,11 @@ class CorePhaseInvocationTests(unittest.TestCase):
         for contents, paths, diagnostic in (
             ("", (), "No collected tests from tests/test_new.py"),
             (
+                "def test_unmarked(): pass\n",
+                (),
+                "needs exactly one module tier",
+            ),
+            (
                 "import pytest\n"
                 "pytestmark = [pytest.mark.unit, pytest.mark.integration]\n"
                 "def test_conflict(): pass\n",
@@ -2280,14 +2296,16 @@ class CorePhaseInvocationTests(unittest.TestCase):
             ),
             (
                 "import pytest\n"
+                "pytestmark = pytest.mark.integration\n"
                 "def test_covered(): pass\n"
                 "@pytest.mark.dedicated\n"
-                "@pytest.mark.web_common\n"
                 "def test_uncovered(): pass\n",
                 (),
                 "Uncovered test IDs: tests/test_new.py::test_uncovered",
             ),
             (
+                "import pytest\n"
+                "pytestmark = pytest.mark.integration\n"
                 "def test_repeated(): pass\n",
                 ("--keep-duplicates", node_path, node_path),
                 "Duplicate test IDs: tests/test_new.py::test_repeated "

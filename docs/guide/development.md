@@ -358,10 +358,14 @@ defaults to half the available CPUs, rounded up, within the same cap.
 Set `PYTEST_WORKERS` when invoking a suite directly to choose a worker
 count within that cap or use `0` for a serial run.
 
-Add tests to the existing test trees. The root conftest supplies a default
-tier by path. Legacy modules use pytest markers when their required fixture
-or shard differs from the directory default. CI checks that every module
-collects and each test has exactly one tier.
+Add tests to the existing test trees. In each pytest module, import `pytest`
+and set `pytestmark = pytest.mark.unit` at module scope for fast checkout
+tests. Choose `integration`, `image`, or `web` for the other tiers. Use a
+`pytestmark` list when the module also needs fixture or shard markers. Declare
+exactly one tier in the module and keep tier markers off individual tests.
+Collection enforces the explicit tier rule once this change lands on `main`.
+If your PR already adds test modules, update them when you rebase onto the
+new `main`. CI also checks that every module collects and has a test profile.
 The unit lane also checks that the API image's pytest selections collect
 with web-only Python packages blocked.
 

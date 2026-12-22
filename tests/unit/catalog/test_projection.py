@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +26,12 @@ from search.planning.conditions import classify
 from search.planning.predicates import project
 from tests.unit.catalog.test_transport import Response
 from tests.unit.operations.test_metadata_sync import dataset
+
+# The production catalog-staging probe imports fixtures from this module.
+if "pytest" in sys.modules:
+    import pytest
+
+    pytestmark = pytest.mark.unit
 
 INDEX = "fess.20261008120000"
 

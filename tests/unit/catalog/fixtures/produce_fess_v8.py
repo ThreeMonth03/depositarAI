@@ -5,12 +5,11 @@ import shutil
 import sys
 from pathlib import Path
 
-from tests.unit.catalog.test_vectors import DurableVectorHistoryTests
-
 from search.operations.catalog import execution, vectors
 from search.planning import index_filters
 from tests.test_validate_catalog_compose import valid_config
 from tests.unit.catalog.test_query import CatalogQueryTests
+from tests.unit.catalog.test_vectors import DurableVectorHistoryTests
 
 out = Path(sys.argv[1])
 assert index_filters.VERSION == "time-format-v8"

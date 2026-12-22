@@ -13,9 +13,10 @@ from shlex import join
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from search.operations.heartbeat import runner, settings, units
+from search.operations.shared.paths import repository_root
 from search.serialization import canonical_json, strict_json
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = repository_root()
 SSH_TARGET = re.compile(
     r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9_.-]{0,252}"
 )

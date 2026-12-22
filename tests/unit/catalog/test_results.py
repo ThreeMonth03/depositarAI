@@ -4,7 +4,11 @@ authority."""
 import json
 import unittest
 
+import pytest
+
 from search.operations.catalog import results
+
+pytestmark = pytest.mark.unit
 
 BUNDLE_ID = "a" * 64
 MANIFEST_SHA256 = "b" * 64
