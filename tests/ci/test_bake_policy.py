@@ -147,8 +147,8 @@ class BakePolicyTest(unittest.TestCase):
         self.assertEqual(ci_image.ROOT / target["context"], Path(argv[-1]))
         self.assertEqual(
             ci_image.ROOT / target["context"] / target["dockerfile"],
-            Path(bake_policy.option(argv, "--file")),
+            Path(argv[argv.index("--file") + 1]),
         )
         self.assertEqual(
-            target["platforms"], [bake_policy.option(argv, "--platform")]
+            target["platforms"], [argv[argv.index("--platform") + 1]]
         )

@@ -15,6 +15,7 @@ from pathlib import Path
 from search.operations import dockerfile, image_recipes
 from search.operations.shared import private_io
 from search.operations.shared.bounded_process import captured_pipes
+from search.operations.shared.paths import repository_root
 from search.serialization import strict_json
 
 EXTRACTOR_SCHEMA_VERSION = 1
@@ -236,7 +237,7 @@ def validate_report(value, *, expected_format=None, header_policy=None):
     return {**value, "columns": list(columns)}
 
 
-def _run(argv, *, timeout, max_bytes, environment):
+def _run(argv, *, timeout, max_bytes, environment, cwd=None):
     process = subprocess.Popen(
         argv,
         stdin=subprocess.DEVNULL,
@@ -244,6 +245,7 @@ def _run(argv, *, timeout, max_bytes, environment):
         stderr=subprocess.PIPE,
         start_new_session=True,
         env=environment,
+        cwd=cwd,
         umask=0o077,
     )
     with captured_pipes(
@@ -266,7 +268,7 @@ def _run(argv, *, timeout, max_bytes, environment):
         )
 
 
-def _call(argv, *, timeout, runner, max_bytes=MAX_REPORT_BYTES):
+def _call(argv, *, timeout, runner, max_bytes=MAX_REPORT_BYTES, **options):
     environment = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
@@ -279,9 +281,12 @@ def _call(argv, *, timeout, runner, max_bytes=MAX_REPORT_BYTES):
                 timeout=timeout,
                 max_bytes=max_bytes,
                 environment=environment,
+                **options,
             )
             if runner is None
-            else runner(argv, timeout=timeout, environment=environment)
+            else runner(
+                argv, timeout=timeout, environment=environment, **options
+            )
         )
         if (
             type(result.returncode) is not int
@@ -411,22 +416,25 @@ def build_image(source_root, *, runner=None):
                 path = context / filename
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(raw)
+            target = "resource-extractor"
             result = _call(
                 prefix
                 + [
-                    "build",
-                    "--progress",
-                    "plain",
-                    "--label",
-                    _SOURCE_LABEL + "=" + source_sha256,
-                    "--label",
-                    _BASE_LABEL + "=" + BASE_IMAGE,
-                    "--tag",
-                    tag,
-                    "--file",
-                    str(context / _SOURCE_RECIPE.dockerfile),
-                    str(context),
+                    "buildx",
+                    "bake",
+                    "--progress=plain",
+                    "--load",
+                    "-f",
+                    str(repository_root() / "deploy/docker/bake.json"),
+                    "--set",
+                    f"{target}.tags={tag}",
+                    "--set",
+                    f"{target}.labels.{_SOURCE_LABEL}={source_sha256}",
+                    "--set",
+                    f"{target}.labels.{_BASE_LABEL}={BASE_IMAGE}",
+                    target,
                 ],
+                cwd=context,
                 timeout=900,
                 runner=runner,
                 max_bytes=4 * 1024**2,

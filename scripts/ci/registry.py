@@ -1,5 +1,6 @@
 """Retry transient registry failures when fetching pinned CI images."""
 
+import json
 import os
 import re
 import signal
@@ -9,6 +10,7 @@ import time
 from contextlib import ExitStack, suppress
 from pathlib import Path
 
+BAKE = Path("deploy/docker/bake.json")
 DOCKER_HUB_MIRROR = "mirror.gcr.io"
 OFFICIAL_BASE = re.compile(
     r"^(?:FROM[ \t]+(?:--platform=\S+[ \t]+)?|ARG[ \t]+\w+=)"
@@ -184,10 +186,8 @@ def pull_images(images, *, docker_command=("docker",), environment=None):
     )
 
 
-def _build(arguments, budget):
-    status, output = _docker(
-        ["docker", "build", "--progress=plain", *arguments], budget
-    )
+def _build(command, budget):
+    status, output = _docker(command, budget)
     sys.stderr.write(output)
     error = next(
         (
@@ -216,9 +216,27 @@ def build_image(arguments, *, cancel_on=()):
         for context in mirror_build_contexts(dockerfile):
             print(f"CI build image {context}", flush=True)
             arguments = ["--build-context", context, *arguments]
+    return _run_build(
+        ["docker", "build", "--progress=plain", *arguments], cancel_on
+    )
+
+
+def bake_target(target, arguments):
+    """Build one Bake target, preserving pinned mirrors and retry limits."""
+    recipe = json.loads(BAKE.read_bytes())["target"][target]
+    source = Path(recipe["context"]) / recipe["dockerfile"]
+    command = ["docker", "buildx", "bake", "--progress=plain", "-f", str(BAKE)]
+    for context in mirror_build_contexts(source):
+        command.extend(("--set", f"{target}.contexts.{context}"))
+    return _run_build(
+        [*command, *arguments, target], (signal.SIGTERM, signal.SIGINT)
+    )
+
+
+def _run_build(command, cancel_on):
     budget = _Budget(BUILD_TIMEOUT)
     return _bounded(
-        lambda: _retry(lambda: _build(arguments, budget), budget),
+        lambda: _retry(lambda: _build(command, budget), budget),
         budget,
         cancel_on=cancel_on,
     )
@@ -243,6 +261,9 @@ if __name__ == "__main__":
         sys.exit(_background_pull(arguments))
     if action == "pull":
         sys.exit(pull_images(arguments))
+    if action == "bake":
+        target, *options = arguments
+        sys.exit(bake_target(target, options))
     if action == "build":
         sys.exit(
             build_image(arguments, cancel_on=(signal.SIGTERM, signal.SIGINT))

@@ -134,8 +134,8 @@ if (( run_common )); then
   begin_phase python-images
 fi
 if (( build_fixture )); then
-  python3 -B scripts/ci/registry.py build --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
-  python3 -B scripts/ci/registry.py build -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
+  IMAGE_TAG=ci python3 -B scripts/ci/registry.py bake api-tests --load
+  IMAGE_TAG=ci python3 -B scripts/ci/registry.py bake conversation-api --load
   bash scripts/ci/runtime-imports.sh depositar-search-conversation:ci conversation
 fi
 if (( run_common )); then
@@ -218,10 +218,10 @@ fi
 if (( build_fixture )); then
   begin_phase web-image
   ci_source_revision="$(git rev-parse HEAD)"
-  python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
-    -f deploy/docker/web/Dockerfile -t depositar-search-web:ci .
-  python3 -B scripts/ci/registry.py build --build-arg "SOURCE_REVISION=$ci_source_revision" \
-    -f deploy/docker/web-nginx/Dockerfile -t depositar-search-web-nginx:ci .
+  SOURCE_REVISION="$ci_source_revision" IMAGE_TAG=ci \
+    python3 -B scripts/ci/registry.py bake web --load
+  SOURCE_REVISION="$ci_source_revision" IMAGE_TAG=ci \
+    python3 -B scripts/ci/registry.py bake web-nginx --load
   bash scripts/ci/runtime-imports.sh depositar-search-web:ci web
 fi
 if [[ "$fixture_mode" == produce ]]; then

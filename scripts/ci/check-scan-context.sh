@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-python3 -B scripts/ci/registry.py build --platform "$IMAGE_PLATFORM" \
-  --target context-inventory \
-  --output "type=local,dest=$RUNNER_TEMP/image-context" -f "$DOCKERFILE" "$BUILD_CONTEXT"
+target="${IMAGE_NAME:?}-context"
+docker buildx bake --builder depositar-api-ci -f deploy/docker/bake.json \
+  --allow "fs.write=${RUNNER_TEMP:?}/image-context" --set "$target.output=type=local,dest=${RUNNER_TEMP:?}/image-context" "$target"
 python3 -B -c '
 import sys
 from pathlib import Path

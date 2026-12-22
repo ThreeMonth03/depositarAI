@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help lint check-embedded-programs format regenerate-lint typecheck test \
-  test-integration test-image verify-api-images test-api test-web ci ci-dev
+  test-integration test-image verify-api-images test-api test-web ci ci-dev images
 
 help:
 	@printf '%s\n' \
@@ -9,6 +9,7 @@ help:
 	  'Start here: docs/guide/operations.md' \
 	  'Website development: docs/SEARCH_WEBSITE.md' \
 	  'Checks: test (no Docker), test-integration, test-image, verify-api-images, test-api, test-web, lint, typecheck, ci' \
+	  'Build the k3s images: make images' \
 	  'Pinned offline check profiles: make ci-dev' \
 	  'PR static checks: make static (see docs/guide/development.md for setup)' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
@@ -156,6 +157,9 @@ test-image:
 	@set -eu; \
 	  image_ids=$$($(MAKE) --no-print-directory -s verify-api-images); \
 	  $(MAKE) test-api API_IMAGE_IDS="$$image_ids"
+
+images:
+	docker buildx bake -f deploy/docker/bake.json --load k3s
 
 verify-api-images:
 	@bash scripts/ci/verify-api-images.sh

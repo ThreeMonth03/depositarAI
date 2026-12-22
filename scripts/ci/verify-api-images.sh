@@ -10,15 +10,16 @@ bash scripts/ci/check-api-context.sh "$verification_dir/context"
 
 build_cache=()
 if [[ -n "${CI_API_BUILDER:-}" ]]; then
-  build_cache=(--builder "$CI_API_BUILDER" --load)
+  build_cache=(--builder "$CI_API_BUILDER")
   if [[ -f "${CI_API_LAYER_CACHE:-}/index.json" ]]; then
-    build_cache+=(--cache-from "type=local,src=$CI_API_LAYER_CACHE")
+    build_cache+=(--allow "fs.read=$CI_API_LAYER_CACHE" --set "*.cache-from=type=local,src=$CI_API_LAYER_CACHE")
   fi
 fi
 id_pattern='^sha256:[0-9a-f]{64}$'
 
-python3 -B scripts/ci/registry.py build "${build_cache[@]}" --iidfile "$verification_dir/runtime" -f deploy/docker/api/Dockerfile -t depositar-search-conversation:ci .
-runtime_image=$(< "$verification_dir/runtime")
+IMAGE_TAG=ci python3 -B scripts/ci/registry.py bake conversation-api --load \
+  --metadata-file "$verification_dir/conversation-api.json" "${build_cache[@]}"
+runtime_image=$(jq -er '.["conversation-api"]["containerimage.config.digest"]' "$verification_dir/conversation-api.json")
 [[ "$runtime_image" =~ $id_pattern ]]
 bash scripts/ci/runtime-imports.sh "$runtime_image" conversation
 printf 'CI_API_CHECK check=runtime-imports image=%s\n' "$runtime_image"
@@ -34,8 +35,9 @@ docker run --rm --pull never --network none --read-only --cap-drop ALL \
   --mount "type=bind,src=$project_dir/scripts/ci/unittest_proof.py,dst=/app/unittest_proof.py,readonly" \
   "$runtime_image" python -B /app/unittest_proof.py runtime-tls -v tests.deployment.edge_tls.test_runtime_tls_defaults
 printf 'CI_API_CHECK check=runtime-tls image=%s\n' "$runtime_image"
-python3 -B scripts/ci/registry.py build "${build_cache[@]}" --iidfile "$verification_dir/tests" --target tests -f deploy/docker/api/Dockerfile -t depositar-search-api:ci .
-test_image=$(< "$verification_dir/tests")
+IMAGE_TAG=ci python3 -B scripts/ci/registry.py bake api-tests --load \
+  --metadata-file "$verification_dir/api-tests.json" "${build_cache[@]}"
+test_image=$(jq -er '.["api-tests"]["containerimage.config.digest"]' "$verification_dir/api-tests.json")
 [[ "$test_image" =~ $id_pattern ]]
 printf 'CI_API_CHECK check=build-image-ids runtime=%s tests=%s\n' "$runtime_image" "$test_image"
 printf '%s %s\n' "$runtime_image" "$test_image" >&3

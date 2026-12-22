@@ -270,6 +270,7 @@ class SearchCIScopeTests(unittest.TestCase):
             "test-web",
             "typecheck",
             "verify-api-images",
+            "images",
         }
         self.assertFalse(
             targets - allowed,
@@ -1311,7 +1312,7 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                 or "npm" in args
                 or "/install-npm.sh" in args
                 or "ruff" in args
-                or (kind == "docker" and args[0] == "build")
+                or (kind == "docker" and args[:2] == ["buildx", "bake"])
                 for kind, args in calls
             )
         )
@@ -1336,15 +1337,15 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         )
         self.assertEqual(
             [
-                "depositar-search-api:ci",
-                "depositar-search-conversation:ci",
-                "depositar-search-web:ci",
-                "depositar-search-web-nginx:ci",
+                "api-tests",
+                "conversation-api",
+                "web",
+                "web-nginx",
             ],
             [
-                args[args.index("-t") + 1]
+                args[-1]
                 for kind, args in calls
-                if kind == "docker" and args[0] == "build"
+                if kind == "docker" and args[:2] == ["buildx", "bake"]
             ],
         )
 
@@ -1466,19 +1467,20 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse(running)
-        builds = [args for kind, args in calls if args[:1] == ["build"]]
+        builds = [
+            args for kind, args in calls if args[:2] == ["buildx", "bake"]
+        ]
         self.assertEqual(4, len(builds))
         for arguments in builds[:3]:
-            with self.subTest(image=arguments[arguments.index("-t") + 1]):
-                self.assertEqual(1, arguments.count("--build-context"))
-                self.assertEqual(
-                    PYTHON_CONTEXT,
-                    arguments[arguments.index("--build-context") + 1],
+            with self.subTest(image=arguments[-1]):
+                self.assertEqual(1, arguments.count("--set"))
+                self.assertIn(
+                    f"{arguments[-1]}.contexts.{PYTHON_CONTEXT}", arguments
                 )
         self.assertEqual(
             ["nginx", "node"],
             sorted(
-                arg.split(":", 1)[0]
+                arg.removeprefix("web-nginx.contexts.").split(":", 1)[0]
                 for arg in builds[3]
                 if "=docker-image://mirror.gcr.io/library/" in arg
             ),
@@ -1486,9 +1488,9 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
 
     def test_python_build_failures_keep_exit_phase_and_stop_downstream(self):
         targets = (
-            "depositar-search-api:ci",
-            "depositar-search-conversation:ci",
-            "depositar-search-web:ci",
+            "api-tests",
+            "conversation-api",
+            "web",
         )
         for suite in ("all", "browser"):
             for index, target in enumerate(targets):
@@ -1504,11 +1506,13 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                         "fixture Python build refused", result.stderr
                     )
                     builds = [
-                        args for _, args in calls if args[:1] == ["build"]
+                        args
+                        for _, args in calls
+                        if args[:2] == ["buildx", "bake"]
                     ]
                     self.assertEqual(
                         list(targets[: index + 1]),
-                        [args[args.index("-t") + 1] for args in builds],
+                        [args[-1] for args in builds],
                     )
                     self.assertEqual(["docker", builds[-1]], calls[-1])
                     phase = "python-images" if index < 2 else "web-image"
@@ -1820,15 +1824,15 @@ class WebsiteBrowserPullInvocationTests(unittest.TestCase):
                     },
                 )
                 builds = [
-                    args[args.index("-f") + 1]
+                    args[-1]
                     for args in docker
-                    if args[0] == "build"
+                    if args[:2] == ["buildx", "bake"]
                 ]
                 expected_builds = [
-                    "deploy/docker/api/Dockerfile",
-                    "deploy/docker/api/Dockerfile",
-                    "deploy/docker/web/Dockerfile",
-                    "deploy/docker/web-nginx/Dockerfile",
+                    "api-tests",
+                    "conversation-api",
+                    "web",
+                    "web-nginx",
                 ]
                 self.assertEqual(expected_builds, builds)
                 self.assertEqual(
@@ -2097,6 +2101,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
             "scripts/test-search-api.sh",
             "scripts/test-search-web.sh",
             "deploy/docker/api/Dockerfile",
+            "deploy/docker/bake.json",
         ):
             target = self.root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -2193,21 +2198,19 @@ class CorePhaseInvocationTests(unittest.TestCase):
         self.assertIn(
             "check=context-inventory target=context-inventory", images.stderr
         )
-        export, inventory = preparation[1:3]
+        export, inventory = preparation[:2]
         self.assertEqual("docker", export["tool"])
         self.assertEqual(
             [
                 "buildx",
-                "build",
-                "--platform",
-                "linux/amd64",
-                "--target",
-                "context-inventory",
-                "--output",
-                "type=local,dest=context",
+                "bake",
                 "-f",
-                "deploy/docker/api/Dockerfile",
-                ".",
+                "deploy/docker/bake.json",
+                "--allow",
+                "fs.write=context",
+                "--set",
+                "api-context.output=type=local,dest=context",
+                "api-context",
             ],
             export["argv"],
         )
@@ -2399,7 +2402,11 @@ class CorePhaseInvocationTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(f"Error {code}", result.stderr)
                 self.assertFalse(
-                    any(row["argv"][0] == "build" for row in calls)
+                    any(
+                        row["argv"][:2] == ["buildx", "bake"]
+                        and row["argv"][-1] != "api-context"
+                        for row in calls
+                    )
                 )
 
     def test_api_failures_preserve_exit_and_never_report_success(self):
@@ -2433,7 +2440,11 @@ class CorePhaseInvocationTests(unittest.TestCase):
                 self.assertEqual("", result.stdout)
                 self.assertFalse(self.outputs.exists())
                 self.assertFalse(
-                    any(row["argv"][0] == "build" for row in calls)
+                    any(
+                        row["argv"][:2] == ["buildx", "bake"]
+                        and row["argv"][-1] != "api-context"
+                        for row in calls
+                    )
                 )
 
         for image_tag in (
@@ -2462,10 +2473,7 @@ class CorePhaseInvocationTests(unittest.TestCase):
             self.assertEqual([], calls)
 
     def test_each_python_build_failure_stops_before_later_builds(self):
-        targets = (
-            "depositar-search-conversation:ci",
-            "depositar-search-api:ci",
-        )
+        targets = ("conversation-api", "api-tests")
         for index, target in enumerate(targets):
             with self.subTest(target=target):
                 result, rows = self.invoke(
@@ -2476,11 +2484,14 @@ class CorePhaseInvocationTests(unittest.TestCase):
                 self.assertEqual(29, result.returncode, result.stderr)
                 self.assertIn("fixture Python build refused", result.stderr)
                 builds = [
-                    row["argv"] for row in rows if row["argv"][:1] == ["build"]
+                    row["argv"]
+                    for row in rows
+                    if row["argv"][:2] == ["buildx", "bake"]
+                    and row["argv"][-1] != "api-context"
                 ]
                 self.assertEqual(
                     list(targets[: index + 1]),
-                    [args[args.index("-t") + 1] for args in builds],
+                    [args[-1] for args in builds],
                 )
                 self.assertEqual("docker", rows[-1]["tool"])
                 self.assertEqual(builds[-1], rows[-1]["argv"])
