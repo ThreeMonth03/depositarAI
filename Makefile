@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help lint check-embedded-programs format regenerate-lint typecheck test \
-  test-integration test-image verify-api-images test-api test-web ci ci-dev
+  test-integration test-image verify-api-images test-api test-web ci ci-dev images
 
 help:
 	@printf '%s\n' \
@@ -11,6 +11,7 @@ help:
 	  'Run the PR checks in the CI image: make ci-dev' \
 	  'Run only some of them: make ci-dev LANES="lint public-diff" (see docs/guide/development.md)' \
 	  'Tests: test (no Docker), test-integration, test-image, verify-api-images, test-api, test-web' \
+	  'Build the k3s images: make images' \
 	  'SUITE selects a shard in CI. See docs/guide/development.md.' \
 	  'Explicit Python formatting: make format' \
 	  'Regenerate safe lint fixes: make regenerate-lint'
@@ -155,6 +156,9 @@ test-image:
 	@set -eu; \
 	  image_ids=$$($(MAKE) --no-print-directory -s verify-api-images); \
 	  $(MAKE) test-api API_IMAGE_IDS="$$image_ids"
+
+images:
+	docker buildx bake -f deploy/docker/bake.json --load k3s
 
 verify-api-images:
 	@bash scripts/ci/verify-api-images.sh

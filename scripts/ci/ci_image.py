@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -19,7 +20,7 @@ from tempfile import TemporaryDirectory
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.ci import ci_cache
+from scripts.ci import ci_cache, registry
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = Path("deploy/docker/ci/Dockerfile")
@@ -198,18 +199,21 @@ def build(image_tag: str) -> str:
     identity = image_id(image_tag)
     if identity:
         return identity
+    target = json.loads((ROOT / registry.BAKE).read_bytes())["target"]["ci"]
+    context = ROOT / target["context"]
+    # Bake cannot set the parent cgroup that limits the CPUs of build steps.
     subprocess.run(
         [
             "docker",
             "build",
             f"--cgroup-parent={CI_SLICE}",
             "--platform",
-            "linux/amd64",
+            ",".join(target["platforms"]),
             "--file",
-            str(ROOT / DOCKERFILE),
+            str(context / target["dockerfile"]),
             "--tag",
             image_tag,
-            str(ROOT),
+            str(context),
         ],
         check=True,
     )

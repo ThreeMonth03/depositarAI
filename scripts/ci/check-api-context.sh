@@ -5,15 +5,10 @@ builder=()
 if [[ -n "${CI_API_BUILDER:-}" ]]; then
   builder=(--builder "$CI_API_BUILDER")
 fi
-read -r platform dockerfile context < <(python3 -B -c '
-from search.operations.image_recipes import BUILD_RECIPES, PLATFORM
-
-recipe = BUILD_RECIPES["conversation-api"]
-print(PLATFORM, recipe.dockerfile, recipe.context)
-')
-docker buildx build "${builder[@]}" --platform "$platform" \
-  --target context-inventory --output "type=local,dest=$output" \
-  -f "$dockerfile" "$context"
+# For a missing directory, Bake asks for access to its parent instead.
+mkdir -p "$output"
+docker buildx bake -f deploy/docker/bake.json "${builder[@]}" \
+  --allow "fs.write=$output" --set "api-context.output=type=local,dest=$output" api-context
 python3 -B -c '
 import sys
 from pathlib import Path

@@ -400,12 +400,12 @@ class RuntimeImportGateTests(unittest.TestCase):
                         ),
                     )
                     before_gate = source[: source.index(command)]
-                    build_tag = (
-                        "depositar-search-conversation:ci"
-                        if image == '"$runtime_image"'
-                        else image
+                    target = (
+                        "conversation-api" if role == "conversation" else "web"
                     )
-                    self.assertIn(" -t " + build_tag + " .", before_gate)
+                    self.assertIn(
+                        f"registry.py bake {target} --load", before_gate
+                    )
                     after_gate = source[source.index(command) + len(command) :]
                     if role == "web":
                         self.assertIn("run_browser_fixture ", after_gate)

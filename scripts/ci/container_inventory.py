@@ -16,7 +16,7 @@ PIN = re.compile(r"[^@\s]+@sha256:[a-f0-9]{64}")
 
 
 def built(name, recipe):
-    path, context, target, base_stage, _ = recipe
+    path, _, target, base_stage, _ = recipe
     line, base = 1, None
     if alias := base_stage or target:
         stages = dockerfile.from_stages(Path(path).read_text())
@@ -29,8 +29,6 @@ def built(name, recipe):
     return {
         "name": name,
         "dockerfile": str(path),
-        "context": str(context),
-        "target": target,
         "path": str(path),
         "line": line,
         "platform": image_recipes.PLATFORM,
