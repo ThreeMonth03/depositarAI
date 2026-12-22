@@ -43,7 +43,9 @@ TRANSIENT = re.compile(
     r"unexpected eof|: eof\s*$|i/o timeout|tls handshake timeout|"
     r"\bclient\.timeout exceeded while awaiting headers\b|"
     r"context deadline exceeded|temporary failure in name resolution|"
-    r"network is unreachable",
+    r"network is unreachable|"
+    # GitHub's registry can deny a layer that it accepted a second earlier.
+    r"unknown blob",
     re.IGNORECASE | re.MULTILINE,
 )
 BUILD_REGISTRY_FAILURE = re.compile(
