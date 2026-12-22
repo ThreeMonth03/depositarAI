@@ -34,7 +34,6 @@ START = (
     + redis_retention.START_REWRITE
     + "exec redis-server /etc/redis/redis.conf\n"
 )
-HEALTH = redis_retention.healthcheck("gateway", "/run/secrets/redis-password")
 
 CONFIG = """bind 0.0.0.0
 port 6379

@@ -359,7 +359,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         # Verification names only the exact candidate. Shared fixtures,
         # siblings and look-alikes are never exempt.
         for other in (
-            "tests/deployment/gateway/test_activation.py",
+            "tests/deployment/k3s/test_tls.py",
             "tests/deployment/test_product_module_boundaries.pyc",
             "tests/deployment/test_product_module_boundaries.py/x",
             "tests/deployment/test_other.py",

@@ -592,7 +592,6 @@ class MetadataDownloadError(source.MetadataSourceError):
             code=code,
             count_checks=download.count_checks,
         )
-        self.retry_count = len(download.retry_reasons)
         self._metadata_download = download
 
 

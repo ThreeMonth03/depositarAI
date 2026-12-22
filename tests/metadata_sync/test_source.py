@@ -164,7 +164,6 @@ class LoopbackTransportTests(unittest.TestCase):
         ):
             sync._Download(time.monotonic() + 5, retry=True).acquire(None)
         self.assertEqual("source_connection_failed", caught.exception.code)
-        self.assertEqual(2, caught.exception.retry_count)
         self.assertEqual(3, len(requests))
         self.assertEqual(1, len(set(requests)))
 
