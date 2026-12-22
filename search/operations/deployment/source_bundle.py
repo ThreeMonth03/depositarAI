@@ -36,7 +36,9 @@ IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 LABEL_PREFIX = "io.depositar.ai.source."
 MAX_TRACKED_FILES = 4096
-MAX_SOURCE_FILES = 233
+# A fixed bound on a malformed bundle, well above what the images ship. The
+# ignore files decide what a bundle contains, so adding files needs no edit.
+MAX_SOURCE_FILES = 1024
 # One ls-tree plus four HEAD/status clean pairs at the staging boundaries.
 MAX_GIT_COMMANDS = MAX_SOURCE_FILES + 10
 MAX_FILE_BYTES = 2 * 1024**2

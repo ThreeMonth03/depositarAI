@@ -653,6 +653,16 @@ class SourceBundlePlanTests(unittest.TestCase):
             ):
                 self.plan()
 
+    def test_a_malformed_bundle_cannot_exceed_the_file_ceiling(self):
+        for index in range(bundle.MAX_SOURCE_FILES - len(self.sources)):
+            self.add_source(f"search/web/generated_{index}.py")
+        self.assertEqual(bundle.MAX_SOURCE_FILES, len(self.plan()["files"]))
+        self.add_source("search/web/one_too_many.py")
+        with self.assertRaisesRegex(
+            bundle.SourceBundleError, "copy_closure_incomplete"
+        ):
+            self.plan()
+
     def test_invalid_revision_path_tree_shapes_fail_with_fixed_codes(self):
         for revision in (True, "main", "a" * 39, "A" * 40, "a" * 40 + "\n"):
             with self.assertRaisesRegex(
