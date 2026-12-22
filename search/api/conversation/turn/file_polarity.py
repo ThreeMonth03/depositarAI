@@ -3,6 +3,7 @@
 import re
 import unicodedata
 
+from ..calendar_masking import DATE_CLAUSE
 from ..file_edits import (
     format_word_values,
 )
@@ -22,7 +23,7 @@ _NEGATIVE = (
     r"(?:do not|don[’']t)\s+(?:require|include|use|want|need)|"
     r"(?<!whether\sor\s)not(?!\s+(?:only|just)\b))\b|"
     r"排除(?:清[單单])?(?:[換换改][成為为])?|除外|除了|不含|不要(?!只)|"
-    r"不包括|不需要|不用|不必|不收|別(?:給我|用|要)|[无無]需|去掉|略[過过]"
+    r"不包括|不需要|不用|不必|不收|別(?:給我|用|要)|[无無]需|去掉|而[不非]是?|(?<!是)不是|略[過过]"
 )
 _WITHDRAW_VERBS = r"withdraw|remove|undo|lift|cancel|rescind"
 _WITHDRAW_CHINESE = r"撤[回銷销掉]|移除|拿掉|取消|解除|(?P<chinese_clear>清除)"
@@ -36,7 +37,8 @@ _WITHDRAW = (
     r"\b(?:(?:do not|don[’']t)\s+exclude|stop\s+excluding|drop|discard|"
     rf"{_WITHDRAW_VERBS}|"
     r"forget(?:\s+about)?|no longer need|no need to exclude|instead\s+of|"
-    rf"in\s+place\s+of)\b|(?:{_WITHDRAW_CHINESE})"
+    rf"in\s+place\s+of)\b|(?:取代|代替|替[代換换])(?![成為为])"
+    rf"|(?:{_WITHDRAW_CHINESE})"
     r"(?:\s*(?:排除|只(?:收|要|限)|[僅仅]限))?|"
     r"(?:不(?:要|用|必)|別|别)\s*再?\s*排除|免排除|別再限制[為为]|[刪删](?:除|掉)"
 )
@@ -95,6 +97,15 @@ _COMMAND = re.compile(
 _DIRECT_END = re.compile(
     r"^\s*(?:(?:files?|formats?|[檔档]案|文件|格式)\s*)?"
     r"(?:$|[,.!?;，。！？；]|\b(?:and|but|or)\b|但|或|[吧了])",
+    re.I,
+)
+# Any word that could reject a value, also where no rule above reads it.
+_REFUSAL = re.compile(
+    r"[不別别勿非無无沒没毋免拒棄弃刪删濾滤剔除排略跳避掉扣少外厭厌討讨]|n[’']t\b"
+    r"|\b(?:no[nrt]?|never|none|nothing|neither|without|except|minus|\w*less"
+    r"|left|out|outside|instead|rather|but|other|apart|aside|rid|against"
+    r"|(?:exclud|skip|omit|ignor|avoid|drop|remov|delet|discard|leav|hid"
+    r"|hat|stop|dislik|unwant)\w*)\b",
     re.I,
 )
 _OPTIONAL = re.compile(
@@ -168,6 +179,22 @@ def file_polarity(before, after):
     ) and not _scoped_withdrawal(cue, after):
         return None
     return "remove"
+
+
+def may_refuse(before, after):
+    """Whether a word beside a file value could reject it.
+
+    The words on each side end at another value. Those that settle the
+    polarity of that value say nothing about this one.
+    """
+    if _negated_complement(before, after):
+        # 不要 ZIP 以外的 wants ZIP.
+        return False
+    if file_polarity("", before):
+        before = DATE_CLAUSE.split(before)[-1]
+    if file_polarity(after, ""):
+        after = ""
+    return bool(_REFUSAL.search(before) or _REFUSAL.search(after))
 
 
 def _scoped_withdrawal(cue, after):

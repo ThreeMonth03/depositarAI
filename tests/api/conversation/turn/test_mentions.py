@@ -649,6 +649,32 @@ def test_a_negation_of_something_else_leaves_the_period(wording):
     assert [item[3] for item in dates] == [""]
 
 
+@pytest.mark.parametrize(
+    ("query", "cues"),
+    [
+        ("Use CSV instead of PDF", ["", "remove"]),
+        ("CSV rather than PDF", ["", "exclude"]),
+        ("用 CSV 取代 PDF", ["", "remove"]),
+        ("用 CSV 代替 PDF", ["", "remove"]),
+        ("CSV 而不是 PDF", ["", "exclude"]),
+        ("是 CSV 不是 PDF", ["", "exclude"]),
+        ("PDF 不要，改 CSV", ["exclude", ""]),
+        ("PDF 替換成 CSV", ["", ""]),
+        ("switch from PDF to CSV", ["", ""]),
+        # No rule reads these, so the planner decides about each format.
+        ("PDF 和 CSV 我都不想要", ["unclear_refusal"] * 2),
+        ("PDF 就免了", ["unclear_refusal"]),
+        ("hide the PDF ones", ["unclear_refusal"]),
+    ],
+)
+def test_a_format_that_nothing_rejects_cannot_be_excluded(query, cues):
+    mentions = read_mentions(query)
+    assert [item.cue for item in mentions] == cues
+    for item in mentions:
+        refusable = item.cue in {"exclude", "unclear_refusal"}
+        assert ("exclude" in allowed_roles(item, SearchState())) == refusable
+
+
 @pytest.mark.parametrize("phrase", ["取消", "remove the "])
 def test_reading_a_repeated_word_takes_linear_time(phrase):
     def read(length):

@@ -161,9 +161,10 @@ def test_kinds_that_need_context_are_offered_with_it(state, shown, absent):
         ("不限時間", {"unsure", "topic", "remove"}),
         ("不要 CSV", {"unsure", "exclude"}),
         # Beside KML in force, CSV either joins it or takes its place.
-        ("CSV", {"unsure", "also", "only", "topic", "exclude"}),
-        ("KML", {"unsure", "only", "topic", "remove", "exclude"}),
-        (".gpx", {"unsure", "include", "only", "topic", "exclude"}),
+        ("CSV", {"unsure", "also", "only", "topic"}),
+        ("KML", {"unsure", "only", "topic", "remove"}),
+        (".gpx", {"unsure", "include", "only", "topic"}),
+        ("我討厭 CSV", {"unsure", "also", "only", "topic", "exclude"}),
     ],
 )
 def test_roles_offered_for_a_mention(query, expected):

@@ -44,6 +44,7 @@ from ..time import (
 from .file_polarity import (
     continues_list,
     file_polarity,
+    may_refuse,
     optional_members,
     suffix_operation,
 )
@@ -87,6 +88,8 @@ Cue = Literal[
     "from",
     "until",
     "unclear_bound",
+    # A word beside a file value may reject it, but no rule reads it.
+    "unclear_refusal",
     # 改成 2016 replaces the whole period, not one end of it.
     "whole",
     "exclude",
@@ -496,19 +499,37 @@ def _files(text, operands):
         "extensions": frozenset(_suffixes_together(text)),
     }
     optional = {field: optional_members(text, field) for field in together}
-    head = last = 0
-    for item in sorted(operands, key=lambda item: item.span):
-        start, end = item.span
-        if not (last and continues_list(text[last:start])):
-            head = start
-        cue: Cue = file_polarity(text[:head], text[end:]) or ""
-        if not cue and item.values:
-            if together[item.field].issuperset(item.values):
-                cue = "together"
-            elif optional[item.field].issuperset(item.values):
-                cue = "optional"
+    lists = _lists(text, sorted(operands, key=lambda item: item.span))
+    starts = [members[0].span[0] for members in lists[1:]]
+    last = 0
+    for members, following in zip(lists, [*starts, len(text)], strict=False):
+        head, end = members[0].span[0], members[-1].span[1]
+        doubt: Cue = ""
+        if may_refuse(text[last:head], text[end:following]):
+            doubt = "unclear_refusal"
         last = end
-        yield _Found(item.span, item.field, item.values, cue)
+        for item in members:
+            after = text[item.span[1] :]
+            cue: Cue = file_polarity(text[:head], after) or doubt
+            if cue == doubt and item.values:
+                if together[item.field].issuperset(item.values):
+                    cue = "together"
+                elif optional[item.field].issuperset(item.values):
+                    cue = "optional"
+            yield _Found(item.span, item.field, item.values, cue)
+
+
+def _lists(text, operands):
+    """Group the values of one list, which share the words around them."""
+    lists: list[list[Operand]] = []
+    for item in operands:
+        if lists and continues_list(
+            text[lists[-1][-1].span[1] : item.span[0]]
+        ):
+            lists[-1].append(item)
+        else:
+            lists.append([item])
+    return lists
 
 
 def _suffixes_together(text):

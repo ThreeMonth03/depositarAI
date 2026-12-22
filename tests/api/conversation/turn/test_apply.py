@@ -347,7 +347,7 @@ def test_topic_keeps_only_its_own_phrases(query, roles, topic, expected):
         ("topic", "topic"),
         ("unsure", "topic"),
         ("include", "notice"),
-        ("exclude", "notice"),
+        ("only", "notice"),
     ],
 )
 def test_a_format_that_names_the_subject_filters_nothing(role, place):
