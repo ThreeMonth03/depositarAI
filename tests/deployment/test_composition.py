@@ -310,7 +310,6 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(4001, reference["document_count"])
         self.assertEqual("sealed_reference_only", reference["status"])
         self.assertFalse(reference["runtime_verified"])
-        self.assertTrue(reference["client_lease_required"])
 
     def test_old_catalog_paths_and_new_application_images_remain_separate(
         self,
@@ -799,7 +798,7 @@ class CompositionTests(unittest.TestCase):
         self.assertIn("include /etc/nginx/website.conf;", plan["route_text"])
         self.assertIs(plan["route_publication_required"], True)
 
-    def test_renderer_claims_no_provisioning_lease_or_health_success(
+    def test_renderer_claims_no_provisioning_or_health_success(
         self,
     ):
         result = self.render()
@@ -810,12 +809,6 @@ class CompositionTests(unittest.TestCase):
         self.assertIs(
             result["inference"]["x-depositar-plan"]["ownership_verified"],
             False,
-        )
-        self.assertIs(
-            result["release"]["x-depositar-plan"][
-                "catalog_client_lease_required"
-            ],
-            True,
         )
         self.assertIs(
             result["release"]["x-depositar-plan"][

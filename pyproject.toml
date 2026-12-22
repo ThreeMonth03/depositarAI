@@ -13,7 +13,6 @@ requires-python = ">=3.12"
 depositarai = "search.operations.cli:main"
 build-search-catalog = "search.catalog.build.cli:main"
 prepare-search-models = "search.operations.models.cli:main"
-search-jobs = "search.operations.jobs.cli:main"
 search-traces = "search.trace.cli:main"
 
 # Offline search evaluation.

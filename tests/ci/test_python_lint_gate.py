@@ -89,9 +89,7 @@ class PythonLintGateTests(unittest.TestCase):
             "STAGED_FILES = ()\nBUILD_FILES = ()\n"
             'DATA_FILES = ("search/catalog/bundle.py",)\n',
         )
-        self.write("search/operations/catalog/client_lease.py", "")
         self.write("tests/catalog/test_backend.py", "")
-        self.write("tests/catalog/test_client_lease.py", "")
         self.write("search/catalog/session.py", "")
         self.write("search/catalog/build/builder.py", "")
         self.write("search/catalog/metadata.py", "")
@@ -115,9 +113,7 @@ class PythonLintGateTests(unittest.TestCase):
         self.write(
             "search/operations/documents/__init__.py", '"""Fixtures."""\n'
         )
-        self.write("search/operations/jobs/archive.py", "")
         self.write("search/operations/metadata/sync.py", "")
-        self.write("scripts/search_jobs.py", "")
         self.write("scripts/search_model_source.py", "")
         self.write("scripts/search_dictionary_permissions.py", "")
         self.write("search/operations/deployment/frontend/policy.py", "")

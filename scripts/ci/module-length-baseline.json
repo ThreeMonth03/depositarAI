@@ -29,14 +29,11 @@
     "search/operations/catalog/backend.py": {
       "<module>": 1296
     },
-    "search/operations/catalog/client_lease.py": {
-      "<module>": 1194
-    },
     "search/operations/catalog/query.py": {
       "<module>": 1285
     },
     "search/operations/cli.py": {
-      "<module>": 1124
+      "<module>": 1123
     },
     "search/operations/metadata/sync.py": {
       "<module>": 1344

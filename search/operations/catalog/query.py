@@ -432,8 +432,8 @@ def _sealed_scan(context, gate, identity):
 def read_authority(context):
     """Read sealed, complete query authority without HTTP or any state writes.
 
-    The host holds the product/catalog locks and separately verifies actual
-    runtime topology, either the strict baseline or a sealed client lease.
+    The host holds the product/catalog locks and separately verifies the
+    actual runtime topology.
     This entry accepts no caller-supplied runtime/query dictionaries as facts.
     Returned credential hashes bind private files; no password is returned.
     """
@@ -751,8 +751,8 @@ def verify_authority(
     """Recheck sealed authority and live read-only query behavior under a lock.
 
     ``observe_runtime(context)`` is a trusted host observer, never user input.
-    It must first validate complete unfiltered Docker snapshots under either
-    the baseline or sealed client-lease policy and return the catalog snapshot
+    It must first check complete, unfiltered Docker snapshots with
+    ``policy.validate_runtime`` and return the catalog snapshot
     ``(proof, containers, network)``. This function does not relax peer policy,
     create operation receipts, create identities, rotate secrets or get tokens.
     Denied OpenSearch write probes must remain denied for a successful result.

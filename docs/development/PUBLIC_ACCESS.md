@@ -149,7 +149,6 @@ Redis 的 key 只含額度種類、視窗編號、網站 bucket 與身分或網�
 
 代理 read timeout 不是端到端期限。上述隊伍、app slot 與 session 狀態只在各自程序內有效，
 不協調其他 instance 或遠端 GPU 使用者；不可把增加 worker 當成擴充同一個容量池。
-這與[私有離線工作佇列](JOB_QUEUE.md)分開，公眾 turn 不送入該佇列。
 
 API 隊伍以 owner 為單位依到達順序輪流，每個來源網段也只占一個等待位置。
 等待位置用完時改做一般搜尋並計數。一般搜尋也收不下時，回傳可退額的 busy。

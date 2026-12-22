@@ -133,7 +133,6 @@ tests/unit/catalog/test_backend.py	tests/catalog/test_backend.py
 tests/unit/catalog/test_bootstrap_checks.py	tests/catalog/test_bootstrap_checks.py
 tests/unit/catalog/test_boundary_builder.py	tests/catalog/test_boundary_builder.py
 tests/unit/catalog/test_chunks.py	tests/catalog/test_chunks.py
-tests/unit/catalog/test_client_lease.py	tests/catalog/test_client_lease.py
 tests/unit/catalog/test_commands.py	tests/catalog/test_commands.py
 tests/unit/catalog/test_direct_writer.py	tests/catalog/test_direct_writer.py
 tests/unit/catalog/test_execution.py	tests/catalog/test_execution.py
@@ -329,18 +328,6 @@ tests/unit/deployment/test_source_artifact.py	tests/deployment/payload/test_sour
 tests/unit/deployment/test_source_bundle.py	tests/deployment/payload/test_source_bundle.py
 tests/unit/deployment/test_tls.py	tests/deployment/edge_tls/test_tls.py
 tests/unit/deployment/test_tls_expiry.py	tests/deployment/edge_tls/test_tls_expiry.py
-tests/unit/jobs/__init__.py	tests/operations/jobs/__init__.py
-tests/unit/jobs/fixtures/import_jobs_cli.py	tests/operations/jobs/fixtures/import_jobs_cli.py
-tests/unit/jobs/test_archive.py	tests/operations/jobs/test_archive.py
-tests/unit/jobs/test_archive_integration.py	tests/operations/jobs/test_archive_integration.py
-tests/unit/jobs/test_archive_sources.py	tests/operations/jobs/test_archive_sources.py
-tests/unit/jobs/test_cli.py	tests/operations/jobs/test_cli.py
-tests/unit/jobs/test_execution.py	tests/operations/jobs/test_execution.py
-tests/unit/jobs/test_namespace.py	tests/operations/jobs/test_namespace.py
-tests/unit/jobs/test_profiles.py	tests/operations/jobs/test_profiles.py
-tests/unit/jobs/test_pueue.py	tests/operations/jobs/test_pueue.py
-tests/unit/jobs/test_queue.py	tests/operations/jobs/test_queue.py
-tests/unit/jobs/test_sources.py	tests/operations/jobs/test_sources.py
 tests/unit/operations/__init__.py	tests/operations/__init__.py
 tests/unit/operations/documents/__init__.py	tests/operations/documents/__init__.py
 tests/unit/operations/documents/test_batches.py	tests/operations/documents/test_batches.py

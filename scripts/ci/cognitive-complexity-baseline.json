@@ -168,9 +168,6 @@
     "search/operations/catalog/chunk_boundary.py": {
       "_backward": 31
     },
-    "search/operations/catalog/client_lease.py": {
-      "_network_plan": 18
-    },
     "search/operations/catalog/execution.py": {
       "_verify_images_receipt": 28,
       "validate_storage_mounts": 19
@@ -241,15 +238,6 @@
     },
     "search/operations/heartbeat/units.py": {
       "configure": 17
-    },
-    "search/operations/jobs/archive.py": {
-      "_archive": 20
-    },
-    "search/operations/jobs/profiles.py": {
-      "validate": 18
-    },
-    "search/operations/jobs/queue.py": {
-      "execute": 16
     },
     "search/operations/metadata/source.py": {
       "_response_body": 17
@@ -358,11 +346,6 @@
       "SpecialistChangedScopeTests::test_cache_is_downloads_only_bounded_and_not_a_test_skip": 26,
       "WebsiteBrowserPullInvocationTests::test_split_suites_keep_the_common_checks_and_select_the_runtime_phases": 77
     },
-    "tests/catalog/test_client_lease.py": {
-      "LeasedRuntimeTests::test_core_image_identity_command_and_entrypoint_cannot_drift": 17,
-      "LeasedRuntimeTests::test_optional_null_startup_fields_can_be_omitted_without_mutation": 22,
-      "LeasedRuntimeTests::test_startup_fields_cannot_be_missing_or_changed_on_either_side": 26
-    },
     "tests/catalog/test_execution.py": {
       "CatalogExecutionTests::test_shared_execution_has_no_circular_or_cross_private_imports": 17
     },
@@ -405,9 +388,6 @@
     },
     "tests/deployment/payload/test_source_bundle.py": {
       "SourceBundlePlanTests::test_reviewed_real_source_is_complete_without_working_tree_extras": 21
-    },
-    "tests/operations/jobs/test_pueue.py": {
-      "PueueDescriptorTests::test_seal_and_resnapshot_failures_close_without_dispatch": 17
     },
     "tests/operations/documents/test_batches.py": {
       "BatchTests::test_root_identities_refuse_before_state_even_without_pending_work": 17

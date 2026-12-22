@@ -14,7 +14,6 @@ ADDED_PATHS = {
 }
 DIRECTORIES = {
     "tests/unit/operations/metadata": "tests/metadata_sync",
-    "tests/unit/jobs": "tests/operations/jobs",
     "search/tests/fixtures": "tests/support/fixture_data",
     "search/tests/public_entry": "tests/support/public_entry",
     "tests/unit": "tests",

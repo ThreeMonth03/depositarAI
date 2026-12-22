@@ -99,22 +99,23 @@ CPU Ollama 所在的 catalog 私有網路與 OpenSearch 相同。建置器使用
 實際位址，並再核對模型 manifest SHA-256。兩個服務的 ports 都保留在私有網路。
 批次大小、回應大小和時間由建置器限制，續跑方式見 [Catalog 建置](VECTOR_PASSES.md)。
 
-## Catalog 共享與 client lease
+## Who can use a catalog
 
-Host 對 `search_backend` 核對以下完整實際 peer 清冊。
+On k3s, the chart's network policies let no Pod except the Conversation API
+reach OpenSearch in the serving namespace. A refresh that publishes new data
+creates its own index, with a query account limited to that index. Before it
+deploys the new API, it confirms that the new account cannot search the index
+in use.
 
-| 狀態 | 該 network 允許的實際 peers |
-|---|---|
-| 基本 catalog runtime | CPU Ollama 與 OpenSearch，恰好兩個 |
-| 具備有效 client lease | 原本兩個 core peers，加一個封存身分的 conversation API，恰好三個 |
+A refresh holds an exclusive lock on its state directory from start to finish.
+It deletes an old index only after checking that visitors are routed to a
+different one. It never deletes the index that the site started with.
 
-Client lease 綁定 catalog、query authority、release source／image 及 API container
-身分。Host 在 product／catalog locks 下，驗證來源與收據，收集同一份實際 Docker
-snapshot，再核對 core services、API 與相關 networks。
-
-純驗證函式接收到的字典本身沒有授權效力。Network 必須使用完整、未過濾的實際
-peer 清單；不能把 API 隱藏成基本狀態，也不能容許未知 helper 或舊 release 留在
-網路中。Lease 是查詢 client 的明確接入契約，不能用名稱豁免或單一 healthy 狀態取代。
+The commands that build a catalog in local Docker containers check the
+catalog's private network instead. It must contain CPU Ollama and OpenSearch
+and nothing else. If another container is attached, the command stops. The check
+needs Docker's complete list of attached containers, so don't filter out a
+container to make it pass.
 
 ## 秘密與查詢權限
 

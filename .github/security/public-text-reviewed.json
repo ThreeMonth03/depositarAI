@@ -48,16 +48,6 @@
       ]
     }
   },
-  "Documented queue and application identifiers use colons as separators.": {
-    "docs/development/JOB_QUEUE.md": {
-      "host_port": [
-        "3023750033e0acf8f4df8a08ad23b805a2fba41d0eaa8a90190ee561cab4a109",
-        "6f953ddc331a949d563916c949bc019e413610f0d7ee94a740a018482141152c",
-        "75dea4d060d8c7eb776d0d5eec4cbd03a3a7ed2fa1426dfd401b3398e35dc6a8",
-        "a7739a5390aea32914c984f6adae3a58196af36c6e21f689974b2b08d6baa1ff"
-      ]
-    }
-  },
   "Fixed network classifications and local subnet allocation ranges are part of the product policy.": {
     "search/api/shared/peers.py": {
       "private_ipv4": [
@@ -371,12 +361,6 @@
         "e4c073883446dface6332cee191ec3e3ed93fbc3ac4d3e00fd714b97988869af",
         "e636c66f773c123a80509caef2121d8fd751048ee6d780ebb3df9a025044df4c",
         "f710caf97cbba3d786d3a681d383c3194fc817ae6f5e98aecdeba3ed8efc1a12"
-      ]
-    },
-    "tests/catalog/test_client_lease.py": {
-      "private_ipv4": [
-        "2155205a2a443cdb97694c9dca6291436e1ced543e20d410ade9db71a09e698d",
-        "83502b398dd7d1b555c97064676b86aa88311f3e9adef2dc3e62941ba7db6484"
       ]
     },
     "tests/catalog/test_existing_service.py": {
@@ -811,12 +795,6 @@
         "27b90aa6b83bbb58139742b6c7d35c1b9a8ea7f2e133353b96ac167c04a11704",
         "69bef9ca1b750211621e88a765213b08979417f93aa354e0c94b885d33729703",
         "ab28936ba1250444387081452173c8b41bc73241b6e4026f56e446926a4b7552"
-      ]
-    },
-    "tests/catalog/test_client_lease.py": {
-      "host_port": [
-        "272b007224ec41f1a8381da69bc5ddfe7ae149206f2781233b6b42d6ee2d876a",
-        "f7499c2d214f2c20e7f8b1d7d255c0531ea318470be1f34777e1726fddca6d45"
       ]
     },
     "tests/catalog/test_format_evidence.py": {

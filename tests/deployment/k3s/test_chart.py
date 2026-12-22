@@ -859,6 +859,42 @@ class HelmTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("DEPOSITAR_APP_EVENTS_RAW_TEXT", result.stdout)
 
+    def test_only_the_conversation_api_can_reach_the_index(self):
+        policies = {
+            item["metadata"]["name"]: item["spec"]
+            for item in self.objects
+            if item["kind"] == "NetworkPolicy"
+        }
+        self.assertEqual(
+            {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]},
+            policies["shadow-default-deny"],
+        )
+        (index,) = (
+            item["spec"]["template"]["metadata"]["labels"]
+            for item in self.objects
+            if item["kind"] == "StatefulSet"
+            and item["metadata"]["name"] == "opensearch-search"
+        )
+        # Match labels only, so a policy that also uses matchExpressions
+        # counts as reaching the index and fails this check.
+        allowed = [
+            rule
+            for policy in policies.values()
+            if policy["podSelector"].get("matchLabels", {}).items()
+            <= index.items()
+            for rule in policy.get("ingress", [])
+        ]
+        client = {**index, "app.kubernetes.io/component": "conversation-api"}
+        self.assertEqual(
+            [
+                {
+                    "from": [{"podSelector": {"matchLabels": client}}],
+                    "ports": [{"port": 9200}],
+                }
+            ],
+            allowed,
+        )
+
     def test_chart_accepts_k3s_1_36(self):
         result = helm(kube_version="v1.36.7+k3s1")
         self.assertEqual(0, result.returncode, result.stderr)

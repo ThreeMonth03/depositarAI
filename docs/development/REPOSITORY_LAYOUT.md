@@ -41,7 +41,7 @@ depositarAI/
 │   ├── reranker/              獨立重排服務
 │   ├── operations/
 │   │   ├── cli.py             產品命令參數、dispatch 與安全診斷
-│   │   ├── catalog/           索引、匯入、投影、向量與 leases
+│   │   ├── catalog/           索引、匯入、投影與向量
 │   │   ├── deployment/        映像、模型、release、gateway、入口與打包
 │   │   │   ├── payload/       素材契約、規劃、archive 驗證、輸出與離線還原
 │   │   │   ├── images/        映像建置、產品 staging 與完成證據
@@ -53,7 +53,6 @@ depositarAI/
 │   │   │   ├── release/       CPU release 協調、runtime 與 probe
 │   │   │   └── public_entry/  訪客驗證、配額與入口生命週期
 │   │   ├── metadata/          公開來源、同步、快取與收據
-│   │   ├── jobs/              固定工作排隊、凍結輸入與 native 證據核對
 │   │   └── shared/            私有 IO、有界 process 與 source identity
 │   └── tests/                 搜尋、API、BFF 及 planning 測試
 ├── scripts/                   薄產品 CLI、模型準備及設定檢查工具

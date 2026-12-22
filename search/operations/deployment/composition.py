@@ -2,7 +2,7 @@
 
 This is not an installer or a runtime proof. Built-image source tags are only
 plans: the host must build committed bytes, pin immutable image IDs, provision
-query identities, verify actual GPU ownership, and seal catalog client leases.
+query identities and verify actual GPU ownership.
 The release has no ports and never starts another copy of the GPU services.
 The separate singleton gateway owns the private and optional public ports.
 """
@@ -647,9 +647,8 @@ def render_composition(
     responsibilities, not inferred from this rendering. The
     gateway route text must be safely published before starting the singleton.
     A candidate release can be started alone; it neither publishes 18083 nor
-    allocates GPUs. Catalog network access still requires a sealed client
-    lease. An isolated shared-backend candidate uses local sessions until
-    the native product release workflow owns the website.
+    allocates GPUs. An isolated shared-backend candidate uses local sessions
+    until the native product release workflow owns the website.
     """
     if any(
         type(value) is not int or not 1 <= value <= 2**31 - 1
@@ -778,7 +777,6 @@ def render_composition(
             ),
             manifest_sha256=catalog_plan["manifest_sha256"],
             bundle_id=bundle_id,
-            catalog_client_lease_required=True,
             query_provisioning_required=True,
             immutable_built_images_required=True,
             generated_answers=False,
@@ -851,7 +849,6 @@ def render_composition(
         "security_material_sha256": catalog_plan["security_material_sha256"],
         "network_name": catalog_plan["project"] + "_search_backend",
         "runtime_verified": False,
-        "client_lease_required": True,
     }
     return {
         "catalog_reference": reference,

@@ -16,10 +16,8 @@ receipts.
 | [refresh_policy.py](refresh_policy.py) | Refresh change limits, diff review and busy receipts shared by both runtimes |
 | [metadata/](metadata/sync.py) | Public source acquisition, bounded sync and metadata cache |
 | [documents/](documents/controller.py) | Selected CSV/PDF acquisition, private content/profile caches and isolated resource extraction; no catalog activation |
-| [jobs/queue.py](jobs/queue.py), [profiles.py](jobs/profiles.py), [execution.py](jobs/execution.py) | Private Pueue submission and durable job state, frozen fixed profiles, and native command/evidence adapters; domain commands retain their locks and runtime authority |
-| [jobs/archive.py](jobs/archive.py), [sources.py](jobs/sources.py) | Archive one verified idle job and preserve a verified Git bundle before removing its owned source worktree; archived IDs retain their original evidence |
 | [metadata/storage.py](metadata/storage.py) | Metadata/catalog private receipt IO, with the existing 4 MiB record limit and `SyncError` contract |
-| [catalog/](catalog/execution.py) | Sealed source preparation, CPU runtime, import/reconciliation, permissions, projection, vector passes and leases |
+| [catalog/](catalog/execution.py) | Sealed source preparation, CPU runtime, import/reconciliation, permissions, projection and vector passes |
 | [catalog/commands.py](catalog/commands.py) | Catalog text-command runner and stdout validation; command selection and runtime authority stay with callers |
 | [deployment/](deployment/composition.py) | Images/models, private release, gateway activation and offline restore |
 | [images/](deployment/images/staging.py) | Product image staging, controlled builds and completed source/image evidence; shared COPY/source contracts remain in source_bundle.py |
@@ -67,9 +65,7 @@ also check those edges when the k3s commands exercise the same modules.
 
 CLI and lifecycle orchestration depend on domain modules. Sealed bundle and embedding contracts live in [search/catalog](../catalog/README.md); this operations domain
 owns host preparation and runtime authority. Shared IO and metadata
-acquisition must not depend on deployment controllers. The lease verifier imports deployment helpers from
-[session_store.py](deployment/session_store.py) for project and network names and
-[source_bundle.py](deployment/source_bundle.py) for image environment parsing.
+acquisition must not depend on deployment controllers.
 A failed or uncertain receipt does not grant runtime authority, and a cached
 catalog still undergoes compatibility and actual-runtime verification.
 Shared HTTP types live in `search.transport.http`. Package initializers contain

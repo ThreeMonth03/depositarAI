@@ -246,10 +246,6 @@ class RuntimeImportGateTests(unittest.TestCase):
             "operations/documents/batches.py",
             "operations/documents/derivation.py",
             "operations/documents/sets.py",
-            "operations/jobs/__init__.py",
-            "operations/jobs/queue.py",
-            "operations/jobs/pueue.py",
-            "operations/jobs/sources.py",
         ):
             with (
                 self.subTest(relative=relative),

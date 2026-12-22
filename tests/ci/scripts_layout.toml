@@ -20,7 +20,6 @@ top_level = [
     "scripts/read_env.py",
     "scripts/search-lib.sh",
     "scripts/search_dictionary_permissions.py",
-    "scripts/search_jobs.py",
     "scripts/search_model_source.py",
     "scripts/search_traces.py",
     "scripts/test-search-api.sh",

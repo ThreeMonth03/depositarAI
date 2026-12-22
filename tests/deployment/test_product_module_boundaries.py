@@ -78,7 +78,6 @@ OPERATOR_NAMESPACES = (
     "search.operations.catalog",
     "search.operations.deployment",
     "search.operations.documents",
-    "search.operations.jobs",
     "search.operations.metadata",
     "search.operations.lifecycle",
 )
@@ -135,7 +134,6 @@ K3S_ENTRY_POINTS = (
 # the pinned catalog backend imports model_volume, so only its Docker probe
 # is deferred. Public-entry assets and the office VM have later cutovers.
 COMPOSE_OPERATOR_MODULES = (
-    "search.operations.catalog.client_lease",
     "search.operations.catalog.volume_policy",
     "search.operations.deployment.composition",
     "search.operations.deployment.edge_tls_config",
@@ -437,8 +435,6 @@ class ProductModuleBoundaryTests(unittest.TestCase):
             "from search.operations import documents",
             "from ...operations.documents import batches",
             "def later():\n    from ...operations.documents import controller",
-            "from ...operations.jobs import queue",
-            "def later():\n    from ...operations.jobs import execution",
         ):
             with self.subTest(source=source):
                 found = dependencies(ast.parse(source), "search.api.shared")

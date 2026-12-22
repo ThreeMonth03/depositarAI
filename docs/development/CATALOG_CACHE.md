@@ -150,9 +150,9 @@ runtime and complete import/vector cleanup history. `prepare-query` and release
 acceptance still scan the real index, check vectors/projection and positive and
 negative permissions. A local completion receipt alone grants no live authority.
 
-An attached release remains subject to the existing explicit client lease and
-handoff rules. Reuse does not stop existing consumers, detach peers, recover
-uncertain jobs or bypass storage write failures.
+These checks fail if any other container is attached to the catalog network.
+Reuse does not stop or detach that container. It also doesn't recover uncertain
+jobs or bypass storage write failures.
 
 ## Product packages and a fresh host
 
