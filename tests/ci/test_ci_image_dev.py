@@ -3,12 +3,14 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from contextlib import nullcontext
 from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -291,9 +293,8 @@ def test_dev_refuses_dirty_tree_before_docker(checkout, monkeypatch, stage):
     ("lanes", "message"),
     [
         ("lint bogus", "unknown lane 'bogus'"),
-        ("core-api", "hosted-only lane 'core-api'"),
+        ("core-api", "'core-api': needs Docker; set CI_DEV_DOCKER=1"),
         ("validate", "hosted-only lane 'validate'"),
-        ("python-coverage", "lane 'python-coverage' requires: core-"),
         (
             "lint $(shell touch make-evaluated) `touch shell-evaluated`; &",
             "unknown lane '$(shell'",
@@ -348,8 +349,36 @@ def test_requested_lanes_run_once_and_cannot_disappear():
     names = ci_image_dev.requested_lanes(ROOT, " lint  public-diff lint ")
     assert names == ["lint", "public-diff"]
     checks = {"lint": {"container": False}}
-    with pytest.raises(KeyError, match="public-diff"):
+    with pytest.raises(ValueError, match="public-diff"):
         ci_image_dev.plan({"checks": checks}, names)
+
+
+def test_a_requested_lane_brings_the_lanes_it_needs():
+    checks = {"tests": {}, "report": {"needs": ["tests"]}}
+    local, _ = ci_image_dev.plan({"checks": checks}, ["report"])
+    assert local.keys() == {"network-probe", "report", "tests"}
+    del checks["tests"]
+    with pytest.raises(
+        ValueError, match="no check in this commit for 'tests'"
+    ):
+        ci_image_dev.plan({"checks": checks}, ["report"])
+
+
+def test_an_interrupted_run_removes_its_containers(tmp_path, monkeypatch):
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\necho "$@" >> "$0.log"\necho lane\n')
+    docker.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setattr(ci_image_dev, "STOPPING", Event())
+    with pytest.raises(SystemExit) as stopped:
+        ci_image_dev.stop_lanes(signal.SIGTERM, None)
+    assert stopped.value.code == 143
+    find = f"ps --quiet --filter label={ci_image_dev.RUN_LABEL}\n"
+    log = docker.with_suffix(".log").read_text()
+    assert log == find + "rm --force lane\n"
+    paths = (tmp_path, tmp_path, tmp_path)
+    with pytest.raises(InterruptedError):
+        ci_image_dev.container_command(*paths, "image", "lint", ["true"])
 
 
 @pytest.mark.parametrize(
@@ -429,16 +458,14 @@ def test_core_host_lane_uses_local_scratch(checkout):
     assert command == ["bash", "scripts/ci/ci.sh", "--local", "core-host"]
     scratch = root / "scratch"
     scratch.mkdir()
+    report = {"base": "", "commit": "", "event": ""}
     args = ci_image_dev.container_command(
-        root,
-        root / "env",
-        scratch,
-        "image",
-        "core-host",
-        command,
+        *(root, root / "env", scratch, "image", "core-host", command),
         temporary=scratch,
+        extra_env=ci_image_dev.check_environment(report),
     )
     assert f"--cgroup-parent={ci_image.CI_SLICE}" in args
+    assert args[args.index("--label") + 1] == ci_image_dev.RUN_LABEL
     assert "--cpuset-cpus" not in args
     assert f"type=bind,src={scratch},dst=/tmp" in args
     assert args[args.index("--network") + 1] == "none"

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from search.operations.shared.paths import repository_root
-from tests.integration.network_fixture import compose_networks
+from tests.integration import network_fixture
 
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-common")
 
@@ -123,6 +123,7 @@ class IntranetWebRuntimeTests(unittest.TestCase):
                 "owned fixture network remains",
             )
 
+    @network_fixture.retry_networks
     def test_admission_uses_tcp_peer_and_preserves_loopback_health(self):
         self.prefix = "depositar-intranet-acl-" + uuid.uuid4().hex[:16]
         self.containers = []
@@ -152,7 +153,7 @@ class IntranetWebRuntimeTests(unittest.TestCase):
             try:
                 # Reuse the existing allocator instead of consuming exhausted
                 # default Docker pools or removing any unrelated network.
-                specs = compose_networks(
+                specs = network_fixture.compose_networks(
                     self.host_command,
                     ("website", "quota", "outbound", "antibot-gateway"),
                 )

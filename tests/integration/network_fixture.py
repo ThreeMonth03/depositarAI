@@ -3,8 +3,36 @@
 import ipaddress
 import json
 import os
+import re
 import shutil
 import uuid
+from functools import wraps
+
+CHANGED = re.compile(r"Pool overlaps|network \S+ not found")
+
+
+def retry_networks(set_up):
+    """Set up again if another check creates or removes a network meanwhile."""
+
+    @wraps(set_up)
+    def retry(test):
+        cls = test if isinstance(test, type) else type(test)
+        for _ in range(4):
+            # Undo only this attempt. A subclass can have earlier cleanups.
+            earlier, cls._class_cleanups = cls._class_cleanups, []
+            try:
+                return set_up(test)
+            except AssertionError as error:
+                if not CHANGED.search(str(error)):
+                    raise
+                cls.doClassCleanups()
+                if cls.tearDown_exceptions:
+                    raise
+            finally:
+                cls._class_cleanups = earlier + cls._class_cleanups
+        return set_up(test)
+
+    return retry
 
 
 def compose_networks(

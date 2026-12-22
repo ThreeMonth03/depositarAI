@@ -30,7 +30,7 @@ from search.operations.image_recipes import (
     REDIS_BASE,
 )
 from search.operations.shared.paths import repository_root
-from tests.integration.network_fixture import compose_networks
+from tests.integration import network_fixture
 from tests.integration.public_entry.entry_fixture import (
     isolate_entry,
     stage_entry,
@@ -172,7 +172,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
     def networks(
         cls, *, extra=(), default_pool="198.18.0.0/15", allocation_prefix=28
     ):
-        return compose_networks(
+        return network_fixture.compose_networks(
             cls.command,
             ("website", "quota", "outbound", "antibot-gateway", *extra),
             default_pool=default_pool,
@@ -180,6 +180,7 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
         )
 
     @classmethod
+    @network_fixture.retry_networks
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(
             prefix="depositar-public-runtime-"

@@ -1,4 +1,4 @@
-"""Run the selected non-container CI lanes and write a source-bound receipt."""
+"""Run the selected CI lanes and write a source-bound receipt."""
 
 from __future__ import annotations
 
@@ -6,15 +6,17 @@ import argparse
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
+from threading import Event
 from time import monotonic
 
-from scripts.ci import ci_cache
+from scripts.ci import ci_cache, ci_dev_containers
 from scripts.ci.ci_image import (
     IMAGE_ID,
     LOCKS,
@@ -28,7 +30,7 @@ from scripts.ci.ci_image import (
     run_command,
     tag,
 )
-from scripts.ci.ci_image_graph import Lane, run_graph
+from scripts.ci.ci_image_graph import Lane, image_lane, run_graph
 from scripts.ci.ci_invocation import read_invocation
 from scripts.ci.ci_test_counts import COUNTS_PREFIX
 from scripts.ci.ci_worker_budget import worker_slot
@@ -40,6 +42,9 @@ COVERAGE_LANE = "python-coverage"
 LANE_DURATIONS = Path("scripts/ci/lane-durations.json")
 CI_HOME = "/tmp/home"
 CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
+NEEDS_DOCKER = "needs Docker; set CI_DEV_DOCKER=1 to run it on this machine"
+RUN_LABEL = f"depositarai-ci-run={os.getpid()}"
+STOPPING = Event()
 
 
 class LaneSelectionError(ValueError):
@@ -100,6 +105,8 @@ def container_command(
     account_mounts=(),
     **options,
 ):
+    if STOPPING.is_set():
+        raise InterruptedError("the run was interrupted")
     argv = run_command(
         checkout,
         environment,
@@ -110,8 +117,17 @@ def container_command(
         **options,
     )
     image_index = argv.index(identity)
-    argv[image_index:image_index] = account_mounts
+    argv[image_index:image_index] = [*account_mounts, "--label", RUN_LABEL]
     return argv
+
+
+def stop_lanes(number, _frame):
+    """Remove this run's containers. The run then waits for its lanes."""
+    STOPPING.set()
+    find = ["docker", "ps", "--quiet", "--filter", f"label={RUN_LABEL}"]
+    found = subprocess.check_output(find, text=True).split()
+    subprocess.run(["docker", "rm", "--force", *found], check=False)
+    raise SystemExit(128 + number)
 
 
 def select(checkout, environment, scratch, identity, revision):
@@ -140,8 +156,11 @@ def skipped(reason: str, result: str = "skipped") -> dict:
     return {"result": result, "wall_seconds": None, "reason": reason}
 
 
-def hosted_only(check: dict) -> bool:
-    return check["container"] or "hosted" in check
+def hosted_reason(check: dict) -> str | None:
+    """Say why a check runs only in hosted CI."""
+    if check["container"] and os.environ.get("CI_DEV_DOCKER") != "1":
+        return check.get("hosted", NEEDS_DOCKER)
+    return check.get("hosted")
 
 
 def requested_lanes(checkout: Path, value: str) -> list[str]:
@@ -152,21 +171,35 @@ def requested_lanes(checkout: Path, value: str) -> list[str]:
     reader = ROOT / "scripts/ci/ci_job.py"
     argv = [sys.executable, "-B", str(reader), "--manifest"]
     jobs = json.loads(subprocess.check_output(argv, cwd=checkout, text=True))
-    local = {name for name, check in jobs.items() if not hosted_only(check)}
+    local = {name for name, check in jobs.items() if not hosted_reason(check)}
     for name in names:
         if name not in local:
-            kind = "hosted-only" if name in jobs else "unknown"
-            error = f"{kind} lane {name!r}"
-            break
-        missing = set(jobs[name].get("needs", ())).difference(names)
-        if missing:
-            error = f"lane {name!r} requires: {' '.join(sorted(missing))}"
+            error = f"unknown lane {name!r}"
+            if name in jobs:
+                reason = hosted_reason(jobs[name])
+                error = f"hosted-only lane {name!r}: {reason}"
             break
     else:
         return names
     raise LaneSelectionError(
         f"{error}\nLocally runnable lanes: {' '.join(sorted(local))}"
     )
+
+
+def with_needs(checks: dict, requested: list[str]) -> dict:
+    """Find the named lanes and every lane that they need."""
+    found = {}
+    pending = list(requested)
+    while pending:
+        lane = pending.pop()
+        # A matrix check has one lane for each selected image.
+        names = [n for n in checks if lane in {n, checks[n].get("id")}]
+        if not names:
+            raise ValueError(f"no check in this commit for {lane!r}")
+        for name in names:
+            found[name] = checks[name]
+            pending += checks[name].get("needs", ())
+    return found
 
 
 def plan(
@@ -176,17 +209,17 @@ def plan(
     local = {"network-probe": {}}
     results: dict[str, dict] = {}
     if requested:
-        # A requested name without a check fails here instead of being skipped.
-        local.update((name, checks[name]) for name in requested)
-        return local, results
+        return local | with_needs(checks, requested), results
     for name, check in checks.items():
         if not check["selected"]:
             results[name] = skipped("workflow, event or scope filter")
-        elif hosted_only(check):
-            reason = check.get("hosted", "requires Docker")
+        elif reason := hosted_reason(check):
             results[name] = skipped(reason, "hosted")
         else:
             local[name] = check
+    if left := [n for n in results if results[n]["reason"] == NEEDS_DOCKER]:
+        names = " ".join(left)
+        print(f"Left to hosted CI ({NEEDS_DOCKER}): {names}", flush=True)
     return local, results
 
 
@@ -210,11 +243,11 @@ def lane_graph(checkout: Path, local: dict) -> dict[str, Lane]:
         ),
     )
     return {
-        name: Lane(
-            ("network-probe", *local[name].get("needs", ()))
-            if name != "network-probe"
-            else (),
+        name: image_lane(
+            name, ("network-probe", *local[name].get("needs", ()))
         )
+        if name != "network-probe"
+        else Lane()
         for name in ordered
     }
 
@@ -278,6 +311,13 @@ def coverage_environment(name, producers, revision):
     return {"COVERAGE_FILE": str(shard / "coverage")}
 
 
+def lane_directory(scratch, name, check, report):
+    if check.get("container"):
+        # Docker mounts this path, and a socket path has at most 107 bytes.
+        return scratch_directory(report, "c")
+    return nullcontext(scratch / name)
+
+
 def run_lanes(checkout, environment, scratch, identity, report, directory):
     selection = select(checkout, environment, scratch, identity, report)
     report["cpu_affinity"] = selection["cpu_affinity"]
@@ -306,25 +346,29 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
             if results[dependency]["result"] != "pass":
                 return skipped(f"{dependency} did not pass")
         check = local[name]
-        temporary = scratch / name
-        # Keep temporary test fixtures outside the container's home directory.
-        (temporary / "home").mkdir(mode=0o700, parents=True)
         log = directory / f"{name}.log"
         pytest_managed = f"pytest/{name}" in check.get("suites", ())
         worker_env = {"CI_WORKER_BUDGET": str(budget)}
         reservation = nullcontext() if pytest_managed else worker_slot(budget)
-        with log.open("w") as output, reservation:
+        own_directory = lane_directory(scratch, name, check, report)
+        with log.open("w") as output, reservation, own_directory as temporary:
+            # Keep temporary test fixtures outside the home directory.
+            (temporary / "home").mkdir(mode=0o700, parents=True)
             try:
+                source, socket, docker_env = ci_dev_containers.prepare(
+                    check, checkout, scratch, temporary, report
+                )
                 command = lane_command(name, check)
                 status = subprocess.run(
                     container_command(
-                        checkout,
+                        source,
                         environment,
                         scratch,
                         identity,
                         name,
                         command,
                         temporary=temporary,
+                        socket=socket,
                         profile=check.get("profile"),
                         extra_env={
                             **env,
@@ -333,18 +377,20 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                             **check.get("inputs", {}),
                             **(worker_env if pytest_managed else {}),
                             **coverage_environment(name, producers, report),
+                            **docker_env,
                         },
                         account_mounts=accounts,
                     ),
                     stdout=output,
                     stderr=subprocess.STDOUT,
                 ).returncode
-            except (OSError, ValueError) as error:
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(error, file=output)
                 status = 1
+            invocation = read_invocation(temporary, check.get("id", name))
         return {
             "result": "pass" if status == 0 else "fail",
-            **read_invocation(temporary, check.get("id", name)),
+            **invocation,
             "exit_code": status,
             "log": log.name,
             **lane_counts(log),
@@ -395,8 +441,8 @@ def receipt(
 
 
 @contextmanager
-def scratch_directory(report: dict) -> Iterator[Path]:
-    temporary = TemporaryDirectory(prefix="ci-", dir=TEMP_ROOT)
+def scratch_directory(report: dict, prefix: str = "ci-") -> Iterator[Path]:
+    temporary = TemporaryDirectory(prefix=prefix, dir=TEMP_ROOT)
     try:
         yield Path(temporary.name)
     finally:
@@ -488,6 +534,10 @@ def main() -> int:
         default=os.environ.get("CI_DEV_EVENT", "pull_request"),
     )
     args = parser.parse_args()
+    for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        # nohup ignores the first one.
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            signal.signal(number, stop_lanes)
     try:
         source = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
         return run_dev(

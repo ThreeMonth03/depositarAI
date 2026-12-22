@@ -380,7 +380,7 @@ jobs:
       - name: Export API BuildKit layers
         id: api-cache-export
         if: >-
-          steps.api-builder.outcome == 'success' &&
+          steps.api-builder.outputs.name != '' &&
           steps.api-cache.outputs.cache-primary-key != '' &&
           steps.api-cache.outputs.cache-hit != 'true'
         timeout-minutes: 2

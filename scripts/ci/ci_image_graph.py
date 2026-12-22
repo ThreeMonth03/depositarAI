@@ -9,16 +9,12 @@ from graphlib import TopologicalSorter
 from time import monotonic
 
 MAX_LANES = 4
-CORE_TEST_LANES = {
+# These lanes build, test or save images that share names such as
+# depositar-search-api:ci.
+EXCLUSIVE_LANES = {
     "core-api",
-    "core-host",
-    "core-host-api",
-    "core-host-contracts",
-}
-HEAVY_LANES = CORE_TEST_LANES | {
-    "private-website-browser",
     "private-website-fixture",
-    "private-website-oss-gateway-b",
+    "website-fixture-export",
 }
 
 
@@ -29,21 +25,15 @@ class Lane:
     shared_resources: frozenset[str] = frozenset()
 
 
-def image_lane(
-    name: str, needs: tuple[str, ...] = (), *, builds_image: bool = False
-) -> Lane:
-    """Describe the CPU and shared fixture image requirements of a lane."""
-    resources = set()
-    shared = set()
-    if name in HEAVY_LANES or builds_image:
-        resources.add("heavy")
-    if name in {"core-api", "core-host-contracts", "private-website-fixture"}:
-        # Host runtime tests also compare daemon-wide network inventories.
-        resources.add("website-daemon-state")
-    elif name.startswith("private-website-"):
+def image_lane(name: str, needs: tuple[str, ...] = ()) -> Lane:
+    """Keep a lane that changes shared images apart from their users."""
+    images = frozenset({"ci-images"})
+    if name in EXCLUSIVE_LANES:
+        return Lane(needs, resources=images)
+    if name.startswith("private-website-"):
         # Consumers load identical images from the same fixture archive.
-        shared.add("website-daemon-state")
-    return Lane(needs, frozenset(resources), frozenset(shared))
+        return Lane(needs, shared_resources=images)
+    return Lane(needs)
 
 
 def timed(run_lane, name):
@@ -80,8 +70,7 @@ def run_graph(lanes, run_lane, complete):
     """Run up to four lanes and deliver each completion before its consumers.
 
     The caller decides whether to run or skip a ready lane based on its needs'
-    results. Its completion callback may add lanes, for example matrix jobs
-    discovered by an inventory lane, before their consumers become ready.
+    results.
     """
     dependencies = {name: lane.needs for name, lane in lanes.items()}
     unknown = set().union(*dependencies.values()) - lanes.keys()

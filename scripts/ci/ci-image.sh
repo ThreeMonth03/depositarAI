@@ -36,6 +36,15 @@ if [[ ${1:-} == dev ]]; then
     exit 2
   fi
 
+  if [[ ${CI_DEV_DOCKER:-} == 1 ]]; then
+    # These checks share image names, so one run at a time locks the machine.
+    exec {docker_fd}</var/tmp
+    if ! flock --nonblock "$docker_fd"; then
+      printf '%s\n' 'ci-dev: waiting for another run with CI_DEV_DOCKER=1' >&2
+      flock "$docker_fd"
+    fi
+  fi
+
   SECONDS=0
   next_report=0
   while :; do

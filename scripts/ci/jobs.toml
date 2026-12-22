@@ -4,7 +4,7 @@
 # local.command keeps the original offline invocation when hosted inputs
 # differ. The same runner executes the chosen command in both environments.
 # scope defaults to the workflow's event/path selector. Matrix scopes expand
-# against the selected image inventory. needs lists offline artifact producers.
+# against the selected image inventory. needs lists checks that must pass first.
 # hosted explains checks that need services, platform actions or job data.
 # suites lists the test runs that must report their counts, as runner/suite.
 # A unittest suite is the dotted name of tests that run inside an image.
@@ -171,7 +171,6 @@ workflow = "ci"
 job = "core-api"
 step = "Enable the pinned BuildKit cache builder"
 container = true
-hosted = "GitHub BuildKit cache setup"
 command = "bash -e scripts/ci/setup-api-builder.sh"
 
 [jobs.core-api]
@@ -185,6 +184,7 @@ job = "core-api"
 step = "Build and check the API image"
 command = "bash scripts/ci/check-api-image.sh"
 container = true
+needs = ["api-builder"]
 
 [jobs.api-cache-export]
 workflow = "ci"
@@ -247,6 +247,7 @@ job = "private-website-oss-policy-common"
 step = "Intranet runtime, native bootstrap and shared session tests"
 command = "bash scripts/test-search-web.sh private-website-oss-policy-common"
 container = true
+needs = ["website-fixture-export"]
 scope = "website"
 
 [jobs.private-website-oss-policy]
@@ -256,6 +257,7 @@ job = "private-website-oss-policy"
 step = "OSS policy runtime tests"
 command = "bash scripts/test-search-web.sh private-website-oss-policy"
 container = true
+needs = ["website-fixture-export"]
 scope = "website"
 
 [jobs.private-website-oss-policy-native]
@@ -265,6 +267,7 @@ job = "private-website-oss-policy-native"
 step = "Native authorization policy checks"
 command = "bash scripts/test-search-web.sh private-website-oss-policy-native"
 container = true
+needs = ["website-fixture-export"]
 scope = "website"
 
 [jobs.private-website-oss-policy-runtime]
@@ -274,6 +277,7 @@ job = "private-website-oss-policy-runtime"
 step = "Public runtime policy checks"
 command = "bash scripts/test-search-web.sh private-website-oss-policy-runtime"
 container = true
+needs = ["website-fixture-export"]
 scope = "website"
 
 [jobs.private-website-oss-gateway]
@@ -283,6 +287,7 @@ job = "private-website-oss-gateway"
 step = "OSS gateway shard A runtime tests"
 command = "bash scripts/test-search-web.sh private-website-oss-gateway"
 container = true
+needs = ["website-fixture-export"]
 scope = "website"
 
 [jobs.private-website-oss-gateway-b]
@@ -292,6 +297,7 @@ job = "private-website-oss-gateway-b"
 step = "Gateway integration checks, shard B"
 command = "bash scripts/test-search-web.sh private-website-oss-gateway-b"
 container = true
+needs = ["website-fixture-export"]
 scope = "website"
 
 [jobs.private-website-browser]
@@ -301,6 +307,7 @@ job = "private-website-browser"
 step = "Real HTTP browser tests"
 command = "bash scripts/test-search-web.sh private-website-browser"
 container = true
+needs = ["website-fixture-export"]
 scope = "website"
 
 [jobs.website-fixture-export]
@@ -309,6 +316,7 @@ job = "private-website-fixture"
 step = "Export website fixtures"
 command = "bash scripts/ci/web-fixture.sh save"
 container = true
+needs = ["private-website-fixture"]
 scope = "website"
 
 [jobs.private-website]
@@ -368,7 +376,6 @@ job = "scan"
 step = "Build the shipped runtime image"
 container = true
 scope = "built_images"
-hosted = "GitHub matrix build inputs"
 command = "bash -e scripts/ci/build-scan-image.sh"
 
 [jobs.scan-context]
@@ -376,8 +383,8 @@ workflow = "container-images"
 job = "scan"
 step = "Verify copied build context inventory"
 container = true
+needs = ["scan-build"]
 scope = "context_images"
-hosted = "GitHub matrix build inputs"
 command = "bash -e scripts/ci/check-scan-context.sh"
 
 [jobs.scan-extractor-jars]
@@ -385,8 +392,8 @@ workflow = "container-images"
 job = "scan"
 step = "Collect shipped extractor JARs and report their digests"
 container = true
+needs = ["scan-build"]
 scope = "extractor_image"
-hosted = "GitHub matrix image ID and JAR cache"
 command = "bash -e scripts/ci/collect-extractor-jars.sh"
 
 [jobs.scan-extractor-tests]
@@ -395,6 +402,7 @@ workflow = "container-images"
 job = "scan"
 step = "Test the document extractor with real containers"
 container = true
+needs = ["scan-build"]
 scope = "extractor_image"
 command = '''
 image=$(< "$RUNNER_TEMP/image.id")
@@ -407,6 +415,7 @@ job = "scan"
 step = "Scan installed packages"
 command = "bash scripts/ci/scan-container-image.sh"
 container = true
+hosted = "Vulnerability database and scan reports"
 scope = "images"
 
 [jobs.scan-sarif]
@@ -424,6 +433,7 @@ job = "scan"
 step = "Enforce the fixable HIGH and CRITICAL gate"
 command = "bash -e scripts/ci/gate-image-findings.sh"
 container = true
+hosted = "Hosted image scan results"
 scope = "images"
 
 [jobs.release-publish]
