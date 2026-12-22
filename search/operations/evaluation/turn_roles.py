@@ -15,16 +15,19 @@ from typing import Any
 
 from pydantic import Field
 
-from search.api.conversation.extract import committed_year
 from search.api.conversation.turn.apply import apply_roles
 from search.api.conversation.turn.ask import (
     Order,
     Reply,
     Values,
-    ask,
+    generate,
+    planner_request,
     read_reply,
 )
-from search.api.conversation.turn.mentions import read_mentions
+from search.api.conversation.turn.mentions import (
+    committed_year,
+    read_mentions,
+)
 from search.api.conversation.wire_types import SearchState, ShownRecord
 from search.api.retrieval.schemas import QueryContext
 from search.api.shared.model_transport import ModelTransport
@@ -57,7 +60,8 @@ def replay(
     year = committed_year(turn.state.time)
     mentions = read_mentions(query, context, year)
     shown = {record.rank: record.title for record in turn.shown}
-    result = ask(planner, query, turn.state, mentions, shown, order)
+    request = planner_request(query, turn.state, mentions, shown, order)
+    result = generate(planner, request)
     raw = result["visible_output"]
     error, reply = None, Reply()
     if result["status"] != "ok":

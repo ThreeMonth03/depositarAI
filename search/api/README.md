@@ -7,7 +7,7 @@ service-key authentication belongs to this private API.
 | Source | Responsibility |
 |---|---|
 | [conversation/app.py](conversation/app.py) | Private `/v1/turn`, version and readiness endpoints |
-| [conversation/](conversation/engine.py) | Turn planning, state edits, clarification, calendar/time validation and execution |
+| [conversation/](conversation/engine.py) | Reading, planning and committing the conditions of a turn, then the search |
 | [retrieval/](retrieval/engine.py) | Validated condition-aware retrieval, filtering, candidate ranking and result contracts; an internal library, without a separate HTTP app |
 | [retrieval/results.py](retrieval/results.py) | Validated result cards and the bounded `ValidatedSearch` result contract |
 | [retrieval/index.py](retrieval/index.py) | Fixed OpenSearch query-only client, embedding requests and sealed index/result validation |

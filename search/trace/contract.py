@@ -283,13 +283,43 @@ class TraceOutputV3(TraceOutput):
     search: TraceSearchV3 | None
 
 
+# Older releases also recorded how the planner reached a plan.
+_RETIRED_PLAN_FIELDS = {
+    "topic_zh",
+    "relative_time",
+    "negated_time",
+    "clarification",
+    "place_evidence",
+    "period_selection",
+    "decisions",
+    "time_clear_text",
+    "mention_roles",
+    "mention_signature",
+    "resource_target",
+}
+
+
 class ConditionEdits(StrictModel):
-    """The validated plan the API reported and the conditions it ran."""
+    """The executed edits and the conditions that the search ran."""
 
     kind: Literal["condition_edits"] = "condition_edits"
     plan: CommittedPlan | None
     parsed_conditions: Conditions | None
     applied_conditions: Conditions | None
+
+    @field_validator("plan", mode="before")
+    @classmethod
+    def executed_edits(cls, plan):
+        """Read the edits of an older trace, which can also hold refusals."""
+        if not isinstance(plan, dict):
+            return plan
+        if plan.get("action") in {"clarify", "reject"}:
+            return None
+        return {
+            name: value
+            for name, value in plan.items()
+            if name not in _RETIRED_PLAN_FIELDS
+        }
 
 
 class TraceEventV3(TraceEvent):
@@ -311,10 +341,7 @@ class TraceEventV3(TraceEvent):
             or self.output.reason == "catalog_metadata"
         ):
             expected = self.state_before
-        elif not isinstance(plan, TurnPlan) or plan.action not in {
-            "new_search",
-            "refine",
-        }:
+        elif not isinstance(plan, TurnPlan):
             raise ValueError("trace_plan_missing")
         else:
             expected = plan.apply(self.state_before)
@@ -352,13 +379,6 @@ class TraceOutputV4(TraceOutputV3):
 class TraceEventV4(TraceEventV3):
     trace_version: Literal[4]
     output: TraceOutputV4
-
-    @model_validator(mode="after")
-    def replay_does_not_retain_plan_translation(self):
-        plan = self.execution.plan
-        if isinstance(plan, TurnPlan) and plan.topic_zh is not None:
-            raise ValueError("unconsented reranker replay query")
-        return self
 
     @model_validator(mode="after")
     def legacy_replay_queries_were_already_recorded(self):
