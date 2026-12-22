@@ -169,17 +169,41 @@ synthetic PR merge commit can have a different SHA for the same tree.
 Declared local command variants, hosted-only checks, and scope skips
 retain their manifest semantics.
 
-<!-- claude: rewrite -->
-The verification script selects the light run only when
-`CI_RECEIPT_DIVERGENCE` is absent and the merged PR head has a successful
-`ci/receipt-parity` status bound to this squash and base. A base-only rebase
-can carry the approved head's receipt when the hosted results agree. The
-verifier checks both trees, the base pair, the exact PR diff, and that the
-base touched neither a PR file nor shared CI inputs. Merges from the
-GitHub UI, direct CLI merges, reverts and missing or failed parity evidence
-select the full CI, dependency audit, observability and image scan graph.
-Any value of the variable, including an empty value, selects the full graph.
-The tree proof runs in both modes.
+A `main` push gets the light run only when `CI_RECEIPT_DIVERGENCE` is
+absent and the merged PR head has a successful `ci/receipt-parity` status
+that matches this squash commit's `CI-Receipt-Parity` trailer and base.
+`scripts/ci/verify_main_tree.py` makes this choice. Every other push runs
+the full CI, dependency audit, observability and image scan graph. That
+includes merges from the GitHub UI, direct CLI merges, reverts, and pushes
+with missing or failed parity evidence. Any value of the variable, including
+an empty value, counts as present. The tree proof runs in both modes.
+
+A PR that the helper rebased onto a newer `main` can still get the light
+run by reusing the approved head's receipt. The helper carries the receipt
+only when the hosted results for the rebased head agree with it. On the
+push, the verifier checks the values in the trailer against its own Git
+checkout:
+
+- The approved head's tree is the receipt's tree, and the squash commit's
+  tree is the rebased tree.
+- The old base is the merge base of the approved head and the new base. The
+  new base is the squash commit's parent.
+- The PR's diff is identical before and after the rebase, including file
+  modes and binary files.
+- No commit between the two bases changed a PR file, even if a later commit
+  restored it. None changed a shared CI input either: anything under
+  `.github/`, `deploy/docker/ci/` or `scripts/ci/`, the `Makefile`,
+  `ruff.toml`, `.pre-commit-config.yaml`, a file in `LOCKS` in
+  `scripts/ci/ci_image.py`, or a file ending in `.lock`, `-lock.json` or
+  `.lock.json`.
+
+The helper runs the merge base, diff and base commit checks before it
+posts the status. These checks exist because the receipt tested the approved
+tree, not the merged one. It stands for the merged tree only when the PR's
+change is identical and the base changed neither the PR's files nor the
+shared CI inputs. For a carried receipt, the trailer records a random proof
+ID, the approved head, both trees and both bases. The status stores a SHA-256
+hash of that value, so an edited trailer no longer matches it.
 
 For each divergence, the helper appends the PR, head and differing checks
 to tracking Issue #975, then sets `CI_RECEIPT_DIVERGENCE` to the comment ID
@@ -530,16 +554,33 @@ SHA from its JSON `head` field. The patch ID and changed paths have already
 been checked, so you can reuse the review. For any other head change, review
 the new head and run local CI before retrying with its SHA.
 
-<!-- claude: rewrite -->
-The helper waits for the required hosted checks on the verified head,
-records any receipt divergence, pins the squash merge to that SHA, and
-confirms the merge tree. The JSON line
-for each PR records `patch_id_before` and `patch_id_after` as they become
-available. It records the accepted `receipt_basis` as `head` when the helper
-checks a draft receipt or the ready head is already current. A ready PR
-rebased with the same change reports `base_only_rebase`. After the hosted
-run finishes, the helper prefers a fresh receipt for the new tree and base
-and tries to carry the approved receipt when a fresh one is unavailable.
+After the required hosted checks on the verified head pass, the helper
+looks for parity evidence, pins the squash merge to that head SHA, and
+confirms the merge tree. It uses a fresh receipt for the new tree and base
+when one exists. For a `base_only_rebase` without one, it tries to carry the
+approved head's receipt as described in
+[Restore reduced post-merge CI](#restore-reduced-post-merge-ci). A ready PR
+merges without a fresh receipt, so the `make ci-dev` command that the helper
+prints after a rebase is optional. Run it when the base changed a PR file or
+a shared CI input, because the helper then refuses the carry. The evidence
+decides how the push to `main` runs:
+
+- Evidence that agrees with the hosted results adds the `CI-Receipt-Parity`
+  trailer, so the push can get the light run.
+- A missing receipt, a refused carry, or a carried receipt that disagrees
+  with the hosted results gets a failed `ci/receipt-parity` status and no
+  trailer. The helper prints the reason, and that push runs the full graph.
+  No divergence is recorded, because only a receipt for the merged tree can
+  show one.
+- A receipt for the merged tree that disagrees with the hosted results
+  records a divergence before the squash.
+
+The JSON line for each PR records `patch_id_before` and `patch_id_after` as
+they become available. `receipt_divergence` lists what differed when the
+helper records a divergence and is empty otherwise. `receipt_basis` is
+`head` when the helper checks a draft receipt or the ready head is already
+current. A ready PR rebased with the same change reports `base_only_rebase`.
+
 After merging, verify the closing references and the merge commit's workflow
 results. Check the results for that exact commit SHA and confirm the required
 workflows that run on `main` have passed.
