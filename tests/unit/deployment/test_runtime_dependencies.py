@@ -12,13 +12,10 @@ from pathlib import Path
 import pytest
 import tomllib
 
+from scripts.ci.image_context import api_import_files
 from search.operations import dockerfile as dockerfile_parser
 from search.operations import image_recipes
 from search.operations.shared.paths import repository_root
-from tests.unit.deployment.test_product_module_boundaries import (
-    module_context,
-    source_dependencies,
-)
 
 pytestmark = pytest.mark.integration
 
@@ -27,12 +24,6 @@ API_DOCKERFILE = "deploy/docker/api/Dockerfile"
 RERANKER_DOCKERFILE = "deploy/docker/reranker/Dockerfile"
 PROFILE_INSTALLER = "scripts/ci/install_python_profile.py"
 LOCK_INPUTS = {"dependencies/pyproject.toml", "dependencies/uv.lock"}
-# The readiness probe and its docstring-only package initializers.
-API_OPERATIONS = {
-    "search/operations/__init__.py",
-    "search/operations/shared/__init__.py",
-    "search/operations/shared/runtime_probe.py",
-}
 RUNTIME_DOCKERFILES = (
     API_DOCKERFILE,
     RERANKER_DOCKERFILE,
@@ -88,81 +79,6 @@ def matches_input(filename: str, pattern: str) -> bool:
     return len(parts) == len(patterns) and all(
         fnmatchcase(part, item) for part, item in zip(parts, patterns)
     )
-
-
-def api_import_files():
-    """Walk local imports and include the initializers of their packages."""
-    modules = {
-        module_context(path.relative_to(ROOT))[0]: path
-        for path in (ROOT / "search").rglob("*.py")
-    }
-    pending = {"search.api.conversation.app"}
-    reached = set()
-    while pending:
-        name = pending.pop()
-        reached.add(name)
-        imports = source_dependencies(modules[name]) | {
-            name.rpartition(".")[0]
-        }
-        pending.update((imports & modules.keys()) - reached)
-    return {modules[name].relative_to(ROOT).as_posix() for name in reached}
-
-
-def check_api_context(root: Path) -> None:
-    """Validate the local export of BuildKit's context-inventory stage."""
-    files = {
-        path.relative_to(root)
-        for path in root.rglob("*")
-        if path.is_symlink() or not path.is_dir()
-    }
-    forbidden_parts = (
-        "deploy operations tests eval evaluation web quality __pycache__"
-    ).split()
-    forbidden = {
-        path.as_posix()
-        for path in files
-        if not set(path.parts).isdisjoint(forbidden_parts)
-        or path.name.startswith("test_")
-    } - API_OPERATIONS
-    if forbidden:
-        raise SystemExit(f"excluded files in API context: {sorted(forbidden)}")
-    context = {path.as_posix() for path in files}
-    imports = api_import_files()
-    if missing := imports - context:
-        raise SystemExit(f"API context missing imports: {sorted(missing)}")
-    expected = image_recipes.RECIPES["conversation-api"]["inputs"]
-    if context != expected:
-        raise SystemExit(
-            f"API context differs: missing={sorted(expected - context)}, "
-            f"extra={sorted(context - expected)}"
-        )
-    print(
-        f"API context inventory matched: {len(context)} files, "
-        f"{len(imports)} runtime imports"
-    )
-
-
-def check_product_context(name: str, root: Path) -> None:
-    """Compare a BuildKit context export with its committed inventory."""
-    recipe = image_recipes.RECIPES[name]
-    ignore = ROOT / (recipe["dockerfile"] + ".dockerignore")
-    expected = image_recipes.inventory_paths(ignore.read_bytes())
-    files = {
-        path.relative_to(root).as_posix(): path
-        for path in root.rglob("*")
-        if path.is_symlink() or not path.is_dir()
-    }
-    if files.keys() != expected:
-        missing = sorted(expected - files.keys())
-        extra = sorted(files.keys() - expected)
-        raise SystemExit(f"{name} context differs: {missing=}, {extra=}")
-    for relative, path in files.items():
-        if (
-            path.is_symlink()
-            or path.read_bytes() != (ROOT / relative).read_bytes()
-        ):
-            raise SystemExit(f"{name} context bytes differ: {relative}")
-    print(f"{name} context inventory matched: {len(files)} files")
 
 
 class RuntimeDependencyTests(unittest.TestCase):
