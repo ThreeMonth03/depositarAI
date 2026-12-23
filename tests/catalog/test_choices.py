@@ -13,11 +13,8 @@ from depositarai.catalog.choices import (
     CatalogField,
     CatalogGroup,
 )
+from depositarai.planning import index_filters
 from tests.support.dataset_fixtures import condition_document
-from tests.support.sealed_catalog_fixture import evaluate
-
-INDEX = "depositarai.planning.index_filters"
-QUERY = "depositarai.api.retrieval.query"
 
 
 def test_the_types_name_every_choice():
@@ -52,30 +49,32 @@ def invented():
             yield importlib.import_module
 
 
-def test_the_index_and_the_filter_follow_one_more_choice(invented):
-    index, query = invented(INDEX), invented(QUERY)
-    fields = index.mapping()["properties"][index.FIELD]["properties"]
-    assert fields["sensor"] == fields["guessed_sensor"] == {"type": "keyword"}
-    assert fields["sensor_known"] == {"type": "boolean"}
-    rows = {}
-    for name, values in {
+def test_one_more_choice_filters_without_a_new_index(invented):
+    index = invented("depositarai.planning.index_filters")
+    assert index.mapping() == index_filters.mapping()
+    values = {
         "declared": {"sensor": ("radar",), "guessed_sensor": "sonar"},
         "derived": {"guessed_sensor": "radar"},
         "other": {"sensor": ("sonar",)},
         "without": {},
-    }.items():
-        row = index.metadata(condition_document() | values, "a" * 64)
-        assert row.keys() == fields.keys()
-        rows[name] = {f"{index.FIELD}.{key}": row[key] for key in row}
+    }
+    rows = {name: condition_document() | row for name, row in values.items()}
+    for row in rows.values():
+        assert index.metadata(row, "a" * 64).keys() == set(
+            index.mapping()["properties"][index.FIELD]["properties"]
+        )
+    bundle = invented("depositarai.catalog.bundle")
+    catalog = bundle.CatalogBundle("a" * 64, "b" * 64, (), {}, rows)
+    assert catalog.condition_values["sensor"] == {"radar", "sonar"}
+    search = invented("depositarai.api.retrieval.index")
 
-    def kept(**group):
-        wanted = {"sensor": {"mode": "any", "include": [], "exclude": []}}
-        wanted["sensor"].update(group)
-        found = query.condition_filter(wanted)
-        return {name for name, row in rows.items() if evaluate(found, row)}
+    def left_out(**group):
+        wanted = {"mode": "any", "include": [], "exclude": []} | group
+        query = search.validate_conditions({"sensor": wanted})
+        return search.outside_choices(catalog, query)
 
-    assert kept(include=["radar"]) == {"declared", "derived", "without"}
-    assert kept(exclude=["radar"]) == {"other", "without"}
+    assert left_out(include=["radar"]) == {"other"}
+    assert left_out(exclude=["radar"]) == {"declared", "derived"}
 
 
 def test_a_derived_value_only_fills_a_gap():

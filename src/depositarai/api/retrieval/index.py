@@ -9,12 +9,13 @@ import urllib.request
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 from depositarai import eligibility
 from depositarai.api.shared.identifiers import MAX_PUBLIC_KEYS
 from depositarai.catalog import embedding, spatial
+from depositarai.catalog.choices import CHOICES
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.catalog.errors import UnsafeQueryError
 from depositarai.catalog.index_name import (
@@ -34,7 +35,7 @@ from depositarai.planning.conditions import (
     supplemental_formats,
     validate_conditions,
 )
-from depositarai.planning.predicates import combine, project
+from depositarai.planning.predicates import choice_state, combine, project
 from depositarai.private_files import is_private_file
 from depositarai.secrets import read_secret
 from depositarai.serialization import strict_json
@@ -47,7 +48,7 @@ from ..shared.model_slots import send_model
 from ..shared.peers import service_address
 from ..shared.stages import current_trace
 from .metadata import card_coverage, card_presentation
-from .query import catalog_filter, retrieval_query
+from .query import catalog_filter, one_of, retrieval_query
 from .results import (
     MAX_RETRIEVED,
     METADATA_FIELDS,
@@ -110,15 +111,15 @@ class EmbeddingTransport:
 
 
 class IndexClient:
-    format_urls: dict[str, list[str]] | None = None
+    format_keys: dict[str, tuple[str, list[str]]] | None = None
     area_ids: frozenset[str] | None = None
     area_filter: Mapping[str, object] | None = None
     map_area = False
     exact_urls = ()
 
-    def __init__(self, bundle, withdrawn):
+    def __init__(self, bundle, excluded):
         self.bundle = bundle
-        self.withdrawn = withdrawn
+        self.excluded = excluded
         self.binding = load_binding(Path("/run/index/binding.json"), bundle)
         # DNS must resolve to one private peer; the fixed CA AND TLS hostname
         # authenticate OpenSearch. No proxy, redirect or caller-chosen URL.
@@ -260,34 +261,44 @@ class IndexClient:
         # Leave time for required recall on the shared deadline.
         return min(_AREA_RECALL_WAIT_S, max(0, deadline.seconds_left() / 2))
 
+    @cached_property
+    def dataset_filter(self):
+        """Leave out the excluded datasets, or name the others if fewer."""
+        if not self.excluded:
+            return None
+        kept = self.by_id.keys() - self.excluded
+        left_out = self.by_id.keys() - kept
+        name_kept = len(kept) < len(left_out)
+        named = one_of(*self.keys_of(sorted(kept if name_kept else left_out)))
+        return named if name_kept else {"bool": {"must_not": [named]}}
+
+    def keys_of(self, identifiers):
+        """Return the field that names a document, with its values.
+
+        Our own index names a document by its dataset. In an index of Fess,
+        only the URL is sure to be an exact keyword.
+        """
+        if self.binding["index"].startswith(CATALOG_INDEX_PREFIX):
+            return "_id", identifiers
+        return "url", [self.by_id[key]["url"] for key in identifiers]
+
     def _recall(
         self, query, conditions, branch, vector, *, in_area_only=False
     ):
-        direct = self.binding["index"].startswith(CATALOG_INDEX_PREFIX)
-        withdrawn = (
-            [
-                row["dataset_id" if direct else "url"]
-                for row in self.bundle.documents
-                if row["dataset_id"] in self.withdrawn
-            ]
-            if self.withdrawn
-            else []
-        )
         body = retrieval_query(
             query,
             conditions,
             self.bundle.bundle_id,
             branch=branch,
             vector=vector,
-            format_urls=self.format_urls,
+            format_keys=self.format_keys,
             area_filter=self.area_filter,
             in_area_only=in_area_only,
             unknown_area_only=(
                 self.map_area and not in_area_only and branch != "exact"
             ),
             exact_urls=self.exact_urls,
-            withdrawn_ids=withdrawn if direct else (),
-            withdrawn_urls=() if direct else withdrawn,
+            dataset_filter=self.dataset_filter,
         )
         body["_source"] = [
             "dataset_id",
@@ -305,7 +316,7 @@ class IndexClient:
             self.bundle,
             self.binding["index"],
             conditions,
-            self.withdrawn,
+            self.excluded,
             area_ids=self.area_ids,
         )
         if in_area_only and any(key not in self.area_ids for key, _ in hits):
@@ -383,11 +394,11 @@ def complete_hits(response):
 
 
 def validate_hits(
-    response, bundle, index, conditions, withdrawn, *, area_ids=None
+    response, bundle, index, conditions, excluded, *, area_ids=None
 ):
     """Return ``(dataset ID, score)`` for hits that obey the sealed catalog.
 
-    The query excluded proven condition mismatches and withdrawn datasets,
+    The query left out proven condition mismatches and excluded datasets,
     so a hit that is either means the index ignored its filter. That fails
     the search rather than quietly returning fewer results.
     """
@@ -395,9 +406,6 @@ def validate_hits(
     if type(hits) is not list or len(hits) > 20:
         raise ValueError("invalid index hits")
     by_id = {r["dataset_id"]: r for r in bundle.documents}
-    hashes = {
-        url: digest for url, _, digest in bundle.expected_inventory_entries
-    }
     seen, result = set(), []
     for hit in hits:
         source = hit["_source"]
@@ -411,10 +419,10 @@ def validate_hits(
         if (
             hit["_index"] != index
             or identifier in seen
-            or identifier in withdrawn
+            or identifier in excluded
             or source.get("url") != document["url"]
             or source.get("depositar_document_sha256")
-            != hashes[document["url"]]
+            != document["depositar_document_sha256"]
             or context != _json_wire_copy(document["resource_context"])
             or source.get(filters.FIELD) != expected
             or any(
@@ -483,14 +491,26 @@ def alternate_queries(value, query):
 
 
 @lru_cache(maxsize=1)
-def _supplemental_format_urls(settings):
+def _supplemental_format_ids(settings):
     bundle = sealed_bundle(settings)
     result = {name: [] for name in ADDED_FORMATS}
     for row in bundle.documents:
         metadata = bundle.condition_metadata[row["dataset_id"]]
         for name in supplemental_formats(metadata):
-            result[name].append(row["url"])
+            result[name].append(row["dataset_id"])
     return result
+
+
+def outside_choices(bundle, query):
+    """Return the IDs of the datasets that a choice in the query rules out."""
+    return frozenset(
+        identifier
+        for choice in CHOICES
+        if choice.name in query
+        for values, ids in bundle.ids_by_choice[choice.name].items()
+        if choice_state(choice, values, query[choice.name]) == "outside"
+        for identifier in ids
+    )
 
 
 def _exact_urls(client, value):
@@ -500,7 +520,7 @@ def _exact_urls(client, value):
     if not ids <= client.by_id.keys():
         raise ValueError("exact recall IDs disagree with the sealed catalog")
     return tuple(
-        sorted(client.by_id[key]["url"] for key in ids - client.withdrawn)
+        sorted(client.by_id[key]["url"] for key in ids - client.excluded)
     )
 
 
@@ -641,7 +661,7 @@ def search(payload, settings):
     bundle = sealed_bundle(settings)
     _, include, exclude = checked.get("formats", (None, (), ()))
     added = set(ADDED_FORMATS).intersection((*include, *exclude))
-    client = IndexClient(bundle, withdrawn)
+    client = IndexClient(bundle, withdrawn | outside_choices(bundle, checked))
     if "exact_ids" in payload:
         client.exact_urls = _exact_urls(client, payload["exact_ids"])
     if place := checked.get("place"):
@@ -649,7 +669,10 @@ def search(payload, settings):
         client.map_area = is_map_area(place)
         client.area_ids = area_members(settings, place)
     if added:
-        client.format_urls = _supplemental_format_urls(settings)
+        ids = _supplemental_format_ids(settings)
+        client.format_keys = {
+            name: client.keys_of(ids[name]) for name in added
+        }
     from .pipeline import retrieve_with_embedding
 
     fused, branches, vector_fallback = retrieve_with_embedding(

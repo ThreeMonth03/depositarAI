@@ -61,7 +61,7 @@ def language_report(built, payload):
     bundle = built.bundle
     by_id = {row["dataset_id"]: row for row in bundle.documents}
 
-    def recall(_client, _queries, conditions, top_k):
+    def recall(client, _queries, conditions, top_k):
         query = condition_filter(conditions)
         hits = []
         for identifier, row in bundle.condition_metadata.items():
@@ -70,7 +70,7 @@ def language_report(built, payload):
                 f"{index_filters.FIELD}.{key}": value
                 for key, value in projected.items()
             }
-            if evaluate(query, flat):
+            if identifier not in client.excluded and evaluate(query, flat):
                 hits.append(
                     SimpleNamespace(id=identifier, score=1 / (1 + len(hits)))
                 )
@@ -87,7 +87,11 @@ def language_report(built, payload):
     )
     with (
         patch.object(
-            index, "IndexClient", return_value=SimpleNamespace(by_id=by_id)
+            index,
+            "IndexClient",
+            lambda _bundle, excluded: SimpleNamespace(
+                by_id=by_id, excluded=excluded
+            ),
         ),
         patch.object(index, "sealed_bundle", return_value=bundle),
         patch.dict(

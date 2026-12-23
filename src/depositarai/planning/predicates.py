@@ -11,7 +11,6 @@ import calendar
 import re
 from collections.abc import Mapping
 from datetime import date
-from functools import partial
 from typing import Literal, get_args
 
 from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
@@ -537,22 +536,12 @@ def _group_filters(terms, mode, include, exclude):
     return matches, exclusions
 
 
-def _choice_terms(choice, value):
-    c = _comparison
-    fields = [name for name in (choice.name, choice.derived) if name]
-    absent = [c(field, "not in", [value]) for field in fields]
-    if choice.unknown_if_missing:
-        absent.append(c(choice.name + "_known", "==", True))
-    present = (c(field, "in", [value]) for field in fields)
-    return _logic("OR", *present), _logic("AND", *absent)
-
-
-def _choice_state(meta, choice, value):
-    values = choice.values(meta)
-    if value in values:
-        return "present"
-    unknown = choice.unknown_if_missing and not values
-    return "unknown" if unknown else "absent"
+def choice_state(choice, values, group):
+    missing = choice.unknown_if_missing and not values
+    absent = "unknown" if missing else "absent"
+    return _group_state(
+        lambda value: "present" if value in values else absent, *group
+    )
 
 
 def _compile_filters(query, format_terms):
@@ -565,11 +554,6 @@ def _compile_filters(query, format_terms):
         parts.append(_group_filters(format_terms, *query["formats"]))
     if "extensions" in query:
         parts.append(_group_filters(_extension_terms, *query["extensions"]))
-    parts.extend(
-        _group_filters(partial(_choice_terms, choice), *query[choice.name])
-        for choice in CHOICES
-        if choice.name in query
-    )
     matches = [node for match, _ in parts for node in match]
     exclusions = [node for _, outside in parts for node in outside]
     c, logic = _comparison, _logic
@@ -674,9 +658,7 @@ def _classify_parts(meta, query, format_of):
     parts.update(
         (
             choice.name,
-            _group_state(
-                partial(_choice_state, meta, choice), *query[choice.name]
-            ),
+            choice_state(choice, choice.values(meta), query[choice.name]),
         )
         for choice in CHOICES
         if choice.name in query

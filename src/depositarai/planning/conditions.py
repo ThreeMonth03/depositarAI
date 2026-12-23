@@ -227,23 +227,27 @@ def _query_format_state(meta, name, declared):
     return "absent" if meta["formats_complete"] else "unknown"
 
 
-def _query_format_terms(name, format_urls):
+def _query_format_terms(name, format_keys):
     if name not in _ADDED:
         return _format_terms(name)
     c = _comparison
-    urls = format_urls.get(name)
-    if not urls:
+    field, keys = format_keys.get(name, ("url", ()))
+    if not keys:
         return c("record", "==", False), c("formats_complete", "==", True)
-    return c("url", "in", urls), _logic(
+    return c(field, "in", keys), _logic(
         "AND",
         c("formats_complete", "==", True),
-        c("url", "not in", urls),
+        c(field, "not in", keys),
     )
 
 
-def compile_filters(conditions, *, format_urls=None):
-    """Produce disjoint match/outside filters; unknown is their complement."""
-    terms = partial(_query_format_terms, format_urls=format_urls or {})
+def compile_filters(conditions, *, format_keys=None):
+    """Produce disjoint match/outside filters; unknown is their complement.
+
+    They cover the time, the files and the box. The choices are not in them,
+    because index.outside_choices leaves their datasets out by ID.
+    """
+    terms = partial(_query_format_terms, format_keys=format_keys or {})
     return _compile_filters(validate_conditions(conditions), terms)
 
 

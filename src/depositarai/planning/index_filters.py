@@ -6,8 +6,6 @@ Query compilation belongs to the retrieval layer.
 
 import re
 
-from depositarai.catalog.choices import CATALOG_FIELDS, CHOICES
-
 from .predicates import FORMATS, project
 
 FIELD = "depositar_conditions"
@@ -15,13 +13,14 @@ FIELD = "depositar_conditions"
 VERSION = "time-format-v8"
 VECTOR_PATH = "content_chunk_vector"
 VECTOR_FIELD = VECTOR_PATH + ".vector"
+# No filter reads the fields of the choices. They stay until a new version.
 BOOLEAN_FIELDS = (
     "record",
     "start_known",
     "end_known",
     "formats_complete",
     "extensions_complete",
-    *(c.name + "_known" for c in CHOICES if c.unknown_if_missing),
+    "language_known",
     *("format_" + f for f in FORMATS),
 )
 # file_years_outside_coverage holds zero or more years.
@@ -37,8 +36,10 @@ KEYWORD_FIELDS = (
     "start_precision",
     "end_precision",
     "extensions",
-    *CATALOG_FIELDS,
-    *(c.derived for c in CHOICES if c.derived),
+    "publisher",
+    "data_type",
+    "language",
+    "inferred_language",
 )
 FIELDS = BOOLEAN_FIELDS + INTEGER_FIELDS + KEYWORD_FIELDS
 

@@ -3,7 +3,6 @@ conditions into one OpenSearch query.
 """
 
 import math
-from copy import deepcopy
 
 from depositarai.catalog import spatial
 from depositarai.catalog.embedding import DIMENSIONS
@@ -13,7 +12,6 @@ from depositarai.catalog.policy import (
     CATALOG_VIRTUAL_HOST,
 )
 from depositarai.catalog.query import normalize_query
-from depositarai.eligibility import DATASET_ID, MAX_DATASETS
 from depositarai.planning.conditions import (
     compile_filters,
     validate_conditions,
@@ -40,6 +38,17 @@ def _unknown_area(key):
     return unknown
 
 
+# Each of them names one document.
+_KEYS = ("_id", "url")
+
+
+def one_of(field, values):
+    """Match the documents that have one of these values."""
+    if field == "_id":
+        return {"ids": {"values": values}}
+    return {"terms": {field: values}}
+
+
 def _translate(node):
     """Translate only the AST produced locally by compile_filters()."""
     if "conditions" in node:
@@ -50,16 +59,16 @@ def _translate(node):
             return {"bool": {"should": children, "minimum_should_match": 1}}
         raise ValueError("unsupported internal boolean operation")
     name = node["field"].removeprefix("meta.")
-    if name not in FIELDS and name != "url":
+    if name not in FIELDS and name not in _KEYS:
         raise ValueError("unsupported internal field")
-    field = name if name == "url" else FIELD + "." + name
+    field = name if name in _KEYS else FIELD + "." + name
     op, value = node["operator"], node["value"]
     if op == "==":
         return {"term": {field: value}}
     if op == "in":
-        return {"terms": {field: value}}
+        return one_of(field, value)
     if op == "not in":
-        return {"bool": {"must_not": [{"terms": {field: value}}]}}
+        return {"bool": {"must_not": [one_of(field, value)]}}
     if op == "not between":
         # One two-sided range matches when any single value lies in it.
         low, high = value
@@ -79,12 +88,16 @@ def _translate(node):
     raise ValueError("unsupported internal comparison")
 
 
-def condition_filter(conditions, *, format_urls=None):
+def condition_filter(conditions, *, format_keys=None):
+    """Leave out the datasets that the time or the files rule out.
+
+    The choices have no filter here. See index.outside_choices for them.
+    """
     validate_conditions(conditions)
     if "bbox" in conditions:
         raise ValueError("geographic index filtering not enabled")
     outside = _translate(
-        compile_filters(conditions, format_urls=format_urls)["outside"]
+        compile_filters(conditions, format_keys=format_keys)["outside"]
     )
     # Retain matching and unknown observations; exclude only proven mismatches.
     # A missing/unmigrated projection is an error in the index, NOT an unknown
@@ -116,24 +129,6 @@ def catalog_filter(bundle_id):
             "must_not": [{"term": {"role": "D" + CATALOG_SEARCH_ROLE}}],
         }
     }
-
-
-def withdrawn_filter(urls):
-    """Match the datasets with these catalog URLs, for exclusion.
-
-    Catalog verification proves ``url`` is an exact keyword holding each
-    sealed URL. Nothing proves that of ``dataset_id``, whose ``_id`` suffix
-    matches Fess's Indonesian text template. The withdrawal list's own size
-    limit keeps the terms within OpenSearch's ``index.max_terms_count``,
-    65,536 by default.
-    """
-    if (
-        type(urls) is not list
-        or not 1 <= len(urls) <= MAX_DATASETS
-        or any(type(url) is not str or not url for url in urls)
-    ):
-        raise ValueError("invalid withdrawn dataset URLs")
-    return {"terms": {"url": sorted(set(urls))}}
 
 
 def _ranked_query(branch, literal, vector, filt, exact_urls):
@@ -170,7 +165,7 @@ def _ranked_query(branch, literal, vector, filt, exact_urls):
                         VECTOR_FIELD: {
                             "vector": list(vector),
                             "k": 100,
-                            "filter": deepcopy(filt),
+                            "filter": filt,
                         }
                     }
                 },
@@ -189,20 +184,20 @@ def retrieval_query(
     branch,
     top_k=20,
     vector=None,
-    withdrawn_urls=(),
-    withdrawn_ids=(),
-    format_urls=None,
+    dataset_filter=None,
+    format_keys=None,
     area_filter=None,
     in_area_only=False,
     unknown_area_only=False,
     exact_urls=(),
 ):
-    """Both lexical and nested ANN paths enforce the SAME bounded filter.
+    """Both lexical and nested ANN paths choose among the SAME datasets.
 
-    The kNN copy is an efficient filter during candidate selection; the outer
-    copy remains an independent enforcement boundary. BM25 weights here are
-    fixed settings shared by every product query. Withdrawn datasets are
-    excluded inside that filter, so they never take a candidate slot.
+    The dataset filter leaves out withdrawn datasets and those outside a
+    choice, so they never take a candidate slot. A vector query has it only
+    inside the kNN filter, and the other filters also around it. In both
+    paths, validate_hits refuses a hit that should not be there. BM25 weights
+    here are fixed settings shared by every product query.
     """
     if type(top_k) is not int or not 1 <= top_k <= 20:
         raise ValueError("top_k outside 1..20")
@@ -211,7 +206,7 @@ def retrieval_query(
         "bool": {
             "filter": [
                 catalog_filter(bundle_id),
-                condition_filter(conditions, format_urls=format_urls),
+                condition_filter(conditions, format_keys=format_keys),
             ]
         }
     }
@@ -233,27 +228,16 @@ def retrieval_query(
                 }
             }
         )
-    if withdrawn_urls:
-        filt["bool"]["must_not"] = [withdrawn_filter(list(withdrawn_urls))]
-    if withdrawn_ids:
-        # The direct writer uses the dataset UUID as the native document ID.
-        if (
-            withdrawn_urls
-            or len(withdrawn_ids) > MAX_DATASETS
-            or any(
-                type(key) is not str or not DATASET_ID.fullmatch(key)
-                for key in withdrawn_ids
-            )
-        ):
-            raise ValueError("invalid withdrawn dataset IDs")
-        filt["bool"]["must_not"] = [
-            {"ids": {"values": sorted(set(withdrawn_ids))}}
-        ]
-    ranked = _ranked_query(branch, literal, vector, filt, exact_urls)
+    chosen = filt
+    if dataset_filter is not None:
+        chosen = {"bool": {"filter": [filt, dataset_filter]}}
+    ranked = _ranked_query(branch, literal, vector, chosen, exact_urls)
+    # The kNN filter has the list, and a second copy costs time.
+    outer = filt if branch == "vector" else chosen
     return {
         "size": top_k,
         "timeout": "10s",
         "track_total_hits": True,
         "_source": ["dataset_id", "url", "title"],
-        "query": {"bool": {"filter": [filt], "must": [ranked]}},
+        "query": {"bool": {"filter": [outer], "must": [ranked]}},
     }
