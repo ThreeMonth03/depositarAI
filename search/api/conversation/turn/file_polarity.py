@@ -75,7 +75,11 @@ _TAIL = re.compile(
     r"[以之]外))",
     re.I,
 )
-_LIST = re.compile(rf"{LIST_SEPARATOR}|\s*跟\s*", re.I)
+_LIST = re.compile(
+    rf"(?:\s*[,，])?(?:{LIST_SEPARATOR}|\s*(?:跟|以及|[還还]有|或[者是]|[&+]"
+    r"|\bas\s+well\s+as\b)\s*)(?:(?:also|any|even)\b\s*)?",
+    re.I,
+)
 _CONCESSIVE = re.compile(r"^\s*(?:[以之]?外)?[，,]?\s*(?:也|[還还])要")
 _OUTSIDE = re.compile(r"\s*[以之]外")
 _NEGATION = re.compile(_NEGATIVE, re.I)

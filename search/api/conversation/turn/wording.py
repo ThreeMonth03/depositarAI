@@ -333,7 +333,7 @@ _CONNECTING = re.compile(
     r"|[這这那]?(?:之)?(?:前|[後后]|[內内]|[間间]|外|[來来]|起|止|中|[裡里])"
     r"|除了?|排除|略過|略过|[優优]先|不(?:要|用|需要|含|包括|包含)?|去掉|拿掉|取消"
     r"|截至|截止|[為为]止|期[間间]|[時时][間间]|日期|年份|年度|[範范][圍围]"
-    r"|[條条]件|格式|[檔档]案?|(?:副|延伸|[擴扩]展)[檔档]?名|[類类]型|[語语]言|版本?|地[區区點点方]"
+    r"|[條条]件|格式|[檔档]案?|(?:[副附]|延伸|[擴扩]展)[檔档]?名|[類类]型|[語语]言|版本?|地[區区點点方]"
     r"|附近|[週周][邊边圍围]|[資资]料[集庫库]?|[數数][據据]|[結结]果|部分"
     r"|\b(?:what|how|about|and|or|but|then|now|instead|also|too|as|well|again"
     r"|only|just|please|thanks?|ok(?:ay)?|the|an?|any|some|all|those|these|that"
@@ -549,12 +549,12 @@ def is_connecting(text):
 # A word that turns a request around, unlike 找不到 or "not before".
 _NO = re.compile(
     r"[不別别勿非免厭厌討讨](?![到出])|拒[絕绝]|避免|除了?|n[’']t\b|\bhate\b"
-    r"|\b(?:not?|never|nothing|none)\b"
+    r"|\b(?:not?|nor|neither|never|nothing|none)\b"
     r"(?!\s+(?:but|before|after|later|earlier)\b)",
     re.I,
 )
-ALL_OF_IT = r"一[概律]|通通|[統统]{2}|全部?|[皆均]"
-_FILLER = re.compile(rf"{ALL_OF_IT}|(?<![幫帮])我|[給给]我?")
+ALL_OF_IT = r"一[概律]|通通|[統统]{2}|全部?|[皆均]|任何|所有"
+_FILLER = re.compile(rf"{ALL_OF_IT}|(?<![幫帮])我|[給给]我?|[為为]")
 _LEADING_REFUSAL = re.compile(
     rf"{_RANGE_EXCLUSION_PREFIX.pattern}"
     r"|(?:(?<!\w)|[請请再煩烦就也都])[別别](?![墅人的])|不(?:想|希望|打算)",
