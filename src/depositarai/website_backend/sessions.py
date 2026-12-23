@@ -106,12 +106,13 @@ class Session:
     feedback: dict[str, FeedbackAction] = field(default_factory=dict)
 
     def previous_search(self, edit):
-        """Return the texts that an edit of the results starts from."""
+        """Return what an edit of the results starts from."""
+        more = edit["op"] == "repeat"
+        shown = self.previous_dataset_ids if more else ()
         return {
             "retrieval_text": self.retrieval_text,
-            "previous_message": self.message
-            if edit["op"] == "repeat"
-            else None,
+            "previous_message": self.message if more else None,
+            "previous_dataset_ids": list(shown),
         }
 
     def clear_overview(self):

@@ -14,9 +14,11 @@ from pydantic import Field, ValidationError
 
 from depositarai.api.shared.catalog import (
     catalog_display_metadata,
+    public_keys,
     sealed_bundle,
     withdrawals,
 )
+from depositarai.api.shared.identifiers import verified_public_keys
 from depositarai.api.shared.model_transport import ModelTransport
 from depositarai.api.shared.schemas import StrictModel
 from depositarai.api.shared.stages import record_model_call
@@ -163,6 +165,23 @@ async def condition_metadata(settings, identifiers):
         for key in identifiers
         if key not in withdrawn and (row := bundle.condition_metadata.get(key))
     }
+
+
+async def looked_up(settings, message, shown):
+    """Return the shown datasets that the visitor asked for by their ID."""
+    if not message or not shown:
+        return []
+    try:
+        index = await asyncio.to_thread(public_keys, settings)
+        withdrawn = withdrawals(settings).ids
+    except (BundleError, EligibilityError, OSError):
+        return []
+    keys = verified_public_keys(index, message, withdrawn)
+    found = dict.fromkeys(key.dataset_id for key in keys)
+    found = [key for key in found if key in shown]
+    # The answer to a single ID leads the page. If it doesn't, the message
+    # only mentions the ID.
+    return found if len(found) > 1 or found == list(shown[:1]) else []
 
 
 def _compact(value, limit):
@@ -709,6 +728,27 @@ def _reorder_cards(search, order):
             else [scores[i] for i in order],
         }
     )
+
+
+def order_as_shown(search, shown):
+    """Put the cards of the page first, in their order.
+
+    Relevant cards still come before weaker ones, and a pinned one leads.
+    """
+    if not shown:
+        return search
+    count = search.relevant_count or 0
+    places = {key: place for place, key in enumerate(shown)}
+
+    def place(index):
+        key = search.cards[index].dataset_id
+        return (
+            key != search._pinned_first,
+            index >= count,
+            places.get(key, len(places)),
+        )
+
+    return _reorder_cards(search, sorted(range(len(search.cards)), key=place))
 
 
 def order_by_area(search, matched):

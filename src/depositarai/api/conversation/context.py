@@ -35,6 +35,8 @@ class TurnContext:
     # Names the step that failed, for the log.
     stage: str = "scope"
     exact_ids: Sequence[str] = ()
+    # The cards that "Load more" leaves in their places.
+    shown_ids: Sequence[str] = ()
     # What the scope step lets this message become.
     kinds: Sequence[str] = KINDS
     # Who judged the message and how, for the event log.

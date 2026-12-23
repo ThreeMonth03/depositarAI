@@ -13,7 +13,7 @@ from ..shared.schemas import StrictModel
 from .catalog_edits import GROUP_EDITS, CatalogValues
 from .file_edits import FormatValues, IncludeEdit
 from .planner_models import ConditionGroup, PlaceEdit, TurnPlan
-from .wire_types import MapArea, SearchState
+from .wire_types import DatasetId, MapArea, SearchState
 
 
 class InvalidCatalogConditionError(ValueError):
@@ -171,6 +171,10 @@ class ConditionEditRequest(StrictModel):
         min_length=1,
         max_length=512,
         exclude_if=lambda value: value is None,
+    )
+    # The datasets on the page, in order. Only "Load more" uses them.
+    previous_dataset_ids: list[DatasetId] = Field(
+        default_factory=list, max_length=20, exclude_if=lambda value: not value
     )
     context: QueryContext | None = None
     top_k: int = Field(default=5, ge=1, le=20)

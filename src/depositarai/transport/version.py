@@ -41,6 +41,8 @@ CHANGES = (
     "A refusal can be for a person in distress. A reply can say that the "
     "words of its message must not be stored, and a turn with scope_override "
     "says whether the refused message was judged.",
+    "An edit can carry the datasets of the previous results, so that their "
+    "cards stay in place.",
 )
 CONVERSATION_CONTRACT_VERSION = 4 + len(CHANGES)
 

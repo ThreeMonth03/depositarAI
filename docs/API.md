@@ -91,13 +91,13 @@ displayed datasets. A degraded search uses the original text. On success, it
 commits a new search state with empty conditions.
 
 The optional `state.place_source` tells an area on the map from a typed one.
-An edit can carry `previous_message`, which only “載入更多結果” (Load more
-results) uses. The private reply can have `ranking_query`. The website can ask
-the API for each card's publisher ID, which it uses to limit how many sources
-one publisher gives an AI overview. The ID never reaches the browser. A name
-in a card's `missing_links` can be empty, and the page then says that the file
-is unnamed. The reply to a follow-up has
-[`changes`](#changes-of-the-conditions).
+An edit can carry `previous_message` and `previous_dataset_ids`, which only
+“載入更多結果” (Load more results) uses. The private reply can have
+`ranking_query`. The website can ask the API for each card's publisher ID,
+which it uses to limit how many sources one publisher gives an AI overview.
+The ID never reaches the browser. A name in a card's `missing_links` can be
+empty, and the page then says that the file is unnamed. The reply to a
+follow-up has [`changes`](#changes-of-the-conditions).
 
 A `rejected` turn can have the `reason` `distress`. The private reply can have
 `private`: the caller must then not store the words of the message. With
@@ -322,10 +322,19 @@ or add with `{"op":"add","value":{…}}`.
 “載入更多結果” (Load more results) uses `{"op":"repeat"}` and outer
 `top_k: 20`. It reuses the committed search text and all conditions, skips
 the planning model, and counts toward the search quota. The BFF also sends
-the message that selected the displayed results, as `previous_message`. A
-version that the message excludes stays out, and a title that it names stays
-first. The browser can't set this field. An added, updated or removed
-condition starts a new list without the message.
+the message that selected the displayed results, as `previous_message`, and
+the IDs of these results in order, as `previous_dataset_ids`. The browser
+can't set these fields. An added, updated or removed condition starts a new
+list without them.
+
+- A version that the message excludes stays out, and a title that it names
+  stays first.
+- The displayed cards keep their order, and the new ones follow. A dataset
+  that isn't found again leaves the list, for example after a withdrawal.
+- Relevant datasets come before weaker ones. When the reranker scored only one
+  of the two searches, a displayed card can therefore move down or leave.
+- The API searches for the first displayed dataset by its ID. When a message
+  names two datasets by ID, the second one can leave.
 
 The BFF checks the requested turn against the session's current turn.
 A conflict returns HTTP 409 `session_changed`. When the edit includes an
