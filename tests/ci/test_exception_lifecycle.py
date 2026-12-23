@@ -6,12 +6,10 @@ import re
 import subprocess
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from unittest.mock import Mock, patch
 
 import pytest
 import tomllib
 
-from scripts.ci import exception_debt
 from scripts.ci import exception_lifecycle as lifecycle
 from scripts.ci import exception_registry as registry
 from scripts.ci import exception_report as weekly
@@ -31,33 +29,6 @@ def test_repository_exception_lifecycle():
         base=base,
     )
     assert not errors, "\n".join(errors)
-
-
-def test_eslint_baseline_grows_only_from_the_previous_config():
-    path = "web/eslint-suppressions.json"
-    source = registry.Source("eslint-bulk", path, registry.DEBT, 913)
-    entry = {"complexity": {"count": 1}}
-    outside, inside = "../scripts/smoke.cjs", "src/page.ts"
-
-    def check(config, current, previous):
-        repo = Mock(spec=registry.Repository, root=registry.ROOT)
-        repo.paths = {"scripts/smoke.cjs", "web/src/page.ts"}
-        repo.read.return_value = json.dumps(current).encode()
-        repo.git.side_effect = [json.dumps(previous).encode(), config]
-        with patch.object(lifecycle, "renamed_paths", return_value={}):
-            return list(lifecycle.baseline(repo, source, "base"))
-
-    line = "100644 blob {}\tweb/eslint.config.js\n"
-    before = line.format(exception_debt.ESLINT_BEFORE_ENROLLMENT).encode()
-    assert check(before, {outside: entry}, {})
-    assert not check(before, {}, {inside: entry})
-    for config, current in (
-        (line.format("merged-config").encode(), {outside: entry}),
-        (b"", {outside: entry}),
-        (before, {inside: entry}),
-    ):
-        with pytest.raises(ValueError, match="baseline grew"):
-            check(config, current, {})
 
 
 def test_ruff_suppressions_still_match():
@@ -162,6 +133,10 @@ def add(repo, name, text):
     subprocess.run(["git", "add", "--", name], cwd=repo, check=True)
 
 
+def reading(repo):
+    return registry.Run(registry.Repository(repo), TODAY)
+
+
 def test_ruff_exception_needs_a_reason_and_an_exact_scope(repo):
     for path in ("tests/fixture.py", "conftest.py", "tests/[ab].py"):
         add(repo, path, "state = {}\n")
@@ -175,7 +150,7 @@ def test_ruff_exception_needs_a_reason_and_an_exact_scope(repo):
             913,
             reviews=dict.fromkeys(reviews, "Fixture reason."),
         )
-        return list(lifecycle.ruff_entries(registry.Repository(repo), source))
+        return list(lifecycle.ruff_entries(reading(repo), source))
 
     ignores = 'per-file-ignores = {{"{}" = ["{}"]}}'.format
     for path, rule in (("tests/fixture.py", "RUF024"), ("tests/**", "B023")):
@@ -229,24 +204,16 @@ def test_pytest_warning_filter_requires_matching_review(repo):
         f"filterwarnings = ['error', '{selector}']\n"
     )
     add(repo, "pyproject.toml", config)
-    tracked = registry.Repository(repo)
+    run = reading(repo)
     source = registry.Source(
         "pytest-warnings", "pyproject.toml", registry.TEMPORARY, 913
     )
     with pytest.raises(ValueError, match="match pytest warning filters"):
-        list(
-            lifecycle.pytest_warning_entries(
-                tracked, source, TODAY, True, None
-            )
-        )
+        list(lifecycle.pytest_warning_entries(run, source))
     add(repo, "pyproject.toml", config.replace(f", '{selector}'", ""))
     source.reviews[selector] = {}
     with pytest.raises(ValueError, match="match pytest warning filters"):
-        list(
-            lifecycle.pytest_warning_entries(
-                tracked, source, TODAY, True, None
-            )
-        )
+        list(lifecycle.pytest_warning_entries(run, source))
 
 
 def test_discover_unknown_file_and_inline_family(repo):
@@ -283,14 +250,14 @@ def test_discover_unknown_file_and_inline_family(repo):
 def test_inline_exception_needs_a_review(repo, family, path, text, rule, line):
     add(repo, path, text)
     tracked = registry.Repository(repo)
-    rows = lifecycle.directives(tracked)[family]
+    run = registry.Run(tracked, TODAY, inline=lifecycle.directives(tracked))
     digest = lifecycle.public_text.line_digest(text.splitlines()[line])
     key = f"{path} {rule} {digest}"
     source = registry.Source(family, ".", registry.POLICY, 913)
     with pytest.raises(ValueError, match="record a reason"):
-        list(lifecycle.inline_entries(tracked, source, rows))
+        list(lifecycle.inline_entries(run, source))
     source.reviews[key] = "Fixture reason."
-    assert list(lifecycle.inline_entries(tracked, source, rows)) == [
+    assert list(lifecycle.inline_entries(run, source)) == [
         registry.Entry(key, 913)
     ]
 
@@ -303,15 +270,26 @@ def test_zizmor_review_tracks_matching_fingerprints_and_counts(repo):
     digest = lifecycle.public_text.line_digest(line)
     key = f"{path} github-env {digest}"
     source = registry.Source(
-        "zizmor: ignore", ".", registry.TEMPORARY, 10, reviews={key: 1}
+        "zizmor: ignore",
+        ".",
+        registry.TEMPORARY,
+        10,
+        reviews={key: 1},
+        review={
+            "owner": "fixture-reviewer",
+            "reason": "Await upstream fix",
+            "reviewed": "2026-12-01",
+            "expires": TODAY.isoformat(),
+        },
     )
-    review = registry.Entry("zizmor", 10, TODAY)
     rows = lifecycle.directives(tracked)[source.name]
-    entries = list(lifecycle.zizmor_entries(tracked, source, rows, review))
+    run = registry.Run(tracked, TODAY, inline={source.name: rows})
+    entries = list(lifecycle.zizmor_entries(run, source))
     assert entries == [registry.Entry(key, 10, TODAY)]
     for changed in ([], rows * 2):
+        run.inline[source.name] = changed
         with pytest.raises(ValueError, match="zizmor fingerprints"):
-            list(lifecycle.zizmor_entries(tracked, source, changed, review))
+            list(lifecycle.zizmor_entries(run, source))
 
 
 def test_python_audit_registry_rejects_stale_pins(repo):
@@ -335,13 +313,13 @@ def test_python_audit_registry_rejects_stale_pins(repo):
         ],
     }
     add(repo, path, json.dumps([row]))
-    tracked = registry.Repository(repo)
-    entries = list(lifecycle.audit_entries(tracked, source, TODAY, None, True))
+    run = reading(repo)
+    entries = list(lifecycle.audit_entries(run, source))
     assert entries == [registry.Entry("group 1", 10, date(2027, 1, 16))]
     row["packages"][0]["version"] = "2.0"
     add(repo, path, json.dumps([row]))
     with pytest.raises(ValueError, match="stale Python audit pin"):
-        list(lifecycle.audit_entries(tracked, source, TODAY, None, True))
+        list(lifecycle.audit_entries(run, source))
 
 
 def test_blanket_and_stale_targets_fail_closed():
@@ -382,7 +360,7 @@ def test_stale_public_text_review(repo):
         "public-text", baseline, registry.FALSE_POSITIVE, 10
     )
     with pytest.raises(ValueError, match="stale public-text review"):
-        list(lifecycle.public_text_entries(registry.Repository(repo), source))
+        list(lifecycle.public_text_entries(reading(repo), source))
 
 
 def test_weekly_report_against_recorded_issue_responses():

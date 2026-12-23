@@ -4,10 +4,11 @@ import shutil
 import subprocess
 import sys
 from argparse import Namespace
+from unittest.mock import Mock
 
 import pytest
 
-from scripts.ci import ci_invocation, ci_job
+from scripts.ci import ci_job
 from scripts.ci.ci_image_dev import lane_counts
 from scripts.ci.ci_job import count_tests, run_job
 from search.operations.shared.paths import repository_root
@@ -16,28 +17,18 @@ ROOT = repository_root()
 RUNNERS = ("pytest", "unittest", "node", "playwright")
 
 
-def test_dispatch_runs_the_arguments_recorded_in_the_receipt(
-    monkeypatch, tmp_path
-):
+def test_dispatch_checks_the_suites_of_the_local_command(monkeypatch):
     job = {
         "command": "make test",
         "suites": ["pytest/fixture"],
         "local": {"command": "make other-test"},
     }
-    monkeypatch.setenv("CI_INVOCATION_DIR", str(tmp_path))
-    monkeypatch.setenv("CI_ENVIRONMENT_KEY", "loaded-key")
     monkeypatch.setattr(ci_job, "manifest", lambda _: {"fixture": job})
-
-    def run(argv, suites):
-        evidence = ci_invocation.read_invocation(tmp_path, "fixture")
-        record = evidence["invocation"]
-        assert record["argv"] == argv
-        assert record["suites"] == suites
-        assert record["environment_key"] == "loaded-key"
-        return 0
-
+    run = Mock(return_value=0)
     monkeypatch.setattr(ci_job, "run_job", run)
     assert ci_job.run(Namespace(id="fixture", local=True)) == 0
+    argv = ci_job.shell_argv("make other-test", local=True)
+    run.assert_called_once_with(argv, ["pytest/fixture"])
 
 
 @pytest.fixture(params=RUNNERS)

@@ -13,7 +13,13 @@ import httpx
 from search.api.conversation.planner_models import TurnPlan
 from search.api.conversation.turn_replies import TurnResponse
 from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval.schemas import Card, RetrievalResponse
+from search.api.retrieval.schemas import (
+    Card,
+    ConditionCounts,
+    Conditions,
+    RetrievalResponse,
+    TemporalCoverage,
+)
 
 INDEX = "/depositar-shadow-fixture"
 REVISION = os.environ.get("SOURCE_REVISION", "development")
@@ -76,7 +82,9 @@ def card(rank, hit):
         resource_formats=doc["resource_formats"],
         resource_context=doc["resource_context"],
         metadata_modified=doc["metadata_modified"],
-        temporal_coverage={"start": None, "end": None, "status": "absent"},
+        temporal_coverage=TemporalCoverage(
+            start=None, end=None, status="absent"
+        ),
         condition_status="not_checked",
     )
 
@@ -118,10 +126,10 @@ def turn(index, manifest, request):
             warnings=[],
             timing_ms={},
             context_used=None,
-            parsed_conditions={},
+            parsed_conditions=Conditions(),
             applied_conditions=None,
             filter_scope="none",
-            condition_counts={"not_checked": len(cards)},
+            condition_counts=ConditionCounts(not_checked=len(cards)),
             relevant_count=None,
         ),
     )
@@ -153,12 +161,12 @@ def app():
         with index_client("shadow-query") as query:
             result = turn(query, fixture["manifest"], payload)
         return HttpResponse(
-            result.model_dump_json(), content_type="application/json"
+            result.model_dump_json().encode(), content_type="application/json"
         )
 
     return application(
         [
-            path("healthz", lambda request: HttpResponse("ok")),
+            path("healthz", lambda request: HttpResponse(b"ok")),
             path("v1/turn", post_turn),
         ],
         failure_response=lambda scope: HttpResponse(status=503),

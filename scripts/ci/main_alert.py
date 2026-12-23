@@ -56,12 +56,8 @@ def first_failed_step(job):
 
 
 def failure_body(request, name, run):
-    pages = request(
-        f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs"
-        "?per_page=100",
-        "--paginate",
-        "--slurp",
-    )
+    jobs = main_workflows.attempt_jobs(run)
+    pages = request(jobs, "--paginate", "--slurp")
     failures = [
         f"- **{job['name']}** · {first_failed_step(job)}"
         for page in pages

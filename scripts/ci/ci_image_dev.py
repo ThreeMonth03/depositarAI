@@ -31,7 +31,6 @@ from scripts.ci.ci_image import (
     tag,
 )
 from scripts.ci.ci_image_graph import Lane, image_lane, run_graph
-from scripts.ci.ci_invocation import read_invocation
 from scripts.ci.ci_test_counts import COUNTS_PREFIX
 from scripts.ci.ci_worker_budget import worker_slot
 from scripts.ci.registry import PULL_TIMEOUT
@@ -43,6 +42,7 @@ LANE_DURATIONS = Path("scripts/ci/lane-durations.json")
 CI_HOME = "/tmp/home"
 CONTAINER_ENV = {"HOME": CI_HOME, "TMPDIR": "/tmp", "UV_OFFLINE": "1"}
 CI_REGISTRY = "ghcr.io/threemonth03/depositarai-ci"
+EVENTS = ("pull_request", "push", "schedule", "workflow_dispatch")
 NEEDS_DOCKER = "needs Docker; set CI_DEV_DOCKER=1 to run it on this machine"
 RUN_LABEL = f"depositarai-ci-run={os.getpid()}"
 STOPPING = Event()
@@ -374,8 +374,6 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
                         profile=check.get("profile"),
                         extra_env={
                             **env,
-                            "CI_INVOCATION_DIR": str(temporary),
-                            "CI_ENVIRONMENT_KEY": environment.name,
                             **(worker_env if pytest_managed else {}),
                             **coverage_environment(name, producers, report),
                             **docker_env,
@@ -388,10 +386,8 @@ def run_lanes(checkout, environment, scratch, identity, report, directory):
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(error, file=output)
                 status = 1
-            invocation = read_invocation(temporary, check.get("id", name))
         return {
             "result": "pass" if status == 0 else "fail",
-            **invocation,
             "exit_code": status,
             "log": log.name,
             **lane_counts(log),
@@ -530,11 +526,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default=os.environ.get("CI_DEV_BASE", ""))
     parser.add_argument(
-        "--event",
-        choices=("pull_request", "push", "workflow_dispatch"),
-        default=os.environ.get("CI_DEV_EVENT", "pull_request"),
+        "--event", default=os.environ.get("CI_DEV_EVENT", "pull_request")
     )
     args = parser.parse_args()
+    # argparse checks choices only for a given option, not for its default.
+    if args.event not in EVENTS:
+        parser.error(f"the event must be one of {', '.join(EVENTS)}")
     stop_on_signals()
     try:
         source = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))

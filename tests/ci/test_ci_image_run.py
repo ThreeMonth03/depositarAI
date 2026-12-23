@@ -55,6 +55,14 @@ def test_make_test_names_a_missing_file(monkeypatch, capsys):
     assert capsys.readouterr().err == message
 
 
+def test_the_launcher_refuses_an_argument_that_it_would_ignore():
+    # Without this, naming a test here would run all of them.
+    launcher = ["bash", ROOT / "scripts/ci/ci-image.sh", "test", "tests/http"]
+    result = subprocess.run(launcher, capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "unrecognized arguments: tests/http" in result.stderr
+
+
 def test_a_command_sees_the_working_tree_without_a_network(
     tmp_path, monkeypatch
 ):

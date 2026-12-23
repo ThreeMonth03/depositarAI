@@ -16,6 +16,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import public_text
+from search.serialization import strict_json
 
 MAX_INPUT_BYTES = 1024**2
 DEPENDABOT = "dependabot[bot]"
@@ -402,13 +403,7 @@ def _dependabot_commit_issues(head_sha):
     if not path:
         return ["pr_dependabot_commits_unverified"]
     try:
-        with Path(path).open("rb") as stream:
-            raw = stream.read(MAX_INPUT_BYTES + 1)
-        if len(raw) > MAX_INPUT_BYTES:
-            raise ValueError
-        comparison = json.loads(
-            raw, object_pairs_hook=_object, parse_constant=_invalid_constant
-        )
+        comparison = strict_json(_read_bounded(Path(path)))
         commits = comparison["commits"]
         if (
             not commits
@@ -572,19 +567,6 @@ def _validate_pr_event(event, repository, deny_literals, source):
     return sorted(set(issues))
 
 
-def _object(pairs):
-    value = {}
-    for key, item in pairs:
-        if key in value:
-            raise ValueError
-        value[key] = item
-    return value
-
-
-def _invalid_constant(_value):
-    raise ValueError
-
-
 def _read_bounded(path):
     with path.open("rb") as stream:
         raw = stream.read(MAX_INPUT_BYTES + 1)
@@ -595,11 +577,7 @@ def _read_bounded(path):
 
 def _event_issues(args, deny_literals):
     path = args.input or args.event or Path(os.environ["GITHUB_EVENT_PATH"])
-    event = json.loads(
-        _read_bounded(path),
-        object_pairs_hook=_object,
-        parse_constant=_invalid_constant,
-    )
+    event = strict_json(_read_bounded(path))
     if type(event) is not dict:
         raise ValueError
     metadata = event.get("repository", {})
@@ -686,10 +664,9 @@ def main(argv=None):
         args.input is not None or args.event is not None
     ):
         parser.error("--diff cannot be combined with --input or --event")
+    given = (args.input, args.event, args.text, args.diff, args.kind)
     if (
-        args.text is None
-        and args.diff is None
-        and args.kind is None
+        all(value is None for value in given)
         and os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
     ):
         print(json.dumps({"status": "skipped", "issues": []}))

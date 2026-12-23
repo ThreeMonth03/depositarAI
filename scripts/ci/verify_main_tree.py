@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
-from scripts.ci.main_workflows import FULL_PUSH_GATES
+from scripts.ci.main_workflows import FULL_PUSH_GATES, attempt_jobs
 
 OID = re.compile(r"[a-f0-9]{40}")
 # A light run skips these jobs, so each must have passed on the PR head.
@@ -120,10 +120,9 @@ def ready_gates(request, runs, pr, workflow):
         run["run_started_at"] <= run["updated_at"] <= pr["merged_at"]
     ):
         raise ValueError(f"newest {workflow} run did not pass before merge")
-    attempt = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}"
     jobs = {
         job["name"]: job
-        for job in request(f"{attempt}/jobs?per_page=100", key="jobs")
+        for job in request(attempt_jobs(run), key="jobs")
         if job["name"] in gates and job["head_sha"] == run["head_sha"]
     }
     # A draft run can succeed while it skips or renames these jobs.

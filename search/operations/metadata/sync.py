@@ -668,7 +668,6 @@ def _check_deadline(deadline):
 
 def _cached_candidate(root, root_fd, folders, ttl_seconds):
     """Return a verified TTL decision, or no candidate without latest."""
-    latest = None
     checked_at = source.operator_time()
     try:
         latest, snapshot_path, bundle_path, catalog = _verified_latest(
@@ -679,10 +678,9 @@ def _cached_candidate(root, root_fd, folders, ttl_seconds):
             raise storage.SyncError(
                 "latest metadata cache is incomplete"
             ) from None
-    if latest is not None:
-        age = checked_at - latest["fetched_at"]
-        return age <= ttl_seconds, latest, snapshot_path, bundle_path, catalog
-    return None
+        return None
+    age = checked_at - latest["fetched_at"]
+    return age <= ttl_seconds, latest, snapshot_path, bundle_path, catalog
 
 
 def _retain_snapshot(root, snapshots_fd, run_fd):

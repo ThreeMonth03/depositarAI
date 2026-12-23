@@ -119,11 +119,8 @@ class DependencyVersionTests(unittest.TestCase):
         )
 
         def entries(day=TODAY):
-            return list(
-                exception_lifecycle.python_fork_entries(
-                    repo, source, day, None, True
-                )
-            )
+            run = exception_registry.Run(repo, day)
+            return list(exception_lifecycle.python_fork_entries(run, source))
 
         with self.assertRaisesRegex(
             ValueError, "unregistered Python fork example"

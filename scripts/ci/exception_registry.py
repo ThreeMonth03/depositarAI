@@ -143,42 +143,40 @@ def check_renewal(row: dict, previous: dict) -> None:
         )
 
 
-def base_blob(repo: Repository, base: str | None, path: str) -> bytes | None:
-    if base and repo.git("ls-tree", base, "--", path):
-        return repo.git("show", f"{base}:{path}")
-    return None
+@dataclass(frozen=True)
+class Run:
+    """One reading of the sources on a date, compared with a base commit."""
 
+    repo: Repository
+    today: date
+    base: str | None = None
+    # The weekly report also lists expired acceptances.
+    strict: bool = True
+    inline: dict = field(default_factory=dict)
 
-def source_review(
-    repo: Repository,
-    source: Source,
-    today: date,
-    base: str | None,
-    strict: bool,
-) -> Entry:
-    row = {**source.review, "issue": source.issue}
-    review = temporary(source.name, row, today, strict=strict)
-    blob = base_blob(repo, base, REGISTRY)
-    if blob:
-        for old in tomllib.loads(blob.decode())["source"]:
-            if old["name"] == source.name:
-                check_renewal(row, old.get("review", {}))
-                break
-    return review
+    def previous(self, path: str) -> bytes | None:
+        """Read a file at the base commit, if there is one."""
+        if self.base and self.repo.git("ls-tree", self.base, "--", path):
+            return self.repo.git("show", f"{self.base}:{path}")
+        return None
 
+    def previous_source(self, name: str) -> dict:
+        text = (self.previous(REGISTRY) or b"").decode()
+        return next(
+            (
+                row
+                for row in tomllib.loads(text).get("source", [])
+                if row["name"] == name
+            ),
+            {},
+        )
 
-def previous_reviews(repo: Repository, base: str | None, name: str) -> dict:
-    raw_base = base_blob(repo, base, REGISTRY)
-    return next(
-        (
-            row.get("reviews", {})
-            for row in tomllib.loads(
-                raw_base.decode() if raw_base else ""
-            ).get("source", [])
-            if row["name"] == name
-        ),
-        {},
-    )
+    def accept(self, key: str, row: dict, *previous: dict | None) -> Entry:
+        """Validate an acceptance that expires, and each renewal of it."""
+        entry = temporary(key, row, self.today, strict=self.strict)
+        for old in previous:
+            check_renewal(row, old or {})
+        return entry
 
 
 def discover(

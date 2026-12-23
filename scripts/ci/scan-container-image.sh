@@ -21,7 +21,7 @@ fi
 
 if [[ "$IMAGE_NAME" == observability-python ]]; then
   python3 -B scripts/ci/registry.py pull "$IMAGE_PIN"
-  python3 -B -m scripts.ci.image_python_lock scan
+  python3 -B -m scripts.ci.image_python_lock
 fi
 
 # The published SARIF names only the findings that block the image gate.

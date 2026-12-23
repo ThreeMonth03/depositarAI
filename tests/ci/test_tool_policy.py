@@ -1,9 +1,13 @@
 """Fixtures for the single-source CI tool rules."""
 
 import json
+import subprocess
 import unittest
+from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+import yaml
 
 from scripts.ci import install_policy, pin_policy, tool_policy
 from search.operations.shared.paths import repository_root
@@ -69,17 +73,15 @@ class ToolPolicyTests(unittest.TestCase):
             },
             "per-file-target-version": {"search/[e]xample.py": "py312"},
         }
+        with TemporaryDirectory() as root, chdir(root):
+            Path("search/a/b").mkdir(parents=True)
+            Path("search/example.py").touch()
+            Path("search/a/b/nested.py").touch()
+            subprocess.run(["git", "init", "--quiet"], check=True)
+            subprocess.run(["git", "add", "."], check=True)
+            errors = list(tool_policy.scope_errors(project, ruff))
         self.assertEqual(
-            list(
-                tool_policy.scope_errors(
-                    project,
-                    ruff,
-                    [
-                        Path("search/example.py"),
-                        Path("search/a/b/nested.py"),
-                    ],
-                )
-            ),
+            errors,
             [
                 "coverage.include: 'missing/**' matches no tracked file",
                 "ruff.per-file-ignores: 'search/*/nested.py'"
@@ -597,26 +599,42 @@ class ToolPolicyTests(unittest.TestCase):
                         )
 
     def test_runtime_inputs_need_the_manifest_step(self):
-        manifest_step = {"id": "ci-tools", "run": tool_policy.VERSION_STEP}
+        pins = {"id": "ci-tools", "run": tool_policy.VERSION_STEP}
+        path = Path(".github/workflows/fixture.yml")
+
+        def errors(*jobs):
+            source = {
+                "jobs": {str(n): {"steps": s} for n, s in enumerate(jobs)}
+            }
+            for steps in tool_policy.workflow_steps(
+                path, yaml.safe_dump(source)
+            ):
+                yield from tool_policy.workflow_runtime_errors(steps)
+
         for tool in ("node", "python"):
             key = f"{tool}-version"
-            literal = {"with": {key: "99.8.6"}}
-            self.assertTrue(
-                list(tool_policy.workflow_runtime_errors([literal]))
-            )
-            expression = {
-                "with": {key: f"${{{{ steps.ci-tools.outputs.{tool} }}}}"}
-            }
-            self.assertTrue(
-                list(tool_policy.workflow_runtime_errors([expression]))
-            )
-            self.assertFalse(
-                list(
-                    tool_policy.workflow_runtime_errors(
-                        [manifest_step, expression]
-                    )
-                )
-            )
+            output = f"${{{{ steps.ci-tools.outputs.{tool} }}}}"
+            action = f"actions/setup-{tool}@{'a' * 40}"
+            setup = {"uses": action, "with": {key: output}}
+            self.assertEqual([], list(errors([pins, setup])))
+            for jobs in (
+                ([setup, pins],),
+                ([pins], [setup]),
+                ([{**pins, "run": "echo pins"}, setup],),
+                ([{**pins, "if": "false"}, setup],),
+                ([pins, {"uses": action}],),
+                ([pins, {"with": {key: "99.8.6"}}],),
+            ):
+                with self.subTest(tool=tool, jobs=jobs):
+                    (error,) = errors(*jobs)
+                    self.assertIn(f"{key} must use {output}", error)
+
+    def test_manifest_runtimes_need_exact_versions(self):
+        pins = {"node_version": "24.9.1", "python_version": "latest"}
+        self.assertEqual(
+            [f"{tool_policy.MANIFEST}: python_version must be X.Y.Z"],
+            list(tool_policy.manifest_runtime_errors(pins)),
+        )
 
     def test_docker_base_runtime_must_match_manifest(self):
         for tool in ("node", "python"):

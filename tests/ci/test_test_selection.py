@@ -186,6 +186,36 @@ def test_job_that_leaves_out_a_whole_file_fails(
     assert f"{message} tests/area/test_lost.py" in result.stdout
 
 
+def test_runs_that_end_together_share_no_temporary_folder(
+    checkout, monkeypatch
+):
+    shared = checkout / "shared"
+    shared.mkdir()
+    monkeypatch.setenv("TMPDIR", str(shared))
+    write_test(checkout, "tests/test_top.py", "def test(tmp_path): pass\n")
+    assert run(checkout, "core-host", workers="2").returncode == 0
+    assert run(checkout, "core-host").returncode == 0
+    assert len(list(shared.glob("*/pytest"))) == 2
+    assert not list(shared.glob("pytest-of-*"))
+
+
+@pytest.mark.parametrize("job", [*FOLDER_JOBS, *DOCKER_JOBS])
+def test_every_job_uses_the_folder_that_it_creates(checkout, monkeypatch, job):
+    programs, scratch = checkout / "programs", checkout / "scratch"
+    programs.mkdir()
+    scratch.mkdir()
+    python = programs / "python3"
+    python.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+    python.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{programs}:{os.environ['PATH']}")
+    monkeypatch.setenv("TMPDIR", str(scratch))
+    arguments = run(checkout, job).stdout.splitlines()
+    (folder,) = scratch.iterdir()
+    assert f"--basetemp={folder}/pytest" in arguments
+    # Tests that share Docker names and ports run one by one.
+    assert ("-n" in arguments) == (job in FOLDER_JOBS)
+
+
 @pytest.mark.parametrize("workers", ["0", "2"])
 def test_proof_counts_a_skip_during_collection(checkout, workers):
     source = f"""import pytest

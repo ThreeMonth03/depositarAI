@@ -21,7 +21,7 @@ class LuaLintTests(unittest.TestCase):
             subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
             subprocess.run(["git", "add", path], cwd=repo, check=True)
             return subprocess.run(
-                ["bash", ROOT / "scripts/ci/static-check.sh", "lua"],
+                ["bash", ROOT / "scripts/ci/lua-check.sh"],
                 cwd=repo,
                 capture_output=True,
                 text=True,

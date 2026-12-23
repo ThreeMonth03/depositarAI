@@ -208,7 +208,7 @@ def inventory(fd, maximum, event_bytes):
         for name in entries
         if name not in staged
     }
-    alias = None
+    alias = stage = None
     if staged:
         stage = os.stat(staged[0], dir_fd=fd, follow_symlinks=False)
         alias = _staging_alias(stage, records, event_bytes)

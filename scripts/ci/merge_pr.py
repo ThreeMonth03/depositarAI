@@ -19,9 +19,9 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import contribution, main_workflows
+from scripts.ci.ci_image import IMAGE_ID
 from scripts.ci.ci_image_dev import TEMP_ROOT
-from scripts.ci.ci_image_receipt import GIT_OID, read_receipt, validate_receipt
-from scripts.ci.ci_job import MANIFEST
+from scripts.ci.ci_job import COUNT_FIELDS, MANIFEST
 
 REPO = "ThreeMonth03/depositarAI"
 OWNER = REPO.split("/")[0]
@@ -40,6 +40,15 @@ TYPES = {
 PRIORITIES = {"priority:P1", "priority:P2", "priority:P3"}
 PASSING = {"success", "skipped", "neutral"}
 PUSH_VISIBILITY_POLLS = 24
+SHA256 = re.compile(r"[a-f0-9]{64}")
+# A receipt names the commit and the environment that it used.
+RECEIPT_IDENTITIES = {
+    "commit": contribution.COMMIT_SHA,
+    "image_tag": re.compile(rf"depositarai-ci:{SHA256.pattern}"),
+    "environment_key": re.compile(
+        rf"{SHA256.pattern}(?:-{SHA256.pattern}){{2}}"
+    ),
+}
 ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError)
 PR_FIELDS = (
     "state,baseRefName,isDraft,isCrossRepository,labels,"
@@ -129,7 +138,7 @@ def candidate(number, *, approved_head=None):
     # Third-party PRs, Dependabot included, are left to the maintainer.
     if info["isCrossRepository"] or author != OWNER.casefold():
         raise ValueError("expected a PR by the repository owner")
-    if not GIT_OID.fullmatch(info["headRefOid"]):
+    if not contribution.COMMIT_SHA.fullmatch(info["headRefOid"]):
         raise ValueError("invalid head SHA")
     branch = info["headRefName"]
     if branch == "main":
@@ -198,7 +207,7 @@ def change_identity(base, head):
         return None, paths
     identity = git("patch-id", "--stable", stdin=patch, text=False)
     patch_id = identity.decode("ascii").partition(" ")[0]
-    if not GIT_OID.fullmatch(patch_id):
+    if not contribution.COMMIT_SHA.fullmatch(patch_id):
         raise ValueError("git did not report a stable patch ID")
     return patch_id, paths
 
@@ -287,45 +296,85 @@ def read_local_receipt(path):
         ):
             raise ValueError("unsafe local receipt file")
         with open(fd, encoding="utf-8", closefd=False) as stream:
-            return read_receipt(stream)
+            return json.load(stream)
     finally:
         os.close(fd)
 
 
-def find_receipt(tree, jobs, base):
+def names_its_environment(report):
+    digest, locks = report["image_digest"], report["lock_digests"]
+    unpublished = report["image_digest_source"] == "unpublished"
+    return (
+        all(
+            pattern.fullmatch(report[field])
+            for field, pattern in RECEIPT_IDENTITIES.items()
+        )
+        and (
+            unpublished if digest is None else bool(IMAGE_ID.fullmatch(digest))
+        )
+        and "dependencies/uv.lock" in locks
+        and all(SHA256.fullmatch(value) for value in locks.values())
+    )
+
+
+def ran_every_test(job, lane):
+    runners = {suite.split("/", 1)[0] for suite in job.get("suites", ())}
+    if "test_counts" not in lane:
+        return not runners
+    counts = lane["test_counts"]
+    return counts.keys() == runners != set() and all(
+        row.keys() == set(COUNT_FIELDS)
+        # JSON true equals 1.
+        and {type(count) for count in row.values()} == {int}
+        and row["selected"] == row["executed"] > 0 == row["skipped"]
+        for row in counts.values()
+    )
+
+
+def proves(report, tree, jobs, base):
+    """Check that a run on this exact tree passed every local check."""
+    lanes = report["lanes"]
     # The runner records scoped and skipped local checks as well.
     local = {
         name
         for name, job in jobs.items()
         if not job["container"] and "hosted" not in job
     }
-    required = {
+    required = {"network-probe"} | {
         name
         for name in local
         if jobs[name].get("workflow") == "ci"
         and jobs[name].get("scope", "workflow") in {"workflow", "pull_request"}
     }
+    passed = {name for name in lanes if lanes[name]["result"] == "pass"}
+    return (
+        report["event"] == "pull_request"
+        and (report["tree"], report["base"]) == (tree, base)
+        and report["result"] == "pass"
+        and report.get("partial", False) is False
+        and report.get("dirty", False) is False
+        and names_its_environment(report)
+        and local <= lanes.keys()
+        and required <= passed
+        and all(
+            lanes[name]["result"] in {"skipped", "hosted"}
+            and "test_counts" not in lanes[name]
+            for name in lanes.keys() - passed
+        )
+        and all(
+            ran_every_test(jobs.get(name, {}), lanes[name]) for name in passed
+        )
+    )
+
+
+def find_receipt(tree, jobs, base):
     for _, path in sorted(receipt_paths(), reverse=True):
         try:
             report = read_local_receipt(path)
-            if not (
-                report.get("event") == "pull_request"
-                and report["base"] == base
-                and local <= report["lanes"].keys()
-            ):
-                continue
-            validate_receipt(
-                report,
-                tree=tree,
-                local_jobs=jobs,
-                required=required
-                | {
-                    "network-probe",
-                },
-            )
-        except (OSError, ValueError):
+            if proves(report, tree, jobs, base):
+                return report
+        except (*ERRORS, AttributeError):
             continue
-        return report
     return None
 
 

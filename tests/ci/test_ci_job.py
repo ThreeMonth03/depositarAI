@@ -18,12 +18,7 @@ def launcher(tmp_path):
     manifest = tmp_path / MANIFEST
     manifest.parent.mkdir(parents=True)
     shutil.copyfile(Path(__file__).parent / "fixtures/ci-job.toml", manifest)
-    for name in (
-        "ci.sh",
-        "ci_invocation.py",
-        "ci_job.py",
-        "ci_test_counts.py",
-    ):
+    for name in ("ci.sh", "ci_job.py", "ci_test_counts.py"):
         shutil.copyfile(ROOT / "scripts/ci" / name, manifest.parent / name)
 
     def run(*args):
@@ -63,3 +58,64 @@ def test_job_reports_bad_id(launcher, job, message):
     result = launcher(job)
     assert result.returncode == 1
     assert message in result.stderr
+
+
+def run_repository_job(name, **variables):
+    return subprocess.run(
+        ["bash", ROOT / "scripts/ci/ci.sh", name],
+        cwd=ROOT,
+        env={**os.environ, "GITHUB_EVENT_NAME": "", **variables},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+OTHER_REPOSITORY = """{
+  "repository": {"full_name": "other/name"},
+  "pull_request": {"body": ""}
+}"""
+
+
+@pytest.mark.parametrize("source", ["{", OTHER_REPOSITORY])
+def test_an_unusable_saved_event_fails(tmp_path, source):
+    event = tmp_path / "event.json"
+    event.write_text(source)
+    result = run_repository_job(
+        "contribution", PR_EVENT=str(event), GITHUB_REPOSITORY=""
+    )
+    assert result.returncode == 2
+    assert "event_invalid" in result.stdout
+
+
+def test_the_website_check_compares_only_with_a_commit(tmp_path):
+    for name in ("python3", "npm"):
+        (tmp_path / name).write_text('#!/bin/sh\necho "$@"\n')
+        (tmp_path / name).chmod(0o700)
+    path = f"{tmp_path}:{os.environ['PATH']}"
+    result = subprocess.run(
+        ["bash", ROOT / "scripts/ci/web-static.sh"],
+        cwd=ROOT,
+        env={**os.environ, "PATH": path, "BASE_SHA": "HEAD^{tree}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "--eslint-baseline" not in result.stdout
+
+
+def test_the_docs_build_uses_and_removes_a_temporary_folder(tmp_path):
+    program = tmp_path / "python"
+    program.write_text("#!/bin/sh\necho finished\n")
+    program.chmod(0o700)
+    scratch = tmp_path / "scratch"
+    variables = {"DOCS_PYTHON": str(program), "TMPDIR": str(scratch)}
+    result = run_repository_job("docs", **variables)
+    assert result.returncode == 1
+    assert "finished" not in result.stdout
+    scratch.mkdir()
+    result = run_repository_job("docs", **variables)
+    assert result.returncode == 0
+    assert "finished" in result.stdout
+    assert not list(scratch.iterdir())

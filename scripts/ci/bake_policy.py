@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
 from scripts.ci import ci_image, image_python_lock
 from search.operations import dockerfile, image_recipes
 from search.operations.shared.paths import repository_root
+from search.serialization import strict_json
 
 ROOT = repository_root()
 BAKE = "deploy/docker/bake.json"
@@ -46,83 +48,22 @@ TAG_TEMPLATES = {
     ),
     "ci": "${CI_IMAGE_TAG}",
 }
-NAME = r"[a-z][a-z0-9-]*"
-WORKLOAD = re.compile(rf"({NAME}):(?: +&([\w-]+))? *(?:#.*)?")
-IMAGE_FIELD = re.compile(r" {2}(image|imageKey|<<):\s*(\S+) *(?:#.*)?")
 PIN = re.compile(r"[^@\s]+@sha256:[0-9a-f]{64}")
-
-
-def unique_object(pairs: list[tuple]) -> dict:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("Bake JSON contains a duplicate key")
-    return result
 
 
 def load(root: Path) -> dict:
     """Read the Bake file with duplicate-key detection at every level."""
-    return json.loads(
-        (root / BAKE).read_text(encoding="utf-8"),
-        object_pairs_hook=unique_object,
-    )
-
-
-def _add_workload_image_field(name: str, fields: dict, line: str) -> None:
-    match = IMAGE_FIELD.fullmatch(line)
-    if match is None or match[1] in fields:
-        raise ValueError(f"{name}: invalid chart image field")
-    fields[match[1]] = match[2]
-
-
-def workload_fields(source: str):
-    """Read image fields from the chart's block-style workload mapping."""
-    name, anchor = "", None
-    fields = {}
-    for line in source.splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if not line.startswith(" "):
-            if name:
-                yield name, anchor, fields
-            match = WORKLOAD.fullmatch(line)
-            if match is None:
-                raise ValueError("unsupported chart workload declaration")
-            name, anchor = match.groups()
-            fields = {}
-        elif line.startswith(("  image:", "  imageKey:", "  <<:")):
-            _add_workload_image_field(name, fields, line)
-    if name:
-        yield name, anchor, fields
-
-
-def chart_image_key(name: str, fields: dict) -> str | None:
-    if "image" in fields:
-        if "imageKey" in fields or not PIN.fullmatch(fields["image"]):
-            raise ValueError(f"{name}: invalid chart image pin")
-        return None
-    key = fields.get("imageKey", name)
-    if not re.fullmatch(NAME, key):
-        raise ValueError(f"{name}: invalid chart image key")
-    return key
+    return strict_json((root / BAKE).read_bytes())
 
 
 def chart_images(source: str) -> set[str]:
-    """Resolve shared chart image keys and exclude pinned registry pulls."""
+    """Return the image keys of the workloads without a pinned image."""
     keys = set()
-    workloads = set()
-    anchors = {}
-    for name, anchor, fields in workload_fields(source):
-        if name in workloads or (anchor and "*" + anchor in anchors):
-            raise ValueError(f"{name}: duplicate chart workload or anchor")
-        workloads.add(name)
-        if merge := fields.pop("<<", None):
-            if merge not in anchors:
-                raise ValueError(f"{name}: unsupported chart merge")
-            fields = anchors[merge] | fields
-        if anchor:
-            anchors["*" + anchor] = fields
-        if (key := chart_image_key(name, fields)) is not None:
-            keys.add(key)
+    for name, workload in yaml.safe_load(source).items():
+        if "image" not in workload:
+            keys.add(workload.get("imageKey", name))
+        elif "imageKey" in workload or not PIN.fullmatch(workload["image"]):
+            raise ValueError(f"{name}: invalid chart image pin")
     return keys
 
 

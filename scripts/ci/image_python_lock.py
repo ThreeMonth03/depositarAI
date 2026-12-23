@@ -11,8 +11,8 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -25,7 +25,6 @@ from scripts.ci import (
     registry,
 )
 
-BAKE = "deploy/docker/bake.json"
 REGISTRY = Path("scripts/ci/exception-registry.toml")
 SOURCE = "python-image-lock"
 PROFILES = {
@@ -35,8 +34,8 @@ PROFILES = {
     "opensearch-search": ("python3", ()),
     "observability-python": ("python3", ()),
 }
-OBSERVABILITY = "observability-python"
-BUILD_PROFILES = PROFILES.keys() - {OBSERVABILITY}
+# The chart pins the observability image. Bake builds the others.
+BUILD_PROFILES = PROFILES.keys() - {"observability-python"}
 DIST_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 FIXED_VERSION = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.!+_-]*")
 
@@ -119,23 +118,19 @@ def pinned_packages(pins: list[str]) -> dict[str, str]:
     return package_index(rows)
 
 
-def review_image(image: str, row: dict, today: date, *, strict: bool):
+def reviewed_packages(image: str, row: dict) -> dict[str, str]:
     if image not in PROFILES:
         raise ValueError(f"{SOURCE}: unknown image {image}")
-    packages = pinned_packages(row["packages"])
-    entry = exception_registry.temporary(image, row, today, strict=strict)
-    return entry, packages
+    return pinned_packages(row["packages"])
 
 
-def lifecycle_entries(repo, source, today: date, strict: bool, base):
-    previous = exception_registry.previous_reviews(repo, base, source.name)
+def lifecycle_entries(run, source):
+    previous = run.previous_source(source.name).get("reviews", {})
     for image, review in source.reviews.items():
         row = {**review, "issue": source.issue}
-        entry, packages = review_image(image, row, today, strict=strict)
-        exception_registry.check_renewal(row, previous.get(image, {}))
-        yield exception_registry.Entry(
-            entry.key, entry.issue, entry.expires, len(packages)
-        )
+        packages = reviewed_packages(image, row)
+        entry = run.accept(image, row, previous.get(image))
+        yield replace(entry, count=len(packages))
 
 
 def registered_packages(registry: Path, image: str) -> dict[str, str]:
@@ -153,12 +148,9 @@ def registered_packages(registry: Path, image: str) -> dict[str, str]:
     if image not in reviews:
         return {}
     row = {**reviews[image], "issue": source["issue"]}
-    _, packages = review_image(
-        image,
-        row,
-        datetime.now(UTC).date(),
-        strict=True,
-    )
+    packages = reviewed_packages(image, row)
+    today = datetime.now(UTC).date()
+    exception_registry.temporary(image, row, today, strict=True)
     return packages
 
 
@@ -253,54 +245,6 @@ def verify(name: str, image: str) -> bool:
     return not errors
 
 
-def observability_bake(scratch: Path) -> Path:
-    from scripts.ci import container_inventory
-
-    (image,) = (
-        row
-        for row in container_inventory.auxiliary_pins()
-        if row["name"] == OBSERVABILITY
-    )
-    # Re-export the chart image through Bake without maintaining a second pin.
-    path = scratch / "observability.json"
-    target = {
-        "context": ".",
-        "dockerfile-inline": f"FROM {image['pin']}\n",
-        "platforms": [image["platform"]],
-        "tags": ["depositarai-observability-python:${IMAGE_TAG}"],
-    }
-    path.write_text(json.dumps({"target": {OBSERVABILITY: target}}))
-    return path
-
-
-def bake(targets: list[str]) -> bool:
-    requested = targets or ["python-lock", OBSERVABILITY]
-    selected = targets or sorted(PROFILES)
-    with TemporaryDirectory(prefix="image-python-bake-") as scratch:
-        files = ["--file", BAKE]
-        if OBSERVABILITY in selected:
-            files.extend(("--file", str(observability_bake(Path(scratch)))))
-        metadata = Path(scratch) / "metadata.json"
-        subprocess.run(
-            [
-                "docker",
-                "buildx",
-                "bake",
-                *files,
-                "--load",
-                "--metadata-file",
-                str(metadata),
-                *requested,
-            ],
-            check=True,
-        )
-        images = {
-            name: registry.built_image(metadata, name) for name in selected
-        }
-    results = [verify(name, image) for name, image in images.items()]
-    return all(results)
-
-
 def scan() -> bool:
     name = os.environ["IMAGE_NAME"]
     if name not in PROFILES:
@@ -319,30 +263,12 @@ def scan() -> bool:
     return verify(name, image)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    subcommands = parser.add_subparsers(dest="mode", required=True)
-    subcommands.add_parser(
-        "scan", help="verify the selected scan matrix image"
-    )
-    build = subcommands.add_parser("bake", help="build and check Bake targets")
-    build.add_argument("targets", metavar="TARGET", nargs="*")
-    check = subcommands.add_parser("verify", help="check a local image")
-    check.add_argument("name", choices=sorted(PROFILES))
-    check.add_argument("image")
-    args = parser.parse_args()
-    if args.mode == "scan":
-        return int(not scan())
-    if args.mode == "bake":
-        if set(args.targets) - PROFILES.keys():
-            parser.error("choose a Python image target")
-        return int(not bake(args.targets))
-    return int(not verify(args.name, args.image))
-
-
 if __name__ == "__main__":
+    argparse.ArgumentParser(
+        description="Check the scanned image that IMAGE_NAME names."
+    ).parse_args()
     try:
-        sys.exit(main())
+        sys.exit(not scan())
     except subprocess.CalledProcessError as error:
         sys.exit(error.stderr or f"image Python lock: {error}")
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:

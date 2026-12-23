@@ -1411,6 +1411,16 @@ https://fixture.example.invalid:18443 and example.org.invalid:18443.
             0, self.invoke(["--event", str(path)], environment)[0]
         )
 
+    def test_a_named_event_is_never_skipped(self):
+        path = self.root / "event.json"
+        push = {"GITHUB_EVENT_NAME": "push", "GITHUB_REPOSITORY": REPOSITORY}
+        for option in ("--event", "--input"):
+            path.write_text(json.dumps(self.event()))
+            with self.subTest(option=option):
+                self.assertEqual(0, self.invoke([option, str(path)], push)[0])
+                path.write_text("{")
+                self.assertEqual(2, self.invoke([option, str(path)], push)[0])
+
     def test_unrelated_automatic_events_skip_without_reading_any_file(self):
         for name in ("push", "issues", "workflow_dispatch", ""):
             environment = {

@@ -22,6 +22,19 @@ def test_installed_tool_root_stays_readable_for_other_users(tmp_path):
     assert result.stdout.strip() == "755"
 
 
+def test_an_unknown_tool_creates_nothing(tmp_path):
+    target = tmp_path / "tools"
+    result = subprocess.run(
+        ["bash", ROOT / "scripts/ci/install-tool.sh", "helmet", target],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "Unknown tool: helmet" in result.stderr
+    assert not target.exists()
+
+
 def test_downloader_refuses_extra_arguments(tmp_path, monkeypatch):
     stub = tmp_path / "curl"
     stub.write_text("#!/bin/sh\ntouch curl-called\n")

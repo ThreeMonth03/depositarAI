@@ -1,6 +1,7 @@
 """Exercise CI retry policy without a registry or Docker daemon."""
 
 import io
+import json
 import os
 import select
 import signal
@@ -218,6 +219,33 @@ class RegistryTests(unittest.TestCase):
                     self.docker_run.call_count, 2 if retries else 1
                 )
                 self.assertTrue(self.stderr.getvalue().startswith(output))
+
+
+class BuiltImageTests(unittest.TestCase):
+    def built(self, record):
+        with tempfile.TemporaryDirectory() as directory:
+            metadata = Path(directory) / "metadata.json"
+            metadata.write_text(json.dumps({"web": record}))
+            return registry.built_image(metadata, "web")
+
+    def test_the_config_id_wins_over_the_index_digest(self):
+        config, index = "sha256:" + "c" * 64, "sha256:" + "d" * 64
+        record = {"containerimage.digest": index}
+        self.assertEqual(self.built(record), index)
+        record["containerimage.config.digest"] = config
+        self.assertEqual(self.built(record), config)
+
+    def test_a_missing_or_malformed_id_fails(self):
+        for record in (
+            {},
+            {"containerimage.digest": "sha256:abc"},
+            {"containerimage.config.digest": "registry.invalid/web:tag"},
+        ):
+            with (
+                self.subTest(record=record),
+                self.assertRaisesRegex(ValueError, "^web: expected a built"),
+            ):
+                self.built(record)
 
 
 class RegistryCommandDeadlineTests(unittest.TestCase):

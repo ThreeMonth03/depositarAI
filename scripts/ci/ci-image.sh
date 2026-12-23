@@ -78,7 +78,7 @@ if [[ ${1:-} == dev ]]; then
 fi
 if [[ ${1:-} == @(test|format) ]]; then
   cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
-  exec python3 -B -m scripts.ci.ci_image_run "$1"
+  exec python3 -B -m scripts.ci.ci_image_run "$@"
 fi
 if [[ ${1:-} == publish ]]; then
   shift

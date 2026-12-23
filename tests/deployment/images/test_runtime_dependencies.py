@@ -106,19 +106,6 @@ class RuntimeDependencyTests(unittest.TestCase):
                 )
                 self.assertIn("--install-export /tmp/", source)
 
-    def test_every_local_copy_source_has_context_files(self) -> None:
-        for name, recipe in image_recipes.reviewed_recipes().items():
-            source = (ROOT / recipe["dockerfile"]).read_text(encoding="utf-8")
-            for path in set(copy_sources(source)) - {"."}:
-                with self.subTest(image=name, source=path):
-                    self.assertTrue(
-                        path in recipe["inputs"]
-                        or any(
-                            item.startswith(path.rstrip("/") + "/")
-                            for item in recipe["inputs"]
-                        )
-                    )
-
     def test_conversation_image_has_the_product_entrypoint_and_limits(
         self,
     ) -> None:

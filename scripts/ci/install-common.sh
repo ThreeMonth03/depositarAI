@@ -45,10 +45,15 @@ extract_archive() {
 }
 
 install_archive_binary() {
-  local tool=$1 url=$2 digest=$3 member=$4
-  download_verified "$url" "$digest" "$scratch/archive"
+  local tool=$1 member=$2 url=${1}_url digest=${1}_sha256
+  download_verified "${!url}" "${!digest}" "$scratch/archive"
   extract_archive "$member"
   install -m 0755 -- "$scratch/$member" "$destination/$tool"
+}
+
+install_tree() {
+  rm -- "$scratch/archive"
+  cp -a -- "$scratch"/. "$destination/"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

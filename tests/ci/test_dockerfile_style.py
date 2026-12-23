@@ -24,10 +24,10 @@ class DockerfileStyleTests(unittest.TestCase):
         self.file.parent.mkdir(parents=True)
         self.file.write_text(VALID)
         style.git(self.repo, "init", "-q")
-        self.commit()
         self.baseline = self.repo / style.BASELINE
         self.baseline.parent.mkdir(parents=True)
         self.baseline.write_text("[]\n")
+        self.commit()
         self.lint = self.enterContext(patch.object(style, "run"))
         self.lint.return_value.stdout = "[]"
 

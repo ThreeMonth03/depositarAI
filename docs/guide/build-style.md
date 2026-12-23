@@ -11,7 +11,7 @@ says otherwise. See [Development](development.md) for environment setup.
 | --- | --- | --- |
 | Python packages | Declare packages in the appropriate group in `dependencies/pyproject.toml`. Commit the resolved versions and artifact hashes in `dependencies/uv.lock`. The `docs` group declares MkDocs. | The `lint` job runs `uv lock --check --project dependencies --no-python-downloads` through `scripts/ci/lint.sh`. `scripts/ci/exception_lifecycle.py --dependency-versions` requires current reviews for Python version splits. |
 | JavaScript packages | Keep two scopes, `web/package-lock.json` and `scripts/ci/jscpd/package-lock.json`, with their adjacent `package.json` files. For example, `jscpd` belongs in the detector scope. | `scripts/ci/install-npm.sh` uses `npm ci`, which checks the manifest against its lock. `tests/ci/test_dependency_versions.py` checks Dependabot coverage. The dependency-version check reports npm version splits for review. |
-| Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/tools.env`. For example, `install-hadolint.sh` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install-common.sh` verifies the downloaded bytes. |
+| Standalone tools | Put each tool's version, download URL, and checksum in `scripts/ci/tools.env`. For example, `install-tool.sh hadolint` reads the Hadolint URL and SHA-256 through `install-common.sh`. | `scripts/ci/tool_policy.py` checks for duplicate tool versions and checksums in its CI source scope and for Python package names owned by the dependency project. `scripts/ci/install-common.sh` verifies the downloaded bytes. |
 | Base images | Put each external pin in a literal `FROM` with a tag, digest, and a name ending in `-base`. Later stages can refer to that name. For example, the browser CI runner reads `node-base` from `deploy/docker/web-nginx/Dockerfile` via `search/operations/dockerfile.py`. | `tests/deployment/images/test_dockerfile_policy.py` checks the declarations, repeated references outside Dockerfiles, and registered exceptions. |
 | OS packages | Keep OS package versions in the distro lists under `scripts/ci/os-packages/`. For example, the API and web images share the Bookworm security floors. | `scripts/ci/pin_policy.py` validates the lists and rejects version literals at install sites. The hosted `scan` job checks the built images with Trivy. |
 | GitHub Actions | Put the full commit SHA on each external `uses:` entry. For example, the handbook workflow pins `actions/checkout` and puts the release version in a comment. | `tests/ci/test_github_pins.py` checks that SHA-pinned uses of the same action agree. The `lint` job audits workflow and action YAML with Zizmor. |
@@ -86,7 +86,7 @@ Review frozen OpenSearch inputs under the catalog recipe rules tracked in
 | --- | --- | --- |
 | Python | Call `scripts/ci/install-python-profile.sh --profile NAME --python INTERPRETER --prefix PREFIX`. The CI image uses `--profile docs` for MkDocs. For the editable checkout itself, use `scripts/ci/install-checkout-tests.sh --editable` as shown in [Development](development.md#set-up-the-python-checkout). | `scripts/ci/install_python_profile.py` checks the interpreter range, exports the lock offline with the selected interpreter, installs with `--no-deps --require-hashes` and wheels by default, and verifies the installed versions. `tests/ci/test_install_python_profile.py` checks incompatible interpreters, altered hashes, and the handbook's locked build backend and jieba source build. |
 | npm | Run `bash scripts/ci/install-npm.sh web` or pass `scripts/ci/jscpd` for the detector. The installer accepts `--prefer-offline` to reuse downloads and disables package lifecycle scripts. | `tests/ci/test_ci_scope.py` checks the install command and fixed flags. |
-| Standalone tools | Use the tool's `scripts/ci/install-*.sh` wrapper, for example `bash scripts/ci/install-hadolint.sh "$TOOLS_BIN"` with a caller-owned destination. Wrappers use the shared downloader and artifact verification. | `tests/ci/test_install_common.py` exercises the shared helpers. `scripts/ci/install-common.sh` checks the artifact hash before installation. |
+| Standalone tools | Use `bash scripts/ci/install-tool.sh TOOL DIRECTORY`, for example `bash scripts/ci/install-tool.sh hadolint "$TOOLS_BIN"`, with a directory that the caller owns. uv, Compose, Gitleaks, Luacheck and the Docker engine have their own `install-*.sh`. All of them use the shared downloader, which verifies each file. | `tests/ci/test_install_common.py` exercises the shared helpers. `scripts/ci/install-common.sh` checks the artifact hash before installation. |
 | OS packages | Use `scripts/ci/install-os-packages.sh` with a distro list and a named profile. | `scripts/ci/install_policy.py` recognizes this installer as the owner of APT and APK install commands. |
 
 `scripts/ci/tool_policy.py` runs `scripts/ci/install_policy.py` in the
@@ -250,9 +250,9 @@ A new check gets an entry in `scripts/ci/jobs.toml`, not a Make target.
 ### CI runner and operator CLI
 
 A shell check step in a workflow is one `bash scripts/ci/ci.sh <ID>` line.
-Put the command in `scripts/ci/jobs.toml`. For example, the handbook step
-calls `bash scripts/ci/ci.sh docs`, and the `docs` entry calls
-`scripts/ci/static-check.sh docs`. The runner uses Python 3.11 or newer for
+Put the command in `scripts/ci/jobs.toml`. For example, the lint step calls
+`bash scripts/ci/ci.sh lint`, and the `lint` entry calls `scripts/ci/lint.sh`.
+The runner uses Python 3.11 or newer for
 TOML support. It accepts `--local` for jobs with local inputs. Keep triggers,
 permissions, services, and other runner setup in workflow YAML.
 A matrix job can run one ID per entry: its step calls
@@ -348,8 +348,8 @@ workflow event and changed paths. For example, a handbook page change selects
 skip them. `scripts/ci/ci_image_dev.py` runs the selected lanes with a
 read-only locked environment. Only checks marked `container` get network
 access and a Docker socket. The receipt also lists skipped and hosted lanes. A
-run with `LANES` records `partial: true`, and `scripts/ci/ci_image_receipt.py`
-rejects that receipt where a full run is required.
+run with `LANES` records `partial: true`, and `scripts/ci/merge_pr.py` rejects
+that receipt, because it requires a full run.
 `tests/ci/test_ci_image_dev.py` verifies scope, lane selection, hosted
 deferrals and the clean-checkout requirement.
 
@@ -446,15 +446,6 @@ offline runtime lanes alongside CPU-only checkout coverage. Its
 80% gate against the merge base with `origin/main`. Set `COVERAGE_PR` to the
 PR number when using a reviewed exception. The lane log records the percentage.
 
-Hosted PR CI also combines the Docker runtime shard. For local comparisons,
-`coverage_exclusions` on the Docker lane in `scripts/ci/jobs.toml` identifies
-exact statements observed to be covered only by that shard. The local report
-omits their uncovered lines for the declared Git blob and prints the file
-names. All remaining statements in those files still count. For source edits
-that change the blob, use fresh offline and Docker shard evidence to review
-and update the exact line declarations. The hosted gate measures every
-eligible line from its combined coverage.
-
 ### Python lint rules
 
 `ruff.toml` is the only Ruff configuration. The `lint` lane, `make format` and
@@ -479,7 +470,7 @@ commit.
 - Production Python modules under `search/`, `scripts/` and `deploy/`
   have a 1,000-line ceiling. Move an independent responsibility to a
   separate module when a file exceeds its ceiling.
-- Ruff `PLR0913` limits new or expanded signatures to seven parameters
+- New or expanded signatures have at most seven parameters
   using Ruff's parameter-counting rules. Group related inputs or split
   the operation.
 
@@ -498,9 +489,8 @@ pass.
   `uv lock --project dependencies`, review and commit `dependencies/uv.lock`,
   and install and test the affected profile.
 - **Standalone tool.** Add the version, URL, and checksum to
-  `scripts/ci/tools.env`. Use a shared installer wrapper backed by
-  `install-common.sh`. Wire the same wrapper into its consumers and run
-  `lint`.
+  `scripts/ci/tools.env`, and its steps to `scripts/ci/install-tool.sh`. Call
+  that script wherever the tool is needed, and run `lint`.
 - **Image.** Add a Dockerfile and its context allowlist. Declare the base
   stages, add the Dockerfile directory to Dependabot, and update the build
   recipe, `deploy/docker/bake.json` and the scan inventory if the image is

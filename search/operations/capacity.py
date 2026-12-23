@@ -31,6 +31,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from search.transport.http import _NoRedirect
+
 QUERIES = (
     "找河川水質觀測資料",
     "找 2020 到 2025 年的氣候資料",
@@ -52,13 +54,6 @@ SETTLE_SECONDS = 10
 ORIGIN = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?")
 CODE = re.compile(r"[a-z_]{1,40}")
 OPERATOR_PREFIX = "/_depositar_operator"
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Report a redirect as its own status instead of following it."""
-
-    def redirect_request(self, *_args):
-        return None
 
 
 class Site:

@@ -20,18 +20,17 @@ EXCLUSIVE_LANES = {
 @dataclass(frozen=True)
 class Lane:
     needs: tuple[str, ...] = ()
-    resources: frozenset[str] = frozenset()
-    shared_resources: frozenset[str] = frozenset()
+    # "changes" or "uses" the shared images.
+    images: str = ""
 
 
 def image_lane(name: str, needs: tuple[str, ...] = ()) -> Lane:
     """Keep a lane that changes shared images apart from their users."""
-    images = frozenset({"ci-images"})
     if name in EXCLUSIVE_LANES:
-        return Lane(needs, resources=images)
+        return Lane(needs, images="changes")
     if name.startswith("private-website-"):
         # Consumers load identical images from the same fixture archive.
-        return Lane(needs, shared_resources=images)
+        return Lane(needs, images="uses")
     return Lane(needs)
 
 
@@ -48,21 +47,18 @@ def timed(run_lane, name):
 
 
 def ready_lanes(lanes, finished, running):
-    exclusive = set().union(*(lane.resources for lane in running.values()))
-    shared = set().union(*(lane.shared_resources for lane in running.values()))
+    held = {lane.images for lane in running.values()} - {""}
     for name, lane in lanes.items():
         if name in finished or name in running:
             continue
         if not finished.issuperset(lane.needs):
             continue
-        if (
-            lane.resources & (exclusive | shared)
-            or lane.shared_resources & exclusive
-        ):
+        conflict = held and "changes" in {*held, lane.images}
+        if lane.images and conflict:
             continue
         yield name, lane
-        exclusive.update(lane.resources)
-        shared.update(lane.shared_resources)
+        if lane.images:
+            held.add(lane.images)
 
 
 def run_graph(lanes, run_lane, complete):
@@ -89,9 +85,6 @@ def run_graph(lanes, run_lane, complete):
                     slots -= 1
                     if not slots:
                         break
-            if not futures:
-                unresolved = sorted(lanes.keys() - finished)
-                raise ValueError(f"unresolved lane dependencies: {unresolved}")
             done, _ = wait(futures, return_when=FIRST_COMPLETED)
             for future in done:
                 name = futures.pop(future)

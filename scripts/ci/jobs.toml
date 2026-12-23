@@ -5,7 +5,6 @@
 # hosted explains checks that need services, platform actions or job data.
 # suites lists the test runs that must report their counts, as runner/suite.
 # A unittest suite is the dotted name of tests that run inside an image.
-# coverage_exclusions lists exact hosted-only lines by source path and blob.
 
 [jobs.lint]
 suites = ["node/office-smoke"]
@@ -31,10 +30,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Check Python types"
-command = '''
-bash scripts/ci/python-typecheck.sh
-bash scripts/ci/static-check.sh type-baseline
-'''
+command = "bash scripts/ci/python-typecheck.sh"
 container = false
 profile = "typecheck"
 
@@ -65,7 +61,10 @@ environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Scan public text in added PR lines"
-command = "bash scripts/ci/static-check.sh public-diff"
+command = '''
+base=${BASE_SHA:-$(git merge-base origin/main HEAD)}
+python3 -I -S -B scripts/ci/contribution.py --diff "$base" "$(git rev-parse HEAD)"
+'''
 container = false
 scope = "pull_request"
 
@@ -296,7 +295,10 @@ scope = "images"
 workflow = "container-images"
 job = "scan"
 step = "Enforce the fixable HIGH and CRITICAL gate"
-command = "bash -e scripts/ci/gate-image-findings.sh"
+command = '''
+/usr/bin/python3 -B -m scripts.ci.container_scan gate "$IMAGE_NAME" \
+  "$RUNNER_TEMP/scan/$IMAGE_NAME.json" --date "$SCAN_DATE" >> "$GITHUB_STEP_SUMMARY"
+'''
 container = true
 hosted = "Hosted image scan results"
 scope = "images"
@@ -329,7 +331,8 @@ hosted = "Downloaded GitHub SARIF artifacts"
 workflow = "contribution"
 job = "description"
 step = "Check the pull request metadata"
-command = "bash scripts/ci/static-check.sh contribution"
+# PR_EVENT names a saved event, to check a description before it is published.
+command = 'python3 -I -S -B scripts/ci/contribution.py ${PR_EVENT:+--repository ThreeMonth03/depositarAI --event "$PR_EVENT"}'
 container = false
 hosted = "GitHub pull request metadata"
 
@@ -347,7 +350,11 @@ hosted = "Live PyPI advisory service"
 workflow = "ci"
 job = "docs"
 step = "Build reader handbook"
-command = 'bash scripts/ci/static-check.sh docs "${DOCS_PYTHON:-python3}"'
+command = '''
+site=$(mktemp -d)
+trap 'rm -rf -- "$site"' EXIT
+"${DOCS_PYTHON:-python3}" -m mkdocs build --strict --site-dir "$site"
+'''
 container = false
 scope = "docs"
 profile = "docs"
@@ -356,7 +363,11 @@ profile = "docs"
 workflow = "ci"
 job = "duplication"
 step = "Check added lines"
-command = "bash scripts/ci/static-check.sh duplication"
+command = '''
+python3 -I -S -B scripts/ci/duplication.py --base "${BASE_SHA:-origin/main}"
+timeout 30 python3 -B -m scripts.ci.similar_functions --base "${BASE_SHA:-origin/main}" ||
+  echo 'The list of similar functions is missing. This does not fail the check.'
+'''
 container = false
 
 [jobs.exception-review]

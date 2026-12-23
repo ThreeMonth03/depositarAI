@@ -17,14 +17,17 @@ declare -A folders=(
 )
 job=${1:?usage: run-pytest.sh JOB}
 
-options=(-n "${PYTEST_WORKERS:-$(nproc)}" --maxprocesses=4 --dist loadgroup)
+# By default, runs share a folder and delete its old parts when they end. If two
+# runs end together, that can fail, and pytest exits without its summary.
+options=(--basetemp="$(mktemp -d)/pytest")
+parallel=(-n "${PYTEST_WORKERS:-$(nproc)}" --maxprocesses=4 --dist loadgroup)
 if [[ -n ${folders[$job]:-} ]]; then
-  options+=("${folders[$job]}")
+  options+=("${parallel[@]}" "${folders[$job]}")
 elif [[ $job == core-host ]]; then
-  options+=(tests "${folders[@]/#/--ignore=}")
+  options+=("${parallel[@]}" tests "${folders[@]/#/--ignore=}")
 else
   # These tests share Docker names and ports, so they run one by one.
-  options=(tests -m "docker(job='$job')")
+  options+=(tests -m "docker(job='$job')")
 fi
 if [[ -n ${CI_WORKER_BUDGET:-} ]]; then
   options+=(--ci-worker-budget="$CI_WORKER_BUDGET")

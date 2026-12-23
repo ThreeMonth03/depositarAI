@@ -1,8 +1,6 @@
 """Share worker slots across local CI containers through their scratch bind."""
 
 import fcntl
-import subprocess
-import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -22,8 +20,3 @@ def worker_slot(directory: Path) -> Iterator[None]:
                 yield
                 return
         sleep(0.02)
-
-
-if __name__ == "__main__":
-    with worker_slot(Path(sys.argv[1])):
-        sys.exit(subprocess.run(sys.argv[2:], check=False).returncode)

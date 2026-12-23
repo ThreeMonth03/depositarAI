@@ -29,7 +29,6 @@ from scripts.ci import (
 from scripts.ci.duplication import renamed_paths
 from scripts.ci.exception_debt import (
     debt_keys,
-    enrolls_eslint,
     exact,
     require,
 )
@@ -42,15 +41,11 @@ from scripts.ci.exception_registry import (
     TEMPORARY,
     Entry,
     Repository,
+    Run,
     Source,
-    base_blob,
-    check_renewal,
     discover,
     issue_number,
-    previous_reviews,
     reason,
-    source_review,
-    temporary,
 )
 
 # The rules that a directory of tests may skip. Every other Ruff exception
@@ -145,78 +140,57 @@ def chart_group(group: dict, targets: set[str]) -> set:
     return result
 
 
-def scanner_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    strict: bool,
-    base: str | None,
-) -> Iterator[Entry]:
+def scanner_entries(run: Run, source: Source) -> Iterator[Entry]:
     if source.name == "container":
-        targets = inventory(repo)
-        keys_for = package_group
+        targets = inventory(run.repo)
+        keys_for, native_keys = package_group, container_scan.exception_keys
     else:
-        targets = set(
-            CHART_PROFILES.findall(
-                repo.text("scripts/ci/render-chart-fixtures.sh")
-            )
-        )
-        keys_for = chart_group
-    previous_data = base_blob(repo, base, source.path)
-    native_keys = (
-        container_scan.exception_keys
-        if source.name == "container"
-        else chart_scan.exception_keys
-    )
+        fixtures = run.repo.text("scripts/ci/render-chart-fixtures.sh")
+        targets = set(CHART_PROFILES.findall(fixtures))
+        keys_for, native_keys = chart_group, chart_scan.exception_keys
     old = {
         key: row
-        for row in json.loads(previous_data or b"[]")
+        for row in json.loads(run.previous(source.path) or b"[]")
         for key in native_keys(row)
     }
     seen = set()
-    for index, row in enumerate(json.loads(repo.read(source.path)), 1):
+    for index, row in enumerate(json.loads(run.repo.read(source.path)), 1):
         keys = keys_for(row, targets)
         require(
             not seen.intersection(keys), "remove duplicate scanner entries"
         )
         seen.update(keys)
-        entry = temporary(f"group {index}", row, today, strict=strict)
-        for key in keys & old.keys():
-            check_renewal(row, old[key])
-        yield entry
+        renewed = [old[key] for key in keys & old.keys()]
+        yield run.accept(f"group {index}", row, *renewed)
 
 
-def audit_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    base: str | None,
-    strict: bool,
-) -> Iterator[Entry]:
+def audit_entries(run: Run, source: Source) -> Iterator[Entry]:
     pins = python_audit.lock_pins(
-        tomllib.loads(repo.text("dependencies/uv.lock"))
+        tomllib.loads(run.repo.text("dependencies/uv.lock"))
     )
     previous = {
         key: row
-        for row in json.loads(base_blob(repo, base, source.path) or b"[]")
+        for row in json.loads(run.previous(source.path) or b"[]")
         for key in python_audit.acceptance_keys(row["packages"])
     }
     seen = set()
-    for index, row in enumerate(json.loads(repo.read(source.path)), 1):
-        entry = temporary(f"group {index}", row, today, strict=strict)
+    for index, row in enumerate(json.loads(run.repo.read(source.path)), 1):
+        keys = list(python_audit.acceptance_keys(row["packages"]))
+        entry = run.accept(f"group {index}", row, *map(previous.get, keys))
         require(
             row["reviewed"] < row["expires"]
-            and (not strict or today < date.fromisoformat(row["expires"])),
+            and (
+                not run.strict
+                or run.today < date.fromisoformat(row["expires"])
+            ),
             "Python audit expiry is exclusive; remove or review the entry",
         )
-        for key in python_audit.acceptance_keys(row["packages"]):
+        for key in keys:
             for part in key:
                 exact(part)
             require(key[:2] in pins, "stale Python audit pin; remove it")
             require(key not in seen, "remove duplicate Python audit entries")
             seen.add(key)
-            if key in previous:
-                check_renewal(row, previous[key])
         yield entry
 
 
@@ -227,39 +201,35 @@ PLATFORM_ACTIONS = {
 }
 
 
-def platform_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    strict: bool,
-    base: str | None,
-) -> Iterator[Entry]:
+def platform_entries(run: Run, source: Source) -> Iterator[Entry]:
     workflows = "".join(
-        repo.text(path)
-        for path in repo.paths
+        run.repo.text(path)
+        for path in run.repo.paths
         if path.startswith(".github/workflows/")
     )
     expected = {"codeql-default", *PLATFORM_ACTIONS}
     require(source.reviews.keys() == expected, "review each platform check")
-    previous = previous_reviews(repo, base, source.name)
+    previous = run.previous_source(source.name).get("reviews", {})
     for key, review in source.reviews.items():
         action = PLATFORM_ACTIONS.get(key, "")
         require(action in workflows, f"{key}: no workflow uses it; remove it")
         row = {**review, "issue": source.issue}
-        yield temporary(key, row, today, strict=strict)
-        check_renewal(row, previous.get(key, {}))
+        yield run.accept(key, row, previous.get(key))
 
 
-def zizmor_entries(
-    repo: Repository, source: Source, rows, review: Entry
-) -> Iterator[Entry]:
+def zizmor_entries(run: Run, source: Source) -> Iterator[Entry]:
+    review = run.accept(
+        source.name,
+        {**source.review, "issue": source.issue},
+        run.previous_source(source.name).get("review"),
+    )
     observed: Counter[str] = Counter()
-    for path, number, text in rows:
+    for path, number, text in run.inline.get(source.name, []):
         match = re.fullmatch(r"zizmor: ignore\[([a-z][a-z0-9-]*)\]", text)
         if match is None:
             raise ValueError(f"use a single zizmor rule at {path}:{number}")
         digest = public_text.line_digest(
-            repo.text(path).splitlines()[number - 1]
+            run.repo.text(path).splitlines()[number - 1]
         )
         observed[f"{path} {match[1]} {digest}"] += 1
     require(
@@ -277,7 +247,8 @@ def zizmor_entries(
         yield Entry(key, review.issue, review.expires, count)
 
 
-def public_text_entries(repo: Repository, source: Source) -> Iterator[Entry]:
+def public_text_entries(run: Run, source: Source) -> Iterator[Entry]:
+    repo = run.repo
     for paths in json.loads(repo.read(source.path)).values():
         require(
             paths
@@ -300,7 +271,8 @@ def public_text_entries(repo: Repository, source: Source) -> Iterator[Entry]:
         yield Entry(f"{path} {rule} {digest}", source.issue)
 
 
-def gitleaks_entries(repo: Repository, source: Source) -> Iterator[Entry]:
+def gitleaks_entries(run: Run, source: Source) -> Iterator[Entry]:
+    repo = run.repo
     # The native validator checks the reason code, historical object, path and
     # exact line. A review of an old commit remains valid after a source edit.
     entries, _ = secret_scan._reviewed_entries(
@@ -319,9 +291,8 @@ def gitleaks_entries(repo: Repository, source: Source) -> Iterator[Entry]:
     yield from (Entry(key, source.issue) for key in entries)
 
 
-def baseline(
-    repo: Repository, source: Source, base: str | None
-) -> Iterator[Entry]:
+def baseline(run: Run, source: Source) -> Iterator[Entry]:
+    repo, base = run.repo, run.base
     current = Counter()
     data = repo.read(source.path)
     for path, key, count in debt_keys(source.name, data):
@@ -329,7 +300,8 @@ def baseline(
         check_debt_target(repo, source.name, path, key)
         current[path, key] += count
         yield Entry(f"{path} {key}".strip(), source.issue, count=count)
-    if base:
+    # The lint lane compares the Dockerfile findings with the base.
+    if base and source.name != "dockerfile-style":
         previous = Counter()
         moved = renamed_paths(repo.root, base)
         old_names = {new: old for old, new in moved.items()}
@@ -338,21 +310,7 @@ def baseline(
         )
         for path, key, count in debt_keys(source.name, blob):
             previous[moved.get(path, path), key] += count
-        added = current - previous
-        require(
-            not added
-            or (
-                source.name == "eslint-bulk"
-                and enrolls_eslint(eslint_config(repo, base), added)
-            ),
-            "baseline grew; fix the new debt",
-        )
-
-
-def eslint_config(repo: Repository, base: str) -> str:
-    """Return the blob ID at the base, or nothing if the file is missing."""
-    entry = repo.git("ls-tree", base, "--", "web/eslint.config.js").decode()
-    return entry.split()[2] if entry else ""
+        require(not current - previous, "baseline grew; fix the new debt")
 
 
 def check_debt_target(
@@ -417,13 +375,13 @@ def directives(repo: Repository) -> dict[str, list[tuple[str, int, str]]]:
     return found
 
 
-def inline_entries(repo: Repository, source: Source, rows) -> Iterator[Entry]:
+def inline_entries(run: Run, source: Source) -> Iterator[Entry]:
     observed = set()
-    for path, line, text in rows:
+    for path, line, text in run.inline.get(source.name, []):
         match = re.fullmatch(INLINE_RULES[source.name], text)
         if match is None:
             raise ValueError(f"blanket or empty directive at {path}:{line}")
-        lines = repo.text(path).splitlines()
+        lines = run.repo.text(path).splitlines()
         covers_next = ("eslint-disable-next-line", "shellcheck disable")
         target = line if text.startswith(covers_next) else line - 1
         require(
@@ -445,18 +403,12 @@ def inline_entries(repo: Repository, source: Source, rows) -> Iterator[Entry]:
     )
 
 
-def python_fork_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    base: str | None,
-    strict: bool,
-) -> Iterator[Entry]:
-    lock = tomllib.loads(repo.text(source.path))
+def python_fork_entries(run: Run, source: Source) -> Iterator[Entry]:
+    lock = tomllib.loads(run.repo.text(source.path))
     forks = dependency_versions.multi_versions(
         dependency_versions.python_packages(lock)
     )
-    previous = previous_reviews(repo, base, source.name)
+    previous = run.previous_source(source.name).get("reviews", {})
     for name, versions in forks.items():
         shown = ", ".join(versions)
         row = source.reviews.get(name)
@@ -467,21 +419,13 @@ def python_fork_entries(
             f"Python fork {name} versions changed ({shown})",
         )
         exact(name)
-        entry = temporary(f"{name} ({shown})", row, today, strict=strict)
-        check_renewal(row, previous.get(name, {}))
-        yield entry
+        yield run.accept(f"{name} ({shown})", row, previous.get(name))
     stale = source.reviews.keys() - forks.keys()
     require(not stale, f"remove stale Python fork reviews: {sorted(stale)}")
 
 
-def coverage_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    strict: bool,
-    base: str | None,
-) -> Iterator[Entry]:
-    previous = previous_reviews(repo, base, source.name)
+def coverage_entries(run: Run, source: Source) -> Iterator[Entry]:
+    previous = run.previous_source(source.name).get("reviews", {})
     for key, review in source.reviews.items():
         pull, _, path = key.partition(" ")
         require(
@@ -493,12 +437,11 @@ def coverage_entries(
             path.startswith(("scripts/", "search/")) and path.endswith(".py"),
             "specify one Python source path",
         )
-        repo.read(path)
-        blob = repo.git("hash-object", "--", path).decode().strip()
+        run.repo.read(path)
+        blob = run.repo.git("hash-object", "--", path).decode().strip()
         require(blob == review.get("blob"), "stale coverage source blob")
         row = {"issue": source.issue, **review}
-        yield temporary(key, row, today, strict=strict)
-        check_renewal(row, previous.get(key, {}))
+        yield run.accept(key, row, previous.get(key))
 
 
 def npm_fork_reason(
@@ -510,34 +453,17 @@ def npm_fork_reason(
     return ""
 
 
-def dependency_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    base: str | None,
-    strict: bool,
-) -> Iterator[Entry]:
-    if source.name == "python-audit":
-        yield from audit_entries(repo, source, today, base, strict)
-    elif source.name == "python-version-forks":
-        yield from python_fork_entries(repo, source, today, base, strict)
-    else:
-        locks = map(repo.read, dependency_versions.NPM_LOCKS)
-        for name, versions in dependency_versions.npm_forks(locks).items():
-            if npm_fork_reason(source, name, versions):
-                yield Entry(f"{name} ({', '.join(versions)})", source.issue)
+def npm_fork_entries(run: Run, source: Source) -> Iterator[Entry]:
+    locks = map(run.repo.read, dependency_versions.NPM_LOCKS)
+    for name, versions in dependency_versions.npm_forks(locks).items():
+        if npm_fork_reason(source, name, versions):
+            yield Entry(f"{name} ({', '.join(versions)})", source.issue)
 
 
-def dependabot(
-    repo: Repository,
-    source: Source,
-    today: date,
-    strict: bool,
-    base: str | None,
-) -> Iterator[Entry]:
-    previous = previous_reviews(repo, base, source.name)
+def dependabot(run: Run, source: Source) -> Iterator[Entry]:
+    previous = run.previous_source(source.name).get("reviews", {})
     observed = set()
-    for update in yaml.safe_load(repo.read(source.path))["updates"]:
+    for update in yaml.safe_load(run.repo.read(source.path))["updates"]:
         ecosystem = update["package-ecosystem"]
         for row in update.get("ignore", []):
             key = f"{ecosystem}/{row['dependency-name']}"
@@ -560,9 +486,7 @@ def dependabot(
             observed.add(key)
             if source.kind == TEMPORARY:
                 row = source.reviews.get(key, {})
-                entry = temporary(key, row, today, strict=strict)
-                check_renewal(row, previous.get(key, {}))
-                yield entry
+                yield run.accept(key, row, previous.get(key))
             else:
                 require(
                     reason(source.reviews.get(key)),
@@ -605,11 +529,8 @@ def scope_keys(name: str, text: str) -> list[str]:
     return []
 
 
-def policy_entries(repo: Repository, source: Source) -> Iterator[Entry]:
-    if source.name == "ruff":
-        yield from ruff_entries(repo, source)
-        return
-    text = repo.text(source.path)
+def policy_entries(run: Run, source: Source) -> Iterator[Entry]:
+    text = run.repo.text(source.path)
     keys = scope_keys(source.name, text)
     if source.name == "dependabot-description":
         require(re.search(r"dependabot=True", text), "stale Dependabot policy")
@@ -622,13 +543,13 @@ def policy_entries(repo: Repository, source: Source) -> Iterator[Entry]:
             "knip-scope",
             "vulture",
         }:
-            verify_scope(repo, source.name, key)
+            verify_scope(run.repo, source.name, key)
         yield Entry(key, source.issue)
 
 
-def ruff_entries(repo: Repository, source: Source) -> Iterator[Entry]:
+def ruff_entries(run: Run, source: Source) -> Iterator[Entry]:
     """Read the reviewed exceptions of one policy for the whole tree."""
-    config = tomllib.loads(repo.text(source.path))
+    config = tomllib.loads(run.repo.text(source.path))
     lint = config["lint"]
     require(
         config.keys() <= RUFF_FIELDS
@@ -652,7 +573,11 @@ def ruff_entries(repo: Repository, source: Source) -> Iterator[Entry]:
         path, rule = key.split(" ")
         # A name without a folder would match files in every folder.
         require(
-            (path in repo.paths and "/" in path and not WILDCARD.search(path))
+            (
+                path in run.repo.paths
+                and "/" in path
+                and not WILDCARD.search(path)
+            )
             or (path == "tests/**" and rule in TEST_ONLY_RULES),
             f"name one tracked file for {rule} instead of {path}",
         )
@@ -682,14 +607,8 @@ def validate_pytest_warning(key: str) -> None:
     )
 
 
-def pytest_warning_entries(
-    repo: Repository,
-    source: Source,
-    today: date,
-    strict: bool,
-    base: str | None,
-) -> Iterator[Entry]:
-    config = tomllib.loads(repo.text(source.path))["tool"]["pytest"]
+def pytest_warning_entries(run: Run, source: Source) -> Iterator[Entry]:
+    config = tomllib.loads(run.repo.text(source.path))["tool"]["pytest"]
     filters = config["ini_options"].get("filterwarnings", [])
     require(filters[:1] == ["error"], "start pytest filterwarnings with error")
     exceptions = filters[1:]
@@ -700,12 +619,11 @@ def pytest_warning_entries(
         set(exceptions) == source.reviews.keys(),
         "match pytest warning filters to current exception reviews",
     )
-    previous = previous_reviews(repo, base, source.name)
+    previous = run.previous_source(source.name).get("reviews", {})
     for key in exceptions:
         validate_pytest_warning(key)
         row = {"issue": source.issue, **source.reviews[key]}
-        yield temporary(key, row, today, strict=strict)
-        check_renewal(row, previous.get(key, {}))
+        yield run.accept(key, row, previous.get(key))
 
 
 def verify_scope(repo: Repository, name: str, key: str) -> None:
@@ -720,66 +638,43 @@ def verify_scope(repo: Repository, name: str, key: str) -> None:
     require(matched, f"stale scope {key}; remove it")
 
 
-def debt_entries(
-    repo: Repository, source: Source, base: str | None
-) -> Iterator[Entry]:
-    if source.name == "dockerfile-style":
-        # The lint lane also checks live findings and first-time adoption.
-        return baseline(repo, source, None)
-    return baseline(repo, source, base)
+READERS = {
+    "ci-platform": platform_entries,
+    "container": scanner_entries,
+    "charts": scanner_entries,
+    "dependabot-description": policy_entries,
+    "dependabot-holds": dependabot,
+    "dependabot-policy": dependabot,
+    "eslint-disable": inline_entries,
+    "eslint-scope": policy_entries,
+    "gitleaks": gitleaks_entries,
+    "hadolint": policy_entries,
+    "knip-scope": policy_entries,
+    "noqa": inline_entries,
+    "npm-version-forks": npm_fork_entries,
+    "prettier-scope": policy_entries,
+    "public-text": public_text_entries,
+    "pytest-warnings": pytest_warning_entries,
+    "python-audit": audit_entries,
+    "python-coverage": coverage_entries,
+    "python-version-forks": python_fork_entries,
+    "ruff": ruff_entries,
+    "shellcheck": inline_entries,
+    "typescript-scope": policy_entries,
+    "vulture": policy_entries,
+    "yamllint-scope": policy_entries,
+    "zizmor: ignore": zizmor_entries,
+    image_python_lock.SOURCE: image_python_lock.lifecycle_entries,
+}
 
 
-def entries_for(
-    repo: Repository,
-    source: Source,
-    today: date,
-    *,
-    inline: dict,
-    base: str | None,
-    strict: bool,
-) -> Iterator[Entry]:
-    name = source.name
-    timed_reader = {
-        "ci-platform": platform_entries,
-        "container": scanner_entries,
-        "charts": scanner_entries,
-        "python-coverage": coverage_entries,
-        "pytest-warnings": pytest_warning_entries,
-        image_python_lock.SOURCE: image_python_lock.lifecycle_entries,
-    }.get(name)
-    if timed_reader is not None:
-        return timed_reader(repo, source, today, strict, base)
-    if name in {"python-audit", "python-version-forks", "npm-version-forks"}:
-        return dependency_entries(repo, source, today, base, strict)
-    if name == "zizmor: ignore":
-        review = source_review(repo, source, today, base, strict)
-        return zizmor_entries(repo, source, inline.get(name, []), review)
-    if name in {"dependabot-holds", "dependabot-policy"}:
-        return dependabot(repo, source, today, strict, base)
-    if name in INLINE_RULES:
-        return inline_entries(repo, source, inline.get(name, []))
-    if name == "public-text":
-        return public_text_entries(repo, source)
-    if name == "gitleaks":
-        return gitleaks_entries(repo, source)
-    if source.kind == DEBT:
-        return debt_entries(repo, source, base)
-    require(
-        name
-        in {
-            "dependabot-description",
-            "eslint-scope",
-            "hadolint",
-            "knip-scope",
-            "prettier-scope",
-            "ruff",
-            "typescript-scope",
-            "vulture",
-            "yamllint-scope",
-        },
-        "add a reader for this source",
-    )
-    return policy_entries(repo, source)
+def entries_for(run: Run, source: Source) -> Iterator[Entry]:
+    reader = READERS.get(source.name)
+    if reader is None and source.kind == DEBT:
+        reader = baseline
+    if reader is None:
+        raise ValueError("add a reader for this source")
+    return reader(run, source)
 
 
 def load_sources(repo: Repository) -> list[Source]:
@@ -824,21 +719,12 @@ def collect(
     strict: bool = True,
 ) -> tuple[dict[str, tuple[Source, tuple[Entry, ...]]], list[str]]:
     sources = load_sources(repo)
-    inline = directives(repo)
-    errors = discover(repo, sources, inline)
+    run = Run(repo, today, base, strict, directives(repo))
+    errors = discover(repo, sources, run.inline)
     result = {}
     for source in sources:
         try:
-            rows = tuple(
-                entries_for(
-                    repo,
-                    source,
-                    today,
-                    inline=inline,
-                    base=base,
-                    strict=strict,
-                )
-            )
+            rows = tuple(entries_for(run, source))
         except ValueError as error:
             errors.append(f"{source.name}: {error}")
         except (
@@ -861,11 +747,8 @@ def dependency_version_check(repo: Repository, base: str | None) -> int:
     npm = sources["npm-version-forks"]
     failed = False
     try:
-        entries = tuple(
-            python_fork_entries(
-                repo, python, datetime.now(UTC).date(), base, True
-            )
-        )
+        run = Run(repo, datetime.now(UTC).date(), base)
+        entries = tuple(python_fork_entries(run, python))
     except ValueError as error:
         print(error)
         failed = True
@@ -921,7 +804,8 @@ def check_eslint_baseline(repo: Repository, base: str) -> int:
         row for row in load_sources(repo) if row.name == "eslint-bulk"
     )
     try:
-        count = sum(row.count for row in baseline(repo, source, base))
+        run = Run(repo, datetime.now(UTC).date(), base)
+        count = sum(row.count for row in baseline(run, source))
     except ValueError as error:
         print(f"{source.path}: {error}")
         return 1

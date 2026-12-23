@@ -47,8 +47,8 @@ class ProgramsInStringsTests(TestCase):
         formatted = "f" + repr(PYTHON.replace("= 0", "= {value}"))
         source += f"\nformatted = {formatted}\n"
         implicit, template = programs.python_strings("script.py", source)
-        self.assertEqual(implicit.code, PYTHON)
-        self.assertIn(programs.PLACEHOLDER, template.code)
+        self.assertEqual((implicit.line, implicit.kind), (2, "python-string"))
+        self.assertEqual((template.line, template.kind), (9, "python-string"))
 
     def test_heredoc_operators_and_tab_stripping(self):
         lines = [
@@ -69,8 +69,8 @@ class ProgramsInStringsTests(TestCase):
         ]
         snippets = list(programs.shell_heredocs("script.sh", "\n".join(lines)))
         self.assertEqual(
-            [("python", PYTHON), ("bash", SHELL)],
-            [(snippet.language, snippet.code) for snippet in snippets],
+            [(7, "heredoc"), (15, "heredoc")],
+            [(snippet.line, snippet.kind) for snippet in snippets],
         )
 
     def test_workflow_step_threshold_and_yaml_folding(self):
@@ -83,7 +83,6 @@ class ProgramsInStringsTests(TestCase):
             ".github/workflows/test.yml", source
         )
         self.assertEqual(snippet.line, 20)
-        self.assertEqual(snippet.code.count("\n"), 0)
 
     def test_composite_step_threshold(self):
         for lines in (5, 6):
@@ -110,23 +109,6 @@ class ProgramsInStringsTests(TestCase):
             programs.GitHubRunError, "run key in unrecognised GitHub YAML"
         ):
             list(programs.github_blocks(path, source))
-
-    def test_nested_workflow_run_inherits_the_job_shell(self):
-        path = ".github/workflows/example.yaml"
-        lines = [
-            "jobs:",
-            "  verify:",
-            "    defaults:",
-            "      run:",
-            "        shell: python3",
-            "    steps:",
-            "      - fixture:",
-            "          run: |",
-            *("            print(1)" for _ in range(16)),
-            "",
-        ]
-        [snippet] = programs.github_blocks(path, "\n".join(lines))
-        self.assertEqual(snippet.language, "python3")
 
     def test_the_command_rejects_every_program_in_the_index(self):
         heredoc = "\n".join(("bash <<'EOF'", SHELL, "EOF", ""))

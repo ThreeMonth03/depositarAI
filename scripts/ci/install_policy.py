@@ -450,7 +450,7 @@ def command_blocks(path: str, source: str, *, argv_tools=ARGV_TOOLS):
     elif programs_in_strings.is_github_yaml(path):
         for root in yaml.compose_all(source):
             limit = programs_in_strings.github_run_limit(path, root)
-            for node, _ in programs_in_strings.github_runs(path, root, limit):
+            for node in programs_in_strings.github_runs(path, root, limit):
                 yield node.value, node.start_mark.line + 1
     elif file.suffix == ".md":
         for match in FENCE.finditer(source):
@@ -542,16 +542,20 @@ def unreviewed_commands(path: str, source: str):
                 yield finding, line
 
 
-def scan(path: str, source: str):
-    file = Path(path)
-    if not (
+def is_source(file: Path, source: str) -> bool:
+    return (
         file.suffix in TEXT_SUFFIXES | {".py", ".md", ".tpl"}
         or file.name.lower() in {"makefile", "gnumakefile"}
         or is_dockerfile(file)
         or source.startswith(
             ("#!/bin/sh", "#!/bin/bash", "#!/usr/bin/env bash")
         )
-    ):
+    )
+
+
+def scan(path: str, source: str):
+    file = Path(path)
+    if not is_source(file, source):
         return
     if not re.search(
         r"\b(?:pip[0-9.]*|npm|curl|wget|apt-get|apk|gh)\b", source
@@ -579,16 +583,17 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", str(repo), *args], text=True)
 
 
-def inventory(repo: Path):
+def tracked_sources(repo: Path):
     for path in git(repo, "ls-files", "-z").split("\0"):
         file = repo / path
         if file.is_file() and not file.is_symlink():
-            yield from scan(path, file.read_text(errors="replace"))
+            yield path, file.read_text(errors="replace")
 
 
 def repository_errors(repo: Path):
-    for site, lineno in inventory(repo):
-        yield (
-            f"{site.path}:{lineno}: direct {site.command} command "
-            "belongs in a shared installer"
-        )
+    for path, source in tracked_sources(repo):
+        for site, lineno in scan(path, source):
+            yield (
+                f"{site.path}:{lineno}: direct {site.command} command "
+                "belongs in a shared installer"
+            )

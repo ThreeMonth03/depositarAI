@@ -41,7 +41,7 @@ done
 if [[ $publish == true ]]; then
   # shellcheck source=scripts/ci/tools.env
   source scripts/ci/tools.env
-  bash scripts/ci/install-buildx.sh "$DOCKER_CONFIG/cli-plugins"
+  bash scripts/ci/install-tool.sh buildx "$DOCKER_CONFIG/cli-plugins"
   python3 -B scripts/ci/registry.py pull "$buildkit_image"
   docker buildx create --name depositarai-ci --driver docker-container \
     --driver-opt "image=$buildkit_image" --buildkitd-flags ''

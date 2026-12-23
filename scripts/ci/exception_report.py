@@ -5,8 +5,7 @@ import json
 import os
 import re
 import subprocess
-from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
+from datetime import UTC, datetime, timedelta
 
 from scripts.ci.exception_lifecycle import collect
 from scripts.ci.exception_registry import DEBT, ROOT, Repository
@@ -148,22 +147,6 @@ def tracking_issues(values):
     return {row.issue for _, rows in values.values() for row in rows}
 
 
-def fixture_report(values, fixture_path, today):
-    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
-    current = rolling_issue(fixture["issue_pages"])
-    states = {
-        int(key): row["state"] for key, row in fixture["tracking"].items()
-    }
-    missing = tracking_issues(values) - states.keys()
-    if missing:
-        numbers = ", ".join(f"#{number}" for number in sorted(missing))
-        raise SystemExit(
-            f"Add recorded tracking Issues to --fixture: {numbers}"
-        )
-    previous = previous_counts(current["body"]) if current else {}
-    return render(values, states, previous, today)
-
-
 def publish(values, today, repo):
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo, flags=re.ASCII):
         raise ValueError("Expected a GitHub repository in owner/name form")
@@ -184,30 +167,13 @@ def publish(values, today, repo):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--fixture",
-        type=Path,
-        help="render offline from recorded issue responses",
-    )
-    parser.add_argument(
-        "--fixture-root",
-        type=Path,
-        help="read the tracked registry from a fixture Git checkout",
-    )
-    parser.add_argument("--date", type=date.fromisoformat)
-    args = parser.parse_args()
-    if args.fixture_root and not args.fixture:
-        parser.error("--fixture-root requires --fixture")
-    today = args.date or datetime.now(UTC).date()
-    root = args.fixture_root or ROOT
-    values, errors = collect(Repository(root), today, strict=False)
+    # This publishes, so it refuses any argument instead of ignoring it.
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    today = datetime.now(UTC).date()
+    values, errors = collect(Repository(ROOT), today, strict=False)
     if errors:
         raise SystemExit("\n".join(errors))
-    if args.fixture:
-        print(fixture_report(values, args.fixture, today), end="")
-    else:
-        publish(values, today, os.environ["GITHUB_REPOSITORY"])
+    publish(values, today, os.environ["GITHUB_REPOSITORY"])
 
 
 if __name__ == "__main__":

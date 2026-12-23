@@ -31,7 +31,7 @@ class ShellLintTests(unittest.TestCase):
             subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
             subprocess.run(["git", "add", "."], cwd=repo, check=True)
             return subprocess.run(
-                ["bash", ROOT / "scripts/ci/static-check.sh", "shell"],
+                ["bash", ROOT / "scripts/ci/shell-check.sh"],
                 cwd=repo,
                 capture_output=True,
                 text=True,
