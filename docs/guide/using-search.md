@@ -237,7 +237,9 @@ An AI model writes the description from the title, description, tags and file
 names in the catalog. The website itself adds the title, the period and up to
 three formats, so these always agree with the card. If a description can't be
 shown, the sentence has only the title and these facts. If the model finds no
-dataset that fits, the summary names the closest one.
+dataset that fits, the summary names the closest one and says that it doesn't
+seem to fit your request exactly. Look at the other results too: the model
+can overlook a dataset.
 
 The description can still be incomplete or wrong, or repeat an error in the
 catalog. The model is asked not to give measured values or say which place is

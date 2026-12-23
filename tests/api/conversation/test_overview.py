@@ -249,7 +249,8 @@ class ComposedSentenceTests(unittest.TestCase):
             (
                 "no",
                 "covers rain",
-                "The closest match is this dataset, which covers rain.",
+                "The closest match is this dataset, but it doesn’t seem to "
+                "fit your request exactly. It covers rain.",
             ),
         ):
             with self.subTest(match=match):
@@ -276,10 +277,7 @@ class ComposedSentenceTests(unittest.TestCase):
         OverviewSentence.model_validate(item)
         self.assertIn(longest, item["text"])
         self.assertTrue(
-            item["text"].endswith(
-                " (September 2023 to November 2024, "
-                "file names say 2010, 2012, 2014)."
-            )
+            item["text"].endswith(" (September 2023 to November 2024).")
         )
 
     def test_prose_does_not_say_the_title_again(self):
@@ -306,7 +304,8 @@ class ComposedSentenceTests(unittest.TestCase):
         self.assertEqual(
             [
                 {
-                    "text": "最接近的是〈綠島溪流水質〉，收錄水溫。",
+                    "text": "最接近的是〈綠島溪流水質〉，"
+                    "但看起來不完全符合你的需求。這筆資料收錄水溫。",
                     "sources": [1],
                 }
             ],
@@ -314,19 +313,54 @@ class ComposedSentenceTests(unittest.TestCase):
         )
         [item] = shown(draft(2, "has fish photographs", "no"), english=True)
         self.assertEqual(
-            "The closest match is “珊瑚礁魚類”, which has fish photographs.",
+            "The closest match is “珊瑚礁魚類”, but it doesn’t seem to fit "
+            "your request exactly. It has fish photographs.",
             item["text"],
         )
         # A rejected text does not make another dataset the closest.
         drafts = [draft(1, "見 #2", "no"), draft(2, "收錄魚類相片", "no")]
+        datasets = [dataset(formats=["CSV"]), dataset("珊瑚礁魚類")]
         for english, expected in (
-            (False, "最接近的是〈綠島溪流水質〉。"),
-            (True, "The closest match is “綠島溪流水質”."),
+            (
+                False,
+                "最接近的是〈綠島溪流水質〉（CSV），"
+                "但看起來不完全符合你的需求。",
+            ),
+            (
+                True,
+                "The closest match is “綠島溪流水質” (CSV), but it doesn’t "
+                "seem to fit your request exactly.",
+            ),
         ):
             self.assertEqual(
                 [{"text": expected, "sources": [1]}],
-                shown(*drafts, english=english),
+                shown(*drafts, datasets=datasets, english=english),
             )
+
+    def test_only_a_written_no_says_that_the_closest_does_not_fit(self):
+        for match in (None, "No", "perhaps", ["no"]):
+            for english, words, expected in (
+                (False, "收錄水溫", "最接近的是〈綠島溪流水質〉，收錄水溫。"),
+                (
+                    True,
+                    "covers streams",
+                    "The closest match is “綠島溪流水質”, which covers "
+                    "streams.",
+                ),
+            ):
+                with self.subTest(match=match, english=english):
+                    drafts = [
+                        draft(1, words, match),
+                        draft(2, words, "no"),
+                    ]
+                    [item] = shown(*drafts, english=english)
+                    self.assertEqual(expected, item["text"])
+        # A dataset that matches is described without the others.
+        for match in ("yes", "partly"):
+            [item] = shown(
+                draft(1, "收錄水溫", "no"), draft(2, "收錄魚類相片", match)
+            )
+            self.assertEqual("〈珊瑚礁魚類〉收錄魚類相片。", item["text"])
 
     def test_the_verdict_and_then_the_search_order_decide(self):
         for verdicts, sources in (
@@ -775,7 +809,9 @@ class ExplanationCheckTests(unittest.TestCase):
                     confirmed_sources=[2],
                 )
                 self.assertEqual(
-                    "最接近的是〈珊瑚礁魚類〉，收錄魚類相片。", item["text"]
+                    "最接近的是〈珊瑚礁魚類〉，但看起來不完全符合你的需求。"
+                    "這筆資料收錄魚類相片。",
+                    item["text"],
                 )
 
     def test_a_dataset_that_meets_the_conditions_is_named_in_any_case(self):
@@ -819,7 +855,10 @@ class ExplanationCheckTests(unittest.TestCase):
         # It is named even if the model calls it another subject.
         for confirmed, expected in (
             (None, "〈珊瑚礁魚類〉收錄魚類相片。"),
-            ([1], "最接近的是〈綠島溪流水質〉。"),
+            (
+                [1],
+                "最接近的是〈綠島溪流水質〉，但看起來不完全符合你的需求。",
+            ),
         ):
             with self.subTest(confirmed=confirmed):
                 [item] = shown(

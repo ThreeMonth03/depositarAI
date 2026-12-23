@@ -60,6 +60,8 @@ _PHRASE = re.compile(
 )
 # An opening bracket without its end reads like a mistake.
 _OPEN_BRACKET = re.compile(r"(?<=.)[(（][^)）]*$")
+# The verdicts of a dataset that fits the request.
+_MATCHES = ("yes", "partly")
 _YEAR = re.compile(r"(?<!\d)(?:1[5-9]|20)\d\d(?!\d)")
 _MARKUP = re.compile(
     r"[<>`|#*@\[\]{}\\]|\.\.|://|(?<![a-z0-9])[a-z0-9-]{2,}\.[a-z]{2,}",
@@ -74,6 +76,27 @@ _LONG_LATIN_WORD = re.compile(r"[^\W\d_]{4,}")
 _TITLE_QUOTES = str.maketrans(
     '“”„‟"〝〞〟❝❞〈〉⟨⟩❬❭', "‘’‘‘'‘’’‘’「」「」「」"
 )
+
+_ENGLISH = {
+    "title": "“{}”",
+    "untitled": "this dataset",
+    "gap": " ",
+    "closest": "The closest match is ",
+    "which": ", which ",
+    "doubt": ", but it doesn’t seem to fit your request exactly.",
+    "it": " It ",
+    "end": ".",
+}
+_CHINESE = {
+    "title": "〈{}〉",
+    "untitled": "這個資料集",
+    "gap": "",
+    "closest": "最接近的是",
+    "which": "，",
+    "doubt": "，但看起來不完全符合你的需求。",
+    "it": "這筆資料",
+    "end": "。",
+}
 
 
 def absent_words(request, dataset):
@@ -120,7 +143,7 @@ def checked_sentences(
         or None when there were no conditions. They come first, and one of
         them must be shown.
     :return: at most three ``{"text", "sources"}`` sentences. When the model
-        found no match, one sentence that describes the closest. A match
+        found no match, one that describes the closest dataset. A match
         without an explanation is named with its catalog facts.
     """
     checked = []
@@ -143,6 +166,7 @@ def checked_sentences(
                 request,
                 english=english,
                 closest=closest,
+                fits=draft["match"] != "no",
             ),
             "sources": [draft["source"]],
         }
@@ -168,8 +192,8 @@ def _select(checked, confirmed_sources):
 
     listed = (x for x in checked if x[1] != "invalid_sources")
     ranked = sorted(listed, key=rank)
-    matches = [x for x in ranked if x[0]["match"] != "no"]
-    closest = [x for x in ranked if x[0]["match"] == "no"][:1]
+    matches = [x for x in ranked if x[0]["match"] in _MATCHES]
+    closest = [x for x in ranked if x[0]["match"] not in _MATCHES][:1]
     for shown in (matches, closest):
         if shown and is_confirmed(shown[0]):
             return shown[:MAX_SENTENCES], shown is closest
@@ -180,11 +204,10 @@ def _entry(draft):
     """Read one entry of the reply. A missing text costs only the text."""
     draft = draft if type(draft) is dict else {}
     source, text = draft.get("source"), draft.get("contains")
-    match = draft.get("match")
     return {
         "source": source if type(source) is int else None,
         "contains": text if type(text) is str else "",
-        "match": match if match in ("yes", "partly") else "no",
+        "match": draft.get("match"),
     }
 
 
@@ -328,7 +351,7 @@ def _verdicts(checked, shown):
         if reason:
             yield draft, reason
         elif (draft, reason) not in shown:
-            yield draft, "no_match" if draft["match"] == "no" else limit
+            yield draft, limit if draft["match"] in _MATCHES else "no_match"
 
 
 def _record_verdicts(checked, shown):
@@ -348,41 +371,39 @@ def _record_verdicts(checked, shown):
     LOGGER.info("%s", json.dumps(event, separators=(",", ":")))
 
 
-def sentence(dataset, explanation, request, *, english, closest=False):
+def sentence(
+    dataset, explanation, request, *, english, closest=False, fits=True
+):
     """Compose one shown sentence.
 
     :param explanation: the model's words, or None to name the dataset only.
-    :param closest: whether to call the dataset the closest match. The model
-        often misses a match that the reranker found, so the sentence never
-        says that none matches.
+    :param closest: whether to call the dataset the closest match.
+    :param fits: False if the closest dataset does not seem to fit. The
+        sentence says so about this dataset only, never about the others.
     """
+    words = _ENGLISH if english else _CHINESE
     title = _short_title(dataset["title"])
     text = _explanation(explanation or "", title, english)
-    text = _with_title(title, text, closest, english)
+    start = words["title"].format(title) if title else words["untitled"]
+    link, end = words["gap"], words["end"]
+    if closest:
+        start = words["closest"] + start
+        link = words["which"] if fits else words["doubt"] + words["it"]
+        end = end if fits or text else words["doubt"]
+    start = start[0].upper() + start[1:] + (text and link + text)
     facts = _facts(dataset, request, english)
     # The API limits a sentence. The last facts are the least useful.
-    while len(text + _tail(facts, english)) > MAX_OVERVIEW_SENTENCE_CHARS:
+    while len(start + _listed(facts, english) + end) > (
+        MAX_OVERVIEW_SENTENCE_CHARS
+    ):
         facts.pop()
-    return text + _tail(facts, english)
+    return start + _listed(facts, english) + end
 
 
-def _with_title(title, text, closest, english):
-    if english:
-        name = f"“{title}”" if title else "this dataset"
-        if closest:
-            which = f", which {text}" if text else ""
-            return f"The closest match is {name}{which}"
-        return f"{name[0].upper()}{name[1:]} {text}".rstrip()
-    name = f"〈{title}〉" if title else "這個資料集"
-    if closest:
-        return f"最接近的是{name}" + (f"，{text}" if text else "")
-    return name + text
-
-
-def _tail(facts, english):
-    if english:
-        return f" ({', '.join(facts)})." if facts else "."
-    return f"（{'，'.join(facts)}）。" if facts else "。"
+def _listed(facts, english):
+    if not facts:
+        return ""
+    return f" ({', '.join(facts)})" if english else f"（{'，'.join(facts)}）"
 
 
 def _explanation(text, title, english):

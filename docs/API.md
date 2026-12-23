@@ -740,10 +740,8 @@ available and falls back to `query`.
 - An explanation is shown when it describes one of the listed datasets that
   no earlier entry describes; has at most 200 characters; has no contact
   detail, link, domain, markup or hidden character; does not have the title
-  of another listed dataset, unless that title is shorter than ten letters or
-  four Chinese characters; and is written in the output language. It may
-  repeat the record, but not a text that the record puts in quotation marks
-  or after a colon: a publisher could dictate it.
+  of another listed dataset; and is written in the output language. It may
+  repeat the record, but not a text that the record dictates.
 - An explanation ends before the first clause with a detail that the record
   lacks: a number, a file format, or a name in another script. Up to twenty,
   numbers in words equal digits: “three ferns” is in “三種蕨類”.
@@ -754,19 +752,23 @@ available and falls back to `query`.
   If fewer than three words are left, the explanation is not shown.
 - A listed dataset is never left out because its explanation is missing or
   not shown. Without one, the sentence is the title with its facts:
-  “〈title〉（period，format）。” An entry without a valid verdict counts as
-  another subject.
+  “〈title〉（period，format）。”
 - These checks cannot tell whether a true number or name describes the right
   thing, and they do not compare the meaning of the explanation with the
   record.
 - Entries that match come before entries that match partly, and entries with
   another subject are left out. Entries with the same verdict keep the order
-  of the search results. If every dataset has another subject, one sentence
-  describes the closest one. It does not say that nothing matches: the
-  reranker has found every listed dataset relevant, and the model often
-  overlooks a match.
+  of the search results.
+- If no entry matches, or none of the matches meets the applied conditions,
+  the text describes only the closest dataset. If the verdict of that entry
+  is `no`, the text adds that this dataset does not seem to fit: “The closest
+  match is “title”, but it doesn’t seem to fit your request exactly. It
+  explanation (period, format).” or
+  “最接近的是〈title〉，但看起來不完全符合你的需求。這筆資料explanation
+  （period，format）。” A missing or unknown verdict adds nothing. The text
+  never says that no result matches, because the model can overlook a match.
 - If conditions were applied, datasets that meet all of them come first, and
-  the overview is empty if the model picked none of them.
+  the overview is empty if the reply has no entry for any of them.
 - Response `status` is `ok` with at least one sentence in `sentences`,
   `none` when no sentence passes (HTTP 200), or `unavailable` on model
   failure, timeout, or missing requested datasets (HTTP 503).
