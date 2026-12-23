@@ -24,7 +24,7 @@ from depositarai.operations.catalog import (
     vectors,
     writer,
 )
-from depositarai.operations.catalog.policy import (
+from depositarai.operations.catalog.errors import (
     RuntimeError as CatalogRuntimeError,
 )
 from depositarai.operations.catalog.transport import OFF_INDEX, _operation

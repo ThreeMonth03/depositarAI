@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import httpx
 
-from depositarai.api.conversation import overview
 from depositarai.api.conversation.app import create_app as create_api
+from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.conversation.overview.reply import _worker_payload
 from depositarai.api.conversation.public_replies import OverviewRequest
 from depositarai.api.shared.config import Settings

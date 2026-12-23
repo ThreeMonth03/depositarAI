@@ -35,7 +35,7 @@ from depositarai.operations.catalog import (
     vectors,
     writer,
 )
-from depositarai.operations.catalog import policy as catalog_policy
+from depositarai.operations.catalog import errors as catalog_errors
 from depositarai.operations.deployment import k3s_preflight
 from depositarai.operations.deployment import k3s_refresh as refresh
 from depositarai.operations.deployment.k3s_refresh_record import start_on
@@ -1866,7 +1866,7 @@ class LegacyRecipeRefreshTests(RefreshFixture):
         self.rows[0]["title"] = "Revised first title"
         self.rows[1]["notes"] = "Revised second dataset notes"
         with self.assertRaisesRegex(
-            catalog_policy.RuntimeError, "catalog_shadow_cache_miss_limit"
+            catalog_errors.RuntimeError, "catalog_shadow_cache_miss_limit"
         ):
             self.run_window()
 
@@ -1878,7 +1878,7 @@ class LegacyRecipeRefreshTests(RefreshFixture):
     def assert_reuse_refused(self):
         self.extent(EXTENT_A)
         with self.assertRaisesRegex(
-            catalog_policy.RuntimeError,
+            catalog_errors.RuntimeError,
             "catalog_vector_reuse_evidence_invalid",
         ):
             self.run_window()

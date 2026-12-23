@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from depositarai.api.conversation import overview
+from depositarai.api.conversation.overview import ask as overview
 from depositarai.api.shared import identifiers
 from depositarai.catalog import export, formats, resources
 from depositarai.operations.documents import source as documents

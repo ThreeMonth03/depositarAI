@@ -286,7 +286,7 @@
     }
   },
   "Synthetic email and URL userinfo fixtures exercise redaction, validation and Git metadata.": {
-    "tests/api/shared/test_catalog_bundle.py": {
+    "tests/catalog/test_catalog_bundle.py": {
       "email": [
         "077b2c1a1dc1bc34bcedd18326516735e6a161f31fea82f88dc77362bb92bb34"
       ]
@@ -325,7 +325,7 @@
         "585b7ae23c76af5d48cb4df31b75364139abe4594e54cb36fe265c26270009be"
       ]
     },
-    "tests/api/shared/test_catalog_bundle.py": {
+    "tests/catalog/test_catalog_bundle.py": {
       "host_port": [
         "5f655373b26da0da488bd098f6170618187e5aa6dec921649c33ef5c9532e48d",
         "ac12da0cb574301f5ea2624a0aae43f9bd03b6c9cfaa9dfe867371bf651f2cf6",

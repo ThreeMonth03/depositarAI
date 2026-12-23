@@ -14,7 +14,7 @@ from depositarai.operations.catalog import (
     schema,
     writer,
 )
-from depositarai.operations.catalog.policy import RuntimeError
+from depositarai.operations.catalog.errors import RuntimeError
 from depositarai.operations.catalog.transport import HOST, OpenSearchClient
 
 MIN_BUILD_SECONDS = 2400

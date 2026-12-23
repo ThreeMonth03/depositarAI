@@ -679,7 +679,7 @@ class ProductLifecycleTests(unittest.TestCase):
         self,
     ):
         from depositarai.operations.catalog.access import AccessError
-        from depositarai.operations.catalog.policy import (
+        from depositarai.operations.catalog.errors import (
             RuntimeError as CatalogRuntimeError,
         )
         from depositarai.operations.catalog.projection import ProjectionError
@@ -743,7 +743,7 @@ class ProductLifecycleTests(unittest.TestCase):
         self,
     ):
         from depositarai.operations.catalog.access import AccessError
-        from depositarai.operations.catalog.policy import (
+        from depositarai.operations.catalog.errors import (
             RuntimeError as CatalogRuntimeError,
         )
         from depositarai.operations.catalog.projection import ProjectionError

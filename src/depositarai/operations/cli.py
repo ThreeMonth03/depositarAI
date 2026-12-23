@@ -106,9 +106,9 @@ _CATALOG_PROJECTION_CODES = frozenset(
 
 
 def _catalog_error_policy(owner):
-    if owner == "depositarai.operations.catalog.policy":
-        from depositarai.operations.catalog.policy import DIRECT_WRITE_CODES
-        from depositarai.operations.catalog.policy import (
+    if owner == "depositarai.operations.catalog.errors":
+        from depositarai.operations.catalog.errors import DIRECT_WRITE_CODES
+        from depositarai.operations.catalog.errors import (
             RuntimeError as CatalogRuntimeError,
         )
 
@@ -163,7 +163,7 @@ def _document_error_policy(owner):
 # The literal registry is authority for both owners and commands. Resolvers use
 # static imports; an exception's metadata can never select another module.
 _ERROR_POLICIES = {
-    "depositarai.operations.catalog.policy": (None, _catalog_error_policy),
+    "depositarai.operations.catalog.errors": (None, _catalog_error_policy),
     "depositarai.operations.catalog.access": (None, _catalog_error_policy),
     "depositarai.operations.catalog.projection": (None, _catalog_error_policy),
     "depositarai.operations.lifecycle_errors": (None, _lifecycle_error_policy),

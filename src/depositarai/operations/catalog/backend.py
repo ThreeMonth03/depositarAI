@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from depositarai.catalog.bundle import CatalogBundle
-from depositarai.operations.catalog import policy
+from depositarai.operations.catalog import errors
 from depositarai.operations.metadata_sync import source as metadata_source
 from depositarai.operations.metadata_sync import storage
 from depositarai.operations.shared import source_identity
@@ -33,5 +33,5 @@ def prepare(*, repo_root, existing_service):
     if not source_identity.verify_archive_revision(
         repo_root, service["revision"], service["source_archive_sha256"]
     ):
-        raise policy.RuntimeError("catalog_shadow_source_mismatch")
+        raise errors.RuntimeError("catalog_shadow_source_mismatch")
     return service_context(service)
