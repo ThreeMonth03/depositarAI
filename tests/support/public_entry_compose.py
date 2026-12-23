@@ -198,7 +198,9 @@ def render_public_entry(config, *, uid=None, gid=None):
         all(type(v) is int and 1 <= v <= 2**31 - 1 for v in (uid, gid)),
         "operator_invalid",
     )
-    config = validate_public_entry_config(config.to_dict(), uid=uid)
+    # The private inputs must belong to the user that will read them.
+    _require(uid == os.geteuid(), "state_root_unsafe")
+    config = validate_public_entry_config(config.to_dict())
     root = config.state_root / "public-entry"
     startup = (
         "/etc/depositar" if config.native_gateway_subnet else "/run/entry"

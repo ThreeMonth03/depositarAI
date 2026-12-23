@@ -58,9 +58,7 @@ class CatalogSafeInputTests(unittest.TestCase):
     def test_sealed_catalog_loader_refuses_fifo_before_blocking(self):
         with patch.object(os, "open", side_effect=self.guarded_open):
             with self.assertRaisesRegex(BundleError, "unsafe"):
-                _open_sealed(
-                    self.fifo, expected_uid=os.geteuid(), max_bytes=4096
-                )
+                _open_sealed(self.fifo, max_bytes=4096)
 
     def test_offline_sync_refuses_fifo_and_does_not_publish_latest(self):
         cache = self.root / "cache"

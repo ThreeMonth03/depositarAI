@@ -20,13 +20,12 @@ from search.catalog.index_name import catalog_index
 from search.operations import cli
 from search.operations.catalog import (
     chunks,
-    execution,
     reuse,
     transport,
     writer,
 )
 from search.operations.deployment import k3s_refresh as refresh
-from search.operations.shared import source_identity
+from search.operations.shared import private_io, source_identity
 from search.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_direct_writer import SHARDS, VECTOR, Index
 from tests.catalog.test_transport import Response
@@ -460,7 +459,7 @@ class StagingTests(unittest.TestCase):
     def test_same_work_volume_excludes_a_second_writer(self):
         self.prepare(language_bundle())
         state = Path(json.loads(self.input_path.read_bytes())["state"])
-        with execution.operation_lock({"root": state}):
+        with private_io.locked_directory(state):
             result, report = self.invoke()
         self.assertEqual(1, result, report)
         self.assertEqual("BlockingIOError", report["error_type"])

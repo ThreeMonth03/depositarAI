@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from search.operations.documents import cache, controller, source
+from search.operations.documents import cache, source
 from search.operations.shared.private_io import canonical
 
 
@@ -80,6 +80,25 @@ class DocumentCacheTests(unittest.TestCase):
             before, {p.name: p.read_bytes() for p in self.root.iterdir()}
         )
 
+    def test_replaced_lock_is_reported_even_if_the_work_failed(self):
+        with (
+            self.assertRaisesRegex(cache.CacheError, "lock_invalid"),
+            cache.locked(self.root),
+        ):
+            (self.root / ".lock").unlink()
+            raise ValueError("the work failed")
+
+    def test_replaced_lock_is_reported_even_if_the_work_never_starts(self):
+        def lose_the_lock(_verify):
+            (self.root / ".lock").unlink()
+            raise ValueError("refused")
+
+        with (
+            self.assertRaisesRegex(cache.CacheError, "lock_invalid"),
+            cache.locked(self.root, on_lock=lose_the_lock),
+        ):
+            self.fail("the work started")
+
     def test_replaced_lock_is_detected_without_repair(self):
         self.acquire(now=100)
         with self.assertRaisesRegex(cache.CacheError, "lock_invalid"):
@@ -89,42 +108,6 @@ class DocumentCacheTests(unittest.TestCase):
                 replacement.write_bytes(b"")
                 replacement.chmod(0o600)
         self.assertTrue((self.root / "old-lock").exists())
-
-    def test_lock_verifiers_reject_symlinks_and_suppress_stat_errors(self):
-        self.root.mkdir(mode=0o700)
-        target = self.root / "held"
-        target.touch(mode=0o600)
-        with target.open("rb") as handle:
-            held = handle.fileno()
-            expected = os.fstat(held)
-            directory = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
-            self.addCleanup(os.close, directory)
-            for name, verify, error, code in (
-                (
-                    ".lock",
-                    cache._verify_lock,
-                    cache.CacheError,
-                    "document_cache_lock_invalid",
-                ),
-                (
-                    ".profiles.lock",
-                    controller._verify_state_lock,
-                    controller.ProfileError,
-                    "document_state_lock_invalid",
-                ),
-            ):
-                with (
-                    self.subTest(name=name),
-                    self.assertRaisesRegex(error, f"^{code}$") as missing,
-                ):
-                    verify(directory, held, expected)
-                self.assertTrue(missing.exception.__suppress_context__)
-                (self.root / name).symlink_to(target.name)
-                with (
-                    self.subTest(name=name),
-                    self.assertRaisesRegex(error, f"^{code}$"),
-                ):
-                    verify(directory, held, expected)
 
     def test_body_budget_is_checked_before_body_io(self):
         self.acquire(now=100)

@@ -5,7 +5,6 @@ import hashlib
 import math
 import os
 import ssl
-import stat
 import urllib.request
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -36,6 +35,7 @@ from search.planning.conditions import (
     validate_conditions,
 )
 from search.planning.predicates import project
+from search.private_files import is_private_file
 from search.secrets import read_secret
 from search.serialization import strict_json
 from search.transport.http import UrllibTransport, _NoRedirect
@@ -66,15 +66,11 @@ _area_recall_workers = ThreadPoolExecutor(
 
 
 def load_binding(path, bundle):
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    fd = os.open(
+        path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+    )
     try:
-        info = os.fstat(fd)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or info.st_mode & 0o777 not in (0o400, 0o600)
-            or info.st_nlink != 1
-        ):
+        if not is_private_file(os.fstat(fd), (0o400, 0o600)):
             raise ValueError("untrusted index binding")
         raw = os.read(fd, 4097)
         if len(raw) > 4096:

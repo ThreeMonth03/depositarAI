@@ -7,7 +7,6 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import stat
 from copy import deepcopy
 from pathlib import Path
 
@@ -16,6 +15,7 @@ from search.catalog.resources import MAX_RESOURCES
 from search.operations.documents import controller
 from search.operations.metadata.source import strict_json
 from search.operations.shared import private_io
+from search.private_files import is_private_directory
 
 MAX_SELECTED = MAX_DOCUMENTS * MAX_RESOURCES
 MAX_SET_BYTES = 8 * 1024**2
@@ -103,12 +103,7 @@ def publish(
     idempotent.
     """
     try:
-        info = os.fstat(parent_fd)
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or stat.S_IMODE(info.st_mode) != 0o700
-        ):
+        if not is_private_directory(os.fstat(parent_fd)):
             raise ProfileSetError("document_profile_set_invalid")
         value = validate(
             {

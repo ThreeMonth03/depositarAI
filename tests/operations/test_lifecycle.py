@@ -181,6 +181,54 @@ class ProductLifecycleTests(unittest.TestCase):
                 with locked_state(self.config):
                     self.fail("second lock was accepted")
 
+    def test_two_processes_cannot_both_mark_a_new_folder(self):
+        root = self.config.state_root
+        lock = root / "operations.lock"
+        listdir, fsync = os.listdir, os.fsync
+
+        def before_the_listing(folder):
+            lock.touch(0o600)
+            return listdir(folder)
+
+        def after_the_listing(_folder):
+            lock.touch(0o600)
+            return []
+
+        def during_the_fsync(folder):
+            fsync(folder)
+            lock.rename(self.root / "first")
+            lock.touch(0o600)
+
+        for name, step, error, message in (
+            ("listdir", before_the_listing, ValueError, "unmarked_nonempty"),
+            ("listdir", after_the_listing, FileExistsError, "exists"),
+            ("fsync", during_the_fsync, ValueError, "lock_changed"),
+        ):
+            root.mkdir(mode=0o700)
+            with (
+                self.subTest(step=step.__name__),
+                patch.object(state.os, name, step),
+                self.assertRaisesRegex(error, message),
+                locked_state(self.config, create=True),
+            ):
+                self.fail("the second process entered the body")
+            self.assertEqual([lock], list(root.iterdir()))
+            lock.unlink()
+            root.rmdir()
+
+    def test_a_new_lock_is_durable_even_if_it_is_refused(self):
+        self.config.state_root.mkdir(mode=0o700)
+        with (
+            patch.object(
+                state.private_io.fcntl, "flock", side_effect=BlockingIOError
+            ),
+            patch.object(state.os, "fsync", wraps=os.fsync) as fsync,
+            self.assertRaisesRegex(ValueError, "busy"),
+            locked_state(self.config, create=True),
+        ):
+            self.fail("a busy lock was accepted")
+        fsync.assert_called_once()
+
     def test_new_lock_fsync_failure_closes_descriptors_and_preserves_intent(
         self,
     ):

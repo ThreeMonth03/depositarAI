@@ -47,9 +47,9 @@ def validation_calls():
         calls.append(("root", raw))
         return root_path(raw, **options)
 
-    def checked_directory(path, uid):
+    def checked_directory(path):
         calls.append(("directory", path))
-        return directory(path, uid)
+        return directory(path)
 
     with (
         mock.patch.object(product_config, "_gpu", side_effect=checked_gpu),
@@ -474,15 +474,11 @@ class ProductConfigTests(unittest.TestCase):
         self,
     ):
         calls = []
-        home, resolve, uid = Path.home, Path.resolve, os.geteuid
+        home, resolve = Path.home, Path.resolve
 
         def checked_home():
             calls.append("home")
             return home()
-
-        def checked_uid():
-            calls.append("uid")
-            return uid()
 
         def checked_repo(path, **options):
             calls.append("repo")
@@ -490,14 +486,13 @@ class ProductConfigTests(unittest.TestCase):
 
         with (
             mock.patch.object(Path, "home", side_effect=checked_home),
-            mock.patch.object(os, "geteuid", side_effect=checked_uid),
             mock.patch.object(
                 Path, "resolve", autospec=True, side_effect=checked_repo
             ),
             self.assertRaisesRegex(ValueError, "product_config_fields"),
         ):
             validate_config(None, repo_root=self.repo)
-        self.assertEqual(["home", "uid", "repo"], calls)
+        self.assertEqual(["home", "repo"], calls)
         for function in (validate_config, load_config):
             self.assertIs(
                 product_config.ROOT, function.__kwdefaults__["repo_root"]
@@ -628,8 +623,11 @@ class ProductConfigTests(unittest.TestCase):
             ):
                 self.load()
         self.path.chmod(0o600)
-        with self.assertRaisesRegex(ValueError, "file_unsafe"):
-            load_config(self.path, repo_root=self.repo, uid=os.geteuid() + 1)
+        with (
+            mock.patch.object(os, "geteuid", return_value=os.geteuid() + 1),
+            self.assertRaisesRegex(ValueError, "file_unsafe"),
+        ):
+            self.load()
         self.save(" " * (16 * 1024 + 1))
         with self.assertRaisesRegex(ValueError, "file_unsafe"):
             self.load()

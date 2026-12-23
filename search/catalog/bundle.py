@@ -27,6 +27,13 @@ from typing import (
     Tuple,
 )
 
+from search.private_files import (
+    identity,
+    is_private_directory,
+    is_private_file,
+    unchanged,
+)
+
 from . import formats as format_contract
 from . import resources as resource_contract
 from . import spatial
@@ -101,9 +108,6 @@ MAX_DOCUMENT_LINE_BYTES = 2 * 1024 * 1024
 
 
 MAX_BULK_DOCUMENTS = 500
-
-
-SAFE_FILE_MODES = frozenset((0o400, 0o600))
 
 
 DATASET_ID_RE = re.compile(
@@ -296,22 +300,7 @@ _CORPUS_KEYS = frozenset(
 )
 
 
-def _stat_identity(value: os.stat_result) -> Tuple[int, ...]:
-    return (
-        value.st_dev,
-        value.st_ino,
-        value.st_mode,
-        value.st_uid,
-        value.st_nlink,
-        value.st_size,
-        value.st_mtime_ns,
-        value.st_ctime_ns,
-    )
-
-
-def _open_sealed(
-    path: Path, *, expected_uid: int, max_bytes: int
-) -> Tuple[int, os.stat_result]:
+def _open_sealed(path: Path, *, max_bytes: int) -> tuple[int, os.stat_result]:
     try:
         by_name = path.lstat()
     except OSError:
@@ -331,13 +320,10 @@ def _open_sealed(
     try:
         metadata = os.fstat(descriptor)
         if (
-            not stat.S_ISREG(metadata.st_mode)
-            or metadata.st_nlink != 1
-            or metadata.st_uid != expected_uid
-            or stat.S_IMODE(metadata.st_mode) not in SAFE_FILE_MODES
+            not is_private_file(metadata, (0o400, 0o600))
             or metadata.st_size < 1
             or metadata.st_size > max_bytes
-            or _stat_identity(metadata) != _stat_identity(by_name)
+            or identity(metadata) != identity(by_name)
         ):
             raise BundleError("sealed bundle file metadata is unsafe")
         return descriptor, metadata
@@ -350,20 +336,15 @@ def _assert_unchanged(
     path: Path, descriptor: int, initial: os.stat_result
 ) -> None:
     try:
-        by_descriptor = os.fstat(descriptor)
-        by_name = path.lstat()
+        if unchanged(initial, descriptor, path):
+            return
     except OSError:
-        raise BundleError("sealed bundle file changed while reading") from None
-    if _stat_identity(initial) != _stat_identity(
-        by_descriptor
-    ) or _stat_identity(initial) != _stat_identity(by_name):
-        raise BundleError("sealed bundle file changed while reading")
+        pass
+    raise BundleError("sealed bundle file changed while reading")
 
 
-def _secure_read(path: Path, *, expected_uid: int, max_bytes: int) -> bytes:
-    descriptor, metadata = _open_sealed(
-        path, expected_uid=expected_uid, max_bytes=max_bytes
-    )
+def _secure_read(path: Path, *, max_bytes: int) -> bytes:
+    descriptor, metadata = _open_sealed(path, max_bytes=max_bytes)
     try:
         chunks: List[bytes] = []
         total = 0
@@ -455,7 +436,6 @@ def _read_gzip_lines(
 def _secure_gzip_lines(
     path: Path,
     *,
-    expected_uid: int,
     expected_sha256: str,
     expected_bytes: int,
     expected_expanded_bytes: int,
@@ -464,7 +444,7 @@ def _secure_gzip_lines(
     collect: bool,
 ) -> tuple[list[bytes], Optional[RecordedEmbeddingIdentity]]:
     descriptor, metadata = _open_sealed(
-        path, expected_uid=expected_uid, max_bytes=MAX_ARTIFACT_FILE_BYTES
+        path, max_bytes=MAX_ARTIFACT_FILE_BYTES
     )
     try:
         if metadata.st_size != expected_bytes:
@@ -617,14 +597,7 @@ def _validated_document(value: Any) -> Dict[str, Any]:
     return result
 
 
-def _operator_uid(operator_uid: Optional[int]) -> int:
-    uid = os.geteuid() if operator_uid is None else operator_uid
-    if not _exact_int(uid, minimum=0):
-        raise BundleError("operator UID is invalid")
-    return uid
-
-
-def _assert_sealed_directory(directory: Path, uid: int) -> None:
+def _assert_sealed_directory(directory: Path) -> None:
     try:
         root = directory.lstat()
         names = set(os.listdir(str(directory)))
@@ -632,22 +605,17 @@ def _assert_sealed_directory(directory: Path, uid: int) -> None:
         raise BundleError(
             "cannot inspect the catalog bundle directory"
         ) from None
-    if (
-        not stat.S_ISDIR(root.st_mode)
-        or stat.S_ISLNK(root.st_mode)
-        or root.st_uid != uid
-        or stat.S_IMODE(root.st_mode) != 0o500
-        or names != set(ARTIFACT_NAMES + (MANIFEST_NAME,))
+    if not is_private_directory(root, 0o500) or names != set(
+        ARTIFACT_NAMES + (MANIFEST_NAME,)
     ):
         raise BundleError("catalog bundle directory is not sealed")
 
 
 def _read_manifest(
-    directory: Path, uid: int, expected_manifest_sha256: str
+    directory: Path, expected_manifest_sha256: str
 ) -> Mapping[str, Any]:
     manifest_raw = _secure_read(
         directory / MANIFEST_NAME,
-        expected_uid=uid,
         max_bytes=MAX_MANIFEST_BYTES,
     )
     if hashlib.sha256(manifest_raw).hexdigest() != expected_manifest_sha256:
@@ -784,7 +752,7 @@ def _validate_artifact_descriptor(
 
 
 def _load_artifact_lines(
-    directory: Path, uid: int, manifest: Mapping[str, Any]
+    directory: Path, manifest: Mapping[str, Any]
 ) -> tuple[dict[str, list[bytes]], Optional[RecordedEmbeddingIdentity]]:
     artifacts = manifest["artifacts"]
     artifact_lines: Dict[str, List[bytes]] = {}
@@ -796,7 +764,6 @@ def _load_artifact_lines(
         )
         artifact_lines[name], recorded = _secure_gzip_lines(
             directory / name,
-            expected_uid=uid,
             expected_sha256=descriptor["sha256"],
             expected_bytes=descriptor["bytes"],
             expected_expanded_bytes=descriptor["expanded_bytes"],
@@ -1539,16 +1506,14 @@ class CatalogBundle:
         directory: Path,
         *,
         expected_manifest_sha256: str,
-        operator_uid: Optional[int] = None,
         verify_membership: bool = True,
         expected_recipe_version: Optional[int] = None,
     ) -> "CatalogBundle":
         if SHA256_RE.fullmatch(expected_manifest_sha256 or "") is None:
             raise BundleError("expected manifest digest is malformed")
-        uid = _operator_uid(operator_uid)
         directory = Path(directory)
-        _assert_sealed_directory(directory, uid)
-        manifest = _read_manifest(directory, uid, expected_manifest_sha256)
+        _assert_sealed_directory(directory)
+        manifest = _read_manifest(directory, expected_manifest_sha256)
         _validate_manifest_values(manifest, directory)
         recipe_version = bundle_recipe_version(
             manifest["builder"]["source_sha256"]
@@ -1559,7 +1524,7 @@ class CatalogBundle:
             raise BundleError("catalog bundle recipe version mismatch")
         verify_bundle_identity(manifest)
         artifact_lines, embedding_identity = _load_artifact_lines(
-            directory, uid, manifest
+            directory, manifest
         )
         documents, by_url, condition_metadata = _load_documents(
             artifact_lines, manifest, verify_membership=verify_membership

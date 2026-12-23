@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from search.operations.shared import private_io
+from search.private_files import is_private_file
 from search.quality.contract import validate_cases
 from search.serialization import strict_json
 
@@ -208,10 +209,7 @@ class _Capture:
             for name, entry in records.items():
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 _require(
-                    stat.S_ISREG(info.st_mode)
-                    and info.st_uid == os.geteuid()
-                    and stat.S_IMODE(info.st_mode) == 0o600
-                    and info.st_nlink == 1
+                    is_private_file(info)
                     and info.st_size == entry["bytes"]
                     and private_io.identity(info) == entry["identity"],
                     "output_changed",

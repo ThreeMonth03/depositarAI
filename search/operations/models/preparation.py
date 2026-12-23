@@ -39,6 +39,7 @@ from search.operations.shared.bounded_http import (
     AbortableConnection,
 )
 from search.operations.shared.paths import repository_root
+from search.private_files import identity, is_private_directory, unchanged
 from search.serialization import strict_json
 
 ROOT = repository_root()
@@ -92,13 +93,9 @@ def checked_file(path, expected, size=None, output=None):
             digest.update(block)
             if output is not None:
                 output.write(block)
-        after = os.fstat(source.fileno())
-        named = os.stat(path, follow_symlinks=False)
-        if model_source._file_identity(before) != model_source._file_identity(
-            after
-        ) or model_source._file_identity(after) != model_source._file_identity(
-            named
-        ):
+        # Callers fetch a file that is gone, but refuse one that changed.
+        path.lstat()
+        if not unchanged(before, source.fileno(), path):
             raise ValueError("source changed during reading")
     if digest.hexdigest() != expected:
         raise ValueError("model artifact digest mismatch")
@@ -522,9 +519,9 @@ def verify(destination):
         _verify_inventory(root, expected)
         if private_io.read_file(
             root.fd, RECEIPT, mode=0o400, max_bytes=128 * 1024
-        ) != raw_receipt or model_source._file_identity(
+        ) != raw_receipt or identity(
             os.stat(RECEIPT, dir_fd=root.fd, follow_symlinks=False)
-        ) != model_source._file_identity(receipt_info):
+        ) != identity(receipt_info):
             raise ValueError("model destination receipt changed")
         root.verify()
         return receipt
@@ -534,8 +531,7 @@ def prepare(source, destination):
     source = directory(source)
     destination = Path(destination)
     parent = directory(destination.parent)
-    info = parent.stat()
-    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+    if not is_private_directory(parent.stat()):
         raise ValueError("destination parent must be operator-owned mode 0700")
     if (
         destination in (ROOT, Path.home(), Path("/"))
@@ -575,11 +571,10 @@ def prepare(source, destination):
                 )
                 output.flush()
                 os.fsync(output.fileno())
-                opened = os.fstat(output.fileno())
-                named = os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)
-                if model_source._file_identity(
-                    opened
-                ) != model_source._file_identity(named):
+                written = os.fstat(output.fileno())
+                if not unchanged(
+                    written, output.fileno(), leaf, dir_fd=parent_fd
+                ):
                     raise ValueError("model destination file changed")
             os.fsync(parent_fd)
             root.verify()
@@ -602,11 +597,10 @@ def prepare(source, destination):
             output.write(raw_receipt)
             output.flush()
             os.fsync(output.fileno())
-            opened = os.fstat(output.fileno())
-            named = os.stat(RECEIPT, dir_fd=root.fd, follow_symlinks=False)
-            if model_source._file_identity(
-                opened
-            ) != model_source._file_identity(named):
+            written = os.fstat(output.fileno())
+            if not unchanged(
+                written, output.fileno(), RECEIPT, dir_fd=root.fd
+            ):
                 raise ValueError("model destination receipt changed")
         os.fsync(root.fd)
         root.verify()

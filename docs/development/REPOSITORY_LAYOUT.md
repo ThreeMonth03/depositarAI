@@ -35,6 +35,7 @@ depositarAI/
 │   ├── model_policy.py        固定模型身分與 request 限額
 │   ├── transport/             有界 HTTP transport
 │   ├── serialization.py       純 strict JSON parsing
+│   ├── private_files.py       檔案是否私有、讀取期間有沒有改變
 │   ├── secrets.py             私有 service-key 檔案驗證與讀取
 │   ├── reranker/              獨立重排服務
 │   ├── operations/

@@ -17,6 +17,7 @@ from search.operations import withdrawals
 from search.operations.deployment import k3s_refresh
 from search.operations.deployment import k3s_visibility as watchdog
 from search.operations.metadata import visibility
+from search.operations.shared import private_io
 from search.operations.shared.paths import repository_root
 
 IDS = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
@@ -41,7 +42,7 @@ class VisibilityTests(unittest.TestCase):
             call=self.patch_configmap,
         )
         self.calls = []
-        self.enterContext(patch.object(k3s_refresh, "exclusive"))
+        self.enterContext(patch.object(private_io, "locked_directory"))
         self.enterContext(
             patch.object(k3s_refresh, "Cluster", return_value=self.cluster)
         )
@@ -125,7 +126,7 @@ class VisibilityTests(unittest.TestCase):
         self,
     ):
         with patch.object(
-            k3s_refresh, "exclusive", side_effect=BlockingIOError
+            private_io, "locked_directory", side_effect=BlockingIOError
         ):
             scheduled = self.run_cli(watchdog.CHECK)
             manual = self.run_cli(watchdog.WITHDRAW, "--dataset-id", IDS[0])

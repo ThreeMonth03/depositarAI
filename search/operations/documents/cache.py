@@ -2,13 +2,10 @@
 storage.
 """
 
-import fcntl
 import hashlib
 import os
 import re
-import stat
 from contextlib import ExitStack, contextmanager
-from functools import partial
 
 from search.operations.shared import private_io
 from search.operations.shared.digests import canonical_json_sha256
@@ -38,63 +35,6 @@ def key_for(identity):
     return canonical_json_sha256(identity)
 
 
-def lock_matches_directory_entry(
-    descriptor: int, name: str, held: int, expected: os.stat_result
-) -> bool:
-    """Compare the original lock identity with its held FD and named entry."""
-    current = os.fstat(held)
-    named = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-    return (
-        private_io.identity(expected)
-        == private_io.identity(current)
-        == private_io.identity(named)
-    )
-
-
-def _verify_lock(descriptor, held, expected):
-    try:
-        matches = lock_matches_directory_entry(
-            descriptor, ".lock", held, expected
-        )
-    except OSError:
-        raise CacheError("document_cache_lock_invalid") from None
-    if not matches:
-        raise CacheError("document_cache_lock_invalid")
-
-
-@contextmanager
-def _cache_lock(descriptor, read_only):
-    flags = os.O_RDONLY if read_only else os.O_RDWR | os.O_CREAT
-    lock = os.open(
-        ".lock",
-        flags | os.O_NOFOLLOW | os.O_NONBLOCK,
-        0o600,
-        dir_fd=descriptor,
-    )
-    try:
-        info = os.fstat(lock)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or info.st_nlink != 1
-            or stat.S_IMODE(info.st_mode) != 0o600
-        ):
-            raise CacheError("document_cache_lock_invalid")
-        try:
-            mode = fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
-            fcntl.flock(lock, mode | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise CacheError("document_cache_busy") from None
-        verify = partial(_verify_lock, descriptor, lock, info)
-        verify()
-        try:
-            yield verify
-        finally:
-            verify()
-    finally:
-        os.close(lock)
-
-
 @contextmanager
 def locked(root, *, read_only=False, on_lock=None):
     """Lock acquisition or read frozen cache without writes.
@@ -110,7 +50,18 @@ def locked(root, *, read_only=False, on_lock=None):
         try:
             descriptor = private_io.open_directory(root, create=not read_only)
             stack.callback(os.close, descriptor)
-            verify = stack.enter_context(_cache_lock(descriptor, read_only))
+            verify = stack.enter_context(
+                private_io.lock_file(
+                    descriptor,
+                    ".lock",
+                    busy=CacheError("document_cache_busy"),
+                    unsafe=CacheError("document_cache_lock_invalid"),
+                    changed=CacheError("document_cache_lock_invalid"),
+                    shared=read_only,
+                )
+            )
+            # A lost lock is the error to report, also if the work failed.
+            stack.callback(verify)
             private_io.verify_directory(descriptor, root)
             if on_lock is not None:
                 on_lock(verify)

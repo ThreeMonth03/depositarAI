@@ -14,7 +14,8 @@ def main():
     source_modules = {
         name for name in sys.modules if name.partition(".")[0] == "search"
     }
-    allowed = set(packages) | {"search.serialization", "search.secrets"}
+    light = {"search.private_files", "search.secrets", "search.serialization"}
+    allowed = set(packages) | light
     assert set(packages) <= source_modules <= allowed, sorted(source_modules)
     assert "search.operations.config" not in sys.modules
     assert "search.transport.http" not in sys.modules
