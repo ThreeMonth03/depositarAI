@@ -1,5 +1,8 @@
 """The JSON emitted by the browser-facing website routes."""
 
+# Answer models replace inherited fields with narrower ones.
+# pyright: reportIncompatibleVariableOverride=false
+
 from typing import Annotated, Literal
 
 from pydantic import MISSING, BaseModel, ConfigDict, Field

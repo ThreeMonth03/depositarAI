@@ -9,7 +9,7 @@ cd "$project_dir"
 framework_arguments=(
   "src/depositarai/catalog/metadata.py:attrs"
   "src/depositarai/operations/metadata_sync/source.py:req,fp,code,msg,newurl"
-  "src/depositarai/reranker/server.py:message,explain"
+  "src/depositarai/reranker/server.py:message,explain,format,args"
   "src/depositarai/transport/http.py:req,msg,newurl"
   "tests/operations/shared/test_runtime_helpers.py:exc_type,exc,traceback"
 )

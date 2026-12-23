@@ -17,9 +17,7 @@ include = ["src", "scripts", "deploy"]
 exclude = ["**/__pycache__"]
 pythonVersion = "3.13"
 pythonPlatform = "Linux"
-typeCheckingMode = "basic"
-reportFunctionMemberAccess = true
-reportOverlappingOverload = true
+typeCheckingMode = "standard"
 strict = [
     "src/depositarai/operations/evaluation",
     "src/depositarai/operations/shared/container_logging.py",

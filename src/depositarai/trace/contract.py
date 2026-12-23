@@ -1,5 +1,8 @@
 """Validate the one trace contract shared by producers and private tools."""
 
+# Each version of a record replaces inherited fields, such as its number.
+# pyright: reportIncompatibleVariableOverride=false
+
 import math
 from datetime import datetime, timezone
 from typing import Annotated, ClassVar, Literal, get_args
