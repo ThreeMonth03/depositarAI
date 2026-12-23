@@ -1,8 +1,83 @@
-"""Bound raw request bytes before Django buffers the request body."""
+"""Check and bound a raw request before Django buffers its body."""
 
 import asyncio
+import re
 
 from asgiref.typing import ASGIReceiveCallable, ASGIReceiveEvent
+
+from search.serialization import strict_json
+
+# With two values, nobody could tell which one counts.
+_SINGLE_HEADERS = frozenset(
+    {
+        b"authorization",
+        b"content-length",
+        b"content-type",
+        b"host",
+        b"origin",
+        b"x-search-turn",
+    }
+)
+_LENGTH = re.compile(r"0|[1-9][0-9]{0,7}")
+
+
+class BodyError(ValueError):
+    """A refused request body with the HTTP status that explains it."""
+
+    def __init__(self, status):
+        super().__init__("Invalid request body")
+        self.status = status
+
+
+def request_headers(raw):
+    """Return headers by name and whether a name is ambiguous.
+
+    ASGI servers send names in lower case, so any other name is refused too.
+    """
+    headers = {}
+    ambiguous = False
+    for name, value in raw:
+        if name != name.lower() or (
+            name in headers and name in _SINGLE_HEADERS
+        ):
+            ambiguous = True
+        headers[name] = value.decode("latin-1")
+    return headers, ambiguous
+
+
+def _refused_status(headers, limit):
+    if not limit:
+        length = headers.get(b"content-length", "0")
+        return (
+            400 if b"transfer-encoding" in headers or length != "0" else None
+        )
+    media_type = headers.get(b"content-type", "").split(";", 1)[0].lower()
+    if media_type != "application/json" or b"content-encoding" in headers:
+        return 415
+    length = headers.get(b"content-length", "")
+    if not _LENGTH.fullmatch(length):
+        return 411
+    return 413 if int(length) > limit else None
+
+
+async def json_body(receive, headers, *, limit):
+    """Read a JSON body of at most `limit` bytes. Zero allows no body.
+
+    Raise BodyError for the first rule that the headers or bytes break.
+    """
+    if status := _refused_status(headers, limit):
+        raise BodyError(status)
+    try:
+        body = await bounded_body(receive, limit=limit)
+        if limit:
+            if len(body) != int(headers[b"content-length"]):
+                raise ValueError("Request body has another length")
+            strict_json(body)
+    except TimeoutError:
+        raise BodyError(408) from None
+    except (ValueError, RecursionError):
+        raise BodyError(400) from None
+    return body
 
 
 def replay_body(

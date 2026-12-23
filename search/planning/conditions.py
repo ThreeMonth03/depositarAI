@@ -20,7 +20,6 @@ from search.planning.predicates import (
     _format_terms,
     _logic,
     checked_bbox,
-    combine,
     format_state,
 )
 from search.planning.predicates import (
@@ -83,17 +82,6 @@ ADDED_FORMATS = get_args(AddedFormatName)
 FORMATS: tuple[FormatName, ...] = (*INDEX_FORMATS, *ADDED_FORMATS)
 
 FORMAT_SPELLINGS = {"GEOPACKAGE": "GPKG", "GEOTIF": "GEOTIFF"}
-MEDIA_TYPE_FORMATS = {
-    "APPLICATION/GEOPACKAGE+SQLITE3": "GPKG",
-    "APPLICATION/VND.RAR": "RAR",
-    "APPLICATION/X-7Z-COMPRESSED": "7Z",
-    "AUDIO/WAV": "WAV",
-    "AUDIO/X-WAV": "WAV",
-    "IMAGE/HEIC": "HEIC",
-    "TEXT/MARKDOWN": "MD",
-    "VIDEO/MP4": "MP4",
-    "VIDEO/X-MSVIDEO": "AVI",
-}
 _ADDED = frozenset(ADDED_FORMATS)
 
 
@@ -256,9 +244,7 @@ def _query_format_terms(name, format_urls):
 def compile_filters(conditions, *, format_urls=None):
     """Produce disjoint match/outside filters; unknown is their complement."""
     terms = partial(_query_format_terms, format_urls=format_urls or {})
-    return _compile_filters(
-        validate_conditions(conditions), terms, partial_endpoints=True
-    )
+    return _compile_filters(validate_conditions(conditions), terms)
 
 
 def classify_parts(meta, conditions, *, declared=(), place_state=None):
@@ -275,15 +261,5 @@ def classify_parts(meta, conditions, *, declared=(), place_state=None):
             meta,
             query,
             lambda name: _query_format_state(meta, name, declared),
-            partial_endpoints=True,
         ),
     }
-
-
-def classify(meta, conditions, *, declared=(), place_state=None):
-    """Reference dataset state for all conditions combined."""
-    return combine(
-        classify_parts(
-            meta, conditions, declared=declared, place_state=place_state
-        ).values()
-    )

@@ -1888,6 +1888,7 @@ class WebHTTPTests(unittest.TestCase):
             "frame-ancestors 'none'", headers["content-security-policy"]
         )
         self.assertIn("geolocation=()", headers["permissions-policy"])
+        self.assertEqual("no-referrer", headers["referrer-policy"])
         self.assertNotIn("access-control-allow-origin", headers)
 
     def test_json_routes_keep_their_methods_and_ignore_browser_accept(self):
@@ -1951,6 +1952,15 @@ class WebHTTPTests(unittest.TestCase):
             headers={**self.headers, "Content-Encoding": "gzip"},
         )
         self.assertEqual(response.status_code, 415)
+        response = self.client.post(
+            "/api/session",
+            json={},
+            headers={**self.headers, "Content-Length": "02"},
+        )
+        self.assertEqual(
+            (411, {"error": {"code": "length_required"}}),
+            (response.status_code, response.json()),
+        )
 
     def test_ambiguous_headers_query_strings_and_length_mismatch_are_rejected(
         self,
@@ -2153,7 +2163,7 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(store.items, {})
             self.assertEqual(upstream.calls, [])
 
-    async def test_replay_appends_headers_and_reject_keeps_its_own_envelope(
+    async def test_replay_replaces_headers_and_reject_keeps_its_own_envelope(
         self,
     ):
         sent, received = [], []
@@ -2166,6 +2176,7 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
         original = [
             (b"cache-control", b"public"),
             (b"x-content-type-options", b"fixture"),
+            (b"fixture", b"retained"),
         ]
 
         async def receive():
@@ -2202,19 +2213,13 @@ class RawWebBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 {"type": "http.disconnect"},
             ],
         )
-        headers = sent[0]["headers"]
-        self.assertEqual(headers[:2], original)
         self.assertEqual(
-            [value for name, value in headers if name == b"cache-control"],
-            [b"public", b"no-store"],
-        )
-        self.assertEqual(
+            sent[0]["headers"][:3],
             [
-                value
-                for name, value in headers
-                if name == b"x-content-type-options"
+                (b"fixture", b"retained"),
+                (b"cache-control", b"no-store"),
+                (b"x-content-type-options", b"nosniff"),
             ],
-            [b"fixture", b"nosniff"],
         )
         sent.clear()
         scope["headers"] = [(b"content-type", b"text/plain")]

@@ -42,15 +42,19 @@ from search.http.abuse import (
 )
 from search.http.app_events import configured_events, observe_turn
 from search.http.application import application
-from search.http.body import bounded_body, replay_body
-from search.http.responses import asgi_response, json_response
+from search.http.body import (
+    BodyError,
+    json_body,
+    replay_body,
+    request_headers,
+)
+from search.http.responses import asgi_response, json_response, with_headers
 from search.http.views import APIView
 from search.planning.clock import normalize_context
 from search.planning.conditions import FORMATS
 from search.planning.contract import checked_query
 from search.planning.predicates import MAX_CATALOG_VALUES
 from search.secrets import read_secret
-from search.serialization import strict_json
 from search.trace.contract import NOTICE_VERSION, CaptureChoice, WithdrawChoice
 from search.trace.worker import TraceSink
 
@@ -251,6 +255,28 @@ _PROBLEM_EVENTS = {
 }
 
 
+_BODY_PROBLEMS = {
+    400: (400, "invalid_request"),
+    408: (400, "invalid_request"),
+    411: (411, "length_required"),
+    413: (413, "body_limit"),
+    415: (415, "json_required"),
+}
+_RESPONSE_HEADERS = (
+    (b"cache-control", b"no-store"),
+    (b"x-content-type-options", b"nosniff"),
+    (b"referrer-policy", b"no-referrer"),
+    (
+        b"content-security-policy",
+        b"default-src 'self'; script-src 'self'; "
+        b"style-src 'self' 'unsafe-inline'; img-src 'self'; "
+        b"connect-src 'self'; object-src 'none'; base-uri 'none'; "
+        b"frame-ancestors 'none'; form-action 'self'",
+    ),
+    (b"permissions-policy", b"geolocation=(), camera=(), microphone=()"),
+)
+
+
 def problem(status, code, retry_after=2):
     mark_event(_PROBLEM_EVENTS.get(code))
     return WebsiteResponse(
@@ -258,49 +284,6 @@ def problem(status, code, retry_after=2):
         status=status,
         headers={"Cache-Control": "no-store", "Retry-After": str(retry_after)},
     )
-
-
-def _headers(raw):
-    headers = {}
-    duplicate = False
-    for name, value in raw:
-        if name in headers and name in {
-            b"origin",
-            b"host",
-            b"authorization",
-            b"content-length",
-            b"content-type",
-            b"x-search-turn",
-        }:
-            duplicate = True
-        headers[name] = value.decode("latin-1")
-    return headers, duplicate
-
-
-def _post_status(headers):
-    length = headers.get(b"content-length", "")
-    if (
-        headers.get(b"content-type", "").split(";", 1)[0] != "application/json"
-        or b"content-encoding" in headers
-    ):
-        return 415, "json_required"
-    if not length.isascii() or not length.isdecimal() or len(length) > 5:
-        return 411, "length_required"
-    if int(length) > 4096:
-        return 413, "body_limit"
-    return None
-
-
-def _empty_status(headers):
-    length = headers.get(b"content-length", "")
-    if b"content-length" in headers and (
-        not length.isascii()
-        or not length.isdecimal()
-        or len(length) > 5
-        or int(length) != 0
-    ):
-        return 400, "invalid_request"
-    return None
 
 
 def _boundary_problem(status, code):
@@ -443,7 +426,7 @@ class WebBoundary:
             finally:
                 if scope["type"] == "lifespan":
                     self.pseudonyms.clear()
-        headers, duplicate = _headers(scope["headers"])
+        headers, duplicate = request_headers(scope["headers"])
         if scope["path"].startswith(NATIVE_PUBLIC_ROOT):
             if self.public_origin is not None:
                 self._adopt_ingress_id(scope)
@@ -478,54 +461,19 @@ class WebBoundary:
             await _boundary_error(status, code)(scope, receive, send)
 
         scope.setdefault("state", {})["key_file"] = self.key_file
-        has_body = scope["method"] in {"POST", "PATCH"}
-        length = headers.get(b"content-length", "")
-        rejection = (
-            _post_status(headers) if has_body else _empty_status(headers)
-        )
-        if rejection is not None:
-            return await reject(*rejection)
-
+        limit = 4096 if scope["method"] in {"POST", "PATCH"} else 0
         try:
-            body = await bounded_body(
-                receive, limit=4096 if has_body else 0, timeout=5
-            )
-            if has_body:
-                if len(body) != int(length):
-                    raise ValueError("length mismatch")
-                strict_json(body)
-        except (ValueError, UnicodeError, RecursionError, TimeoutError):
-            return await reject(400, "invalid_request")
+            body = await json_body(receive, headers, limit=limit)
+        except BodyError as error:
+            return await reject(*_BODY_PROBLEMS[error.status])
         if scope["path"] not in _WEB_ROUTES:
             return await reject(404, "not_found")
-        await self._forward(scope, receive, send, body)
+        await self.app(
+            scope,
+            replay_body(body, receive),
+            with_headers(send, _RESPONSE_HEADERS),
+        )
         return None
-
-    async def _forward(self, scope, receive, send, body):
-        async def secure_send(message):
-            if message["type"] == "http.response.start":
-                message["headers"] += [
-                    (b"cache-control", b"no-store"),
-                    (b"x-content-type-options", b"nosniff"),
-                    (b"referrer-policy", b"no-referrer"),
-                    (
-                        b"content-security-policy",
-                        (
-                            b"default-src 'self'; script-src 'self'; "
-                            b"style-src 'self' 'unsafe-inline'; img-src "
-                            b"'self'; connect-src 'self'; object-src 'none'; "
-                            b"base-uri 'none'; frame-ancestors 'none'; "
-                            b"form-action 'self'"
-                        ),
-                    ),
-                    (
-                        b"permissions-policy",
-                        b"geolocation=(), camera=(), microphone=()",
-                    ),
-                ]
-            await send(message)
-
-        await self.app(scope, replay_body(body, receive), secure_send)
 
 
 class WebsiteView(APIView):

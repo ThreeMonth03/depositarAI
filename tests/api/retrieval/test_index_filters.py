@@ -15,12 +15,12 @@ from search.catalog.policy import (
 from search.eligibility import MAX_DATASETS
 from search.planning import index_filters as index
 from search.planning.conditions import (
-    classify,
     compile_filters,
     supplemental_formats,
 )
 from search.planning.predicates import project
 from tests.support.dataset_fixtures import (
+    classify,
     condition_document,
     evidence_document,
     formats,

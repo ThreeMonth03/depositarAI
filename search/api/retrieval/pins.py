@@ -87,10 +87,10 @@ def _title_coverage(query, title, terms, requested):
     )
 
 
-def _catalog_created(row):
-    # Stock CKAN discards submitted metadata_created on create and update.
+def catalog_time(value):
+    """Read a time of the catalog, which leaves out that it is UTC."""
     try:
-        stamp = datetime.fromisoformat(row["metadata_created"])
+        stamp = datetime.fromisoformat(value)
     except ValueError:
         return None
     return stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=UTC)
@@ -101,10 +101,11 @@ def _title_tie(rows, relevant):
         return rows[0]["dataset_id"]
     if len({_literal(row["title"]) for row in rows}) != 1:
         return None
+    # Stock CKAN discards submitted metadata_created on create and update.
     created = [
         (stamp, row["dataset_id"])
         for row in rows
-        if (stamp := _catalog_created(row)) is not None
+        if (stamp := catalog_time(row["metadata_created"])) is not None
     ]
     # The ID breaks equal times only within the relevance cutoff.
     if len(created) == len(rows):

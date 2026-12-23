@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from pydantic import ValidationError
 
 from search.api import worker
@@ -19,6 +20,7 @@ from search.api.retrieval.engine import (
     rank_when_free,
     ranking_calls,
 )
+from search.api.retrieval.pins import catalog_time
 from search.api.retrieval.ranking import ordered_rows
 from search.api.retrieval.schemas import (
     Conditions,
@@ -35,6 +37,7 @@ from search.api.shared.backend import (
     LocalBackend,
 )
 from search.api.shared.config import Settings
+from search.api.shared.session_cache import SIZES
 from search.reranker.contract import (
     DEADLINE_HEADER,
     LOCK_WAIT_S,
@@ -47,6 +50,7 @@ from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
     RetrievalFixture,
+    browse_bundle,
     condition_parts,
     formats,
     report,
@@ -1004,11 +1008,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cached_scores_evict_the_least_recently_used(self):
         self.backend.rerank = rank_scores([0.0])
-        with patch(
-            "search.api.retrieval.engine.RERANK_SCORE_CACHE_SIZE",
-            2,
-            create=True,
-        ):
+        with patch.dict(SIZES, score=2):
             for query, session, expected in (
                 ("氣候", SESSION, [("氣候", 1)]),
                 (
@@ -1046,32 +1046,23 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         await self.engine.search(request, "test", expires)
         self.assertEqual(
             {SESSION.key, expires.key},
-            {key[0] for key in self.engine.score_cache},
+            {key[0] for key in self.engine.session_cache.kinds["score"]},
         )
         await asyncio.sleep(max(0, expires.seconds_left()) + 0.05)
         self.assertEqual(
-            {SESSION.key}, {key[0] for key in self.engine.score_cache}
+            {SESSION.key},
+            {key[0] for key in self.engine.session_cache.kinds["score"]},
         )
 
-    async def test_reset_prevents_a_late_ranking_from_repopulating_scores(
-        self,
-    ):
+    async def test_an_ended_session_reuses_no_score(self):
         self.backend.retrieval = report("氣候", count=1)
         self.backend.rerank = rank_scores([2.0])
         await self.search()
-        self.assertTrue(self.engine.score_cache)
-        self.backend.retrieval["results"][0]["notes"] += " New description."
-        original = self.backend.call
-
-        async def call(operation, payload, timeout):
-            if operation == "rerank":
-                self.engine.forget_scores(SESSION)
-            return await original(operation, payload, timeout)
-
-        self.backend.call = call
-        ranked = await self.search()
-        self.assertEqual("applied", ranked["rerank_status"])
-        self.assertEqual({}, self.engine.score_cache)
+        self.backend.calls.clear()
+        with patch("search.api.shared.admission.time") as clock:
+            clock.time.return_value = SESSION.expires_at_ms / 1000
+            await self.search()
+        self.assertEqual([("氣候", 1)], self.rerank_calls())
 
     async def test_uncached_complete_ranking_has_the_full_eight_seconds(self):
         self.backend.retrieval = report("氣候", count=1)
@@ -1608,3 +1599,35 @@ class RetrievalBoundaryTests(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 worker_run(operation, payload, None)
+
+
+def test_the_worker_checks_an_area_by_its_members():
+    module = "search.api.retrieval.worker."
+    with (
+        patch(module + "sealed_bundle", return_value=browse_bundle()),
+        patch(module + "area_members", return_value={IDS[1]}),
+    ):
+        reply = worker_run(
+            "condition_states",
+            {"ids": IDS[:3], "conditions": {"place": "region:北部"}},
+            None,
+        )
+    assert reply["states"] == dict(
+        zip(IDS[:3], ("outside", "match", "outside"))
+    )
+
+
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        ("2020-01-02T03:04:05", "2020-01-02T03:04:05+00:00"),
+        ("2020-01-02T03:04:05Z", "2020-01-02T03:04:05+00:00"),
+        ("2020-01-02T03:04:05+08:00", "2020-01-02T03:04:05+08:00"),
+        ("2020-01-02", "2020-01-02T00:00:00+00:00"),
+        ("2020-13-02", None),
+        ("", None),
+    ],
+)
+def test_a_catalog_time_without_a_zone_is_utc(written, read):
+    stamp = catalog_time(written)
+    assert (stamp and stamp.isoformat()) == read

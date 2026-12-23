@@ -34,6 +34,7 @@ from search.api.shared.backend import (
     BackendTimeout,
 )
 from search.api.shared.config import Settings
+from search.api.shared.session_cache import SIZES
 from search.catalog.bundle import dated_versions
 from search.catalog.query import MAX_QUERY_CHARS
 from search.planning.conditions import classify_parts
@@ -1491,11 +1492,7 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
             patch("search.api.conversation.engine.time", fake_time),
             patch("search.api.conversation.context.time", fake_time),
             patch("search.api.retrieval.engine.time", fake_time),
-            patch(
-                "search.api.retrieval.engine.RERANK_SCORE_CACHE_SIZE",
-                cache_size,
-                create=True,
-            ),
+            patch.dict(SIZES, score=cache_size),
         ):
             first = await engine.turn(
                 TurnRequest(query="找氣候資料", top_k=6),
@@ -1753,47 +1750,6 @@ class ConversationRetrievalTests(unittest.TestCase):
         self.assertEqual(
             [row["dataset_id"] for row in backend.retrieval["results"][:20]],
             [card["dataset_id"] for card in search["cards"]],
-        )
-
-    def test_authenticated_reset_purges_only_its_sessions_scores(self):
-        backend = ConversationFixture()
-        fixture = ConversationHTTPFixture(self, backend)
-        original = backend.call
-        timeout = False
-
-        async def call(operation, payload, seconds):
-            if operation != "rerank":
-                return await original(operation, payload, seconds)
-            if timeout:
-                raise BackendTimeout("fake reranker stalled")
-            return rank_scores([2.0] * len(payload["passages"]))
-
-        backend.call = call
-        fixture.headers[SESSION_EXPIRY_HEADER] = str(
-            int(time.time() * 1000) + 60_000
-        )
-        for key in ("b" * 64, "c" * 64):
-            fixture.headers["X-Depositar-Session"] = key
-            warm = fixture.turn().json()["search"]
-            self.assertEqual("applied", warm["rerank_status"])
-
-        path = "/v1/session-scores"
-        headers = {**fixture.headers, "Authorization": "Bearer invalid"}
-        self.assertEqual(
-            401, fixture.client.delete(path, headers=headers).status_code
-        )
-        timeout = True
-        self.assertEqual(
-            "applied", fixture.turn().json()["search"]["rerank_status"]
-        )
-        cleared = fixture.client.delete(path, headers=fixture.headers)
-        self.assertEqual(204, cleared.status_code, cleared.text)
-        self.assertIn(
-            "rerank_timeout", fixture.turn().json()["search"]["warnings"]
-        )
-        fixture.headers["X-Depositar-Session"] = "b" * 64
-        self.assertEqual(
-            "applied", fixture.turn().json()["search"]["rerank_status"]
         )
 
     def test_a_warm_session_cannot_change_another_sessions_timeout(self):

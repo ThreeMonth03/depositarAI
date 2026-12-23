@@ -35,8 +35,11 @@ from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
     condition_document,
+    evidence_document,
     formats,
     report,
+    resource,
+    upload,
 )
 from tests.support.language_fixture import language_bundle, language_report
 from tests.support.recall_fixture import retrieve
@@ -183,6 +186,41 @@ class IndexBoundaryTests(unittest.TestCase):
         self.assertEqual(
             "unknown", index.place_state(key, metadata, set(), box)
         )
+
+    def test_a_row_is_checked_against_each_condition(self):
+        row = {
+            **evidence_document(resource(upload("a.docx")), start="2020"),
+            "extent": {"provenance": "publisher"},
+        }
+        docx = {"formats": formats(["DOCX"])}
+        years = {"time": {"start": "2020", "end": "2020"}}
+        place = {"place": "region:北部"}
+        for conditions, area, expected in (
+            ({}, None, {}),
+            (docx, None, {"formats": "match"}),
+            (
+                {"formats": formats(exclude=["DOCX"])},
+                None,
+                {"formats": "outside"},
+            ),
+            (place, {"a"}, {"place": "match"}),
+            (place, {"b"}, {"place": "outside"}),
+            (
+                {**years, **docx, **place},
+                {"a"},
+                {"place": "match", "time": "match", "formats": "match"},
+            ),
+        ):
+            with self.subTest(conditions=conditions, area=area):
+                self.assertEqual(
+                    expected, index.condition_parts("a", row, conditions, area)
+                )
+        for conditions, area in ((place, None), (docx, {"a"})):
+            with (
+                self.subTest(conditions=conditions, area=area),
+                self.assertRaises((KeyError, ValueError)),
+            ):
+                index.condition_parts("a", row, conditions, area)
 
     def test_map_box_rejects_bad_bounds_and_crossing_the_antimeridian(self):
         values = (
@@ -756,11 +794,12 @@ class WithdrawnRecallTests(unittest.TestCase):
 
     def recall(self, client, branch):
         vector = [0.1] * 768 if branch == "vector" else None
+        area = {"place": "region:北部"} if client.area_ids is not None else {}
         with (
             patch.object(index, "read_secret", return_value="fixture"),
             patch.object(client, "json_request", side_effect=self.opensearch),
         ):
-            hits = client.retrieve("氣候", {}, branch, vector)
+            hits = client.retrieve("氣候", area, branch, vector)
         return [identifier for identifier, _ in hits]
 
     def test_withdrawn_top_documents_leave_every_slot_to_eligible_ones(self):
@@ -894,9 +933,9 @@ class WithdrawnRecallTests(unittest.TestCase):
         area_client = self.area_client(unknown=20, inside=1)
         queries = ["rain", "rainfall", "降雨", "雨量"]
         elapsed = []
-        for client, expected_calls in (
-            (self.client(()), 8),
-            (area_client, 16),
+        for client, conditions, expected_calls in (
+            (self.client(()), {}, 8),
+            (area_client, {"place": "region:北部"}, 16),
         ):
             with patch.object(
                 client, "_search", side_effect=slow_search
@@ -906,7 +945,7 @@ class WithdrawnRecallTests(unittest.TestCase):
                     retrieve,
                     client,
                     queries,
-                    {},
+                    conditions,
                     [[0.1] * 768] * 4,
                     40,
                 )

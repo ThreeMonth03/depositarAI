@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import time
-from collections import OrderedDict
 from contextlib import AsyncExitStack
 from dataclasses import replace
 
@@ -18,9 +17,10 @@ from ..retrieval.schemas import (
     RetrievalResponse,
     RetrievalText,
 )
-from ..shared.admission import Busy, FairQueue, ScoreSession
+from ..shared.admission import Busy, FairQueue
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle
+from ..shared.session_cache import is_running
 from ..shared.stages import Action, record_planning, stage_status
 from . import catalog_answers, cues, scope
 from .calendar_cache import calendar_turn_cache
@@ -62,8 +62,6 @@ PLAIN_RESERVE_S = 10
 MIN_RETRY_S = 5
 # One short generation, usually 2-5 s; a slower one searches without it.
 TRANSLATION_DEADLINE_S = 15
-# Bound the number of session-owned translations in this process.
-TRANSLATION_CACHE_SIZE = 256
 _ACTIONS = {
     "clarify": Action.CLARIFY,
     "new_search": Action.NEW_SEARCH,
@@ -85,32 +83,6 @@ class ConversationEngine:
         # Admission keys with a plain search running: one each, so one
         # network or client cannot hold every plain search.
         self.plain_keys = set()
-        self.translations: OrderedDict[
-            tuple[str, str], tuple[tuple[str, ...], asyncio.TimerHandle]
-        ] = OrderedDict()
-
-    def forget_session_cache(self, session: ScoreSession):
-        """Clear the session's query data and fence in-flight writes."""
-        self.search.forget_scores(session)
-        for key in list(self.translations):
-            if key[0] == session.key:
-                self._discard_translation(key)
-
-    def _discard_translation(self, key):
-        entry = self.translations.pop(key, None)
-        if entry is not None:
-            entry[1].cancel()
-
-    def _remember_translation(self, key, value, session):
-        self._discard_translation(key)
-        loop = asyncio.get_running_loop()
-        timer = loop.call_later(
-            session.seconds_left(), self.translations.pop, key, None
-        )
-        self.translations[key] = value, timer
-        if len(self.translations) > TRANSLATION_CACHE_SIZE:
-            _, (_, evicted_timer) = self.translations.popitem(last=False)
-            evicted_timer.cancel()
 
     async def topic_forms(self, topic, call, request_id, session):
         """Return checked forms, reusing only this session's translations.
@@ -118,12 +90,13 @@ class ConversationEngine:
         A failed or late call leaves this turn to search with the original
         topic. Later turns can try again.
         """
-        key = None
-        if self.search._score_session_active(session):
-            key = session.key, topic.casefold()
-            if key in self.translations:
-                self.translations.move_to_end(key)
-                return self.translations[key][0]
+        key = session and (session.key, topic.casefold())
+        cache = self.search.session_cache
+        if (
+            is_running(session)
+            and (forms := cache.get("translation", key)) is not None
+        ):
+            return forms
         try:
             value = checked_forms(
                 topic,
@@ -138,8 +111,7 @@ class ConversationEngine:
                 type(error).__name__,
             )
             return ()
-        if key is not None and self.search._score_session_active(session):
-            self._remember_translation(key, value, session)
+        cache.put("translation", session, {key: value})
         return value
 
     async def catalog_values(self):

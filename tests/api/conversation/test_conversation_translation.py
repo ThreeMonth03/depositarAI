@@ -22,6 +22,7 @@ from search.api.shared.admission import (
     Busy,
 )
 from search.api.shared.backend import BackendFailure, BackendTimeout
+from search.api.shared.session_cache import SIZES
 from search.api.shared.stages import capture_stages
 from search.reranker.contract import rank_scores
 from tests.support.conversation_http import ConversationHTTPCase
@@ -234,22 +235,6 @@ class ChineseTopicTests(unittest.TestCase):
             self.assertEqual([], self.translated())
             self.assertEqual(translated_topic, chinese_form(result))
             self.assertEqual([translated_topic], self.ranked())
-
-    def test_reset_discards_only_that_sessions_translation(self):
-        for key in ("a", "b"):
-            self.use_session(key)
-            self.turn(query="coral reef survey data")
-        cleared = self.http.client.delete(
-            "/v1/session-scores", headers=self.http.headers
-        )
-        self.assertEqual(204, cleared.status_code)
-        self.use_session("a")
-        self.turn(query="coral reef survey data")
-        self.assertEqual([], self.translated())
-        for key in ("b", "c"):
-            self.use_session(key)
-            self.turn(query="coral reef survey data")
-            self.assertEqual(["coral reef survey"], self.translated())
 
     def test_expired_and_unscoped_turns_do_not_reuse_translations(self):
         now = wall_time()
@@ -481,7 +466,7 @@ class ChineseTopicTests(unittest.TestCase):
 
         self.backend.call = call
         translated = []
-        with patch("search.api.conversation.engine.TRANSLATION_CACHE_SIZE", 2):
+        with patch.dict(SIZES, translation=2):
             for topic in (
                 "coral reef",
                 "Coral  Reef",
@@ -502,7 +487,6 @@ class ChineseTopicTests(unittest.TestCase):
 
 def test_topic_translation_propagates_cancellation():
     engine = Mock()
-    engine.search._score_session_active.return_value = False
     call = AsyncMock(side_effect=asyncio.CancelledError)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(

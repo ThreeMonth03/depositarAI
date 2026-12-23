@@ -16,8 +16,8 @@ from search.catalog.codec import _json_wire_copy
 from search.operations.catalog import projection
 from search.operations.shared import private_io
 from search.planning import index_filters as filters
-from search.planning.conditions import classify
-from search.planning.predicates import project
+from search.planning.conditions import classify_parts
+from search.planning.predicates import combine, project
 from tests.metadata_sync.test_metadata_sync import dataset
 
 # The production catalog-staging probe imports fixtures from this module.
@@ -1158,7 +1158,8 @@ class DeclaredFormatBundleTests(unittest.TestCase):
                 [entry["declared"] for entry in metadata["resource_evidence"]],
                 [item["format"] for item in row["resources"]],
             )
-            labels[row["id"]] = classify(project(metadata), exclude_zip)
+            parts = classify_parts(project(metadata), exclude_zip)
+            labels[row["id"]] = combine(parts.values())
         self.assertEqual(
             list(labels.values()), ["match", "unknown", "unknown"]
         )

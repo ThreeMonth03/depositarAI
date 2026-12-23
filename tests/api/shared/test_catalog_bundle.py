@@ -40,7 +40,7 @@ from search.catalog.bundle import (
 from search.catalog.errors import BundleError
 from search.operations.shared.paths import repository_root
 from search.planning import index_filters
-from search.planning.conditions import classify
+from search.planning.conditions import classify_parts
 from search.planning.predicates import project
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
@@ -627,7 +627,9 @@ class CatalogBundleTests(unittest.TestCase):
                         "exclude": [],
                     }
                 }
-                self.assertEqual("unknown", classify(projected, chinese))
+                self.assertEqual(
+                    {"language": "unknown"}, classify_parts(projected, chinese)
+                )
 
     def test_resource_language_preserves_declared_or_confident_metadata(self):
         english = "These are the readings from each station in the survey."

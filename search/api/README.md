@@ -15,6 +15,7 @@ service-key authentication belongs to this private API.
 | [retrieval/pipeline.py](retrieval/pipeline.py) | Lexical and vector retrieval with the same index conditions, joined by reciprocal rank fusion |
 | [shared/schemas.py](shared/schemas.py) | Strict model base used by API contracts |
 | [shared/admission.py](shared/admission.py) | Bounded, per-client fair admission queue and immediate slots, without importing an engine |
+| [shared/session_cache.py](shared/session_cache.py) | Translations and scores that later turns of a conversation reuse, kept in memory at most until the conversation expires; a browser reset only makes them unreachable |
 | [shared/peers.py](shared/peers.py), [shared/model_transport.py](shared/model_transport.py) | Reviewed private peers and role-bound model requests |
 | [shared/](shared/config.py) | Runtime settings, service-key middleware, readiness and subprocess worker IO |
 | [worker.py](worker.py) | Bounded retrieval, scope-model, reranker and readiness operations |

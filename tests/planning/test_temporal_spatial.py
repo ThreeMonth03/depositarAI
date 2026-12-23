@@ -11,7 +11,6 @@ from unittest.mock import patch
 
 from search.catalog import geometry_limits, spatial
 from search.planning.conditions import (
-    classify,
     classify_parts,
     compile_filters,
 )
@@ -22,6 +21,7 @@ from search.planning.predicates import (
     validate_conditions,
 )
 from tests.support.dataset_fixtures import (
+    classify,
     condition_document,
     evidence_document,
     formats,

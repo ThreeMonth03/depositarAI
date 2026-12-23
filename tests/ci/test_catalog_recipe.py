@@ -143,8 +143,8 @@ def test_query_and_operator_comment_edits_keep_version(recipe_repo):
     dockerfile.write_bytes(b"# Editorial update\n" + dockerfile.read_bytes())
     _replace(
         root / "search/planning/conditions.py",
-        "partial_endpoints=True",
-        "partial_endpoints=False",
+        'return "absent" if meta["formats_complete"] else "unknown"',
+        'return "unknown"',
     )
     result = _check(root, base, _commit(root, "Query and editorial updates"))
     assert result.returncode == 0, result.stderr
