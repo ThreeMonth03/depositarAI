@@ -23,6 +23,7 @@ inputs:
   catalogBundle: test-catalog-bundle
   catalogSettings: test-catalog-settings
   catalogDictionary: test-catalog-dictionary
+  catalogDownload: test-catalog-cache
   catalogTLS: test-catalog-tls
   queryBinding: test-query-binding
   queryCredentials: test-query-credentials

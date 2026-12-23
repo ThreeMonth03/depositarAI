@@ -1,5 +1,6 @@
 """Offline cutover regressions for the daily k3s refresh."""
 
+import gzip
 import json
 import os
 import shutil
@@ -894,20 +895,34 @@ class RefreshTests(RefreshFixture):
         self.assertEqual(recorded, state_path.read_bytes())
         self.assertEqual(calls, (self.patches, self.probes))
 
+    def downloaded(self):
+        """Return the datasets of the file that visitors can download."""
+        path = refresh.k3s_refresh_export.offered(self.root)
+        self.assertEqual(
+            {path.name, "made-from"},
+            {row.name for row in path.parent.iterdir()},
+        )
+        self.assertFalse((self.root / "catalog.sqlite").exists())
+        with (
+            closing(sqlite3.connect(":memory:")) as file,
+            gzip.open(path) as packed,
+        ):
+            file.deserialize(packed.read())
+            return {row for (row,) in file.execute("SELECT id FROM datasets")}
+
     def test_success_writes_the_routed_catalog_for_download(self):
         self.set_window()
         code, result = self.run_cli()
         self.assertEqual((0, "refreshed"), (code, result["status"]))
-        with closing(sqlite3.connect(self.root / "catalog.sqlite")) as file:
-            [(count,)] = file.execute("SELECT count(*) FROM datasets")
-        self.assertEqual(self.state()["active"]["documents"], count)
+        count = self.state()["active"]["documents"]
+        self.assertEqual(count, len(self.downloaded()))
 
     def test_a_dataset_withdrawn_by_hand_stays_out_of_the_file(self):
         withdrawn = self.rows[0]["id"]
-        path = self.root / "catalog.sqlite"
         self.set_window()
         self.run_cli()
-        self.assertIn(withdrawn.encode(), path.read_bytes())
+        before = self.downloaded()
+        self.assertIn(withdrawn, before)
 
         self.withdrawn[withdrawn] = {
             "evidence": "manual",
@@ -916,26 +931,66 @@ class RefreshTests(RefreshFixture):
         self.set_window(day=16)
         _, result = self.run_cli()
         self.assertEqual("unchanged", result["status"])
-        with closing(sqlite3.connect(path)) as file:
-            [(count,)] = file.execute("SELECT count(*) FROM datasets")
-        self.assertEqual(self.state()["active"]["documents"] - 1, count)
-        self.assertNotIn(withdrawn.encode(), path.read_bytes())
+        self.assertEqual(before - {withdrawn}, self.downloaded())
+
+    def test_the_hourly_check_replaces_only_an_outdated_file(self):
+        module = refresh.k3s_refresh_export
+        self.set_window()
+        self.run_cli()
+        config, file = self.root / "config.json", module.offered(self.root)
+
+        def replaced():
+            before = file.stat().st_ino, file.stat().st_mtime_ns
+            module.replace_outdated(config)
+            return before != (file.stat().st_ino, file.stat().st_mtime_ns)
+
+        self.assertFalse(replaced())
+        # An older release changed the list and knew nothing of the file.
+        withdrawn = self.rows[0]["id"]
+        self.withdrawn[withdrawn] = {
+            "evidence": "manual",
+            "observed_at": "2026-07-01T00:00:00Z",
+        }
+        self.assertTrue(replaced())
+        self.assertNotIn(withdrawn, self.downloaded())
+        self.assertFalse(replaced())
+        # A refresh switched the catalog and stopped before it wrote the file.
+        self.extent(EXTENT_A)
+        self.assertEqual("refreshed", self.run_window(day=16)["status"])
+        self.assertTrue(replaced())
+        self.assertFalse(replaced())
+        # It stopped between the switch and the record of it.
+        state = self.state()
+        state["pending"] = state["active"]
+        (self.root / refresh.STATE).write_text(json.dumps(state))
+        with redirect_stderr(StringIO()) as stderr:
+            module.replace_outdated(config)
+        self.assertFalse(file.exists())
+        self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
 
     def test_a_late_refresh_leaves_no_time_for_the_file(self):
         module = refresh.k3s_refresh_export
+        config = self.root / "config"
+        config.write_text(json.dumps({"root": str(self.root)}))
+        older = module.offered(self.root)
+        older.parent.mkdir(parents=True)
+        older.touch()
         self.wall = datetime(2026, 12, 15, 20, 44, tzinfo=timezone.utc)
         with (
             patch.object(module, "_write") as write_file,
             redirect_stderr(StringIO()) as stderr,
         ):
-            module.write(self.root, {"status": "refreshed"})
-            self.wall -= timedelta(seconds=1)
+            module.write(config, {"status": "refreshed"})
             write_file.assert_not_called()
-            (self.root / "config").write_text("{}")
-            module.write(self.root / "config", {"status": "refreshed"})
-        write_file.assert_called_once_with({})
+            self.assertFalse(older.exists())
+            self.wall -= timedelta(seconds=1)
+            module.write(config, {"status": "refreshed"})
+            self.wall += timedelta(hours=1)
+            module.replace_outdated(config)
+        self.assertEqual(2, write_file.call_count)
         self.assertEqual(
-            "k3s_refresh_catalog_file_skipped too_late\n", stderr.getvalue()
+            "k3s_refresh_catalog_file_failed TimeoutError\n",
+            stderr.getvalue(),
         )
 
     def test_an_unreadable_withdrawal_list_writes_no_file(self):
@@ -944,7 +999,8 @@ class RefreshTests(RefreshFixture):
         with redirect_stderr(StringIO()) as stderr:
             code, result = self.run_cli()
         self.assertEqual((0, "refreshed"), (code, result["status"]))
-        self.assertFalse((self.root / "catalog.sqlite").exists())
+        offered = refresh.k3s_refresh_export.offered(self.root)
+        self.assertFalse(offered.exists())
         self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
 
     def test_a_failed_catalog_file_keeps_the_refresh_result(self):

@@ -2423,13 +2423,30 @@ visibility timer during rollback and keep the ConfigMap mounted.
 來源資料在 catalog 重建並切換後可供查詢。請參考 [k3s refresh 排程](#k3s-refresh-retention)。
 
 After a refresh with the result `refreshed` or `unchanged`, the catalog is also
-written to `catalog.sqlite` in the refresh root, for people who query it with
-their own tools or with the skill in `skills/ckan-catalog`. This comes last. If
-it fails, the log has `k3s_refresh_catalog_file_failed`, the older file stays,
-and the refresh still counts as successful. From 20:44 UTC on, it is skipped
-with `k3s_refresh_catalog_file_skipped`, because systemd would soon stop the
-refresh. It leaves out datasets that are on the withdrawal list, and writes no
-new file if it can't read that list.
+written to `cache/download/catalog.sqlite.gz` in the refresh root. The website
+offers it as `/catalog.sqlite.gz`, for people who query it with their own tools
+or with the skill in `skills/ckan-catalog`. The file leaves out datasets that
+are on the withdrawal list. When that list changes, the visibility command
+deletes the file before it stores the new list, and then writes a new file.
+
+Writing it comes last, so the refresh still counts as successful if it fails.
+The log then has `k3s_refresh_catalog_file_failed`. With `TimeoutError`, it was
+20:44 UTC or later, and systemd would soon have stopped the refresh. After a
+failure there is no file, and the address answers 404.
+
+`cache/download/made-from` records the catalog and the withdrawal list that the
+file was made from. The hourly visibility check compares this with the present
+state, and writes the file again if it is missing or doesn't fit. If the check
+can't read the present state, it deletes the file.
+
+`web-nginx` mounts only the folder `cache/download`, because the rest of the
+cache names contact persons. Set the volume once, in `ARGS` of a
+[release](#k3s-release-transaction). `CACHE_CLAIM` is the `cache_claim` of the
+refresh settings. The release creates the folder.
+
+```sh
+make release ARGS="$SITE --set-string inputs.catalogDownload=$CACHE_CLAIM"
+```
 
 The file has what the site publishes, and what the refresh read from CSV and
 PDF files. Contact persons, e-mail addresses and the phone numbers that the
@@ -3090,7 +3107,7 @@ PYTHON
 | 防爬入口 | 403 | `challenge_required` | `verification_path: "/verify"` |
 | 防爬入口 | 404 | `not_found` | 無 |
 | 防爬入口、origin、VM | 421 | `misdirected_request` | 無 |
-| 防爬入口 | 429 | `rate_limited` | `retry_after_seconds: 5`，與 `Retry-After: 5` 相同 |
+| 防爬入口 | 429 | `rate_limited` | `retry_after_seconds: 5`（`/catalog.sqlite.gz` 為 `30`），與 `Retry-After` 相同 |
 | 防爬入口 | 503 | `service_unavailable` | 無 |
 | 防爬入口維護模式的 API | 503 | `public_entry_maintenance` | 無 |
 | origin | 403 | `forbidden` | 無 |
@@ -3134,6 +3151,7 @@ origin 或中斷測試連線。以 `Accept: text/html` 請求首頁，核對 502
 | 主機 origin TCP 監聽 | 全站 48 條、待接受佇列 64 | origin 在交握前計入總額度。直連時 TCP peer 是主機實際看到的 VM 出站位址，SSH 反向轉送時是主機 loopback 經專用 bridge 的閘道位址。VM 依實際訪客位址執行每來源額度，origin 對轉送連線適用總量與單連線時限。 |
 | 防爬 HTTP 入口 | 每來源 12 條、全站 16 條 | 讓共用來源的 12 條並行請求可進入既有請求與訪客配額檢查。全站上限為 BFF 32 條併發預算的一半，保留空間給私有流量。共用的 AI 排程仍依各自的准入規則運作。 |
 | 防爬 HTTP 入口的網頁檔案 | 每來源每秒 20 個請求，突發額度 120 個；全站每秒 50 個，突發額度 120 個；全站同時 12 個 | 額度與搜尋分開，APISIX 的每來源額度相同。兩類請求合計最多占用 BFF 32 條併發預算中的 28 條。 |
+| 防爬 HTTP 入口的整份目錄（`/catalog.sqlite.gz`） | 每來源每分鐘 2 個請求，突發額度 2 個；同時下載每來源 1 個、全站 4 個 | 檔案約 17 MB，額度與搜尋分開。突發額度讓中斷的下載能立刻重來。這個網址在每一層的回應寫入閒置上限都是 60 秒，慢速連線也能下載完。 |
 | HTTP 標頭 | 一般緩衝 1 KiB、兩塊各 8 KiB 的大緩衝 | TLS 代理、防爬代理、APISIX 與網站 Nginx 明確使用相同的解析緩衝。每個欄位須放進一塊緩衝，通行證與訪客 cookie 可以同時放進普通的 Cookie 標頭。 |
 | TLS 交握與 HTTP 標頭 | VM 第一跳 10 秒、主機 origin 5 秒 | 使用 Nginx 的 HTTP TLS 與讀標頭計時器。 |
 | 內容讀寫 | 4 KiB 請求本文。VM 本文讀取閒置 10 秒，origin 本文讀取閒置 5 秒，兩者回應寫入閒置 5 秒 | BFF 另有 JSON 請求本文的 5 秒整體時限。 |

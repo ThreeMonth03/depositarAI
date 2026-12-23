@@ -179,6 +179,8 @@ web-nginx:
   args: [-c, /etc/nginx/k3s/active.conf, -g, daemon off;]
   exec: [wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/healthz']
   mounts:
+    # Only this folder of the catalog cache. The rest names contact persons.
+    catalogDownload: {download: /download}
     gatewaySettings: /etc/nginx/k3s
     gatewayTLS:
       ca.pem: /run/secrets/local-tls/ca.pem

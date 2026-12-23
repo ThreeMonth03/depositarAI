@@ -8,9 +8,14 @@ test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
 const pages = {
   "/help": {
-    "zh-TW": ["提問與結果", "條件與格式", "使用限制"],
-    en: ["Questions and results", "Filters and formats", "Search limits"],
-    sections: [["usage"], ["conditions"], ["limits"]],
+    "zh-TW": ["提問與結果", "條件與格式", "使用限制", "整份目錄"],
+    en: [
+      "Questions and results",
+      "Filters and formats",
+      "Search limits",
+      "Full catalog",
+    ],
+    sections: [["usage"], ["conditions"], ["limits"], ["catalog"]],
   },
   "/privacy": {
     "zh-TW": [

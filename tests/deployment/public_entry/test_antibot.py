@@ -238,6 +238,15 @@ class AntibotTests(unittest.TestCase):
         self.assertIn("large_client_header_buffers 2 8k;", nginx)
         self.assertIn("proxy_read_timeout 130s;", nginx)
 
+    def test_the_catalog_file_has_limits_of_its_own(self):
+        nginx = self.plan()["assets"]["antibot-nginx.conf"]
+        self.assertIn("zone=catalog_ip:1m rate=2r/m;", nginx)
+        block = nginx.split("location = /catalog.sqlite.gz {", 1)[1]
+        block = block.split("\n        }", 1)[0]
+        self.assertIn("limit_req zone=catalog_ip burst=2 nodelay;", block)
+        self.assertIn("limit_conn catalog_downloads_ip 1;", block)
+        self.assertIn("limit_conn catalog_downloads 4;", block)
+
     def test_only_verified_challenges_reach_the_gateway(self):
         nginx = self.plan()["assets"]["antibot-nginx.conf"]
         # Every proxied request names a challenge, empty unless a check

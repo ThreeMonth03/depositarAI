@@ -7,7 +7,7 @@ import type {
 } from "../src/generated/public-types";
 import { anonymousAccess, privateAccess } from "./access-fixture";
 
-const chapters = ["提問與結果", "條件與格式", "使用限制"];
+const chapters = ["提問與結果", "條件與格式", "使用限制", "整份目錄"];
 const allowance = "訪客每 2 小時最多可搜尋 173 次。";
 const accessWithAllowance = {
   ...anonymousAccess,
@@ -131,6 +131,26 @@ test("direct help navigation serves the app while unknown and hidden routes stay
   await page.getByRole("link", { name: "返回搜尋" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("textbox", { name: "搜尋或追問" })).toBeEnabled();
+});
+
+test("the help page leads to the catalog file and to its instructions", async ({
+  page,
+}) => {
+  await page.route("**/api/access", (route) =>
+    route.fulfill({ json: privateAccess }),
+  );
+  await page.goto("/help#catalog");
+  const catalog = page.getByRole("region", { name: "整份目錄" });
+  await expect(
+    catalog.getByRole("link", { name: "下載目錄（SQLite）" }),
+  ).toHaveAttribute("href", "/catalog.sqlite.gz");
+  await expect(
+    catalog.getByRole("link", { name: "給 AI 工具的說明" }),
+  ).toHaveAttribute("href", /\/skills\/ckan-catalog\/SKILL\.md$/);
+  await page.screenshot({
+    path: "test-results/ui-preview/help-catalog.png",
+    fullPage: true,
+  });
 });
 
 test("help chapters and the expanded record panel keep Chinese text together", async ({

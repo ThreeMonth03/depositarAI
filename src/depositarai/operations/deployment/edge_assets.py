@@ -321,6 +321,7 @@ def render_policy_routes(
     route("public-robots", "/robots.txt", ["GET", "HEAD"])
     route("public-security", "/.well-known/security.txt", ["GET", "HEAD"])
     route("public-social-preview", "/social-preview.png", ["GET", "HEAD"])
+    route("public-catalog", "/catalog.sqlite.gz", ["GET", "HEAD"])
     route("public-health", "/healthz", ["GET"])
     route("access", "/api/access", ["GET"], api=True, authenticated=True)
     route(
@@ -462,10 +463,18 @@ server {{
         proxy_read_timeout 130s;
         proxy_buffering off;
         proxy_pass http://127.0.0.1:9080;
+        location = /catalog.sqlite.gz {{
+            send_timeout 60s;
+            proxy_pass http://127.0.0.1:9080;
+        }}
     }}
 }}
 """
+    # APISIX has one location for all routes. It answers only the server above,
+    # which still ends a stalled answer after five seconds, except for the
+    # catalog file.
     nginx["http_server_location_configuration_snippet"] = f"""
+send_timeout 60s;
 proxy_ssl_certificate {mount}/public-entry.pem;
 proxy_ssl_certificate_key {mount}/public-entry.key;
 proxy_ssl_trusted_certificate {mount}/ca.pem;
@@ -514,7 +523,9 @@ def render_apisix_config(
                 "proxy_temp_path /tmp/proxy;\n"
                 "fastcgi_temp_path /tmp/fastcgi;\n"
                 "uwsgi_temp_path /tmp/uwsgi;\n"
-                "scgi_temp_path /tmp/scgi;" + APISIX_AUDIT_HTTP
+                "scgi_temp_path /tmp/scgi;\n"
+                # A large answer for a slow visitor would fill /tmp.
+                "proxy_max_temp_file_size 0;" + APISIX_AUDIT_HTTP
             ),
             "http_server_configuration_snippet": APISIX_AUDIT_SERVER,
             "envs": [

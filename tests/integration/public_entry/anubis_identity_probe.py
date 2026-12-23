@@ -500,6 +500,28 @@ def _office_social_preview_and_not_found():
         assert b"Back to depositar AI" in _read_document(missing)
 
 
+def _office_catalog_file():
+    path = "/catalog.sqlite.gz"
+    with _request("GET", path) as response:
+        assert response.status == 200
+        assert response.headers.get_content_type() == "application/gzip"
+        assert "Content-Encoding" not in response.headers
+        assert_response_policy(response.headers, hsts=True)
+        assert not _response_cookies(response)
+        etag = response.headers["ETag"]
+        body = response.read()
+        assert len(body) == int(response.headers["Content-Length"])
+    rest = {"Range": "bytes=1000-", "If-Range": etag}
+    with _request("GET", path, extra=rest) as response:
+        assert response.status == 206
+        assert response.read() == body[1000:]
+    with _request("GET", path, extra={"If-None-Match": etag}) as response:
+        assert response.status == 304
+    with _request("GET", path) as response:
+        error = {"code": "rate_limited", "retry_after_seconds": 30}
+        assert_local_error(response, 429, error, hsts=True)
+
+
 def _office_policy():
     with _request("GET", "/") as home:
         assert home.status == 200
@@ -513,6 +535,7 @@ def _office_policy():
         _assert_asset_policy(asset.decode())
     _office_discovery_files()
     _office_social_preview_and_not_found()
+    _office_catalog_file()
     with _request("GET", "/verify") as challenge:
         assert challenge.status == 403
         assert challenge.headers.get_content_type() == "text/html"

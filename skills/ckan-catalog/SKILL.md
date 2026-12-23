@@ -8,11 +8,20 @@ description: Find, compare and count the public datasets of a CKAN site, such as
 The whole public catalog of a site is in one file, `catalog.sqlite`. Query it
 with SQL. You don't need the site's search.
 
-If the file is missing, ask the person for it. Don't collect the records from
-the site yourself: many CKAN sites ask programs to stay away from `/api/`.
+If the file is missing, download `/catalog.sqlite.gz` from the depositar AI
+site and unpack it. The tab "Full catalog" of the site's help page links to it.
+If you don't know the address of the site, ask the person. For another CKAN
+site, ask for the file. Don't collect the records from a CKAN site yourself:
+many of them ask programs to stay away from `/api/`.
+
+The site allows one download at a time. If it breaks off, start again from the
+beginning, because there can be a new file by then. After an error 429, wait as
+long as `Retry-After` says.
 
 `SELECT * FROM site` shows the site and when the file was made. Name that date
-in your answer. A dataset can have changed or gone since then.
+in your answer. A dataset can have changed or gone since then. There is a new
+file every day. To see whether yours is still current, look at that date, or
+send the `ETag` of your download as `If-None-Match`.
 
 ## Tables
 

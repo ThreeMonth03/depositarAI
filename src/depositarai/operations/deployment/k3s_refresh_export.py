@@ -1,5 +1,8 @@
-"""Write the routed catalog as one SQLite file for people to download."""
+"""Write the routed catalog as one compressed SQLite file for download."""
 
+import gzip
+import hashlib
+import shutil
 import sys
 import time
 from datetime import datetime, timezone
@@ -11,42 +14,96 @@ from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME
 from depositarai.serialization import strict_json
 
 # A refresh starts at 19:30 UTC at the earliest, and systemd stops it after 76
-# minutes. The file takes seconds, so two minutes are plenty.
+# minutes. The file takes less than a minute, so two minutes are plenty.
 LATEST_START = "20:44"
+
+
+def offered(root):
+    """Name the file for download.
+
+    The gateway of the website sees its folder and nothing else of the cache,
+    because the catalog beside it names contact persons.
+    """
+    return Path(root) / "cache/download/catalog.sqlite.gz"
 
 
 def write(config, result):
     """Replace the file after a refresh, also if the catalog is unchanged.
 
     The withdrawal list can have changed nevertheless. The result is recorded
-    and printed before this. A failure only leaves the older file in place.
+    and printed before this.
     """
-    if result["status"] not in {"refreshed", "unchanged"}:
-        return
-    if datetime.now(timezone.utc).strftime("%H:%M") >= LATEST_START:
-        print("k3s_refresh_catalog_file_skipped too_late", file=sys.stderr)
-        return
+    if result["status"] in {"refreshed", "unchanged"}:
+        _attempt(config, LATEST_START)
+
+
+def replace_outdated(config):
+    """Write the file if it is missing or doesn't fit the present state.
+
+    That is the routed catalog and its withdrawal list. They can change
+    without a new file, for example by a crash or an older release.
+    """
+    _attempt(config, "24:00", keep_current=True)
+
+
+def _attempt(config, latest_start, *, keep_current=False):
+    config = strict_json(config.read_bytes())
     try:
-        _write(strict_json(config.read_bytes()))
+        if datetime.now(timezone.utc).strftime("%H:%M") >= latest_start:
+            raise TimeoutError
+        _write(config, keep_current=keep_current)
     except Exception as error:  # noqa: BLE001
+        # An older file can have datasets that the source has deleted since.
+        # The hourly visibility check writes a new one.
+        offered(config["root"]).unlink(missing_ok=True)
         detail = type(error).__name__
         print(f"k3s_refresh_catalog_file_failed {detail}", file=sys.stderr)
 
 
-def _write(config):
+def _write(config, *, keep_current):
     # Both modules need the refresh, which imports this one.
     from depositarai.operations.deployment import k3s_refresh, k3s_visibility
 
     root = Path(config["root"])
+    target, plain = offered(root), root / "catalog.sqlite"
+    record = target.with_name("made-from")
+    # A withdrawal waits for the lock, so this can't bring back its dataset.
     with private_io.locked_directory(root) as fd:
         cluster = k3s_refresh.Cluster(config, time.monotonic() + 60)
         active, name = k3s_visibility.routed_inputs(cluster, config, fd)
         listed = cluster.get("configmap", name)["data"][eligibility.FILE_NAME]
-    withdrawn = eligibility.parse(listed.encode("ascii")).ids
-    bundle = Path(active["bundle_path"])
-    records = export.read_records(bundle / "source.jsonl.gz")
-    export.export(
-        (item for item in records if item["id"].lower() not in withdrawn),
-        root / "catalog.sqlite",
-        contents=export.read_contents(bundle / RESOURCE_CONTEXT_NAME),
-    )
+        withdrawn = eligibility.parse(listed.encode("ascii")).ids
+        digest = hashlib.sha256(listed.encode("ascii")).hexdigest()
+        made_from = f"{active['bundle_id']} {digest}\n".encode("ascii")
+        if keep_current:
+            files = target.exists() and record.exists()
+            if files and record.read_bytes() == made_from:
+                return
+            target.unlink(missing_ok=True)
+        bundle = Path(active["bundle_path"])
+        records = export.read_records(bundle / "source.jsonl.gz")
+        try:
+            export.export(
+                (r for r in records if r["id"].lower() not in withdrawn),
+                plain,
+                contents=export.read_contents(bundle / RESOURCE_CONTEXT_NAME),
+            )
+            part = _compress(plain, target)
+        finally:
+            plain.unlink(missing_ok=True)
+        # In this order, a crash never leaves a file with a wrong record.
+        target.unlink(missing_ok=True)
+        record.write_bytes(made_from)
+        part.replace(target)
+
+
+def _compress(plain, target):
+    target.parent.mkdir(mode=0o700, exist_ok=True)
+    part = target.with_suffix(".part")
+    with (
+        plain.open("rb") as source,
+        part.open("wb") as output,
+        gzip.GzipFile(plain.name, "wb", 6, output) as packed,
+    ):
+        shutil.copyfileobj(source, packed, 1 << 20)
+    return part

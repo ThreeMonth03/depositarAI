@@ -10,7 +10,10 @@ from pathlib import Path
 from depositarai import eligibility, private_io
 from depositarai.catalog.bundle import CatalogBundle
 from depositarai.operations import withdrawals
-from depositarai.operations.deployment import k3s_refresh
+from depositarai.operations.deployment import (
+    k3s_refresh,
+    k3s_refresh_export,
+)
 from depositarai.operations.metadata_sync import visibility
 from depositarai.serialization import strict_json
 
@@ -171,6 +174,9 @@ def run(config, command, dataset_id=None):
         status, datasets, checked_at = plan_changes(
             command, catalog, previous, dataset_id, cluster.deadline - 10
         )
+        if datasets != previous.datasets:
+            # A withdrawn dataset must not stay in the file for download.
+            k3s_refresh_export.offered(config["root"]).unlink(missing_ok=True)
         return {
             "status": status,
             "eligibility": publish(
@@ -213,4 +219,6 @@ def main():
         + json.dumps(report),
         file=sys.stderr if failed else sys.stdout,
     )
+    if report["status"] != "skipped":
+        k3s_refresh_export.replace_outdated(args.config)
     return int(failed)

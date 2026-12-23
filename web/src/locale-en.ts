@@ -530,7 +530,34 @@ const en: Messages = {
         },
       ],
     },
+    catalog: {
+      label: "Full catalog",
+      topics: [
+        {
+          heading: "Use your own AI tool",
+          text: [
+            "Download the full catalog of public datasets on depositar, then search, compare and count them with Claude Code or Codex. Just give it the two links below.",
+          ],
+        },
+        {
+          heading: "What’s in the file",
+          text: [
+            "For each dataset, the catalog has the title, description, publisher and list of files. It also has the column names of some CSV files and the beginning of some PDFs. The data files themselves aren’t included.",
+            "The catalog is updated every day. The download is about 17 MB.",
+          ],
+        },
+        {
+          heading: "Names and corrections",
+          text: [
+            "Contact persons, email addresses and the phone numbers we recognize are removed. Names in descriptions and documents stay, because authors are part of the data.",
+            "To correct or remove something, contact the publisher of the dataset. The catalog picks up the change with its next update.",
+          ],
+        },
+      ],
+    },
   },
+  catalogFile: "Download the catalog (SQLite)",
+  catalogSkill: "Instructions for AI tools",
   helpClock: (clock: string) => `This search uses ${clock} as today’s date.`,
   privacyTitle: "Data and privacy",
   guestAllowance: (turns: number, seconds: number) =>

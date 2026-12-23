@@ -468,7 +468,34 @@ const zhTW = {
         },
       ],
     },
+    catalog: {
+      label: "整份目錄",
+      topics: [
+        {
+          heading: "用自己的 AI 工具",
+          text: [
+            "你可以下載 depositar 公開資料集的整份目錄，再用 Claude Code 或 Codex 查詢、比較和統計。把下面兩個連結交給它就行。",
+          ],
+        },
+        {
+          heading: "檔案內容",
+          text: [
+            "目錄包含每個資料集的標題、說明、發布者和檔案清單，還有部分 CSV 的欄位名稱和 PDF 開頭的文字。資料檔本身不在裡面。",
+            "目錄每天更新，壓縮後約 17 MB。",
+          ],
+        },
+        {
+          heading: "姓名與更正",
+          text: [
+            "聯絡人、電子郵件和認得出來的電話號碼都已移除。說明和文件裡的姓名會保留，因為作者也是資料的一部分。",
+            "要更正或移除內容，請聯絡該資料集的發布者。depositar 上改好之後，目錄會在下次更新時跟著改。",
+          ],
+        },
+      ],
+    },
   },
+  catalogFile: "下載目錄（SQLite）",
+  catalogSkill: "給 AI 工具的說明",
   helpClock: (clock: string) => `這次搜尋把 ${clock} 當作今天。`,
   privacyTitle: "資料與隱私",
   guestAllowance: (turns: number, seconds: number) =>

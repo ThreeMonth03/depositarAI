@@ -10,7 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from depositarai import private_io
-from depositarai.operations.deployment import k3s_release_units
+from depositarai.operations.deployment import (
+    k3s_refresh_export,
+    k3s_release_units,
+)
 from depositarai.operations.deployment.k3s_capacity import (
     evaluate_capacity,
     replica_set_owners,
@@ -739,6 +742,9 @@ def _apply_release(name, namespace, refresh_root, path, options):
         try:
             with as_owner(root):
                 active = _active_record(read_record(fd))
+                # The website can't start without the folder that it mounts.
+                download = k3s_refresh_export.offered(root).parent
+                download.mkdir(mode=0o700, exist_ok=True)
             target = _binding_target(active)
             transaction = Release(
                 name, namespace, active["slot"], active["manifest"], root
