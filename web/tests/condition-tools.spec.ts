@@ -58,11 +58,11 @@ async function apply(page: Page) {
   return turn(page, () => submit.press("Enter"));
 }
 
-async function setYears(page: Page, year: string) {
+async function setYears(page: Page, first: string, last = first) {
   const start = toolbar(page).getByLabel("起始年份");
   const end = toolbar(page).getByLabel("結束年份");
-  await start.selectOption(year);
-  await end.selectOption(year);
+  await start.selectOption(first);
+  await end.selectOption(last);
   return apply(page);
 }
 
@@ -109,10 +109,10 @@ test("area preference stays removable without becoming a filter", async ({
   expectTime(third, "2090");
 });
 
-function expectTime(reply: Reply, year: string) {
+function expectTime(reply: Reply, first: string, last = first) {
   expect(reply.result.state.time).toEqual({
-    start: `${year}-01-01`,
-    end: `${year}-12-31`,
+    start: `${first}-01-01`,
+    end: `${last}-12-31`,
   });
   expect(reply.result.search?.applied_conditions?.time).toMatchObject({
     ...reply.result.state.time!,
@@ -133,6 +133,20 @@ const languageViewports = [
   { name: "desktop", width: 1440, height: 1000 },
   { name: "390px", width: 390, height: 844 },
 ];
+
+for (const { name, ...viewport } of languageViewports)
+  test(`the year fields accept years before 1900 on ${name}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await firstSearch(page);
+    await revealFilters(page);
+    await byName(page, "時間").click();
+    const years = toolbar(page).getByLabel("起始年份").locator("option");
+    await expect(years.last()).toHaveText("1600");
+    expectTime(await setYears(page, "1624", "1662"), "1624", "1662");
+    await expect(byName(page, "修改條件：1624～1662 年")).toBeVisible();
+  });
 
 for (const { name, width, height } of languageViewports) {
   test(`built language evidence reaches the condition chip and cards at ${name}`, async ({

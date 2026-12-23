@@ -66,6 +66,26 @@ def conditions(state):
 
 
 @pytest.mark.parametrize(
+    ("query", "time"),
+    [
+        ("1624 年的古地圖", "1624/1624"),
+        ("maps from 1624", "1624/1624"),
+        ("1624 到 1662 年的古地圖", "1624/1662"),
+        ("maps between 1624 and 1662", "1624/1662"),
+        ("1650 年以前的古地圖", "None/1650"),
+        ("maps before 1650", "None/1650"),
+        ("1870 年以後的古地圖", "1870/None"),
+        ("maps since 1870", "1870/None"),
+    ],
+)
+def test_a_period_before_1900_becomes_the_time_condition(query, time):
+    topic = "maps" if query.isascii() else "古地圖"
+    applied = run(query, ["include"], topic, "new_search")
+    assert conditions(applied.state) == {"time": time}
+    assert applied.notices == ()
+
+
+@pytest.mark.parametrize(
     ("query", "roles", "expected"),
     [
         ("2004到2009年", ["include"], {"time": "2004/2009"}),

@@ -233,6 +233,7 @@ class PublicReplyTests(unittest.TestCase):
         self.assert_public_turn(live)
         tools = live.json()["condition_tools"]
         self.assertEqual(4, tools["max_catalog_values"])
+        self.assertEqual((1600, 2100), (tools["min_year"], tools["max_year"]))
         stored = self.store.get(self.token).last_turn.result
         group = formats(["英文"])
         stored["state"]["language"] = {**group, "internal": "omit"}
@@ -371,7 +372,7 @@ class PublicReplyTests(unittest.TestCase):
         value = {
             "ids": {"time": "a" * 64, "revision": "internal"},
             "formats": ["CSV"],
-            "min_year": 1700,
+            "min_year": 1600,
             "max_year": 2100,
             "max_formats": 4,
         }
@@ -1002,7 +1003,7 @@ class WebHTTPTests(unittest.TestCase):
             self.assert_edit_error(add, "invalid_condition_edit", **fields)
         for value in (
             {"group": "time", "start_year": "2024", "end_year": 2024},
-            {"group": "time", "start_year": 1699, "end_year": None},
+            {"group": "time", "start_year": 1599, "end_year": None},
             {"group": "formats_exclude", "values": ["WEBP"]},
             {"group": "formats_exclude", "values": ["CSV"]},
             {"group": "extensions_exclude", "values": ["rar"]},

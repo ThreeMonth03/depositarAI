@@ -13,7 +13,9 @@ and [lunar text search](SEARCH_LUNAR_TEXT_SEARCH.md).
 |---|---|
 | `111 年的澎湖古蹟資料` (Penghu historic sites in year 111) | Read ROC year 111 as 2022, because the catalog covers 2022 and not the year 111 CE. Include a conversion notice. |
 | `民國 111 年` or `民國一百一十一年` (ROC year 111, in digits or Chinese numerals) | Add 1911 to get 2022 and include a conversion notice. |
-| `西元 111 年` (111 CE) | Leave the date filter unset and name the date in a notice. The filter starts at 1700. |
+| `西元 111 年` (111 CE) | Leave the date filter unset and name the date in a notice. The filter starts at 1600. |
+| `明治 28 年` (Meiji 28) | Convert it to 1895. Qing era names such as `光緒` (Guangxu) are not converted: a notice names the year. |
+| `1624 座橋` (1,624 bridges) | Read the number as a count, because `座` is a counting word. "Data on 1624 bridges" is a count as well, but "1624 maps" can be maps of 1624. |
 | `民國 113 年 2 月 29 日` (February 29, ROC year 113) | Validate the leap day and convert it to 2024-02-29. |
 | `民國 111 年 2 月 29 日` (February 29, ROC year 111) | Leave the date filter unset, because the date is invalid, and name it in a notice. Keep the previous conditions. |
 | `最近三年` (the past three years) | Apply the relative time rules. |

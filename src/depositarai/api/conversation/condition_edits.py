@@ -55,9 +55,9 @@ def removable_conditions(state: SearchState) -> list[ConditionGroup]:
     return groups
 
 
-# A message can set the same years. An earlier number is often an age, as in
-# 千年神木.
-MIN_CONDITION_YEAR = 1700
+# A message can set the same years. The catalog has old maps from 1623 on. An
+# earlier number is often an age or a count, as in 千年神木 and 1000 大企業.
+MIN_CONDITION_YEAR = 1600
 MAX_CONDITION_YEAR = 2100
 ConditionYear = Annotated[
     int, Field(ge=MIN_CONDITION_YEAR, le=MAX_CONDITION_YEAR)
