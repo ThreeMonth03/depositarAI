@@ -8,15 +8,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from search.api import worker
-from search.api.conversation.app import create_app
-from search.api.shared import catalog
-from search.api.shared.admission import Busy
-from search.api.shared.backend import BackendFailure
-from search.api.shared.config import Settings
-from search.api.shared.readiness import CACHE_SECONDS, BackendReadiness
-from search.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
-from search.reranker.contract import MODEL_REVISION
+from depositarai.api import worker
+from depositarai.api.conversation.app import create_app
+from depositarai.api.shared import catalog
+from depositarai.api.shared.admission import Busy
+from depositarai.api.shared.backend import BackendFailure
+from depositarai.api.shared.config import Settings
+from depositarai.api.shared.readiness import CACHE_SECONDS, BackendReadiness
+from depositarai.model_policy import PLANNER_MODEL, PLANNER_MODEL_DIGEST
+from depositarai.reranker.contract import MODEL_REVISION
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import KEY, formats, report
 from tests.support.language_fixture import language_bundle
@@ -87,7 +87,7 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.readiness.check())["ready"])
 
     async def test_overload_waits_briefly_then_does_not_run_backend(self):
-        with patch("search.api.shared.readiness.WAIT_SECONDS", 0.01):
+        with patch("depositarai.api.shared.readiness.WAIT_SECONDS", 0.01):
             async with self.readiness.slots.claim():
                 with self.assertRaises(Busy):
                     await self.readiness.check()
@@ -169,7 +169,7 @@ class ReadinessTests(unittest.IsolatedAsyncioTestCase):
                 cancelled.set()
 
         self.backend.call = slow
-        with patch("search.api.shared.readiness.BACKEND_SECONDS", 0.02):
+        with patch("depositarai.api.shared.readiness.BACKEND_SECONDS", 0.02):
             with self.assertRaisesRegex(BackendFailure, "deadline exceeded$"):
                 await self.readiness.check()
         self.assertTrue(cancelled.is_set())
@@ -189,14 +189,14 @@ class WorkerReadinessTests(unittest.TestCase):
         catalog.clear()
         self.addCleanup(catalog.clear)
         self.bundle = self.patch(
-            "search.api.shared.catalog.CatalogBundle.load"
+            "depositarai.api.shared.catalog.CatalogBundle.load"
         )
         self.bundle.return_value = SimpleNamespace(documents=[{}] * 5)
-        self.query = self.patch("search.api.retrieval.index.search")
+        self.query = self.patch("depositarai.api.retrieval.index.search")
         self.query.side_effect = lambda payload, _settings: report(
             payload["query"], count=1, conditions=payload["conditions"]
         )
-        self.models = self.patch("search.api.worker.ModelTransport")
+        self.models = self.patch("depositarai.api.worker.ModelTransport")
         self.models.return_value.send.return_value = SimpleNamespace(
             status=200,
             body=json.dumps(
@@ -216,9 +216,9 @@ class WorkerReadinessTests(unittest.TestCase):
                 }
             ).encode(),
         )
-        self.peer = self.patch("search.api.worker.service_address")
+        self.peer = self.patch("depositarai.api.worker.service_address")
         self.peer.return_value = "http://172.18.0.4:8001"
-        self.health = self.patch("search.api.worker.UrllibTransport")
+        self.health = self.patch("depositarai.api.worker.UrllibTransport")
         self.health.return_value.send.return_value = SimpleNamespace(
             status=200,
             url="http://172.18.0.4:8001/healthz",

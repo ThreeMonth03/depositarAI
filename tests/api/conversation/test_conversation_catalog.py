@@ -5,11 +5,11 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.api.conversation.wire_types import SearchState
-from search.api.retrieval.engine import RetrievalEngine
-from search.api.shared import catalog
-from search.api.shared.stages import STAGE_TRACE_HEADER
-from search.catalog.policy import CATALOG_FIELDS
+from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.shared import catalog
+from depositarai.api.shared.stages import STAGE_TRACE_HEADER
+from depositarai.catalog.policy import CATALOG_FIELDS
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import IDS, KEY, PLAN, REFUSAL_CALLS
 from tests.support.dataset_fixtures import formats as format_state
@@ -133,7 +133,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             dataset_id: {"publisher": ("Bay Lab",)} for dataset_id in IDS
         }
         with patch(
-            "search.api.shared.catalog.read_facet_metadata",
+            "depositarai.api.shared.catalog.read_facet_metadata",
             return_value=labels,
         ) as load:
             client = self.facet_test_client()
@@ -151,7 +151,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self,
     ):
         with patch(
-            "search.api.shared.catalog.read_facet_metadata",
+            "depositarai.api.shared.catalog.read_facet_metadata",
             side_effect=RuntimeError,
         ) as load:
             client = self.facet_test_client()
@@ -194,7 +194,9 @@ class ConversationHTTPTests(ConversationHTTPCase):
             )
 
         with (
-            patch("search.api.retrieval.engine.FACET_PRELOAD_SECONDS", 0.01),
+            patch(
+                "depositarai.api.retrieval.engine.FACET_PRELOAD_SECONDS", 0.01
+            ),
             patch.object(
                 catalog, "read_facet_metadata", side_effect=read_labels
             ),

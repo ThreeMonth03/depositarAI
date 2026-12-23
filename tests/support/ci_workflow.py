@@ -2,8 +2,8 @@
 
 from functools import cache
 
-from scripts.ci.ci_job import manifest
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
+from scripts.ci.runner.ci_job import manifest
 
 ROOT = repository_root()
 
@@ -20,7 +20,7 @@ def workflow_program(run: str, *, inline_script: bool = True) -> str:
         return run
     name = run.removeprefix(prefix)
     if name == '"$SUITE"':
-        return "bash scripts/ci/run-pytest.sh"
+        return "bash scripts/ci/runner/run-pytest.sh"
     command = jobs()[name]["command"]
     if inline_script and command.startswith("bash -e scripts/ci/"):
         return (ROOT / command.removeprefix("bash -e ")).read_text()

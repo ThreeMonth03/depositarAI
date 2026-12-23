@@ -3,13 +3,13 @@
 import copy
 import unittest
 
-from search.api.shared.stage_contract import (
+from depositarai.api.shared.stage_contract import (
     LegacyOverviewCandidate,
     OverviewCandidate,
     OverviewStage,
 )
-from search.api.shared.stages import legacy_safe_excerpt
-from search.trace.contract import TRACE_VERSION, validate_event
+from depositarai.api.shared.stages import legacy_safe_excerpt
+from depositarai.trace.contract import TRACE_VERSION, validate_event
 from tests.trace.fixtures import (
     event,
     event_v3,

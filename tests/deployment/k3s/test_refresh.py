@@ -19,11 +19,11 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from search.api.retrieval.index import load_binding
-from search.catalog import embedding
-from search.catalog.build import identity
-from search.catalog.bundle import CatalogBundle
-from search.operations.catalog import (
+from depositarai.api.retrieval.index import load_binding
+from depositarai.catalog import embedding
+from depositarai.catalog.build import identity
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.operations.catalog import (
     access,
     chunks,
     projection,
@@ -32,14 +32,14 @@ from search.operations.catalog import (
     vectors,
     writer,
 )
-from search.operations.catalog import policy as catalog_policy
-from search.operations.deployment import k3s_preflight
-from search.operations.deployment import k3s_refresh as refresh
-from search.operations.metadata import storage, sync
-from search.operations.shared import private_io
-from search.operations.shared.paths import repository_root
-from search.serialization import canonical_json
-from search.transport.http import HTTPResponse, UrllibTransport
+from depositarai.operations.catalog import policy as catalog_policy
+from depositarai.operations.deployment import k3s_preflight
+from depositarai.operations.deployment import k3s_refresh as refresh
+from depositarai.operations.metadata_sync import storage, sync
+from depositarai.operations.shared import private_io
+from depositarai.operations.shared.paths import repository_root
+from depositarai.serialization import canonical_json
+from depositarai.transport.http import HTTPResponse, UrllibTransport
 from tests.catalog.test_access import AccessClient
 from tests.catalog.test_existing_service import VECTOR, ShadowIndex
 from tests.metadata_sync.fixtures import keyset_page

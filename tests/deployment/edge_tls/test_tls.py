@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from search.operations.deployment import tls
+from depositarai.operations.deployment import tls
 
 
 class LocalTLSTests(unittest.TestCase):

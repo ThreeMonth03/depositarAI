@@ -8,10 +8,10 @@ from itertools import product
 
 import pytest
 
-from search.api.conversation.turn.apply import apply_roles
-from search.api.conversation.turn.mentions import read_mentions
-from search.api.conversation.turn.roles import allowed_roles
-from search.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.turn.apply import apply_roles
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.roles import allowed_roles
+from depositarai.api.conversation.wire_types import SearchState
 
 CLOCK = {
     "reference_time": "2025-06-18T09:00:00+08:00",

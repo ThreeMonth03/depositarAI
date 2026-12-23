@@ -9,14 +9,14 @@ from unittest.mock import patch
 
 import httpx
 
-from search.api.conversation import overview
-from search.api.conversation.app import create_app as create_api
-from search.api.conversation.overview.reply import _worker_payload
-from search.api.conversation.public_replies import OverviewRequest
-from search.api.shared.config import Settings
-from search.web.app import create_app
-from search.web.sessions import Sessions
-from search.web.upstream import Upstream
+from depositarai.api.conversation import overview
+from depositarai.api.conversation.app import create_app as create_api
+from depositarai.api.conversation.overview.reply import _worker_payload
+from depositarai.api.conversation.public_replies import OverviewRequest
+from depositarai.api.shared.config import Settings
+from depositarai.website_backend.app import create_app
+from depositarai.website_backend.sessions import Sessions
+from depositarai.website_backend.upstream import Upstream
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import IDS, KEY
 from tests.support.overview_fixtures import draft
@@ -114,7 +114,7 @@ class OverviewLanguageRoundTripTests(unittest.TestCase):
                     create_app(web, Upstream(web), Sessions())
                 ) as client,
                 patch(
-                    "search.web.upstream.httpx.AsyncClient",
+                    "depositarai.website_backend.upstream.httpx.AsyncClient",
                     side_effect=lambda **options: async_client(
                         transport=transport, **options
                     ),

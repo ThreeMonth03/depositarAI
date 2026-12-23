@@ -33,7 +33,7 @@ flowchart LR
 APISIX 採檔案設定的 standalone 模式，無需 etcd，停用 Admin API 與 control API。
 參考 [APISIX 部署模式](https://apisix.apache.org/docs/apisix/deployment-modes/)。
 採用版本與映像 digest 固定在
-[profile.py](../../search/operations/deployment/public_entry/profile.py)。
+[profile.py](../../src/depositarai/operations/deployment/public_entry/profile.py)。
 
 Redis 使用固定的 8.4.2 映像，選用其 AGPLv3 開源授權；Redis 8 同時提供其他授權
 選項，不能把每個 Redis 版本都當作同一授權。
@@ -94,7 +94,7 @@ turn 與 session 的視窗預設都是一小時，測試站的 turn 視窗設為
 入口先在 Redis 為每條規則各計一次（預留），才把請求轉給網站，所以同時湧入的請求不會超過
 剩餘額度。只有網站證明「這輪從未開始」的 `429 busy` 會退回該請求預留的那一次；完成、
 隊伍已滿時改做的一般搜尋（`degraded`）、失敗、逾時、輸入驗證錯誤、`session_busy`、版本衝突
-與其他回應都照常計數。建立 session 只在網站已沒有空位、回 `429 session_capacity` 時退回，其餘照常計數。[退回外掛](../../search/operations/deployment/public_entry/quota_refund.lua)
+與其他回應都照常計數。建立 session 只在網站已沒有空位、回 `429 session_capacity` 時退回，其餘照常計數。[退回外掛](../../src/depositarai/operations/deployment/public_entry/quota_refund.lua)
 的步驟如下：
 
 1. 入口為每個已計數的 turn 與 session 建立產生 128-bit 隨機 nonce，放在 `X-Depositar-Quota-Nonce`
@@ -313,7 +313,7 @@ IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-
 - `public_entry/quota_response.lua`：將確定的原生配額拒絕轉成前端錯誤碼。
 - `public_entry/quota_refund.lua`：只為網站證明未開始的 `busy` 退回同一請求預留的計數。
 - `public_entry/antibot.py` 與模板：防爬服務與外層代理設定。
-- `search/web/identity.py`／`sessions.py`：BFF 信任邊界、對話 owner 與 busy 證明；不維護另一份額度。
+- `src/depositarai/website_backend/identity.py`／`sessions.py`：BFF 信任邊界、對話 owner 與 busy 證明；不維護另一份額度。
 - `web/src/api/`／`web/src/search/session.ts`／`web/src/search-access.tsx`：型別化契約、身分切換與明確恢復操作。
 
 現有 CPU 測試可驗證真實 APISIX、Redis 與 Anubis；所有測試服務

@@ -2,8 +2,8 @@
 
 import json
 
-from search.operations.image_recipes import PYTHON_BASE
-from search.operations.shared.paths import repository_root
+from depositarai.operations.image_recipes import PYTHON_BASE
+from depositarai.operations.shared.paths import repository_root
 
 PROBE_IMAGE = "mirror.gcr.io/library/python@" + PYTHON_BASE.split("@", 1)[1]
 OLD_ANUBIS_IMAGE = (

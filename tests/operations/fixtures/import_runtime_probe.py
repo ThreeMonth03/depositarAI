@@ -2,16 +2,16 @@ import sys
 
 
 def main():
-    sys.path.insert(0, sys.argv[1])
-    from search.api.shared import peers
-    from search.operations.shared import runtime_probe
+    sys.path.insert(0, sys.argv[1] + "/src")
+    from depositarai.api.shared import peers
+    from depositarai.operations.shared import runtime_probe
 
     assert runtime_probe.service_address is peers.service_address
     for name in (
-        "search.api.worker",
-        "search.api.selector",
-        "search.api.shared.config",
-        "search.api.retrieval.fess",
+        "depositarai.api.worker",
+        "depositarai.api.selector",
+        "depositarai.api.shared.config",
+        "depositarai.api.retrieval.fess",
         "fastapi",
         "django",
         "rest_framework",

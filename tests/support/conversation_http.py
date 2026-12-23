@@ -7,13 +7,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from search.api.conversation.app import create_app
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.wire_types import TurnRequest
-from search.api.conversation.worker import plan as worker_plan
-from search.api.retrieval.schemas import FormatCondition
-from search.api.shared.config import Settings
-from search.planning.conditions import validate_conditions
+from depositarai.api.conversation.app import create_app
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.conversation.worker import plan as worker_plan
+from depositarai.api.retrieval.schemas import FormatCondition
+from depositarai.api.shared.config import Settings
+from depositarai.planning.conditions import validate_conditions
 from tests.support.asgi_client import ASGITestClient
 from tests.support.dataset_fixtures import (
     KEY,
@@ -91,7 +91,7 @@ class ConversationHTTPCase(unittest.TestCase):
         self.addCleanup(self.client.close)
         self.enterContext(
             patch(
-                "search.api.conversation.periods.sealed_bundle",
+                "depositarai.api.conversation.periods.sealed_bundle",
                 return_value=browse_bundle(),
             )
         )
@@ -116,8 +116,10 @@ class ConversationHTTPCase(unittest.TestCase):
 
         with (
             patch.object(self.backend, "call", worker_backend),
-            patch("search.api.conversation.worker.ModelTransport"),
-            patch("search.api.conversation.worker.LocalPlanner") as planner,
+            patch("depositarai.api.conversation.worker.ModelTransport"),
+            patch(
+                "depositarai.api.conversation.worker.LocalPlanner"
+            ) as planner,
         ):
             yield planner.return_value.generate
 

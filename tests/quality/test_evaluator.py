@@ -6,10 +6,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.api.conversation.calendar import calendar_text
-from search.operations.shared.paths import repository_root
-from search.quality import contract, evaluator
-from search.reranker.contract import (
+from depositarai.api.conversation.calendar import calendar_text
+from depositarai.operations.shared.paths import repository_root
+from depositarai.quality import contract, evaluator
+from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
     MODEL_SHA256,

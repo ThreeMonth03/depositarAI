@@ -4,9 +4,9 @@ import unittest
 
 import yaml
 
-from search.operations.deployment import redis_session_assets
-from search.operations.shared.paths import repository_root
-from search.web import session_limits
+from depositarai.operations.deployment import redis_session_assets
+from depositarai.operations.shared.paths import repository_root
+from depositarai.website_backend import session_limits
 
 
 class SessionStoreTests(unittest.TestCase):

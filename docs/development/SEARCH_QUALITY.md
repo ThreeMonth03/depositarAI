@@ -5,8 +5,8 @@
 日期與條件判定，不呼叫 HTTP、模型或 Docker，也不建立索引。適合在修改對話、
 metadata 或排序程式前，保存同一組查詢的可重跑基準。
 
-共用的計畫驗證、條件正規化與 digest 位於 `search.quality.contract`，
-回應核對位於 `search.quality.evaluator.evaluate`。CLI 只負責有界檔案讀取、
+共用的計畫驗證、條件正規化與 digest 位於 `depositarai.quality.contract`，
+回應核對位於 `depositarai.quality.evaluator.evaluate`。CLI 只負責有界檔案讀取、
 參數與 JSON／退出碼。
 
 ## 固定查詢集
@@ -186,7 +186,7 @@ catalog manifest 和 release ID／來源 revision。逐筆輸入保存 dataset I
 評測也用同一 sealed
 bundle 的文件重建 passage，核對各筆 SHA-256，並驗證模型、提示與 release 身分。
 通過時 `reranker_replay.status` 為 `available`。
-`search.reranker.contract.rebuild_replay()` 從證據及 bundle 重建評分配對和原始順序
+`depositarai.reranker.contract.rebuild_replay()` 從證據及 bundle 重建評分配對和原始順序
 的 `query`／`passages` 請求，可送給指定版本的 reranker。CPU 測試以假模型
 比對原始及重建請求。歷史紀錄只有查詢雜湊、缺少版本或批次、版本／雜湊不符，
 或容量不足而省略證據時，狀態為 `not_measured`，`missing` 列出缺項，

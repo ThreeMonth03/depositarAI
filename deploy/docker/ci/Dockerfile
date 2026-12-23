@@ -11,8 +11,8 @@ RUN --mount=type=bind,source=scripts/ci/install-os-packages.sh,target=/tmp/insta
     --mount=type=bind,source=scripts/ci/os-packages/noble.packages,target=/tmp/os-packages \
     sh /tmp/install-os-packages.sh /tmp/os-packages ci
 
-COPY scripts/ci/tools.env /tmp/ci-tools/tools.env
-COPY scripts/ci/install-*.sh /tmp/ci-tools/
+COPY scripts/ci/install/tools.env /tmp/ci-tools/tools.env
+COPY scripts/ci/install/install-*.sh /tmp/ci-tools/
 RUN bash -euo pipefail /tmp/ci-tools/install-ci-image-tools.sh \
     && docker compose version && docker buildx version && luacheck --version \
     && rm -rf /tmp/ci-tools

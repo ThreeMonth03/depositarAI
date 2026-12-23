@@ -10,14 +10,14 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from search.catalog.build import builder
-from search.catalog.bundle import CatalogBundle
-from search.catalog.codec import _json_wire_copy
-from search.operations.catalog import projection
-from search.operations.shared import private_io
-from search.planning import index_filters as filters
-from search.planning.conditions import classify_parts
-from search.planning.predicates import combine, project
+from depositarai.catalog.build import builder
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.codec import _json_wire_copy
+from depositarai.operations.catalog import projection
+from depositarai.operations.shared import private_io
+from depositarai.planning import index_filters as filters
+from depositarai.planning.conditions import classify_parts
+from depositarai.planning.predicates import combine, project
 from tests.metadata_sync.test_metadata_sync import dataset
 
 # The production catalog-staging probe imports fixtures from this module.

@@ -4,9 +4,9 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.api.retrieval import index
-from search.api.retrieval.query import condition_filter
-from search.planning import index_filters
+from depositarai.api.retrieval import index
+from depositarai.api.retrieval.query import condition_filter
+from depositarai.planning import index_filters
 from tests.support.sealed_catalog_fixture import (
     SealedCatalogFixture,
     _record,
@@ -90,6 +90,8 @@ def language_report(built, payload):
             index, "IndexClient", return_value=SimpleNamespace(by_id=by_id)
         ),
         patch.object(index, "sealed_bundle", return_value=bundle),
-        patch.dict(sys.modules, {"search.api.retrieval.pipeline": pipeline}),
+        patch.dict(
+            sys.modules, {"depositarai.api.retrieval.pipeline": pipeline}
+        ),
     ):
         return index.search(payload, settings)

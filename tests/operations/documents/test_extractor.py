@@ -12,7 +12,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import call, patch
 
-from search.operations.documents import controller, extractor
+from depositarai.operations.documents import controller, extractor
 
 IMAGE = {
     "image_id": "sha256:" + "b" * 64,
@@ -709,7 +709,7 @@ class BuildIdentityTests(unittest.TestCase):
 
     def test_shared_tool_installer_does_not_affect_extractor_identity(self):
         self.assertEqual(extractor._SOURCE_FILES, self.recipe_files)
-        shared = self.root / "scripts/ci/install-common.sh"
+        shared = self.root / "scripts/ci/install/install-common.sh"
         shared.parent.mkdir(parents=True, exist_ok=True)
         shared.write_text("# shared installer\n")
         shared.chmod(0o644)

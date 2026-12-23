@@ -9,22 +9,22 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
-from search.api.conversation import translation
-from search.api.conversation.engine import (
+from depositarai.api.conversation import translation
+from depositarai.api.conversation.engine import (
     TRANSLATION_DEADLINE_S,
     ConversationEngine,
 )
-from search.api.conversation.wire_types import SearchState
-from search.api.conversation.worker import ConversationBackend
-from search.api.shared.admission import (
+from depositarai.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.worker import ConversationBackend
+from depositarai.api.shared.admission import (
     SESSION_EXPIRY_HEADER,
     SESSION_HEADER,
     Busy,
 )
-from search.api.shared.backend import BackendFailure, BackendTimeout
-from search.api.shared.session_cache import SIZES
-from search.api.shared.stages import capture_stages
-from search.reranker.contract import rank_scores
+from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+from depositarai.api.shared.session_cache import SIZES
+from depositarai.api.shared.stages import capture_stages
+from depositarai.reranker.contract import rank_scores
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     IDS,
@@ -79,7 +79,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
                     self.assertEqual(503, self.send(query=query).status_code)
             with self.subTest(query=query, error="validation"):
                 with patch(
-                    "search.api.conversation.engine.checked_forms",
+                    "depositarai.api.conversation.engine.checked_forms",
                     side_effect=AttributeError("fixture programming error"),
                 ):
                     self.assertEqual(500, self.send(query=query).status_code)
@@ -241,7 +241,7 @@ class ChineseTopicTests(unittest.TestCase):
         expiry = int(now * 1000) + 60_000
         self.use_session("a", expiry=expiry)
         self.turn(query="coral reef survey data")
-        with patch("search.api.shared.admission.time") as clock:
+        with patch("depositarai.api.shared.admission.time") as clock:
             clock.time.return_value = now + 61
             self.turn(query="coral reef survey data")
         self.assertEqual(["coral reef survey"], self.translated())

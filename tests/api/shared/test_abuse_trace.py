@@ -25,17 +25,17 @@ from django.core.exceptions import BadRequest, PermissionDenied
 from django.http import Http404
 from uvicorn import Config, Server
 
-from search.api.conversation import app as conversation_api
-from search.api.conversation.public_replies import OverviewRequest
-from search.api.shared.admission import Busy
-from search.api.shared.config import Settings
-from search.http.abuse import (
+from depositarai.api.conversation import app as conversation_api
+from depositarai.api.conversation.public_replies import OverviewRequest
+from depositarai.api.shared.admission import Busy
+from depositarai.api.shared.config import Settings
+from depositarai.http_server.abuse import (
     SourcePseudonyms,
     adopt_authenticated_id,
     mark_event,
 )
-from search.web.app import create_app as website
-from search.web.sessions import SessionError, Sessions
+from depositarai.website_backend.app import create_app as website
+from depositarai.website_backend.sessions import SessionError, Sessions
 from tests.support.dataset_fixtures import IDS, KEY, ConversationFixture
 from tests.support.web_support import ORIGIN, SETTINGS
 
@@ -245,7 +245,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
         transport = httpx.ASGITransport(app=self.api)
         httpx_client = httpx.AsyncClient
         with patch(
-            "search.web.upstream.httpx.AsyncClient",
+            "depositarai.website_backend.upstream.httpx.AsyncClient",
             side_effect=lambda **options: httpx_client(
                 transport=transport, **options
             ),
@@ -375,9 +375,9 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             (
                 website(self.web_settings),
                 (
-                    "search.http.body.strict_json",
-                    "search.web.app.Sessions.create",
-                    "search.web.app.WebsiteView.finalize_response",
+                    "depositarai.http_server.body.strict_json",
+                    "depositarai.website_backend.app.Sessions.create",
+                    "depositarai.website_backend.app.WebsiteView.finalize_response",
                 ),
                 "/api/session",
                 self.edge_headers(),
@@ -385,9 +385,9 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             (
                 self.api,
                 (
-                    "search.http.body.strict_json",
-                    "search.api.conversation.app.Turn.run",
-                    "search.api.conversation.app.PrivateView.finalize_response",
+                    "depositarai.http_server.body.strict_json",
+                    "depositarai.api.conversation.app.Turn.run",
+                    "depositarai.api.conversation.app.PrivateView.finalize_response",
                 ),
                 "/v1/turn",
                 {"Authorization": "Bearer " + KEY, "X-Request-ID": VALID_ID},
@@ -613,7 +613,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(self.backend, "call", hold_scope),
-            self.assertLogs("search.api.conversation.engine"),
+            self.assertLogs("depositarai.api.conversation.engine"),
         ):
             async with asyncio.timeout(5), asyncio.TaskGroup() as group:
                 first = group.create_task(turn("1" * 32, "a"))
@@ -622,7 +622,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
                 await queued.wait()
                 degraded = await turn("3" * 32, "a")
                 with patch(
-                    "search.api.retrieval.engine.Slots.claim",
+                    "depositarai.api.retrieval.engine.Slots.claim",
                     side_effect=Busy("service busy"),
                 ):
                     busy = await turn("4" * 32, "a")
@@ -666,10 +666,11 @@ class SourcePseudonymTests(unittest.TestCase):
         first, second = b"\x01" * 32, b"\x02" * 32
         with (
             patch(
-                "search.http.abuse.asyncio.get_running_loop", return_value=loop
+                "depositarai.http_server.abuse.asyncio.get_running_loop",
+                return_value=loop,
             ),
             patch(
-                "search.http.abuse.secrets.token_bytes",
+                "depositarai.http_server.abuse.secrets.token_bytes",
                 side_effect=[first, second],
             ),
         ):

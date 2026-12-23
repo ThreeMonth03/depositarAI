@@ -11,13 +11,13 @@ from unittest.mock import patch
 
 import httpx
 
-from search.api.conversation import app as conversation_app
-from search.api.conversation.app import create_app
-from search.api.shared.admission import FairQueue
-from search.api.shared.config import Settings
-from search.api.shared.middleware import BoundaryMiddleware
-from search.api.shared.readiness import BackendReadiness
-from search.http.body import bounded_body
+from depositarai.api.conversation import app as conversation_app
+from depositarai.api.conversation.app import create_app
+from depositarai.api.shared.admission import FairQueue
+from depositarai.api.shared.config import Settings
+from depositarai.api.shared.middleware import BoundaryMiddleware
+from depositarai.api.shared.readiness import BackendReadiness
+from depositarai.http_server.body import bounded_body
 from tests.support.dataset_fixtures import (
     KEY,
     ConversationFixture,
@@ -196,7 +196,7 @@ class ConversationBoundaryTests(unittest.TestCase):
             self.fixture.backend.calls.clear()
             self.fixture.backend.scope = verdict
             with self.assertLogs(
-                "search.api.conversation.engine", level="WARNING"
+                "depositarai.api.conversation.engine", level="WARNING"
             ):
                 response = self.fixture.turn(state={"topic": "河川"})
             self.assertEqual(response.status_code, 503)
@@ -209,7 +209,7 @@ class ConversationBoundaryTests(unittest.TestCase):
     def test_invalid_model_plan_never_applies_its_fields(self):
         self.fixture.backend.plan["model_data"] = "PRIVATE"
         with self.assertLogs(
-            "search.api.conversation.engine", level="WARNING"
+            "depositarai.api.conversation.engine", level="WARNING"
         ):
             response = self.fixture.turn(state={"topic": "河川"})
         self.assertEqual(response.status_code, 200)
@@ -518,7 +518,9 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(timeout, 5)
             return await bounded_body(receive, limit=limit, timeout=0.01)
 
-        with patch("search.http.body.bounded_body", shortened_read):
+        with patch(
+            "depositarai.http_server.body.bounded_body", shortened_read
+        ):
             result = await self.exchange(self.scope(), receive)
         self.assertEqual(self.response(result)[0], 408)
         self.assertTrue(cancelled.is_set())
@@ -606,7 +608,9 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
 
             with (
                 self.subTest(method=method),
-                patch("search.http.body.bounded_body", shortened_read),
+                patch(
+                    "depositarai.http_server.body.bounded_body", shortened_read
+                ),
             ):
                 result = await self.exchange(
                     self.scope(method=method, path="/healthz", headers=[]),
@@ -913,7 +917,7 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get("/readyz")).status_code, 200)
         self.tick = 30
         task = await self.hold_owner("scope")
-        with patch("search.api.shared.readiness.WAIT_SECONDS", 0.01):
+        with patch("depositarai.api.shared.readiness.WAIT_SECONDS", 0.01):
             response = await asyncio.wait_for(self.client.get("/readyz"), 2)
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.headers["retry-after"], "2")
@@ -946,7 +950,7 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.json(), cached.json())
         self.assertEqual(self.started, ["scope"])
         self.tick = 30
-        with patch("search.api.shared.readiness.WAIT_SECONDS", 0.01):
+        with patch("depositarai.api.shared.readiness.WAIT_SECONDS", 0.01):
             expired = await asyncio.wait_for(self.client.get("/readyz"), 2)
         self.assertEqual(expired.status_code, 503)
         self.assertEqual(self.started, ["scope"])
@@ -1060,7 +1064,7 @@ class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_turn_releases_capacity_for_readiness(self):
         self.backend.fail = "scope"
         with self.assertLogs(
-            "search.api.conversation.engine", level="WARNING"
+            "depositarai.api.conversation.engine", level="WARNING"
         ):
             self.assertEqual((await self.turn()).status_code, 503)
         self.backend.fail = None

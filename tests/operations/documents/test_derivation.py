@@ -11,8 +11,8 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from search.catalog.build import builder, identity
-from search.operations.documents import (
+from depositarai.catalog.build import builder, identity
+from depositarai.operations.documents import (
     batches,
     cache,
     controller,
@@ -21,7 +21,7 @@ from search.operations.documents import (
     extractor,
     source,
 )
-from search.operations.shared import private_io
+from depositarai.operations.shared import private_io
 
 IMAGE = {
     "image_id": "sha256:" + "a" * 64,
@@ -460,8 +460,8 @@ class DerivationTests(unittest.TestCase):
     def test_all_terminal_profiles_keep_status_and_partial_disposition(self):
         from argparse import Namespace
 
-        from search.operations import cli
-        from search.operations.documents import sets
+        from depositarai.operations import cli
+        from depositarai.operations.documents import sets
 
         bodies = self.terminal_profiles()
         before = self.snapshot(self.origin)

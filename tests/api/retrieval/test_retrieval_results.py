@@ -10,17 +10,17 @@ import unittest
 import urllib.parse
 from unittest.mock import Mock, patch
 
-from search.api.retrieval import results
-from search.api.retrieval.results import (
+from depositarai.api.retrieval import results
+from depositarai.api.retrieval.results import (
     MAX_RETRIEVED,
     MAX_SNIPPET_CHARS,
     TOP_K,
     ResultError,
     ValidatedSearch,
 )
-from search.catalog.metadata import STRING_LIMITS
-from search.catalog.query import normalize_query
-from search.operations.shared.paths import repository_root
+from depositarai.catalog.metadata import STRING_LIMITS
+from depositarai.catalog.query import normalize_query
+from depositarai.operations.shared.paths import repository_root
 from tests.support.dataset_fixtures import IDS, formats, report, result
 
 

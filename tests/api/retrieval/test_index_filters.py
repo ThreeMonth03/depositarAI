@@ -6,19 +6,19 @@ import itertools
 import unittest
 from copy import deepcopy
 
-from search.api.retrieval import query as compiler
-from search.catalog.policy import (
+from depositarai.api.retrieval import query as compiler
+from depositarai.catalog.policy import (
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
 )
-from search.eligibility import MAX_DATASETS
-from search.planning import index_filters as index
-from search.planning.conditions import (
+from depositarai.eligibility import MAX_DATASETS
+from depositarai.planning import index_filters as index
+from depositarai.planning.conditions import (
     compile_filters,
     supplemental_formats,
 )
-from search.planning.predicates import project
+from depositarai.planning.predicates import project
 from tests.support.dataset_fixtures import (
     classify,
     condition_document,

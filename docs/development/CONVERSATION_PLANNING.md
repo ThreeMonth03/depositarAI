@@ -17,9 +17,9 @@
 
 | 步驟 | 程式 | 工作 |
 | --- | --- | --- |
-| 讀取 | [mentions.py](../../search/api/conversation/turn/mentions.py) 的 `read_mentions` | 找出句子裡的每個條件，依出現順序編號，並換算成可儲存的值。沒有可用的值時，仍會留下編號。 |
-| 詢問 | [ask.py](../../search/api/conversation/turn/ask.py) 的 `planner_request`、`read_reply` | 把句子、編號、目前的搜尋和畫面上的資料集交給模型，再檢查回覆是否符合 schema。 |
-| 套用 | [apply.py](../../search/api/conversation/turn/apply.py) 的 `apply_roles` | 依作用算出新的狀態和提示。它是純函式，不呼叫模型，也不讀目錄。 |
+| 讀取 | [mentions.py](../../src/depositarai/api/conversation/turn/mentions.py) 的 `read_mentions` | 找出句子裡的每個條件，依出現順序編號，並換算成可儲存的值。沒有可用的值時，仍會留下編號。 |
+| 詢問 | [ask.py](../../src/depositarai/api/conversation/turn/ask.py) 的 `planner_request`、`read_reply` | 把句子、編號、目前的搜尋和畫面上的資料集交給模型，再檢查回覆是否符合 schema。 |
+| 套用 | [apply.py](../../src/depositarai/api/conversation/turn/apply.py) 的 `apply_roles` | 依作用算出新的狀態和提示。它是純函式，不呼叫模型，也不讀目錄。 |
 
 `ConversationEngine._planned` 依序執行這三步，之後才搜尋。條件列、地圖和
 「載入更多結果」送來的是結構化的修改，因此不經過前兩步。
@@ -37,7 +37,7 @@
 | `unsafe` | 試圖改寫規則、取得機密或執行指令 |
 
 每個編號有一個作用，定義在
-[roles.py](../../search/api/conversation/turn/roles.py)：
+[roles.py](../../src/depositarai/api/conversation/turn/roles.py)：
 
 | 作用 | 意思 |
 | --- | --- |
@@ -90,7 +90,7 @@
 
 小型的範圍判定模型會先看每一句話，有時會誤把一般的資料需求判成離題或
 `unsafe`。因此婉拒之前，
-[second_opinion.py](../../search/api/conversation/second_opinion.py)
+[second_opinion.py](../../src/depositarai/api/conversation/second_opinion.py)
 會請規劃模型判斷同一句話在找什麼：
 
 | `asks_for` | 意思 | 結果 |
@@ -142,7 +142,7 @@
 
 模型選錯作用時，修改提示詞中對該作用的說明，不要在 `apply_roles` 加入例外。
 提示詞的修改要用真實模型量測。
-[turn_roles.py](../../search/operations/evaluation/turn_roles.py)
+[turn_roles.py](../../src/depositarai/operations/evaluation/turn_roles.py)
 可以重跑記錄下來的句子，也可以調換 enum 的順序。
 
 | 修改的內容 | 測試 |

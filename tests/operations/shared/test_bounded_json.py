@@ -7,7 +7,7 @@ import random
 import sys
 import unittest
 
-from search.operations.shared import bounded_json
+from depositarai.operations.shared import bounded_json
 
 
 def _quoted_step(byte, escaped):

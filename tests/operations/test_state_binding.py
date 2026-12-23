@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from search.operations import cli
-from search.operations.state import _admit_operation, _locked_store
+from depositarai.operations import cli
+from depositarai.operations.state import _admit_operation, _locked_store
 
 
 class RetiredBindingStateTests(unittest.TestCase):

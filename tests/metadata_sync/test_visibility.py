@@ -11,7 +11,7 @@ import urllib.parse
 from email.message import Message
 from unittest.mock import Mock, patch
 
-from search.operations.metadata import source, visibility
+from depositarai.operations.metadata_sync import source, visibility
 
 ID = "00000000-0000-4000-8000-000000000001"
 

@@ -136,7 +136,7 @@ jobs:
       - *checkout
       - *ci-env
       - name: Run the tests of this suite
-        shell: bash scripts/ci/run-as-ci-user.sh python-coverage {0}
+        shell: bash scripts/ci/runner/run-as-ci-user.sh python-coverage {0}
         env:
           SUITE: ${{ matrix.suite }}
           CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
@@ -171,7 +171,7 @@ jobs:
       - *ci-env
       - name: Run the tests with networking disabled
         id: k3s-offline
-        shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh python-coverage {0}
+        shell: python3 -B -m scripts.ci.runner.offline bash scripts/ci/runner/run-as-ci-user.sh python-coverage {0}
         env:
           CI_COVERAGE: ${{ github.event_name == 'pull_request' }}
         run: bash scripts/ci/ci.sh k3s-offline
@@ -198,12 +198,12 @@ jobs:
       - *ci-env
       - name: Test the chart and the alert rules with networking disabled
         id: observability-offline
-        shell: python3 -B -m scripts.ci.offline bash scripts/ci/run-as-ci-user.sh {0}
+        shell: python3 -B -m scripts.ci.runner.offline bash scripts/ci/runner/run-as-ci-user.sh {0}
         run: bash scripts/ci/ci.sh observability-offline
       # Loki and Alloy listen on the loopback address.
       - name: Test the producer pipeline and the alert queries
         id: observability-producers
-        shell: bash scripts/ci/run-as-ci-user.sh {0}
+        shell: bash scripts/ci/runner/run-as-ci-user.sh {0}
         run: bash scripts/ci/ci.sh observability-producers
 
   core-api:
@@ -299,7 +299,7 @@ jobs:
     steps:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
-          # Match HIGH and CRITICAL in scripts/ci/container_scan.py.
+          # Match HIGH and CRITICAL in scripts/ci/images/container_scan.py.
           fail-on-severity: high
           fail-on-scopes: unknown, runtime, development
           license-check: false
@@ -317,13 +317,13 @@ jobs:
       - *checkout
       - &tool-versions
         id: ci-tools
-        run: bash scripts/ci/github-env.sh versions
+        run: bash scripts/ci/install/github-env.sh versions
       - name: Select affected specialist gate
         id: scope
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/changed-scope.py docs >> "$GITHUB_OUTPUT"
+        run: python3 scripts/ci/runner/changed-scope.py docs >> "$GITHUB_OUTPUT"
       - name: Set up documentation Python
         if: steps.scope.outputs.run != 'false'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -331,7 +331,7 @@ jobs:
           python-version: ${{ steps.ci-tools.outputs.python }}
       - name: Install locked documentation dependencies
         if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/docs-env.sh "$RUNNER_TEMP/depositar-docs"
+        run: bash scripts/ci/install/docs-env.sh "$RUNNER_TEMP/depositar-docs"
       - name: Build reader handbook
         if: steps.scope.outputs.run != 'false'
         env:
@@ -354,7 +354,7 @@ jobs:
           node-version: ${{ steps.ci-tools.outputs.node }}
           package-manager-cache: false
       - name: Install the locked detector
-        run: bash scripts/ci/install-npm.sh scripts/ci/jscpd
+        run: bash scripts/ci/install/install-npm.sh scripts/ci/source/jscpd
       - name: Check added lines
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -376,10 +376,10 @@ jobs:
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/changed-scope.py private-website >> "$GITHUB_OUTPUT"
+        run: python3 scripts/ci/runner/changed-scope.py private-website >> "$GITHUB_OUTPUT"
       - name: Configure the Docker Hub pull mirror
         if: steps.scope.outputs.run != 'false'
-        run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
+        run: bash scripts/ci/install/install-registry-mirror.sh "$RUNNER_TEMP"
       - &restore-web-npm
         name: Restore npm downloads
         id: npm-cache
@@ -390,8 +390,8 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
           path: ${{ runner.temp }}/depositar-npm/_cacache
-          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-${{ hashFiles('scripts/ci/tools.env') }}-${{ hashFiles('web/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-${{ hashFiles('scripts/ci/tools.env') }}-
+          key: ${{ runner.os }}-${{ runner.arch }}-web-npm-${{ hashFiles('scripts/ci/install/tools.env') }}-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-web-npm-${{ hashFiles('scripts/ci/install/tools.env') }}-
       - name: Build and export the website fixtures
         id: website
         if: steps.scope.outputs.run != 'false'
@@ -440,9 +440,9 @@ jobs:
       - *checkout
       - name: Prepare Docker Engine, Compose and the pull mirror
         run: |
-          bash scripts/ci/install-test-engine.sh "$RUNNER_TEMP"
-          bash scripts/ci/github-env.sh install-compose "$RUNNER_TEMP"
-          bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
+          bash scripts/ci/install/install-test-engine.sh "$RUNNER_TEMP"
+          bash scripts/ci/install/github-env.sh install-compose "$RUNNER_TEMP"
+          bash scripts/ci/install/install-registry-mirror.sh "$RUNNER_TEMP"
       - &download-website-fixture
         name: Download this run's website fixture
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -467,7 +467,7 @@ jobs:
     steps:
       - *checkout
       - name: Configure the Docker Hub pull mirror
-        run: bash scripts/ci/install-registry-mirror.sh "$RUNNER_TEMP"
+        run: bash scripts/ci/install/install-registry-mirror.sh "$RUNNER_TEMP"
       - *restore-web-npm
       - *download-website-fixture
       - *checkout-test-deps

@@ -8,7 +8,7 @@ import time
 import unittest
 from http.client import HTTPConnection
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 from tests.support.sealed_catalog_fixture import SealedCatalogFixture, _record
 
 IMAGE_SOURCE = "/app"

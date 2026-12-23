@@ -5,7 +5,7 @@ import unittest
 from copy import deepcopy
 from urllib.parse import quote
 
-from search.catalog import metadata, resources
+from depositarai.catalog import metadata, resources
 
 IDENTIFIER = "11111111-1111-4111-8111-111111111111"
 

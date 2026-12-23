@@ -1,8 +1,8 @@
 """Check turn replies for value questions, refusals and omissions."""
 
-from search.api.conversation.public_replies import MESSAGES
-from search.api.conversation.scope import VALUE_FRAME
-from search.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.public_replies import MESSAGES
+from depositarai.api.conversation.scope import VALUE_FRAME
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
 from tests.support.conversation_http import (
     DATA_QUESTIONS,
     ConversationHTTPCase,

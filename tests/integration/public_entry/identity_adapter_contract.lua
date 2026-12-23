@@ -48,10 +48,10 @@ local test_ngx = setmetatable({
     header = {}, arg = {}, status = 200,
 }, {__index = real_ngx})
 _G.ngx = test_ngx
-local identity = dofile("/source/search/operations/deployment/public_entry/identity.lua")
+local identity = dofile("/source/src/depositarai/operations/deployment/public_entry/identity.lua")
 package.loaded["depositar_identity"] = identity
 local admission = dofile("/source/deploy/config/public-entry/abuse.lua")
-local response = dofile("/source/search/operations/deployment/public_entry/quota_response.lua")
+local response = dofile("/source/src/depositarai/operations/deployment/public_entry/quota_response.lua")
 -- The guest-only mode: a new identity only from a challenge the edge verified.
 local anonymous = {
     bucket = string.rep("a", 64),

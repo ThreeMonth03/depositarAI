@@ -21,7 +21,7 @@ runs:
     - shell: bash
       env:
         ENV_CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
-      run: bash scripts/ci/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
+      run: bash scripts/ci/runner/ci-image-env.sh "$GITHUB_WORKSPACE" "$ENV_CACHE_HIT"
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: inputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
       with:

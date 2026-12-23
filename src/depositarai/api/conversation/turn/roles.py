@@ -1,0 +1,123 @@
+"""Define what a turn may ask for and what one mention may do.
+
+Each enum starts with the value that changes nothing. The planner reads only
+the prompt, so the order of the values does not change its choice.
+"""
+
+from depositarai.planning.predicates import date_bounds
+
+from .mentions import Mention, numbered
+
+SEARCH_KINDS = ("new_search", "refine")
+KINDS = ("clarify", *SEARCH_KINDS, "record_question", "unsafe")
+# What a message may become that only the second opinion lets through.
+OVERRULED_KINDS = ("unsafe", *SEARCH_KINDS)
+
+_FILES = ("unsure", "include", "also", "only", "topic", "remove", "exclude")
+_TIME = ("unsure", "include", "from", "until", "topic", "remove", "exclude")
+ROLES = {
+    "time": _TIME,
+    "formats": _FILES,
+    "extensions": _FILES,
+    "language": _FILES,
+    # A place in the subject is still a place: 台中港 is in 台中.
+    "place": ("unsure", "include", "near", "remove", "exclude"),
+    "all": ("unsure", "topic", "remove"),
+    "other": ("unsure", "include", "topic"),
+}
+
+# The wording around a mention may rule out every other role.
+_BOUND_ROLES = {"topic", "remove", "include"}
+_CUE_ROLES = {
+    "from": _BOUND_ROLES,
+    "until": _BOUND_ROLES,
+    "start": _BOUND_ROLES,
+    "end": _BOUND_ROLES,
+    # Lifting a limit on PDF would let in the PDF files that the user rejects.
+    "exclude": {"exclude"},
+    "remove": {"remove"},
+    "topic": {"topic"},
+    "optional": {"topic"},
+    "any": {"topic", "remove"},
+    "lunar": {"topic", "exclude", "include"},
+    "nearby": {"topic", "near", "include"},
+    "beside": set(),
+}
+
+
+# The planner must read these words, because the code does not.
+_UNREAD = {"unclear_bound", "refused_twice", "unclear_refusal", "undecided"}
+
+
+def allowed_roles(mention: Mention, state) -> tuple[str, ...]:
+    """Return the roles that neither the wording nor the search rules out.
+
+    The planner is offered these roles, and any other answer is refused.
+    """
+    allowed = _CUE_ROLES.get(mention.cue, set(ROLES[mention.field]))
+    ruled_out = set() if holds(state, mention) else {"remove"}
+    if mention.cue != "unclear_bound":
+        ruled_out |= {"from", "until"}
+    if mention.field in {"formats", "extensions"} and mention.cue not in {
+        "exclude",
+        "refused_twice",
+        "unclear_refusal",
+        "undecided",
+    }:
+        ruled_out.add("exclude")
+    if mention.field in {"formats", "extensions", "language"}:
+        held = set(getattr(getattr(state, mention.field), "include", ()))
+        # Beside a format in force, include would leave its fate open.
+        ruled_out.add("include" if held else "also")
+        if held.issuperset(mention.values):
+            ruled_out.add("also")
+    return tuple(
+        role
+        for role in ROLES[mention.field]
+        if role in allowed - ruled_out or role == "unsure"
+    )
+
+
+def plain_roles(mentions, state) -> dict[str, str]:
+    """Return the roles that need no planner: 那 2016 年呢 asks for 2016.
+
+    A CSV beside the format in force could join or replace it, so it stays
+    unsure and the person is told.
+    """
+    roles = {}
+    for key, mention in numbered(mentions).items():
+        offered = {*allowed_roles(mention, state)} - {"unsure", "topic"}
+        if mention.cue in _UNREAD:
+            offered = set()
+        elif "include" in offered:
+            offered = {"include"}
+        roles[key] = offered.pop() if len(offered) == 1 else "unsure"
+    return roles
+
+
+def keeps(state, mention: Mention) -> bool:
+    """Whether the wording alone settles that a condition stays."""
+    return mention.cue == "keep" and (
+        not mention.values or holds(state, mention)
+    )
+
+
+def holds(state, mention: Mention) -> bool:
+    """Whether the search has the condition that a removal would name."""
+    if mention.cue == "any":
+        return True
+    condition = getattr(state, mention.field, None)
+    if not (condition and mention.values):
+        return False
+    if mention.field == "place":
+        areas = {key.partition(":")[2] for key in mention.values}
+        return condition.partition(":")[2] in areas
+    if mention.field == "time":
+        return all(
+            not bound
+            or date_bounds(bound)[side]
+            == date_bounds(mention.values[side])[side]
+            for side, bound in enumerate((condition.start, condition.end))
+        )
+    held = {*condition.include, *condition.exclude}
+    return not held.isdisjoint(mention.values)

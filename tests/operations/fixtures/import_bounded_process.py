@@ -9,7 +9,7 @@ import sys
 
 
 def main():
-    sys.path.insert(0, sys.argv[1])
+    sys.path.insert(0, sys.argv[1] + "/src")
 
     def unexpected(*args, **kwargs):
         raise AssertionError("runtime IO during helper import")
@@ -17,15 +17,15 @@ def main():
     builtins.open = os.open = os.read = os.write = os.killpg = unexpected
     subprocess.Popen = socket.create_connection = unexpected
     selectors.DefaultSelector = unexpected
-    from search.operations.shared import bounded_process
+    from depositarai.operations.shared import bounded_process
 
     assert callable(bounded_process.captured_pipes)
     for name in (
-        "search.api",
-        "search.operations.deployment",
-        "search.operations.catalog",
-        "search.operations.metadata",
-        "search.operations.shared.runtime_probe",
+        "depositarai.api",
+        "depositarai.operations.deployment",
+        "depositarai.operations.catalog",
+        "depositarai.operations.metadata_sync",
+        "depositarai.operations.shared.runtime_probe",
         "fastapi",
         "django",
         "rest_framework",

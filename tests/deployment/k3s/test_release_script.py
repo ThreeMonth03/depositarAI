@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 SCRIPT = repository_root() / "scripts/operations/k3s-release.sh"
 TOOLS = Path(__file__).with_name("fixtures") / "release_tools.sh"
@@ -28,7 +28,7 @@ COMMANDS = (
 REVISION = "a" * 40
 INSTALLED = "b" * 40
 SLOT = "cutover.refreshSlot=0123456789abcdef"
-RELEASE = "python3 -B -m search.operations.deployment.k3s_release shadow"
+RELEASE = "python3 -B -m depositarai.operations.deployment.k3s_release shadow"
 
 
 @pytest.fixture

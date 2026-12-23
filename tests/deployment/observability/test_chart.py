@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 import yaml
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 CHART = ROOT / "deploy/charts/observability"

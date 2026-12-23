@@ -1,0 +1,190 @@
+"""Report office VM certificate expiry and private key file metadata."""
+
+import errno
+import os
+import re
+import stat
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from depositarai.operations.shared import private_io
+from depositarai.operations.shared import tls as pem_tls
+
+_VM_GENERATION = re.compile(r"generation-[0-9a-f]{32}")
+_FILES = {
+    "vm_server": "server.crt",
+    "vm_client": "client.crt",
+    "vm_origin_ca": "origin-ca.crt",
+    # Nginx does not read this CA. Browsers reject the server when it expires.
+    "vm_office_ca": "office-ca.crt",
+}
+_KEY_FILES = {"vm_server": "server.key", "vm_client": "client.key"}
+_KEY_SELECTION_CODES = {
+    "tls_inventory_missing": "tls_key_inventory_missing",
+    "tls_inventory_invalid": "tls_key_inventory_invalid",
+    "tls_inventory_unreadable": "tls_key_unreadable",
+}
+
+
+def _vm_directory(root):
+    """Accept a flat VM snapshot or a local selector to a copied generation."""
+    directory = private_io.open_directory_path(root)
+    try:
+        try:
+            name = os.readlink("current", dir_fd=directory)
+        except FileNotFoundError:
+            if any(_VM_GENERATION.fullmatch(n) for n in os.listdir(directory)):
+                raise
+            return root
+        except OSError as error:
+            if error.errno == errno.EINVAL:
+                raise ValueError("tls_inventory_invalid") from None
+            raise
+        if not _VM_GENERATION.fullmatch(name):
+            raise ValueError("tls_inventory_invalid")
+        selected = root / name
+        os.close(private_io.open_directory_path(selected))
+        return selected
+    finally:
+        os.close(directory)
+
+
+def _inventory_paths(root):
+    try:
+        directory = _vm_directory(root)
+    except FileNotFoundError:
+        return dict.fromkeys(_FILES, "tls_inventory_missing")
+    except (ValueError, RecursionError):
+        return dict.fromkeys(_FILES, "tls_inventory_invalid")
+    except OSError:
+        return dict.fromkeys(_FILES, "tls_inventory_unreadable")
+    return {role: directory / name for role, name in _FILES.items()}
+
+
+def _read_public_certificate(parent, name):
+    descriptor = os.open(
+        name,
+        os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+        dir_fd=parent,
+    )
+    with os.fdopen(descriptor, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise OSError("tls_certificate_unreadable")
+        return stream.read(pem_tls.CERT_LIMIT + 1)
+
+
+def _expiration_dates(parent, name):
+    raw = _read_public_certificate(parent, name)
+    return [pem_tls.expiry(pem) for pem in pem_tls.certificates(raw)]
+
+
+def _expiry_status(remaining):
+    if remaining <= timedelta(0):
+        return "error", "tls_certificate_expired"
+    if remaining <= timedelta(days=7):
+        return "error", "tls_certificate_expiring"
+    if remaining <= timedelta(days=21):
+        return "warning", "tls_certificate_expiring"
+    return "ok", "ok"
+
+
+def _diagnostic(role, code):
+    return {
+        "role": role,
+        "status": "error",
+        "code": code,
+        "expires_at": None,
+        "remaining_days": None,
+    }
+
+
+def _certificates(role, parent, name, now):
+    try:
+        dates = _expiration_dates(parent, name)
+    except FileNotFoundError:
+        return [_diagnostic(role, "tls_certificate_missing")]
+    except OSError:
+        return [_diagnostic(role, "tls_certificate_unreadable")]
+    except (ValueError, OverflowError):
+        return [_diagnostic(role, "tls_certificate_invalid")]
+    rows = []
+    for index, end in enumerate(dates, start=1):
+        remaining = end - now
+        status, code = _expiry_status(remaining)
+        rows.append(
+            {
+                "role": role if index == 1 else f"{role}_chain_{index}",
+                "status": status,
+                "code": code,
+                "expires_at": end.isoformat(),
+                "remaining_days": remaining.days,
+            }
+        )
+    return rows
+
+
+def _key_code(parent, name):
+    # The certificate and key share the same selected directory descriptor.
+    # lstat inspects the key entry without opening it or following a link.
+    try:
+        info = os.lstat(name, dir_fd=parent)
+    except FileNotFoundError:
+        return "tls_key_missing"
+    except OSError:
+        return "tls_key_unreadable"
+    if not stat.S_ISREG(info.st_mode):
+        return "tls_key_unsafe_path"
+    if info.st_nlink != 1:
+        return "tls_key_generation_mismatch"
+    if info.st_uid != os.geteuid():
+        return "tls_key_wrong_owner"
+    if stat.S_IMODE(info.st_mode) & ~0o600:
+        return "tls_key_unsafe_mode"
+    return "ok"
+
+
+def _read_role(role, path, now, key_name):
+    if isinstance(path, str):
+        return [_diagnostic(role, path)], _KEY_SELECTION_CODES.get(path)
+    try:
+        parent = private_io.open_directory_path(path.parent)
+    except (OSError, ValueError):
+        row = _diagnostic(role, "tls_certificate_unreadable")
+        return [row], "tls_key_unreadable"
+    try:
+        key_code = _key_code(parent, key_name) if key_name else None
+        return _certificates(role, parent, path.name, now), key_code
+    finally:
+        os.close(parent)
+
+
+def _role_rows(role, path, now):
+    key_name = _KEY_FILES.get(role)
+    rows, code = _read_role(role, path, now, key_name)
+    if key_name is not None:
+        status = "ok" if code == "ok" else "error"
+        rows[0].update(key_code=code, key_status=status)
+    return rows
+
+
+def worst_result(rows):
+    """Return the highest severity and its diagnostic code."""
+    severity = {"ok": 0, "warning": 1, "error": 2}
+    certificates = [(row["status"], row["code"]) for row in rows]
+    keys = [
+        (row["key_status"], row["key_code"])
+        for row in rows
+        if "key_code" in row
+    ]
+    return max(certificates + keys, key=lambda result: severity[result[0]])
+
+
+def vm_expiry(vm_dir):
+    """Inspect the actual VM generation on the VM operator's host."""
+    now = datetime.now(timezone.utc)
+    return [
+        row
+        for role, path in _inventory_paths(Path(vm_dir).absolute()).items()
+        for row in _role_rows(role, path, now)
+    ]

@@ -8,16 +8,16 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from search.api.conversation.turn.apply import apply_roles, without_area
-from search.api.conversation.turn.mentions import Mention, read_mentions
-from search.api.conversation.turn.roles import (
+from depositarai.api.conversation.turn.apply import apply_roles, without_area
+from depositarai.api.conversation.turn.mentions import Mention, read_mentions
+from depositarai.api.conversation.turn.roles import (
     KINDS,
     ROLES,
     SEARCH_KINDS,
     allowed_roles,
 )
-from search.api.conversation.wire_types import SearchState
-from search.planning.predicates import date_bounds
+from depositarai.api.conversation.wire_types import SearchState
+from depositarai.planning.predicates import date_bounds
 
 YILAN = "10002"
 HUALIEN = "10015"

@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from search.api.conversation.turn.ask import (
+from depositarai.api.conversation.turn.ask import (
     DOUBTED,
     OPEN_QUESTION,
     PROMPT,
@@ -18,16 +18,16 @@ from search.api.conversation.turn.ask import (
     reply_schema,
     turn_message,
 )
-from search.api.conversation.turn.mentions import read_mentions
-from search.api.conversation.turn.roles import (
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.roles import (
     KINDS,
     OVERRULED_KINDS,
     ROLES,
     SEARCH_KINDS,
     allowed_roles,
 )
-from search.api.conversation.wire_types import SearchState
-from search.planning.model import LocalPlanner
+from depositarai.api.conversation.wire_types import SearchState
+from depositarai.planning.model import LocalPlanner
 
 YILAN = "10002"
 CLOCK = {

@@ -8,13 +8,16 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search import eligibility
-from search.api.conversation import overview
-from search.api.conversation.overview import sentences
-from search.api.conversation.overview.evidence import dataset_input
-from search.api.conversation.public_replies import OverviewSentence
-from search.api.shared import catalog
-from search.api.shared.stages import MAX_OVERVIEW_CANDIDATES, capture_stages
+from depositarai import eligibility
+from depositarai.api.conversation import overview
+from depositarai.api.conversation.overview import sentences
+from depositarai.api.conversation.overview.evidence import dataset_input
+from depositarai.api.conversation.public_replies import OverviewSentence
+from depositarai.api.shared import catalog
+from depositarai.api.shared.stages import (
+    MAX_OVERVIEW_CANDIDATES,
+    capture_stages,
+)
 from tests.support.dataset_fixtures import IDS, ConversationHTTPFixture
 from tests.support.overview_fixtures import (
     FakePlanner,
@@ -988,7 +991,7 @@ class GenerateTests(unittest.TestCase):
     def test_the_model_reads_the_records_with_their_numbers(self):
         planner = FakePlanner(draft(2, "收錄溪流的水溫"))
         with (
-            patch("search.api.conversation.overview.time") as clock,
+            patch("depositarai.api.conversation.overview.time") as clock,
             capture_stages(True, metrics=True) as trace,
         ):
             clock.perf_counter.side_effect = [1.0, 1.025, 2.0, 2.005]

@@ -4,12 +4,15 @@ from itertools import permutations
 
 import pytest
 
-from search.api.conversation.turn import time_cues
-from search.api.conversation.turn.mentions import MAX_MENTIONS, read_mentions
-from search.api.conversation.turn.roles import allowed_roles
-from search.api.conversation.turn.wording import lifted_fields
-from search.api.conversation.wire_types import SearchState
-from search.catalog.query import MAX_QUERY_CHARS
+from depositarai.api.conversation.turn import time_cues
+from depositarai.api.conversation.turn.mentions import (
+    MAX_MENTIONS,
+    read_mentions,
+)
+from depositarai.api.conversation.turn.roles import allowed_roles
+from depositarai.api.conversation.turn.wording import lifted_fields
+from depositarai.api.conversation.wire_types import SearchState
+from depositarai.catalog.query import MAX_QUERY_CHARS
 from tests.support.growth import cost_ratio
 
 TAIPEI = "63000"

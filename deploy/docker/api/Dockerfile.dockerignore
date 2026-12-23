@@ -1,37 +1,37 @@
 **
-# This file owns the API image's file set (search/operations/image_recipes.py).
+# This file owns the API image's file set (src/depositarai/operations/image_recipes.py).
 # A pattern ships every file of one type in one directory, so a new module in
 # a listed package needs no edit and a new package stays out until listed.
-!search/*.py
-!search/api/*.py
-!search/api/conversation/*.py
-!search/api/conversation/execute/*.py
-!search/api/conversation/overview/*.py
-!search/api/conversation/turn/*.py
-!search/api/retrieval/*.py
-!search/api/shared/*.py
-!search/catalog/*.py
-!search/catalog/geo_data/*.b85
-!search/catalog/geo_data/*.json
-!search/catalog/region_data/*.tsv
-!search/http/*.py
-!search/planning/*.py
-!search/reranker/*.py
-!search/transport/*.py
+!src/depositarai/*.py
+!src/depositarai/api/*.py
+!src/depositarai/api/conversation/*.py
+!src/depositarai/api/conversation/execute/*.py
+!src/depositarai/api/conversation/overview/*.py
+!src/depositarai/api/conversation/turn/*.py
+!src/depositarai/api/retrieval/*.py
+!src/depositarai/api/shared/*.py
+!src/depositarai/catalog/*.py
+!src/depositarai/catalog/geo_data/*.b85
+!src/depositarai/catalog/geo_data/*.json
+!src/depositarai/catalog/region_data/*.tsv
+!src/depositarai/http_server/*.py
+!src/depositarai/planning/*.py
+!src/depositarai/reranker/*.py
+!src/depositarai/transport/*.py
 
 # This module needs the catalog build package, which stays out of the image.
-search/catalog/geometry_budget.py
+src/depositarai/catalog/geometry_budget.py
 
 # The release readiness probe and its package initializers.
-!search/operations/__init__.py
-!search/operations/shared/__init__.py
-!search/operations/shared/runtime_probe.py
+!src/depositarai/operations/__init__.py
+!src/depositarai/operations/shared/__init__.py
+!src/depositarai/operations/shared/runtime_probe.py
 
 # Build inputs.
 !dependencies/pyproject.toml
 !dependencies/uv.lock
 !scripts/ci/install-os-packages.sh
-!scripts/ci/install_python_profile.py
+!scripts/ci/install/install_python_profile.py
 !scripts/ci/os-packages/bookworm.packages
 
 # Test files stay out of every directory.

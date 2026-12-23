@@ -4,8 +4,8 @@ import re
 
 import pytest
 
-from scripts.ci import runtime_imports
-from search.operations import dockerfile, image_recipes
+from depositarai.operations import dockerfile, image_recipes
+from scripts.ci.images import runtime_imports
 
 WEB = image_recipes.RECIPES["web"]["dockerfile"]
 
@@ -96,16 +96,16 @@ def test_unlisted_and_test_files_stay_out_of_every_image(monkeypatch):
         for pattern in recipe["patterns"]
         for name in ("test_new.py", "page.test.ts", "page.spec.tsx")
     ]
-    assert "search/web/test_new.py" in test_files
+    assert "src/depositarai/website_backend/test_new.py" in test_files
     _track(
         monkeypatch,
         ".env.private",
-        "search/api/README.md",
-        "search/api/new_package/module.py",
-        "search/catalog/build/new.py",
-        "search/evaluation/new.py",
-        "search/operations/new.py",
-        "search/operations/shared/new.py",
+        "src/depositarai/api/README.md",
+        "src/depositarai/api/new_package/module.py",
+        "src/depositarai/catalog/build/new.py",
+        "src/depositarai/evaluation/new.py",
+        "src/depositarai/operations/new.py",
+        "src/depositarai/operations/shared/new.py",
         "scripts/ci/new.py",
         "web/public/private.txt",
         "web/src/new_package/page.ts",
@@ -116,10 +116,10 @@ def test_unlisted_and_test_files_stay_out_of_every_image(monkeypatch):
 
 def test_a_new_module_reaches_only_the_images_of_its_package(monkeypatch):
     cases = {
-        "search/api/conversation/new.py": {"conversation-api"},
-        "search/http/new.py": {"conversation-api", "web"},
-        "search/reranker/new.py": {"conversation-api", "reranker"},
-        "search/web/new.py": {"web"},
+        "src/depositarai/api/conversation/new.py": {"conversation-api"},
+        "src/depositarai/http_server/new.py": {"conversation-api", "web"},
+        "src/depositarai/reranker/new.py": {"conversation-api", "reranker"},
+        "src/depositarai/website_backend/new.py": {"web"},
         "web/src/search/new.ts": {"web-nginx"},
     }
     _track(monkeypatch, *cases)
@@ -160,24 +160,24 @@ def test_each_image_has_the_modules_that_its_import_check_loads():
     recipes = image_recipes.reviewed_recipes()
     images = {"conversation": "conversation-api"}
     for role, modules in runtime_imports.ROLES.items():
-        paths = {module.replace(".", "/") + ".py" for module in modules}
+        paths = {f"src/{module.replace('.', '/')}.py" for module in modules}
         assert paths <= recipes[images.get(role, role)]["inputs"]
 
 
 def test_the_reranker_gets_no_source_of_the_other_services():
     # A change to one of these files would restart the reranker on its GPU.
     inputs = image_recipes.reviewed_recipes()["reranker"]["inputs"]
-    assert "search/serialization.py" in inputs
-    assert "search/catalog/formats.py" not in inputs
+    assert "src/depositarai/serialization.py" in inputs
+    assert "src/depositarai/catalog/formats.py" not in inputs
     assert not [
         path
         for path in inputs
         if path.startswith(
             (
-                "search/api/",
-                "search/web/",
-                "search/operations/",
-                "search/transport/",
+                "src/depositarai/api/",
+                "src/depositarai/website_backend/",
+                "src/depositarai/operations/",
+                "src/depositarai/transport/",
             )
         )
     ]

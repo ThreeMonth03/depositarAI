@@ -10,11 +10,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from search.catalog.build import policy, storage
-from search.catalog.bundle import _open_sealed
-from search.catalog.errors import BundleError
-from search.operations.metadata import storage as metadata_storage
-from search.operations.metadata import sync as catalog_sync
+from depositarai.catalog.build import policy, storage
+from depositarai.catalog.bundle import _open_sealed
+from depositarai.catalog.errors import BundleError
+from depositarai.operations.metadata_sync import storage as metadata_storage
+from depositarai.operations.metadata_sync import sync as catalog_sync
 
 
 class CatalogSafeInputTests(unittest.TestCase):

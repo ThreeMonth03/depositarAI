@@ -6,7 +6,7 @@ from datetime import date
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from search.api.conversation.calendar import calendar_text
+from depositarai.api.conversation.calendar import calendar_text
 
 ROC_EPOCH = 1911
 JAPANESE_ERAS = {

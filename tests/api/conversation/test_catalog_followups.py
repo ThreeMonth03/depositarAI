@@ -4,17 +4,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.api.conversation import engine
-from search.api.conversation.catalog_answers import (
-    filename_version,
-)
-from search.api.conversation.condition_edits import ConditionEditRequest
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.public_replies import MESSAGES
-from search.api.conversation.wire_types import TurnRequest
-from search.api.shared.config import Settings
-from search.web.sessions import Session
-from search.web.turn import _commit
+from depositarai.api.conversation import engine
+from depositarai.api.conversation.catalog_answers import filename_version
+from depositarai.api.conversation.condition_edits import ConditionEditRequest
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.public_replies import MESSAGES
+from depositarai.api.conversation.wire_types import TurnRequest
+from depositarai.api.shared.config import Settings
+from depositarai.website_backend.sessions import Session
+from depositarai.website_backend.turn import _commit
 from tests.support.dataset_fixtures import (
     IDS,
     PLAN,
@@ -72,7 +70,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             IDS[1]: [resource(2, "鳥類圖板", "PNG")],
         }
         bundle = self.start_patch(
-            "search.api.conversation.catalog_answers.sealed_bundle"
+            "depositarai.api.conversation.catalog_answers.sealed_bundle"
         )
         self.bundle = bundle.return_value = SimpleNamespace(
             documents=self.docs,
@@ -81,7 +79,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         corpus = self.start_patch(
-            "search.api.conversation.catalog_answers.catalog_display_metadata"
+            "depositarai.api.conversation.catalog_answers.catalog_display_metadata"
         )
         corpus.return_value = {
             key: {"resources": value} for key, value in self.resources.items()
@@ -314,7 +312,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([IDS[1]], [reply.catalog_record_id])
         self.assertIn("PNG", reply.message)
         withdrawn = self.start_patch(
-            "search.api.conversation.catalog_answers.withdrawals"
+            "depositarai.api.conversation.catalog_answers.withdrawals"
         )
         withdrawn.return_value = SimpleNamespace(ids={IDS[0]})
         # The planner can only name a dataset that is still shown.
@@ -364,7 +362,7 @@ class CatalogueFollowupTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_withdrawal_after_model_selection_removes_all_evidence(self):
         self.start_patch(
-            "search.api.conversation.catalog_answers.still_eligible"
+            "depositarai.api.conversation.catalog_answers.still_eligible"
         ).return_value = False
         reply = await self.turn("這筆有什麼附件")
         self.assertEqual("catalog_reference", reply.reason)
@@ -640,7 +638,9 @@ class SearchSubjectTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("Orchid Island juvenile fish", reply.state.topic)
         self.assertEqual("2021", reply.state.time.start)
 
-    @patch("search.api.retrieval.engine.RetrievalEngine.supports_place", True)
+    @patch(
+        "depositarai.api.retrieval.engine.RetrievalEngine.supports_place", True
+    )
     async def test_area_update_preserves_or_replaces_the_subject(self):
         for query, old, kind, place, area, subject in (
             (

@@ -30,9 +30,9 @@ component contracts. Each procedure and contract has one primary reference.
 | Search condition regressions and result checks | [Search quality](development/SEARCH_QUALITY.md) |
 | Voluntary test traces and private maintenance | [Search traces](development/SEARCH_TRACES.md) |
 | Browser sessions and the BFF | [Search website](SEARCH_WEBSITE.md) |
-| Code responsibilities and dependency direction | [Search](../search/README.md), [API](../search/api/README.md), [catalog](../search/catalog/README.md), [operations](../search/operations/README.md) |
+| Code responsibilities and dependency direction | [Search](../src/depositarai/README.md), [API](../src/depositarai/api/README.md), [catalog](../src/depositarai/catalog/README.md), [operations](../src/depositarai/operations/README.md) |
 | Search and feedback events | [Event fields and configuration](development/app-events.md) |
-| Shared modules and packaging | [Module boundaries](development/SOURCE_REFACTOR.md), [repository layout](development/REPOSITORY_LAYOUT.md) |
+| Shared modules and packaging | [Module boundaries](development/MODULE_BOUNDARIES.md), [repository layout](development/REPOSITORY_LAYOUT.md) |
 | Code and documentation style | [Style guide](../STYLE.md) |
 | CI operation and timing diagnosis | [CI scope](guide/development.md#ci-scope) |
 

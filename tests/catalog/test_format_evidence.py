@@ -2,7 +2,7 @@
 
 import unittest
 
-from search.catalog import formats
+from depositarai.catalog import formats
 from tests.support.dataset_fixtures import upload
 
 

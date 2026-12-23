@@ -15,11 +15,11 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import MagicMock, patch
 
-from search.operations.deployment import k3s_release as release
-from search.operations.deployment import k3s_release_commands as commands
-from search.operations.deployment import k3s_release_units as units
-from search.operations.deployment import k3s_release_verify as verify
-from search.operations.shared.paths import repository_root
+from depositarai.operations.deployment import k3s_release as release
+from depositarai.operations.deployment import k3s_release_commands as commands
+from depositarai.operations.deployment import k3s_release_units as units
+from depositarai.operations.deployment import k3s_release_verify as verify
+from depositarai.operations.shared.paths import repository_root
 from tests.deployment.k3s.test_capacity import scheduled_pod
 
 SLOT = "0123456789abcdef"

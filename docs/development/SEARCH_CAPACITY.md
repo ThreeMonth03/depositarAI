@@ -95,13 +95,13 @@ AI 輪次、scope 與 answer 模型槽的設定和調整順序見[AI 搜尋併�
 | 常數 | 位置 | 注意 |
 |---|---|---|
 
-| `SEARCH_WAITING` | `search/api/shared/admission.py` | 位置數 × 一輪秒數應約等於等待上限，否則後段位置常會逾時。 |
+| `SEARCH_WAITING` | `src/depositarai/api/shared/admission.py` | 位置數 × 一輪秒數應約等於等待上限，否則後段位置常會逾時。 |
 | `SEARCH_WAIT_SECONDS` | 同上 | 必須明顯小於 `TURN_DEADLINE_S`，保留足夠的執行時間。 |
 | `PLAIN_SEARCH_SLOTS` | 同上 | 一般搜尋同時執行的上限，用來限制 OpenSearch 與 CPU embedding 的負載。 |
-| `TURN_DEADLINE_S` | `search/api/conversation/engine.py` | 從抵達 API 起算；要低於 BFF 的 125 秒上游期限。 |
-| `WAIT_SECONDS` | `search/api/shared/readiness.py` | 加上 25 秒 backend 期限須小於 readiness 請求的 30 秒。 |
-| `UPSTREAM_TURNS` | `search/web/app.py` | 預設為 API 可接受數量的兩倍；與 readiness、摘要合計須低於 API 的 16 個連線。 |
-| `OVERVIEW_WAITING`、`OVERVIEW_WAIT_SECONDS` | `search/web/app.py` | 摘要隊伍的位置與等待上限；等待加 35 秒摘要期限須小於代理的 130 秒。 |
+| `TURN_DEADLINE_S` | `src/depositarai/api/conversation/engine.py` | 從抵達 API 起算；要低於 BFF 的 125 秒上游期限。 |
+| `WAIT_SECONDS` | `src/depositarai/api/shared/readiness.py` | 加上 25 秒 backend 期限須小於 readiness 請求的 30 秒。 |
+| `UPSTREAM_TURNS` | `src/depositarai/website_backend/app.py` | 預設為 API 可接受數量的兩倍；與 readiness、摘要合計須低於 API 的 16 個連線。 |
+| `OVERVIEW_WAITING`、`OVERVIEW_WAIT_SECONDS` | `src/depositarai/website_backend/app.py` | 摘要隊伍的位置與等待上限；等待加 35 秒摘要期限須小於代理的 130 秒。 |
 | `BUSY_RETRY_*` | `web/src/api.ts` | 搜尋與 AI 摘要在所有模式自動重試的次數、單次等待與總時間。 |
 
 增加 API worker 不會擴大同一條隊伍，而是另開一條互不知道的隊伍，並可能讓 GPU 同時處理
@@ -172,7 +172,7 @@ GPU forward 無法安全搶占。估計偏低時，允許已開始的 forward �
 
 ## 量測
 
-[`depositarai measure-search-capacity`](../../search/operations/capacity.py) 透過網站 HTTP
+[`depositarai measure-search-capacity`](../../src/depositarai/operations/capacity.py) 透過網站 HTTP
 模擬 1、2、4、8 個不停搜尋的 client，以及「一個 client 持續灌搜尋、另一個每隔幾秒搜尋」
 的情境。一般網站回應只有整輪時間。階段統計須用私有診斷回應量測。
 只在可以施加負載的測試站、事先約定的時段執行，期間不安排其他 GPU 工作。

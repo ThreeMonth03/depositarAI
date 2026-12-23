@@ -18,10 +18,10 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=from=context-inventory,source=/ctx/dependencies,target=/deps \
-    --mount=from=context-inventory,source=/ctx/scripts/ci/install_python_profile.py,target=/build/scripts/ci/install_python_profile.py \
+    --mount=from=context-inventory,source=/ctx/scripts/ci/install/install_python_profile.py,target=/build/scripts/ci/install/install_python_profile.py \
     uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api -o /tmp/api.lock \
     && uv export --quiet --no-cache --project /deps --frozen --no-python-downloads --only-group api --only-group web -o /tmp/web.lock \
-    && python -I -B /build/scripts/ci/install_python_profile.py --install-export /tmp/web.lock
+    && python -I -B /build/scripts/ci/install/install_python_profile.py --install-export /tmp/web.lock
 # Package installation is complete. Omit pip and its bundled bootstrap wheel.
 RUN python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.13/ensurepip
 # The web entrypoint uses neither SQLite nor Python's curses extensions.
@@ -29,9 +29,9 @@ RUN dpkg --purge libsqlite3-0 libncursesw6 \
     && rm /usr/local/lib/python3.13/lib-dynload/_sqlite3.*.so \
           /usr/local/lib/python3.13/lib-dynload/_curses.*.so \
           /usr/local/lib/python3.13/lib-dynload/_curses_panel.*.so
-RUN --mount=type=bind,from=context-inventory,source=/ctx/search,target=/sources \
-    cp -a /sources/. /app/search/ \
-    && cp /tmp/web.lock /app/search/web/requirements.lock
+RUN --mount=type=bind,from=context-inventory,source=/ctx/src/depositarai,target=/sources \
+    cp -a /sources/. /app/depositarai/ \
+    && cp /tmp/web.lock /app/depositarai/website_backend/requirements.lock
 ARG SOURCE_REVISION=development
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 LABEL io.depositar.ai.public-entry.version="4"
@@ -39,4 +39,4 @@ LABEL io.depositar.ai.native-public.version="1"
 LABEL io.depositar.ai.conversation.version="24"
 ENV SOURCE_REVISION=$SOURCE_REVISION
 USER 1000:1000
-CMD ["python", "-m", "uvicorn", "search.web.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--no-proxy-headers", "--limit-concurrency", "32", "--timeout-keep-alive", "5", "--timeout-graceful-shutdown", "130"]
+CMD ["python", "-m", "uvicorn", "depositarai.website_backend.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--no-proxy-headers", "--limit-concurrency", "32", "--timeout-keep-alive", "5", "--timeout-graceful-shutdown", "130"]

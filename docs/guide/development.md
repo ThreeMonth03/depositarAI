@@ -35,10 +35,10 @@ run these commands from the repository root.
 ```sh
 python3.13 -m venv /absolute/private/depositarai-dev
 . /absolute/private/depositarai-dev/bin/activate
-bash scripts/ci/install-uv.sh "$VIRTUAL_ENV/bin"
-bash scripts/ci/install-python-profile.sh --profile checkout-typecheck \
+bash scripts/ci/install/install-uv.sh "$VIRTUAL_ENV/bin"
+bash scripts/ci/install/install-python-profile.sh --profile checkout-typecheck \
   --python "$VIRTUAL_ENV/bin/python" --prefix "$VIRTUAL_ENV"
-bash scripts/ci/install-checkout-tests.sh --editable "$VIRTUAL_ENV/bin/python" .
+bash scripts/ci/install/install-checkout-tests.sh --editable "$VIRTUAL_ENV/bin/python" .
 ```
 
 This environment does not update itself. Repeat the
@@ -55,31 +55,31 @@ then trace how the serving catalog is built and refreshed.
 |---|---|---|
 | Search page, presentation, and copy | `web/src/main.tsx` and result and progress components | Playwright specs in `web/tests/` |
 | Browser access, search sessions, and error recovery | `web/src/search/session.ts` | Playwright specs in `web/tests/` |
-| BFF sessions, identity, and the private API client | `search/web/` | BFF tests in `tests/website_backend/` |
-| Django and DRF settings, async HTTP, and service lifecycle | `search/http/` | `tests/http/test_http_application.py` |
-| Multi-turn search, time, and calendars | `search/api/conversation/`, `search/planning/` | Conversation tests in `tests/api/conversation/` |
-| OpenSearch filtering, reciprocal rank fusion, and reranking | `search/api/retrieval/` | Retrieval tests in `tests/api/retrieval/` |
-| Offline quality plan contracts and reply validation | `search/quality/` | `tests/quality/` |
-| Shared API settings, admission, and worker boundaries | `search/api/shared/` | API and worker tests in `tests/api/shared/` |
-| Offline metadata normalization and bundle building | `search/catalog/build/` | Bundle tests in `tests/catalog/` |
-| Archived data and shared embedding contracts | `search/catalog/` | Catalog tests in `tests/catalog/` |
-| Product CLI, arguments, and exit codes | `search/operations/cli.py` | CLI tests in `tests/operations/` |
-| Metadata, catalog, and deployment operations | `search/operations/` | `tests/{operations,catalog,deployment}/` |
+| BFF sessions, identity, and the private API client | `src/depositarai/website_backend/` | BFF tests in `tests/website_backend/` |
+| Django and DRF settings, async HTTP, and service lifecycle | `src/depositarai/http_server/` | `tests/http_server/test_http_application.py` |
+| Multi-turn search, time, and calendars | `src/depositarai/api/conversation/`, `src/depositarai/planning/` | Conversation tests in `tests/api/conversation/` |
+| OpenSearch filtering, reciprocal rank fusion, and reranking | `src/depositarai/api/retrieval/` | Retrieval tests in `tests/api/retrieval/` |
+| Offline quality plan contracts and reply validation | `src/depositarai/quality/` | `tests/quality/` |
+| Shared API settings, admission, and worker boundaries | `src/depositarai/api/shared/` | API and worker tests in `tests/api/shared/` |
+| Offline metadata normalization and bundle building | `src/depositarai/catalog/build/` | Bundle tests in `tests/catalog/` |
+| Archived data and shared embedding contracts | `src/depositarai/catalog/` | Catalog tests in `tests/catalog/` |
+| Product CLI, arguments, and exit codes | `src/depositarai/operations/cli.py` | CLI tests in `tests/operations/` |
+| Metadata, catalog, and deployment operations | `src/depositarai/operations/` | `tests/{operations,catalog,deployment}/` |
 | Compose, images, and versioned configuration examples | `deploy/` | `tests/deployment/`, `tests/integration/` |
 | Handbook | `docs/guide/` | [MkDocs strict build](#preview-handbook) |
 
 `scripts/depositarai.py` is the product CLI entry point.
-`search.operations.cli` owns argument parsing, dispatch, diagnostics, and
+`depositarai.operations.cli` owns argument parsing, dispatch, diagnostics, and
 exit codes. CLI tests import that module directly. Command-specific domains
 load after dispatch. `--help` can run without loading product configuration
 or deployment controllers. Keep configuration, data preparation, and
 deployment policy in their respective operations domains.
 
-Run the metadata builder with `python3 -m search.catalog.build` to create
+Run the metadata builder with `python3 -m depositarai.catalog.build` to create
 archived data from an existing snapshot. Separate modules own normalization,
 snapshot I/O, output publication, and source identity. Keep downloads, TTL
-caching, and diff reports in `search/operations/metadata/`, and the archive
-reader in `search/catalog/bundle.py`.
+caching, and diff reports in `src/depositarai/operations/metadata_sync/`, and the archive
+reader in `src/depositarai/catalog/bundle.py`.
 
 In the frontend, `useSearchSession` owns access checks, session versions,
 search messages, expiry, and reset. `main.tsx` renders the search interface
@@ -93,7 +93,7 @@ secret access out of imports. When moving modules, update callers and remove
 the old entry points.
 
 HTTP views use Django REST Framework and call async services through ADRF.
-Keep shared HTTP settings in `search/http/` and use the existing Pydantic
+Keep shared HTTP settings in `src/depositarai/http_server/` and use the existing Pydantic
 contracts for input validation. The edge authenticates public visitors and the
 BFF owns search sessions. The service currently needs no Django account
 tables, ORM, or migrations.
@@ -152,8 +152,8 @@ Besides the [basic setup](#set-up-your-machine), you need:
 
 `make ci-dev` pulls the published CI image for your checkout and pins it by
 digest. If you change a file that defines the image, such as
-`scripts/ci/tools.env`, that image is not published yet. Build it with
-`bash scripts/ci/ci-image.sh build`.
+`scripts/ci/install/tools.env`, that image is not published yet. Build it with
+`bash scripts/ci/runner/ci-image.sh build`.
 
 Set `CI_IMAGE_CACHE` to keep the cache in another directory on a local disk.
 Checks that do not need Docker run without network access.
@@ -200,7 +200,7 @@ publishes the CI image, saves its environment, and scans the product images
 whose inputs changed. It skips the checks that already passed on the PR.
 CodeQL runs in both cases.
 
-`scripts/ci/verify_main_tree.py` makes the choice from GitHub's own records.
+`scripts/ci/github/verify_main_tree.py` makes the choice from GitHub's own records.
 It selects a light run when all of these are true:
 
 - The push added one commit to the previous `main`, and GitHub links that
@@ -249,7 +249,7 @@ For website files, install the web packages with Node 24. Then fix the files
 you changed, for example:
 
 ```sh
-bash scripts/ci/install-npm.sh web
+bash scripts/ci/install/install-npm.sh web
 cd web
 npx eslint --fix src/main.tsx
 npx prettier --write src/main.tsx
@@ -259,19 +259,19 @@ cd ..
 Two more commands use the
 [Python environment](#set-up-the-python-checkout) that is active in your shell:
 
-- `bash scripts/ci/regenerate-lint.sh` applies the safe Ruff, ESLint and
+- `bash scripts/ci/source/regenerate-lint.sh` applies the safe Ruff, ESLint and
   Prettier fixes to the whole tree. Start it from a clean commit, with the web
   packages installed.
 - `pre-commit install` adds an optional Git hook. It runs Ruff on the Python
   files in each commit. It finds simple mistakes early and does not replace
   the `lint` lane.
 
-The `python-types` lane checks `search/` and `scripts/` with Basedpyright. Any
+The `python-types` lane checks `src/depositarai/` and `scripts/` with Basedpyright. Any
 error fails, and so does a stored baseline, because it would hide errors.
 
 The `duplication` lane fails when your branch adds copied code. For what it
 scans, see the
-[copy-paste guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/jscpd/README.md).
+[copy-paste guide](https://github.com/ThreeMonth03/depositarAI/blob/main/scripts/ci/source/jscpd/README.md).
 
 If the lane finds no copied code, it lists functions that resemble a Python
 function that you added or changed. The list is in `duplication.log`, and on
@@ -279,8 +279,8 @@ GitHub in the log of **Copy-paste ratchet**. It never fails the lane. This is
 an example, without the line numbers:
 
 ```text
-search/catalog/bundle.py _validate_dataset_url
-  0.57  search/api/retrieval/results.py _canonical_dataset_url
+src/depositarai/catalog/bundle.py _validate_dataset_url
+  0.57  src/depositarai/api/retrieval/results.py _canonical_dataset_url
 ```
 
 Both functions checked that a link leads to the catalog, each in its own way.
@@ -301,12 +301,12 @@ out to run every test that starts no containers itself:
 
 ```sh
 make test TESTS=tests/deployment/test_product_module_boundaries.py
-make test TESTS="tests/ci/test_ci_scope.py tests/http"
+make test TESTS="tests/ci/runner/test_ci_scope.py tests/http_server"
 make test
 ```
 
 Put single quotes around a test ID that contains spaces, for example
-`TESTS="'tests/http/test_example.py::test_name[two words]'"`.
+`TESTS="'tests/http_server/test_example.py::test_name[two words]'"`.
 
 The tests see your files as they are, so you need no commit. They use the same
 packages and tools as CI, and have no network access. `make test` does not wait
@@ -350,7 +350,7 @@ run, and a skip counts as not run. It also fails if a test file in its folder
 supplies no test. Give the test what it needs, or delete it.
 
 Pytest runs in up to four processes. Set `PYTEST_WORKERS` to use fewer in
-`scripts/ci/run-pytest.sh`, or to `0` to run the tests one by one.
+`scripts/ci/runner/run-pytest.sh`, or to `0` to run the tests one by one.
 
 For candidate search evaluation, use the release on the k3s test site.
 Replay saved captures with the
@@ -373,7 +373,7 @@ Keep the sealed file and manifest shapes and the reader's source-derived
 validation compatible when changing the writer.
 
 The PR gate compares the offline sample's output with the digest recorded in
-`search/catalog/build/identity.py`. The sample covers CSV and PDF profiles,
+`src/depositarai/catalog/build/identity.py`. The sample covers CSV and PDF profiles,
 extension evidence, date ranges, inferred labels, geometry limits and
 fallback, and text near the aggregate projection limit. It runs the builder
 and reader, OpenSearch projection and schema, chunking, embedding request
@@ -383,7 +383,7 @@ Query-only behavior and editorial Python and Dockerfile edits can keep the
 current version.
 
 For an intentional recipe change, increment `RECIPE_VERSION` and run
-`python3 -B -m scripts.ci.catalog_recipe_output` to compute the new digest.
+`python3 -B -m scripts.ci.source.catalog_recipe_output` to compute the new digest.
 Review the output change before replacing `SAMPLE_SHA256`. Verify full-bundle
 parity or describe intended differences in the PR.
 
@@ -427,11 +427,11 @@ trigger CI. A newer run cancels an in-progress run for the same ref.
 The other two files, `ci-image.yml` and `verify-main-tree.yml`, are steps that
 these workflows share.
 
-On ready PRs, `scripts/ci/changed-scope.py`
+On ready PRs, `scripts/ci/runner/changed-scope.py`
 can skip the website tests when the entire diff is limited to
 documentation under `docs/`, `README.md`, or content edits to these tests.
 
-- `tests/ci/test_python_lint_gate.py`
+- `tests/ci/source/test_python_lint_gate.py`
 - `tests/deployment/test_product_module_boundaries.py`
 
 The lint and core host gates cover these tests.
@@ -449,7 +449,7 @@ workflow. Measure the time savings on a later fixture-only PR.
 ### Coordinator merge helper
 
 ```sh
-python3 -B scripts/ci/merge_pr.py NUMBER@HEADSHA [NUMBER@HEADSHA ...]
+python3 -B scripts/ci/github/merge_pr.py NUMBER@HEADSHA [NUMBER@HEADSHA ...]
 ```
 
 Use this command from a trusted clone with Python 3.11 or newer and
@@ -465,7 +465,7 @@ Dependabot included; the maintainer handles those.
 
 Before rebasing and again before squashing, the helper looks for the latest
 success, failure, or timeout from a push or scheduled run on `main` for each
-workflow in `scripts/ci/main-workflows.json`. For the newest 100 runs per event
+workflow in `scripts/ci/github/main-workflows.json`. For the newest 100 runs per event
 type, it checks runs from newest to oldest and walks back through earlier
 attempts when the latest attempt is inconclusive. If that page yields no
 decisive result, it looks for older runs whose latest attempt is decisive.
@@ -530,12 +530,12 @@ directories and job logs in [Dependency graph → Dependabot](https://github.com
 | `deploy/docker/*/Dockerfile` | Base tags and digests in literal `FROM` lines | Dependabot (`docker`) covers every Dockerfile directory. |
 | `deploy/k3s/chart/workloads.yaml`, `deploy/k3s/gpu/device-plugin.yaml`, `deploy/charts/observability/values.yaml` and edge Compose JSON | Upstream image tags and SHA-256 digests. Built product image digests are supplied with the release. | Update matching pins together in the monthly review. |
 | `dependencies/pyproject.toml`, `dependencies/uv.lock` | Exact Python package versions and SHA-256 artifact hashes. Groups bind each consumer to its interpreter and platform, including the reranker base and the handbook's hashed jieba source exception. | Dependabot (`uv`). Keep hash-checked installs. |
-| `scripts/ci/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, Docker Engine/CLI, containerd, Trivy, Helm and uv versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |
+| `scripts/ci/install/install-*.sh` and inline CI downloads | Compose, Gitleaks, Hadolint, actionlint, Docker Engine/CLI, containerd, Trivy, Helm and uv versions with SHA-256 checksums. CI also pins runner images by digest. | Review monthly. Change the version and matching upstream checksum or digest together. |
 
 Use one literal base declaration per Dockerfile, such as
 `FROM example.test/image:1.0@sha256:<digest> AS example-base`, and refer to
 `example-base` in later stages. Python uses
-`search.operations.dockerfile.base(path, alias)` to resolve the pin. Keep the
+`depositarai.operations.dockerfile.base(path, alias)` to resolve the pin. Keep the
 pinned frontend directive and `# check=error=true` at the top. The release
 planner validates the declared base aliases and the sources of `COPY` and
 `ADD` against the committed context inventory before sealing it.
@@ -583,10 +583,10 @@ enters the classpath. Build steps for compilation and runtime remain offline.
 reranker, handbook, lint, checkout tests, type checking, coverage reporting
 and dependency auditing. The handbook group requires Python 3.10 or newer.
 Standalone lint also supports Python 3.9. Install the pinned uv release with
-`scripts/ci/install-uv.sh` and run `uv lock --project dependencies` after
+`scripts/ci/install/install-uv.sh` and run `uv lock --project dependencies` after
 editing the group pins. CI runs `uv lock --check --project dependencies`.
 
-Use `scripts/ci/install-python-profile.sh` to install a named Python profile
+Use `scripts/ci/install/install-python-profile.sh` to install a named Python profile
 with the pinned uv. The installer checks the interpreter, exports the locked
 groups, requires hashes and verifies the installed versions. The handbook
 profile installs the locked build backend and builds only jieba from source. Reranker installs only its supplemental packages. The other
@@ -594,14 +594,14 @@ reranker packages are inherited from its pinned CUDA/PyTorch base. Review
 updates to Transformers, Tokenizers and Hugging Face Hub together.
 
 Use the shared npm installer for both Node lock scopes, and
-`scripts/ci/install-common.sh` for verified standalone tool downloads.
+`scripts/ci/install/install-common.sh` for verified standalone tool downloads.
 The `lint` lane checks for direct install and download commands in tracked
 source and shell examples, and accepts none outside the shared installers.
 
 Run the Python vulnerability gate locally with Python 3.13 on Linux x86-64:
 
 ```sh
-bash scripts/ci/python-audit.sh
+bash scripts/ci/source/python-audit.sh
 ```
 
 The script installs only the audit tools from the lock. It exports the
@@ -609,7 +609,7 @@ handbook and other groups offline and passes both exports to pip-audit
 without installing the packages under audit. Installation on a cold cache
 and advisory lookups need network access. The gate reports every finding
 and blocks findings without an active acceptance in
-`scripts/ci/python-audit-allowlist.json`. Bind temporary acceptances to the
+`scripts/ci/source/python-audit-allowlist.json`. Bind temporary acceptances to the
 exact package version and advisory. Record the owner, tracking Issue,
 reason, UTC review date and UTC expiry date within 30 days of review. CI
 fails on the expiry date. Renew only after recording a fresh review on the
@@ -626,7 +626,7 @@ MkDocs builds the handbook from `docs/guide/`. Create an isolated environment
 with Python 3.10 or newer on `PATH` as `python3` and install the locked dependencies.
 
 ```sh
-bash scripts/ci/docs-env.sh "$PWD/.venv-docs"
+bash scripts/ci/install/docs-env.sh "$PWD/.venv-docs"
 .venv-docs/bin/python -m mkdocs serve
 ```
 
@@ -647,7 +647,7 @@ demo query and, optionally, the interface language (`zh-TW`, the default, or
 `en`).
 
 ```sh
-bash scripts/ci/install-npm.sh web
+bash scripts/ci/install/install-npm.sh web
 (cd web && npx playwright install chromium)
 node web/acceptance/readme-screenshots.mjs "$BASE_URL" docs/assets/readme "$DEMO_QUERY" zh-TW
 ```

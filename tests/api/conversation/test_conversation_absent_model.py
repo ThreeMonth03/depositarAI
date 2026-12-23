@@ -6,20 +6,20 @@ from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
-from search.api.conversation.condition_edits import ConditionEditRequest
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval.engine import RetrievalEngine
-from search.api.retrieval.schemas import Conditions
-from search.api.shared.admission import FairQueue
-from search.api.shared.backend import (
+from depositarai.api.conversation.condition_edits import ConditionEditRequest
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.schemas import Conditions
+from depositarai.api.shared.admission import FairQueue
+from depositarai.api.shared.backend import (
     BackendBusy,
     BackendFailure,
     BackendTimeout,
 )
-from search.api.shared.config import Settings
-from search.catalog.query import normalize_query
-from search.planning.predicates import validate_conditions
+from depositarai.api.shared.config import Settings
+from depositarai.catalog.query import normalize_query
+from depositarai.planning.predicates import validate_conditions
 from tests.support.dataset_fixtures import (
     PLAN,
     REFUSAL_CALLS,
@@ -206,7 +206,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
             typed = isinstance(request, ConditionEditRequest)
             with self.subTest(case=key):
                 with (
-                    self.assertLogs("search.api.conversation.engine")
+                    self.assertLogs("depositarai.api.conversation.engine")
                     if not typed
                     else nullcontext()
                 ):
@@ -278,7 +278,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         with patch(
-            "search.api.conversation.cues.version_exclusion",
+            "depositarai.api.conversation.cues.version_exclusion",
             side_effect=AssertionError(
                 "the condition row parsed the saved text"
             ),
@@ -305,7 +305,7 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
             query="tidal creeks, only PDF",
             state=prior_state(0),
         )
-        with self.assertLogs("search.api.conversation.engine") as logs:
+        with self.assertLogs("depositarai.api.conversation.engine") as logs:
             result, _ = await run_case(
                 request, "timeout", retrieval_error=BackendFailure("synthetic")
             )

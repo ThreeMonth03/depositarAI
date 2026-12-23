@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from search.operations.shared.source_identity import (
+from depositarai.operations.shared.source_identity import (
     MAX_OUTPUT_BYTES,
     SOURCE_PATHS,
     require_clean_revision,
@@ -22,8 +22,8 @@ def checkout(tmp_path):
     git("init", "--quiet")
     git("config", "user.name", "fixture")
     git("config", "user.email", "fixture@invalid")
-    source = tmp_path / "search/module.py"
-    source.parent.mkdir()
+    source = tmp_path / "src/depositarai/module.py"
+    source.parent.mkdir(parents=True)
     source.write_text("VALUE = 1\n")
     git("add", ".")
     git("commit", "--quiet", "--message", "Fixture")
@@ -37,7 +37,9 @@ def test_a_clean_checkout_returns_its_revision(checkout):
     )
 
 
-@pytest.mark.parametrize("path", ["search/module.py", "search/private.py"])
+@pytest.mark.parametrize(
+    "path", ["src/depositarai/module.py", "src/depositarai/private.py"]
+)
 def test_changed_and_untracked_sources_are_refused(checkout, path):
     (checkout.root / path).write_text("VALUE = 2\n")
     with pytest.raises(ValueError, match="^product_source_dirty$"):
@@ -45,7 +47,7 @@ def test_changed_and_untracked_sources_are_refused(checkout, path):
 
 
 def test_every_product_source_is_checked():
-    assert {"search", "web", "deploy", "scripts/depositarai.py"} <= set(
+    assert {"src", "web", "deploy", "scripts/depositarai.py"} <= set(
         SOURCE_PATHS
     )
 

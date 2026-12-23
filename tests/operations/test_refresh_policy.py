@@ -2,7 +2,7 @@
 
 import unittest
 
-from search.operations import refresh_policy
+from depositarai.operations import refresh_policy
 
 DATASET_IDS = ["first", "second", "third"]
 

@@ -10,10 +10,10 @@ readme = "README.md"
 requires-python = ">=3.12"
 
 [project.scripts]
-depositarai = "search.operations.cli:main"
+depositarai = "depositarai.operations.cli:main"
 
 [tool.basedpyright]
-include = ["search", "scripts", "deploy"]
+include = ["src", "scripts", "deploy"]
 exclude = ["**/__pycache__"]
 pythonVersion = "3.13"
 pythonPlatform = "Linux"
@@ -21,76 +21,70 @@ typeCheckingMode = "basic"
 reportFunctionMemberAccess = true
 reportOverlappingOverload = true
 strict = [
-    "search/operations/evaluation",
-    "search/operations/shared/container_logging.py",
-    "search/web/session_limits.py",
+    "src/depositarai/operations/evaluation",
+    "src/depositarai/operations/shared/container_logging.py",
+    "src/depositarai/website_backend/session_limits.py",
 ]
 
 [tool.setuptools]
-package-dir = {"" = "."}
+package-dir = {"" = "src"}
 include-package-data = false
 
 [tool.setuptools.packages.find]
-include = ["search", "search.*", "scripts"]
-exclude = [
-    "search.corpus*",
-    "search.data*",
-    "search.index*",
-    "search.models*",
-    "search.secrets*",
-]
+where = ["src"]
 
 [tool.setuptools.package-data]
-"search.catalog.geo_data" = ["areas.json", "boundaries-0.json.gz.b85", "regions.json"]
-"search.catalog.region_data" = ["places.tsv"]
-"search.operations.catalog" = ["chunk_unicode.txt"]
-"search.operations.deployment.public_entry" = ["identity.lua", "quota_refund.lua", "quota_response.lua"]
+"depositarai.catalog.geo_data" = ["areas.json", "boundaries-0.json.gz.b85", "regions.json"]
+"depositarai.catalog.region_data" = ["places.tsv"]
+"depositarai.operations.catalog" = ["chunk_unicode.txt"]
+"depositarai.operations.deployment.public_entry" = ["identity.lua", "quota_refund.lua", "quota_response.lua"]
 
 [tool.importlinter]
-root_packages = ["search", "scripts"]
+root_packages = ["depositarai", "scripts"]
 
 [[tool.importlinter.contracts]]
 id = "shared-http"
 name = "Shared HTTP support cannot depend on product domains"
 type = "forbidden"
-source_modules = ["search.http"]
+source_modules = ["depositarai.http_server"]
 forbidden_modules = [
-    "search.api",
-    "search.catalog",
-    "search.operations",
-    "search.planning",
-    "search.quality",
-    "search.reranker",
-    "search.trace",
-    "search.web",
+    "depositarai.api",
+    "depositarai.catalog",
+    "depositarai.operations",
+    "depositarai.planning",
+    "depositarai.quality",
+    "depositarai.reranker",
+    "depositarai.trace",
+    "depositarai.website_backend",
 ]
 
 [[tool.importlinter.contracts]]
 id = "runtime-operations"
 name = "Serving code cannot depend on deployment orchestration or the operator CLI"
 type = "forbidden"
-source_modules = ["search.api", "search.web"]
+source_modules = ["depositarai.api", "depositarai.website_backend"]
 forbidden_modules = [
-    "search.operations.deployment",
-    "search.operations.cli",
+    "depositarai.operations.deployment",
+    "depositarai.operations.cli",
 ]
 
 [[tool.importlinter.contracts]]
 id = "api-layers"
 name = "Conversation depends on retrieval and shared"
 type = "layers"
-containers = ["search.api"]
+containers = ["depositarai.api"]
 layers = ["conversation", "retrieval", "shared"]
 
 [[tool.importlinter.contracts]]
 id = "operations-scripts"
 name = "Operations cannot import runnable scripts"
 type = "forbidden"
-source_modules = ["search.operations"]
+source_modules = ["depositarai.operations"]
 forbidden_modules = ["scripts"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 # -m deselects the tests that start containers, unless a command names a job.
 addopts = "--strict-config --strict-markers -p no:cacheprovider -m 'not docker'"
 # pytest skips folders such as build/ by default, which would hide their tests.
@@ -99,7 +93,7 @@ xfail_strict = true
 filterwarnings = [
     "error",
     # #913 tracks replacing the model I/O worker's fork with a fresh process.
-    'ignore:^This process \(pid=[0-9]+\) is multi-threaded, use of fork\(\) may lead to deadlocks in the child\.$:DeprecationWarning:^search\.operations\.model_integrity$',
+    'ignore:^This process \(pid=[0-9]+\) is multi-threaded, use of fork\(\) may lead to deadlocks in the child\.$:DeprecationWarning:^depositarai\.operations\.model_integrity$',
 ]
 markers = [
     "docker(job): starts containers; only this job in scripts/ci/jobs.toml runs it",
@@ -112,5 +106,5 @@ relative_files = true
 source = ["."]
 
 [tool.coverage.report]
-include = ["search/**", "scripts/**"]
+include = ["src/depositarai/**", "scripts/**"]
 include_namespace_packages = true

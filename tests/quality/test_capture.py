@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from search.quality import capture
-from search.quality.contract import plan_digest
+from depositarai.quality import capture
+from depositarai.quality.contract import plan_digest
 
 
 def cases():

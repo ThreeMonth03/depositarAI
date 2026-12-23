@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from search.private_files import (
+from depositarai.private_files import (
     is_private_directory,
     is_private_file,
     open_directory_path,

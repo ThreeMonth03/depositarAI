@@ -262,7 +262,7 @@ For installation, upgrades, recovery and the refresh schedule, see
 
 The HTTP layer stays on Django. User login may be needed later, and Django's
 built-in authentication fits that case. Both services share one HTTP layer in
-`search/http/`. Their views are `async` through ADRF, so slow model calls keep
+`src/depositarai/http_server/`. Their views are `async` through ADRF, so slow model calls keep
 their timeouts and can be cancelled. The maintainer recorded this decision on
 [#838](https://github.com/ThreeMonth03/depositarAI/issues/838).
 
@@ -300,9 +300,9 @@ developers or built on their weights.
 | Reranking | Llama Nemotron Rerank 1B v2 | NVIDIA |
 
 The pinned model identities live in
-[`search/model_policy.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/model_policy.py),
-[`search/catalog/embedding.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/catalog/embedding.py)
-and [`search/reranker/contract.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/reranker/contract.py).
+[`src/depositarai/model_policy.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/model_policy.py),
+[`src/depositarai/catalog/embedding.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/catalog/embedding.py)
+and [`src/depositarai/reranker/contract.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/reranker/contract.py).
 
 ### Pydantic for validation, not DRF serializers
 

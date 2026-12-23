@@ -6,7 +6,7 @@ fixture-web:
       for key in api_key session_redis_password public_edge_key; do
         install -m 0400 "/run/shadow-secrets/$key" "/run/secrets/$key"
       done
-      exec python -m uvicorn search.web.app:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log --no-proxy-headers --limit-concurrency 32 --timeout-keep-alive 5
+      exec python -m uvicorn depositarai.website_backend.app:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log --no-proxy-headers --limit-concurrency 32 --timeout-keep-alive 5
   scratch:
     web-secrets: [1Mi, /run/secrets]
   mounts:

@@ -13,10 +13,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from search.operations.cli import main
-from search.operations.shared.paths import repository_root
-from search.serialization import canonical_json
-from search.web import site_notice
+from depositarai.operations.cli import main
+from depositarai.operations.shared.paths import repository_root
+from depositarai.serialization import canonical_json
+from depositarai.website_backend import site_notice
 
 KUBECTL_FIXTURE = Path(__file__).with_name("notice_kubectl_fixture.py")
 
@@ -258,7 +258,7 @@ class K3sNoticeTests(unittest.TestCase):
         self.assert_calls("get deployment/web", "get configmap/custom-notice")
 
     def test_only_canonical_notice_errors_expose_a_fixed_code(self):
-        from search.operations.deployment import k3s_notice
+        from depositarai.operations.deployment import k3s_notice
 
         class ThirdPartyNoticeError(site_notice.NoticeError):
             pass

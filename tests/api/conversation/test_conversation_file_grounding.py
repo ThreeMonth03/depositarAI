@@ -3,11 +3,11 @@
 import unittest
 from typing import get_args
 
-from search.api.conversation.file_grounding import (
+from depositarai.api.conversation.file_grounding import (
     required_together,
     stated_formats,
 )
-from search.planning.conditions import FORMATS, FormatName
+from depositarai.planning.conditions import FORMATS, FormatName
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import PLAN
 from tests.support.dataset_fixtures import formats as format_state

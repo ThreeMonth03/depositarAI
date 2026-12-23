@@ -9,12 +9,12 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 
-from search.api.shared.stages import StageTrace
-from search.catalog.bundle import CatalogBundle
-from search.reranker.contract import text_sha256
-from search.trace.cli import main
-from search.trace.limits import TraceLimits
-from search.trace.store import TraceStore
+from depositarai.api.shared.stages import StageTrace
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.reranker.contract import text_sha256
+from depositarai.trace.cli import main
+from depositarai.trace.limits import TraceLimits
+from depositarai.trace.store import TraceStore
 
 from . import fixtures
 from .fixtures import (

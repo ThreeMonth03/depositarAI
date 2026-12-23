@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 from tests.integration import network_fixture
 
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-common")

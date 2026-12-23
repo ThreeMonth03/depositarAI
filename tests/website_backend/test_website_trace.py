@@ -19,23 +19,26 @@ from unittest.mock import patch
 import httpx
 import uvicorn
 
-from search.api.conversation.app import create_app as create_api
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.overview.evidence import dataset_input
-from search.api.conversation.overview.sentences import checked_sentences
-from search.api.conversation.planner_models import TurnPlan
-from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
-from search.api.shared.admission import MAX_REPLAY_BYTES, RERANK_REPLAY_FIELD
-from search.api.shared.config import Settings
-from search.api.shared.stages import (
+from depositarai.api.conversation.app import create_app as create_api
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.overview.evidence import dataset_input
+from depositarai.api.conversation.overview.sentences import checked_sentences
+from depositarai.api.conversation.planner_models import TurnPlan
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.retrieval.schemas import CALIBRATED_RELEVANCE_FLOOR
+from depositarai.api.shared.admission import (
+    MAX_REPLAY_BYTES,
+    RERANK_REPLAY_FIELD,
+)
+from depositarai.api.shared.config import Settings
+from depositarai.api.shared.stages import (
     MAX_STAGE_BYTES,
     STAGE_TRACE_HEADER,
     capture_stages,
     measure_model_call,
 )
-from search.eligibility import EligibilityError
-from search.reranker.contract import (
+from depositarai.eligibility import EligibilityError
+from depositarai.reranker.contract import (
     MODEL_ID,
     MODEL_REVISION,
     MODEL_SHA256,
@@ -44,15 +47,23 @@ from search.reranker.contract import (
     rebuild_replay,
     validate_request,
 )
-from search.serialization import canonical_json
-from search.trace.contract import NOTICE_VERSION, TRACE_VERSION, validate_event
-from search.trace.limits import TraceLimits
-from search.trace.store import TraceStore
-from search.trace.worker import TraceSink
-from search.web.app import create_app
-from search.web.sessions import TRACE_VISITOR_WINDOW, SessionError, Sessions
-from search.web.turn import admitted_overview
-from search.web.upstream import (
+from depositarai.serialization import canonical_json
+from depositarai.trace.contract import (
+    NOTICE_VERSION,
+    TRACE_VERSION,
+    validate_event,
+)
+from depositarai.trace.limits import TraceLimits
+from depositarai.trace.store import TraceStore
+from depositarai.trace.worker import TraceSink
+from depositarai.website_backend.app import create_app
+from depositarai.website_backend.sessions import (
+    TRACE_VISITOR_WINDOW,
+    SessionError,
+    Sessions,
+)
+from depositarai.website_backend.turn import admitted_overview
+from depositarai.website_backend.upstream import (
     MAX_TURN_RESPONSE_BYTES,
     Upstream,
     UpstreamError,
@@ -635,7 +646,9 @@ class ConsentedWebsiteTests(unittest.TestCase):
         response = self.turn(
             client, headers, query="2024 氣候 CSV sentinel-q", top_k=2
         )
-        logging.getLogger("search.web").debug("capture-control")
+        logging.getLogger("depositarai.website_backend").debug(
+            "capture-control"
+        )
         self.assertEqual(response.status_code, 200, response.text)
         # Neither the query, the plan nor a score reaches ordinary logs.
         logged = "\n".join(records.messages)
@@ -828,7 +841,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
                 upstream=Upstream(replace(self.settings, key_file=key)),
             )
             bridge = ReplayHTTPBridge(api)
-            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+            with patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
+                bridge.client,
+            ):
                 self._check_replay_response_sizes(client, source, bridge)
 
     def test_condition_edit_captures_the_committed_topic_and_executed_plan(
@@ -853,7 +869,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
             )
             client = self.start(Upstream(settings), settings)
             bridge = ReplayHTTPBridge(api)
-            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+            with patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
+                bridge.client,
+            ):
                 _, headers = self.session(client)
                 first = self.turn(client, headers, top_k=5)
                 self.assertEqual(200, first.status_code, first.text)
@@ -925,8 +944,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
     def _check_replay_field_limits(self, client, bridge):
         for module, api_sends_replay in (
-            ("search.api.conversation.app", False),
-            ("search.web.upstream", True),
+            ("depositarai.api.conversation.app", False),
+            ("depositarai.website_backend.upstream", True),
         ):
             with self.subTest(module=module):
                 _, headers = self.session(client)
@@ -995,7 +1014,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
                     Path(temporary), backend=backend
                 )
                 with patch(
-                    "search.web.upstream.httpx.AsyncClient", bridge.client
+                    "depositarai.website_backend.upstream.httpx.AsyncClient",
+                    bridge.client,
                 ):
                     identifier, result, _ = self._turn_and_overview(
                         client, True, top_k=8, query=query
@@ -1028,9 +1048,12 @@ class ConsentedWebsiteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             client, bridge, store = self._stage_website(Path(temporary))
             with (
-                patch("search.web.upstream.httpx.AsyncClient", bridge.client),
                 patch(
-                    "search.web.app.utc_now",
+                    "depositarai.website_backend.upstream.httpx.AsyncClient",
+                    bridge.client,
+                ),
+                patch(
+                    "depositarai.website_backend.app.utc_now",
                     return_value="2026-12-07T00:00:00Z",
                 ),
             ):
@@ -1129,7 +1152,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def test_unrequested_stages_are_rejected_on_turn_and_overview(self):
         with tempfile.TemporaryDirectory() as temporary:
             client, bridge, _ = self._stage_website(Path(temporary))
-            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+            with patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
+                bridge.client,
+            ):
                 _, headers = self.session(client, capture=False)
                 self.assertEqual(200, self.turn(client, headers).status_code)
                 bridge.extra_stage = True
@@ -1145,7 +1171,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             client, bridge, store = self._stage_website(Path(temporary))
             bridge.bad_overview_citations = True
-            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+            with patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
+                bridge.client,
+            ):
                 identifier, _, overview = self._turn_and_overview(client, True)
             self.assertEqual("ok", overview["overview"]["status"])
             client.close()
@@ -1160,7 +1189,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
             client, bridge, store = self._stage_website(
                 Path(temporary), backend=backend
             )
-            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+            with patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
+                bridge.client,
+            ):
                 session, headers = self.session(client)
                 self.assertEqual(200, self.turn(client, headers).status_code)
                 outcome = client.post(
@@ -1178,9 +1210,12 @@ class ConsentedWebsiteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             client, bridge, store = self._stage_website(Path(temporary))
             with (
-                patch("search.web.upstream.httpx.AsyncClient", bridge.client),
                 patch(
-                    "search.api.conversation.overview.reply.require_eligible",
+                    "depositarai.website_backend.upstream.httpx.AsyncClient",
+                    bridge.client,
+                ),
+                patch(
+                    "depositarai.api.conversation.overview.reply.require_eligible",
                     side_effect=EligibilityError("withdrawn"),
                 ),
             ):
@@ -1206,7 +1241,10 @@ class ConsentedWebsiteTests(unittest.TestCase):
             client, bridge, store = self._stage_website(
                 Path(temporary), max_turns=2
             )
-            with patch("search.web.upstream.httpx.AsyncClient", bridge.client):
+            with patch(
+                "depositarai.website_backend.upstream.httpx.AsyncClient",
+                bridge.client,
+            ):
                 session, headers = self.session(client)
                 self._interleave_overviews(client, bridge, headers)
             client.close()
@@ -1359,7 +1397,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
         self.assertEqual(self.sessions.get(value["token"]).version, 1)
         self.assertEqual(self.sink.gaps[-1][-1], "unavailable")
         with patch(
-            "search.web.trace.SearchTrace.begin", side_effect=ValueError
+            "depositarai.website_backend.trace.SearchTrace.begin",
+            side_effect=ValueError,
         ):
             reply = self.turn(client, headers, version=1)
         self.assertEqual(reply.status_code, 200)
@@ -1704,7 +1743,7 @@ class ConsentedWebsiteTests(unittest.TestCase):
 
         later = time.monotonic() + limits.ttl_seconds + 1
         with patch(
-            "search.trace.worker.time",
+            "depositarai.trace.worker.time",
             SimpleNamespace(monotonic=lambda: later),
         ):
             sink._reap()
@@ -1763,7 +1802,8 @@ class ConsentedWebsiteTests(unittest.TestCase):
     def test_public_admission_is_shared_with_a_recorded_session(self):
         client, _ = self.public_client(sink=self.sink)
         with patch(
-            "search.web.app.admitted_overview", wraps=admitted_overview
+            "depositarai.website_backend.app.admitted_overview",
+            wraps=admitted_overview,
         ) as overview:
             for capture in (False, True):
                 value, headers = self.session(

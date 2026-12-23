@@ -5,13 +5,15 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from search.operations.deployment import tls
-from search.operations.deployment.public_entry.antibot import (
+from depositarai.operations.deployment import tls
+from depositarai.operations.deployment.public_entry.antibot import (
     render_challenge_assets,
 )
-from search.operations.deployment.public_entry.identity import CHALLENGE_HOURS
-from search.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
-from search.operations.shared.container_logging import logging_config
+from depositarai.operations.deployment.public_entry.identity import (
+    CHALLENGE_HOURS,
+)
+from depositarai.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
+from depositarai.operations.shared.container_logging import logging_config
 from tests.support import public_entry_modes as modes
 
 NETWORK = "antibot-gateway"
@@ -91,7 +93,7 @@ def render_antibot_assets(config):
     proxy_sources = config.trusted_proxy_cidrs
     audit_peer = None
     if subnet := getattr(config, "edge_tls_subnet", None):
-        from search.operations.config import native_gateway_network
+        from depositarai.operations.config import native_gateway_network
 
         audit_peer = f"{native_gateway_network(subnet)[2]}/32"
         proxy_sources = (audit_peer,)

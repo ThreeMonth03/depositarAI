@@ -16,8 +16,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
-from search.catalog import spatial
-from search.operations.metadata import source, sync
+from depositarai.catalog import spatial
+from depositarai.operations.metadata_sync import source, sync
 from tests.metadata_sync.fixtures import keyset_page
 
 

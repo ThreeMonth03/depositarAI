@@ -5,11 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from search.catalog.bundle import CatalogBundle
-from search.catalog.errors import BundleError
-from search.quality.evaluator import evaluate
-from search.trace.quality import capture
-from search.trace.store import TraceStore
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.errors import BundleError
+from depositarai.quality.evaluator import evaluate
+from depositarai.trace.quality import capture
+from depositarai.trace.store import TraceStore
 
 from .fixtures import (
     DATASET,

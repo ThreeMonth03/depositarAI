@@ -11,10 +11,10 @@ from unittest.mock import patch
 ROOT = next(
     path
     for path in Path(__file__).resolve().parents
-    if (path / "search").is_dir() and (path / "deploy").is_dir()
+    if (path / "src/depositarai").is_dir() and (path / "deploy").is_dir()
 )
-OPERATIONS = ROOT / "search/operations/catalog"
-PACKAGE = "search.operations.catalog"
+OPERATIONS = ROOT / "src/depositarai/operations/catalog"
+PACKAGE = "depositarai.operations.catalog"
 
 
 def source_tree(name):
@@ -55,9 +55,9 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
             found = dependencies(consumer)
             for namespace in (
                 PACKAGE + ".vectors",
-                "search.operations.lifecycle",
-                "search.operations.deployment",
-                "search.api",
+                "depositarai.operations.lifecycle",
+                "depositarai.operations.deployment",
+                "depositarai.api",
                 "torch",
                 "transformers",
             ):
@@ -70,9 +70,9 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
         for source, expected in (
             ("from . import runtime", PACKAGE + ".runtime"),
             ("from .runtime import start", PACKAGE + ".runtime"),
-            ("from .. import lifecycle", "search.operations.lifecycle"),
+            ("from .. import lifecycle", "depositarai.operations.lifecycle"),
             (
-                "import search.operations.catalog.runtime as entry",
+                "import depositarai.operations.catalog.runtime as entry",
                 PACKAGE + ".runtime",
             ),
         ):
@@ -100,8 +100,8 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
 
     def test_policy_and_execution_do_not_import_orchestration(self):
         for name, forbidden in (
-            ("execution", "search.operations.lifecycle"),
-            ("policy", "search.operations.lifecycle"),
+            ("execution", "depositarai.operations.lifecycle"),
+            ("policy", "depositarai.operations.lifecycle"),
             ("policy", PACKAGE + ".execution"),
             ("policy", "subprocess"),
         ):
@@ -115,9 +115,13 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
             with self.subTest(module=name):
                 found = dependencies(name)
                 self.assertFalse(
-                    imports_namespace(found, "search.operations.metadata.sync")
+                    imports_namespace(
+                        found, "depositarai.operations.metadata_sync.sync"
+                    )
                 )
-                self.assertIn("search.operations.metadata.storage", found)
+                self.assertIn(
+                    "depositarai.operations.metadata_sync.storage", found
+                )
 
 
 if __name__ == "__main__":

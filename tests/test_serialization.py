@@ -3,12 +3,12 @@ settings."""
 
 import unittest
 
-from search import scope
-from search.catalog import codec as catalog_codec
-from search.catalog.build import codec as build_codec
-from search.catalog.build.policy import BundleError
-from search.catalog.errors import ProtocolError
-from search.serialization import canonical_json, compact_json, strict_json
+from depositarai import scope
+from depositarai.catalog import codec as catalog_codec
+from depositarai.catalog.build import codec as build_codec
+from depositarai.catalog.build.policy import BundleError
+from depositarai.catalog.errors import ProtocolError
+from depositarai.serialization import canonical_json, compact_json, strict_json
 
 
 class CanonicalJSONTests(unittest.TestCase):

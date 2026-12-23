@@ -10,15 +10,15 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from search.api.shared import backend as backend_module
-from search.api.shared import catalog
-from search.api.shared.backend import (
+from depositarai.api.shared import backend as backend_module
+from depositarai.api.shared import catalog
+from depositarai.api.shared.backend import (
     MAX_WORKER_BYTES,
     BackendFailure,
     BackendTimeout,
     LocalBackend,
 )
-from search.api.shared.config import Settings
+from depositarai.api.shared.config import Settings
 
 
 class StubBackend(LocalBackend):
@@ -134,7 +134,7 @@ class LocalBackendTests(unittest.IsolatedAsyncioTestCase):
 )
 class BackendDispatchTests(unittest.TestCase):
     def test_retrieval_loads_settings_per_call(self):
-        module = importlib.import_module("search.api.retrieval.worker")
+        module = importlib.import_module("depositarai.api.retrieval.worker")
         with (
             patch.object(module, "run", return_value={"ok": True}) as run,
             patch.object(Settings, "from_environment") as settings,
@@ -145,7 +145,7 @@ class BackendDispatchTests(unittest.TestCase):
             run.assert_called_once_with("ready", {}, settings.return_value)
 
     def test_conversation_plan_keeps_settings_and_retrieval_unloaded(self):
-        module = importlib.import_module("search.api.conversation.worker")
+        module = importlib.import_module("depositarai.api.conversation.worker")
         with (
             patch.object(
                 module, "plan", return_value={"kind": "clarify"}
@@ -162,7 +162,7 @@ class BackendDispatchTests(unittest.TestCase):
         settings.assert_not_called()
 
     def test_conversation_delegation_preserves_allowlist(self):
-        module = importlib.import_module("search.api.conversation.worker")
+        module = importlib.import_module("depositarai.api.conversation.worker")
         backend = module.ConversationBackend()
         with (
             patch.object(module, "plan") as plan,

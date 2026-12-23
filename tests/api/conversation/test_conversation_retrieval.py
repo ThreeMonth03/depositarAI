@@ -13,35 +13,35 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from search import eligibility
-from search.api import worker as api_worker
-from search.api.conversation import cues
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.places import resolve_area
-from search.api.conversation.public_replies import MESSAGES
-from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval import index
-from search.api.retrieval.engine import RetrievalEngine
-from search.api.retrieval.schemas import (
+from depositarai import eligibility
+from depositarai.api import worker as api_worker
+from depositarai.api.conversation import cues
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.places import resolve_area
+from depositarai.api.conversation.public_replies import MESSAGES
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.retrieval import index
+from depositarai.api.retrieval.engine import RetrievalEngine
+from depositarai.api.retrieval.schemas import (
     CALIBRATED_RELEVANCE_FLOOR,
     RetrievalResponse,
 )
-from search.api.retrieval.worker import RetrievalBackend
-from search.api.shared import catalog
-from search.api.shared.admission import SESSION_EXPIRY_HEADER, ScoreSession
-from search.api.shared.backend import (
-    BackendFailure,
-    BackendTimeout,
+from depositarai.api.retrieval.worker import RetrievalBackend
+from depositarai.api.shared import catalog
+from depositarai.api.shared.admission import (
+    SESSION_EXPIRY_HEADER,
+    ScoreSession,
 )
-from search.api.shared.config import Settings
-from search.api.shared.session_cache import SIZES
-from search.catalog.bundle import dated_versions
-from search.catalog.query import MAX_QUERY_CHARS
-from search.planning.conditions import classify_parts
-from search.planning.contract import checked_query
-from search.planning.predicates import combine, project
-from search.reranker import model
-from search.reranker.contract import (
+from depositarai.api.shared.backend import BackendFailure, BackendTimeout
+from depositarai.api.shared.config import Settings
+from depositarai.api.shared.session_cache import SIZES
+from depositarai.catalog.bundle import dated_versions
+from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.planning.conditions import classify_parts
+from depositarai.planning.contract import checked_query
+from depositarai.planning.predicates import combine, project
+from depositarai.reranker import model
+from depositarai.reranker.contract import (
     INFERENCE_BUDGET_S,
     MAX_CANDIDATES,
     MODEL_REVISION,
@@ -51,7 +51,7 @@ from search.reranker.contract import (
     prompt,
     rank_scores,
 )
-from search.reranker.server import Server
+from depositarai.reranker.server import Server
 from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
@@ -575,7 +575,7 @@ class ColleagueSearchTests(unittest.TestCase):
             with (
                 self.subTest(query=query),
                 patch(
-                    "search.api.conversation.engine.sealed_bundle",
+                    "depositarai.api.conversation.engine.sealed_bundle",
                     return_value=SimpleNamespace(condition_metadata=metadata),
                 ),
             ):
@@ -593,7 +593,9 @@ class ColleagueSearchTests(unittest.TestCase):
             **metadata[ids[-1]],
             "title": "河口水質 - 113年8月",
         }
-        with patch("search.api.conversation.engine.sealed_bundle") as bundle:
+        with patch(
+            "depositarai.api.conversation.engine.sealed_bundle"
+        ) as bundle:
             bundle.return_value.condition_metadata = metadata
             reply = self.turn(
                 "那113年8月的呢？",
@@ -625,10 +627,10 @@ class ColleagueSearchTests(unittest.TestCase):
         versions = dated_versions(dataset["url"], resources)
         with (
             patch(
-                "search.api.conversation.catalog_answers.sealed_bundle"
+                "depositarai.api.conversation.catalog_answers.sealed_bundle"
             ) as bundle,
             patch(
-                "search.api.conversation.catalog_answers.catalog_display_metadata",
+                "depositarai.api.conversation.catalog_answers.catalog_display_metadata",
                 return_value={
                     IDS[0]: {
                         "resources": [
@@ -866,7 +868,8 @@ class ColleagueSearchTests(unittest.TestCase):
                 self._facet_metadata = metadata
 
         with patch(
-            "search.api.conversation.engine.RetrievalEngine", SearchWithExtents
+            "depositarai.api.conversation.engine.RetrievalEngine",
+            SearchWithExtents,
         ):
             self.fixture = ConversationHTTPFixture(self, self.backend)
         self.backend.plan = {**PLAN, "topic": "河川水質"}
@@ -1007,11 +1010,11 @@ class ColleagueSearchTests(unittest.TestCase):
 
         with (
             patch(
-                "search.api.shared.catalog.read_facet_metadata",
+                "depositarai.api.shared.catalog.read_facet_metadata",
                 side_effect=unavailable_facets,
             ),
             patch(
-                "search.api.shared.catalog.sealed_bundle",
+                "depositarai.api.shared.catalog.sealed_bundle",
                 return_value=Mock(condition_metadata=metadata),
             ),
         ):
@@ -1385,9 +1388,9 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             batch_mode,
-            patch("search.api.conversation.engine.time", backend),
-            patch("search.api.conversation.context.time", backend),
-            patch("search.api.retrieval.engine.time", backend),
+            patch("depositarai.api.conversation.engine.time", backend),
+            patch("depositarai.api.conversation.context.time", backend),
+            patch("depositarai.api.retrieval.engine.time", backend),
             patch.object(engine.search, "rerank_candidates", capture),
             patch.object(model, "time", backend),
         ):
@@ -1403,7 +1406,7 @@ class ConversationColdRerankTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_reranking_uses_the_remaining_turn_budget(self):
-        with patch("search.api.conversation.context.TURN_DEADLINE_S", 12):
+        with patch("depositarai.api.conversation.context.TURN_DEADLINE_S", 12):
             turn, backend, _ = await self.first_turn(serial=False)
         self.assertEqual(turn.search.rerank_status, "applied")
         self.assertAlmostEqual(turn.timing_ms["total"], 11855, places=1)
@@ -1520,9 +1523,9 @@ class ConversationRankingLatencyTests(unittest.IsolatedAsyncioTestCase):
         backend.retrieval = report("氣候")
         backend.retrieval["results"] = deepcopy(rows[:6])
         with (
-            patch("search.api.conversation.engine.time", fake_time),
-            patch("search.api.conversation.context.time", fake_time),
-            patch("search.api.retrieval.engine.time", fake_time),
+            patch("depositarai.api.conversation.engine.time", fake_time),
+            patch("depositarai.api.conversation.context.time", fake_time),
+            patch("depositarai.api.retrieval.engine.time", fake_time),
             patch.dict(SIZES, score=cache_size),
         ):
             first = await engine.turn(
@@ -1764,7 +1767,7 @@ class ConversationRetrievalTests(unittest.TestCase):
                 Settings, "from_environment", return_value=fixture.settings
             ),
             patch(
-                "search.api.worker.service_address",
+                "depositarai.api.worker.service_address",
                 return_value="http://%s:%d" % server.server_address,
             ),
         ):

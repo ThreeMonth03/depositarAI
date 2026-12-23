@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: npm
     directories:
       - /web
-      - /scripts/ci/jscpd
+      - /scripts/ci/source/jscpd
     ignore:
       # Match the Node runtime major. Update the declarations with the runtime.
       - dependency-name: "@types/node"
@@ -55,7 +55,7 @@ updates:
       # Move the JDK only between LTS releases, by hand (#897 review).
       - dependency-name: eclipse-temurin
         update-types: ["version-update:semver-major"]
-      # scripts/ci/tools.env owns these versions and tool_policy.py requires
+      # scripts/ci/install/tools.env owns these versions and tool_policy.py requires
       # every Dockerfile copy to match it. Dependabot cannot edit tools.env, so
       # its version bumps always fail; move tools.env and the copies together
       # (#1019). Digest refreshes of the same tag stay automatic.

@@ -12,13 +12,13 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search import eligibility
-from search.operations import withdrawals
-from search.operations.deployment import k3s_refresh
-from search.operations.deployment import k3s_visibility as watchdog
-from search.operations.metadata import visibility
-from search.operations.shared import private_io
-from search.operations.shared.paths import repository_root
+from depositarai import eligibility
+from depositarai.operations import withdrawals
+from depositarai.operations.deployment import k3s_refresh
+from depositarai.operations.deployment import k3s_visibility as watchdog
+from depositarai.operations.metadata_sync import visibility
+from depositarai.operations.shared import private_io
+from depositarai.operations.shared.paths import repository_root
 
 IDS = [f"00000000-0000-4000-8000-{n:012d}" for n in range(3)]
 CATALOG = dict(zip(IDS, ("first", "second", "third"), strict=True))

@@ -8,10 +8,10 @@ from re import _parser as parser  # ty: ignore
 
 import pytest
 
-from search.api import conversation
-from search.api.conversation.turn.mentions import read_mentions
-from search.catalog.query import MAX_QUERY_CHARS
-from search.planning.contract import checked_query
+from depositarai.api import conversation
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.catalog.query import MAX_QUERY_CHARS
+from depositarai.planning.contract import checked_query
 from tests.support.growth import cost_ratio
 
 # Repeated words are the worst case for a reader that can split a list or a

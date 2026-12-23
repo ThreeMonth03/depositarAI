@@ -5,19 +5,22 @@ from ipaddress import IPv4Network
 from itertools import chain
 from urllib.parse import urlsplit
 
-from search.operations.config import _BRIDGE_RANGES, native_gateway_network
-from search.operations.deployment import edge_assets, tls
-from search.operations.deployment.public_entry import redis_disk
-from search.operations.deployment.public_entry.profile import (
+from depositarai.operations.config import (
+    _BRIDGE_RANGES,
+    native_gateway_network,
+)
+from depositarai.operations.deployment import edge_assets, tls
+from depositarai.operations.deployment.public_entry import redis_disk
+from depositarai.operations.deployment.public_entry.profile import (
     PublicEntryConfig,
     _require,
     validate_public_entry_config,
 )
-from search.operations.deployment.public_entry.quota import CEILINGS
-from search.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
-from search.operations.shared import redis_retention
-from search.operations.shared.container_logging import logging_config
-from search.web.origin import NATIVE_PUBLIC_VERSION
+from depositarai.operations.deployment.public_entry.quota import CEILINGS
+from depositarai.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
+from depositarai.operations.shared import redis_retention
+from depositarai.operations.shared.container_logging import logging_config
+from depositarai.website_backend.origin import NATIVE_PUBLIC_VERSION
 from tests.support import public_entry_modes as modes
 from tests.support.public_entry_antibot import (
     INGRESS,

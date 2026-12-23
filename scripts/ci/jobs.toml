@@ -12,7 +12,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Run the lint checks"
-command = "bash scripts/ci/lint.sh"
+command = "bash scripts/ci/source/lint.sh"
 container = false
 profile = "lint"
 
@@ -21,7 +21,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Check for programs inside strings"
-command = "python3 -B -m scripts.ci.programs_in_strings"
+command = "python3 -B -m scripts.ci.source.programs_in_strings"
 container = false
 profile = "typecheck"
 
@@ -30,7 +30,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Check Python types"
-command = "bash scripts/ci/python-typecheck.sh"
+command = "bash scripts/ci/source/python-typecheck.sh"
 container = false
 profile = "typecheck"
 
@@ -40,7 +40,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "web-static"
 step = "Check the website source and its build"
-command = "bash scripts/ci/web-static.sh"
+command = "bash scripts/ci/web/web-static.sh"
 container = false
 prepare = "web"
 
@@ -50,8 +50,8 @@ workflow = "ci"
 job = "lint"
 step = "Verify the catalog recipe version and sample"
 command = '''
-python3 -I -S -B scripts/ci/catalog_summary.py >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
-python3 -B -m scripts.ci.catalog_summary --check
+python3 -I -S -B scripts/ci/source/catalog_summary.py >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+python3 -B -m scripts.ci.source.catalog_summary --check
 '''
 container = false
 scope = "pull_request"
@@ -63,7 +63,7 @@ job = "lint"
 step = "Scan public text in added PR lines"
 command = '''
 base=${BASE_SHA:-$(git merge-base origin/main HEAD)}
-python3 -I -S -B scripts/ci/contribution.py --diff "$base" "$(git rev-parse HEAD)"
+python3 -I -S -B scripts/ci/github/contribution.py --diff "$base" "$(git rev-parse HEAD)"
 '''
 container = false
 scope = "pull_request"
@@ -73,7 +73,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "lint"
 step = "Scan the reachable Git history for secrets"
-command = "python3 -I -S -B scripts/ci/secret_scan.py"
+command = "python3 -I -S -B scripts/ci/source/secret_scan.py"
 container = false
 
 # The hosted workflow uses run-as-ci-user.sh for privileges and coverage
@@ -84,7 +84,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "core-tests"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/run-pytest.sh core-host"
+command = "bash scripts/ci/runner/run-pytest.sh core-host"
 container = false
 profile = "typecheck"
 
@@ -94,7 +94,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "core-tests"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/run-pytest.sh core-host-api"
+command = "bash scripts/ci/runner/run-pytest.sh core-host-api"
 container = false
 profile = "typecheck"
 
@@ -104,7 +104,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "core-tests"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/run-pytest.sh core-host-contracts"
+command = "bash scripts/ci/runner/run-pytest.sh core-host-contracts"
 container = false
 profile = "typecheck"
 
@@ -114,7 +114,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "k3s-offline"
 step = "Run the tests with networking disabled"
-command = "bash scripts/ci/run-pytest.sh k3s-offline"
+command = "bash scripts/ci/runner/run-pytest.sh k3s-offline"
 container = false
 profile = "typecheck"
 
@@ -127,7 +127,7 @@ suites = [
 workflow = "ci"
 job = "core-api"
 step = "Build and check the API image"
-command = "bash scripts/ci/check-api-image.sh"
+command = "bash scripts/ci/images/check-api-image.sh"
 container = true
 
 [jobs.python-coverage]
@@ -135,7 +135,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "python-coverage"
 step = "Publish total and changed-line coverage"
-command = "bash scripts/ci/report-python-coverage.sh"
+command = "bash scripts/ci/source/report-python-coverage.sh"
 container = false
 scope = "pull_request"
 profile = "coverage-report"
@@ -145,15 +145,15 @@ needs = [
   "core-host-contracts",
   "k3s-offline",
 ]
-local = { command = "bash scripts/ci/report-python-coverage.sh --local" }
+local = { command = "bash scripts/ci/source/report-python-coverage.sh --local" }
 
 [jobs.private-website-fixture]
 workflow = "ci"
 job = "private-website-fixture"
 step = "Build and export the website fixtures"
 command = '''
-bash scripts/ci/test-search-web.sh private-website-fixture
-bash scripts/ci/web-fixture.sh save
+bash scripts/ci/web/test-search-web.sh private-website-fixture
+bash scripts/ci/web/web-fixture.sh save
 '''
 container = true
 scope = "website"
@@ -168,7 +168,7 @@ suites = [
 workflow = "ci"
 job = "private-website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/test-search-web.sh private-website-oss-policy-common"
+command = "bash scripts/ci/web/test-search-web.sh private-website-oss-policy-common"
 container = true
 needs = ["private-website-fixture"]
 scope = "website"
@@ -178,7 +178,7 @@ suites = ["pytest/private-website-oss-policy"]
 workflow = "ci"
 job = "private-website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/test-search-web.sh private-website-oss-policy"
+command = "bash scripts/ci/web/test-search-web.sh private-website-oss-policy"
 container = true
 needs = ["private-website-fixture"]
 scope = "website"
@@ -188,7 +188,7 @@ suites = ["pytest/private-website-oss-policy-native"]
 workflow = "ci"
 job = "private-website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/test-search-web.sh private-website-oss-policy-native"
+command = "bash scripts/ci/web/test-search-web.sh private-website-oss-policy-native"
 container = true
 needs = ["private-website-fixture"]
 scope = "website"
@@ -198,7 +198,7 @@ suites = ["pytest/private-website-oss-policy-runtime"]
 workflow = "ci"
 job = "private-website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/test-search-web.sh private-website-oss-policy-runtime"
+command = "bash scripts/ci/web/test-search-web.sh private-website-oss-policy-runtime"
 container = true
 needs = ["private-website-fixture"]
 scope = "website"
@@ -208,7 +208,7 @@ suites = ["pytest/private-website-oss-gateway"]
 workflow = "ci"
 job = "private-website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/test-search-web.sh private-website-oss-gateway"
+command = "bash scripts/ci/web/test-search-web.sh private-website-oss-gateway"
 container = true
 needs = ["private-website-fixture"]
 scope = "website"
@@ -218,7 +218,7 @@ suites = ["pytest/private-website-oss-gateway-b"]
 workflow = "ci"
 job = "private-website-suites"
 step = "Run the tests of this suite"
-command = "bash scripts/ci/test-search-web.sh private-website-oss-gateway-b"
+command = "bash scripts/ci/web/test-search-web.sh private-website-oss-gateway-b"
 container = true
 needs = ["private-website-fixture"]
 scope = "website"
@@ -228,7 +228,7 @@ suites = ["playwright/browser"]
 workflow = "ci"
 job = "private-website-browser"
 step = "Real HTTP browser tests"
-command = "bash scripts/ci/test-search-web.sh private-website-browser"
+command = "bash scripts/ci/web/test-search-web.sh private-website-browser"
 container = true
 needs = ["private-website-fixture"]
 scope = "website"
@@ -237,15 +237,15 @@ scope = "website"
 workflow = "container-images"
 job = "inventory"
 step = "Select deployment images"
-command = 'python3 -B -m scripts.ci.container_scope --skipped-sarif "$RUNNER_TEMP/skipped.sarif" >> "$GITHUB_OUTPUT"'
+command = 'python3 -B -m scripts.ci.images.container_scope --skipped-sarif "$RUNNER_TEMP/skipped.sarif" >> "$GITHUB_OUTPUT"'
 container = false
-local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" python3 -B -m scripts.ci.container_scope --local-comparison --skipped-sarif "$RUNNER_TEMP/skipped.sarif"' }
+local = { command = 'GITHUB_EVENT_NAME="$CI_DEV_EVENT" python3 -B -m scripts.ci.images.container_scope --local-comparison --skipped-sarif "$RUNNER_TEMP/skipped.sarif"' }
 
 [jobs.release-select]
 workflow = "container-images"
 job = "inventory"
 step = "Find our images in the registry"
-command = "/usr/bin/python3 -B -m scripts.ci.release_images select"
+command = "/usr/bin/python3 -B -m scripts.ci.images.release_images select"
 container = true
 hosted = "GitHub container registry"
 
@@ -254,8 +254,8 @@ workflow = "container-images"
 job = "chart-config"
 step = "Scan rendered Kubernetes manifests"
 command = '''
-PATH=$RUNNER_TEMP:$PATH bash scripts/ci/scan-chart-config.sh helm trivy "$RUNNER_TEMP/chart-scan"
-python3 -B -m scripts.ci.chart_scan "$RUNNER_TEMP/chart-scan/chart-config.json" \
+PATH=$RUNNER_TEMP:$PATH bash scripts/ci/images/scan-chart-config.sh helm trivy "$RUNNER_TEMP/chart-scan"
+python3 -B -m scripts.ci.images.chart_scan "$RUNNER_TEMP/chart-scan/chart-config.json" \
   >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 '''
 container = false
@@ -266,7 +266,7 @@ job = "scan"
 step = "Build the shipped image and check its context"
 container = true
 scope = "built_images"
-command = "bash scripts/ci/build-scan-image.sh"
+command = "bash scripts/ci/images/build-scan-image.sh"
 
 [jobs.scan-extractor]
 suites = ["unittest/tests.integration.documents.test_extractor"]
@@ -277,16 +277,16 @@ container = true
 needs = ["scan-build"]
 scope = "extractor_image"
 command = '''
-bash scripts/ci/collect-extractor-jars.sh
+bash scripts/ci/images/collect-extractor-jars.sh
 image=$(< "$RUNNER_TEMP/image.id")
-DEPOSITAR_TEST_EXTRACTOR_IMAGE=$image python3 -B -m scripts.ci.unittest_proof tests.integration.documents.test_extractor
+DEPOSITAR_TEST_EXTRACTOR_IMAGE=$image python3 -B -m scripts.ci.runner.unittest_proof tests.integration.documents.test_extractor
 '''
 
 [jobs.scan]
 workflow = "container-images"
 job = "scan"
 step = "Scan installed packages and prepare their SARIF"
-command = "bash scripts/ci/scan-container-image.sh"
+command = "bash scripts/ci/images/scan-container-image.sh"
 container = true
 hosted = "Vulnerability database and scan reports"
 scope = "images"
@@ -296,7 +296,7 @@ workflow = "container-images"
 job = "scan"
 step = "Enforce the fixable HIGH and CRITICAL gate"
 command = '''
-/usr/bin/python3 -B -m scripts.ci.container_scan gate "$IMAGE_NAME" \
+/usr/bin/python3 -B -m scripts.ci.images.container_scan gate "$IMAGE_NAME" \
   "$RUNNER_TEMP/scan/$IMAGE_NAME.json" --date "$SCAN_DATE" >> "$GITHUB_STEP_SUMMARY"
 '''
 container = true
@@ -307,7 +307,7 @@ scope = "images"
 workflow = "container-images"
 job = "scan"
 step = "Publish the scanned image"
-command = "/usr/bin/python3 -B -m scripts.ci.release_images publish"
+command = "/usr/bin/python3 -B -m scripts.ci.images.release_images publish"
 container = true
 hosted = "GitHub container registry"
 
@@ -315,7 +315,7 @@ hosted = "GitHub container registry"
 workflow = "container-images"
 job = "container-image-security"
 step = "Require the chart and selected image scans"
-command = "/usr/bin/python3 -B scripts/ci/container_security.py"
+command = "/usr/bin/python3 -B scripts/ci/images/container_security.py"
 container = false
 hosted = "GitHub image scan job results"
 
@@ -323,7 +323,7 @@ hosted = "GitHub image scan job results"
 workflow = "container-images"
 job = "publish"
 step = "Partition SARIF for GitHub's per-upload run limit"
-command = "bash scripts/ci/partition-container-sarif.sh"
+command = "bash scripts/ci/images/partition-container-sarif.sh"
 container = false
 hosted = "Downloaded GitHub SARIF artifacts"
 
@@ -332,7 +332,7 @@ workflow = "contribution"
 job = "description"
 step = "Check the pull request metadata"
 # PR_EVENT names a saved event, to check a description before it is published.
-command = 'python3 -I -S -B scripts/ci/contribution.py ${PR_EVENT:+--repository ThreeMonth03/depositarAI --event "$PR_EVENT"}'
+command = 'python3 -I -S -B scripts/ci/github/contribution.py ${PR_EVENT:+--repository ThreeMonth03/depositarAI --event "$PR_EVENT"}'
 container = false
 hosted = "GitHub pull request metadata"
 
@@ -341,7 +341,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "python-audit"
 step = "Audit the locked Python versions"
-command = "bash scripts/ci/python-audit.sh"
+command = "bash scripts/ci/source/python-audit.sh"
 container = false
 profile = "audit"
 hosted = "Live PyPI advisory service"
@@ -364,8 +364,8 @@ workflow = "ci"
 job = "duplication"
 step = "Check added lines"
 command = '''
-python3 -I -S -B scripts/ci/duplication.py --base "${BASE_SHA:-origin/main}"
-timeout 30 python3 -B -m scripts.ci.similar_functions --base "${BASE_SHA:-origin/main}" ||
+python3 -I -S -B scripts/ci/source/duplication.py --base "${BASE_SHA:-origin/main}"
+timeout 30 python3 -B -m scripts.ci.source.similar_functions --base "${BASE_SHA:-origin/main}" ||
   echo 'The list of similar functions is missing. This does not fail the check.'
 '''
 container = false
@@ -374,7 +374,7 @@ container = false
 workflow = "issue-reports"
 job = "exception-review"
 step = "Update the rolling exception review"
-command = "/usr/bin/python3 -B -m scripts.ci.exception_report"
+command = "/usr/bin/python3 -B -m scripts.ci.github.exception_report"
 container = false
 hosted = "Scheduled GitHub issue update"
 
@@ -382,7 +382,7 @@ hosted = "Scheduled GitHub issue update"
 workflow = "old-images"
 job = "old-images"
 step = "List or delete the images that nothing needs"
-command = "/usr/bin/python3 -B -m scripts.ci.old_images"
+command = "/usr/bin/python3 -B -m scripts.ci.github.old_images"
 container = true
 hosted = "GitHub container registry"
 
@@ -390,7 +390,7 @@ hosted = "GitHub container registry"
 workflow = "verify-main-tree"
 job = "verify-main-tree"
 step = "Verify the squash merge tree against ready CI"
-command = "python3 -B -m scripts.ci.verify_main_tree"
+command = "python3 -B -m scripts.ci.github.verify_main_tree"
 container = false
 hosted = "GitHub merged pull request and ready CI run records"
 
@@ -398,7 +398,7 @@ hosted = "GitHub merged pull request and ready CI run records"
 workflow = "issue-reports"
 job = "main-alert"
 step = "Update the main failure Issue"
-command = "/usr/bin/python3 -B -m scripts.ci.main_alert"
+command = "/usr/bin/python3 -B -m scripts.ci.github.main_alert"
 container = false
 hosted = "GitHub workflow completion and issue update"
 
@@ -408,7 +408,7 @@ environment = "ci-image"
 workflow = "ci"
 job = "observability-offline"
 step = "Test the chart and the alert rules with networking disabled"
-command = "bash scripts/ci/run-pytest.sh observability-offline"
+command = "bash scripts/ci/runner/run-pytest.sh observability-offline"
 container = false
 profile = "typecheck"
 
@@ -418,6 +418,6 @@ environment = "ci-image"
 workflow = "ci"
 job = "observability-offline"
 step = "Test the producer pipeline and the alert queries"
-command = "bash scripts/ci/run-pytest.sh observability-producers"
+command = "bash scripts/ci/runner/run-pytest.sh observability-producers"
 container = false
 profile = "typecheck"

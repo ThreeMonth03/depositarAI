@@ -10,12 +10,12 @@ from pathlib import Path
 
 
 def _write_inputs(root, bundle_path, manifest, output):
-    sys.path.insert(0, str(root))
-    from search.catalog import embedding
-    from search.catalog.build.identity import SOURCE_FILES, source_digest
-    from search.catalog.bundle import CatalogBundle
-    from search.operations.catalog import backend, chunks
-    from search.serialization import canonical_json
+    sys.path.insert(0, str(root / "src"))
+    from depositarai.catalog import embedding
+    from depositarai.catalog.build.identity import SOURCE_FILES, source_digest
+    from depositarai.catalog.bundle import CatalogBundle
+    from depositarai.operations.catalog import backend, chunks
+    from depositarai.serialization import canonical_json
 
     bundle = CatalogBundle.load(
         bundle_path, expected_manifest_sha256=manifest, verify_membership=False
@@ -75,7 +75,7 @@ def _capture(root, bundle, manifest, output):
 
 
 def _compare(base, bundle, manifest):
-    from search.operations.shared.paths import repository_root
+    from depositarai.operations.shared.paths import repository_root
 
     root = repository_root()
     with tempfile.TemporaryDirectory() as directory:

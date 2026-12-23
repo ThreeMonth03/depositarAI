@@ -29,20 +29,20 @@ def is_foreign(origin, stdlib):
 
 def main():
     root, module = sys.argv[1:]
-    sys.path.insert(0, root)
+    sys.path.insert(0, root + "/src")
     importlib.import_module(module)
     stdlib = {
         Path(sysconfig.get_path(key)).resolve()
         for key in ("stdlib", "platstdlib")
     }
     loaded = sorted(
-        name for name in sys.modules if name.partition(".")[0] == "search"
+        name for name in sys.modules if name.partition(".")[0] == "depositarai"
     )
     foreign = [
         name
         for name, item in sys.modules.items()
         if name != "__main__"
-        and name.partition(".")[0] != "search"
+        and name.partition(".")[0] != "depositarai"
         and is_foreign(origin_of(name, item), stdlib)
     ]
     print(json.dumps({"loaded": loaded, "foreign": foreign}))

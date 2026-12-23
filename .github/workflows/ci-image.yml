@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - name: Compute CI image and environment keys
         id: keys
-        run: bash scripts/ci/ci-image.sh keys >> "$GITHUB_OUTPUT"
+        run: bash scripts/ci/runner/ci-image.sh keys >> "$GITHUB_OUTPUT"
       - name: Resolve CI image digest
         id: registry
         env:
@@ -39,4 +39,4 @@ jobs:
           IMAGE_KEY: ${{ steps.keys.outputs.image_key }}
           ALLOW_CI_IMAGE_PUSH: ${{ inputs.allow-publish }}
           WAIT_FOR_CI_IMAGE: ${{ inputs.wait-for-image }}
-        run: bash scripts/ci/ci-image.sh publish
+        run: bash scripts/ci/runner/ci-image.sh publish

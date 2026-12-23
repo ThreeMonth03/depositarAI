@@ -4,9 +4,9 @@ from pathlib import Path
 
 
 def main():
-    sys.path.insert(0, sys.argv[2])
-    from search.operations.catalog.writer import Intents
-    from search.operations.shared import private_io
+    sys.path.insert(0, sys.argv[2] + "/src")
+    from depositarai.operations.catalog.writer import Intents
+    from depositarai.operations.shared import private_io
 
     link = os.link
 

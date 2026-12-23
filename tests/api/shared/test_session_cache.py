@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from search.api.shared import admission, session_cache
-from search.api.shared.admission import ScoreSession
+from depositarai.api.shared import admission, session_cache
+from depositarai.api.shared.admission import ScoreSession
 
 A, B, C = (ScoreSession(key, 60_000) for key in "abc")
 

@@ -1,0 +1,132 @@
+"""Plan changes to the list of datasets withdrawn from search results.
+
+The visibility check publishes the list and the conversation API applies it on
+every request (see ``depositarai.eligibility``).
+
+Automatic entries come from a definite upstream answer (404 or 403) and
+leave only after the dataset is seen public again; an older catalog never
+restores them. Manual entries, such as takedown requests, leave only through
+an explicit restore.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+
+from depositarai import eligibility
+from depositarai.operations.metadata_sync import visibility
+
+CHECK_SECONDS = 120
+# Confirmation requests per check, shared by new and restoring datasets.
+MAX_CONFIRMATIONS = 100
+# More missing names than this looks like an upstream fault, not
+# withdrawals, so the check changes nothing.
+ANOMALY_MINIMUM = 20
+ANOMALY_FRACTION = 0.02
+
+
+class WithdrawalError(ValueError):
+    """``args[0]`` is a fixed ``withdrawal_*`` code, safe to report."""
+
+
+def observed_at(now):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+
+def validate_dataset_id(dataset_id):
+    if (
+        type(dataset_id) is not str
+        or eligibility.DATASET_ID.fullmatch(dataset_id) is None
+    ):
+        raise WithdrawalError("withdrawal_dataset_invalid")
+
+
+def manual_withdrawal(previous, dataset_id, *, now):
+    entry = previous.datasets.get(dataset_id)
+    if entry is not None and entry["evidence"] == "manual":
+        raise WithdrawalError("withdrawal_already_manual")
+    datasets = dict(previous.datasets)
+    # A manual decision replaces an automatic entry, so a later public
+    # observation cannot undo it.
+    datasets[dataset_id] = {
+        "evidence": "manual",
+        "observed_at": observed_at(now),
+    }
+    return datasets
+
+
+def manual_restoration(previous, dataset_id):
+    if dataset_id not in previous.datasets:
+        raise WithdrawalError("withdrawal_not_listed")
+    return {
+        key: entry
+        for key, entry in previous.datasets.items()
+        if key != dataset_id
+    }
+
+
+def plan_visibility(catalog, previous, *, names, state, now, deadline):
+    """Decide changes from upstream answers without writing anything.
+
+    ``names(deadline)`` lists public dataset names and must raise rather than
+    return a partial list; ``state(dataset_id, deadline)`` returns one of the
+    ``visibility`` states.
+    """
+    try:
+        public = names(deadline)
+    except (OSError, ValueError):
+        raise WithdrawalError("withdrawal_source_unavailable") from None
+    missing = sorted(
+        key
+        for key, name in catalog.items()
+        if name not in public and key not in previous.datasets
+    )
+    automatic = sorted(
+        key
+        for key, entry in previous.datasets.items()
+        if entry["evidence"] != "manual"
+    )
+    plan = {
+        "previous": previous,
+        "catalog_datasets": len(catalog),
+        "missing": len(missing),
+        "withdraw": {},
+        "restore": [],
+        "unknown": 0,
+        "anomaly": False,
+    }
+    limit = max(ANOMALY_MINIMUM, math.ceil(len(catalog) * ANOMALY_FRACTION))
+    if len(missing) > limit:
+        plan.update(anomaly=True, unknown=len(missing) + len(automatic))
+        return plan
+    budget = MAX_CONFIRMATIONS
+    for key in missing + automatic:
+        if budget <= 0 or time.monotonic() >= deadline:
+            plan["unknown"] += 1
+            continue
+        budget -= 1
+        answer = state(key, deadline)
+        if key in previous.datasets:
+            if answer == visibility.PUBLIC:
+                plan["restore"].append(key)
+            elif answer == visibility.UNKNOWN:
+                plan["unknown"] += 1
+        elif answer in {visibility.NOT_FOUND, visibility.PRIVATE}:
+            plan["withdraw"][key] = {
+                "evidence": answer,
+                "observed_at": observed_at(now),
+            }
+        elif answer != visibility.PUBLIC:
+            plan["unknown"] += 1
+    return plan
+
+
+def planned_datasets(plan):
+    datasets = {
+        key: entry
+        for key, entry in plan["previous"].datasets.items()
+        if key not in plan["restore"]
+    }
+    datasets.update(plan["withdraw"])
+    return datasets

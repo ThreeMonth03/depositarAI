@@ -10,7 +10,7 @@ from pathlib import Path
 from shapely import normalize, set_precision, union_all
 from shapely.geometry import mapping, shape
 
-from search.catalog.spatial import areas, boundaries, regions
+from depositarai.catalog.spatial import areas, boundaries, regions
 
 WORLD_SHA256 = (
     "6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f"

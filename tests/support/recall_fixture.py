@@ -1,6 +1,6 @@
 """Fuse keyword and vector recall without an embedding service."""
 
-from search.api.retrieval import pipeline
+from depositarai.api.retrieval import pipeline
 
 
 def retrieve(client, queries, conditions, vectors, top_k):

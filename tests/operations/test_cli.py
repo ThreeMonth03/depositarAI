@@ -10,7 +10,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 LAUNCHER = ROOT / "scripts/depositarai.py"
@@ -24,8 +24,8 @@ class CLIStartupTests(unittest.TestCase):
         scripts.mkdir()
         launcher = shutil.copy(LAUNCHER, scripts)
         shutil.copytree(
-            ROOT / "search",
-            checkout / "search",
+            ROOT / "src/depositarai",
+            checkout / "src/depositarai",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         for command in ([], ["edge-tls"]):
@@ -71,7 +71,12 @@ class CLIStartupTests(unittest.TestCase):
     def test_importing_cli_does_not_load_operator_implementations(self):
         report = self.run_isolated("import_cli")
         self.assertEqual(
-            ["search", "search.operations", "search.operations.cli"], report
+            [
+                "depositarai",
+                "depositarai.operations",
+                "depositarai.operations.cli",
+            ],
+            report,
         )
 
     def test_native_help_and_argument_errors_load_only_the_cli_owner(self):
@@ -93,7 +98,11 @@ class CLIStartupTests(unittest.TestCase):
                 report = self.run_isolated("launcher_help", *arguments)
                 self.assertEqual(expected_code, report["code"])
                 self.assertEqual(
-                    ["search", "search.operations", "search.operations.cli"],
+                    [
+                        "depositarai",
+                        "depositarai.operations",
+                        "depositarai.operations.cli",
+                    ],
                     report["loaded"],
                 )
                 if expected_code == 0:
@@ -110,7 +119,7 @@ class CLIStartupTests(unittest.TestCase):
                     self.assertIn("usage: depositarai.py", report["err"])
 
     def test_a_command_with_its_own_options_explains_them(self):
-        from search.operations import cli
+        from depositarai.operations import cli
 
         for command in cli.MODULES:
             with self.subTest(command=command):
@@ -164,7 +173,7 @@ class CLIStartupTests(unittest.TestCase):
 def run_error(test, command, error):
     from unittest.mock import patch
 
-    from search.operations import cli
+    from depositarai.operations import cli
 
     output, errors = io.StringIO(), io.StringIO()
     with (
@@ -182,22 +191,22 @@ class CatalogDiagnosticTests(unittest.TestCase):
     run_error = run_error
 
     def test_cli_lists_every_catalog_code_the_source_can_raise(self):
-        from search.operations import cli
-        from search.operations.catalog.policy import DIRECT_WRITE_CODES
+        from depositarai.operations import cli
+        from depositarai.operations.catalog.policy import DIRECT_WRITE_CODES
 
         for owner, name, listed in (
             (
-                "search.operations.catalog.policy",
+                "depositarai.operations.catalog.policy",
                 "RuntimeError",
                 cli._CATALOG_RUNTIME_CODES | DIRECT_WRITE_CODES,
             ),
             (
-                "search.operations.catalog.access",
+                "depositarai.operations.catalog.access",
                 "AccessError",
                 cli._CATALOG_ACCESS_CODES,
             ),
             (
-                "search.operations.catalog.projection",
+                "depositarai.operations.catalog.projection",
                 "ProjectionError",
                 cli._CATALOG_PROJECTION_CODES,
             ),
@@ -208,8 +217,8 @@ class CatalogDiagnosticTests(unittest.TestCase):
                 self.assertEqual(codes, listed)
 
     def test_cli_reports_every_catalog_runtime_code(self):
-        from search.operations import cli
-        from search.operations.catalog import policy
+        from depositarai.operations import cli
+        from depositarai.operations.catalog import policy
 
         self.assertEqual(
             {
@@ -246,11 +255,11 @@ def catalog_raised_codes(owner, name):
     import ast
 
     codes, unresolved = set(), []
-    for path in sorted((ROOT / "search").rglob("*.py")):
+    for path in sorted((ROOT / "src/depositarai").rglob("*.py")):
         if "tests" in path.relative_to(ROOT).parts:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        own = path == ROOT / (owner.replace(".", "/") + ".py")
+        own = path == ROOT / "src" / (owner.replace(".", "/") + ".py")
         assigned = {}
         for node in ast.walk(tree):
             if isinstance(node, ast.Assign):
@@ -258,8 +267,8 @@ def catalog_raised_codes(owner, name):
                     if isinstance(target, ast.Name):
                         assigned.setdefault(target.id, []).append(node.value)
         if (
-            owner == "search.operations.catalog.policy"
-            and path == ROOT / "search/operations/catalog/writer.py"
+            owner == "depositarai.operations.catalog.policy"
+            and path == ROOT / "src/depositarai/operations/catalog/writer.py"
         ):
             assigned["code"] = _writer_code_arguments(tree)
         for call in _error_calls(tree, owner, name, own):
@@ -358,8 +367,8 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_root_run_is_rejected_before_state_or_resource_operations(self):
         from unittest.mock import patch
 
-        from search.operations import cli
-        from search.operations.documents import batches, extractor, source
+        from depositarai.operations import cli
+        from depositarai.operations.documents import batches, extractor, source
 
         identities = {
             "getuid": 1001,
@@ -419,8 +428,8 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_extractor_diagnostic_is_limited_to_exact_type_command_and_code(
         self,
     ):
-        from search.operations import cli
-        from search.operations.documents import extractor
+        from depositarai.operations import cli
+        from depositarai.operations.documents import extractor
 
         class OtherExtractorError(extractor.ExtractorError):
             pass
@@ -446,8 +455,8 @@ class ResourceBatchCLITests(unittest.TestCase):
     def invoke(self, arguments, action, result, *, owner=None):
         from unittest.mock import patch
 
-        from search.operations import cli
-        from search.operations.documents import batches
+        from depositarai.operations import cli
+        from depositarai.operations.documents import batches
 
         owner = batches if owner is None else owner
         output = io.StringIO()
@@ -465,7 +474,7 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_prepare_is_config_free_and_forwards_explicit_selection_policy(
         self,
     ):
-        from search.operations import cli
+        from depositarai.operations import cli
 
         code, called = self.invoke(
             [
@@ -500,7 +509,7 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_run_distinguishes_checkpoint_completion_and_partial_outcomes(
         self,
     ):
-        from search.operations import cli
+        from depositarai.operations import cli
 
         for status, expected in (
             ("checkpoint", 2),
@@ -550,8 +559,8 @@ class ResourceBatchCLITests(unittest.TestCase):
         called.assert_called_once_with(Path("/private/profiles"), "b" * 64)
 
     def test_derive_forwards_frozen_identities_and_limits_without_config(self):
-        from search.operations import cli
-        from search.operations.documents import derivation
+        from depositarai.operations import cli
+        from depositarai.operations.documents import derivation
 
         arguments = [
             "derive",
@@ -603,8 +612,8 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_derivation_failure_exposes_only_a_closed_diagnostic(self):
         from unittest.mock import patch
 
-        from search.operations import cli
-        from search.operations.documents import derivation
+        from depositarai.operations import cli
+        from depositarai.operations.documents import derivation
 
         output, errors = io.StringIO(), io.StringIO()
         with (
@@ -649,7 +658,7 @@ class ResourceBatchCLITests(unittest.TestCase):
         self,
     ):
 
-        from search.operations import cli
+        from depositarai.operations import cli
 
         profile_set = ["--profile-set", "/private/profile-set.json"]
         profile_file = ["--profile-file", "/private/profile.json"]
@@ -676,7 +685,7 @@ class ResourceBatchCLITests(unittest.TestCase):
     def assert_lifecycle_profile_dispatch(self, command, action, *options):
         from unittest.mock import patch
 
-        from search.operations import cli, config, lifecycle
+        from depositarai.operations import cli, config, lifecycle
 
         with (
             patch.object(config, "load_config", return_value=object()),
@@ -727,7 +736,7 @@ class ResourceBatchCLITests(unittest.TestCase):
     def test_profile_baseline_requires_a_set_before_lifecycle_dispatch(self):
         from unittest.mock import patch
 
-        from search.operations import cli, config, lifecycle
+        from depositarai.operations import cli, config, lifecycle
 
         for command, action in (("sync", "sync_metadata"),):
             for selection in ([], ["--profile-file", "/private/profile.json"]):
@@ -755,8 +764,8 @@ class ResourceBatchCLITests(unittest.TestCase):
 
 class OperatorErrorOwnerTests(unittest.TestCase):
     def owners(self):
-        from search.operations.catalog import access, policy, projection
-        from search.operations.documents import (
+        from depositarai.operations.catalog import access, policy, projection
+        from depositarai.operations.documents import (
             batches,
             controller,
             derivation,
@@ -796,7 +805,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
         )
 
     def test_fixed_owners_keep_their_exact_class_and_command_boundaries(self):
-        from search.operations import cli
+        from depositarai.operations import cli
 
         for error_type, code, command in self.owners():
             with self.subTest(owner=error_type.__module__):
@@ -813,7 +822,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
     def test_matching_module_and_name_or_inheritance_do_not_grant_ownership(
         self,
     ):
-        from search.operations import cli
+        from depositarai.operations import cli
 
         for error_type, code, command in self.owners():
             for base, owner in (
@@ -834,7 +843,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
                     )
 
     def test_only_one_exact_public_string_argument_can_be_a_diagnostic(self):
-        from search.operations import cli
+        from depositarai.operations import cli
 
         class HostileText(str):
             def __eq__(self, other):
@@ -871,7 +880,7 @@ class OperatorErrorOwnerTests(unittest.TestCase):
         import importlib
         from unittest.mock import patch
 
-        from search.operations import cli
+        from depositarai.operations import cli
 
         class HostileOwner(str):
             def __eq__(self, other):
@@ -884,11 +893,11 @@ class OperatorErrorOwnerTests(unittest.TestCase):
 
         for owner in (
             "untrusted.fixture.side_effect",
-            "search.operations.catalog.policy.extra",
+            "depositarai.operations.catalog.policy.extra",
             None,
             17,
-            ["search.operations.catalog.policy"],
-            HostileOwner("search.operations.catalog.policy"),
+            ["depositarai.operations.catalog.policy"],
+            HostileOwner("depositarai.operations.catalog.policy"),
         ):
             foreign = type(
                 "RuntimeError", (ValueError,), {"__module__": owner}
@@ -935,8 +944,8 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
     def invoke_failure(self, error, command):
         from unittest.mock import patch
 
-        from search.operations import cli
-        from search.operations.documents import batches
+        from depositarai.operations import cli
+        from depositarai.operations.documents import batches
 
         arguments = [
             "profile-resources",
@@ -979,19 +988,19 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
             self.assertNotIn(private, errors)
 
     def test_registered_codes_are_exact_reviewed_literals(self):
-        from search.operations.documents import extractor
+        from depositarai.operations.documents import extractor
 
         self.assertEqual(self.CODES, extractor.ERROR_CODES)
 
     def test_fixed_codes_reach_actual_cli_failure_json_and_exit(self):
-        from search.operations.documents import extractor
+        from depositarai.operations.documents import extractor
 
         for code in sorted(self.CODES):
             with self.subTest(code=code):
                 self.assert_failure(extractor.ExtractorError(code), code)
 
     def test_unknown_text_arguments_and_noncanonical_types_stay_private(self):
-        from search.operations.documents import extractor
+        from depositarai.operations.documents import extractor
 
         class DerivedExtractorError(extractor.ExtractorError):
             pass
@@ -1032,7 +1041,7 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
                 self.assert_failure(error)
 
     def test_wrong_command_keeps_fixed_extractor_codes_generic(self):
-        from search.operations.documents import extractor
+        from depositarai.operations.documents import extractor
 
         for code in sorted(self.CODES):
             with self.subTest(code=code):
@@ -1041,7 +1050,7 @@ class ExtractorDiagnosticCLITests(unittest.TestCase):
                 )
 
     def test_synthetic_nul_report_preserves_its_fixed_cli_diagnostic(self):
-        from search.operations.documents import extractor
+        from depositarai.operations.documents import extractor
         from tests.operations.documents.test_extractor import report
 
         value = report()

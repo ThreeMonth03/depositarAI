@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from urllib.parse import unquote
 
-from scripts.ci.source_imports import (
+from scripts.ci.images.source_imports import (
     dependencies,
     module_context,
     source_dependencies,
@@ -20,27 +20,27 @@ from scripts.ci.source_imports import (
 ROOT = next(
     parent
     for parent in Path(__file__).resolve().parents
-    if (parent / "search").is_dir() and (parent / "deploy").is_dir()
+    if (parent / "src/depositarai").is_dir() and (parent / "deploy").is_dir()
 )
 NEUTRAL_SOURCES = (
-    "search/transport/__init__.py",
-    "search/transport/http.py",
-    "search/serialization.py",
-    "search/private_files.py",
-    "search/secrets.py",
-    "search/model_policy.py",
-    "search/api/shared/admission.py",
+    "src/depositarai/transport/__init__.py",
+    "src/depositarai/transport/http.py",
+    "src/depositarai/serialization.py",
+    "src/depositarai/private_files.py",
+    "src/depositarai/secrets.py",
+    "src/depositarai/model_policy.py",
+    "src/depositarai/api/shared/admission.py",
 )
 NEUTRAL_MODULES = {
-    "search.transport",
-    "search.transport.http",
-    "search.serialization",
-    "search.private_files",
-    "search.secrets",
-    "search.model_policy",
-    "search.api.shared.admission",
+    "depositarai.transport",
+    "depositarai.transport.http",
+    "depositarai.serialization",
+    "depositarai.private_files",
+    "depositarai.secrets",
+    "depositarai.model_policy",
+    "depositarai.api.shared.admission",
 }
-NEUTRAL_PARENTS = {"search", "search.api", "search.api.shared"}
+NEUTRAL_PARENTS = {"depositarai", "depositarai.api", "depositarai.api.shared"}
 # Primitive dependencies are intentionally reviewed, including on the host's
 # Python 3.9, which predates sys.stdlib_module_names.
 PRIMITIVE_STDLIB = {
@@ -64,12 +64,12 @@ PRIMITIVE_STDLIB = {
     "urllib",
 }
 OPERATOR_NAMESPACES = (
-    "search.catalog.build",
-    "search.operations.catalog",
-    "search.operations.deployment",
-    "search.operations.documents",
-    "search.operations.metadata",
-    "search.operations.lifecycle",
+    "depositarai.catalog.build",
+    "depositarai.operations.catalog",
+    "depositarai.operations.deployment",
+    "depositarai.operations.documents",
+    "depositarai.operations.metadata_sync",
+    "depositarai.operations.lifecycle",
 )
 
 
@@ -80,41 +80,41 @@ K3S_ENTRY_POINTS = (
         "depositarai notice --kubeconfig ... --namespace ...",
         (
             "scripts/depositarai.py",
-            "search/operations/deployment/k3s_notice.py",
-            "search/web/site_notice.py",
+            "src/depositarai/operations/deployment/k3s_notice.py",
+            "src/depositarai/website_backend/site_notice.py",
         ),
-        ("search.operations.config",),
+        ("depositarai.operations.config",),
     ),
     (
         "k3s refresh timer and rollback",
         (
-            "search/operations/deployment/k3s_refresh.py",
-            "search/operations/refresh_policy.py",
+            "src/depositarai/operations/deployment/k3s_refresh.py",
+            "src/depositarai/operations/refresh_policy.py",
         ),
         (),
     ),
     (
         "k3s visibility timer and withdrawal",
-        ("search/operations/deployment/k3s_visibility.py",),
+        ("src/depositarai/operations/deployment/k3s_visibility.py",),
         (),
     ),
     (
         "k3s storage and GPU preflight",
-        ("search/operations/deployment/k3s_preflight.py",),
+        ("src/depositarai/operations/deployment/k3s_preflight.py",),
         (),
     ),
     (
         "depositarai stage-catalog --existing-service",
-        ("search/operations/catalog/existing_service.py",),
+        ("src/depositarai/operations/catalog/existing_service.py",),
         (),
     ),
 )
 
 # Public-entry assets and the office VM have later cutovers.
 COMPOSE_OPERATOR_MODULES = (
-    "search.operations.deployment.public_entry.profile",
-    "search.operations.lifecycle",
-    "search.operations.state",
+    "depositarai.operations.deployment.public_entry.profile",
+    "depositarai.operations.lifecycle",
+    "depositarai.operations.state",
 )
 
 
@@ -124,12 +124,12 @@ COMPOSE_OPERATOR_MODULES = (
 # The product launcher loads one parser for both deployment paths.
 K3S_DEFERRED_IMPORTS = {
     (
-        "search/operations/config.py",
-        "search.operations.deployment.public_entry.profile",
+        "src/depositarai/operations/config.py",
+        "depositarai.operations.deployment.public_entry.profile",
     ),
     (
         "scripts/depositarai.py",
-        "search.operations.cli",
+        "depositarai.operations.cli",
     ),
 }
 
@@ -168,7 +168,7 @@ def checkout_imports(source):
     modules = set()
     for dependency in source_dependencies(ROOT / source):
         parts = dependency.split(".")
-        if parts[0] not in {"search", "scripts"}:
+        if parts[0] not in {"src", "scripts"}:
             continue
         for count in range(1, len(parts) + 1):
             prefix = parts[:count]
@@ -230,16 +230,16 @@ class ProductModuleBoundaryTests(unittest.TestCase):
     def test_import_parser_resolves_package_and_module_contexts(self):
         for relative, expected in (
             (
-                "search/transport/__init__.py",
-                ("search.transport", "search.transport"),
+                "src/depositarai/transport/__init__.py",
+                ("depositarai.transport", "depositarai.transport"),
             ),
             (
-                "search/transport/http.py",
-                ("search.transport.http", "search.transport"),
+                "src/depositarai/transport/http.py",
+                ("depositarai.transport.http", "depositarai.transport"),
             ),
             (
-                "search/api/shared/readiness.py",
-                ("search.api.shared.readiness", "search.api.shared"),
+                "src/depositarai/api/shared/readiness.py",
+                ("depositarai.api.shared.readiness", "depositarai.api.shared"),
             ),
         ):
             with self.subTest(path=relative):
@@ -250,34 +250,34 @@ class ProductModuleBoundaryTests(unittest.TestCase):
     ):
         for source, package, forbidden in (
             (
-                "import search.operations.catalog.runtime as runtime",
-                "search.web",
-                "search.operations.catalog",
+                "import depositarai.operations.catalog.runtime as runtime",
+                "depositarai.website_backend",
+                "depositarai.operations.catalog",
             ),
             (
-                "from search.operations import deployment as deploy",
-                "search.web",
-                "search.operations.deployment",
+                "from depositarai.operations import deployment as deploy",
+                "depositarai.website_backend",
+                "depositarai.operations.deployment",
             ),
             (
-                "from ...operations.metadata import source",
-                "search.api.shared",
-                "search.operations.metadata",
+                "from ...operations.metadata_sync import source",
+                "depositarai.api.shared",
+                "depositarai.operations.metadata_sync",
             ),
             (
                 "def later():\n    from ..operations import lifecycle",
-                "search.web",
-                "search.operations.lifecycle",
+                "depositarai.website_backend",
+                "depositarai.operations.lifecycle",
             ),
             (
                 "from ..engine import Slots as Admission",
-                "search.api.shared",
-                "search.api.engine",
+                "depositarai.api.shared",
+                "depositarai.api.engine",
             ),
             (
-                "from search.api import engine",
-                "search.web",
-                "search.api.engine",
+                "from depositarai.api import engine",
+                "depositarai.website_backend",
+                "depositarai.api.engine",
             ),
         ):
             with self.subTest(source=source):
@@ -287,31 +287,33 @@ class ProductModuleBoundaryTests(unittest.TestCase):
     def test_namespace_policy_preserves_shared_probe_and_similar_names(self):
         found = dependencies(
             ast.parse(
-                "from search.operations.shared import runtime_probe\n"
-                "import search.operations.catalog_utils\n"
-                "import search.operations.documents_utils\n"
-                "import search.api.engineering"
+                "from depositarai.operations.shared import runtime_probe\n"
+                "import depositarai.operations.catalog_utils\n"
+                "import depositarai.operations.documents_utils\n"
+                "import depositarai.api.engineering"
             ),
-            "search.web",
+            "depositarai.website_backend",
         )
         self.assertEqual(
             [], forbidden_dependencies(found, OPERATOR_NAMESPACES)
         )
         self.assertEqual(
-            [], forbidden_dependencies(found, ("search.api.engine",))
+            [], forbidden_dependencies(found, ("depositarai.api.engine",))
         )
 
     def test_request_handlers_cannot_import_operator_jobs_directly_or_lazily(
         self,
     ):
         for source in (
-            "import search.operations.documents.batches",
-            "from search.operations import documents",
+            "import depositarai.operations.documents.batches",
+            "from depositarai.operations import documents",
             "from ...operations.documents import batches",
             "def later():\n    from ...operations.documents import controller",
         ):
             with self.subTest(source=source):
-                found = dependencies(ast.parse(source), "search.api.shared")
+                found = dependencies(
+                    ast.parse(source), "depositarai.api.shared"
+                )
                 self.assertTrue(
                     forbidden_dependencies(found, OPERATOR_NAMESPACES)
                 )
@@ -320,15 +322,15 @@ class ProductModuleBoundaryTests(unittest.TestCase):
         self,
     ):
         for namespace in (
-            "search.api.app",
-            "search.api.engine",
-            "search.api.shared.config",
-            "search.scope",
-            "search.operations.shared.runtime_probe",
-            "search.operations.catalog",
-            "search.operations.documents",
-            "search.evaluation.query_design_worker",
-            "search.planning.model",
+            "depositarai.api.app",
+            "depositarai.api.engine",
+            "depositarai.api.shared.config",
+            "depositarai.scope",
+            "depositarai.operations.shared.runtime_probe",
+            "depositarai.operations.catalog",
+            "depositarai.operations.documents",
+            "depositarai.evaluation.query_design_worker",
+            "depositarai.planning.model",
             "research",
             "torch",
             "transformers",
@@ -354,8 +356,8 @@ class ProductModuleBoundaryTests(unittest.TestCase):
         for relative in (
             *NEUTRAL_SOURCES,
             # The runbook starts `edge-tls` with `python3`.
-            "search/operations/deployment/edge_tls_assets.py",
-            "search/operations/deployment/public_entry/policy.py",
+            "src/depositarai/operations/deployment/edge_tls_assets.py",
+            "src/depositarai/operations/deployment/public_entry/policy.py",
         ):
             with self.subTest(source=relative):
                 self.assertEqual([], evaluated_unions(ROOT / relative))
@@ -398,10 +400,10 @@ class ProductModuleBoundaryTests(unittest.TestCase):
         # Shared runtime_probe remains an allowed operator/request integration;
         # catalog, deployment, metadata and lifecycle authority stay separate.
         for directory in (
-            "search/http",
-            "search/api",
-            "search/web",
-            "search/reranker",
+            "src/depositarai/http_server",
+            "src/depositarai/api",
+            "src/depositarai/website_backend",
+            "src/depositarai/reranker",
         ):
             paths = sorted((ROOT / directory).rglob("*.py"))
             self.assertTrue(paths, directory)
@@ -415,7 +417,7 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                     )
 
     def test_shared_http_does_not_import_application_domains(self):
-        paths = sorted((ROOT / "search/http").rglob("*.py"))
+        paths = sorted((ROOT / "src/depositarai/http_server").rglob("*.py"))
         self.assertTrue(paths)
         for path in paths:
             with self.subTest(source=str(path.relative_to(ROOT))):
@@ -424,12 +426,12 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                     forbidden_dependencies(
                         source_dependencies(path),
                         (
-                            "search.api",
-                            "search.web",
-                            "search.planning",
-                            "search.catalog",
-                            "search.operations",
-                            "search.reranker",
+                            "depositarai.api",
+                            "depositarai.website_backend",
+                            "depositarai.planning",
+                            "depositarai.catalog",
+                            "depositarai.operations",
+                            "depositarai.reranker",
                         ),
                     ),
                 )
@@ -438,14 +440,14 @@ class ProductModuleBoundaryTests(unittest.TestCase):
         retired = (
             "fastapi",
             "starlette",
-            "search.api.app",
-            "search.api.engine",
-            "search.api.schemas",
-            "search.api.selector",
-            "search.api.planned",
+            "depositarai.api.app",
+            "depositarai.api.engine",
+            "depositarai.api.schemas",
+            "depositarai.api.selector",
+            "depositarai.api.planned",
             "research.deployment",
         )
-        paths = sorted((ROOT / "search").rglob("*.py"))
+        paths = sorted((ROOT / "src/depositarai").rglob("*.py"))
         paths += sorted((ROOT / "scripts").rglob("*.py"))
         for path in paths:
             with self.subTest(source=str(path.relative_to(ROOT))):
@@ -455,9 +457,11 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                 )
 
     def test_bff_and_readiness_do_not_import_execution_engines(self):
-        paths = sorted((ROOT / "search/web").rglob("*.py"))
+        paths = sorted(
+            (ROOT / "src/depositarai/website_backend").rglob("*.py")
+        )
         self.assertTrue(paths)
-        paths.append(ROOT / "search/api/shared/readiness.py")
+        paths.append(ROOT / "src/depositarai/api/shared/readiness.py")
         for path in paths:
             with self.subTest(source=str(path.relative_to(ROOT))):
                 self.assertEqual(
@@ -465,9 +469,9 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                     forbidden_dependencies(
                         source_dependencies(path),
                         (
-                            "search.api.conversation.engine",
-                            "search.api.retrieval.engine",
-                            "search.api.engine",
+                            "depositarai.api.conversation.engine",
+                            "depositarai.api.retrieval.engine",
+                            "depositarai.api.engine",
                         ),
                     ),
                 )
@@ -475,7 +479,7 @@ class ProductModuleBoundaryTests(unittest.TestCase):
 
 class K3sEntryPointBoundaryTests(unittest.TestCase):
     def test_asset_renderer_excludes_compose_imports(self):
-        sources = ("search/operations/deployment/k3s_assets.py",)
+        sources = ("src/depositarai/operations/deployment/k3s_assets.py",)
         self.assertEqual(
             [], compose_import_chains(sources, COMPOSE_OPERATOR_MODULES)
         )
@@ -488,15 +492,15 @@ class K3sEntryPointBoundaryTests(unittest.TestCase):
 
     def test_image_recipe_consumers_exclude_compose_imports(self):
         sources = (
-            "search/operations/image_recipes.py",
-            "scripts/ci/container_inventory.py",
-            "scripts/ci/container_scope.py",
-            "scripts/ci/api_payload.py",
-            "scripts/ci/web_images.py",
-            "scripts/ci/image_context.py",
+            "src/depositarai/operations/image_recipes.py",
+            "scripts/ci/images/container_inventory.py",
+            "scripts/ci/images/container_scope.py",
+            "scripts/ci/images/api_payload.py",
+            "scripts/ci/web/web_images.py",
+            "scripts/ci/images/image_context.py",
         )
         forbidden = COMPOSE_OPERATOR_MODULES + (
-            "search.operations.catalog.backend",
+            "depositarai.operations.catalog.backend",
         )
         self.assertEqual([], compose_import_chains(sources, forbidden))
 
@@ -505,7 +509,7 @@ class HostToolBoundaryTests(unittest.TestCase):
     def test_quality_is_independent_of_operators_and_models(
         self,
     ):
-        paths = sorted((ROOT / "search/quality").glob("*.py"))
+        paths = sorted((ROOT / "src/depositarai/quality").glob("*.py"))
         self.assertTrue(paths)
         for path in paths:
             with self.subTest(source=str(path.relative_to(ROOT))):
@@ -513,11 +517,11 @@ class HostToolBoundaryTests(unittest.TestCase):
                 if path.name == "capture.py":
                     # Capture uses the shared private file primitives.
                     dependencies -= {
-                        "search.operations.shared",
-                        "search.operations.shared.pinned_directories",
-                        "search.operations.shared.pinned_directories"
+                        "depositarai.operations.shared",
+                        "depositarai.operations.shared.pinned_directories",
+                        "depositarai.operations.shared.pinned_directories"
                         ".PinnedDirectories",
-                        "search.operations.shared.private_io",
+                        "depositarai.operations.shared.private_io",
                     }
                 self.assertEqual(
                     [],
@@ -525,8 +529,8 @@ class HostToolBoundaryTests(unittest.TestCase):
                         dependencies,
                         (
                             "scripts",
-                            "search.operations",
-                            "search.evaluation",
+                            "depositarai.operations",
+                            "depositarai.evaluation",
                             "subprocess",
                             "torch",
                             "transformers",
@@ -537,31 +541,30 @@ class HostToolBoundaryTests(unittest.TestCase):
     def test_host_json_consumers_do_not_import_api_configuration(self):
         for relative in (
             "scripts/depositarai.py",
-            "search/operations/models/preparation.py",
-            "search/operations/cli.py",
+            "src/depositarai/operations/models/preparation.py",
+            "src/depositarai/operations/cli.py",
         ):
             with self.subTest(tool=relative):
                 self.assertEqual(
                     [],
                     forbidden_dependencies(
                         source_dependencies(ROOT / relative),
-                        ("search.api",),
+                        ("depositarai.api",),
                     ),
                 )
 
     def test_model_and_metadata_tools_do_not_load_api_modules(self):
         for module in (
-            "search.operations.models.preparation",
-            "search.operations.metadata.sync",
+            "depositarai.operations.models.preparation",
+            "depositarai.operations.metadata_sync.sync",
         ):
             with self.subTest(module=module):
                 script = (
                     "import importlib, sys\n"
-                    f"sys.path.insert(0, {str(ROOT)!r})\n"
+                    f"sys.path.insert(0, {str(ROOT / 'src')!r})\n"
                     f"importlib.import_module({module!r})\n"
                     "loaded = sorted(name for name in sys.modules "
-                    "if name == 'search.api' or name.startswith('search.api.')"
-                    ")\n"
+                    "if (name + '.').startswith('depositarai.api.'))\n"
                     "assert not loaded, loaded\n"
                 )
                 completed = subprocess.run(
@@ -579,12 +582,12 @@ class HostToolBoundaryTests(unittest.TestCase):
 
 class RetiredPackageBoundaryTests(unittest.TestCase):
     def test_retired_package_paths_are_absent(self):
-        directory = ROOT / "search/operations/deployment/payload"
+        directory = ROOT / "src/depositarai/operations/deployment/payload"
         self.assertFalse(directory.exists())
         self.assertFalse((directory.parent / "product_package.py").exists())
         for path in directory.parent.rglob("*.py"):
             self.assertNotIn(
-                "search.operations.deployment.product_package",
+                "depositarai.operations.deployment.product_package",
                 source_dependencies(path),
             )
 

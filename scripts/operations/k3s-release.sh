@@ -4,7 +4,7 @@
 # Run it from the checkout root. The Helm options change the installed values.
 # docs/guide/operations.md explains the steps and what the release checks.
 set -euo pipefail
-umask 077
+umask 077 && export PYTHONPATH="$PWD/src"
 
 stop() {
   printf '%s\n' "$1" >&2
@@ -34,8 +34,8 @@ cleanup() { # A Pod that stays behind doesn't fail the release.
     --request-timeout=60s || true
 }
 
-preflight=(python3 -B -m search.operations.deployment.k3s_preflight)
-transaction=(python3 -B -m search.operations.deployment.k3s_release)
+preflight=(python3 -B -m depositarai.operations.deployment.k3s_preflight)
+transaction=(python3 -B -m depositarai.operations.deployment.k3s_release)
 arguments=("$@") pull_only=
 [[ ${1-} != --pull-only ]] || { pull_only=1 && shift; }
 release=${1:?release name} namespace=${2:?namespace}
@@ -44,7 +44,7 @@ shift 3
 if [[ -n $refresh_root && -z ${CREDENTIALS_DIRECTORY-} ]]; then
   user=$(id -u)
   [[ $user != 0 ]] || stop 'Start the release as yourself, not as root.'
-  exec python3 -B -m search.operations.deployment.k3s_release_account \
+  exec python3 -B -m depositarai.operations.deployment.k3s_release_account \
     "$refresh_root" "${arguments[@]}"
 fi
 export KUBECONFIG=${KUBECONFIG:?} K3S_IMAGE_STORE=${K3S_IMAGE_STORE:?}
@@ -61,7 +61,7 @@ git merge-base --is-ancestor HEAD origin/main ||
   stop 'Check out a commit of origin/main first.'
 K3S_RELEASE_REVISION=$(git rev-parse HEAD)
 export K3S_RELEASE_REVISION
-python3 -B -m search.operations.image_registry >"$work/images.json"
+python3 -B -m depositarai.operations.image_registry >"$work/images.json"
 helm get values "$release" "${scope[@]}" -o json >"$work/installed.json" \
   2>"$work/error" || grep -q 'release: not found' "$work/error" ||
   stop "Helm can't read the installed values. $(<"$work/error")"

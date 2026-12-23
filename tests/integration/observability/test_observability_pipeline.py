@@ -16,12 +16,14 @@ from urllib.parse import urlencode
 
 import yaml
 
-from search.http.app_events import (
+from depositarai.http_server.app_events import (
     AppEventSink,
     InteractionEvent,
     TurnEvent,
 )
-from search.operations.deployment.k3s_assets import enable_country_observations
+from depositarai.operations.deployment.k3s_assets import (
+    enable_country_observations,
+)
 from tests.deployment.observability.test_chart import (
     HELM,
     assert_loki_retention,

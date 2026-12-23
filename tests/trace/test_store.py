@@ -8,11 +8,11 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from search.operations.shared.private_io import canonical
-from search.trace.contract import CAPTURE_STATUSES, validate_event
-from search.trace.limits import TraceLimits
-from search.trace.store import TraceStore
-from search.trace.worker import TraceSink
+from depositarai.operations.shared.private_io import canonical
+from depositarai.trace.contract import CAPTURE_STATUSES, validate_event
+from depositarai.trace.limits import TraceLimits
+from depositarai.trace.store import TraceStore
+from depositarai.trace.worker import TraceSink
 
 from .fixtures import IDENTIFIER, OTHER, event, event_v7, overview_update
 
@@ -169,12 +169,12 @@ class StoreTests(unittest.TestCase):
         damaged.write_text("{")
         self.now[0] += self.store.limits.ttl_seconds
         with self.assertLogs(
-            "search.trace.store", level="WARNING"
+            "depositarai.trace.store", level="WARNING"
         ) as warnings:
             self.assertEqual(self.store.prune(), 100)
         self.assertEqual(
             warnings.output,
-            ["WARNING:search.trace.store:trace_prune_skipped count=1"],
+            ["WARNING:depositarai.trace.store:trace_prune_skipped count=1"],
         )
         self.assertEqual(
             {path.name for path in self.root.iterdir()}, {OTHER, ".trace.lock"}
@@ -328,7 +328,7 @@ class StoreTests(unittest.TestCase):
             self.store.append(event())
 
     def test_inode_replacement_prevents_any_delete(self):
-        from search.trace import files
+        from depositarai.trace import files
 
         self.store.append(event())
         original = files.remove_session

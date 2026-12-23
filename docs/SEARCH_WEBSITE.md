@@ -29,7 +29,7 @@ verification and quotas.
 From the repository root, run
 `make test TESTS=tests/website_backend` to check the website backend and its
 configuration without containers. The `private-website-*` CI jobs run
-`scripts/ci/test-search-web.sh`, which needs Docker. Use the reviewed
+`scripts/ci/web/test-search-web.sh`, which needs Docker. Use the reviewed
 [k3s deployment](guide/operations.md#k3s-offline-prep) for a site.
 
 ## Browser acceptance for the standalone frontend
@@ -61,7 +61,7 @@ screenshots and the browser acceptance record.
 
 ## Website backend configuration
 
-[WebSettings](../search/web/upstream.py) validates the settings. The
+[WebSettings](../src/depositarai/website_backend/upstream.py) validates the settings. The
 [k3s chart](../deploy/k3s/chart/workloads.yaml) supplies these settings.
 
 | Setting | Contract |
@@ -69,19 +69,19 @@ screenshots and the browser acceptance record.
 | `WEB_ORIGIN` | Exact origin without credentials, path, query, or fragment. Outer entries may use HTTPS. By default, HTTP accepts only `127.0.0.1`. Explicit `intranet-http` mode also accepts an approved RFC1918 IPv4 address and dedicated port. |
 | `WEB_UPSTREAM` | Fixed private API origin without path, credentials, query, or fragment. HTTPS is required except for the exact Conversation API service origin on the private network. |
 | `WEB_UPSTREAM_CA_FILE` | Optional absolute CA file path inside the container, for HTTPS upstreams only. |
-| `/run/secrets/api_key` | BFF service key for `/v1/turn`, mounted read-only. Follow [private key file validation](../search/secrets.py). Keep the key on the backend. |
+| `/run/secrets/api_key` | BFF service key for `/v1/turn`, mounted read-only. Follow [private key file validation](../src/depositarai/secrets.py). Keep the key on the backend. |
 | `SOURCE_REVISION` | The image records the BFF source revision for private release probes. |
 | `WEB_EDGE_SECRET_FILE` | Optional public entry identity verification. When enabled, verify the entry subject and edge key and bind the session to the visitor identity. The public entry flow manages this setting. |
 
-The runtime assigns model roles. [LocalPlanner](../search/planning/model.py)
+The runtime assigns model roles. [LocalPlanner](../src/depositarai/planning/model.py)
 defines `num_ctx=16384`, `num_predict=2048`, `temperature=0`, and `seed=11`.
-The [conversation worker](../search/api/conversation/worker.py) specifies
+The [conversation worker](../src/depositarai/api/conversation/worker.py) specifies
 `think=low` and model residency. Change parameters at their owning component
 to keep one source of configuration.
 
 ## Browser HTTP contract
 
-The [BFF app](../search/web/app.py) serves the website API. Website Nginx
+The [BFF app](../src/depositarai/website_backend/app.py) serves the website API. Website Nginx
 exposes BFF endpoints only. Private `POST /v1/turn` and `POST /v1/overview`
 use a service key. The website session Bearer token is a separate
 credential.
@@ -165,8 +165,8 @@ time.
 ```python
 from pathlib import Path
 
-from search.secrets import read_secret
-from search.web.public_reply import data_version
+from depositarai.secrets import read_secret
+from depositarai.website_backend.public_reply import data_version
 
 print(data_version(manifest_sha256, read_secret(Path(service_key_file))))
 ```
@@ -192,7 +192,7 @@ performs full business validation.
 
 ## Session state and error handling
 
-[Sessions](../search/web/sessions.py) live in memory. By default, they
+[Sessions](../src/depositarai/website_backend/sessions.py) live in memory. By default, they
 expire after 30 minutes regardless of follow-ups and allow up to 20 turns.
 Each BFF process can hold up to 1,000 sessions. With entry identity enabled,
 each owner can have two sessions. Anonymous access allows up to 20 sessions

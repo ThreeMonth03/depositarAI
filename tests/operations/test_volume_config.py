@@ -8,13 +8,13 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from search.operations.config import (
+from depositarai.operations.config import (
     CONFIG_KEYS,
     ProductConfig,
     load_config,
     validate_config,
 )
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 PROJECT = "depositar-ai-catalog-" + "a" * 12 + "-" + "b" * 12

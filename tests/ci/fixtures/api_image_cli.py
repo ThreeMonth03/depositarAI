@@ -13,7 +13,7 @@ with Path(os.environ["CI_FAKE_TRACE"]).open("a") as trace:
 failure = os.environ.get("CI_FAKE_FAILURE", "")
 if failure and failure in " ".join(args):
     sys.exit(23)
-if args[:2] == ["-B", "scripts/ci/registry.py"]:
+if args[:2] == ["-B", "scripts/ci/images/registry.py"]:
     os.execv(sys.executable, [sys.executable, *args])
 if "--metadata-file" in args:
     identity = os.environ.get("CI_FAKE_IMAGE", IMAGE)

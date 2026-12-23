@@ -1,13 +1,13 @@
 **
 !dependencies/pyproject.toml
 !dependencies/uv.lock
-!scripts/ci/install_python_profile.py
+!scripts/ci/install/install_python_profile.py
 # The build context and committed-source inventory.
-!search/__init__.py
-!search/serialization.py
-!search/reranker/*.py
-!search/catalog/__init__.py
-!search/catalog/resources.py
+!src/depositarai/__init__.py
+!src/depositarai/serialization.py
+!src/depositarai/reranker/*.py
+!src/depositarai/catalog/__init__.py
+!src/depositarai/catalog/resources.py
 !scripts/ci/install-os-packages.sh
 !scripts/ci/os-packages/noble.packages
 

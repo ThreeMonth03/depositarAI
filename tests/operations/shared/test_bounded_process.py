@@ -9,8 +9,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from search.operations.shared import bounded_process
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared import bounded_process
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 

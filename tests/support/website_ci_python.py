@@ -27,7 +27,7 @@ def arm_pull_budget(collect):
 
 
 def background_pull():
-    from scripts.ci import registry
+    from scripts.ci.images import registry
 
     assert registry.PULL_TIMEOUT == 180
     if mode == "cached":
@@ -40,7 +40,8 @@ def background_pull():
 
 
 def pull_job_images():
-    from scripts.ci import registry, web_images
+    from scripts.ci.images import registry
+    from scripts.ci.web import web_images
 
     if job == "private-website-oss-policy":
         start_work()
@@ -50,8 +51,8 @@ def pull_job_images():
 
 
 def prepare_sessions():
-    from scripts.ci import registry
-    from scripts.ci.web_sessions import prepare
+    from scripts.ci.images import registry
+    from scripts.ci.web.web_sessions import prepare
 
     registry._Budget.sleep = lambda self, delay: None
     prepare(Path(arguments[3]), arguments[4])
@@ -60,18 +61,18 @@ def prepare_sessions():
 if __name__ == "__main__":
     record("python")
     module = arguments[2] if arguments[:2] == ["-B", "-m"] else ""
-    registry_action = arguments[:2] == ["-B", "scripts/ci/registry.py"]
+    registry_action = arguments[:2] == ["-B", "scripts/ci/images/registry.py"]
     if (
         registry_action
         and arguments[2] == "background-pull"
         and mode in {"cached", "timeout", "stubborn-timeout"}
     ):
         background_pull()
-    if registry_action or module == "search.operations.dockerfile":
+    if registry_action or module == "depositarai.operations.dockerfile":
         os.execv(sys.executable, [sys.executable, *arguments])
-    if module == "scripts.ci.web_images":
+    if module == "scripts.ci.web.web_images":
         pull_job_images()
-    if module == "scripts.ci.web_sessions" and mode == "redis-client":
+    if module == "scripts.ci.web.web_sessions" and mode == "redis-client":
         prepare_sessions()
     if module == "pytest":
         fail_here()

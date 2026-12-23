@@ -13,9 +13,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.operations.deployment import k3s_preflight as preflight
-from search.operations.deployment import k3s_refresh_record as refresh_record
-from search.operations.model_integrity import (
+from depositarai.operations.deployment import k3s_preflight as preflight
+from depositarai.operations.deployment import (
+    k3s_refresh_record as refresh_record,
+)
+from depositarai.operations.model_integrity import (
     ModelIntegrityError,
     bounded_model_io,
 )

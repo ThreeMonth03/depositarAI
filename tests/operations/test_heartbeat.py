@@ -17,8 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from depositarai.operations.deployment import k3s_refresh_status
 from scripts.operations import heartbeat
-from search.operations.deployment import k3s_refresh_status
 
 ROOT = Path(__file__).resolve().parents[2]
 PING_ID = "c560a26a-c71e-45fa-8f84-c455668663b1"

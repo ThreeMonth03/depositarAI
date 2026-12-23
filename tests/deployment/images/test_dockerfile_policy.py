@@ -7,9 +7,9 @@ from pathlib import Path
 
 import yaml
 
-from scripts.ci import dockerfile_style
-from search.operations.dockerfile import Instruction, instructions
-from search.operations.shared.paths import repository_root
+from depositarai.operations.dockerfile import Instruction, instructions
+from depositarai.operations.shared.paths import repository_root
+from scripts.ci.source import dockerfile_style
 
 ROOT = repository_root()
 
@@ -18,10 +18,10 @@ FROZEN_DOCKERFILE = Path("deploy/docker/opensearch/Dockerfile")  # #910
 # receipt references. Each limit bounds the matching literals in that file.
 PIN_EXCEPTIONS = {
     FROZEN_DOCKERFILE: 1,
-    Path("search/catalog/embedding.py"): 1,
+    Path("src/depositarai/catalog/embedding.py"): 1,
     Path("deploy/charts/observability/values.yaml"): 1,
     Path("deploy/edge-tls/vm.compose.json"): 1,
-    Path("search/operations/documents/extractor.py"): 1,
+    Path("src/depositarai/operations/documents/extractor.py"): 1,
     Path("tests/operations/documents/test_batches.py"): 1,
 }
 

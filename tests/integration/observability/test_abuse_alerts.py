@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 
 import yaml
 
-from search.operations.shared.paths import repository_root
+from depositarai.operations.shared.paths import repository_root
 from tests.integration.public_entry.test_challenge_edge import render_plan
 
 ROOT = repository_root()

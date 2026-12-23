@@ -523,8 +523,8 @@ STORAGE_FORWARD_COUNT = Path("/tmp/storage-forward-count")
 
 def audit_api():
     """Start the real API boundary with a deterministic, in-memory backend."""
-    from search.api.conversation.app import create_app
-    from search.api.shared.config import Settings
+    from depositarai.api.conversation.app import create_app
+    from depositarai.api.shared.config import Settings
     from tests.support.dataset_fixtures import ConversationFixture
 
     settings = Settings(
@@ -534,7 +534,7 @@ def audit_api():
 
 
 def observed_web_app():
-    from search.web.app import create_app
+    from depositarai.website_backend.app import create_app
 
     app = create_app()
 

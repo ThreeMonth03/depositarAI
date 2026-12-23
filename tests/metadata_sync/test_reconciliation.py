@@ -8,8 +8,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from search.catalog.build import snapshot
-from search.operations.metadata import source, sync
+from depositarai.catalog.build import snapshot
+from depositarai.operations.metadata_sync import source, sync
 from tests.metadata_sync.fixtures import keyset_page
 from tests.metadata_sync.test_source import dataset, wire
 

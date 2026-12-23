@@ -10,14 +10,14 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from search.operations import cli
-from search.operations.deployment import (
+from depositarai.operations import cli
+from depositarai.operations.deployment import (
     k3s_certificates,
     k3s_preflight,
     k3s_refresh,
     k3s_tls,
 )
-from search.operations.shared import tls
+from depositarai.operations.shared import tls
 
 DNS = "index.depositarai.test"
 LOOPBACK = str(IPv4Address(0x7F000001))

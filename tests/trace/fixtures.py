@@ -161,7 +161,7 @@ def sealed_bundle(test, base):
     import json
     from pathlib import Path
 
-    from search.catalog.build import builder
+    from depositarai.catalog.build import builder
 
     source = base / "source.jsonl"
     source.write_text(
@@ -251,7 +251,11 @@ def event_v3(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST, score=None):
 
 
 def event_v4(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST, bundle=None):
-    from search.reranker.contract import PASSAGE_VERSION, passage, text_sha256
+    from depositarai.reranker.contract import (
+        PASSAGE_VERSION,
+        passage,
+        text_sha256,
+    )
 
     value = event_v3(turn, identifier=identifier, manifest=manifest, score=4.5)
     value["trace_version"] = 4
@@ -279,7 +283,7 @@ def event_v4(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST, bundle=None):
 
 
 def event_v5(turn=1, **options):
-    from search.api.shared.stages import capture_stages
+    from depositarai.api.shared.stages import capture_stages
 
     value = event_v4(turn, **options)
     value["trace_version"] = 5
@@ -297,7 +301,7 @@ def event_v5(turn=1, **options):
 
 
 def event_v6(turn=1, **options):
-    from search.reranker.contract import (
+    from depositarai.reranker.contract import (
         MODEL_ID,
         MODEL_REVISION,
         MODEL_SHA256,

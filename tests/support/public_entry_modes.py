@@ -7,9 +7,9 @@ import uuid
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 
-from search.operations.deployment.public_entry.policy import MODE_MOUNT
-from search.operations.shared import persistent_usage, private_io
-from search.serialization import strict_json
+from depositarai.operations.deployment.public_entry.policy import MODE_MOUNT
+from depositarai.operations.shared import persistent_usage, private_io
+from depositarai.serialization import strict_json
 
 MODES = ("normal", "tightened", "maintenance")
 SELECTIONS = (*MODES, "status", "previous")

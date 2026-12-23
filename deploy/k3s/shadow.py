@@ -10,10 +10,10 @@ from uuid import uuid4
 
 import httpx
 
-from search.api.conversation.planner_models import TurnPlan
-from search.api.conversation.turn_replies import TurnResponse
-from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval.schemas import (
+from depositarai.api.conversation.planner_models import TurnPlan
+from depositarai.api.conversation.turn_replies import TurnResponse
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.retrieval.schemas import (
     Card,
     ConditionCounts,
     Conditions,
@@ -139,7 +139,7 @@ def app():
     from django.http import HttpResponse, HttpResponseNotAllowed
     from django.urls import path
 
-    from search.http.application import application
+    from depositarai.http_server.application import application
 
     fixture = json.loads(Path("/fixture/documents.json").read_text())
     documents = {doc["dataset_id"]: doc for doc in fixture["documents"]}

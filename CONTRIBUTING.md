@@ -154,7 +154,7 @@ bind a reason to the file, category and SHA-256 of the exact line without its
 line ending.
 
 Before publishing, run
-`DEPOSITAR_PUBLIC_TEXT_DENY_LIST="$local_deny_list" python3 -I -S -B scripts/ci/contribution.py --text "$draft_file" --diff "$base" "$head"`
+`DEPOSITAR_PUBLIC_TEXT_DENY_LIST="$local_deny_list" python3 -I -S -B scripts/ci/github/contribution.py --text "$draft_file" --diff "$base" "$head"`
 to scan a saved draft and the lines added in `git diff <base>...<head>`.
 Omit `--diff` for a draft-only scan. The optional environment variable also
 applies to saved PR events and is unset in CI. Keep the UTF-8 file outside the
@@ -163,13 +163,13 @@ category, file and line number, using body-relative lines for saved events.
 
 The metadata check needs no GitHub access. It does not establish semantic
 acceptance or change branch protection.
-`scripts/ci/contribution.py` can also validate and scan an Issue event locally.
+`scripts/ci/github/contribution.py` can also validate and scan an Issue event locally.
 
 Set `issue_event` to the path of a saved event containing `issue.body` and,
 when known, `issue.number`.
 
 ```sh
-python3 -I -S -B scripts/ci/contribution.py \
+python3 -I -S -B scripts/ci/github/contribution.py \
   --kind issue --repository ThreeMonth03/depositarAI \
   --input "$issue_event"
 ```
@@ -269,7 +269,7 @@ When a PR fixes a defect introduced by an earlier merged PR, add
 Also include the Issue link. The offline check validates the directive's form
 and placement. Use the directive regardless of the introducing PR's merge date.
 
-Run `python3 -B scripts/ci/fix_forward_rate.py` in a complete, up-to-date checkout
+Run `python3 -B scripts/ci/github/fix_forward_rate.py` in a complete, up-to-date checkout
 with authenticated `gh` to measure the last seven days. Use `--start` and
 `--end` for an explicit UTC window (start inclusive, end exclusive).
 Use `--list-merged` to include every PR in the denominator.

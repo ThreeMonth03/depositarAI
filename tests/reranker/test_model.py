@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from search.reranker import model
+from depositarai.reranker import model
 
 
 @pytest.fixture

@@ -15,16 +15,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from search.operations.deployment.public_entry import redis_disk
-from search.operations.deployment.public_entry.quota import render_refund
-from search.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
-from search.operations.shared.paths import repository_root
+from depositarai.operations.deployment.public_entry import redis_disk
+from depositarai.operations.deployment.public_entry.quota import render_refund
+from depositarai.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
+from depositarai.operations.shared.paths import repository_root
 
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 
 
 ROOT = repository_root()
-PLUGIN = ROOT / "search/operations/deployment/public_entry/quota_refund.lua"
+PLUGIN = (
+    ROOT
+    / "src/depositarai/operations/deployment/public_entry/quota_refund.lua"
+)
 EDGE_KEY = "d" * 64
 NONCE = "0123456789abcdef" * 2
 SANDBOX = [

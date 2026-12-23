@@ -6,14 +6,14 @@
 help: ## List these commands
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "make %-8s %s\n", $$1, $$2 }' Makefile
 
-test: ## Run the Python tests that start no containers, or some: make test TESTS="tests/http tests/ci/test_ci_scope.py"
-	bash scripts/ci/ci-image.sh test
+test: ## Run the Python tests that start no containers, or some: make test TESTS="tests/http_server tests/ci/runner/test_ci_scope.py"
+	bash scripts/ci/runner/ci-image.sh test
 
 format: ## Format the Python files
-	bash scripts/ci/ci-image.sh format
+	bash scripts/ci/runner/ci-image.sh format
 
 ci-dev: ## Run the CI checks on your last commit, or some: make ci-dev LANES="lint public-diff"
-	bash scripts/ci/ci-image.sh dev
+	bash scripts/ci/runner/ci-image.sh dev
 
 images: ## Build and load the images that k3s runs
 	docker buildx bake -f deploy/docker/bake.json --load k3s

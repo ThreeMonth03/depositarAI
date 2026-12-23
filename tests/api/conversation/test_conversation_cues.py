@@ -2,8 +2,8 @@
 
 import unittest
 
-from search.api.conversation import cues
-from search.api.conversation.turn.operands import has_bare_recent
+from depositarai.api.conversation import cues
+from depositarai.api.conversation.turn.operands import has_bare_recent
 from tests.support.conversation_http import RESEARCH_QUERY
 
 

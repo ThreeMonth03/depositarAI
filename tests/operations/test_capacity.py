@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 from unittest.mock import patch
 
-from search.operations import capacity
+from depositarai.operations import capacity
 
 TOKEN = "secret-session-token"
 COOKIE = "private-cookie-value"

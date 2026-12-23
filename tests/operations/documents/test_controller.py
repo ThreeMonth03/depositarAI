@@ -9,7 +9,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
-from search.operations.documents import controller, extractor, source
+from depositarai.operations.documents import controller, extractor, source
 
 IMAGE = {"image_id": "sha256:" + "a" * 64, "source_sha256": "b" * 64}
 DATASET = "00000000-0000-4000-8000-000000000001"

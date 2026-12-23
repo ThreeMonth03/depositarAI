@@ -5,13 +5,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.turn.ask import MAX_TOPIC_CHARS, planner_request
-from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.conversation.worker import plan as worker_plan
-from search.api.shared.admission import Busy
-from search.api.shared.config import Settings
-from search.catalog.query import normalize_query
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.turn.ask import (
+    MAX_TOPIC_CHARS,
+    planner_request,
+)
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.conversation.worker import plan as worker_plan
+from depositarai.api.shared.admission import Busy
+from depositarai.api.shared.config import Settings
+from depositarai.catalog.query import normalize_query
 from tests.support.conversation_http import (
     CLOCK,
     ConversationHTTPCase,
@@ -137,7 +140,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         state = {"topic": "河川", "formats": format_state(["CSV"])}
         self.backend.plan = {"error": "planner_incomplete"}
         with self.assertLogs(
-            "search.api.conversation.engine", "WARNING"
+            "depositarai.api.conversation.engine", "WARNING"
         ) as logs:
             value = self.send(query=query, state=state).json()
         self.assertIn("cause=unreadable reply", " ".join(logs.output))
@@ -151,7 +154,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         backend.plan = {"error": "planner_invalid_output"}
         engine = ConversationEngine(self.settings, backend)
         engine.search.plain_slots.used = engine.search.plain_slots.capacity
-        with self.assertLogs("search.api.conversation.engine", "WARNING"):
+        with self.assertLogs("depositarai.api.conversation.engine", "WARNING"):
             result = asyncio.run(
                 engine.turn(TurnRequest(query="氣候", context=CLOCK), "full")
             )
@@ -160,7 +163,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
 
 class WorkerTests(unittest.TestCase):
     def setUp(self):
-        transport = patch("search.api.conversation.worker.ModelTransport")
+        transport = patch("depositarai.api.conversation.worker.ModelTransport")
         transport.start()
         self.addCleanup(transport.stop)
 
@@ -179,7 +182,9 @@ class WorkerTests(unittest.TestCase):
         ):
             with (
                 self.subTest(output=output),
-                patch("search.api.conversation.worker.LocalPlanner") as model,
+                patch(
+                    "depositarai.api.conversation.worker.LocalPlanner"
+                ) as model,
             ):
                 model.return_value.generate.return_value = output
                 self.assertEqual(expected, worker_plan(request.model_dump()))

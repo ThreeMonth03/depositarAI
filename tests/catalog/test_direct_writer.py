@@ -11,10 +11,10 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from search.api.retrieval.index import IndexClient
-from search.catalog import embedding, spatial
-from search.catalog.index_name import catalog_index, valid_catalog_index
-from search.operations.catalog import (
+from depositarai.api.retrieval.index import IndexClient
+from depositarai.catalog import embedding, spatial
+from depositarai.catalog.index_name import catalog_index, valid_catalog_index
+from depositarai.operations.catalog import (
     chunks,
     execution,
     projection,
@@ -23,13 +23,13 @@ from search.operations.catalog import (
     vectors,
     writer,
 )
-from search.operations.catalog.policy import (
+from depositarai.operations.catalog.policy import (
     RuntimeError as CatalogRuntimeError,
 )
-from search.operations.catalog.transport import OFF_INDEX, _operation
-from search.operations.shared import private_io
-from search.operations.shared.paths import repository_root
-from search.planning import index_filters as filters
+from depositarai.operations.catalog.transport import OFF_INDEX, _operation
+from depositarai.operations.shared import private_io
+from depositarai.operations.shared.paths import repository_root
+from depositarai.planning import index_filters as filters
 from tests.catalog.test_projection import make_bundle
 
 # The production catalog-staging probe imports fixtures from this module.
@@ -532,7 +532,7 @@ class ContractTests(unittest.TestCase):
         client = IndexClient.__new__(IndexClient)
         self.enterContext(
             patch(
-                "search.api.retrieval.index.service_address",
+                "depositarai.api.retrieval.index.service_address",
                 return_value=EMBEDDING_ORIGIN,
             )
         )
@@ -584,7 +584,7 @@ class ContractTests(unittest.TestCase):
         client = IndexClient.__new__(IndexClient)
         self.enterContext(
             patch(
-                "search.api.retrieval.index.service_address",
+                "depositarai.api.retrieval.index.service_address",
                 return_value=EMBEDDING_ORIGIN,
             )
         )

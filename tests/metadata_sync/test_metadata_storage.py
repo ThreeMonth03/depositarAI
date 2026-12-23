@@ -16,12 +16,17 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from search.catalog.build.policy import BundleError
-from search.catalog.bundle import RESOURCE_CONTEXT_NAME
-from search.operations.documents import batches, controller, enrichment, sets
-from search.operations.metadata import storage, sync
-from search.operations.shared import private_io
-from search.operations.shared.paths import repository_root
+from depositarai.catalog.build.policy import BundleError
+from depositarai.catalog.bundle import RESOURCE_CONTEXT_NAME
+from depositarai.operations.documents import (
+    batches,
+    controller,
+    enrichment,
+    sets,
+)
+from depositarai.operations.metadata_sync import storage, sync
+from depositarai.operations.shared import private_io
+from depositarai.operations.shared.paths import repository_root
 
 
 class MetadataStorageTests(unittest.TestCase):

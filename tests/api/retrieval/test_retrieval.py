@@ -14,38 +14,38 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
-from search.api import worker
-from search.api.retrieval.engine import (
+from depositarai.api import worker
+from depositarai.api.retrieval.engine import (
     RetrievalEngine,
     rank_when_free,
     ranking_calls,
 )
-from search.api.retrieval.pins import catalog_time
-from search.api.retrieval.ranking import ordered_rows
-from search.api.retrieval.schemas import (
+from depositarai.api.retrieval.pins import catalog_time
+from depositarai.api.retrieval.ranking import ordered_rows
+from depositarai.api.retrieval.schemas import (
     Conditions,
     RetrievalRequest,
     RetrievalResponse,
 )
-from search.api.retrieval.worker import RetrievalBackend
-from search.api.retrieval.worker import run as worker_run
-from search.api.shared.admission import ScoreSession
-from search.api.shared.backend import (
+from depositarai.api.retrieval.worker import RetrievalBackend
+from depositarai.api.retrieval.worker import run as worker_run
+from depositarai.api.shared.admission import ScoreSession
+from depositarai.api.shared.backend import (
     BackendBusy,
     BackendFailure,
     BackendTimeout,
     LocalBackend,
 )
-from search.api.shared.config import Settings
-from search.api.shared.session_cache import SIZES
-from search.reranker.contract import (
+from depositarai.api.shared.config import Settings
+from depositarai.api.shared.session_cache import SIZES
+from depositarai.reranker.contract import (
     DEADLINE_HEADER,
     LOCK_WAIT_S,
     MODEL_REVISION,
     REQUEST_DEADLINE_S,
     rank_scores,
 )
-from search.reranker.model import INFERENCE_BATCH_SIZE
+from depositarai.reranker.model import INFERENCE_BATCH_SIZE
 from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
@@ -727,7 +727,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
                 self.backend.call = call
                 with patch(
-                    "search.api.retrieval.engine.time",
+                    "depositarai.api.retrieval.engine.time",
                     SimpleNamespace(monotonic=lambda: clock[0]),
                 ):
                     result = await self.engine.search(
@@ -977,7 +977,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.retrieval["results"][0]["notes"] += " 新說明。"
         self.assertEqual([("氣候", 1)], await ranked())
         for name in ("MODEL_ID", "MODEL_REVISION"):
-            with patch(f"search.api.retrieval.engine.{name}", "other"):
+            with patch(f"depositarai.api.retrieval.engine.{name}", "other"):
                 self.assertEqual([("氣候", 1)], await ranked())
 
         self.engine.settings = dataclasses.replace(
@@ -1059,7 +1059,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         self.backend.rerank = rank_scores([2.0])
         await self.search()
         self.backend.calls.clear()
-        with patch("search.api.shared.admission.time") as clock:
+        with patch("depositarai.api.shared.admission.time") as clock:
             clock.time.return_value = SESSION.expires_at_ms / 1000
             await self.search()
         self.assertEqual([("氣候", 1)], self.rerank_calls())
@@ -1085,7 +1085,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
         self.backend.call = call
         with patch(
-            "search.api.retrieval.engine.time",
+            "depositarai.api.retrieval.engine.time",
             SimpleNamespace(monotonic=lambda: clock[0]),
         ):
             result = await self.search()
@@ -1120,7 +1120,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
         self.backend.call = call
         with patch(
-            "search.api.retrieval.engine.time",
+            "depositarai.api.retrieval.engine.time",
             SimpleNamespace(monotonic=lambda: clock[0]),
         ):
             result = await self.search()
@@ -1260,7 +1260,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
         self.backend.call = call
         with patch(
-            "search.api.retrieval.engine.time",
+            "depositarai.api.retrieval.engine.time",
             SimpleNamespace(monotonic=lambda: elapsed[0]),
         ):
             result = await self.search(conditions=CSV)
@@ -1337,7 +1337,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
         ):
-            patcher = patch("search.api.retrieval.engine." + target, value)
+            patcher = patch(
+                "depositarai.api.retrieval.engine." + target, value
+            )
             patcher.start()
             self.addCleanup(patcher.stop)
         return clock, timeouts, pauses
@@ -1390,16 +1392,17 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
         success = json.dumps(rank_scores([1])).encode()
         fake = SimpleNamespace(monotonic=lambda: clock[0])
         with (
-            patch("search.api.retrieval.engine.time", fake),
-            patch("search.api.shared.backend_contract.time", fake),
+            patch("depositarai.api.retrieval.engine.time", fake),
+            patch("depositarai.api.shared.backend_contract.time", fake),
             patch(
-                "search.api.retrieval.engine.asyncio",
+                "depositarai.api.retrieval.engine.asyncio",
                 SimpleNamespace(sleep=pause, timeout=asyncio.timeout),
             ),
             patch.object(backend, "dispatch", dispatch),
-            patch("search.api.worker.UrllibTransport") as transport,
+            patch("depositarai.api.worker.UrllibTransport") as transport,
             patch(
-                "search.api.worker.service_address", return_value="http://x"
+                "depositarai.api.worker.service_address",
+                return_value="http://x",
             ),
         ):
             transport.return_value.send.side_effect = send
@@ -1529,7 +1532,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(self.backend, "call", slow_rerank),
-            patch("search.api.retrieval.engine.REQUEST_DEADLINE_S", 0.05),
+            patch("depositarai.api.retrieval.engine.REQUEST_DEADLINE_S", 0.05),
         ):
             expired = await asyncio.wait_for(self.search(), 1)
         self.assertEqual(expired["warnings"], ["rerank_timeout"])
@@ -1602,7 +1605,7 @@ class RetrievalBoundaryTests(unittest.TestCase):
 
 
 def test_the_worker_checks_an_area_by_its_members():
-    module = "search.api.retrieval.worker."
+    module = "depositarai.api.retrieval.worker."
     with (
         patch(module + "sealed_bundle", return_value=browse_bundle()),
         patch(module + "area_members", return_value={IDS[1]}),

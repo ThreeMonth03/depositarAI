@@ -14,8 +14,8 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from search.operations.shared.paths import repository_root
-from search.secrets import read_secret
+from depositarai.operations.shared.paths import repository_root
+from depositarai.secrets import read_secret
 
 ROOT = repository_root()
 HANDBOOK = ROOT / "docs/guide/operations.md"
@@ -74,7 +74,12 @@ def has_direct_restart(source, *, python=False):
 
 
 def operator_sources():
-    for directory in ("docs", "deploy", "scripts", "search/operations"):
+    for directory in (
+        "docs",
+        "deploy",
+        "scripts",
+        "src/depositarai/operations",
+    ):
         for path in (ROOT / directory).rglob("*"):
             if (
                 path.suffix in {".bash", ".md", ".py", ".sh", ".zsh"}

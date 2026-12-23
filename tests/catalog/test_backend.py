@@ -8,8 +8,8 @@ import subprocess
 import sys
 import unittest
 
-from search.operations.catalog import backend
-from search.operations.shared.paths import repository_root
+from depositarai.operations.catalog import backend
+from depositarai.operations.shared.paths import repository_root
 
 ROOT = repository_root()
 
@@ -63,7 +63,7 @@ class CatalogRecipeTests(unittest.TestCase):
 
     def test_bundle_builder_sources_are_compatibility_inputs(self):
         # A reused staged bundle is only valid while its builder is unchanged.
-        from search.catalog.build import identity
+        from depositarai.catalog.build import identity
 
         self.assertLessEqual(
             set(identity.SOURCE_FILES),

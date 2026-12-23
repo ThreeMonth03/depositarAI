@@ -2,8 +2,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from search.catalog import geometry_limits, metadata, spatial
-from search.catalog.build import normalize
+from depositarai.catalog import geometry_limits, metadata, spatial
+from depositarai.catalog.build import normalize
 
 
 def test_projected_text_stops_at_aggregate_budget(monkeypatch):

@@ -6,17 +6,17 @@ import asyncio
 import unittest
 from pathlib import Path
 
-from search.api.conversation.engine import ConversationEngine
-from search.api.conversation.public_replies import MESSAGES
-from search.api.conversation.time import (
+from depositarai.api.conversation.engine import ConversationEngine
+from depositarai.api.conversation.public_replies import MESSAGES
+from depositarai.api.conversation.time import (
     RelativeTime,
     literal_spec,
     relative_literals,
     resolve_relative,
 )
-from search.api.conversation.wire_types import SearchState, TurnRequest
-from search.api.retrieval.schemas import FormatCondition
-from search.api.shared.config import Settings
+from depositarai.api.conversation.wire_types import SearchState, TurnRequest
+from depositarai.api.retrieval.schemas import FormatCondition
+from depositarai.api.shared.config import Settings
 from tests.support.dataset_fixtures import PLAN, ConversationFixture
 
 CLOCK = {"reference_time": "2026-09-18T00:00:00Z", "timezone": "Asia/Taipei"}

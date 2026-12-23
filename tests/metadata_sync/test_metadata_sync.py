@@ -16,15 +16,15 @@ from time import perf_counter
 from unittest.mock import patch
 from urllib.error import URLError
 
-from search.catalog import spatial
-from search.catalog.build import builder
-from search.catalog.build import snapshot as snapshots
-from search.catalog.build.policy import BundleError
-from search.catalog.bundle import CatalogBundle
-from search.catalog.errors import CatalogError
-from search.operations.catalog import chunks
-from search.operations.metadata import source, storage
-from search.operations.metadata import sync as syncer
+from depositarai.catalog import spatial
+from depositarai.catalog.build import builder
+from depositarai.catalog.build import snapshot as snapshots
+from depositarai.catalog.build.policy import BundleError
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.errors import CatalogError
+from depositarai.operations.catalog import chunks
+from depositarai.operations.metadata_sync import source, storage
+from depositarai.operations.metadata_sync import sync as syncer
 from tests.metadata_sync.fixtures import keyset_page
 
 # The production catalog-staging probe imports fixtures from this module.

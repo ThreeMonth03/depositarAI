@@ -8,8 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from unittest import mock
 
-from search.transport import http
-from search.transport.http import HTTPRequest, UrllibTransport
+from depositarai.transport import http
+from depositarai.transport.http import HTTPRequest, UrllibTransport
 from tests.support.dataset_fixtures import ClosingResponse, StaticOpener
 
 

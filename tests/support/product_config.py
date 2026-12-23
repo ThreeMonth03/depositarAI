@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from search.operations.config import GPUConfig, ProductConfig
+from depositarai.operations.config import GPUConfig, ProductConfig
 
 _GPUS = tuple(
     f"GPU-0000000{index}-0000-4000-8000-000000000001" for index in range(4)

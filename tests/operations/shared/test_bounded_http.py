@@ -5,7 +5,7 @@ import socket
 import unittest
 from unittest.mock import Mock, patch
 
-from search.operations.shared.bounded_http import AbortableConnection
+from depositarai.operations.shared.bounded_http import AbortableConnection
 
 
 class Connection(AbortableConnection):

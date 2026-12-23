@@ -11,26 +11,26 @@ from time import monotonic, sleep
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import Mock, patch
 
-from search import eligibility
-from search.api.retrieval import index
-from search.api.retrieval.query import retrieval_query
-from search.api.retrieval.results import ValidatedSearch
-from search.api.shared import backend, backend_contract
-from search.api.shared.stages import capture_stages
-from search.catalog import embedding, spatial
-from search.catalog.build import builder
-from search.catalog.bundle import CatalogBundle
-from search.catalog.index_name import catalog_index
-from search.catalog.metadata import normalize_package
-from search.catalog.policy import (
+from depositarai import eligibility
+from depositarai.api.retrieval import index
+from depositarai.api.retrieval.query import retrieval_query
+from depositarai.api.retrieval.results import ValidatedSearch
+from depositarai.api.shared import backend, backend_contract
+from depositarai.api.shared.stages import capture_stages
+from depositarai.catalog import embedding, spatial
+from depositarai.catalog.build import builder
+from depositarai.catalog.bundle import CatalogBundle
+from depositarai.catalog.index_name import catalog_index
+from depositarai.catalog.metadata import normalize_package
+from depositarai.catalog.policy import (
     CATALOG_LABEL,
     CATALOG_SEARCH_ROLE,
     CATALOG_VIRTUAL_HOST,
 )
-from search.planning import index_filters
-from search.planning.conditions import classify_parts, validate_conditions
-from search.planning.predicates import project
-from search.transport.http import HTTPResponse
+from depositarai.planning import index_filters
+from depositarai.planning.conditions import classify_parts, validate_conditions
+from depositarai.planning.predicates import project
+from depositarai.transport.http import HTTPResponse
 from tests.support.dataset_fixtures import (
     CONDITIONS,
     IDS,
@@ -650,7 +650,7 @@ class IndexBoundaryTests(unittest.TestCase):
         with (
             patch.object(index, "IndexClient", return_value=client),
             patch.dict(
-                sys.modules, {"search.api.retrieval.pipeline": pipeline}
+                sys.modules, {"depositarai.api.retrieval.pipeline": pipeline}
             ),
         ):
             result = index.search(

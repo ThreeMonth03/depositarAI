@@ -4,11 +4,11 @@ from itertools import product
 
 import pytest
 
-from search.api.conversation.commit import turn_notices
-from search.api.conversation.turn.apply import apply_roles
-from search.api.conversation.turn.mentions import read_mentions
-from search.api.conversation.turn.roles import allowed_roles
-from search.api.conversation.wire_types import SearchState
+from depositarai.api.conversation.commit import turn_notices
+from depositarai.api.conversation.turn.apply import apply_roles
+from depositarai.api.conversation.turn.mentions import read_mentions
+from depositarai.api.conversation.turn.roles import allowed_roles
+from depositarai.api.conversation.wire_types import SearchState
 
 HERON = {
     "topic": "夜鷺",
