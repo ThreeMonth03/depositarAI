@@ -9,7 +9,7 @@ import os
 import selectors
 import signal
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 
 def _pump(
@@ -46,20 +46,16 @@ def _cleanup(process, chunks):
     # A child may retain the pipes after the leader exits. Address the
     # original process group even when the leader has already completed.
     try:
-        try:
+        with suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
         if process.poll() is None:
             process.wait(timeout=5)
     finally:
         for name in chunks:
             stream = getattr(process, name, None)
             if stream is not None:
-                try:
+                with suppress(OSError):
                     stream.close()
-                except OSError:
-                    pass
 
 
 @contextmanager

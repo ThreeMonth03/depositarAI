@@ -285,7 +285,6 @@ def _exchange(
         deadline.remaining()
         if time.monotonic() >= expires:
             raise BackendTimeout("model exchange deadline exceeded")
-        return response
     except TimeoutError:
         raise BackendTimeout("model exchange deadline exceeded") from None
     finally:
@@ -299,6 +298,7 @@ def _exchange(
                 role,
                 lease.hold_seconds,
             )
+    return response
 
 
 def send_model(role, transport, request, *, timeout, max_bytes):

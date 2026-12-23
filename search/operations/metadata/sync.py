@@ -605,14 +605,10 @@ class _Download:
         while True:
             started = time.monotonic()
             try:
-                records, interval, self.count_checks = (
-                    source.observed_download(
-                        self.deadline,
-                        fetch,
-                        reconciliation=self.reconciliation,
-                    )
+                found = source.observed_download(
+                    self.deadline, fetch, reconciliation=self.reconciliation
                 )
-                return records, interval
+                records, interval, self.count_checks = found
             except (ValueError, OSError, HTTPException) as error:
                 checks = getattr(error, "count_checks", None)
                 if checks is not None:
@@ -630,6 +626,8 @@ class _Download:
                         "elapsed_seconds": round(elapsed, 3),
                     }
                 )
+            else:
+                return records, interval
 
     def receipt_fields(self):
         fields = {
@@ -1288,9 +1286,9 @@ def sync(
             verify_lock()
             storage.write_record(run_fd, "result.json", report)
             storage.write_record(root_fd, "latest.json", latest, replace=True)
-            return report
         except Exception as error:
             _record_failure(run_fd, error, download)
             raise
         finally:
             os.close(run_fd)
+        return report

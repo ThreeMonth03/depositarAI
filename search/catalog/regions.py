@@ -58,7 +58,10 @@ _COUNTY_ORGANIZATION = re.compile(
     re.IGNORECASE,
 )
 _GENERIC_TOWNS = frozenset(
-    "新社區 新市區 大社區 山上區 中區 東區 西區 北區 南區".split()
+    (
+        *("新社區", "新市區", "大社區", "山上區", "中區"),
+        *("東區", "西區", "北區", "南區"),
+    )
 )
 _LOCATION_PREFIXES = "於在到至與及和沿的以經由"
 _SETTLEMENT_SUFFIXES = (
@@ -154,9 +157,12 @@ def _scoped_matches(text, hits, areas, counties):
     for start, end, kind, codes in hits:
         if kind == "county":
             continue
-        if kind == "town" and not counties:
-            if text[start:end] in _GENERIC_TOWNS:
-                continue
+        if (
+            kind == "town"
+            and not counties
+            and text[start:end] in _GENERIC_TOWNS
+        ):
+            continue
         parents = {c for c in codes if not counties or areas[c][0] in counties}
         if parents:
             yield start, end, kind, parents

@@ -85,16 +85,15 @@ def _reply(event, number, manifest):
     ):
         raise ValueError("trace_quality_search_prefix_required")
     search = output["search"]
-    if search is not None:
-        if (
-            search["catalog_manifest_sha256"] != manifest
-            or event["identities"]["catalog_manifest_sha256"] != manifest
-            or search["parsed_conditions"]
-            != event["execution"]["parsed_conditions"]
-            or search["applied_conditions"]
-            != event["execution"]["applied_conditions"]
-        ):
-            raise ValueError("trace_quality_identity_mismatch")
+    if search is not None and (
+        search["catalog_manifest_sha256"] != manifest
+        or event["identities"]["catalog_manifest_sha256"] != manifest
+        or search["parsed_conditions"]
+        != event["execution"]["parsed_conditions"]
+        or search["applied_conditions"]
+        != event["execution"]["applied_conditions"]
+    ):
+        raise ValueError("trace_quality_identity_mismatch")
     version = output.pop("version")
     output["revision"] = event["identities"]["backend_revision"]
     return {"version": version, "result": output, **_rerank_evidence(event)}

@@ -583,9 +583,10 @@ def _result_rows(fused, branches, documents, conditions, display_metadata):
         row = {k: _json_wire_copy(document[k]) for k in METADATA_FIELDS}
         metadata = conditions[hit.id]
         coverage = card_coverage(metadata)
-        if display := display_metadata.get(hit.id):
-            if presentation := card_presentation(document, display, coverage):
-                row["presentation"] = presentation
+        if (display := display_metadata.get(hit.id)) and (
+            presentation := card_presentation(document, display, coverage)
+        ):
+            row["presentation"] = presentation
         if inferred := metadata.get("inferred_language"):
             row["inferred_language"] = inferred
         row.update(

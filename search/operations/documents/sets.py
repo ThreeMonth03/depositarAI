@@ -136,11 +136,12 @@ def publish(
                 raise ProfileSetError(
                     "document_profile_set_conflict"
                 ) from error
-        return {"profile_set_file": name, "profile_set_sha256": digest}
     except ProfileSetError:
         raise
     except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
         raise ProfileSetError("document_profile_set_invalid") from error
+    else:
+        return {"profile_set_file": name, "profile_set_sha256": digest}
 
 
 def read(path):

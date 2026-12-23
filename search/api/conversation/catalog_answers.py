@@ -1,6 +1,7 @@
 """Resolve catalog questions from bounded, snapshot-bound resource evidence."""
 
 import asyncio
+import contextlib
 import json
 import re
 import unicodedata
@@ -208,14 +209,12 @@ def _resource(dataset_url, entry, legacy):
     has_file_url = bool(file_urls(entry))
     link = None
     if has_file_url and isinstance(entry["id"], str):
-        try:
+        with contextlib.suppress(ValueError):
             link = ResourceLink(
                 name=name,
                 format=fmt,
                 url=resource_url(dataset_url, entry["id"].lower()),
             )
-        except ValueError:
-            pass
     version, tag, family = filename_version(
         entry["name"] or "", legacy.get(link.url) if link else None
     )

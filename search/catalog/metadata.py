@@ -244,11 +244,27 @@ def _unique_names(
     return sorted(unique.values(), key=lambda name: (name.casefold(), name))
 
 
+def _item_name(item: Any, list_name: str) -> Any:
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict):
+        return (
+            item.get("display_name")
+            or item.get("title")
+            or item.get("name")
+            or ""
+        )
+    raise MetadataError("%s items must be strings or objects" % list_name)
+
+
 def _clean_string_list(
     value: Any,
     list_name: str,
     counters: MutableMapping[str, Any],
+    *,
+    named: bool = False,
 ) -> list[str]:
+    """Clean a list of strings, or of objects with a name if ``named``."""
     if value is None:
         return []
     if not isinstance(value, list):
@@ -257,49 +273,15 @@ def _clean_string_list(
         raise MetadataError("%s exceeds its item limit" % list_name)
     items = [
         _clean_text(
-            item, "list_item", counters, "%s item" % list_name, required=True
+            _item_name(item, list_name) if named else item,
+            "list_item",
+            counters,
+            "%s item" % list_name,
+            required=True,
         )
         for item in value
     ]
     return _unique_names(items, counters, "duplicate_list_items_removed")
-
-
-def _clean_named_list(
-    value: Any,
-    list_name: str,
-    counters: MutableMapping[str, Any],
-) -> list[str]:
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        raise MetadataError("%s must be an array" % list_name)
-    if len(value) > ARRAY_LIMITS[list_name]:
-        raise MetadataError("%s exceeds its item limit" % list_name)
-    result: list[str] = []
-    for item in value:
-        if isinstance(item, str):
-            candidate = item
-        elif isinstance(item, dict):
-            candidate = (
-                item.get("display_name")
-                or item.get("title")
-                or item.get("name")
-                or ""
-            )
-        else:
-            raise MetadataError(
-                "%s items must be strings or objects" % list_name
-            )
-        result.append(
-            _clean_text(
-                candidate,
-                "list_item",
-                counters,
-                "%s item" % list_name,
-                required=True,
-            )
-        )
-    return _unique_names(result, counters, "duplicate_list_items_removed")
 
 
 def _parse_size(value: Any) -> Optional[float]:
@@ -531,8 +513,11 @@ _LANGUAGE_ORDINAL = re.compile(r"第\s*\d+\s*[号號巻卷]")
 _WORDS = re.compile(r"[a-z]+", re.I | re.ASCII)
 # Distinct function words give stronger evidence than names or loanwords.
 _ENGLISH_WORDS = frozenset(
-    "the and of to in for with from by as is are was were has have "
-    "this these those which each that their they its between".split()
+    (
+        *("the", "and", "of", "to", "in", "for", "with", "from", "by", "as"),
+        *("is", "are", "was", "were", "has", "have", "this", "these"),
+        *("those", "which", "each", "that", "their", "they", "its", "between"),
+    )
 )
 
 
@@ -562,9 +547,12 @@ def _infer_language(
     # can indicate bilingual metadata even when it is a small share overall.
     if han + latin + chinese != len(letters):
         return None
-    if han >= 8 and han * 100 >= len(letters) * 85:
-        if not (_english(title) or _english(description)):
-            return "zho"
+    if (
+        han >= 8
+        and han * 100 >= len(letters) * 85
+        and not (_english(title) or _english(description))
+    ):
+        return "zho"
     if latin and latin == len(letters) and _english(text):
         return "eng"
     return None
@@ -707,8 +695,12 @@ def normalize_package(
             package.get("maintainer"), "person", counters, "maintainer"
         ),
         "organization": organization,
-        "tags": _clean_named_list(package.get("tags"), "tags", counters),
-        "groups": _clean_named_list(package.get("groups"), "groups", counters),
+        "tags": _clean_string_list(
+            package.get("tags"), "tags", counters, named=True
+        ),
+        "groups": _clean_string_list(
+            package.get("groups"), "groups", counters, named=True
+        ),
         "keywords": _clean_string_list(
             package.get("keywords"), "keywords", counters
         ),

@@ -714,12 +714,12 @@ def evaluate(
             manifest = manifest or report.get("catalog_manifest_sha256")
             report["issues"] = sorted(set(report["issues"]))
             turns.append(report)
-        for number in range(len(turns) + 1, len(planned_case["turns"]) + 1):
-            turns.append(
-                _uncaptured_turn(
-                    number, planned_case["turns"][number - 1]["expected"]
-                )
+        turns.extend(
+            _uncaptured_turn(number, turn["expected"])
+            for number, turn in enumerate(
+                planned_case["turns"][len(turns) :], len(turns) + 1
             )
+        )
         reports.append({"id": case["id"], "turns": turns})
     turns = [turn for case in reports for turn in case["turns"]]
     total = len(turns)

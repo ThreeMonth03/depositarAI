@@ -8,6 +8,7 @@ response whose makefile is still reading.
 
 from __future__ import annotations
 
+import contextlib
 import socket
 import threading
 from http.client import HTTPConnection
@@ -51,10 +52,8 @@ class AbortableConnection(HTTPConnection):
         with self._socket_lock:
             channel = self._active_channel
         if channel is not None:
-            try:
+            with contextlib.suppress(OSError):
                 channel.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
             channel.close()
 
     def finish(self):

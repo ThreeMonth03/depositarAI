@@ -296,13 +296,14 @@ def _call(argv, *, timeout, runner, max_bytes=MAX_REPORT_BYTES, **options):
             raise ExtractorError("document_extractor_command_failed")
         if len(result.stdout) + len(result.stderr) > max_bytes:
             raise ExtractorError("document_extractor_output_limit")
-        return result
     except ExtractorError:
         raise
     except subprocess.TimeoutExpired:
         raise ExtractorError("document_extractor_command_timeout") from None
     except (OSError, ValueError, subprocess.SubprocessError):
         raise ExtractorError("document_extractor_command_failed") from None
+    else:
+        return result
 
 
 @contextmanager

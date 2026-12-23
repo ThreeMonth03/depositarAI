@@ -1,7 +1,7 @@
 """Backend failures and deadlines shared by callers and adapters."""
 
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from socket import SHUT_RDWR
 from threading import Event, Lock
@@ -89,7 +89,6 @@ class CallDeadline:
             notify()
         if socket is not None:
             connection, shutdown = socket
-            try:
+            # The exchange may already have closed its socket.
+            with suppress(OSError):
                 connection.shutdown(shutdown)
-            except OSError:
-                pass  # The exchange may already have closed its socket.

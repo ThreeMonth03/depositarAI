@@ -317,10 +317,11 @@ def _open_sealed(path: Path, *, max_bytes: int) -> tuple[int, os.stat_result]:
             or identity(metadata) != identity(by_name)
         ):
             raise BundleError("sealed bundle file metadata is unsafe")
-        return descriptor, metadata
     except Exception:
         os.close(descriptor)
         raise
+    else:
+        return descriptor, metadata
 
 
 def _assert_unchanged(
@@ -468,7 +469,7 @@ def _secure_gzip_lines(
         os.close(descriptor)
 
 
-def _safe_text(value: Any, field: str, maximum: int) -> str:
+def _safe_text(value: Any, maximum: int) -> str:
     if not isinstance(value, str) or len(value) > maximum or "\x00" in value:
         raise BundleError("catalog document text field is invalid")
     if unicodedata.normalize("NFKC", value) != value:
@@ -487,7 +488,7 @@ def _safe_string_list(
 ) -> list[str]:
     if not isinstance(value, list) or len(value) > maximum_items:
         raise BundleError("catalog document array field is invalid")
-    result = [_safe_text(item, "array", maximum_chars) for item in value]
+    result = [_safe_text(item, maximum_chars) for item in value]
     if len(result) != len(set(result)):
         raise BundleError("catalog document array contains duplicates")
     return result
@@ -505,7 +506,7 @@ def _validated_document(value: Any) -> dict[str, Any]:
     ):
         raise BundleError("catalog dataset identifier is malformed")
     result = dict(value)
-    result["name"] = _safe_text(result["name"], "name", 256)
+    result["name"] = _safe_text(result["name"], 256)
     if not resource_contract.is_dataset_url(result["url"], result["name"]):
         raise BundleError(
             "catalog document URL is outside "
@@ -526,7 +527,7 @@ def _validated_document(value: Any) -> dict[str, Any]:
         ("metadata_created", 128),
         ("metadata_modified", 128),
     ):
-        result[field] = _safe_text(result[field], field, maximum)
+        result[field] = _safe_text(result[field], maximum)
     for field, maximum_items in (
         ("tags", 128),
         ("groups", 64),

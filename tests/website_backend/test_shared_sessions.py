@@ -1928,6 +1928,10 @@ return redis.call('SET', KEYS[1], string.rep('x', ARGV[1]), 'EX', 60)
 
 
 # web-sessions.sh restarts Redis between the next two classes.
+def restart_checkpoint():
+    return Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
+
+
 class RestartCheckpointWriteTests(SharedSessionsFixture):
     async def test_write_restart_checkpoint(self):
         self.upstream_a.retrieval_text = RetrievalText(
@@ -1948,14 +1952,14 @@ class RestartCheckpointWriteTests(SharedSessionsFixture):
             self.a, token, 1, attempt="c" * 32, protected=True
         )
         self.problem(failed, 503, "upstream_unavailable")
-        checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
-        checkpoint.write_text(json.dumps({"token": token, "key": scope.key}))
+        restart_checkpoint().write_text(
+            json.dumps({"token": token, "key": scope.key})
+        )
 
 
 class RestartCheckpointReadTests(SharedSessionsFixture):
     async def test_read_restart_checkpoint(self):
-        checkpoint = Path(os.environ["DEPOSITAR_TEST_SESSION_RESTART_FILE"])
-        data = json.loads(checkpoint.read_text())
+        data = json.loads(restart_checkpoint().read_text())
         token = data["token"]
         async with self.store_b.turn(token, 1, None) as session:
             scope = self.store_b.score_session(session)

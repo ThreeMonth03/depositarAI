@@ -250,15 +250,19 @@ def _date_matches(query):
 
 
 def _civil_matches(query, inferred=()):
-    matches = []
-    for match in _date_matches(query):
-        if match["year"] and (
-            match["era"] or match.span() in inferred or _unmarked_year(match)
-        ):
-            matches.append(match)
-        elif match["iso"] and (_dated_iso(match) or match[0] == query):
-            matches.append(match)
-    return matches
+    return [
+        match
+        for match in _date_matches(query)
+        if (
+            match["year"]
+            and (
+                match["era"]
+                or match.span() in inferred
+                or _unmarked_year(match)
+            )
+        )
+        or (match["iso"] and (_dated_iso(match) or match[0] == query))
+    ]
 
 
 def _unmarked_year(match):

@@ -129,9 +129,10 @@ def _record(descriptor, key, identity):
                 )
             ):
                 raise ValueError
-        return record
     except (ValueError, TypeError, KeyError, RecursionError, UnicodeError):
         raise CacheError("document_cache_record_invalid") from None
+    else:
+        return record
 
 
 def load(descriptor, key, identity, *, max_body_bytes=MAX_FILE_BYTES):
@@ -158,11 +159,12 @@ def load(descriptor, key, identity, *, max_body_bytes=MAX_FILE_BYTES):
             or hashlib.sha256(raw).hexdigest() != record["sha256"]
         ):
             raise CacheError("document_cache_body_invalid")
-        return record
     except CacheError:
         raise
     except (OSError, ValueError):
         raise CacheError("document_cache_body_invalid") from None
+    else:
+        return record
 
 
 def store(descriptor, key, identity, body, response, acquired_at):
@@ -201,8 +203,9 @@ def store(descriptor, key, identity, body, response, acquired_at):
             replace=True,
             max_bytes=MAX_RECORD_BYTES,
         )
-        return record
     except CacheError:
         raise
     except (OSError, ValueError, KeyError):
         raise CacheError("document_cache_io_failed") from None
+    else:
+        return record

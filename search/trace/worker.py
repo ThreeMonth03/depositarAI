@@ -4,6 +4,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 from search.operations.shared.private_io import canonical
@@ -426,7 +427,7 @@ class TraceSink:
                     self._inflight = identifier
                 store.seal(
                     identifier,
-                    allowed=lambda: self._seal_allowed(identifier, epoch),
+                    allowed=partial(self._seal_allowed, identifier, epoch),
                 )
             except (OSError, ValueError, TypeError, RecursionError):
                 with self._condition:

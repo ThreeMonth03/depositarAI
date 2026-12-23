@@ -8,6 +8,7 @@ automatic retries must not rotate it or overwrite an existing remote identity.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import secrets
@@ -85,12 +86,10 @@ def _local(fd, root, expected, *, require_complete):
     private_io.verify_directory(fd, root)
     values = {}
     for name, limit in ((SECRET_NAME, 65), (BINDING_NAME, MAX_BINDING_BYTES)):
-        try:
+        with contextlib.suppress(FileNotFoundError):
             values[name] = private_io.read_file(
                 fd, name, mode=0o600, max_bytes=limit
             )
-        except FileNotFoundError:
-            pass
     if not values and not require_complete:
         return None
     if set(values) != {SECRET_NAME, BINDING_NAME}:

@@ -19,8 +19,7 @@ SOURCE = "search/example.py"
 
 def nested_function(levels):
     lines = ["def calculate(value):"]
-    for level in range(1, levels + 1):
-        lines.append("    " * level + "if value:")
+    lines.extend("    " * n + "if value:" for n in range(1, levels + 1))
     lines.append("    " * (levels + 1) + "return value")
     return "\n".join(lines) + "\n"
 

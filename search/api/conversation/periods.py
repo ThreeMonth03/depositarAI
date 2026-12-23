@@ -262,12 +262,16 @@ def adjacent_resources(query, resources, metadata, shown, offset, unit):
     named_period = next((part for row, part in dated if row == named), None)
     anchor = _anchor_period(metadata, dated, named_period)
     year = unit in {"年", "年度", "year"}
-    if not year and (
-        anchor is None
-        or unit in {"edition", "issue", "version", "版", "版本", "屆", "届"}
+    if (
+        not year
+        and (
+            anchor is None
+            or unit
+            in {"edition", "issue", "version", "版", "版本", "屆", "届"}
+        )
+        and (tagged := _adjacent_editions(resources, named, offset))
     ):
-        if tagged := _adjacent_editions(resources, named, offset):
-            return tagged
+        return tagged
     if anchor is None:
         return []
     cadence = _record_cadence(anchor, dated, named_period, metadata, shown)
@@ -331,9 +335,10 @@ def _updated_at(row):
         stamp = datetime.fromisoformat(row["metadata_modified"])
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
-        return stamp
     except ValueError:
         return datetime.min.replace(tzinfo=timezone.utc)
+    else:
+        return stamp
 
 
 class BrowseAreaUnavailableError(ValueError):

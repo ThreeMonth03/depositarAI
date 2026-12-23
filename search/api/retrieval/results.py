@@ -150,9 +150,10 @@ def _copy_catalog_context(row):
             context["presentation"] = validate_card_presentation(
                 row["presentation"]
             )
-        return context
     except ValueError:
         raise ResultError("invalid catalog context") from None
+    else:
+        return context
 
 
 def _inferred_language(row):

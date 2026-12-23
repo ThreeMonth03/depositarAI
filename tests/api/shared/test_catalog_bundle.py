@@ -184,29 +184,19 @@ def _resource_enrichment(
 
 
 def _make_writable(path):
-    if not os.path.lexists(path):
+    """Unlock a sealed folder for removal, without following any link."""
+    root = Path(path)
+    if root.is_symlink():
         return
-    for root, directories, files in os.walk(
-        path, topdown=True, followlinks=False
-    ):
-        try:
-            os.chmod(root, 0o700)
-        except OSError:
-            pass
-        for name in files:
-            candidate = os.path.join(root, name)
-            if not os.path.islink(candidate):
-                try:
-                    os.chmod(candidate, 0o600)
-                except OSError:
-                    pass
-        for name in directories:
-            candidate = os.path.join(root, name)
-            if not os.path.islink(candidate):
-                try:
-                    os.chmod(candidate, 0o700)
-                except OSError:
-                    pass
+    with contextlib.suppress(OSError):
+        root.chmod(0o700)
+    for folder, directories, files in root.walk():
+        modes = dict.fromkeys(directories, 0o700)
+        modes |= dict.fromkeys(files, 0o600)
+        for name, mode in modes.items():
+            with contextlib.suppress(OSError):
+                if not (candidate := folder / name).is_symlink():
+                    candidate.chmod(mode)
 
 
 class CatalogBundleTests(unittest.TestCase):
@@ -232,7 +222,7 @@ class CatalogBundleTests(unittest.TestCase):
                     ).encode("utf-8")
                 )
                 stream.write(b"\n")
-        os.chmod(path, 0o600)
+        path.chmod(0o600)
         return path
 
     @staticmethod
@@ -451,6 +441,22 @@ class CatalogBundleTests(unittest.TestCase):
 
                 self.assert_bundle_rejects_condition_change(
                     package, change, field.replace("_", " ") + " disagrees"
+                )
+
+    def test_an_oversized_list_is_refused_before_its_items_are_read(self):
+        limit = catalog_metadata.ARRAY_LIMITS["tags"]
+        for count, message in (
+            (limit, "must be strings or objects"),
+            (limit + 1, "exceeds its item limit"),
+        ):
+            with (
+                self.subTest(count=count),
+                self.assertRaisesRegex(
+                    catalog_metadata.MetadataError, message
+                ),
+            ):
+                catalog_metadata.normalize_package(
+                    dict(_dataset(), tags=[5] * count), {}
                 )
 
     def test_county_only_cannot_bypass_a_sealed_publisher_bbox(self):
@@ -2212,7 +2218,7 @@ class CatalogBundleTests(unittest.TestCase):
         source = self.base / "bomb.jsonl.gz"
         with gzip.open(source, "wb", compresslevel=9) as stream:
             stream.write(b" " * 4096)
-        os.chmod(source, 0o600)
+        source.chmod(0o600)
         with mock.patch.object(policy, "MAX_EXPANDED_BYTES", 1024):
             with self.assertRaisesRegex(policy.BundleError, "expanded-size"):
                 builder.build_bundle(source, self.output)
@@ -2275,7 +2281,7 @@ class CatalogBundleTests(unittest.TestCase):
     def test_rejects_invalid_utf8_and_duplicate_json_keys(self):
         invalid = self.base / "invalid.jsonl"
         invalid.write_bytes(b'{"bad":"\xff"}\n')
-        os.chmod(invalid, 0o600)
+        invalid.chmod(0o600)
         with self.assertRaisesRegex(policy.BundleError, "UTF-8"):
             builder.build_bundle(invalid, self.output)
 
@@ -2283,7 +2289,7 @@ class CatalogBundleTests(unittest.TestCase):
         duplicate.write_bytes(
             ('{"id":"%s","id":"%s"}\n' % (UUID_1, UUID_2)).encode("ascii")
         )
-        os.chmod(duplicate, 0o600)
+        duplicate.chmod(0o600)
         with self.assertRaisesRegex(
             policy.BundleError, "duplicate JSON object key"
         ):
@@ -2304,7 +2310,7 @@ class CatalogBundleTests(unittest.TestCase):
         surrogate.write_bytes(
             (template % (UUID_1, '"\\ud800"', "0")).encode("ascii")
         )
-        os.chmod(surrogate, 0o600)
+        surrogate.chmod(0o600)
         with self.assertRaisesRegex(policy.BundleError, "Unicode scalar"):
             builder.build_bundle(surrogate, self.output)
 
@@ -2312,7 +2318,7 @@ class CatalogBundleTests(unittest.TestCase):
         overflow.write_bytes(
             (template % (UUID_1, '"safe"', "1e9999")).encode("ascii")
         )
-        os.chmod(overflow, 0o600)
+        overflow.chmod(0o600)
         with self.assertRaisesRegex(policy.BundleError, "non-finite JSON"):
             builder.build_bundle(overflow, self.output)
 
@@ -2339,7 +2345,7 @@ class CatalogBundleTests(unittest.TestCase):
             builder.build_bundle(source, self.output)
         hardlink.unlink()
 
-        os.chmod(source, 0o666)
+        source.chmod(0o666)
         with self.assertRaisesRegex(
             policy.BundleError, "group/world writable"
         ):
@@ -2349,7 +2355,7 @@ class CatalogBundleTests(unittest.TestCase):
         source = self.write_jsonl([_dataset()], "source.jsonl")
         unsafe = self.base / "unsafe"
         unsafe.mkdir(mode=0o755)
-        os.chmod(unsafe, 0o755)
+        unsafe.chmod(0o755)
         with self.assertRaisesRegex(policy.BundleError, "0700"):
             builder.build_bundle(source, unsafe)
 
@@ -2360,7 +2366,7 @@ class CatalogBundleTests(unittest.TestCase):
 
         nested_source = self.output / "nested-source.jsonl"
         nested_source.write_bytes(source.read_bytes())
-        os.chmod(nested_source, 0o600)
+        nested_source.chmod(0o600)
         with self.assertRaisesRegex(
             policy.BundleError, "inside the output root"
         ):
@@ -2385,7 +2391,7 @@ class CatalogBundleTests(unittest.TestCase):
             ).encode("utf-8")
             + b"\n"
         )
-        os.chmod(source, 0o600)
+        source.chmod(0o600)
 
         redirected_parent = self.base / "redirected-source-parent"
         redirected_parent.mkdir(mode=0o700)
@@ -2396,7 +2402,7 @@ class CatalogBundleTests(unittest.TestCase):
             ).encode("utf-8")
             + b"\n"
         )
-        os.chmod(redirected, 0o600)
+        redirected.chmod(0o600)
         pinned_parent = self.base / "pinned-source-parent"
 
         original = storage._open_directory_chain
@@ -2487,12 +2493,12 @@ class CatalogBundleTests(unittest.TestCase):
         result = builder.build_bundle(source, self.output)
         bundle = Path(result["bundle_path"])
         artifact = bundle / "corpus.v2.jsonl.gz"
-        os.chmod(bundle, 0o700)
-        os.chmod(artifact, 0o600)
+        bundle.chmod(0o700)
+        artifact.chmod(0o600)
         with artifact.open("ab") as stream:
             stream.write(b"corrupt")
-        os.chmod(artifact, 0o400)
-        os.chmod(bundle, 0o500)
+        artifact.chmod(0o400)
+        bundle.chmod(0o500)
 
         with self.assertRaisesRegex(
             policy.BundleError, "artifact does not match"

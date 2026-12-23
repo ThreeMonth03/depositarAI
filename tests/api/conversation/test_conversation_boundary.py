@@ -747,10 +747,8 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
     async def cancel_task(self, task):
         if not task.done():
             task.cancel()
-            try:
+            with suppress(asyncio.CancelledError):
                 await task
-            except asyncio.CancelledError:
-                pass
 
 
 class WorkflowAdmissionHTTPTests(unittest.IsolatedAsyncioTestCase):

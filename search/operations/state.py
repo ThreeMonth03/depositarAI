@@ -6,7 +6,7 @@ import hashlib
 import os
 import re
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from search.operations.config import ProductConfig
@@ -82,10 +82,8 @@ class StateStore:
         self._name(name)
         self._check_directory()
         if replace:
-            try:
+            with suppress(FileNotFoundError):
                 self.read(name)
-            except FileNotFoundError:
-                pass
         private_io.write_json(
             self.fd, name, value, replace=replace, max_bytes=MAX_BYTES
         )

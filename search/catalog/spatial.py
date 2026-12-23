@@ -212,9 +212,10 @@ def _edges_contain(edges, point, boundary, work, weight):
             and _cross(a, b, point) == 0
         ):
             return boundary
-        if (a[1] > y) != (b[1] > y):
-            if x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]:
-                inside = not inside
+        if (a[1] > y) != (b[1] > y) and (
+            x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]
+        ):
+            inside = not inside
     return inside
 
 

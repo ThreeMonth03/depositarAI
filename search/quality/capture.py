@@ -115,13 +115,14 @@ def load_cases(path):
         value = _cases(strict_json(raw))
         directories.verify()
         _outside_git(directories.fds)
-        return value
     except SharedBatchCaptureError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError):
         raise SharedBatchCaptureError(
             "shared_batch_capture_cases_invalid"
         ) from None
+    else:
+        return value
     finally:
         if directories is not None:
             directories.close()
@@ -323,16 +324,12 @@ class _Capture:
 
     def close(self):
         if self._cleanup_fd is not None:
-            try:
+            with suppress(OSError):
                 os.close(self._cleanup_fd)
-            except OSError:
-                pass
             self._cleanup_fd = None
         if self._fd is not None:
-            try:
+            with suppress(OSError):
                 os.close(self._fd)
-            except OSError:
-                pass
             self._fd = None
         self.parents.close()
 

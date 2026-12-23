@@ -1,5 +1,6 @@
 """Metadata transport and pagination contracts with synthetic responses."""
 
+import contextlib
 import hashlib
 import itertools
 import json
@@ -85,11 +86,11 @@ class Response:
 class LoopbackTransportTests(unittest.TestCase):
     def serve(self, write_response):
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(handler):
-                try:
-                    write_response(handler)
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
+            def do_GET(self):
+                with contextlib.suppress(
+                    BrokenPipeError, ConnectionResetError
+                ):
+                    write_response(self)
 
             def log_message(self, _format, *_args):
                 pass

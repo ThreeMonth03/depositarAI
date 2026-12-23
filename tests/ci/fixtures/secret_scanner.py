@@ -2,19 +2,18 @@
 import json
 import os
 import sys
+from pathlib import Path
 
 if sys.argv[1:] == ["version"]:
     print(os.environ["TEST_SCANNER_VERSION"])
     sys.exit(0)
-with open(os.environ["TEST_SCAN_LOG"], "w") as output:
+with Path(os.environ["TEST_SCAN_LOG"]).open("w") as output:
     ignore = sys.argv[sys.argv.index("--gitleaks-ignore-path") + 1]
-    with open(ignore) as ignored:
-        ignore_contents = ignored.read()
     json.dump(
         {
             "argv": sys.argv[1:],
             "env_keys": list(os.environ),
-            "ignore": ignore_contents,
+            "ignore": Path(ignore).read_text(),
         },
         output,
     )

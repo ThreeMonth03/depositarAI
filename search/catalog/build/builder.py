@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, Optional
 
 from search.catalog import metadata
@@ -211,7 +212,6 @@ def build_bundle(
         storage._verify_existing(staging_descriptor, manifest_bytes, artifacts)
 
         destination_name = "sha256-%s" % bundle_digest
-        destination = os.path.join(root, destination_name)
         try:
             storage._publish_directory(
                 root_descriptor,
@@ -244,7 +244,7 @@ def build_bundle(
         return {
             "bundle_id": manifest["bundle_id"],
             "manifest_sha256": codec.sha256_bytes(manifest_bytes),
-            "bundle_path": destination,
+            "bundle_path": str(Path(root, destination_name)),
             "created": created,
             "dataset_count": len(dataset_ids),
             "resource_count": resource_count,

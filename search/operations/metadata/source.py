@@ -201,7 +201,6 @@ def _read_page(request, deadline):
         thread.start()
         raw = result.result(timeout=_remaining(deadline))
         _remaining(deadline)
-        return raw
     except (OSError, http.client.HTTPException) as error:
         if isinstance(error, TimeoutError):
             raise MetadataSourceError(
@@ -209,6 +208,8 @@ def _read_page(request, deadline):
             ) from None
         _remaining(deadline)
         raise
+    else:
+        return raw
     finally:
         if not result.done():
             connection.abort()

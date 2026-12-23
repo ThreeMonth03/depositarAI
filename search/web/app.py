@@ -868,7 +868,6 @@ async def _capture_session(sessions, captured, access: AccessIdentity, trace):
         admitted = await sessions.claim_trace_slot(network)
         if not admitted:
             return None, "visitor_limit"
-        return (token, session), None
     except SessionError as error:
         if error.code == "session_store_unavailable":
             raise
@@ -879,6 +878,7 @@ async def _capture_session(sessions, captured, access: AccessIdentity, trace):
             # The provisional token was never returned and has no turns.
             trace.release_reservation(session)
             captured.delete(token, owner)
+    return (token, session), None
 
 
 def _session_open_error(request, error, trace, capture_limit):

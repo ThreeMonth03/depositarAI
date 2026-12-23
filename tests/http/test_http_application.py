@@ -440,12 +440,13 @@ class BoundedBodyTests(unittest.IsolatedAsyncioTestCase):
                 if chunks >= 2:
                     await asyncio.sleep(0)
                 chunks += 1
-                return {"type": "http.request", "more_body": True}
             except asyncio.CancelledError:
                 cancelled.set()
                 await asyncio.sleep(0)
                 cleaned.set()
                 raise
+            else:
+                return {"type": "http.request", "more_body": True}
 
         task = asyncio.create_task(
             bounded_body(receive, limit=0, timeout=0.025)

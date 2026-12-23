@@ -9,7 +9,7 @@ import time
 import unicodedata
 from collections import Counter, OrderedDict
 from concurrent.futures import Future
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from datetime import date
 from itertools import zip_longest
 from threading import Thread
@@ -545,13 +545,11 @@ class RetrievalEngine:
 
     async def preload_facets(self):
         """Wait briefly for the optional facet labels during readiness."""
-        try:
+        with suppress(TimeoutError):
             await asyncio.wait_for(
                 asyncio.shield(self.start_facet_preload()),
                 FACET_PRELOAD_SECONDS,
             )
-        except TimeoutError:
-            pass
 
     def start_facet_preload(self):
         if self._facet_preload is None:

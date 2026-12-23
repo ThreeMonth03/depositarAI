@@ -538,13 +538,16 @@ def observed_web_app():
 
     app = create_app()
 
+    def count_forward():
+        with STORAGE_FORWARD_COUNT.open("ab") as stream:
+            stream.write(b"1")
+
     async def count_forwarded_requests(scope, receive, send):
         if scope["type"] == "http" and scope["path"] in (
             "/api/session",
             "/api/turn",
         ):
-            with STORAGE_FORWARD_COUNT.open("ab") as stream:
-                stream.write(b"1")
+            count_forward()
         await app(scope, receive, send)
 
     return count_forwarded_requests
