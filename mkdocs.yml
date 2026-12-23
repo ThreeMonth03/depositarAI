@@ -7,12 +7,15 @@ nav:
   - Search Datasets: using-search.md
   - Operations:
       - Overview: operations.md
-      - Install the Site: operations/install.md
+      - 每天的維運: operations/daily.zh-TW.md
       - Alarms: operations/alarms.md
+      - Release: operations/release.md
+      - Nightly Refresh: operations/nightly-refresh.md
       - Recovery: operations/recovery.md
       - Certificates: operations/certificates.md
       - Office Entry: operations/office-entry.md
       - Visitor Data: operations/visitor-data.md
+      - Install the Site: operations/install.md
       - Only on Our Own Machine: operations/depositar-site.md
   - Architecture: architecture.md
   - 系統架構: architecture.zh-TW.md

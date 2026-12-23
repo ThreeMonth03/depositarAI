@@ -120,7 +120,7 @@ image 內 import。Catalog 資料配方另做[相容性核對](CATALOG_CACHE.md)
   操作文件描述目前怎麼做，不堆疊逐輪驗收紀錄。
 
 CI 入口與選取見 [CI scope](../guide/development.md#ci-scope)。發行與回退見
-[部署與維護](../guide/operations.md#k3s-release-transaction)。
+[部署與維護](../guide/operations/release.md#the-steps)。
 
 ## Git 外的資料
 

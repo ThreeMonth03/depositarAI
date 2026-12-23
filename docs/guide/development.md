@@ -468,7 +468,7 @@ trigger CI. A newer run cancels an in-progress run for the same ref.
 | `contribution.yml` | Ready PRs | Checks the PR description |
 | `main-push.yml` | `main` | Publishes the CI image and saves its environment |
 | `issue-reports.yml` | After a failure on `main`, every Monday, and by hand on `main` | Updates the Issues about failing checks and expiring exceptions |
-| `old-images.yml` | Every Monday, and by hand on `main` | Lists or deletes [image versions that nobody needs](operations.md#k3s-old-images) |
+| `old-images.yml` | Every Monday, and by hand on `main` | Lists or deletes [image versions that nobody needs](operations/release.md#old-images-in-the-registry) |
 
 The other two files, `ci-image.yml` and `verify-main-tree.yml`, are steps that
 these workflows share.

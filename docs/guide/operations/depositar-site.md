@@ -131,13 +131,31 @@ PY
 | `EXPECTED_MANIFEST`, `EXPECTED_DOCUMENTS` | The catalog and its number of datasets |
 
 The last line must be `private API and reranker ready`. If not, look at the Pods of the
-models, or [go back](../operations.md#k3s-release-rollback).
+models, or [go back](release.md#go-back).
 
 ## Where the programs of the operator come from
 
 The folder with the programs and the SSH keys of the operator is on a network disk that
 others use too. So every release trusts this disk. We accept that for the test site. A
 public site should keep both on a disk of its own.
+
+## Folders of earlier releases
+
+Until December 2026, releases ran from `~/releases` and `~/release-tools` in the home of
+the refresh account. Nothing new goes there. Delete them when no unit uses them any more.
+This prints the units, and then the real path of the Python that each one starts.
+[Prepare](release.md#prepare) defines `as_refresh`:
+
+```sh
+{
+  as_refresh systemctl --user cat depositarai-k3s-{refresh,visibility}.service
+  systemctl cat depositarai-trace-expiry.service
+} | tee /dev/stderr | sed -En 's/^ExecStart="?([^" ]+).*/\1/p' | xargs sudo readlink -f
+```
+
+There must be three units and three paths, and `/releases/` and `/release-tools/` must
+not appear. If the unit for the shared searches is a user unit, read it with
+`systemctl --user cat` as its account.
 
 ## Folders for temporary files
 

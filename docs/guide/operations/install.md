@@ -65,7 +65,7 @@ your choice, and write the same value into `placement.dataNodeLabel` later.
 <a id="refresh-status-folder"></a>
 
 **Folder for the result of the refresh.** Create it for the account that will run
-the [nightly refresh](../operations.md#catalog-daily-refresh). Everybody may read
+the [nightly refresh](nightly-refresh.md). Everybody may read
 it, because it holds only a status and two times:
 
 ```sh
@@ -101,7 +101,7 @@ also controls the site.
 | `data-index-opensearch-search-0` | The search index | 32 GiB |
 | `data-sessions-session-redis-0` | Running searches | 512 MiB |
 | `data-quota-quota-redis-0` | Quotas and challenges | 512 MiB |
-| The cache of the refresh | Catalogs of the last nights. See [Nightly refresh](../operations.md#k3s-refresh-retention). | – |
+| The cache of the refresh | Catalogs of the last nights. See [Nightly refresh](nightly-refresh.md). | – |
 | `catalogStaging.sourceClaim` | The code that builds the catalog. Only for [that step](#build-the-catalog). | small |
 | `catalogStaging.workClaim` | Vectors that are ready, so that a stopped build can go on. Only for that step. | 2 GiB |
 
@@ -163,7 +163,7 @@ Secrets and ConfigMaps, and never contains a secret itself:
 | `inputs.entryTLS`, `inputs.gatewayTLS` | Secret | The [certificates inside the site](certificates.md#create-the-certificates-inside-the-site) |
 | `cutover.office.tls` | Secret | The [certificates of the office listener](certificates.md#create-the-certificates-of-the-office-entry) |
 | `inputs.entryMode` | ConfigMap | The key `open` with the text `normal`. It [opens and closes the entry](alarms.md#close-or-limit-the-entry). |
-| `inputs.eligibility` | ConfigMap | The [list of withdrawn datasets](../operations.md#k3s-withdrawals) |
+| `inputs.eligibility` | ConfigMap | The [list of withdrawn datasets](nightly-refresh.md#withdraw-a-dataset) |
 | `inputs.notice` | ConfigMap | Empty. The [notice to visitors](office-entry.md#show-a-notice) goes here. |
 | `entryPolicy` | – | The [quotas](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md) |
 
@@ -171,7 +171,7 @@ Every password and key is 64 random characters from `0` to `9` and `a` to `f`,
 without a line break. Make a new one for each, and don't put it in a command, a
 log or Git. The settings of the entry, of the website gateway and of both Redis
 stores are missing here on purpose:
-[the release writes them](../operations.md#k3s-entry-settings).
+[the release writes them](release.md#change-a-setting).
 
 Two settings keep a mistake from reaching the live site: `route.enabled=false` on
 a site with an office entry, and `images`, where you fill in only
@@ -489,7 +489,7 @@ the two objects.
 
    It checks the images, the certificates, the disk and the free CPU and memory
    before it changes anything. See
-   [why a release refuses to start](../operations.md#k3s-release-refusals).
+   [why a release refuses to start](release.md#why-a-release-refuses-to-start).
 4. Look at the site. It works without the office entry too, but only on the host
    itself and only under this address. Open a way to it, and keep the command
    running:
@@ -534,9 +534,9 @@ ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 
 ## Turn on what runs by itself
 
-1. [The nightly refresh](../operations.md#k3s-refresh-retention). Before its first
-   run, [write down which image made the vectors](../operations.md#k3s-embedding-comparison).
-2. [The hourly check for datasets that are no longer public](../operations.md#k3s-withdrawals)
+1. [The nightly refresh](nightly-refresh.md#turn-it-on-for-the-first-time). Before its first
+   run, [write down which image made the vectors](release.md#after-a-change-of-the-embedding-image).
+2. [The hourly check for datasets that are no longer public](nightly-refresh.md#withdraw-a-dataset)
 3. [The monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
    with its [alarms](alarms.md), and
    [the two checks from outside](#set-up-the-checks-from-outside)

@@ -19,8 +19,7 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.secrets import read_secret
 
 ROOT = repository_root()
-HANDBOOK = ROOT / "docs/guide/operations.md"
-PAGES = HANDBOOK.with_suffix("")
+PAGES = ROOT / "docs/guide/operations"
 # Map any approved direct operator command's repository path to its rationale.
 # The release transaction's guarded restoration uses saved annotations.
 DIRECT_RESTART_ALLOWLIST: dict[str, str] = {}

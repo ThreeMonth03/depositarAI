@@ -11,12 +11,12 @@ Pages without a mark are in English.
 |---|---|
 | Product CLI | [Product lifecycle](development/PRODUCT_LIFECYCLE.md) (中文) |
 | Docker and website configuration | [Settings](#settings), [deployment directory](../deploy/README.md), [website](SEARCH_WEBSITE.md) |
-| Office HTTPS | [VM edge](guide/operations/office-entry.md) (partly 中文) |
+| Office HTTPS | [VM edge](guide/operations/office-entry.md) |
 | Model and retrieval services | [Private runtime](development/PRIVATE_RUNTIME.md) (partly 中文) |
 | Catalog reuse and metadata comparison | [Catalog cache](development/CATALOG_CACHE.md), [sync and candidate indexing](development/PRODUCT_LIFECYCLE.md#metadata-%E8%88%87%E5%80%99%E9%81%B8%E7%B4%A2%E5%BC%95) (中文) |
 | Data freshness, removals, and scheduled checks | [Data freshness and removals](development/DATA_FRESHNESS.md) (中文) |
 | Offline CSV and PDF extraction and caching | [Resource profiles](development/RESOURCE_PROFILES.md) (中文) |
-| Building the catalog and recovering from failures | [Nightly refresh](guide/operations.md#k3s-refresh-retention) (partly 中文), [build the catalog](guide/operations/install.md#build-the-catalog), [recovery](guide/operations/recovery.md) |
+| Building the catalog and recovering from failures | [Nightly refresh](guide/operations/nightly-refresh.md), [build the catalog](guide/operations/install.md#build-the-catalog), [recovery](guide/operations/recovery.md) |
 | Model and index storage | [Model storage and recovery](MODEL_STORAGE_AND_RECOVERY.md) |
 | Visitor verification and public ingress | [Public access](development/PUBLIC_ACCESS.md) (中文) |
 | Search capacity, queuing, and load testing | [Search capacity](development/SEARCH_CAPACITY.md) (中文) |
@@ -66,7 +66,7 @@ missing one. All objects are in the namespace of the site.
 | `inputs.*Credentials`, `inputs.*TLS` | Names of Secrets. The file names in them are in [workloads.yaml](../deploy/k3s/chart/workloads.yaml). |
 | `inputs.catalogSettings`, `queryBinding`, `eligibility`, `notice`, `entryMode` | Names of ConfigMaps |
 | `inputs.antibotStore` | Before the first `--pull-only` or release, create a Secret with one key, `antibot-redis-password`, and give its name. The password has 64 lowercase hexadecimal digits, for example from `openssl rand -hex 32`. The release makes its own Secret from it and uses that one from then on. |
-| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `cutover.office.settings` | Nothing on a site with an office entry: [the release](guide/operations.md#k3s-release-transaction) writes them. |
+| `inputs.entrySettings`, `gatewaySettings`, `sessionsSettings`, and `cutover.office.settings` | Nothing on a site with an office entry: [the release](guide/operations/release.md#the-steps) writes them. |
 | `entryPolicy` | The [quotas of the public entry](development/PUBLIC_ACCESS.md) |
 | `eligibility.writer`, `notice.writer`, `refresh.capacityReader` | Kubernetes user names of the scheduled jobs |
 | `cutover.publicOrigin`, `cutover.nodeName` | The HTTPS address of the site and the name of its node |

@@ -5,7 +5,7 @@ your case:
 
 | What happened | Go to |
 | --- | --- |
-| The new version of the site has a problem. | [Going back to the version before](../operations.md#k3s-release-rollback) |
+| The new version of the site has a problem. | [Going back to the version before](release.md#go-back) |
 | The nightly refresh stopped in the middle, and its record has a `pending` slot. | [Finish an interrupted refresh](#finish-an-interrupted-refresh) |
 | The refresh worked, but the new catalog is wrong. | [Leave a wrong catalog](#leave-a-wrong-catalog) |
 | The machine was off. | [After a restart of the machine](#after-a-restart-of-the-machine) |
@@ -20,7 +20,7 @@ If visitors still get good results, there is no hurry. Do these steps in this or
 before you change anything:
 
 1. Show the maintenance page on the office VM, and look at it through the public
-   address. [This is the command](../operations.md#k3s-release-transaction).
+   address. [This is the command](release.md#2-show-the-maintenance-page).
 2. Stop the timer of the nightly refresh, and wait until its service has ended. No
    build of a catalog may run either.
 3. Take the site lease, so that nobody else changes the site at the same time.
@@ -88,7 +88,7 @@ is well if it prints `rolled_back`. If it fails, the entry stays. Read `stage` a
 After the switch, no command goes back to the catalog of the day before. Often you
 don't need to:
 
-- If single datasets must not appear, [withdraw them](../operations.md#k3s-withdrawals).
+- If single datasets must not appear, [withdraw them](nightly-refresh.md#withdraw-a-dataset).
   That works within minutes.
 - If the mistake came from the source, the next refresh reads the source again.
 - If the mistake came with a new version of the code, release a corrected version
@@ -194,7 +194,7 @@ visitors simply start again.
 5. [Build the catalog](install.md#build-the-catalog) and
    [start the site](install.md#start-the-site).
 6. Give the refresh a new, empty folder, and
-   [set it up](../operations.md#k3s-refresh-retention) with the numbers of the new
+   [set it up](nightly-refresh.md#turn-it-on-for-the-first-time) with the numbers of the new
    catalog. The old record doesn't fit any more.
 7. Take the page off and [search through the entry](office-entry.md#search-through-the-entry).
 

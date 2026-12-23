@@ -123,8 +123,9 @@ Preserve rejection conditions, error classes, and recovery contracts.
   JSON with its source and comparison conditions.
 - Write documentation and code comments in English. The product UI keeps the
   zh-TW and en locales. Two guides also have a Chinese version, whose name ends
-  with `.zh-TW.md`. Change both versions in the same PR. See the [documentation index](docs/README.md) and
-  [repository layout](docs/development/REPOSITORY_LAYOUT.md).
+  with `.zh-TW.md`. Change both versions in the same PR. The page for the daily work
+  of an operator is only in Chinese. See the [documentation index](docs/README.md)
+  and [repository layout](docs/development/REPOSITORY_LAYOUT.md).
 
 MkDocs builds the handbook from `docs/guide/`. Check navigation, links, and the
 local preview after editing. See the development guide for commands.

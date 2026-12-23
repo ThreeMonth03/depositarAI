@@ -62,7 +62,7 @@ still finds the old one.
 
 Do this before the first visitor comes in, as long as the nightly refresh is off. On
 a running site, every change goes through a
-[release](../operations.md#k3s-release-transaction).
+[release](release.md#the-steps).
 
 The check needs its own ConfigMap and Secret, with test certificates:
 
@@ -462,7 +462,7 @@ Nothing restarts. The page shows the change after about a minute, when it loads 
 If it takes more than two minutes, see whether the Pod `web` is well.
 `site_notice_k3s_target_invalid` means that `inputs.notice` and the running site don't
 fit together. The notice doesn't stop any search. To close the site, use the
-[maintenance page](../operations.md#k3s-release-transaction).
+[maintenance page](release.md#2-show-the-maintenance-page).
 
 ## Change the settings of the VM
 

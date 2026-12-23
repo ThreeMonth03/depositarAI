@@ -301,7 +301,7 @@ IPv6 取 /48，也就是一個機構或家庭通常分到的整段位址；IPv4-
 
 ## 部署與驗收
 
-入口的設定由[發行指令](../guide/operations.md#k3s-entry-settings)產生，帳密和憑證見
+入口的設定由[發行指令](../guide/operations/release.md#change-a-setting)產生，帳密和憑證見
 [安裝](../guide/operations/install.md#write-the-settings-and-secrets)。完成後做一次
 [辦公室入口驗收](../guide/operations/office-entry.md#search-through-the-entry)。流量異常時的做法見
 [告警](../guide/operations/alarms.md#unusual-traffic)。

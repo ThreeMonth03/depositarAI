@@ -95,7 +95,7 @@ and styles on it. It takes the same way as a visitor.
 3. If the VM shows its own error page (502 or 504), the host doesn't answer. Look at
    the Pods `office-origin`, `public-edge` and `web-nginx`.
 4. If the maintenance page shows and nobody works on the site, somebody forgot it.
-   [Take it off](../operations.md#k3s-release-transaction).
+   [Take it off](release.md#5-take-the-page-off).
 
 ### depositar-k3s-refresh
 
@@ -121,7 +121,7 @@ journalctl --user -u depositarai-k3s-refresh.service --since "3 days ago"
 Then:
 
 1. If the timer isn't listed, or its next run isn't at 19:30 UTC, install it again
-   with [the last step of a release](../operations.md#k3s-release-transaction).
+   with [the last step of a release](release.md#6-finish).
 2. If the record of the refresh has a `pending` slot,
    [finish the interrupted refresh](recovery.md#finish-an-interrupted-refresh).
 3. Otherwise fix the cause and wait for the next night. A run by hand doesn't end
@@ -144,7 +144,7 @@ kubectl --namespace "$SITE_NAMESPACE" logs "$pod" --previous
 
 `describe` tells you why a Pod waits: no room, a missing image, a missing volume, or
 a check that fails. The last command shows how the Pod ended before. If it started
-after a release, [go back](../operations.md#k3s-release-rollback). If both are ready
+after a release, [go back](release.md#go-back). If both are ready
 and the alarm stays, the monitoring can't read their state.
 
 ### Half or more of edge turn responses are 5xx
@@ -185,11 +185,11 @@ search then leaves them out. For three hours, no such check has worked.
    ```
 
 2. If the source doesn't answer, wait. If the timer is off, install it again with
-   [the last step of a release](../operations.md#k3s-release-transaction).
+   [the last step of a release](release.md#6-finish).
 3. If the check stopped with `anomaly`, it found too many missing datasets at once
    and changed nothing. Look at the source before you run it again.
 
-If you know a dataset that must not appear, [withdraw it by hand](../operations.md#k3s-withdrawals).
+If you know a dataset that must not appear, [withdraw it by hand](nightly-refresh.md#withdraw-a-dataset).
 
 ## Unusual traffic
 
@@ -255,7 +255,7 @@ kubectl --namespace "$SITE_NAMESPACE" patch configmap "$ENTRY_MODE" \
 
 Put `"normal"` there to go back, or `null` to close the entry. Afterwards, look at
 the site through the public address. For planned work, use the
-[maintenance page](../operations.md#k3s-release-transaction) of the office VM instead,
+[maintenance page](release.md#2-show-the-maintenance-page) of the office VM instead,
 because it says when the site comes back.
 
 ### Follow one request

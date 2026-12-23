@@ -175,8 +175,8 @@ GPU forward 無法安全搶占。估計偏低時，允許已開始的 forward �
 一個 micro-batch。若推論卡住，由 watchdog 回收程序。
 驗收時用相同題組核對排序，並在雙 release 負載下量測最長批次的 GPU 顯存峰值。
 
-調整 reranker 映像時依 [k3s release 交易與容量預檢](../guide/operations.md#k3s-release-transaction)
-升級，並依 [k3s release 回退](../guide/operations.md#k3s-release-rollback)回復。
+調整 reranker 映像時依 [k3s release 交易與容量預檢](../guide/operations/release.md#the-steps)
+升級，並依 [k3s release 回退](../guide/operations/release.md#go-back)回復。
 
 沿用舊映像時，API 並送排序請求仍由同一把 GPU 鎖串行處理。沿用同 session 的分數
 快取可省去重複推論，收益主要在同主題的追問。縮小冷查候選池可減少推論，但會降低

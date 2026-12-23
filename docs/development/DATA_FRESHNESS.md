@@ -9,7 +9,7 @@ catalog，以及已知的撤下如何不必重建 catalog 就生效。命令細�
 
 | 資料 | 更新方式 | 最長預期延遲 |
 |---|---|---|
-| Dataset／resource metadata | [k3s 每日更新](../guide/operations.md#k3s-refresh-retention) | 新版本切換後可查詢 |
+| Dataset／resource metadata | [k3s 每日更新](../guide/operations/nightly-refresh.md) | 新版本切換後可查詢 |
 | CSV 欄名、PDF 節錄 | 離線 `profile-resources` 擷取。每日同步沿用現役 catalog 內符合來源身分的摘要 | 新摘要須在離線擷取後隨 catalog 上線。每日同步依來源 metadata 核對身分 |
 | Metadata TTL cache | `sync --cache-ttl-seconds`，最長七天，預設不重用 | 只重用先前觀測，不代表重新查過來源 |
 | Withdrawal list (automatic) | The k3s visibility timer runs hourly | About one hour plus the check and kubelet projection delay |
@@ -171,7 +171,7 @@ ended. A complete check advances `checked_at` even when the list does not
 change. The Grafana rule alerts after three hours without a successful full
 check.
 
-See the [k3s withdrawal runbook](../guide/operations.md#k3s-withdrawals) for
+See the [k3s withdrawal runbook](../guide/operations/nightly-refresh.md#withdraw-a-dataset) for
 installation, manual withdrawal and restore, and incident recovery.
 
 ## 不在範圍內

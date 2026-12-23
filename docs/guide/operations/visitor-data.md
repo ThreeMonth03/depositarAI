@@ -79,7 +79,7 @@ for seven days, to find out what went wrong in it.
 4. Try it while the sharing is still off: put one made-up record that has ended and one
    that hasn't into the folder, and start the service. Only the first one may go. Then
    delete the other one too.
-5. [Release](../operations.md#k3s-release-transaction) with `trace.expiryReady=true` and
+5. [Release](release.md#the-steps) with `trace.expiryReady=true` and
    `trace.enabled=true`. Only the website server and the volume may change. Share a
    search yourself, and look for it in the folder.
 

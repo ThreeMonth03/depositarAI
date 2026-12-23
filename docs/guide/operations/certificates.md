@@ -24,7 +24,7 @@ Three things look at the dates without you:
 | What | When it speaks |
 | --- | --- |
 | [Alarms in Grafana](alarms.md#product-certificate-expires-within-30-days) | A warning 30 days before the end, and a critical alarm 7 days before. They know only the Secrets in `productHealth.secretNames` and the addresses in `productHealth.edgeTargets`. |
-| Each [release](../operations.md#k3s-release-refusals) | It warns with 30 days or less left, and refuses with 14 days or less. |
+| Each [release](release.md#why-a-release-refuses-to-start) | It warns with 30 days or less left, and refuses with 14 days or less. |
 | The nightly refresh | The same limits, for the certificates of the index |
 
 **So renew a certificate in the two weeks after the first warning.** Later, you can
@@ -167,7 +167,7 @@ These rules hold for all of them:
   work. Make a new Secret with a new name too, so that a Helm rollback finds the
   old one. Only the Secret of the index keeps its name.
 - Show the maintenance page and stop the timer of the refresh first, as for a
-  [release](../operations.md#k3s-release-transaction).
+  [release](release.md#the-steps).
 - If the CA stays, only the side with the certificate changes. If the CA changes,
   first let the other side trust both CAs, then change the certificate, and then
   remove the old CA.
@@ -187,7 +187,7 @@ To replace the CA too:
 2. Join the old and the new `root-ca.pem` with `index-tls bundle`. Put the result
    into the Secret as `root-ca.pem`, and into the `ca` file.
 3. Restart the search API, because a running Pod keeps the old file. For
-   `conversation-api`, use [the restart with Helm](../operations.md#k3s-helm-restart).
+   `conversation-api`, use [the restart with Helm](release.md#restart-one-part).
    The Deployments `conversation-api-<slot>` don't belong to Helm. Delete their
    Pods, and Kubernetes starts new ones. Check that the new Pods have both CAs.
 4. Put the new `node.pem` and `node-key.pem` into the Secret, and delete the Pod
@@ -195,7 +195,7 @@ To replace the CA too:
 5. Put only the new `root-ca.pem` into the Secret and into the `ca` file, and restart
    the search API again.
 6. Search through the entry, and
-   [check the refresh without running it](../operations.md#k3s-embedding-comparison).
+   [check the refresh without running it](release.md#after-a-change-of-the-embedding-image).
    Turn the timer on only if both work.
 
 To go back while the old CA is still valid, do it in the other order: trust both
