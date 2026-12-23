@@ -2,7 +2,7 @@
 
 import subprocess
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -113,6 +113,30 @@ def test_make_test_names_a_missing_file(monkeypatch, capsys):
     stop_on_signals.assert_called_once_with()
     message = "make test: tests/http_server/test_nothing.py does not exist\n"
     assert capsys.readouterr().err == message
+
+
+@pytest.mark.parametrize(("ruff", "runs"), [(0, 2), (1, 1)])
+def test_make_format_also_renews_the_generated_page_files(
+    monkeypatch, tmp_path, ruff, runs
+):
+    monkeypatch.setattr(ci_image_run.sys, "argv", ["ci_image_run", "format"])
+    monkeypatch.setattr(ci_image_dev, "stop_on_signals", Mock())
+    monkeypatch.setattr(ci_image_dev, "dev_image", Mock())
+    monkeypatch.setattr(ci_image, "provisioned_environment", MagicMock())
+    monkeypatch.setattr(ci_image, "cache_dir", lambda: tmp_path)
+    monkeypatch.setattr(ci_image, "tag", Mock())
+    monkeypatch.setattr(ci_image_run.ci_cache, "evict", Mock())
+    run = Mock(side_effect=[ruff, 0])
+    monkeypatch.setattr(ci_image_run, "run", run)
+    assert ci_image_run.main() == ruff
+    commands = [call.args[1] for call in run.call_args_list]
+    assert (
+        commands
+        == [
+            ["bash", "scripts/ci/source/format.sh"],
+            ["bash", "scripts/ci/web/web-contract.sh"],
+        ][:runs]
+    )
 
 
 def test_the_launcher_refuses_an_argument_that_it_would_ignore():

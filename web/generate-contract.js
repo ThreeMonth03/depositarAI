@@ -97,7 +97,7 @@ if (process.argv.includes("--check")) {
     ),
   );
   if (recorded.length !== matches.length || !matches.every(Boolean)) {
-    throw new Error("Browser contract drift. Regenerate src/generated.");
+    throw new Error("Browser contract drift. Run make format.");
   }
 } else {
   await mkdir(output, { recursive: true });
