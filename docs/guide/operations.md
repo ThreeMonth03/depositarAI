@@ -59,24 +59,24 @@ catalog manifest 與 Service endpoint 核對交接紀錄。用[辦公室入口�
 
 ## Source and app-side data expiry
 
-The inventory describes idle behavior before these controls. The central
-collection policy is 180 days for IP-bearing access and abuse events, 365
-days for raw Q&A, and 395 days for aggregate metrics. Confirm the effective
-central settings separately before enabling collection.
+The central log collection keeps access and abuse events with IP addresses for
+180 days, raw questions and answers for 365 days, and aggregate metrics for 395
+days. Confirm the effective settings before enabling collection. The table shows
+the copies outside that collection.
 
-| Copy | Previous idle lifetime | Retention after activation |
-| --- | --- | --- |
-| API stdout | Docker and CRI rotated by size. No age limit. | k3s CRI rotates at 10 MiB and keeps three files per container. |
-| BFF stdout, including masked analysis events | Same as API stdout. | Same as API stdout. |
-| Ingress stdout, including office VM, TLS frontends, public edge, APISIX and web gateway | Size-only rotation. | Same as API stdout on the product host. The office VM's Docker containers use the local driver with 10 MB and three files. |
-| Raw question field when enabled | Same source logfile as the turn event. No separate expiry. | Source log rotation applies. Collection still uses the separate Q&A policy. |
-| Session Redis AOF and RDB-format AOF bases | Session keys normally expire after 30 minutes, snapshots after 10 minutes, and trace allowances after 24 hours. Expired values can stay in the files indefinitely. | Hourly rewrite while healthy. Retire stopped stores with their data. |
-| Quota Redis AOF and RDB-format AOF bases | Counter TTLs expire logically. Old payloads and keys have no on-disk age limit. | Same rewrite and retirement rules as session Redis. |
-| Consented trace files | Default 7-day expiry. A living writer prunes on its own. A stopped writer leaves existing files indefinitely. | Independent hourly sweep based on each session's recorded expiry. |
-| Anubis challenge state | Logical ticket expiry. The bbolt file and its freed pages can survive restarts indefinitely. | With the office entry on, the challenges are keys with a TTL in the quota Redis, on its volume. They survive a restart, and the rewrite and retirement rules of quota Redis apply. Without it, for example in the precheck, they are only in memory. |
-| Grafana local observations | Alert annotations, optional dashboard snapshots and query history can persist on the claim. | Seven-day annotation policy and five-day notification log. Disable new query history and snapshots and delete prior rows at cutover. |
-| Loki claims after removal | Retained. Compaction stops and the files can remain indefinitely. | Delete at workload retirement. |
-| Prometheus claims after removal | Retained. TSDB expiry stops and the files can remain indefinitely. | Delete at workload retirement. |
+| Copy | How long it stays |
+| --- | --- |
+| API stdout | k3s CRI rotates at 10 MiB and keeps three files per container. |
+| BFF stdout, including masked analysis events | Same as API stdout. |
+| Ingress stdout, including office VM, TLS frontends, public edge, APISIX and web gateway | Same as API stdout on the product host. The office VM's Docker containers use the local driver with 10 MB and three files. |
+| Raw question field when enabled | Source log rotation applies. Collection still uses the separate Q&A policy. |
+| Session Redis AOF and RDB-format AOF bases | Hourly rewrite while healthy. Retire stopped stores with their data. |
+| Quota Redis AOF and RDB-format AOF bases | Same rewrite and retirement rules as session Redis. |
+| Consented trace files | Seven days by default. An hourly sweep deletes them by the expiry that each session records. |
+| Anubis challenge state | With the office entry on, the challenges are keys with a TTL in the quota Redis, on its volume. They survive a restart, and the rewrite and retirement rules of quota Redis apply. Without it, for example in the precheck, they are only in memory. |
+| Grafana local observations | Seven-day annotation policy and five-day notification log. Disable new query history and snapshots and delete prior rows at cutover. |
+| Loki claims after removal | Delete at workload retirement. |
+| Prometheus claims after removal | Delete at workload retirement. |
 
 Catalog inputs, model caches, static assets, deployment settings and
 source-bound receipts are operational material. The product does not write
@@ -167,16 +167,11 @@ before reopening collection or serving a retained store.
    mounts their data. For a retired office VM listener, remove its Docker
    containers and confirm their log files are gone. Keep the k3s archive timer enabled until its
    remaining records expire. Remove older forwarded or exported copies.
-2. Delete each retired Redis data directory or its PVC, standalone dumps,
-   obsolete Anubis data and migration copies after cutover verification.
-   During a temporary stop, restore expiry within the same deadline or
-   discard the store. The previous Anubis StatefulSet claim can be
-   deleted after the in-memory replacement is serving. Scale down the old
-   StatefulSet before upgrading it to the Deployment to avoid two challenge
-   writers sharing the same Service. The pinned Anubis memory store evicts
-   entries at its 10,000-entry limit and a restart clears its state. Keep the trace
-   timer enabled if the trace directory still holds unexpired sessions.
-   Otherwise delete the retired directory and remove its timer.
+2. Delete each retired Redis data directory or its PVC, and its standalone
+   dumps. During a temporary stop, restore expiry within the same deadline or
+   discard the store. Keep the trace timer enabled if the trace directory still
+   holds unexpired sessions. Otherwise delete the retired directory and remove
+   its timer.
 3. Before removing or indefinitely scaling down Loki or Prometheus, record
    their claim-to-PV mapping and the reclaim policy. After removing the
    writer, delete its exact claims during the same maintenance window
@@ -443,7 +438,8 @@ Git repository clone，再切換到紀錄中的 revision。模型來源、資料
 驗收入口。有 pending 或需回到另一個 catalog 時，先依[復原 catalog](#k3s-catalog-recovery)
 處理，再核對 API 版本與 catalog 相容。
 
-如果須人工回到 Helm 歷史中的 `GOOD_REVISION`，依本節的維護和鎖定條件操作。
+如果須人工回到 Helm 歷史中的 `GOOD_REVISION`，依本節的維護和鎖定條件操作。Helm 只保留
+最近十個 revision，每次發行和每次回退各算一個。要回到更早的版本，就重新發行那個 commit。
 
 <a id="k3s-older-checkout"></a>
 
@@ -1329,108 +1325,38 @@ The workflow keeps:
 It learns about releases only from the records of step 6. A missing record keeps
 more images, except after a rollback: record that one at once.
 
-#### Release 交易與 refresh 憑證預檢
+<a id="k3s-release-refusals"></a>
 
-1. 已啟用 refresh 的站台，發行須避開每日 19:25–20:48 UTC。先取得站台 lease，
-   再停用 timer。發行指令在執行期間持有 refresh root 的目錄鎖。
-   目錄鎖被占用、service 仍在執行或 timer 仍啟用時，指令會拒絕發行。接著比對已安裝的
-   refresh 與 visibility unit，內容不同的 unit 列在 `refresh_unit_drift`，附上不同的
-   `OnCalendar`、`TimeoutStartSec`、`WorkingDirectory` 或 `ExecStart` 及
-   `bytes`。這項比對只回報差異，不修改 unit，也不中止發行。
-2. Release 的 `cutover.refreshSlot` 須與 refresh 紀錄的 `.active.slot` 及
-   現役 `conversation-api` Service 的 `depositarai-catalog-slot` selector
-   一致。指令從紀錄取值，使用同一組 Helm 選項渲染及升級。紀錄缺失、
-   含 `pending`、selector 無法讀取或 slot 不一致時，預檢回傳
-   `k3s_release_refresh_slot_mismatch`。停止升級並核對紀錄與路由；
-   有 `pending` 時先依 [refresh 復原流程](#k3s-refresh-retention) 處理。
-3. 依序渲染 chart、檢查憑證與現役 Service selector，再檢查映像儲存空間。
-   排程容量預檢列出單節點 allocatable 扣除所有 namespace 已排程 Pod 的
-   requests 後的餘量，並列出 CPU 和記憶體額外需求各自最大的 Deployment。
-   滾動 surge 與新增副本計入完整 requests。既有副本採 Recreate 或
-   `maxSurge: 0` 時，CPU、記憶體及 GPU 各自只計入新 Pod 模板相對於
-   線上 Deployment 模板的 request 增量。計畫縮減的站台 Deployment 依其現有 Pod 的
-   requests 釋出容量，另列 `scale_down_credit_cpu_m` 和
-   `scale_down_credit_memory_mi`。CPU 與記憶體各自加總新增副本的 requests
-   和無 surge 替換的 request 增量，再加上所有滾動部署中最大的 surge
-   需求。餘量加上釋出量須同時容納這項需求和所有替換完成後的總增量。
-   CPU 另外保留一次 100 mCPU。預檢列出
-   `required_cpu_m` 與 `required_memory_mi`。站台 namespace 有 Pending Pod、
-   既有 GPU Deployment 需要 surge，或替換及新增副本所需的額外 GPU
-   超過餘量時，拒絕發行。其他 namespace 的 Pending Pod 依已排程的
-   requests 計入餘量。這些預檢的拒絕會保留現有 Helm revision、Deployment
-   與 Service selector。
-4. 預檢通過後，比對 Helm dry run 與已檢查的 manifest。若現役 Helm revision
-   記錄的 slot 與 refresh journal 不同，先從現役 commit 取出 chart，
-   搭配現役 values 建立 slot-sync revision。只修改
-   `cutover.refreshSlot`，渲染結果只允許改動 API Service 的 slot selector
-   和 seed replicas。#1093 AC-3 的容量預算按渲染結果計算。Helm 選擇
-   refresh slot 時，seed API 為零副本，釋出 2,000 mCPU 與 2 GiB 的
-   requests。若須復原至 seed，先啟動並驗證，再切回路由。
-   讀回新的 `deployed` revision，確認現役 Service selector 維持原值，
-   再以此 revision 作為回滾目標。輸出 `release_slot_sync=ok|resumed|failed`。失敗或
-   中斷時不要執行 `helm rollback <現役 revision>`，那會把 Service 改回舊
-   slot。保持 lease 並重新執行發行指令：最新 revision 為 `failed` 或
-   `pending-upgrade`、前一個 `deployed` 是現役，且 values 與渲染結果等於
-   slot-sync 目標時，先 rollback 到該 slot-sync revision 繼續前進；其他
-   失敗狀態一律拒絕。
-5. 執行正式 Helm 升級並等待 ready，同一次 patch 更新現役 slot Deployment
-   的 API 映像、`SOURCE_REVISION`、preStop 和 termination grace。Helm 和 API 可以用任一
-   順序完成。成功時讀回預期的 Helm revision、`deployed` 狀態與映像 values，
-   並確認現役路由與 API 映像。以 Deployment 目前 ReplicaSet 的
-   `pod-template-hash` 找出新 Pod，略過 `Failed` 或 `Succeeded` Pod，等到它
-   Ready 且是 Service 唯一的 ready endpoint，等候預算為現役 Deployment 的
-   termination grace 加 30 秒。
-   接著由操作節點透過 Service ClusterIP 呼叫 `/v1/version`，使用獨立的
-   30 秒預算。第一次呼叫若遇到 connection refused、reset 或 timeout，會再試；
-   之後再遇到就直接失敗。回應若是 200 但仍帶升級前的現役 revision
-   （`routed_version_stale_answers`），也會再試。任何非 200
-   回應、其他不符或格式錯誤立即失敗。核對 API 回報的 commit、現役目錄 manifest
-   與 conversation contract，並記錄 `routed_version_attempts` 和
-   `routed_version_first_error`。升級及路由檢查成功後，發行指令確認紀錄仍無
-   `pending` 且 `.active.revision` 等於現役來源，再原子更新至目標 revision。
-   若紀錄已指向目標，保留原檔。Helm 升級與 rollback 固定
-   `--history-max 10`，並忽略 `HELM_MAX_HISTORY`。從容量預檢開始限時 35 分鐘，不含下載映像：
-   開始時輸出 `release_worst_case_seconds`，每次 slot-sync 或升級前確認
-   剩餘時間仍容納後續步驟與 rollback，否則拒絕。
-6. 既有 release 升級失敗時，先核對 Helm revision 與歷史、現役路由、
-   Deployment 身分和映像，再準備全部還原操作。任一核對失敗即回報原因，
-   rollback 不變更任何資源。先還原現役 API 映像、commit、preStop 和 grace，再執行
-   `helm rollback --wait`。之後補回 Helm-managed Deployment 的 Pod template
-   annotations（包括 `restartedAt`）並讀回確認，也要等待現役 API rollout，
-   讀回映像、commit、preStop、grace 和 ready replicas。各步驟的錯誤會在完成其餘步驟後回報。
-   初次安裝由 Helm 的 atomic install 復原。
+#### Why a release refuses to start
 
-憑證預檢依同一 chart
-render 讀取有掛載憑證 key 的 Secret，以及未指定 `items` 的整卷 Secret。
-辨識副檔名 `.pem`、
-`.crt`、`.cer`，略過私鑰檔與其他 credential keys，並檢查每個憑證 bundle。
-剩餘 14 天（含）或更短時拒絕，30 天（含）以內預警。只回報 Secret 名稱、
-key、憑證序號位置與到期時間。
+If one of these checks fails, the site stays as it is:
 
-Helm 升級成功後，發行指令會把 refresh 紀錄的 `.active.revision` 改成目標
-revision。接著趁 timer 仍停用，在目標 checkout 執行下列收尾指令。指令先確認
-checkout 沒有未提交修改，且 revision 等於紀錄值；還沒有紀錄時，改比對設定中
-seed 的 `revision`。確認連得上 user manager 後，才替換內容不同的 unit，並執行
-`systemctl --user daemon-reload`。重新載入後，指令核對 unit 來自剛安裝的檔案、
-沒有 drop-in，且 `ExecStart`、`WorkingDirectory`、`TimeoutStartSec` 和
-`OnCalendar` 都與 checkout 相同，再以 `systemctl --user enable --no-reload --now`
-啟動 timer。成功時輸出 `refresh_units=installed` 或 `refresh_units=unchanged`，
-收據記錄 revision 與下次觸發時間。載入的設定不符時，timer 維持停用；下次觸發
-不是接下來的 19:30 UTC 時，指令會再停用 timer。兩種情況都回報失敗，不輸出
-收據。修正原因後重跑同一指令。若 Helm 已回復，先驗證原紀錄與路由，再從現役
-版本的 checkout 執行同一指令，恢復原排程。該版本較舊時，[照它自己的指南](#k3s-older-checkout)執行。
+| The output names | What it means | What to do |
+| --- | --- | --- |
+| the timer, the service or the lock of the refresh | The refresh is on or still running. | Turn the timer off, wait until the service has ended, and start again. |
+| `k3s_release_refresh_slot_mismatch` | The refresh record, the chart and the `conversation-api` Service name different catalog slots, or a refresh was interrupted. | If the record has a `pending` slot, [recover it](#k3s-catalog-recovery) first. Otherwise find out which of them is wrong. |
+| `"capacity_preflight": "refused"` | The node has no room. During the update an old and a new Pod run side by side for a short time, and all Pods must also fit afterwards. | Read `reasons`. For `cpu` and `memory`, compare what the release needs (`required_cpu_m`, `required_memory_mi`) with what is free. For `pending_pods`, find out why a Pod of the site doesn't start. `gpu_surge` and `gpu_capacity` mean that the release needs a GPU that another Pod uses. |
+| `k3s_certificate_preflight_blocked` | A certificate that the release mounts has 14 days or less left, or can't be read. With 30 days or less, there is only a warning. | [Renew it](#k3s-internal-tls). The output names the Secret, the key and the date, but never a secret value. |
 
-The command installs and checks the visibility service and its timer in the same
-way. If that timer is enabled, it stops during the change and starts again after
-the check. If the check fails, both timers stay off until you fix the cause and
-run the command again.
+`refresh_unit_drift` is only a report. It lists the refresh units that step 6
+replaces. A release has 35 minutes from the check of the free room, without the
+download of the images. Before each step that changes something, it checks that
+the time is enough for that step and for going back.
 
-指令沿用已安裝 service 的 Python 與設定檔。首次安裝 unit 時，在指令後面依序加上
-這兩個檔案的路徑。
+#### What step 6 does
 
-```sh
-as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh-units
-```
+The command checks that the checkout has no changes and is the commit in the
+refresh record. It then installs the units of the refresh and of the visibility
+check, reads them back, and starts the timer. It prints `refresh_units=installed`
+or `unchanged`, and a receipt with the next run.
+
+If something doesn't fit, there is no receipt and the refresh timer stays off. The
+hourly visibility check pauses only while its unit changes. If the command fails
+during that, this timer stays off too. Fix the cause and run it again: then both
+start.
+
+It keeps using the Python and the settings file of the installed service. The
+first time on a host, add the paths of both files to the command, in this order.
 
 <a id="k3s-entry-settings"></a>
 
@@ -1449,8 +1375,7 @@ with a hash of the content, so a restart follows only from a real change:
 | `office-origin-settings`: the office listener | `office-origin` |
 
 While `quota-redis` restarts, new searches are refused. While `office-origin`
-restarts, the office entry doesn't answer. The first release that renders the
-settings itself gives all five a new name, so all these Pods restart once.
+restarts, the office entry doesn't answer.
 
 The objects stay, and a Helm rollback uses the earlier ones again. You can
 delete those that `helm history` no longer needs.
@@ -1497,20 +1422,16 @@ kubectl --namespace "$SITE_NAMESPACE" get deployment filtered-embedding --output
   >"$REFRESH_ROOT/compared-embedding-digest"
 ```
 
-如果 Helm 升級已成功但紀錄更新失敗，保持排程停用及 lease，核對現役
-路由與紀錄，再重跑同一發行交易。若在成功收尾後以 `helm rollback` 人工回退，
-先取得 refresh root 的目錄鎖並核對路由，再依發行前的紀錄還原 `.active.revision`，再執行現役 checkout 的收尾指令（[較舊的 checkout](#k3s-older-checkout)）。
-若該 checkout 尚無收尾指令，依其 unit 核對並安裝 service 和 timer。重新載入
-user manager，確認 `FragmentPath`、`DropInPaths`、`ExecStart`、`WorkingDirectory`、
-`TimeoutStartUSec` 及 calendar 與現役 checkout 相符，再啟用 timer 並核對下次觸發時間。
+**After a `helm rollback` by hand,** the refresh record still names the newer
+commit. Hold the lock on the refresh root and check the route. Put the earlier
+commit back into `.active.revision`, and run the command of step 6 from the
+checkout of that commit ([older checkouts](#k3s-older-checkout)).
 
-Refresh 預檢檢查設定中 `ca` 檔的每張憑證，沿用 refresh 的索引連線驗證
-索引主機名與 CA 信任，再檢查索引送出的葉憑證與其餘 chain。使用相同的
-14 天拒絕與 30 天預警門檻，只回報來源（`ca` 或 `index`）、憑證序號位置與到期時間。
-唯讀預檢另外列出產品 Pods 核對現役 API 路由，並以既有認證讀取索引 mapping。
-它與排程共用 refresh root 鎖，可在排程窗口之外執行。保留 refresh 帳號的
-Pod 列舉權限，Secret 讀取權限由管理者保管。將 `REFRESH_PYTHON` 設為
-refresh service 使用的 CPython 3.13 執行檔路徑。
+**To check the refresh without running it,** use the command below at any time
+when the timer isn't running it. It checks the certificates in the `ca` file and
+those that the index sends, with the same limits of 14 and 30 days. It also reads
+the index and checks the route of the API. Set `REFRESH_PYTHON` to the Python 3.13
+that the refresh service uses.
 
 ```sh
 PATH=/usr/local/bin:/usr/bin:/bin \
@@ -1927,19 +1848,12 @@ else:
 PYTHON
 ~~~
 
-#### Move the office listener to its own Deployment
+#### Prepare the office listener
 
-Schedule a brief office interruption for the first release with the split
-listener. The incumbent edge Pod holds the hostPort until the replacement
-edge Pod becomes ready and the incumbent stops. The new `office-origin`
-Deployment can bind and forward to the edge Service once the hostPort is
-free. A rollback across the split moves the same binding back. Allow up to
-150 seconds for the split edge to drain and terminate, plus startup time for
-the restored listener.
-
-Before the precheck and upgrade, issue certificates for the office hop using
-a dedicated CA from the existing local PKI. Retain the CA and private key in
-the issuer directory.
+`office-origin` takes the traffic of the office VM and passes it to `public-edge`.
+Both prove who they are with certificates of a CA that is only for this hop.
+Issue them before the precheck, and keep the CA and its key in the issuer
+directory.
 
 ~~~bash
 PYTHONPATH=src python3 -m depositarai.operations.deployment.tls create-ca "$OFFICE_HOP_CA"
@@ -1963,8 +1877,7 @@ its commit. The release command adds a checksum of the UIDs and resource
 versions of mounted ConfigMaps and Secrets to each Pod template before
 planning and Helm execution. A metadata-only update can also restart the
 Deployment that mounts the changed input.
-Set `images.office-origin` to the approved listener digest. The
-incumbent edge image can supply that digest for the split.
+Set `images.office-origin` to the approved listener digest.
 
 For the office-enabled release, create a versioned Secret named by
 `inputs.antibotStore` from the dictionary returned by
@@ -1972,24 +1885,15 @@ For the office-enabled release, create a versioned Secret named by
 Pass a newly generated 64-character lowercase hex password from private
 storage. The Secret supplies the policy to Anubis and the password to quota
 Redis. Keep the Secret immutable and use a new name for a coordinated
-rotation. After the initial transfer, both edge Pods share challenge state
-during a rollout. The precheck can use its isolated in-memory policy with
-Redis disabled. The edge uses Recreate in the precheck and other profiles
-without the office-enabled shared store.
+rotation. Both edge Pods share the challenge state during a rollout. The
+precheck can use its isolated in-memory policy with Redis disabled. The edge
+uses Recreate in the precheck and other profiles without the office-enabled
+shared store.
 
-The first split release requires 2,350 mCPU of headroom, including the
-2,000 mCPU edge surge, 250 mCPU for the new origin and 100 mCPU reserve.
-Additional template changes add to this requirement. Keep the origin image
-and its TLS Secret pinned across ordinary releases. The preflight and release
-receipt report `office_origin_template_changed`. When true, plan a separate
-maintenance window for the exclusive listener replacement.
-
-Measure issue #1096 AC-3 on the next release. Run both the API Service and
-office entry probes at five requests per second while the release replaces
-the API and web Pods. Exercise the rolling edge group in the same release.
-Record connection failures, 5xx responses, and quota responses separately
-for each path in the release receipt. Both paths must have zero connection
-failures and zero 5xx responses.
+Keep the origin image and its TLS Secret pinned across ordinary releases. The
+receipt of a release reports `office_origin_template_changed`. If it is true, plan
+a maintenance window: only one listener can hold the port, so the office entry
+is down while the old one stops and the new one starts.
 
 ### GPU 暖機
 
@@ -2095,7 +1999,7 @@ reranker health 只能在 GPU 暖機成功後出現。記錄每張卡的 VRAM �
 
 <a id="k3s-refresh-retention"></a>
 
-#### AC-3 的 refresh 與來源保存期限
+#### 安裝每日更新與紀錄輪替
 
 - **協調者的 root 步驟。** 將 `deploy/k3s/host/phase2.yaml` 的
   `container-log-max-size=10Mi` 與 `container-log-max-files=3` 合併到既有
@@ -2103,10 +2007,9 @@ reranker health 只能在 GPU 暖機成功後出現。記錄每張卡的 VRAM �
   `configz` 的 `containerLogMaxSize=10Mi` 與 `containerLogMaxFiles=3`。
   在隔離 namespace 以合成輸出超過 30 MiB，核對實際輪替與檔數，移除測試 Pod。
   繼續執行上節限定 namespace 的 archive 清除。閒置的現用 CRI 檔仍按大小輪替。
-- Office listener 的輪替另依 #714 驗收。依 [來源與應用程式保存期限](#source-data-expiry)
-  核對 k3s Redis rewrite。啟用搜尋紀錄前，執行
+- 依[來源與應用程式保存期限](#source-data-expiry)核對 k3s Redis rewrite。啟用搜尋紀錄前，執行
   [k3s 搜尋紀錄保存檢查](#k3s-trace-retention)。
-- Collector 沿用 [#833 觀測資料保存規則](#observability-retention)。節點來源
+- Collector 沿用[觀測資料保存規則](#observability-retention)。節點來源
   日誌、存取權及中央收集驗收通過前，保持 `rawQuestionEvents=false`。
   啟用未遮蔽提問時，須先核對並設定 `sourceLogExpiryReady=true`。
 
@@ -2179,12 +2082,7 @@ and require its mount before starting the refresh service.
   candidate's requests. When the scheduler capacity read fails, refresh exits
   with status `scheduler_capacity_unavailable` and the exception class, before
   updating the journal or catalog cache. The active slot stays routed.
-- 切換前在隔離環境完成遲啟、重複、驗證失敗及向量重用的受控測試。
-  核對拒絕結果，並確認原路由與現役 writer 保持原狀。
-  切換後驗收兩次經正式路由的 k3s 排程 refresh，記錄
-  推論與搜尋延遲，並作為 AC-5 退役的前置條件。#683 AC-5 的 extent
-  變更重建與路由讀回，由切換前現役或切換後 k3s 首次成功取得該證據的排程
-  refresh 驗收。
+- 安裝後看前兩次排程 refresh 的結果，確認都成功，而且搜尋仍走正式路由。
 - 如果留下 `pending`，保持排程停用並從相同 checkout 執行
   `python3.13 -I -B scripts/depositarai.py k3s-refresh "$REFRESH_CONFIG" --rollback`。
   原 API 若為零副本，先啟動並驗證它，再切回路由。
@@ -2488,7 +2386,7 @@ PYTHONPATH=src python3.13 -m depositarai.catalog.export records.jsonl --site htt
 ## 線上推論與 catalog 批次的 CPU 預算
 
 k3s 由 chart 為每個工作負載設定 CPU 與記憶體的 requests 和 limits。發行前的排程
-容量檢查見 [Release 交易](#k3s-release-transaction)。
+容量檢查見[發行前的檢查](#k3s-release-refusals)。
 查詢 embedding 使用 `keep_alive=-1`，readiness 會驗證模型並實際執行向量查詢。
 270M 參數的 Q8 權重約 0.3 GB，另有推論緩衝區與程序開銷。chart 為
 `filtered-embedding` 設定的記憶體 request 與 limit 都是 8 GiB。
@@ -2564,23 +2462,10 @@ embedding 保留 30 秒。API 記錄 `model_completion_unconfirmed`、`role` 與
 如果 refresh 已切到另一個 catalog slot，先取得符合該 slot 的維護及回復方案。
 保留升級前的 Helm revision，驗證失敗即回退並確認入口恢復。
 
-**正式值（2026-12-16 測試站量測）：五個欄位全部維持 1。** 量測使用同一路由、
-catalog 與模型，四人案例在入口後以不同 session 並行，八人案例走辦公室入口的
-單一來源網路。
-
-| 設定（在途／scope 槽／answer 槽／scope 與 answer 平行度） | 四人完整回答 | 搜尋 p95（上限為單人 p95 的 2 倍） |
-| --- | --- | --- |
-| 1／1／1／1 與 1（單人基線） | — | 15.77 秒（p50 11.60 秒） |
-| 2／2／2／2 與 2 | 21/24 | 35.68 秒，超過 30.80 秒 |
-| 2／1／2／1 與 2 | 16/24 | 36.32 秒，超過 31.54 秒 |
-
-兩組提高後的設定都未達「四人時至少 3/4 完整回答且 p95 不超過單人 2 倍」。
-這批 GPU 上，多開 Ollama 平行度只會讓同卡請求分攤運算，單輪變慢，吞吐並未提升。
-要增加同時完整回答的人數，需要更多 GPU 容量，不是調高槽數。
-
-預設值下的八人過載：7 輪降級為純搜尋，17 個 429 都帶 `Retry-After` 且格式正確，
-沒有 GPU OOM 或非預期的模型重載，每卡 VRAM 峰值 6,881 MiB。等待隊列、降級門檻
-與入口配額沿用前節數值。日後更換硬體時，依本節程序重新量測再調整。
+**五個欄位目前全部維持 1。** 在測試站的 GPU 上把槽數調成 2 之後，同一張卡上的請求
+會互相分攤運算，每一輪都變慢，四個人同時搜尋時反而有更多人等不到完整回答。要讓更多
+人同時得到完整回答，需要更多 GPU，調高槽數沒有用。換硬體之後，依本節的程序重新量測
+再決定。
 
 <a id="private-website-access"></a>
 
@@ -3521,50 +3406,6 @@ the script on the VM, copy the new file over the old one.
 
 To stop a check on purpose, pause it in Healthchecks first, then run
 `systemctl --user disable --now "depositarai-heartbeat@$check.timer"`.
-
-### Upgrade from the `heartbeat` command
-
-Older versions installed the timers with `depositarai.py heartbeat`. That command
-is gone. The old timer on the host works only as long as its old checkout stays
-as it is, so keep that checkout until step 4.
-
-1. Do steps 2 to 4 of the setup on both machines. Use the same Ping URLs, which
-   are in the old `heartbeat-urls` file.
-2. Stop the old timers first. They use the same Ping URLs, so a signal from an old
-   timer would hide a problem with the new one. On the host:
-
-   ```sh
-   systemctl --user disable --now depositarai-heartbeat-host.timer
-   ```
-
-   On the VM:
-
-   ```sh
-   systemctl --user disable --now depositarai-heartbeat-office-vm.timer
-   ```
-
-3. Do steps 5 and 6 of the setup. If a new timer doesn't work and you can't fix
-   it at once, turn it off and turn the old one on again with `enable --now`.
-4. When both checks work, remove the old files. On the host:
-
-   ```sh
-   systemctl --user stop depositarai-heartbeat-host.service
-   rm -r ~/.config/systemd/user/depositarai-heartbeat-host.*
-   systemctl --user daemon-reload
-   ```
-
-   On the VM:
-
-   ```sh
-   systemctl --user stop depositarai-heartbeat-office-vm.service
-   rm -r ~/.config/systemd/user/depositarai-heartbeat-office-vm.* \
-     ~/.config/depositarai-heartbeat-office
-   systemctl --user daemon-reload
-   ```
-
-5. Delete the old `heartbeat-urls` file and the copy of the product settings that
-   was made for the heartbeat. In Healthchecks, delete `depositar-host` if it
-   still exists.
 
 <a id="refresh-alert"></a>
 

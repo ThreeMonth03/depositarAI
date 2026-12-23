@@ -28,8 +28,8 @@ don't describe measured use or how much traffic the site can handle.
 ```
 
 LLM 負責用途檢查與結構化搜尋條件，搜尋結果來自索引及排序服務。此流程不生成
-自由答案或保存永久聊天記憶；地理篩選尚未提供。CSV 欄位及 PDF 節錄來自
-明確選取的離線資源摘要，不由使用者請求現場解析。
+自由答案，也不保存永久的聊天記憶。CSV 欄位及 PDF 節錄來自明確選取的離線資源
+摘要，不由使用者請求現場解析。
 多輪狀態、篩選範圍與網站 HTTP 契約見[網站參考](../SEARCH_WEBSITE.md)。
 
 所有查詢都走同一條 OpenSearch 檢索流程；文字與向量兩路在索引內套用
@@ -42,13 +42,14 @@ LLM 負責用途檢查與結構化搜尋條件，搜尋結果來自索引及排�
 ## 來源與 catalog 相容性
 
 應用程式映像與 release 綁定目前固定、clean 的 Git 來源；catalog 則保留原本的
-`catalog_revision`、metadata manifest、映像及向量紀錄。應用程式版本與資料來源
+metadata manifest 與向量紀錄。應用程式版本與資料來源
 可以不同，但不能把舊 catalog 重新標成新來源。
 
 重用要求 metadata bundle 與資料生成來源相容，包括模型、chunk／vector recipe、
 投影、條件與 ACL，以及原有配置及安全素材；規則見[Catalog cache](CATALOG_CACHE.md)。
 重用仍核對 immutable images、實際索引 inventory、vectors、投影及查詢權限。
-完成收據不能單獨授權目前的 runtime，資料相容也不會略過失敗的安全檢查。
+就算上次建置留有成功紀錄、資料格式也相容，啟用前還是會重新檢查一次；只要有一項
+安全檢查沒過，就不會啟用。
 
 ## GPU assignment
 
@@ -126,13 +127,8 @@ Conversation API 的 readiness 實作：成功結果最多快取30秒，backend 
 ## 入口與交付邊界
 
 站台經 Helm release 交易與 refresh slot 驗證現役 API、目錄身分及入口。
-舊 Compose 封存與啟用的責任見[原始版本的交付邊界](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRIVATE_RUNTIME.md#入口與交付邊界)。
 前端測試見[網站測試](../SEARCH_WEBSITE.md#website-tests)。
 
 目前的站台交接依[站台回復與交接](../guide/operations.md#k3s-recovery)。
-既有 Compose 素材包的核對與還原見[產品包還原](PRODUCT_RESTORE.md)。
 選用的[公眾入口](PUBLIC_ACCESS.md)有獨立的
 CPU 入口維護流程，其 update／rollback 不代表整套產品更新。
-
-舊版本實機量測透過 Git／PR 查閱；目前服務的身分、健康與資源
-應依正在執行的 runtime 重新核對。

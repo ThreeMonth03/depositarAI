@@ -51,8 +51,9 @@ not by maintaining another API version.
 API behavior and HTTP boundary tests live in [tests/api/](../../../tests/api/).
 Import and image-closure checks live in
 [tests/deployment/](../../../tests/deployment/); browser tests exercise
-Nginx, BFF and API together. Runtime dependencies are pinned in this directory;
-BFF and reranker have separate locks for their separate images.
+Nginx, BFF and API together. The groups in
+[dependencies/pyproject.toml](../../../dependencies/pyproject.toml) pin what each image
+installs.
 
 The private wire contract is [API.md](../../../docs/API.md). Browser sessions and
 website settings are documented in [SEARCH_WEBSITE.md](../../../docs/SEARCH_WEBSITE.md).

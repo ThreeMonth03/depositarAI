@@ -8,15 +8,14 @@ component contracts. Each procedure and contract has one primary reference.
 
 | Topic | Reference |
 |---|---|
-| Product CLI | [Product lifecycle](development/PRODUCT_LIFECYCLE.md) |
-| Docker and website configuration | [Deployment directory](../deploy/README.md), [website configuration](SEARCH_WEBSITE.md) |
-| Office HTTPS | [VM edge](guide/operations.md#office-edge-tls) |
-| Model and retrieval services | [Private runtime](development/PRIVATE_RUNTIME.md) |
-| Catalog reuse and metadata comparison | [Catalog cache](development/CATALOG_CACHE.md), [sync and candidate indexing](development/PRODUCT_LIFECYCLE.md#metadata-%E8%88%87%E5%80%99%E9%81%B8%E7%B4%A2%E5%BC%95) |
-| Data freshness, removals, and scheduled checks | [Data freshness and removals](development/DATA_FRESHNESS.md) |
-| Offline CSV and PDF extraction and caching | [Resource profiles](development/RESOURCE_PROFILES.md) |
-| Building the catalog and recovering from failures | [Nightly refresh](guide/operations.md#k3s-refresh-retention), [rebuild from empty storage](guide/operations.md#k3s-catalog-bootstrap) |
-| Product packages | [Product restore](development/PRODUCT_RESTORE.md) |
+| Product CLI | [Product lifecycle](development/PRODUCT_LIFECYCLE.md) (中文) |
+| Docker and website configuration | [Settings](#settings), [deployment directory](../deploy/README.md), [website](SEARCH_WEBSITE.md) |
+| Office HTTPS | [VM edge](guide/operations.md#office-edge-tls) (partly 中文) |
+| Model and retrieval services | [Private runtime](development/PRIVATE_RUNTIME.md) (partly 中文) |
+| Catalog reuse and metadata comparison | [Catalog cache](development/CATALOG_CACHE.md), [sync and candidate indexing](development/PRODUCT_LIFECYCLE.md#metadata-%E8%88%87%E5%80%99%E9%81%B8%E7%B4%A2%E5%BC%95) (中文) |
+| Data freshness, removals, and scheduled checks | [Data freshness and removals](development/DATA_FRESHNESS.md) (中文) |
+| Offline CSV and PDF extraction and caching | [Resource profiles](development/RESOURCE_PROFILES.md) (中文) |
+| Building the catalog and recovering from failures | [Nightly refresh](guide/operations.md#k3s-refresh-retention) (partly 中文), [rebuild from empty storage](guide/operations.md#k3s-catalog-bootstrap) (partly 中文) |
 | Model and index storage | [Model storage and recovery](MODEL_STORAGE_AND_RECOVERY.md) |
 | Visitor verification and public ingress | [Public access](development/PUBLIC_ACCESS.md) |
 | Search capacity, queuing, and load testing | [Search capacity](development/SEARCH_CAPACITY.md) |

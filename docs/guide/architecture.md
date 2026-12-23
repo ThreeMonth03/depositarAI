@@ -199,7 +199,8 @@ the live source, until the next refresh switches to a newer one.
 The index holds dataset descriptions and resource metadata, plus any selected
 CSV column names and PDF text with their source files. Results are always whole
 datasets. Time and place conditions come from each dataset's coverage metadata,
-not from file text. Check the original dataset page for downloads, fields and
+not from file text. If a dataset gives no dates, a year of the ROC calendar in its
+title, such as 114年 (2025), counts as its period. Check the original dataset page for downloads, fields and
 terms of use.
 
 ### The slot switch

@@ -28,7 +28,7 @@
 | 封存資料與精確 inventory | `depositarai.catalog.bundle`、`inventory` |
 | 純查詢文字正規化與輸入／結果數限額 | `depositarai.catalog.query` |
 | Catalog 向量與 query 共用的 embedding 模型身分 | `depositarai.catalog.embedding` |
-| 匯入與向量工作 | `depositarai.catalog.importer`、`vectors`、`journal` |
+| 索引寫入與文件向量 | `depositarai.operations.catalog` |
 | Metadata／catalog 私有收據 IO | `depositarai.operations.metadata_sync.storage` |
 
 跨 domain 使用明確的 module import。`__init__.py` 保持輕量，不在 import 時讀

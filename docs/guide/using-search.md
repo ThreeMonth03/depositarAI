@@ -1,8 +1,7 @@
 # Search datasets
 
 Describe the data you need in your own words. The home page offers example
-searches for soil samples, Taipei City river water quality, and typhoon tracks.
-Choose an example to fill the search box, then review or edit it before
+searches. Choose one to fill the search box, then review or edit it before
 submitting.
 
 ## Start a search

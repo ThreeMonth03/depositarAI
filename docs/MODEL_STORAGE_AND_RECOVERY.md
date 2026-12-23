@@ -51,10 +51,30 @@ The source repository ships without model weights. Follow each upstream
 license and terms of use when deploying or redistributing its model. The
 project's source terms do not supersede the model terms.
 
-Update the [serving model manifest](../deploy/models/serving-manifest.json)
-when changing a serving model or its pins. The unit suite compares the
-recorded Ollama manifest digests and reranker file digests with the product
-pins. It checks developer countries for both the serving model and its base.
+### Change a model
+
+A model's name and digests stand in more than one place. Change them together,
+in one pull request:
+
+| Model | Name and digests in the code | Ollama manifest |
+|---|---|---|
+| Scope and planner | [model_policy.py](../src/depositarai/model_policy.py) | [models/ollama/](../deploy/models/ollama/) |
+| Embedding | [catalog/embedding.py](../src/depositarai/catalog/embedding.py) | [models/ollama/](../deploy/models/ollama/) |
+| Reranker | [reranker/contract.py](../src/depositarai/reranker/contract.py), and the file digests in [reranker/model.py](../src/depositarai/reranker/model.py) | – |
+
+1. Add the model to the [serving model manifest](../deploy/models/serving-manifest.json),
+   with its source, its licence and the country of its developer. The unit tests
+   compare the digests with the code. They also check the countries of the model
+   and of its base.
+2. For the scope model, change its name and digest in the health check in
+   [workloads.yaml](../deploy/k3s/chart/workloads.yaml). For the embedding, change
+   the name there, and set `identity.embeddingManifest` in the values of the site.
+3. A new embedding needs a new index, because old and new vectors can't be
+   compared. Follow [the rebuild from empty storage](guide/operations.md#k3s-catalog-bootstrap).
+4. For the reranker, calibrate the
+   [relevance cutoffs](API.md#result-relevance) again.
+5. Compare the search quality before and after. For a model that you trained,
+   follow the [rules for adopting it](../CONTRIBUTING.md#adopting-a-trained-model).
 
 | Role | Upstream source |
 |---|---|
@@ -92,7 +112,7 @@ Set `scope_gguf` to the absolute path of the merged
 `ministral-r16-q4_k_m.gguf`. Use a standalone 5,198,393,184-byte file
 with SHA-256 digest
 `d98cbb86f1f4de79201085a29dbd1ffd80d3eeb8e455dbc6d29c8a6098c01c5e`.
-`fetch` rebuilds the AC-8 serving store from the pinned config and manifest
+`fetch` rebuilds the serving store from the pinned config and manifest
 and preserves the manifest SHA-256
 `2bd1edd5e3312f8f7de0bba1ab4ddf5ca60e90b8e9c5122c45f31f1f82fd252d`.
 `deploy/models/ollama/ministral-3/Modelfile` records the same template, parser,

@@ -39,8 +39,12 @@ filtered retrieval internally.
 ## File locations
 
 - `docker/` contains project-built image recipes and their build-context allowlists.
-- `env/` contains non-secret product and public edge examples.
-- `config/` contains Nginx and OpenSearch configuration.
+- `k3s/` contains the Helm chart of the site and the settings of its node and GPUs.
+- `charts/` contains the Helm chart of the monitoring.
+- `systemd/` contains the timers of the host.
+- `models/` contains the sources, licences and digests of the models.
+- `env/` contains a non-secret example profile of the public entry.
+- `config/` contains the configuration of Nginx, OpenSearch, Redis and the public entry.
 
 Keep private Helm values, credentials, model weights, indexes, and runtime
 state outside the source tree.

@@ -3,8 +3,7 @@
 現役站台部署、重啟後驗證與故障回復請依
 [k3s 站台回復與交接](../guide/operations.md#k3s-recovery)操作。
 本文保留本機 CLI、選項、重用條件與故障碼參考。元件與網路責任見
-[私有 runtime](PRIVATE_RUNTIME.md)。舊 Compose 指令與流程使用
-[原始版本的產品手冊](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRODUCT_LIFECYCLE.md)。其中的指令以該原始 checkout 為準。
+[私有 runtime](PRIVATE_RUNTIME.md)。
 
 ## `sync` 的選項與狀態目錄
 
@@ -18,14 +17,7 @@
 站台不讀取這個目錄。每次都使用同一個目錄，`sync` 才能與前一次的結果比較。
 不要搬移目錄，也不要修改收據來接管舊資料。
 
-舊版本把 `state_root` 寫在產品設定檔中。現在把同一個路徑交給 `--state-root`，
-就能繼續使用該目錄，設定檔可以刪除。
-
-## 現在可用的入口
-
-請使用 [k3s 操作指南](../guide/operations.md#k3s-offline-prep)核對部署狀態。
-
-### metadata 與候選索引
+## metadata 與候選索引
 
 | 命令 | 用途與副作用 |
 |---|---|
@@ -39,7 +31,7 @@
 `source_page_missing` 失敗。
 兩次獨立掃描都找到的資料須完全一致。最多 10 筆只出現在一輪的資料可逐筆查證，
 兩個請求之間至少隔 10 秒，依來源網站 `robots.txt` 的要求。每日自動更新見
-[每日更新 catalog](#每日更新-catalog)。
+[k3s refresh 指南](../guide/operations.md#k3s-refresh-retention)。
 
 明確選取的 CSV 欄名／PDF 有界節錄，可用 `--profile-set` 或重複的 `--profile-file`
 封入同一份候選 catalog。
@@ -152,10 +144,6 @@ the recorded digest. If the sample, the OpenSearch image or a data file of the
 build changes, CI asks for a new number. The [development guide](../guide/development.md#run-tests-while-you-edit)
 says how to raise it.
 
-### 應用映像與推論
-
-請依 [k3s 離線準備](../guide/operations.md#k3s-offline-prep)選擇映像與模型。
-
 ### 撤下資料集
 
 以下是 `scripts/depositarai.py k3s-visibility` 的命令。
@@ -168,10 +156,6 @@ says how to raise it.
 
 清單由 conversation API 在每個請求讀取，換版或回退都繼續套用。判定規則、排程與
 故障處理見[資料新鮮度與撤下](DATA_FRESHNESS.md)。
-
-### 每日更新 catalog
-
-操作與排程見 [k3s refresh 指南](../guide/operations.md#k3s-refresh-retention)。
 
 ### timeout、readiness 與併發
 
@@ -207,25 +191,11 @@ process health、backend readiness、GPU residency 與完整 HTTP 搜尋各檢�
 
 同時更換 reranker 映像時，依 release 容量預檢安排 GPU 工作負載交接。
 
-### 公眾入口
-
-k3s 入口的部署與回退見[站台操作手冊](../guide/operations.md#k3s-recovery)。
-訪客身分與配額見[公眾入口](PUBLIC_ACCESS.md)。
-
-## 既有素材與離線還原
-
-既有素材包使用原始 revision 的 checkout 還原。從可信管道取得預期 revision 與
-manifest SHA256。詳細參數、來源還原與大素材保留規則見
-[離線還原](PRODUCT_RESTORE.md)。素材包不建立 runtime authority，不 load images 或恢復
-索引；`runtime_install_verified=false`、`registry_identity_restore_verified=false`、
-`install_complete=false` 明確區分素材齊全與整套安裝完成。
-
 ## 退出碼與故障處理
 
 CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要寫入 stderr。
 錯誤摘要可附固定的 `error_code` 與受允許的診斷欄位。秘密、catalog 文字
 和上游例外訊息都留在輸出之外，其他錯誤使用 `product_operation_failed`。
-舊 Compose gateway 與 release 的故障碼見[原始版本的退出碼說明](https://github.com/ThreeMonth03/depositarAI/blob/9a1e590297c99d07b14ef4064ec105c959d21b44/docs/development/PRODUCT_LIFECYCLE.md#退出碼與故障處理)。
 參數錯誤或缺少必填選項時，argparse 使用一般 CLI 用法訊息，不是操作結果 JSON。
 
 | 退出碼／狀態 | 下一步 |
@@ -236,12 +206,6 @@ CLI 成功結果以 JSON 寫入 stdout；被捕捉的操作錯誤以安全摘要
 | `1`、`blocked` | 修正列出的條件，再執行檢查 |
 | `1`、`failed` | 停止後續操作，保留 stderr 與狀態目錄，先查明原因 |
 | `1`、`anomaly` | k3s visibility 的 `check-visibility` 發現過多缺漏，未改撤下清單；先確認來源狀態 |
-
-### 故障診斷與人工停用
-
-請參考[站台回復與交接](../guide/operations.md#k3s-recovery)。
-
-請依[k3s 預檢](../guide/operations.md#k3s-preflight)操作。
 
 實作入口是 [CLI parser](../../src/depositarai/operations/cli.py) 與
 [operations modules](../../src/depositarai/operations/README.md)。新增或調整命令時，同步維護此頁的

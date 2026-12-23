@@ -636,7 +636,7 @@ independently. The turn response omits English alternatives.
 
 The API skips translation for turns containing location exclusions or
 dataset language terms because it cannot verify that translations leave
-excluded terms out. See the measurements for the
+excluded terms out. For the reasons behind this design, see the
 [cross-language relevance threshold](development/SEARCH_QUALITY.md#%E8%B7%A8%E8%AA%9E%E8%A8%80%E7%9B%B8%E9%97%9C%E9%96%80%E6%AA%BB)
 and [cross-language retrieval](development/SEARCH_QUALITY.md#%E8%B7%A8%E8%AA%9E%E8%A8%80%E6%AA%A2%E7%B4%A2).
 
@@ -646,8 +646,11 @@ and [cross-language retrieval](development/SEARCH_QUALITY.md#%E8%B7%A8%E8%AA%9E%
 | `0`, with cards | Explain that no clearly relevant data was found and suggest rephrasing or relaxing the conditions. Treat all cards as weaker results. |
 | Less than the number of cards | Separate cards after position `relevant_count` as weaker results, for example by collapsing them by default. |
 
-The cutoffs are calibrated with human relevance judgments on the #499
-development set. Recalibrate when the reranker model version changes.
+The cutoffs are calibrated on the development set of
+[#499](https://github.com/ThreeMonth03/depositarAI/issues/499). Models made its
+relevance judgments, not people. See
+[how a ranking change is judged](development/SEARCH_QUALITY.md#%E6%8E%92%E5%BA%8F%E7%9A%84%E6%94%B9%E5%8B%95%E6%80%8E%E9%BA%BC%E8%A9%95).
+Recalibrate when the reranker model version changes.
 
 ### Test capture fields
 

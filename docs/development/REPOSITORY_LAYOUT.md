@@ -9,12 +9,17 @@ review，合併後不留長期分歧版本。舊程式與操作紀錄透過 Git 
 depositarAI/
 ├── README.md                  產品範圍與閱讀入口
 ├── STYLE.md                   程式及文件寫法
-├── Makefile                   產品、前端及檢查入口
+├── Makefile                   測試、檢查、建映像與發行的指令
+├── dependencies/              所有 Python 套件的版本與 lock
 ├── deploy/
 │   ├── docker/                各服務 Dockerfile 與專屬 ignore
+│   ├── k3s/                   站台的 Helm chart、GPU 與節點設定
+│   ├── charts/                監控用的 Helm chart
+│   ├── systemd/               主機上的排程：每日更新、撤下檢查、清除紀錄、心跳
+│   ├── models/                模型來源、授權與 digest
 │   ├── edge-tls/              辦公室 VM 與主機 HTTPS 代理設定
-│   ├── config/                Nginx、OpenSearch 非私密設定
-│   └── env/                   產品、入口及前端設定範本
+│   ├── config/                Nginx、OpenSearch 與公開入口的非私密設定
+│   └── env/                   公開入口的設定範本
 ├── web/
 │   ├── src/                   React 畫面、呈現元件及 HTTP client
 │   │   └── search/            瀏覽器搜尋 session 與存取狀態
@@ -40,10 +45,13 @@ depositarAI/
 │   ├── reranker/              獨立重排服務
 │   └── operations/
 │       ├── cli.py             產品命令參數、dispatch 與安全診斷
-│       ├── catalog/           索引、匯入、投影與向量
-│       ├── deployment/        映像、模型、release、gateway、入口與打包
+│       ├── catalog/           索引寫入、投影與文件向量
+│       ├── deployment/        k3s 發行、每日更新、憑證與入口
 │       │   └── public_entry/  訪客驗證、配額與入口生命週期
+│       ├── documents/         離線讀取 CSV 與 PDF
+│       ├── evaluation/        用保存的回應評測搜尋
 │       ├── metadata_sync/     公開來源、同步、快取與收據
+│       ├── models/            下載與核對模型檔
 │       └── shared/            私有 IO、有界 process 與 source identity
 ├── scripts/                   產品 CLI、CI 程式、主機工具及資料建置工具
 │   ├── ci/                    可獨立執行的 CI helpers
@@ -51,7 +59,8 @@ depositarAI/
 │   └── operations/            發行與主機上的排程工具
 ├── tests/                     測試；資料夾對應被測的套件或程式
 │   └── integration/           以隔離容器執行的真實 OSS 案例
-├── .github/workflows/         CI、文件建置與原始碼打包
+├── skills/                    給 Claude 與 Codex 查詢 catalog 的技能
+├── .github/workflows/         CI、映像建置與掃描
 └── docs/
     ├── guide/                 使用、部署、架構與開發指南
     ├── development/           CLI、維運及程式邊界參考
@@ -109,9 +118,8 @@ image 內 import。Catalog 資料配方另做[相容性核對](CATALOG_CACHE.md)
 - 可公開的檢查結果留在 PR／CI；原始量測與操作收據放在 Git 外的私有儲存。
   操作文件描述目前怎麼做，不堆疊逐輪驗收紀錄。
 
-CI 入口與選取見 [CI scope](../guide/development.md#ci-scope)。原始碼交接使用
-Git revision；模型／metadata／映像素材由[產品包](PRODUCT_RESTORE.md)管理，完整產品更新及回退的範圍見
-[產品 CLI](PRODUCT_LIFECYCLE.md)。
+CI 入口與選取見 [CI scope](../guide/development.md#ci-scope)。發行與回退見
+[部署與維護](../guide/operations.md#k3s-release-transaction)。
 
 ## Git 外的資料
 

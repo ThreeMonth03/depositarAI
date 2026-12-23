@@ -193,14 +193,15 @@ performs full business validation.
 
 ## Session state and error handling
 
-[Sessions](../src/depositarai/website_backend/sessions.py) live in memory. By default, they
-expire after 30 minutes regardless of follow-ups and allow up to 20 turns.
-Each BFF process can hold up to 1,000 sessions. With entry identity enabled,
+On the site, [sessions](../src/depositarai/website_backend/redis_sessions.py) live in
+Redis and survive a restart of the website server. Without a Redis host, as in
+tests, they live [in memory](../src/depositarai/website_backend/sessions.py) and a
+restart clears them. They expire after 30 minutes regardless of follow-ups and
+allow up to 20 turns. The site holds up to 1,000 sessions. With entry identity enabled,
 each owner can have two sessions. Anonymous access allows up to 20 sessions
 per source network. State holds search conditions such as topic, time, and
 formats. The session also keeps the message of the last search, so that
-“載入更多結果” (Load more results) follows the same rules. A BFF restart clears
-both.
+“載入更多結果” (Load more results) follows the same rules.
 The frontend keeps conversations and results in page memory alone.
 Refreshing the page starts a new search.
 
