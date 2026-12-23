@@ -18,9 +18,9 @@ The site allows one download at a time. If it breaks off, start again from the
 beginning, because there can be a new file by then. After an error 429, wait as
 long as `Retry-After` says.
 
-`SELECT * FROM site` shows the site and when the file was made. Name that date
-in your answer. A dataset can have changed or gone since then. There is a new
-file every day. To see whether yours is still current, look at that date, or
+`SELECT * FROM site` shows the site's name and address, and when the file was
+made. Name that date in your answer. A dataset can have changed or gone since
+then. There is a new file every day. To see whether yours is still current, look at that date, or
 send the `ETag` of your download as `If-None-Match`.
 
 ## Tables
@@ -58,8 +58,8 @@ and `text` (PDF: the beginning, at most 8,192 characters).
 - **Look at the values first.** Publishers type the format themselves, so one
   format has several spellings, such as `tif`, `TIFF` and `image/tiff`:
   `SELECT format, count(*) FROM files GROUP BY 1 ORDER BY 2 DESC`.
-- **An empty field means unknown, not no.** Most datasets of depositar give no
-  period and no language. Say how many are unknown.
+- **An empty field means unknown, not no.** On many sites, most datasets give
+  no period and no language. Say how many are unknown.
 - **A dataset can have many files.** Count datasets, not rows:
   `SELECT count(DISTINCT dataset_id) FROM files WHERE upper(format) = 'CSV'`. In the
   table `datasets`, each row is one dataset.
