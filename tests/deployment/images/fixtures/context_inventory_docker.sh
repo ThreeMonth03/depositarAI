@@ -5,7 +5,7 @@ set -euo pipefail
 target=${!#}
 output=
 tagged=
-while (( $# )); do
+while (($#)); do
   case $1 in
     --allow)
       # Bake asks for access to the parent of a missing directory.

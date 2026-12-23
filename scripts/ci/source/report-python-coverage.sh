@@ -17,7 +17,7 @@ tested_head=$(git rev-parse HEAD)
 tested_source=$(git rev-parse HEAD 'HEAD^{tree}')
 for shard in "${shards[@]}"; do
   diff -q "$shard/source" - <<< "$tested_source"
-  compgen -G "$shard/coverage.*" >/dev/null
+  compgen -G "$shard/coverage.*" > /dev/null
 done
 
 mkdir -p "$report_dir"

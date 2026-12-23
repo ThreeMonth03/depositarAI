@@ -16,7 +16,7 @@ fi
 prepare_download "$directory"
 variables="PATH=$destination"
 case "$tool" in
-  actionlint|kubeconform|trivy) install_archive_binary "$tool" "$tool" ;;
+  actionlint | kubeconform | trivy) install_archive_binary "$tool" "$tool" ;;
   helm) install_archive_binary helm linux-amd64/helm ;;
   gh) install_archive_binary gh "gh_${gh_version}_linux_amd64/bin/gh" ;;
   hadolint)
@@ -71,6 +71,8 @@ case "$tool" in
     install -m 0644 -- "$scratch/country.mmdb" "$destination/"
     variables+=$'\n'"OBSERVABILITY_FIXTURE_MMDB=$destination/country.mmdb"
     ;;
-  *) printf 'No steps for the tool %s\n' "$tool" >&2; exit 2 ;;
+  *)
+    printf 'No steps for the tool %s\n' "$tool" >&2; exit 2
+    ;;
 esac
 if [[ -n "$variables" ]]; then printf '%s\n' "$variables"; fi

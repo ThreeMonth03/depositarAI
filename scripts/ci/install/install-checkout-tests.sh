@@ -8,7 +8,7 @@ if [[ ${1:-} == --editable && $# == 3 ]]; then
   install_editable "$2" "$3"
   exit
 fi
-if (( $# )); then
+if (($#)); then
   echo 'Usage: install-checkout-tests.sh [--editable INTERPRETER PROJECT]' >&2
   exit 2
 fi

@@ -23,7 +23,7 @@ cp -a -- "$scratch/luacheck/src/luacheck" "$scratch/runtime/usr" "$destination/.
 install -m 0644 -- "$scratch/luacheck/bin/luacheck.lua" "$destination/.luacheck/cli.lua"
 install -m 0644 -- "$scratch/luacheck/LICENSE" "$destination/.luacheck/"
 
-cat > "$scratch/luacheck-bin" <<'LAUNCHER'
+cat > "$scratch/luacheck-bin" << 'LAUNCHER'
 #!/usr/bin/env bash
 program="$(dirname -- "${BASH_SOURCE[0]}")/.luacheck"
 export LUA_PATH_5_4="$program/?.lua;$program/?/init.lua;$program/usr/share/lua/5.4/?.lua"

@@ -39,9 +39,9 @@ cleanup() {
   if [[ -n "$browser_pull_pid" ]]; then
     # The registry supervisor terminates its active Docker process group.
     if jobs -pr | grep -qx "$browser_pull_pid"; then
-      kill -TERM "$browser_pull_pid" 2>/dev/null || true
+      kill -TERM "$browser_pull_pid" 2> /dev/null || true
     fi
-    wait "$browser_pull_pid" 2>/dev/null || true
+    wait "$browser_pull_pid" 2> /dev/null || true
   fi
   remove_browser_containers "$ci_name"
   if [[ -n "$session_fixture" ]]; then

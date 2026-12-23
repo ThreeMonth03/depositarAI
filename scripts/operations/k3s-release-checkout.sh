@@ -14,7 +14,7 @@ commit=$1 repository=$2
 shift 2
 if [[ $1 != --pull-only ]]; then
   # The refresh takes the same lock. The dot accepts nothing but a folder.
-  exec {lock}<"$3/."
+  exec {lock}< "$3/."
   flock --timeout=20 "$lock" ||
     stop "The refresh probably runs: $3 stays locked."
 fi

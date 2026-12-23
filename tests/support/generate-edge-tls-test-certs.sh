@@ -17,13 +17,13 @@ make_ca() {
     -subj "/CN=Disposable edge TLS $1 CA" \
     -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
     -addext 'keyUsage=critical,keyCertSign,cRLSign' \
-    -keyout "ca/$1.key" -out "ca/$1.crt" >/dev/null 2>&1
+    -keyout "ca/$1.key" -out "ca/$1.crt" > /dev/null 2>&1
 }
 
 issue() {
   local path=$1 ca=$2 name=$3 purpose=$4 serial=$5
   openssl req -new -newkey rsa:2048 -noenc -subj "/CN=$name" \
-    -keyout "$path.key" -out "$path.csr" >/dev/null 2>&1
+    -keyout "$path.key" -out "$path.csr" > /dev/null 2>&1
   printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=%s\nsubjectAltName=DNS:%s\n' \
     "$purpose" "$name" > "$path.ext"
   if [[ $serial == expired ]]; then
@@ -33,11 +33,11 @@ issue() {
       -config ca/expired.cnf \
       -startdate 20000101000000Z -enddate 20000102000000Z \
       -cert "ca/$ca.crt" -keyfile "ca/$ca.key" -extfile "$path.ext" \
-      -in "$path.csr" -out "$path.crt" >/dev/null 2>&1
+      -in "$path.csr" -out "$path.crt" > /dev/null 2>&1
   else
     openssl x509 -req -sha256 -days 1 -in "$path.csr" -extfile "$path.ext" \
       -CA "ca/$ca.crt" -CAkey "ca/$ca.key" -set_serial "$serial" \
-      -out "$path.crt" >/dev/null 2>&1
+      -out "$path.crt" > /dev/null 2>&1
   fi
   unlink "$path.csr"
   unlink "$path.ext"

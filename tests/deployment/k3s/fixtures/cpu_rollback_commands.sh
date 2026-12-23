@@ -31,7 +31,8 @@ rm() {
           status=1
         else
           command rm "${options[@]}" "$arg" || status=1
-        fi ;;
+        fi
+        ;;
     esac
   done
   return "$status"
@@ -45,9 +46,11 @@ systemctl() {
       else
         printf '%s\n' active
       fi
-      return ;;
+      return
+      ;;
     daemon-reload)
-      if test -f "$CPU_STATE/stop.done"; then action=reload-k3s; else action=reload-slice; fi ;;
+      if test -f "$CPU_STATE/stop.done"; then action=reload-k3s; else action=reload-slice; fi
+      ;;
     *) ;;
   esac
   if [[ "$action" == "$fault" ]]; then
@@ -59,7 +62,8 @@ systemctl() {
       test -f "$SYSTEM_UNIT_DIR/$2" || return
       command rm -- "$CPU_SLICE_CGROUP/cgroup.events"
       command rmdir -- "$CPU_SLICE_CGROUP"
-      printf '%s\n' inactive > "$CPU_STATE/$2.state" ;;
+      printf '%s\n' inactive > "$CPU_STATE/$2.state"
+      ;;
     'stop k3s') printf '%s\n' inactive > "$CPU_STATE/$2.state" ;;
     'start k3s')
       printf '%s\n' active > "$CPU_STATE/$2.state"
@@ -67,7 +71,8 @@ systemctl() {
       checkpoint=$(cat "$CPU_STATE/checkpoint-path")
       if test ! -e "$checkpoint"; then
         printf '%s' original > "$checkpoint"
-      fi ;;
+      fi
+      ;;
     *) ;;
   esac
   printf '%s\n' "$*"

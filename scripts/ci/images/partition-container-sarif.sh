@@ -3,7 +3,7 @@ set -euo pipefail
 shopt -s nullglob
 
 reports=("${REPORT_DIR:?Set REPORT_DIR}"/*.sarif)
-if (( ${#reports[@]} == 0 )); then
+if ((${#reports[@]} == 0)); then
   echo 'No container SARIF reports to publish.' >&2
   exit 1
 fi
@@ -11,11 +11,11 @@ fi
 runs="${RUNNER_TEMP:?Set RUNNER_TEMP}/container-sarif-runs.json"
 jq -cs '[.[].runs[]]' "${reports[@]}" > "$runs"
 count=$(jq -r 'length' "$runs")
-if (( count > 40 )); then
+if ((count > 40)); then
   printf 'Found %s container SARIF runs. Two uploads support at most 40 runs.\n' \
     "$count" >&2
   exit 1
-elif (( count == 0 )); then
+elif ((count == 0)); then
   echo 'No container SARIF runs to publish.' >&2
   exit 1
 fi

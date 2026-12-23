@@ -12,12 +12,12 @@ usage() {
 }
 
 action=${1:-check}
-if (( $# )); then
+if (($#)); then
   shift
 fi
 case "$action" in
-  check|format|fix) (( $# == 0 )) || usage ;;
-  ruff-check|ruff-format) (( $# > 0 )) || usage ;;
+  check | format | fix) (($# == 0)) || usage ;;
+  ruff-check | ruff-format) (($# > 0)) || usage ;;
   *) usage ;;
 esac
 

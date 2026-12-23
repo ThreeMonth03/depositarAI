@@ -26,11 +26,11 @@ build_images() {
 prepare_npm() {
   node_image="mirror.gcr.io/library/$(python3 -B -m depositarai.operations.dockerfile deploy/docker/web-nginx/Dockerfile node-base)"
   npm_cache_dir="${CI_NPM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depositar-ai/npm}"
-  [[ "$npm_cache_dir" == /* && "$npm_cache_dir" != *,* && \
+  [[ "$npm_cache_dir" == /* && "$npm_cache_dir" != *,* &&
     "$npm_cache_dir" != *$'\n'* && "$npm_cache_dir" != *$'\r'* ]] || {
-    echo 'Error: npm cache must be an absolute path without commas or line breaks' >&2
-    exit 1
-  }
+      echo 'Error: npm cache must be an absolute path without commas or line breaks' >&2
+      exit 1
+    }
   mkdir -p -- "$npm_cache_dir"
   python3 -B scripts/ci/images/registry.py pull "$node_image"
 }

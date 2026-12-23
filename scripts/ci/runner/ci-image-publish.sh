@@ -21,7 +21,7 @@ published_digest() { # Print nothing if the image is missing.
   if [[ ${GITHUB_REF:?} == refs/heads/main ]]; then
     # The checks of main run only in an image that main built and signed.
     python3 -B -m depositarai.operations.image_registry ci "$IMAGE_KEY"
-  elif docker pull --platform linux/amd64 "$tag" >"$DOCKER_CONFIG/pull" 2>&1; then
+  elif docker pull --platform linux/amd64 "$tag" > "$DOCKER_CONFIG/pull" 2>&1; then
     awk '/^Digest: / { print $2 }' "$DOCKER_CONFIG/pull"
   elif ! grep -Eqi 'manifest unknown|name unknown' "$DOCKER_CONFIG/pull" &&
     ! grep -Fq "$tag: not found" "$DOCKER_CONFIG/pull"; then

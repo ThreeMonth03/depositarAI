@@ -8,7 +8,9 @@ mode=${2:---host}
 case "$mode" in
   --host) [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] ;;
   --cli-only) ;;
-  *) echo 'Expected --host or --cli-only.' >&2; exit 2 ;;
+  *)
+    echo 'Expected --host or --cli-only.' >&2; exit 2
+    ;;
 esac
 prepare_download "$1"
 download_verified "$docker_cli_url" "$docker_cli_sha256" "$scratch/cli.deb"
