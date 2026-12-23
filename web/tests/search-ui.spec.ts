@@ -269,7 +269,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       .getByRole("button", { name: /^臺北市河川水質（CSV）/ })
       .press("Enter");
     await expect(textbox(page)).toHaveValue(
-      "找 2024 年臺北市的河川水質監測 CSV",
+      "找 2024 年臺北市的河川水質監測資料，只要 CSV",
     );
     expect(requests).toEqual([]);
     await capture(page, `ux735-${device}`, "example-draft");

@@ -371,13 +371,14 @@ const zhTW: PrivacyCopy = {
                 "瀏覽器會取得一個存放驗證編號的 Cookie，有效 30 分鐘。",
                 "通過後會取得簽章通行 Cookie，有效 24 小時。裡面有驗證資訊，以及用來比對連線 IP 位址的雜湊值（由原始資料算出的代碼）。",
                 "如果驗證前的請求帶有來源頁面（你從哪一頁連過來），會另存一個最長 1 分鐘的 Cookie，讓你回來後還原這項資訊。",
-                "驗證期間，伺服器的記憶體可能暫存驗證資料、IP 位址、瀏覽器識別字串（瀏覽器送出的版本和系統資訊）和來源頁面，有效 30 分鐘。",
+                "驗證期間，伺服器可能暫存驗證資料、IP 位址、瀏覽器識別字串（瀏覽器送出的版本和系統資訊）和來源頁面，有效 30 分鐘，通過驗證時重新起算。",
+                "網站的入口（最先收到連線的服務）把這些資料放在記憶體或私有的 Redis（伺服器上用來暫存資料的資料庫）。Redis 在磁碟上的紀錄檔約每小時重寫一次。正常運作時，這些資料最晚約在驗證後 1.5 小時從磁碟清除。",
               ],
             },
             {
               title: "訪客額度",
               items: [
-                "網站的入口（最先收到連線的服務）會把訪客代碼、額度群組和到期時間加密，存進你瀏覽器裡的訪客 Cookie。從發出起最長有效 24 小時。",
+                "網站的入口會把訪客代碼、額度群組和到期時間加密，存進你瀏覽器裡的訪客 Cookie。從發出起最長有效 24 小時。",
               ],
             },
             {
@@ -385,12 +386,14 @@ const zhTW: PrivacyCopy = {
               items: [
                 "語言偏好：保存到你清除為止。",
                 "已關閉的公告：記在目前的分頁。",
+                "上次前往驗證的時間：記在目前的分頁，避免一直自動跳轉。",
                 "驗證前輸入的提問或草稿：原文存在目前的分頁，不經遮蔽。回到搜尋頁時，網站會取出文字並清除。已送出的提問會自動重送，草稿則放回搜尋框。如果無法自動重送，例如超過 2 分鐘，提問也會放回搜尋框，由你決定要不要送出。",
                 "待重送標記：確保提問只會自動重送一次。裡面只有識別碼和時間，有效 2 分鐘，用過就移除。下次登記時也會清掉過期的標記。",
               ],
             },
           ],
-          access: "你的瀏覽器，以及處理驗證和訪客額度的入口服務。",
+          access:
+            "你的瀏覽器，以及處理驗證和訪客額度的入口服務。伺服器上暫存的驗證資料，有權存取額度儲存空間的維護者也能讀取。",
           periods: [],
         },
         {
@@ -402,7 +405,7 @@ const zhTW: PrivacyCopy = {
               title: "計數方式",
               items: [
                 "入口用訪客 Cookie 辨認同一位訪客。",
-                "計數存在私有的 Redis（伺服器上用來暫存資料的資料庫），只用到訪客代碼、網段代碼和各自的時段。",
+                "計數存在入口私有的 Redis，只用到訪客代碼、網段代碼和各自的時段。",
                 "網段代碼是用金鑰從 IP 位址的前段算出來的：IPv4 取前 24 位元（/24），IPv6 取前 48 位元（/48）。",
               ],
             },
@@ -410,7 +413,7 @@ const zhTW: PrivacyCopy = {
               title: "保存方式",
               items: [
                 "每種計數在自己的固定時段結束時到期。",
-                "磁碟上的舊計數會在 Redis 重寫紀錄檔後清除。",
+                "Redis 會在磁碟上留一份紀錄檔。正常運作時約每小時重寫一次，清除過期的計數和驗證資料。",
               ],
             },
           ],
@@ -716,13 +719,14 @@ const en: PrivacyCopy = {
                 "Your browser gets a cookie with a verification ID, valid for 30 minutes.",
                 "After you pass, it gets a signed pass cookie for 24 hours. The pass holds verification details and a hash (a code calculated from the original data) used to check the IP address you connect from.",
                 "If the request before the check included the page you came from (the referrer), a cookie holds it for up to one minute so it can be restored after the check.",
-                "During the check, the server can hold the challenge details, your IP address, browser identification string (the browser and system details your browser sends) and referrer in memory for 30 minutes.",
+                "During the check, the server can hold the challenge details, your IP address, browser identification string (the browser and system details your browser sends) and referrer for 30 minutes. The 30 minutes start again when you pass.",
+                "The gateway (the service that receives your connection first) holds this data in memory or in a private Redis store (a database the server uses for short-lived data). Redis rewrites its log file on disk about once an hour. When it is healthy, the data is removed from disk within about an hour and a half of the check.",
               ],
             },
             {
               title: "Visitor quotas",
               items: [
-                "The gateway (the service that receives your connection first) encrypts a visitor code, quota group and expiry time and stores them in a visitor cookie in your browser. The cookie is valid for up to 24 hours from issue.",
+                "The gateway encrypts a visitor code, quota group and expiry time and stores them in a visitor cookie in your browser. The cookie is valid for up to 24 hours from issue.",
               ],
             },
             {
@@ -730,13 +734,14 @@ const en: PrivacyCopy = {
               items: [
                 "Language choice: kept until you clear it.",
                 "Dismissed announcement: remembered in the current tab.",
+                "Time of the last redirect to the check: remembered in the current tab, to avoid repeated redirects.",
                 "A question or draft typed before the check: kept unmasked for the current tab. The search page reads and removes it when you return. A question you had already sent is sent again automatically, and a draft goes back in the search box. If the question can’t be sent again automatically, for example because more than two minutes have passed, it also goes back in the box for you to send.",
                 "Retry marker: makes sure a question is sent again automatically only once. It holds only an ID and a timestamp, is valid for two minutes and is removed when used. Expired markers are cleaned up when a new one is registered.",
               ],
             },
           ],
           access:
-            "Your browser and the gateway services that handle verification and visitor quotas.",
+            "Your browser and the gateway services that handle verification and visitor quotas. Maintainers with access to the quota storage can also read the verification data held on the server.",
           periods: [],
         },
         {
@@ -748,7 +753,7 @@ const en: PrivacyCopy = {
               title: "How counting works",
               items: [
                 "The gateway uses the visitor cookie to recognize the same visitor.",
-                "The counters are kept in a private Redis store (a database the server uses for short-lived data) and use only a visitor code, a network code and the time window.",
+                "The counters are kept in the gateway’s private Redis store and use only a visitor code, a network code and the time window.",
                 "A network code is calculated with a key from the first part of your IP address: the first 24 bits for IPv4 (/24) or the first 48 bits for IPv6 (/48).",
               ],
             },
@@ -756,7 +761,7 @@ const en: PrivacyCopy = {
               title: "How long counts last",
               items: [
                 "Each counter expires at the end of its own fixed window.",
-                "Old counts on disk are cleared when Redis rewrites its log file.",
+                "Redis also keeps a log file on disk. When healthy, it rewrites that file about once an hour, which removes expired counts and verification data.",
               ],
             },
           ],
