@@ -47,14 +47,14 @@ def shown(
     datasets=None,
     request="找水質資料",
     english=False,
-    confirmed_sources=None,
+    **values,
 ):
     return overview.checked_sentences(
         list(drafts),
         datasets or [dataset(), dataset("珊瑚礁魚類"), dataset("潮位觀測")],
         request,
         english=english,
-        confirmed_sources=confirmed_sources,
+        **values,
     )
 
 
@@ -359,11 +359,50 @@ class ComposedSentenceTests(unittest.TestCase):
                     [item] = shown(*drafts, english=english)
                     self.assertEqual(expected, item["text"])
         # A dataset that matches is described without the others.
-        for match in ("yes", "partly"):
-            [item] = shown(
-                draft(1, "收錄水溫", "no"), draft(2, "收錄魚類相片", match)
-            )
-            self.assertEqual("〈珊瑚礁魚類〉收錄魚類相片。", item["text"])
+        [item] = shown(draft(1, "收錄水溫", "no"), draft(2, "收錄魚類相片"))
+        self.assertEqual("〈珊瑚礁魚類〉收錄魚類相片。", item["text"])
+
+    def test_one_lead_says_that_a_match_may_be_partial(self):
+        for matches, chinese, english in (
+            ("yes yes", "", ""),
+            (
+                "partly no",
+                "這筆資料可能只符合部分需求：",
+                "This may only partly match your request: ",
+            ),
+            (
+                "partly partly",
+                "以下資料可能只符合部分需求：",
+                "These may only partly match your request: ",
+            ),
+            ("yes partly partly", "另外可參考：", "Also related: "),
+            ("partly yes partly", "另外可參考：", "Also related: "),
+        ):
+            for is_english, lead, words in (
+                (False, chinese, "收錄水溫"),
+                (True, english, "covers streams"),
+            ):
+                with self.subTest(matches=matches, english=is_english):
+                    matches_ = matches.split()
+                    items = shown(
+                        *(
+                            draft(source, words, match)
+                            for source, match in enumerate(matches_, 1)
+                        ),
+                        english=is_english,
+                    )
+                    first = matches_.count("yes") if lead else -1
+                    quote = "“" if is_english else "〈"
+                    self.assertEqual(
+                        [
+                            (lead if place == first else "") + quote
+                            for place in range(len(items))
+                        ],
+                        [
+                            item["text"].partition(quote)[0] + quote
+                            for item in items
+                        ],
+                    )
 
     def test_the_verdict_and_then_the_search_order_decide(self):
         for verdicts, sources in (
@@ -593,7 +632,6 @@ class ExplanationCheckTests(unittest.TestCase):
         ]
         for broken in (
             draft(1, "收錄 4 站的水溫"),
-            draft(1, "收錄 4 站的水溫", "partly"),
             draft(1, "見 #2"),
             draft(1, "收錄溪流的 PDF 檔"),
             draft(1, ""),
@@ -620,9 +658,28 @@ class ExplanationCheckTests(unittest.TestCase):
                     ["metadata_fallback", "kept", "invalid_text"],
                     [row["decision"] for row in trace.overview],
                 )
+        [item] = shown(draft(1, "見 #2", "partly"), datasets=datasets)
+        self.assertEqual(
+            "這筆資料可能只符合部分需求："
+            "〈綠島溪流水質〉（2023–2025 年，CSV）。",
+            item["text"],
+        )
         for words in ("covers data in Beitou", "covers 4 stations"):
             [item] = shown(draft(1, words), datasets=datasets, english=True)
             self.assertEqual("“綠島溪流水質” (2023–2025, CSV).", item["text"])
+
+    def test_only_the_subject_adds_names_to_those_of_the_record(self):
+        words = "covers stream temperature in Tainan"
+        for values, expected in (
+            ({"request": "streams in Tainan"}, words),
+            (
+                {"request": "streams", "follow_up": "only Tainan"},
+                "covers stream temperature",
+            ),
+        ):
+            with self.subTest(values=values):
+                [item] = shown(draft(1, words), english=True, **values)
+                self.assertEqual(f"“綠島溪流水質” {expected}.", item["text"])
 
     def test_contacts_links_markup_and_hidden_text_are_not_shown(self):
         for explanation in (
@@ -785,22 +842,30 @@ class ExplanationCheckTests(unittest.TestCase):
         ):
             self.assert_verdict(explanation, verdict, english=english)
 
-    def test_datasets_that_meet_the_conditions_come_first(self):
+    def test_datasets_that_meet_the_conditions_are_chosen_first(self):
         drafts = [
             draft(1, "收錄溪流的水溫"),
-            draft(2, "收錄魚類相片", "partly"),
+            draft(2, "收錄溪流的水溫"),
+            draft(3, "收錄溪流的水溫"),
+            draft(4, "收錄魚類相片", "partly"),
         ]
+        # Among the chosen ones, a full match is shown before a partial one.
         for confirmed, sources in (
-            ([2], [2, 1]),
-            ([1], [1, 2]),
-            (None, [1, 2]),
+            ([4], [1, 2, 4]),
+            ([3], [3, 1, 2]),
+            ([3, 4], [3, 1, 4]),
+            (None, [1, 2, 3]),
         ):
             with self.subTest(confirmed=confirmed):
                 self.assertEqual(
                     [[source] for source in sources],
                     [
                         item["sources"]
-                        for item in shown(*drafts, confirmed_sources=confirmed)
+                        for item in shown(
+                            *drafts,
+                            datasets=[dataset()] * 4,
+                            confirmed_sources=confirmed,
+                        )
                     ],
                 )
         # Another subject is only the closest, also when it alone meets them.
@@ -1037,11 +1102,13 @@ class GenerateTests(unittest.TestCase):
     def test_the_words_of_a_follow_up_order_the_facts_not_the_model(self):
         names = ("CSV", "JSON", "ZIP", "PDF")
         self.bundle.documents = (document(IDS[0], resource_formats=names),)
+        subject = "水質 ZIP、JSON、CSV"
+        calls = []
         for values, formats in (
-            ({"query": "水質"}, "CSV、JSON、ZIP"),
+            ({"query": subject}, "ZIP、JSON、CSV"),
             (
-                {"query": "水質", "submitted_query": "只要 PDF"},
-                "PDF、CSV、JSON",
+                {"query": subject, "submitted_query": "只要 PDF"},
+                "PDF、ZIP、JSON",
             ),
         ):
             with self.subTest(values=values):
@@ -1050,9 +1117,9 @@ class GenerateTests(unittest.TestCase):
                 reply = overview.generate(payload, planner, self.settings)
                 text = reply["sentences"][0]["text"]
                 self.assertTrue(text.endswith(f"，{formats}）。"), text)
-                [(_, query, _, _)] = planner.calls
-                self.assertEqual("水質", query["request"])
-                self.assertNotIn("只要", str(query))
+                calls += planner.calls
+        first, follow_up = calls
+        self.assertEqual(first, follow_up)
 
     def test_no_known_format_and_no_file_year_is_cut(self):
         labels = [f"格式{number}" for number in range(20)]

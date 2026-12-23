@@ -85,6 +85,9 @@ _ENGLISH = {
     "which": ", which ",
     "doubt": ", but it doesn’t seem to fit your request exactly.",
     "it": " It ",
+    "partly": "This may only partly match your request: ",
+    "all_partly": "These may only partly match your request: ",
+    "also": "Also related: ",
     "end": ".",
 }
 _CHINESE = {
@@ -95,6 +98,9 @@ _CHINESE = {
     "which": "，",
     "doubt": "，但看起來不完全符合你的需求。",
     "it": "這筆資料",
+    "partly": "這筆資料可能只符合部分需求：",
+    "all_partly": "以下資料可能只符合部分需求：",
+    "also": "另外可參考：",
     "end": "。",
 }
 
@@ -130,7 +136,13 @@ def _normal(text):
 
 
 def checked_sentences(
-    drafts, datasets, request, *, english, confirmed_sources=None
+    drafts,
+    datasets,
+    request,
+    *,
+    english,
+    follow_up=None,
+    confirmed_sources=None,
 ):
     """Compose the shown sentences from the model's drafts.
 
@@ -138,13 +150,16 @@ def checked_sentences(
 
     :param drafts: the model's list of described datasets, best first.
     :param datasets: the catalog facts of the datasets, in source order.
-    :param request: the person's request. Its names and formats may be shown.
+    :param request: the subject of the request. A sentence may use its names.
+    :param follow_up: the words of a follow-up about that subject. The
+        formats and years in them come first among the catalog facts.
     :param confirmed_sources: the datasets that meet all applied conditions,
-        or None when there were no conditions. They come first, and one of
-        them must be shown.
-    :return: at most three ``{"text", "sources"}`` sentences. When the model
-        found no match, one that describes the closest dataset. A match
-        without an explanation is named with its catalog facts.
+        or None when there were no conditions. They are chosen first, and one
+        of them must be shown.
+    :return: at most three ``{"text", "sources"}`` sentences, full matches
+        first. When the model found no match, one that describes the closest
+        dataset. A match without an explanation is named with its catalog
+        facts.
     """
     checked = []
     used = set()
@@ -157,21 +172,36 @@ def checked_sentences(
             )
         checked.append((draft, reason))
     shown, closest = _select(checked, confirmed_sources)
+    shown.sort(key=lambda item: item[0]["match"] != "yes")
     _record_verdicts(checked, shown)
+    leads = _leads([draft["match"] for draft, _ in shown])
     return [
         {
             "text": sentence(
                 datasets[draft["source"] - 1],
                 None if reason else draft["contains"],
-                request,
+                f"{follow_up or ''} {request}",
                 english=english,
+                lead=lead,
                 closest=closest,
                 fits=draft["match"] != "no",
             ),
             "sources": [draft["source"]],
         }
-        for draft, reason in shown
+        for (draft, reason), lead in zip(shown, leads)
     ]
+
+
+def _leads(matches):
+    """Name the lead of each sentence: one, before the first partial match.
+
+    The model's "partly" is sometimes too careful, so the lead says "may".
+    """
+    leads = [""] * len(matches)
+    if count := matches.count("partly"):
+        some = "all_partly" if count > 1 else "partly"
+        leads[matches.index("partly")] = "also" if "yes" in matches else some
+    return leads
 
 
 def _select(checked, confirmed_sources):
@@ -372,11 +402,20 @@ def _record_verdicts(checked, shown):
 
 
 def sentence(
-    dataset, explanation, request, *, english, closest=False, fits=True
+    dataset,
+    explanation,
+    request,
+    *,
+    english,
+    lead="",
+    closest=False,
+    fits=True,
 ):
     """Compose one shown sentence.
 
     :param explanation: the model's words, or None to name the dataset only.
+    :param request: what the person wrote. The facts it names come first.
+    :param lead: the key of the text that the sentence starts with.
     :param closest: whether to call the dataset the closest match.
     :param fits: False if the closest dataset does not seem to fit. The
         sentence says so about this dataset only, never about the others.
@@ -390,6 +429,7 @@ def sentence(
         start = words["closest"] + start
         link = words["which"] if fits else words["doubt"] + words["it"]
         end = end if fits or text else words["doubt"]
+    start = (words[lead] if lead else "") + start
     start = start[0].upper() + start[1:] + (text and link + text)
     facts = _facts(dataset, request, english)
     # The API limits a sentence. The last facts are the least useful.
@@ -458,13 +498,13 @@ def _facts(dataset, request, english):
         facts.append(
             f"file names say {listed}" if english else f"檔名標示 {listed} 年"
         )
-    asked = set(map(canonical_format, re.findall(r"[A-Za-z0-9]+", request)))
+    named = list(map(canonical_format, re.findall(r"[A-Za-z0-9]+", request)))
     # A label can be any text of the publisher. Only known formats are shown.
     known = dict.fromkeys(
         filter(None, map(canonical_format, dataset["formats"]))
     )
-    # The formats that the person named come first.
-    formats = sorted(known, key=lambda name: name not in asked)[:MAX_FORMATS]
+    # The formats that the person named come first, in the person's order.
+    formats = sorted(known, key=[*named, *known].index)[:MAX_FORMATS]
     return facts + ([separator.join(formats)] if formats else [])
 
 

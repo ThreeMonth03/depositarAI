@@ -776,6 +776,13 @@ check uses `submitted_query` when available and falls back to `query`.
 - Entries that match come before entries that match partly, and entries with
   another subject are left out. Entries with the same verdict keep the order
   of the search results.
+- One lead stands before the first partial match, because the title and the
+  facts look the same for both. After a full match it is “另外可參考：” or
+  “Also related: ”. Without one it is “這筆資料可能只符合部分需求：” or “This
+  may only partly match your request: ”, or with several datasets
+  “以下資料可能只符合部分需求：” or “These may only partly match your request:
+  ”. The model sometimes calls a fitting dataset a partial match, so the
+  lead says “may”.
 - If no entry matches, or none of the matches meets the applied conditions,
   the text describes only the closest dataset. If the verdict of that entry
   is `no`, the text adds that this dataset does not seem to fit: “The closest
@@ -784,8 +791,8 @@ check uses `submitted_query` when available and falls back to `query`.
   “最接近的是〈title〉，但看起來不完全符合你的需求。這筆資料explanation
   （period，format）。” A missing or unknown verdict adds nothing. The text
   never says that no result matches, because the model can overlook a match.
-- If conditions were applied, datasets that meet all of them come first, and
-  the overview is empty if the reply has no entry for any of them.
+- If conditions were applied, the entries for datasets that meet all of them
+  are chosen before the others, and the overview is empty if there is none.
 - Response `status` is `ok` with at least one sentence in `sentences`,
   `none` when no sentence passes (HTTP 200), or `unavailable` on model
   failure, timeout, or missing requested datasets (HTTP 503).

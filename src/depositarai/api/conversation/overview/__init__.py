@@ -167,13 +167,12 @@ def generate(payload, planner=None, settings=None):
         return worker_reply("unavailable", timing)
 
     tick = time.perf_counter()
-    # The formats and years that a follow-up names come first in the text.
-    words = f"{request.query} {request.submitted_query or ''}"
     sentences = checked_sentences(
         _draft(result),
         datasets,
-        words,
+        request.query,
         english=english,
+        follow_up=request.submitted_query,
         confirmed_sources=request.confirmed_sources,
     )
     require_eligible(request.dataset_ids, settings)
