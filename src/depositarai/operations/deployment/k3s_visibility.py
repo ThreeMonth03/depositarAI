@@ -159,7 +159,9 @@ def run(config, command, dataset_id=None):
     if command != CHECK:
         withdrawals.validate_dataset_id(dataset_id)
     with private_io.locked_directory(Path(config["root"])) as fd:
-        cluster = k3s_refresh.Cluster(config, time.monotonic() + 165)
+        cluster = k3s_refresh.Cluster(
+            config, time.monotonic() + withdrawals.CHECK_SECONDS + 45
+        )
         active, name = routed_inputs(cluster, config, fd)
         configmap = cluster.get("configmap", name)
         previous = eligibility.parse(

@@ -22,9 +22,10 @@ from depositarai.serialization import compact_json as canonical
 
 ENDPOINT = "https://data.depositar.io/api/3/action/package_search"
 MAX_PAGE_BYTES = 8 * 1024**2
-PAGE_ROWS = 100
-REQUEST_TIMEOUT_SECONDS = 30
-REQUEST_INTERVAL_SECONDS = 0.5
+PAGE_ROWS = 500
+REQUEST_TIMEOUT_SECONDS = 60
+# The Crawl-delay in the robots.txt of the site.
+REQUEST_INTERVAL_SECONDS = 10
 MAX_DISPUTED_IDS = 10
 PROFILE_SOURCE_FIELDS = (
     "id",

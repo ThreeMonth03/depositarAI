@@ -163,7 +163,7 @@ class LoopbackTransportTests(unittest.TestCase):
             patch.object(sync.time, "sleep"),
             self.assertRaises(source.MetadataSourceError) as caught,
         ):
-            sync._Download(time.monotonic() + 5, retry=True).acquire(None)
+            sync._Download(time.monotonic() + 60, retry=True).acquire(None)
         self.assertEqual("source_connection_failed", caught.exception.code)
         self.assertEqual(3, len(requests))
         self.assertEqual(1, len(set(requests)))
@@ -277,7 +277,7 @@ class FetchPageTests(unittest.TestCase):
         )
 
     def test_request_deadline_uses_initial_remaining_time_and_cap(self):
-        for initial, expected in ((4, 10), (-50, -20)):
+        for initial, expected in ((4, 10), (-80, -20)):
             with self.subTest(initial=initial):
                 self.fetch(self.response(), ticks=[initial] * 3)
                 self.assertEqual(expected, self.read.call_args.args[1])
@@ -566,7 +566,7 @@ class CollectTests(unittest.TestCase):
             return source.collect(fetch, 10, rows=rows)
 
     def test_invalid_rows_refuse_before_fetch(self):
-        for rows in (True, False, 0, 101, "1", None):
+        for rows in (True, False, 0, 501, "1", None):
             with self.subTest(rows=rows):
                 with self.assertRaisesRegex(
                     source.MetadataSourceError, "^page size exceeds its cap$"
@@ -821,8 +821,8 @@ class CollectTests(unittest.TestCase):
 class StabilityTests(unittest.TestCase):
     def setUp(self):
         self.first = dataset()
-        self.page = keyset_page([self.first], None, 100)
-        self.empty = keyset_page([], None, 100)
+        self.page = keyset_page([self.first], None, source.PAGE_ROWS)
+        self.empty = keyset_page([], None, source.PAGE_ROWS)
 
     def stable(self, pages):
         pages = iter(pages)
@@ -843,9 +843,9 @@ class StabilityTests(unittest.TestCase):
         first = [self.first, dataset(2, unindexed=large_field)]
         second = [self.first, dataset(3, unindexed=large_field)]
         pages = [
-            keyset_page(first, None, 100),
+            keyset_page(first, None, source.PAGE_ROWS),
             self.empty,
-            keyset_page(second, None, 100),
+            keyset_page(second, None, source.PAGE_ROWS),
             self.empty,
         ]
         with (
@@ -867,27 +867,27 @@ class StabilityTests(unittest.TestCase):
         )
 
     def test_two_complete_scans_accept_alternating_counts(self):
-        first = [dataset(index) for index in range(1, 102)]
+        first = [dataset(index) for index in range(1, 502)]
         second = [dict(item) for item in first]
-        cursors = [None, first[99]["id"], first[-1]["id"]]
+        cursors = [None, first[499]["id"], first[-1]["id"]]
         pages = []
         for items in (first, second):
             for cursor in cursors:
-                page = keyset_page(items, cursor, 100)
+                page = keyset_page(items, cursor, source.PAGE_ROWS)
                 if page["results"]:
                     page["count"] += len(pages) % 2
                 pages.append(page)
         records, checks = self.stable(pages)
-        self.assertEqual(101, len(records))
+        self.assertEqual(501, len(records))
         for expected, actual in zip(first, records):
             self.assertIs(expected, actual)
         self.assertEqual(
-            [(cursor, 100, 10) for cursor in cursors] * 2, self.calls
+            [(cursor, 500, 10) for cursor in cursors] * 2, self.calls
         )
         self.assertEqual(
             [
                 {
-                    "scanned_count": 101,
+                    "scanned_count": 501,
                     "min_delta": 0,
                     "max_delta": 1,
                     "tolerance": 5,
@@ -937,7 +937,7 @@ class StabilityTests(unittest.TestCase):
             self.stable([self.page, self.empty, changed, self.empty])
         self.assertEqual("source_content_changed", caught.exception.code)
         self.assertEqual(
-            [(None, 100, 10), (self.first["id"], 100, 10)] * 2, self.calls
+            [(None, 500, 10), (self.first["id"], 500, 10)] * 2, self.calls
         )
 
     def test_same_count_with_different_ids_rejects_after_both_scans(self):
@@ -988,11 +988,11 @@ class StabilityTests(unittest.TestCase):
             patch.object(source.time, "sleep", side_effect=sleep),
             patch.object(source, "fetch_page", side_effect=fetch) as transport,
         ):
-            records, _ = source.stable_download(10)
+            records, _ = source.stable_download(40)
         self.assertEqual([self.first], records)
-        self.assertEqual([0, 0.5625, 1.125, 1.6875], started)
+        self.assertEqual([0, 10.0625, 20.125, 30.1875], started)
         self.assertEqual(
-            [(None, 100, 10), (self.first["id"], 100, 10)] * 2,
+            [(None, 500, 40), (self.first["id"], 500, 40)] * 2,
             [call.args for call in transport.call_args_list],
         )
 
@@ -1001,7 +1001,7 @@ class StabilityTests(unittest.TestCase):
         pages = [
             self.page,
             self.empty,
-            keyset_page([self.first, disputed], None, 100),
+            keyset_page([self.first, disputed], None, source.PAGE_ROWS),
             self.empty,
         ]
         fetch_package = Mock(return_value=disputed)
@@ -1032,9 +1032,9 @@ class StabilityTests(unittest.TestCase):
             ) as fetch,
             self.assertRaises(source.MetadataSourceError) as caught,
         ):
-            source.stable_download(0.5)
+            source.stable_download(10)
         self.assertEqual("timeout", caught.exception.code)
-        fetch.assert_called_once_with(None, 100, 0.5)
+        fetch.assert_called_once_with(None, 500, 10)
         sleep.assert_not_called()
 
     def test_observation_times_both_scans_without_copying_records(self):

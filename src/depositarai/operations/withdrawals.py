@@ -15,9 +15,11 @@ import math
 import time
 
 from depositarai import eligibility
-from depositarai.operations.metadata_sync import visibility
+from depositarai.operations.metadata_sync import source, visibility
 
-CHECK_SECONDS = 120
+# Room for every confirmation and the pause before it. A check that starts at
+# 19:05 UTC still ends before the refresh starts at 19:30.
+CHECK_SECONDS = 1200
 # Confirmation requests per check, shared by new and restoring datasets.
 MAX_CONFIRMATIONS = 100
 # More missing names than this looks like an upstream fault, not
@@ -101,11 +103,16 @@ def plan_visibility(catalog, previous, *, names, state, now, deadline):
         plan.update(anomaly=True, unknown=len(missing) + len(automatic))
         return plan
     budget = MAX_CONFIRMATIONS
+    pause = source.REQUEST_INTERVAL_SECONDS
+    # Only ask if a slow answer still fits. An answer that the end of the
+    # check cut off would discard the earlier ones.
+    last_start = deadline - pause - visibility.REQUEST_SECONDS
     for key in missing + automatic:
-        if budget <= 0 or time.monotonic() >= deadline:
+        if budget <= 0 or time.monotonic() >= last_start:
             plan["unknown"] += 1
             continue
         budget -= 1
+        time.sleep(pause)
         answer = state(key, deadline)
         if key in previous.datasets:
             if answer == visibility.PUBLIC:
