@@ -8,7 +8,7 @@
     "build": "node node_modules/typescript-native/bin/tsc --noEmit && vite build",
     "format:check": "prettier --check src tests acceptance *.json index.html \"{.,..}/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}\" \"../{deploy,scripts,tests}/**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}\"",
     "test": "playwright test",
-    "lint": "npm run lint:eslint && knip --include exports,types",
+    "lint": "npm run lint:eslint && knip",
     "lint:eslint": "eslint --max-warnings 0 . ..",
     "test:lint": "node --test lint-gates.test.js",
     "test:typecheck": "tsc --project tsconfig.test.json"
@@ -23,6 +23,7 @@
     "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.0",
+    "@types/geojson": "7946.0.16",
     "@types/leaflet": "1.9.23",
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
