@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import struct
 from collections.abc import Mapping
@@ -14,7 +13,7 @@ from typing import (
     Optional,
 )
 
-from search.serialization import strict_json
+from search.serialization import compact_json, strict_json
 
 from .errors import BundleError, ProtocolError
 from .policy import SHA256_RE
@@ -142,13 +141,7 @@ def _strict_json(raw: bytes) -> Any:
 
 def _canonical_json(value: Any) -> bytes:
     try:
-        return json.dumps(
-            value,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        return compact_json(value)
     except (TypeError, ValueError, RecursionError):
         raise ProtocolError("cannot encode a bounded request") from None
 

@@ -10,25 +10,18 @@ from typing import (
     Tuple,
 )
 
-from search.serialization import unique_object
+from search.serialization import compact_json, unique_object
 
 from . import policy
 
 
 def canonical_json(value: Any) -> bytes:
     try:
-        text = json.dumps(
-            value,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-    except (TypeError, ValueError, UnicodeError) as exc:
+        return compact_json(value)
+    except (TypeError, ValueError) as exc:
         raise policy.BundleError(
             "value cannot be encoded as canonical JSON"
         ) from exc
-    return text.encode("utf-8")
 
 
 def sha256_bytes(value: bytes) -> str:

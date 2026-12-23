@@ -1,8 +1,44 @@
-"""Wire decoding has one strict implementation, independent of API settings."""
+"""Wire JSON has one strict reader and one canonical form, independent of API
+settings."""
 
 import unittest
 
-from search.serialization import strict_json
+from search import scope
+from search.catalog import codec as catalog_codec
+from search.catalog.build import codec as build_codec
+from search.catalog.build.policy import BundleError
+from search.catalog.errors import ProtocolError
+from search.serialization import canonical_json, compact_json, strict_json
+
+
+class CanonicalJSONTests(unittest.TestCase):
+    def test_form_behind_stored_digests_never_changes(self):
+        for value, expected in (
+            (
+                {"主題": "水", "a": [1, 2.50, None]},
+                '{"a":[1,2.5,null],"主題":"水"}',
+            ),
+            ({"b": {"d": True, "c": "é"}}, '{"b":{"c":"é","d":true}}'),
+            ('"\\\n\u2028</', '"\\"\\\\\\n\u2028</"'),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(expected.encode(), compact_json(value))
+                self.assertEqual(
+                    expected.encode() + b"\n", canonical_json(value)
+                )
+
+    def test_callers_report_a_value_without_json_form_as_their_own_error(self):
+        for encode, error in (
+            (scope._canonical_json, scope.OllamaInputError),
+            (catalog_codec._canonical_json, ProtocolError),
+            (build_codec.canonical_json, BundleError),
+        ):
+            for value in (float("nan"), float("inf"), "\ud800", {1, 2}):
+                with (
+                    self.subTest(encode=encode, value=value),
+                    self.assertRaises(error),
+                ):
+                    encode(value)
 
 
 class StrictJSONTests(unittest.TestCase):

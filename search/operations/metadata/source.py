@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import http.client
-import json
 import math
 import socket
 import ssl
@@ -19,6 +18,7 @@ from search.catalog import metadata
 from search.catalog.build import policy
 from search.catalog.build.codec import strict_json
 from search.operations.shared.bounded_http import AbortableConnection
+from search.serialization import compact_json as canonical
 
 ENDPOINT = "https://data.depositar.io/api/3/action/package_search"
 MAX_PAGE_BYTES = 8 * 1024**2
@@ -66,16 +66,6 @@ def operator_time():
             "invalid operator timestamp", code="clock_invalid"
         )
     return value
-
-
-def canonical(value):
-    return json.dumps(
-        value,
-        sort_keys=True,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode("utf-8")
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

@@ -3,7 +3,6 @@ their unchanged query/expectation data.
 """
 
 import hashlib
-import json
 import re
 from typing import Any
 
@@ -11,6 +10,7 @@ from search.api.retrieval.metadata import bounded_text
 from search.catalog.policy import CATALOG_FIELDS
 from search.planning.conditions import validate_conditions
 from search.planning.contract import checked_query
+from search.serialization import compact_json
 
 OUTCOMES = {
     "ok": {"none"},
@@ -229,10 +229,7 @@ def validate_cases(
 def plan_digest(plan: dict[str, Any]) -> str:
     """Bind expectations and query order independently of JSON whitespace."""
     validate_cases(plan)
-    raw = json.dumps(
-        plan, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    )
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return hashlib.sha256(compact_json(plan)).hexdigest()
 
 
 def bind_plan(capture, plan):

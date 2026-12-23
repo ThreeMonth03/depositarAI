@@ -8,18 +8,20 @@ It reads no configuration and performs no IO.
 import json
 
 
-def canonical_json(value):
-    """Encode the canonical UTF-8 representation used for digests."""
-    return (
-        json.dumps(
-            value,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
-        )
-        + "\n"
+def compact_json(value):
+    """Encode the canonical UTF-8 representation, without a line break."""
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
     ).encode("utf-8")
+
+
+def canonical_json(value):
+    """Encode the canonical line that private records and digests use."""
+    return compact_json(value) + b"\n"
 
 
 def unique_object(pairs):
