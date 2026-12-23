@@ -60,8 +60,6 @@ name = "pytest-warnings"
 path = "pyproject.toml"
 kind = "temporary risk acceptance"
 issue = 913
-[source.reviews]
-'ignore:^This process \(pid=[0-9]+\) is multi-threaded, use of fork\(\) may lead to deadlocks in the child\.$:DeprecationWarning:^depositarai\.operations\.model_integrity$' = { owner = "ThreeMonth03", reviewed = "2026-12-18", expires = "2027-01-15", reason = "The model worker inherits callbacks and pinned lock descriptors. Keep bounded cleanup for blocked storage while moving these operations to a fresh worker process." }
 
 [[source]]
 name = "import-linter"
