@@ -96,6 +96,9 @@ options such as HEIC, KML, and WAV. A catalog resource declared as `image/heic`
 matches HEIC. Conversational search also recognizes TIF, Excel, Word,
 and Shapefile.
 
+A message can lift one of these three filters by its name, such as "any data
+type" or "clear the publisher filter".
+
 Cards can retain a dataset with an unconfirmed condition. For example, when
 resource metadata and filenames provide no usable format, the site cannot
 confirm a format exclusion. It can also flag time when coverage dates are
@@ -218,11 +221,12 @@ name or draw an area on the map.
 
 A location exclusion such as "exclude Taipei City" appears under **Not
 applied**. The site searches the rest of the topic without the excluded
-place name, and the results may still include that location. Requests that
-state a dataset language or a soft preference in conversation also appear
-under **Not applied**. Use the **Language** filter in the toolbar to filter
-by dataset language. The × beside a notice dismisses it while keeping the
-search and results. Resource format labels show what the dataset lists.
+place name, and the results may still include that location. A soft
+preference also appears under **Not applied**. A message can set the
+**Language** filter to Chinese or English, as in "datasets in English" or
+"英文資料". For another language, use the toolbar. The × beside a notice
+dismisses it while keeping the search and results. Resource format labels show
+what the dataset lists.
 
 Cards show **CSV field preview** or a file excerpt with a source link when
 the active catalog indexes a resource profile. The CSV extraction uses the

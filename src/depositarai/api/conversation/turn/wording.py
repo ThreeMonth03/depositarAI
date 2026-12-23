@@ -4,6 +4,8 @@ import re
 from collections.abc import Iterator
 from typing import Literal
 
+from depositarai.catalog.choices import CHOICES, CatalogField
+
 from ..calendar_masking import DATE_CLAUSE, without_titles
 from ..calendar_ranges import (
     _MONTH_WORD,
@@ -252,9 +254,14 @@ _EVERY = (
 # 限制都取消 lifts every limit, but 格式限制都取消 lifts only one.
 _EACH = rf"(?:{_LIMIT}\s*(?:全部|全都|都)|\bno\s+{_LIMIT})"
 LimitField = Literal[
-    "time", "formats", "extensions", "place", "language", "all"
+    "time", "formats", "extensions", "place", CatalogField, "all"
 ]
 _NAMES: dict[LimitField, str] = {
+    **{
+        choice.name: rf"(?:{re.escape(choice.label.zh)}"
+        rf"|(?<!\w){re.escape(choice.label.en)}s?(?!\w))"
+        for choice in CHOICES
+    },
     "time": rf"(?:{_TIME_SCOPE}|什[麼么][時时][候间間]|哪一?年"
     r"|\b(?:periods?|anytime)\b)",
     "formats": _FORMAT_SCOPE,

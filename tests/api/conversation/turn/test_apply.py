@@ -17,6 +17,7 @@ from depositarai.api.conversation.turn.roles import (
     allowed_roles,
 )
 from depositarai.api.conversation.wire_types import SearchState
+from depositarai.catalog.choices import CATALOG_FIELDS
 from depositarai.planning.predicates import date_bounds
 
 YILAN = "10002"
@@ -54,7 +55,7 @@ def conditions(state):
         short["time"] = f"{state.time.start}/{state.time.end}"
     if state.unapplied_time:
         short["lunar"] = state.unapplied_time.text
-    for field in ("formats", "extensions", "language"):
+    for field in ("formats", "extensions", *CATALOG_FIELDS):
         if group := getattr(state, field):
             joiner = "&" if group.mode == "all" else "|"
             short[field] = joiner.join(group.include) + "".join(
@@ -655,6 +656,11 @@ OTHERS = {
         Mention("language", "日文資料"),
         Mention("language", "不限語言", cue="any"),
     ),
+    "publisher": (Mention("publisher", "不限發布者", cue="any"),),
+    "data_type": (
+        Mention("data_type", "any data type", cue="any"),
+        Mention("data_type", "資料類型不變", cue="keep"),
+    ),
     "other": (
         Mention("other", "最新", cue="latest"),
         Mention("other", "環保署發布"),
@@ -710,7 +716,7 @@ def groups(values):
 
 
 STATES = st.builds(
-    lambda topic, time, lunar, formats, extensions, place: (
+    lambda topic, time, lunar, formats, extensions, place, chosen: (
         SearchState.model_validate(
             {
                 "topic": topic or "",
@@ -720,6 +726,7 @@ STATES = st.builds(
                 "formats": formats,
                 "extensions": extensions,
                 "place": place,
+                **chosen,
             }
         )
     ),
@@ -737,6 +744,16 @@ STATES = st.builds(
     groups(("gpx", "kmz", "zip")),
     st.sampled_from(
         (None, f"prefer:{YILAN}", f"county:{HUALIEN}", "region:南部")
+    ),
+    st.sampled_from(
+        (
+            {},
+            {"publisher": {"include": ["北岸台"]}},
+            {
+                "data_type": {"exclude": ["image"]},
+                "language": {"include": ["eng"]},
+            },
+        )
     ),
 ) | st.just(SearchState())
 ANY_ROLE = st.sampled_from(
@@ -792,14 +809,12 @@ def ends_match(state, mention, sides):
 
 def limit_lifted(state, mention, others):
     """Only what the other placed mentions set or keep may remain."""
-    everything = {"time", "formats", "extensions", "language", "place"}
+    everything = {"time", "formats", "extensions", "place", *CATALOG_FIELDS}
     fields = everything if mention.field == "all" else {mention.field}
     fields = fields - {other.field for other in others}
     left = [getattr(state, field) for field in fields]
     if "time" in fields:
         left.append(state.unapplied_time)
-    if mention.field == "all":
-        left += [state.publisher, state.data_type]
     return not any(left)
 
 
@@ -828,7 +843,7 @@ def check_kept(applied, slots, number, before):
         if applied.placed[n] == "state" and mention.cue != "keep"
     }
     field = slots[number].field
-    fields = {"time", "formats", "extensions", "language", "place"}
+    fields = {"time", "formats", "extensions", "place", *CATALOG_FIELDS}
     for name in (fields if field == "all" else {field}) - edited:
         assert held(applied.state, name) == held(before, name)
 
@@ -976,7 +991,7 @@ def test_state_follows_from_the_placed_mentions_alone(turn):
     state, mentions, roles, topic, kind = turn
     applied = apply_roles(state, mentions, roles, topic, kind)
     kept = {n: r for n, r in roles.items() if applied.placed[n] != "notice"}
-    fields = {"time", "formats", "extensions", "language", "place"}
+    fields = {"time", "formats", "extensions", "place", *CATALOG_FIELDS}
     assert (
         apply_roles(state, mentions, kept, topic, kind).state == applied.state
     )

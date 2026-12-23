@@ -504,6 +504,7 @@ def test_reads_programs_that_name_a_file_format(query, name, values):
         ("請不要把格式限制拿掉", "formats"),
         ("不清除年份條件", "time"),
         ("don't remove the format filter", "formats"),
+        ("不可以取消發布者限制", "publisher"),
     ],
 )
 def test_a_negated_waiver_keeps_the_limit(query, field):
@@ -518,6 +519,7 @@ def test_a_negated_waiver_keeps_the_limit(query, field):
         ("改查水獺，沿用原本的年份", ["time"]),
         ("改查水獺，年份和格式維持不變", ["formats", "time"]),
         ("改查水獺，同一個地區", ["place"]),
+        ("改查水獺，資料類型不變", ["data_type"]),
         ("主題換成水獺，其他不變", ["all"]),
         ("水獺，跟之前一樣", ["all"]),
         ("same years, but otters", ["time"]),
@@ -799,7 +801,6 @@ def test_reading_a_repeated_word_takes_linear_time(phrase):
             "data published by the Forestry Bureau",
             ["published by the Forestry Bureau"],
         ),
-        ("clear the publisher filter", ["clear the publisher filter"]),
         ("speed limit signs", []),
         ("土地使用限制", []),
     ],
@@ -1038,8 +1039,16 @@ def test_reads_places_with_every_possible_area(query, expected):
         ("取消所有條件", [("all", "取消所有條件")]),
         ("clear all filters", [("all", "clear all filters")]),
         ("clear all date filters", [("time", "clear all date filters")]),
+        (
+            "clear the publisher filter",
+            [("publisher", "clear the publisher filter")],
+        ),
+        ("any data type is fine", [("data_type", "any data type is fine")]),
+        ("不限資料類型", [("data_type", "不限資料類型")]),
         # These name a subject.
         ("any time series data", []),
+        ("資料類型轉換", []),
+        ("book publishers", []),
         ("《不限時間》", []),
         # The reply does not say which limit it lifts.
         ("隨便", []),

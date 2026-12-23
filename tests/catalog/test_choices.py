@@ -1,6 +1,7 @@
 """Check that every reader follows the table of the declared choices."""
 
 import importlib
+import json
 import sys
 from typing import get_args
 from unittest import mock
@@ -36,7 +37,7 @@ def invented():
         table = importlib.import_module("depositarai.catalog.choices")
         sensor = table.Choice(
             "sensor",
-            table.Text("感測器", "Sensor"),
+            table.Text("感測器(遙測)", "Sensor (remote)"),
             "sensor",
             derived="guessed_sensor",
             unknown_if_missing=True,
@@ -75,6 +76,25 @@ def test_one_more_choice_filters_without_a_new_index(invented):
 
     assert left_out(include=["radar"]) == {"other"}
     assert left_out(exclude=["radar"]) == {"declared", "derived"}
+
+
+@pytest.mark.parametrize(
+    "phrase", ["不限感測器(遙測)", "any sensor (remote) is fine"]
+)
+def test_one_more_choice_reaches_the_planner(invented, phrase):
+    read = invented("depositarai.api.conversation.turn.mentions").read_mentions
+    ask = invented("depositarai.api.conversation.turn.ask")
+    wire = invented("depositarai.api.conversation.wire_types")
+    state = wire.SearchState(topic="帆船", sensor={"include": ["radar"]})
+    found = read(phrase)
+    message = json.loads(ask.turn_message(phrase, state, found, {}))
+    assert message["search"] == {
+        "subject": "帆船",
+        "dataset sensor (remote)": "radar",
+    }
+    assert message["conditions"] == {
+        "1": {"field": "dataset sensor (remote)", "phrase": phrase}
+    }
 
 
 def test_a_derived_value_only_fills_a_gap():
