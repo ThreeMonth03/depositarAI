@@ -16,8 +16,11 @@ from ..shared.schemas import StrictModel
 from ..shared.stages import measure_model_call
 
 OPERATION = "conversation_second_opinion"
-# One word of output. A refusal does not wait long for a busy model.
+# A refusal does not wait long for a busy model.
 SECOND_OPINION_TIMEOUT_S = 10
+# An answer needs about ten. The timeout does not stop the model, so one that
+# never ends would keep it from everybody else.
+MAX_TOKENS = 32
 
 PROMPT = """\
 You read one message sent to a search engine for public datasets. Another
@@ -99,6 +102,7 @@ def generate(payload, planner=None):
         Opinion.model_json_schema(),
         think="low",
         constrain_final=True,
+        max_tokens=MAX_TOKENS,
     )
     if result["status"] != "ok":
         raise NoOpinionError("incomplete second opinion")
@@ -106,8 +110,8 @@ def generate(payload, planner=None):
     return Opinion.model_validate(reply).model_dump()
 
 
-async def asks_for_data(request, call) -> bool:
-    """Whether the planner model reads a refused message as a search.
+async def asks_for(request, call) -> str:
+    """Return what the planner model thinks that a message asks for.
 
     :raises ValueError: when the reply has another shape.
     """
@@ -117,4 +121,4 @@ async def asks_for_data(request, call) -> bool:
     reply = await call(
         OPERATION, message.model_dump(), SECOND_OPINION_TIMEOUT_S
     )
-    return Opinion.model_validate(reply).asks_for == "data"
+    return Opinion.model_validate(reply).asks_for

@@ -24,13 +24,17 @@ Conversation API 與網站 BFF 將每筆事件寫成一行 UTF-8 JSON 到 stdout
 
 | `event` | 專屬欄位 |
 | --- | --- |
-| `turn` | `input_kind`（`text` 或 `condition_edit`）、`question_analysis`、設定啟用時的 `question_raw`、`scope_outcome`、`scope_override`、`plan_action`、`plan_reason`、`status`、`reason`、`http_status`、`applied_conditions`、`dataset_ids`、`relevant_count`、`timing_ms`、`duration_ms`、`turn_version` |
+| `turn` | `input_kind`（`text` 或 `condition_edit`）、`question_analysis`、設定啟用時的 `question_raw`、`scope_verdict`、`second_opinion`、`scope_outcome`、`scope_override`、`plan_action`、`plan_reason`、`status`、`reason`、`http_status`、`applied_conditions`、`dataset_ids`、`relevant_count`、`timing_ms`、`duration_ms`、`turn_version` |
 | `result_click` | `turn_version`、`action`（`result_click`）、`dataset_id` 和 `rank` |
 | `feedback` | `turn_version`、`action`（`helpful`、`not_helpful` 或 `not_relevant`）、`dataset_id` 和 `rank`（回答回饋為 `null`）、替換回饋時的 `previous_action` |
 | `app_event_drops` | 自程序啟動累計的 `app_events_dropped_total`、`queue_drops_total`、`write_failures_total` |
 
 `scope_outcome` 記錄完成的搜尋（`search`）、資料集說明回答（`catalog_metadata`）
 或範圍拒絕（`out_of_scope` 或 `unsafe`）。沒有可判定結果時為 `null`。
+`scope_verdict` 是範圍判定的第一次結果（`search`、`out_of_scope` 或 `unsafe`）。
+要婉拒時，`second_opinion` 記錄規劃模型的判斷（`nothing`、`forbidden` 或 `data`），
+`failed` 表示沒有可用的回答。這兩欄只有 `source=api` 的紀錄才有值，沒有詢問時為
+`null`。`second_opinion` 為 `data` 而 `status` 為 `ok`，表示原本的婉拒改成了搜尋。
 回答未使用規劃時，`plan_action` 和 `plan_reason` 為 `null`。
 結構化條件操作的提問欄位為 `null`。`applied_conditions` 的文字值也經過遮蔽。
 `dataset_ids` 依回傳順序排列，互動的 `rank` 從 1 起算。

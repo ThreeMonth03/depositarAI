@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from itertools import product
 from typing import ClassVar
 from unittest.mock import Mock, patch
 
@@ -16,6 +17,7 @@ from search.api.shared.stages import (
     STAGE_TRACE_HEADER,
     capture_stages,
 )
+from search.http.app_events import AppEventSink
 from tests.support.conversation_http import CLOCK, ConversationHTTPCase
 from tests.support.dataset_fixtures import (
     KEY,
@@ -110,8 +112,40 @@ class SecondOpinionTests(ConversationHTTPCase):
                             {"asks_for": asks_for},
                             state=state,
                         )
-                        self.assert_refused(value, reason, state)
+                        # Only what is merely off topic can be searched
+                        # anyway.
+                        forbidden = asks_for == "forbidden"
+                        self.assert_refused(
+                            value, "unsafe" if forbidden else reason, state
+                        )
                         self.assertEqual(REFUSAL_CALLS, self.operations())
+
+    def test_only_the_two_answers_decide_what_is_refused(self):
+        """Fix each decision, also for a message that is only a condition."""
+        self.backend.plan = {**PLAN, "topic": "潮位"}
+        edit = "只要 CSV", {"topic": "潮位"}
+        messages = ("潮位", {}), ("潮位", {"topic": "地震"}), edit
+        for decision, asks_for, message in product(
+            ("search", "out_of_scope", "unsafe"),
+            ("nothing", "forbidden", "data", "maybe"),
+            messages,
+        ):
+            query, state = message
+            # An off-topic edit goes on without the question.
+            searched = (
+                decision == "search"
+                or asks_for == "data"
+                or (decision == "out_of_scope" and message == edit)
+            )
+            with self.subTest(
+                decision=decision, asks_for=asks_for, message=message
+            ):
+                value = self.refused_turn(
+                    decision, query, {"asks_for": asks_for}, state=state
+                )
+                self.assertEqual(
+                    "ok" if searched else "rejected", value["status"]
+                )
 
     def test_without_a_usable_opinion_the_refusal_stays(self):
         query = "罕見疾病通報數"
@@ -258,6 +292,36 @@ class SecondOpinionTests(ConversationHTTPCase):
                 self.assertEqual(status, stages.status["Check"])
                 self.assertIn(second_opinion.OPERATION, response["timing_ms"])
 
+    def test_the_event_log_tells_who_judged_and_how(self):
+        self.backend.plan = {**PLAN, "topic": "地震"}
+        for decision, opinion, expected in (
+            ("search", DATA, ("search", None, "search")),
+            ("unsafe", DATA, ("unsafe", "data", "search")),
+            (
+                "out_of_scope",
+                {"asks_for": "nothing"},
+                ("out_of_scope", "nothing", "out_of_scope"),
+            ),
+            (
+                "out_of_scope",
+                {"asks_for": "forbidden"},
+                ("out_of_scope", "forbidden", "unsafe"),
+            ),
+            ("unsafe", {}, ("unsafe", "failed", "unsafe")),
+        ):
+            with self.subTest(decision=decision, opinion=opinion):
+                with patch.object(AppEventSink, "submit") as submit:
+                    self.refused_turn(decision, "地震", opinion)
+                row = submit.call_args.args[0].fields(False)
+                self.assertEqual(
+                    expected,
+                    (
+                        row["scope_verdict"],
+                        row["second_opinion"],
+                        row["scope_outcome"],
+                    ),
+                )
+
 
 class SecondOpinionWorkerTests(unittest.TestCase):
     REQUEST: ClassVar[dict[str, str | None]] = {
@@ -283,6 +347,7 @@ class SecondOpinionWorkerTests(unittest.TestCase):
                 {"message": message, "search": "竊盜"},
             )
         self.assertEqual({"asks_for": "forbidden"}, value)
+        self.assertEqual(second_opinion.MAX_TOKENS, call.kwargs["max_tokens"])
         prompt, given, schema = call.args
         self.assertEqual(second_opinion.PROMPT, prompt)
         self.assertEqual(
@@ -306,6 +371,10 @@ class SecondOpinionWorkerTests(unittest.TestCase):
             ({**self.REQUEST, "state": {}}, complete),
             (self.REQUEST, {"status": "incomplete", "visible_output": ""}),
             (self.REQUEST, {**complete, "visible_output": "data"}),
+            (
+                self.REQUEST,
+                {**complete, "visible_output": '{"asks_for":"data"} ok'},
+            ),
             (self.REQUEST, {**complete, "visible_output": "{}"}),
             (self.REQUEST, {**complete, "visible_output": '{"asks_for":1}'}),
         ):

@@ -73,6 +73,10 @@ class TurnEvent:
     http_status: int | None = 500
     status: str = "error"
     reason: str | None = None
+    # Only the API knows them: the model that judged the message, and the
+    # planner model that was asked before a refusal.
+    scope_verdict: str | None = None
+    second_opinion: str | None = None
     plan_action: str | None = None
     plan_reason: str | None = None
     applied_conditions: BaseModel | None = None
@@ -83,6 +87,8 @@ class TurnEvent:
 
     def returned(self, result):
         self.status, self.reason = result.status, result.reason
+        for name, verdict in getattr(result, "_verdicts", {}).items():
+            setattr(self, name, verdict)
         if result.plan is not None:
             self.plan_action, self.plan_reason = (
                 result.plan.action,
@@ -109,6 +115,8 @@ class TurnEvent:
                 redact(self.question) if self.question is not None else None
             ),
             "scope_override": self.scope_override,
+            "scope_verdict": self.scope_verdict,
+            "second_opinion": self.second_opinion,
             "scope_outcome": self.scope_outcome(),
             "status": self.status,
             "reason": self.reason,

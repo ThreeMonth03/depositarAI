@@ -354,19 +354,23 @@ class ConversationEngine:
         """Return the scope model's refusal and limit what may follow it."""
         verdict = await scope.classify(turn.request, turn.call)
         turn.exact_ids = verdict.exact_ids
+        turn.verdicts["scope_verdict"] = verdict.decision
         if verdict.decision == "search":
             return None
         # A short follow-up such as 2016 年呢 can look out of scope.
-        if not (edits_only and verdict.decision == "out_of_scope"):
-            overruled = not verdict.final and await self._asks_for_data(turn)
-            turn.kinds = OVERRULED_KINDS if overruled else ()
-        return verdict.decision
+        if edits_only and verdict.decision == "out_of_scope":
+            return verdict.decision
+        opinion = "" if verdict.final else await self._second_opinion(turn)
+        turn.kinds = OVERRULED_KINDS if opinion == "data" else ()
+        # The user can search anyway for what is only off topic.
+        return "unsafe" if opinion == "forbidden" else verdict.decision
 
-    async def _asks_for_data(self, turn) -> bool:
+    async def _second_opinion(self, turn) -> str:
         """Ask the planner model about a message that is to be refused."""
+        turn.verdicts["second_opinion"] = "failed"
         try:
             with observe_stage("Check"):
-                return await second_opinion.asks_for_data(
+                opinion = await second_opinion.asks_for(
                     turn.request, turn.call
                 )
         except (BackendFailure, Busy, TimeoutError, ValueError) as error:
@@ -376,7 +380,9 @@ class ConversationEngine:
                 turn.request_id,
                 type(error).__name__,
             )
-            return False
+            return ""
+        turn.verdicts["second_opinion"] = opinion
+        return opinion
 
     async def _reply(
         self, turn, state, mentions, records, edits_only

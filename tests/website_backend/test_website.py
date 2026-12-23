@@ -1165,6 +1165,14 @@ class WebHTTPTests(unittest.TestCase):
         self.assertEqual(422, reply.status_code, reply.text)
         self.assertEqual(REFUSAL_CALLS * 2, [op for op, _, _ in backend.calls])
 
+    def test_a_forbidden_message_has_no_search_anyway(self):
+        backend = self.use_conversation_engine()
+        backend.scope = {"decision": "out_of_scope"}
+        backend.opinion = {"asks_for": "forbidden"}
+        result = self.turn(query="鄰居的薪水").json()["result"]
+        self.assertEqual("unsafe", result["message"]["code"])
+        self.assertNotIn("search_anyway", result)
+
     def test_search_anyway_checks_unsafe_again_before_retrieval(self):
         backend = self.use_conversation_engine()
         backend.scope = {"decision": "out_of_scope"}
