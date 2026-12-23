@@ -38,6 +38,12 @@ exclude = [
     "search.secrets*",
 ]
 
+[tool.setuptools.package-data]
+"search.catalog.geo_data" = ["areas.json", "boundaries-0.json.gz.b85", "regions.json"]
+"search.catalog.region_data" = ["places.tsv"]
+"search.operations.catalog" = ["chunk_unicode.txt"]
+"search.operations.deployment.public_entry" = ["identity.lua", "quota_refund.lua", "quota_response.lua"]
+
 [tool.importlinter]
 root_packages = ["search", "scripts"]
 
