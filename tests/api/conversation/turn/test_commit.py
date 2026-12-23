@@ -87,7 +87,12 @@ def test_the_cleared_conditions_leave_out_the_kept_ones(query, roles, ended):
         ("CSV instead", ["only"], []),
         ("不要 KML，要 CSV", ["exclude", "only"], []),
         ("格式不限", ["remove"], []),
+        # Adding a format does not replace the others.
+        ("only add CSV", ["only"], []),
+        ("CSV, but not from 2012", ["only", "exclude"], ["KML"]),
         # The wording takes nothing away, and the planner does.
+        ("don't take KML away, just add CSV", ["remove", "also"], ["KML"]),
+        ("別動到 KML 的設定", ["remove"], ["KML"]),
         ("2016 到 2018 年的夜鷺", ["remove"], ["time"]),
         ("2020 年", ["include"], []),
         ("不限時間", ["remove"], []),
@@ -132,7 +137,7 @@ def test_no_condition_ends_in_silence(value, wording, subject):
         refused = {
             text
             for mention in mentions
-            if mention.cue in {"exclude", "undecided"}
+            if mention.cue == "exclude"
             for text in (mention.field, *mention.values)
         }
         for field in ("formats", "extensions"):

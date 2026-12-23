@@ -205,9 +205,7 @@ def _lost_notices(query, previous, state, mentions, kept):
     if any(item.field == "time" and item.cue != "any" for item in kept):
         yield _opened_end_notice(previous.time, state.time)
     ends = [
-        item
-        for item in mentions
-        if item.cue in {"any", "exclude", "remove", "undecided"}
+        item for item in mentions if item.cue in {"any", "exclude", "remove"}
     ]
     if any(item.field == "all" for item in ends):
         return
@@ -215,8 +213,19 @@ def _lost_notices(query, previous, state, mentions, kept):
     said = {item.field for item in mentions if not holds(previous, item)}
     said.update(item.field for item in ends)
     yield _ended_notice(previous, state, {"time", "place", "language"} - said)
-    if not asks_for_these_only(query):
+    if not _replaces_files(query, mentions):
         yield _lost_files_notice(previous, state, ends)
+
+
+def _replaces_files(query, mentions):
+    """Whether 只要 CSV ends the other formats, unlike "just add CSV"."""
+    cues = {
+        item.cue
+        for item in mentions
+        if item.field in {"formats", "extensions"}
+    }
+    joins = "whole" not in cues and cues & {"added", "keep"}
+    return asks_for_these_only(query) and not joins
 
 
 def _lost_files_notice(previous, state, ends):
