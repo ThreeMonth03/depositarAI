@@ -56,10 +56,6 @@ class SearchGitIgnorePolicyTests(unittest.TestCase):
                 result = check_ignore(f"{folder}/PKG-INFO")
                 self.assertEqual(0, result.returncode, result.stderr)
 
-    def test_reviewable_search_inputs_are_not_ignored(self):
-        result = check_ignore("deploy/env/public-entry.example.json")
-        self.assertEqual(1, result.returncode, result.stderr)
-
 
 if __name__ == "__main__":
     unittest.main()

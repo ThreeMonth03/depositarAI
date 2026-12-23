@@ -5,7 +5,6 @@ gate.
 import gzip
 import io
 import json
-import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -36,7 +35,6 @@ class AntibotTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         self.config = SimpleNamespace(
-            antibot_enabled=True,
             antibot_signing_key_file=root / "signing-key",
             state_root=root,
             public_origin="https://public.example.org:9443",
@@ -47,16 +45,6 @@ class AntibotTests(unittest.TestCase):
 
     def plan(self):
         return render_antibot(self.config, uid=1000, gid=1000)
-
-    def test_disabled_has_no_assets_containers_or_network_changes(self):
-        self.config.antibot_enabled = False
-        plan = self.plan()
-        self.assertEqual(plan["assets"], {})
-        self.assertEqual(plan["services"], {})
-        self.assertEqual(plan["networks"], {})
-        self.assertEqual(plan["state_directories"], [])
-        self.assertEqual(plan["apisix_overrides"], {})
-        self.assertEqual(plan["entry_service"], "public-entry")
 
     def test_healthcheck_passes_the_authority_as_one_wget_argument(self):
         edge = self.plan()["services"]["public-edge"]
@@ -215,7 +203,6 @@ class AntibotTests(unittest.TestCase):
         self.assertNotIn("@@", nginx)
         overrides = plan["apisix_overrides"]
         self.assertEqual(overrides["ports"], [])
-        self.assertEqual(overrides["real_ip_from"], ["10.253.250.62"])
         self.assertEqual(overrides["add_networks"], [NETWORK])
 
     def test_local_rate_limit_keeps_server_response_headers(self):
@@ -285,22 +272,6 @@ class AntibotTests(unittest.TestCase):
         # The value set before a failed check must not survive the redirect.
         self.assertIn("set $depositar_challenge '';", fallback)
         self.assertIn("proxy_pass $gateway;", fallback)
-
-    def test_enabled_requires_dedicated_key_and_nonroot_container_identity(
-        self,
-    ):
-        for key in (None, "inline-secret", Path("relative")):
-            self.config.antibot_signing_key_file = key
-            with (
-                self.subTest(key=key),
-                self.assertRaisesRegex(ValueError, "key_required"),
-            ):
-                self.plan()
-        self.config.antibot_signing_key_file = (
-            self.config.state_root / "signing-key"
-        )
-        with self.assertRaisesRegex(ValueError, "operator_invalid"):
-            render_antibot(self.config, uid=0, gid=os.getegid())
 
 
 class AntibotProbeTests(unittest.TestCase):

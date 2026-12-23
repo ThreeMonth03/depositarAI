@@ -8,18 +8,16 @@ a stand-in plays Anubis's verdict. No Redis, Anubis, website or GPU is used.
 
 import json
 import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
 import pytest
 
-from depositarai.operations.deployment.public_entry.profile import (
-    validate_public_entry_config,
-)
 from depositarai.operations.image_recipes import APISIX_IMAGE
 from depositarai.operations.shared.paths import repository_root
-from tests.support.public_entry_compose import render_public_entry
+from tests.support.public_entry_compose import (
+    example_config,
+    render_public_entry,
+)
 
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 
@@ -83,36 +81,18 @@ def _replace_in_location(text, name, old, new):
 
 
 def render_plan(**settings):
-    """Render a disposable, isolated public-entry profile."""
-    with tempfile.TemporaryDirectory(prefix="depositar-edge-") as directory:
-        root = Path(directory)
-        (root / "state").mkdir(mode=0o700)
-        raw = {
-            "schema_version": 1,
-            "state_root": str(root / "state"),
-            "public_origin": "https://search.example.org",
-            "access_mode": "anonymous",
-            "antibot_enabled": True,
-            "trusted_proxy_cidrs": ["127.0.0.2/32"],
-            "network_subnets": {
+    """Render an entry with the networks that the Lua contract names."""
+    return render_public_entry(
+        example_config(
+            network_subnets={
                 "website": "10.253.250.0/28",
                 "quota": "10.253.250.16/28",
                 "outbound": "10.253.250.32/28",
                 "antibot-gateway": "10.253.250.48/28",
             },
-        }
-        for name in (
-            "edge_secret_file",
-            "redis_password_file",
-            "guest_session_secret_file",
-            "antibot_signing_key_file",
-        ):
-            path = root / name
-            path.write_text("e" * 64 + "\n")
-            path.chmod(0o600)
-            raw[name] = str(path)
-        raw.update(settings)
-        return render_public_entry(validate_public_entry_config(raw))
+            **settings,
+        )
+    )
 
 
 def render_fixture():

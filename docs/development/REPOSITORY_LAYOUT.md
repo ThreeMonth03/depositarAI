@@ -91,7 +91,7 @@ depositarAI/
 | 產品 CLI 參數、dispatch 與退出碼 | `src/depositarai/operations/cli.py`；`scripts/depositarai.py` 為薄執行入口 |
 | 資料準備及部署政策 | 所屬 operations domain |
 | 產品映像及 ignore | `deploy/docker/<service>/`，明確指定 repository-root build context |
-| 產品非私密設定 | `deploy/config/`、`deploy/env/` |
+| 產品非私密設定 | `deploy/config/` |
 | 文件 | 操作／使用指南放 `docs/guide/`，詳細參考由 `docs/REFERENCE.md` 導覽 |
 | 原始量測及操作收據 | Git 外的私有儲存；保留來源版本、資料及比較條件 |
 

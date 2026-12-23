@@ -93,9 +93,7 @@ K3S_ENTRY_POINTS = (
     ),
 )
 
-# Public-entry assets and the office VM have later cutovers.
 COMPOSE_OPERATOR_MODULES = (
-    "depositarai.operations.deployment.public_entry.profile",
     "depositarai.operations.lifecycle",
     "depositarai.operations.state",
 )

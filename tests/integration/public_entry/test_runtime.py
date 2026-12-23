@@ -21,9 +21,6 @@ from typing import ClassVar
 
 import pytest
 
-from depositarai.operations.deployment.public_entry.profile import (
-    validate_public_entry_config,
-)
 from depositarai.operations.image_recipes import (
     APISIX_IMAGE,
     NGINX_BASE,
@@ -40,6 +37,7 @@ from tests.integration.public_entry.session_fixture import (
     configure_session_fixture,
     session_failure,
 )
+from tests.support.public_entry_compose import PublicEntryConfig
 
 pytestmark = pytest.mark.docker(job="private-website-oss-policy-runtime")
 
@@ -262,31 +260,28 @@ class PublicEntryRuntimeFixture(unittest.TestCase):
             ipaddress.ip_network(subnets["antibot-gateway"])[-3]
         )
         cls.entry_settings = {
-            "schema_version": 1,
-            "state_root": str(root),
+            "state_root": root,
             "public_origin": ORIGIN,
-            "edge_secret_file": str(root / "edge-key"),
-            "redis_password_file": str(root / "redis-password"),
+            "edge_secret_file": root / "edge-key",
+            "redis_password_file": root / "redis-password",
             "quota_per_guest": cls.quota_per_guest,
             "quota_per_network": cls.quota_per_network,
             "quota_global": 4 * cls.quota_per_network,
             "quota_window_seconds": cls.quota_window_seconds,
             "session_window_seconds": cls.quota_window_seconds,
-            "guest_session_secret_file": str(root / "guest-secret"),
-            "antibot_enabled": True,
-            "antibot_signing_key_file": str(root / "antibot-key"),
+            "guest_session_secret_file": root / "guest-secret",
+            "antibot_signing_key_file": root / "antibot-key",
             "network_subnets": subnets,
-            "trusted_proxy_cidrs": [cls.tls_front_address + "/32"],
+            "trusted_proxy_cidrs": (cls.tls_front_address + "/32",),
             **cls.mode_settings,
         }
         if cls.burst_fixture:
             # These cases isolate the existing visitor and network quotas.
             # The default test source generates deliberately abusive load.
-            cls.entry_settings["abuse_allowlist"] = [
-                f"{DEFAULT_FIXTURE_SOURCE}/32"
-            ]
-        config = validate_public_entry_config(cls.entry_settings)
-        composition = stage_entry(config)
+            cls.entry_settings["abuse_allowlist"] = (
+                f"{DEFAULT_FIXTURE_SOURCE}/32",
+            )
+        composition = stage_entry(PublicEntryConfig(**cls.entry_settings))
         if cls.session_diagnostics:
             configure_session_fixture(
                 root / "public-entry", paced=cls.pace_shared_nat

@@ -1,16 +1,15 @@
 """Render the website gateway that the disposable public entry uses."""
 
+from ipaddress import IPv4Network
+
 from depositarai.operations.deployment import edge_assets
-from depositarai.operations.deployment.public_entry.profile import (
-    native_gateway_network,
-)
 
 PRIVATE_LISTENER_ALIAS = "depositar-private-listener"
 
 
 def gateway_routes(alias, *, native_public):
     """Share the k3s mTLS listener, bound to the fixture's own network."""
-    network = native_gateway_network(native_public["subnet"])
+    network = IPv4Network(native_public["subnet"])
     public = edge_assets._mtls_gateway_server(
         f"{network[2]}:{edge_assets.PUBLIC_GATEWAY_PORT}",
         native_public["apisix_serial"],

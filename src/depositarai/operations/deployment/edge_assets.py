@@ -580,4 +580,4 @@ def render_apisix_config(
     if dns is not None:
         apisix_config["apisix"]["dns_resolver"] = [dns]
     assets["config.yaml"] = asset_json(apisix_config)
-    return assets, apisix_config, routes_config
+    return assets

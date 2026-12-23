@@ -1,28 +1,26 @@
 """Render the disposable public-entry Compose fixture used in tests."""
 
+import json
 import os
+from dataclasses import dataclass
 from ipaddress import IPv4Network
 from itertools import chain
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from depositarai.operations.deployment import edge_assets, tls
-from depositarai.operations.deployment.public_entry import redis_disk
-from depositarai.operations.deployment.public_entry.profile import (
-    PRIVATE_IPV4,
-    PublicEntryConfig,
-    _require,
-    native_gateway_network,
-    validate_public_entry_config,
+from depositarai.operations.deployment.public_entry.policy import (
+    PROXY_IPV4_RANGES,
+    EntryQuotas,
 )
-from depositarai.operations.deployment.public_entry.quota import CEILINGS
 from depositarai.operations.image_recipes import APISIX_IMAGE, REDIS_BASE
 from depositarai.operations.shared import redis_retention
 from depositarai.operations.shared.container_logging import logging_config
-from depositarai.website_backend.origin import NATIVE_PUBLIC_VERSION
 from tests.support import public_entry_modes as modes
 from tests.support.public_entry_antibot import (
     INGRESS,
     NETWORK,
+    generation_files,
     pinned_edge,
     render_antibot,
 )
@@ -30,6 +28,49 @@ from tests.support.public_entry_antibot import (
 GATEWAY_INGRESS = "depositar-ai-gateway_ingress"
 PROJECT = "depositar-ai-public-entry"
 EDGE_LINK = "depositar-edge-tls-link"
+
+
+@dataclass(frozen=True, kw_only=True)
+class PublicEntryConfig(EntryQuotas):
+    """The settings of one disposable entry, with its quotas."""
+
+    state_root: Path
+    public_origin: str
+    trusted_proxy_cidrs: tuple[str, ...]
+    network_subnets: dict[str, str]
+    edge_secret_file: Path
+    redis_password_file: Path
+    guest_session_secret_file: Path
+    antibot_signing_key_file: Path
+    loopback_port: int = 18084
+    native_gateway_subnet: str | None = None
+    native_gateway_tls: Path | None = None
+    edge_tls_subnet: str | None = None
+    abuse_allowlist: tuple[str, ...] = ()
+    observability_access: bool = False
+
+
+def example_config(**settings):
+    """Return settings for a test that starts no container."""
+    root = Path("/fixture")
+    private = IPv4Network((PROXY_IPV4_RANGES[1].network_address, 26))
+    names = ("website", "quota", "outbound", NETWORK)
+    return PublicEntryConfig(
+        **{
+            "state_root": root,
+            "public_origin": "https://search.example.org",
+            "trusted_proxy_cidrs": ("127.0.0.2/32",),
+            "network_subnets": {
+                name: str(subnet)
+                for name, subnet in zip(names, private.subnets(new_prefix=28))
+            },
+            "edge_secret_file": root / "edge",
+            "redis_password_file": root / "redis",
+            "guest_session_secret_file": root / "guest",
+            "antibot_signing_key_file": root / "antibot",
+            **settings,
+        }
+    )
 
 
 def _mount(source, target, *, read_only=True):
@@ -54,7 +95,7 @@ def publishing_subnet(config):
         if subnet is not None
     ]
     edge = IPv4Network(config.network_subnets[NETWORK])
-    private = next(pool for pool in PRIVATE_IPV4 if edge.subnet_of(pool))
+    private = next(pool for pool in PROXY_IPV4_RANGES if edge.subnet_of(pool))
     start, step = int(edge.broadcast_address) + 1, 16
     addresses = chain(
         range(start, int(private.broadcast_address) + 1, step),
@@ -71,44 +112,15 @@ def publishing_subnet(config):
 def _website_upstream(config):
     host, port = "public-frontend", 8080
     if config.native_gateway_subnet is not None:
-        host = native_gateway_network(config.native_gateway_subnet)[2]
+        host = IPv4Network(config.native_gateway_subnet)[2]
         port = edge_assets.PUBLIC_GATEWAY_PORT
     return f"{host}:{port}"
-
-
-def _entry_plan(config):
-    plan = {
-        "schema_version": 1,
-        "status": "public_entry_prepared_requires_web_binding",
-        "public_origin": config.public_origin,
-        "runtime_verified": False,
-        "upstream": _website_upstream(config),
-        "external_https_proxy_required": True,
-        "quota_counts": "admitted_requests_except_proven_busy",
-        "anonymous_ai": True,
-        "access_mode": config.access_mode,
-        "antibot_enabled": config.antibot_enabled,
-    }
-    if config.native_gateway_subnet is not None:
-        plan.update(
-            status="public_entry_prepared",
-            native_gateway={
-                "version": NATIVE_PUBLIC_VERSION,
-                "subnet": config.native_gateway_subnet,
-            },
-        )
-    if config.tightened_quotas:
-        plan["quota_modes"] = {
-            "normal": {name: getattr(config, name) for name in CEILINGS},
-            "tightened": config.tightened_quotas,
-        }
-    return plan
 
 
 def _attach_native_gateway(config, compose):
     if config.native_gateway_subnet is None:
         return
-    network = native_gateway_network(config.native_gateway_subnet)
+    network = IPv4Network(config.native_gateway_subnet)
     compose["networks"]["native-gateway"] = {
         "external": True,
         "name": GATEWAY_INGRESS,
@@ -120,7 +132,7 @@ def _attach_native_gateway(config, compose):
     }
     entry["volumes"].extend(
         _mount(config.native_gateway_tls / name, f"{tls.MOUNT_ROOT}/{name}")
-        for name in tls.generation_files("public-entry")
+        for name in generation_files("public-entry")
     )
 
 
@@ -176,7 +188,7 @@ def _attach_origin_link(config, compose):
     if config.edge_tls_subnet is None:
         return
     name = "edge-tls"
-    network = native_gateway_network(config.edge_tls_subnet)
+    network = IPv4Network(config.edge_tls_subnet)
     compose["networks"][name] = {
         "external": True,
         "name": EDGE_LINK,
@@ -187,26 +199,14 @@ def _attach_origin_link(config, compose):
     entry["networks"][name] = {"ipv4_address": str(network[3])}
 
 
-def render_public_entry(config, *, uid=None, gid=None):
-    """Return deployment assets without creating files or touching Docker.
-
-    A standalone entry still needs its authenticated website image pair.
-    """
-    uid = os.geteuid() if uid is None else uid
-    gid = os.getegid() if gid is None else gid
-    _require(isinstance(config, PublicEntryConfig), "config_invalid")
-    _require(
-        all(type(v) is int and 1 <= v <= 2**31 - 1 for v in (uid, gid)),
-        "operator_invalid",
-    )
-    # The private inputs must belong to the user that will read them.
-    _require(uid == os.geteuid(), "state_root_unsafe")
-    config = validate_public_entry_config(config.to_dict())
+def render_public_entry(config):
+    """Return the Compose project and the files of a disposable entry."""
+    uid, gid = os.geteuid(), os.getegid()
     root = config.state_root / "public-entry"
     startup = (
         "/etc/depositar" if config.native_gateway_subnet else "/run/entry"
     )
-    assets, apisix_config, routes_config = _apisix_assets(config)
+    assets = _apisix_assets(config)
     runtime = {
         "user": f"{uid}:{gid}",
         "runtime": "runc",
@@ -328,7 +328,6 @@ def render_public_entry(config, *, uid=None, gid=None):
             "quota": {"internal": True},
             "outbound": {"internal": False},
         },
-        "x-depositar-plan": _entry_plan(config),
     }
     entry = compose["services"]["public-entry"]
     entry["volumes"].append(
@@ -366,9 +365,8 @@ def render_public_entry(config, *, uid=None, gid=None):
     return {
         "state_directories": state_directories,
         "compose": compose,
-        "apisix_config": apisix_config,
-        "apisix_routes": routes_config,
-        "redis_config": redis_disk.CONFIG,
         "assets": assets,
-        "status": compose["x-depositar-plan"]["status"],
+        "apisix_routes": json.loads(
+            assets["apisix.yaml"].removesuffix("#END\n")
+        ),
     }

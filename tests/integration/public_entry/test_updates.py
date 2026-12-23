@@ -13,13 +13,13 @@ from typing import ClassVar
 
 import pytest
 
-from depositarai.operations.deployment.public_entry import profile as edge
 from tests.integration.public_entry.entry_fixture import stage_entry
 from tests.integration.public_entry.test_runtime import (
     PublicEntryRuntimeFixture,
     read_entry_counters,
 )
 from tests.support import public_entry_modes as modes
+from tests.support.public_entry_compose import PublicEntryConfig
 
 pytestmark = pytest.mark.docker(job="private-website-oss-gateway-b")
 
@@ -435,9 +435,8 @@ class PublicEntryModeRuntimeTests(PublicEntryUpdatesRuntimeFixture):
         del raw["tightened_quotas"]
         state = self.fixture_root / "legacy-state"
         state.mkdir(mode=0o700)
-        raw["state_root"] = str(state)
-        config = edge.validate_public_entry_config(raw)
-        return stage_entry(config)
+        raw["state_root"] = state
+        return stage_entry(PublicEntryConfig(**raw))
 
     def switch_archive(self, archive):
         composition = self.read_composition()

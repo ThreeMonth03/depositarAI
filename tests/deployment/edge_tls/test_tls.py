@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from depositarai.operations.deployment import tls
+from tests.support.public_entry_antibot import generation_files
 
 
 class LocalTLSTests(unittest.TestCase):
@@ -31,7 +32,7 @@ class LocalTLSTests(unittest.TestCase):
                 {path.name: path.read_bytes() for path in first.iterdir()},
             )
             self.assertEqual(
-                set(tls.generation_files(*peers)),
+                set(generation_files(*peers)),
                 {path.name for path in second.iterdir()},
             )
             self.assertEqual(

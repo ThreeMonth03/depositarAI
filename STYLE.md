@@ -8,8 +8,8 @@ commits of their own.
 ## File and directory names
 
 - Use directories for domains and filenames for responsibilities within them.
-  For example, `deployment/public_entry/` contains the ingress profile,
-  identity adapter, and quota policy.
+  For example, `deployment/public_entry/` contains the entry policy,
+  identity adapter, and quota rules.
 - Mirror source domains in tests. Keep the `test_` discovery prefix, as in
   `tests/deployment/public_entry/test_profile.py`. Name shared fixtures
   for their purpose.

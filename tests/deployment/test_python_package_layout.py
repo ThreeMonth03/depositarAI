@@ -151,18 +151,6 @@ class PythonPackageLayoutTests(unittest.TestCase):
             (ROOT / "src/depositarai/api/shared/schemas.py").is_file()
         )
 
-    def test_public_entry_default_paths_still_reject_repository_source(self):
-        from depositarai.operations.deployment.public_entry import profile
-
-        for path in (ROOT, ROOT / "scripts", ROOT / "deploy"):
-            with (
-                self.subTest(path=str(path)),
-                self.assertRaisesRegex(
-                    profile.PublicEntryError, "public_entry_path_in_repository"
-                ),
-            ):
-                profile._path(str(path), profile.ROOT)
-
     def test_package_initializers_contain_only_documentation(self) -> None:
         for relative in PACKAGE_PATHS:
             with self.subTest(package=relative):

@@ -4,7 +4,6 @@ import re
 from dataclasses import dataclass, replace
 from ipaddress import IPv4Address, ip_network
 from pathlib import Path
-from typing import Protocol
 
 from depositarai.operations.deployment import (
     edge_assets,
@@ -36,10 +35,6 @@ class K3sEntryPolicy:
     quotas: EntryQuotas = EntryQuotas()
     abuse_allowlist: tuple[str, ...] = ()
     observability_access: bool = False
-
-
-class K3sEntryPolicySource(Protocol):
-    def to_k3s_policy(self) -> K3sEntryPolicy: ...
 
 
 def _replace(text, old, new):
@@ -99,7 +94,7 @@ def _entry_settings(policy, internal_cidrs, dns, *, office):
         website=f"web-nginx:{edge_assets.PUBLIC_GATEWAY_PORT}",
         gateway_tls=True,
     )
-    assets, _, _ = edge_assets.render_apisix_config(
+    assets = edge_assets.render_apisix_config(
         routes,
         edge_peer=LOOPBACK,
         tls_client_serial=tls.certificate_serial(
@@ -151,7 +146,7 @@ def _office_listener(nginx, networks):
 
 
 def render(
-    config: K3sEntryPolicy | K3sEntryPolicySource,
+    policy: K3sEntryPolicy,
     *,
     dns_service_ip,
     internal_cidrs,
@@ -160,11 +155,6 @@ def render(
     country_collector=None,
 ):
     """Render ConfigMap data using the Pod CIDRs for the office proxy hop."""
-    policy = (
-        config
-        if isinstance(config, K3sEntryPolicy)
-        else config.to_k3s_policy()
-    )
     if (
         (office_peer is None and policy.public_origin != ORIGIN)
         or (office_peer is None and not policy.trusted_proxy_cidrs)

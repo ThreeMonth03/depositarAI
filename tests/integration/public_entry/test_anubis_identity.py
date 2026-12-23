@@ -11,7 +11,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from http.client import HTTPConnection, HTTPException
-from ipaddress import ip_network
+from ipaddress import IPv4Network, ip_network
 from pathlib import Path
 from socket import create_connection, socket
 from threading import Event
@@ -25,10 +25,6 @@ from depositarai.operations.deployment import (
     office_edge_config,
     redis_session_assets,
     tls,
-)
-from depositarai.operations.deployment.public_entry.profile import (
-    native_gateway_network,
-    validate_public_entry_config,
 )
 from depositarai.operations.image_recipes import ANUBIS_IMAGE, NGINX_BASE
 from depositarai.website_backend.origin import OPERATOR_PREFIX
@@ -64,7 +60,10 @@ from tests.integration.public_entry.office_edge_probe import (
 )
 from tests.support import public_entry_modes as modes
 from tests.support.public_entry_antibot import INGRESS
-from tests.support.public_entry_compose import publishing_subnet
+from tests.support.public_entry_compose import (
+    PublicEntryConfig,
+    publishing_subnet,
+)
 from tests.support.public_entry_gateway import gateway_routes
 from tests.support.public_entry_images import (
     OLD_ANUBIS_IMAGE,
@@ -98,13 +97,10 @@ http {
 
 
 def _anonymous_profile(root, networks, overrides):
-    raw = {
-        "schema_version": 1,
-        "state_root": str(root),
+    settings = {
+        "state_root": root,
         "public_origin": runtime_fixture.ORIGIN,
-        "access_mode": "anonymous",
-        "antibot_enabled": True,
-        "trusted_proxy_cidrs": ["127.0.0.2/32"],
+        "trusted_proxy_cidrs": ("127.0.0.2/32",),
         "network_subnets": {
             name: network["ipam"]["config"][0]["subnet"]
             for name, network in networks.items()
@@ -121,8 +117,8 @@ def _anonymous_profile(root, networks, overrides):
         path = root / field
         path.write_text(os.urandom(32).hex() + "\n")
         path.chmod(0o600)
-        raw[field] = str(path)
-    return validate_public_entry_config(raw)
+        settings[field] = path
+    return PublicEntryConfig(**settings)
 
 
 def _fixture_services(root):
@@ -428,7 +424,7 @@ class NativePublicGatewayFixture(AnubisRuntimeFixture):
         )
         return {
             "native_gateway_subnet": cls.subnet,
-            "native_gateway_tls": str(directory),
+            "native_gateway_tls": directory,
             "quota_per_guest": 2,
             "quota_per_network": 3,
             "quota_global": 12,
@@ -904,7 +900,7 @@ class SSHReverseOfficeEdgeTests(NativePublicGatewayFixture):
             **native,
             "public_origin": public_origin,
             "edge_tls_subnet": str(office),
-            "trusted_proxy_cidrs": [],
+            "trusted_proxy_cidrs": (),
         }
 
     @classmethod
@@ -1158,7 +1154,7 @@ class OfficeGatewayFixture(NativePublicGatewayFixture):
         return {
             **native,
             "edge_tls_subnet": str(office),
-            "trusted_proxy_cidrs": [],
+            "trusted_proxy_cidrs": (),
             "tightened_quotas": {
                 "quota_per_guest": 1,
                 "quota_per_network": 2,
@@ -1415,7 +1411,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
         ) as connection:
             connection.request("GET", "/_depositar_check", headers=headers)
             self.assertEqual(connection.getresponse().status, 404)
-        network = native_gateway_network(self.subnet)
+        network = IPv4Network(self.subnet)
         address, entry = str(network[2]), str(network[3])
         ca = self.profile.native_gateway_tls / tls.CA_CERT
         native_listener_probe.closed(address, 8080)
@@ -1435,7 +1431,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
         )
 
     def bridge_client(self, *, reuse=False):
-        network = native_gateway_network(self.subnet)
+        network = IPv4Network(self.subnet)
         ca = self.profile.native_gateway_tls / tls.CA_CERT
         volumes = [
             f"{self.profile.edge_secret_file}:/fixture-key:ro",
@@ -1493,7 +1489,7 @@ class NativePublicGatewaySwitchTests(OfficeGatewayFixture):
         try:
             self.bridge_client(reuse=True)
         finally:
-            subnet = native_gateway_network(self.subnet)
+            subnet = IPv4Network(self.subnet)
             self.command(
                 [
                     "docker",
@@ -1821,7 +1817,7 @@ class OfficeAbuseTests(OfficeAuditFixture):
     def profile_overrides(cls, root):
         return {
             **super().profile_overrides(root),
-            "abuse_allowlist": [f"{AUDIT_IPV6}/128"],
+            "abuse_allowlist": (f"{AUDIT_IPV6}/128",),
         }
 
     @classmethod
