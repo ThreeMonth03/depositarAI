@@ -167,7 +167,7 @@ class SpecialistChangedScopeTests(unittest.TestCase):
         for path in (
             "dependencies/uv.lock",
             "scripts/ci/jobs.toml",
-            "docs/../search/catalog/query.py",
+            "docs/../src/depositarai/catalog/query.py",
             "docs/report\nmalformed.md",
         ):
             with self.subTest(path=path):
