@@ -51,7 +51,6 @@ ROUTE_CLASSES = {
     "/v1/version": "health",
     "/v1/turn": "turn",
     "/v1/overview": "overview",
-    "/v1/session-scores": "session",
 }
 
 

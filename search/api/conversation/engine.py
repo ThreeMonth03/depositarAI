@@ -20,6 +20,7 @@ from ..retrieval.schemas import (
 from ..shared.admission import Busy, FairQueue
 from ..shared.backend import BackendFailure, observe_stage
 from ..shared.catalog import sealed_bundle
+from ..shared.session_cache import is_running
 from ..shared.stages import Action, record_planning, stage_status
 from . import catalog_answers, cues, scope
 from .calendar_cache import calendar_turn_cache
@@ -92,7 +93,7 @@ class ConversationEngine:
         key = session and (session.key, topic.casefold())
         cache = self.search.session_cache
         if (
-            cache.accepts(session)
+            is_running(session)
             and (forms := cache.get("translation", key)) is not None
         ):
             return forms

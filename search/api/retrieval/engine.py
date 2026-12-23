@@ -61,7 +61,7 @@ from ..shared.backend_contract import (
     before_rerank_deadline,
 )
 from ..shared.catalog import withdrawals
-from ..shared.session_cache import SessionCache
+from ..shared.session_cache import SessionCache, is_running
 from ..shared.stages import current_trace, stage_status
 from .pins import _exact_title, _literal, _verified_conditions, exact_pin
 from .ranking import ordered_rows
@@ -713,7 +713,7 @@ class RetrievalEngine:
             raise EligibilityError("withdrawals changed during ranking")
 
     def _score_cache_identity(self, session):
-        if not self.session_cache.accepts(session):
+        if not is_running(session):
             return None
         return (
             session.key,

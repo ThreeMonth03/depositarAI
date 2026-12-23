@@ -1064,26 +1064,6 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
             await self.search()
         self.assertEqual([("氣候", 1)], self.rerank_calls())
 
-    async def test_reset_prevents_a_late_ranking_from_repopulating_scores(
-        self,
-    ):
-        self.backend.retrieval = report("氣候", count=1)
-        self.backend.rerank = rank_scores([2.0])
-        await self.search()
-        self.assertTrue(self.engine.session_cache.kinds["score"])
-        self.backend.retrieval["results"][0]["notes"] += " New description."
-        original = self.backend.call
-
-        async def call(operation, payload, timeout):
-            if operation == "rerank":
-                self.engine.session_cache.forget(SESSION)
-            return await original(operation, payload, timeout)
-
-        self.backend.call = call
-        ranked = await self.search()
-        self.assertEqual("applied", ranked["rerank_status"])
-        self.assertFalse(self.engine.session_cache.kinds["score"])
-
     async def test_uncached_complete_ranking_has_the_full_eight_seconds(self):
         self.backend.retrieval = report("氣候", count=1)
         self.backend.rerank = rank_scores([2.0])

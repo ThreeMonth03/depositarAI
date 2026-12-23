@@ -470,22 +470,6 @@ class Turn(SlotSearch):
         return data
 
 
-class SessionCache(PrivateView):
-    http_method_names: ClassVar[list[str]] = ["delete"]
-    engine: ConversationEngine | None = None
-
-    async def delete(self, request):
-        try:
-            _, _, session = admission_keys(request)
-        except ValueError:
-            return error_response(400, request.scope["state"]["request_id"])
-        if session is not None:
-            engine = self.engine
-            assert engine is not None
-            engine.search.session_cache.forget(session)
-        return Response(status=204)
-
-
 class Overview(SlotSearch):
     engine: OverviewEngine | None = None
     request_model = TypeAdapter(OverviewRequest)
@@ -569,10 +553,6 @@ def create_app(settings=None, backend=None, queue=None):
                     events=events,
                     public_plain_slots=Slots(PLAIN_SEARCH_SLOTS - 1),
                 ),
-            ),
-            path(
-                "v1/session-scores",
-                SessionCache.as_view(engine=engine),
             ),
             path("v1/overview", Overview.as_view(engine=overviews)),
             re_path(r"^", missing_endpoint),

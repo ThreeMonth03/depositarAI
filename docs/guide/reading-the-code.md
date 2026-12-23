@@ -69,7 +69,7 @@ counting tests, import Pydantic.
 | Service | App factory | Routes |
 | --- | --- | --- |
 | BFF | `create_app` in [`search/web/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/web/app.py) | `healthz`, `api/access`, `trace-policy.json`, `api/session`, `api/turn`, `api/overview`, `api/interactions` |
-| Conversation API | `create_app` in [`search/api/conversation/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/app.py) | `healthz`, `metrics`, `v1/version`, `v1/eligibility`, `readyz`, `v1/turn`, `v1/session-scores`, `v1/overview` |
+| Conversation API | `create_app` in [`search/api/conversation/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/search/api/conversation/app.py) | `healthz`, `metrics`, `v1/version`, `v1/eligibility`, `readyz`, `v1/turn`, `v1/overview` |
 
 Each route table is a plain list near the end of its file. Start there.
 
