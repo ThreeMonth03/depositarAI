@@ -24,7 +24,6 @@
       "language_include": true,
       "language_exclude": true
     },
-    "choices": [{ "id": true, "label": true }],
     "formats": [true],
     "max_formats": true,
     "max_catalog_values": true,
@@ -93,7 +92,6 @@
       "catalog_sources": ["resourceLink"],
       "version_resource": { "name": true, "date": true, "url": true },
       "comparison_visible_count": true,
-      "condition_warning": true,
       "search_anyway": true
     },
     "context_used": "context",

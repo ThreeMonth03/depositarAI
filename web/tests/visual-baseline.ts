@@ -56,7 +56,6 @@ export function turnFixture(
         message: result.message.text ?? "",
         notices: result.notices?.map((notice) => notice.text ?? ""),
         followup_notice: result.followup_notice?.text,
-        condition_warning: result.condition_warning?.text,
       },
     },
   });

@@ -447,7 +447,6 @@ test("shows one disclosure for omitted conditions and none for applied filters",
       reply: {
         notices: [
           omitted(["英文"]),
-          { code: "language_unapplied", params: {} },
           {
             code: "place_exclusion_unapplied",
             params: {
@@ -497,7 +496,6 @@ test("shows one disclosure for omitted conditions and none for applied filters",
   await page.keyboard.press("Enter");
   await expect(notice(page).locator(".calendar-note")).toHaveText([
     "未套用的條件：英文。",
-    /目前不支援依語言篩選/,
     /結果可能包含這些地點/,
     "未套用的條件：PDF、偏好測站資料、JSON。",
     /偏好未作為篩選條件/,
@@ -508,7 +506,6 @@ test("shows one disclosure for omitted conditions and none for applied filters",
     .click();
   await expect(notice(page).locator(".calendar-note")).toHaveText([
     "未套用的條件：英文。",
-    /目前不支援依語言篩選/,
     "未套用的條件：PDF、偏好測站資料、JSON。",
     /偏好未作為篩選條件/,
   ]);
@@ -854,9 +851,7 @@ test("shows the applied area and the location gap on unconfirmed results", async
           time: null,
           formats: null,
         },
-        notices: [
-          { code: "applied_area", params: { value: "北部（臺北市、宜蘭縣）" } },
-        ],
+        applied_place_label: "北部（臺北市、宜蘭縣）",
       },
     },
   });

@@ -159,7 +159,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
             relevant_count: cardCount === 10 ? 10 : 2,
             facets,
           });
-          result.notices = [{ code: "language_unapplied", params: {} }];
+          result.notices = [{ code: "preference_unapplied", params: {} }];
           return reply(route, result);
         });
         await page.goto("/");
@@ -195,7 +195,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
         await latest(page).getByText("About these results").click();
         await expect(
           latest(page).getByText(
-            "Language filters aren’t applied to this search. Results may include other languages.",
+            "Preferences weren’t applied as filters. Check them on the dataset page.",
           ),
         ).toBeVisible();
         await capture("result-details");
@@ -587,9 +587,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
           const result = results({ facets });
           if (query === "Climate station data with a longer topic name") {
             result.state.topic = query;
-            result.condition_warning = {
-              text: "Choose a dataset or adjust your filters.",
-            };
           }
           return reply(route, result);
         });

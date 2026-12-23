@@ -32,21 +32,18 @@ test("the English and Traditional Chinese catalogs have the same keys", () => {
 test("known condition labels follow the page language and literal values stay intact", () => {
   const labels = [
     { kind: "category", value: "region 東部" },
-    { kind: "literal", value: "地區篩選" },
     { kind: "literal", value: "壓縮檔" },
     { kind: "category", value: "spreadsheet_format" },
     { kind: "literal", value: "潮汐資料集" },
   ] as const;
   expect(noticeLabels([...labels], en)).toEqual([
     "Eastern Taiwan",
-    "area filter",
     "archive files",
     "spreadsheets",
     "潮汐資料集",
   ]);
   expect(noticeLabels([...labels], zhTW)).toEqual([
     "東部",
-    "地區篩選",
     "壓縮檔",
     "試算表",
     "潮汐資料集",

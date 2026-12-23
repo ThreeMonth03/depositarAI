@@ -55,13 +55,6 @@ export function regionLabel(value: string, messages: RegionMessages) {
     : undefined;
 }
 
-const legacyNames: Readonly<Partial<Record<string, string>>> = {
-  地區篩選: "area_filter",
-  壓縮檔: "archive_format",
-  試算表: "spreadsheet_format",
-  可編輯文件: "editable_format",
-};
-
 interface NoticeMessages extends RegionMessages {
   omittedNames: Readonly<Partial<Record<string, string>>>;
   omittedOperands: Readonly<Partial<Record<string, (value: string) => string>>>;
@@ -74,9 +67,7 @@ export function noticeLabels(
 ): string[] {
   return labels.map(({ kind, value }) => {
     const localized =
-      regionLabel(value, messages) ??
-      messages.omittedNames[legacyNames[value] ?? value] ??
-      value;
+      regionLabel(value, messages) ?? messages.omittedNames[value] ?? value;
     if (kind === "excluded") return messages.locationExcluded(localized);
     if (kind === "category" && value.includes(" ")) {
       const separator = value.indexOf(" ");

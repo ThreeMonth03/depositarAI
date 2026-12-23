@@ -19,7 +19,6 @@ import type {
 import { catalogFields, safeDatasetUrl } from "./api/endpoints";
 import type { ConditionChip, SubmitEdit } from "./condition-tools";
 import {
-  ConditionGuidance,
   ConditionToolbar,
   languageLabel,
   RelaxConditions,
@@ -421,9 +420,6 @@ function omittedConditionNames(result: TurnResult): string[] {
     if (hasNoticeCode(notice, "conditions_omitted"))
       for (const label of noticeLabels(notice.params.labels, m))
         names.add(label);
-    if (hasNoticeCode(notice, "time_unapplied")) names.add(m.omittedNames.時間);
-    if (hasNoticeCode(notice, "time_edit_unapplied"))
-      names.add(m.omittedNames.新時間);
   }
   if (result.state.unapplied_time && result.status !== "degraded")
     names.add(m.lunarDate);
@@ -447,18 +443,8 @@ function conditionCaption(
     : m.unconfirmedConditions;
 }
 
-const SUMMARY_NOTICE_CODES = new Set([
-  "identifying_detail",
-  "missing_topic",
-  "direction_narrow",
-  "conditions_cleared",
-]);
 const CONDITION_NOTICE_CODES = new Set([
   "range_corrected",
-  "invalid_date",
-  "period_unapplied",
-  "conditions_partially_applied",
-  "radius_out_of_range",
   "ambiguous_place",
   "no_preferred_area_match",
 ]);
@@ -491,15 +477,12 @@ function ResultNotices({
   const place = result.state.place ?? result.search?.applied_conditions?.place;
   const localizedPlace =
     locale === "en" && place ? placeConditionLabel(place) : undefined;
-  const applied = notices.find((notice) =>
-    hasNoticeCode(notice, "applied_area"),
-  );
-  const appliedLabel = result.applied_place_label ?? applied?.params.value;
+  const appliedLabel = result.applied_place_label;
   const area = appliedLabel
     ? m.appliedAreaNotice(localizedPlace ?? appliedLabel)
     : undefined;
-  const summary = notices.find(
-    (notice) => "code" in notice && SUMMARY_NOTICE_CODES.has(notice.code),
+  const summary = notices.find((notice) =>
+    hasNoticeCode(notice, "conditions_cleared"),
   );
   const standaloneNotice = (notice: TurnResult["message"]) =>
     notice === summary ||
@@ -545,7 +528,6 @@ function ResultNotices({
           notices: notices.filter(
             (notice) =>
               !standaloneNotice(notice) &&
-              !hasNoticeCode(notice, "applied_area") &&
               !(
                 dismissed && hasNoticeCode(notice, "place_exclusion_unapplied")
               ),
@@ -1449,12 +1431,6 @@ export function Results({
           />
         )}
       </div>
-      {result.condition_warning && (
-        <ConditionGuidance
-          warning={renderNotice(result.condition_warning, m.notices)}
-          editor={conditionEditor}
-        />
-      )}
       <ResultNotices result={result} unconfirmed={unconfirmed} />
       {!conditionEditor && chips.length > 0 && (
         <div className="conditions" role="group" aria-label={m.appliedFilters}>

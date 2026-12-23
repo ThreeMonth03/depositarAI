@@ -85,7 +85,7 @@ async function syntheticResults(route: Route, query: string) {
         code: "conditions_omitted",
         params: { labels: [{ kind: "literal", value: "語言" }] },
       },
-      { code: "language_unapplied", params: {} },
+      { code: "preference_unapplied", params: {} },
     ];
   }
   await turnFixture(route, reply, response);
@@ -1150,7 +1150,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await expect(results.locator(".condition-caption")).toHaveText(
         "未套用：語言",
       );
-      const note = results.getByText(/目前不支援依語言篩選/);
+      const note = results.getByText(/偏好未作為篩選條件/);
       await expect(note).toBeHidden();
       const about = results.getByText("關於這次結果", { exact: true });
       await about.press("Enter");

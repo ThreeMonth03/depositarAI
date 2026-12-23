@@ -110,8 +110,8 @@ class SessionSchemaTests(unittest.TestCase):
                 "021ddc3f638cb1d2398f7618ab98c7cd"
             ),
             23: (
-                "cbe4db11f097d4952ca862a98d427c7a"
-                "a87c82425b69c27b4293b9a9256de409"
+                "a4a40787fef915f08bb2d80ffe14bb15"
+                "e26f5fa49af5ad6aec84973dd8d62381"
             ),
         }
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())

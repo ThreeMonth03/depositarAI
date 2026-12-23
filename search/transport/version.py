@@ -27,7 +27,8 @@
 # 21: cards can carry a private publisher ID when the website asks for it.
 # 22: a turn carries no pending question and offers no choices or condition
 #     pairs. Its plan has only the edits that the API applied.
-# 23: the reply can say which text ranked the datasets.
+# 23: the reply can say which text ranked the datasets, and notices have only
+#     the codes, labels and explanations that a turn sends.
 CONVERSATION_CONTRACT_VERSION = 23
 
 

@@ -511,7 +511,6 @@ class ColleagueSearchTests(unittest.TestCase):
         )
         self.assertEqual(first["state"], reply["state"])
         self.assertEqual(MESSAGES["recency_order"], reply["followup_notice"])
-        self.assertNotIn(MESSAGES["time_unapplied"], reply["notices"])
         search = reply["search"]
         self.assertEqual(3, search["relevant_count"])
         self.assertEqual(

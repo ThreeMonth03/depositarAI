@@ -67,30 +67,14 @@ export type Cards = string[];
 export type Status3 =
   "ok" | "rejected" | "clarification_required" | "unavailable" | "degraded";
 export type Message =
-  | Coded
-  | Coded1
-  | Coded2
-  | Coded3
-  | Coded4
-  | Coded5
-  | Coded6
-  | Coded7
-  | Coded8
-  | TextNotice;
+  Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice;
 export type Code1 =
   | "off_topic"
   | "unsafe"
-  | "identifying_detail"
   | "missing_topic"
-  | "direction_narrow"
-  | "radius_out_of_range"
-  | "followup_not_answered"
   | "file_contents_unavailable"
-  | "language_unapplied"
   | "preference_unapplied"
   | "no_preferred_area_match"
-  | "time_unapplied"
-  | "time_edit_unapplied"
   | "recency_order"
   | "value_not_answered"
   | "lunar_time_unapplied"
@@ -98,51 +82,32 @@ export type Code1 =
   | "version_excluded";
 export type Text1 = string;
 export type Code2 =
-  | "applied_area"
-  | "invalid_date"
-  | "period_unapplied"
-  | "conditions_partially_applied";
-export type Value1 = string;
-export type Text2 = string;
-export type Code3 =
   "conditions_omitted" | "place_exclusion_unapplied" | "conditions_cleared";
 export type Kind2 = "literal" | "excluded" | "category";
-export type Value2 = string;
+export type Value = string;
 /**
  * @maxItems 128
  */
 export type Labels1 = Label[];
-export type Explanation = "unsupported" | "format" | "period";
+export type Explanation = "unsupported";
+export type Text2 = string;
+export type Code3 = "degraded" | "plan_unavailable";
 export type Text3 = string;
-export type Code4 = "degraded" | "plan_unavailable";
-export type Text4 = string;
-export type Code5 = "range_corrected";
+export type Code4 = "range_corrected";
 export type Start1 = string | null;
 export type End1 = string | null;
-export type Text5 = string;
-export type Code6 = "calendar_converted";
-export type Value3 = string;
+export type Text4 = string;
+export type Code5 = "calendar_converted";
+export type Value1 = string;
 export type Date = string;
 export type Inferred = boolean;
-export type Text6 = string;
-export type Code7 = "ambiguous_place";
-export type Value4 = string;
+export type Text5 = string;
+export type Code6 = "ambiguous_place";
+export type Value2 = string;
 export type Options = string[];
 export type Count = number;
+export type Text6 = string;
 export type Text7 = string;
-export type Code8 = "clarification";
-export type Kind3 = string;
-export type Options1 = string[];
-export type Text8 = string;
-export type Code9 = "condition_warning";
-export type Kind4 = "paired" | "partial" | "exclude_year";
-export type Year = number;
-export type Formats = string[];
-export type Date1 = string;
-export type Format = string;
-export type Alternatives = Pairing[];
-export type Text9 = string;
-export type Text10 = string;
 export type Mode1 = "any";
 /**
  * @maxItems 4
@@ -166,7 +131,7 @@ export type Include1 = string[];
  */
 export type Exclude1 = string[];
 export type Calendar = "lunar";
-export type Text11 = string;
+export type Text8 = string;
 export type Rank = number;
 export type DatasetId = string;
 export type Title = string;
@@ -185,7 +150,7 @@ export type Source = "metadata" | "title";
 export type CoverageCounties = string[];
 export type Source1 =
   "remarks" | "process_step" | "resource_description" | "archived_extract";
-export type Text12 = string;
+export type Text9 = string;
 /**
  * @maxItems 150
  */
@@ -201,14 +166,14 @@ export type DuplicateKey = string;
 export type Language = string[];
 export type InferredLanguage = "zho" | "eng";
 export type Name = string;
-export type Format1 = string;
+export type Format = string;
 export type Url1 = string;
 /**
  * @maxItems 3
  */
 export type MatchedResources = PublicResourceLink[];
 export type Name1 = string;
-export type Format2 = "CSV";
+export type Format1 = "CSV";
 export type Url2 = string;
 export type ResourceId = string;
 /**
@@ -218,7 +183,7 @@ export type ResourceId = string;
 export type Columns = string[];
 export type Excerpt = "";
 export type Name2 = string;
-export type Format3 = "PDF";
+export type Format2 = "PDF";
 export type Url3 = string;
 export type ResourceId1 = string;
 /**
@@ -233,7 +198,7 @@ export type ResourceContext = (CsvResourceContext | PdfResourceContext)[];
 export type ConditionStatus = "match" | "unknown" | "not_checked";
 export type Place1 = "match" | "unknown";
 export type Time = "match" | "unknown";
-export type Formats1 = "match" | "unknown";
+export type Formats = "match" | "unknown";
 export type Extensions = "match" | "unknown";
 export type Publisher = "match" | "unknown";
 export type DataType = "match" | "unknown";
@@ -242,7 +207,7 @@ export type Language1 = "match" | "unknown";
  * @maxItems 20
  */
 export type Cards1 = PublicCard[];
-export type Value5 = string;
+export type Value3 = string;
 export type Count1 = number;
 export type Publisher1 = PublicFacet[];
 export type DataType1 = PublicFacet[];
@@ -268,48 +233,19 @@ export type RelevantCount = number | null;
 export type DataVersion = string;
 export type Total = number;
 export type Notices = (
-  | Coded
-  | Coded1
-  | Coded2
-  | Coded3
-  | Coded4
-  | Coded5
-  | Coded6
-  | Coded7
-  | Coded8
-  | TextNotice
+  Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice
 )[];
 export type AppliedPlaceLabel = string;
 export type FollowupNotice =
-  | Coded
-  | Coded1
-  | Coded2
-  | Coded3
-  | Coded4
-  | Coded5
-  | Coded6
-  | Coded7
-  | Coded8
-  | TextNotice;
+  Coded | Coded1 | Coded2 | Coded3 | Coded4 | Coded5 | TextNotice;
 /**
  * @maxItems 8
  */
 export type CatalogSources = PublicResourceLink[];
 export type Name3 = string;
-export type Date2 = string;
+export type Date1 = string;
 export type Url4 = string;
 export type ComparisonVisibleCount = number;
-export type ConditionWarning =
-  | Coded
-  | Coded1
-  | Coded2
-  | Coded3
-  | Coded4
-  | Coded5
-  | Coded6
-  | Coded7
-  | Coded8
-  | TextNotice;
 export type SearchAnyway = string;
 export type ReferenceDate = string;
 export type Timezone = string;
@@ -327,20 +263,14 @@ export type DataTypeInclude = string;
 export type DataTypeExclude = string;
 export type LanguageInclude = string;
 export type LanguageExclude = string;
-export type Id1 = string;
-export type Label1 = string;
-/**
- * @maxItems 4
- */
-export type Choices = PublicConditionChoice[];
-export type Formats2 = string[];
+export type Formats1 = string[];
 export type MaxFormats = number;
 export type MaxCatalogValues = 4;
 export type MinYear = number;
 export type MaxYear = number;
 export type Version3 = number;
 export type Status5 = "ok" | "none";
-export type Text13 = string;
+export type Text10 = string;
 /**
  * @minItems 1
  * @maxItems 3
@@ -439,7 +369,6 @@ export interface PublicTurnResult {
   catalog_sources?: CatalogSources;
   version_resource?: PublicVersionResource;
   comparison_visible_count?: ComparisonVisibleCount;
-  condition_warning?: ConditionWarning;
   search_anyway?: SearchAnyway;
 }
 export interface Coded {
@@ -450,16 +379,8 @@ export interface Coded {
 export interface NoticeRecord {}
 export interface Coded1 {
   code: Code2;
-  params: Value;
-  text?: Text2;
-}
-export interface Value {
-  value: Value1;
-}
-export interface Coded2 {
-  code: Code3;
   params: Labels;
-  text?: Text3;
+  text?: Text2;
 }
 export interface Labels {
   labels: Labels1;
@@ -467,69 +388,44 @@ export interface Labels {
 }
 export interface Label {
   kind: Kind2;
-  value: Value2;
+  value: Value;
+}
+export interface Coded2 {
+  code: Code3;
+  params: Labels;
+  text?: Text3;
 }
 export interface Coded3 {
   code: Code4;
-  params: Labels;
-  text?: Text4;
-}
-export interface Coded4 {
-  code: Code5;
   params: Bounds;
-  text?: Text5;
+  text?: Text4;
 }
 export interface Bounds {
   start: Start1;
   end: End1;
 }
-export interface Coded5 {
-  code: Code6;
+export interface Coded4 {
+  code: Code5;
   params: Conversion;
-  text?: Text6;
+  text?: Text5;
 }
 export interface Conversion {
-  value: Value3;
+  value: Value1;
   date: Date;
   inferred: Inferred;
 }
-export interface Coded6 {
-  code: Code7;
+export interface Coded5 {
+  code: Code6;
   params: PlaceChoice;
-  text?: Text7;
+  text?: Text6;
 }
 export interface PlaceChoice {
-  value: Value4;
+  value: Value2;
   options: Options;
   count: Count;
 }
-export interface Coded7 {
-  code: Code8;
-  params: Clarification;
-  text?: Text8;
-}
-export interface Clarification {
-  kind: Kind3;
-  options?: Options1;
-}
-export interface Coded8 {
-  code: Code9;
-  params: Guidance;
-  text?: Text9;
-}
-export interface Guidance {
-  kind: Kind4;
-  year?: Year;
-  period?: Bounds;
-  formats?: Formats;
-  alternatives?: Alternatives;
-}
-export interface Pairing {
-  date: Date1;
-  format: Format;
-}
 export interface TextNotice {
-  text: Text10;
+  text: Text7;
 }
 export interface PublicState {
   publisher?: CatalogGroup | null;
@@ -558,7 +454,7 @@ export interface ValueGroup {
 }
 export interface LunarText {
   calendar: Calendar;
-  text: Text11;
+  text: Text8;
 }
 export interface PublicSearch {
   cards: Cards1;
@@ -603,16 +499,16 @@ export interface PublicCardPresentation {
 }
 export interface PublicCardSummary {
   source: Source1;
-  text: Text12;
+  text: Text9;
 }
 export interface PublicResourceLink {
   name: Name;
-  format: Format1;
+  format: Format;
   url: Url1;
 }
 export interface CsvResourceContext {
   name: Name1;
-  format: Format2;
+  format: Format1;
   url: Url2;
   resource_id: ResourceId;
   columns: Columns;
@@ -620,7 +516,7 @@ export interface CsvResourceContext {
 }
 export interface PdfResourceContext {
   name: Name2;
-  format: Format3;
+  format: Format2;
   url: Url3;
   resource_id: ResourceId1;
   columns: Columns1;
@@ -629,7 +525,7 @@ export interface PdfResourceContext {
 export interface PublicConditionParts {
   place?: Place1;
   time?: Time;
-  formats?: Formats1;
+  formats?: Formats;
   extensions?: Extensions;
   publisher?: Publisher;
   data_type?: DataType;
@@ -641,7 +537,7 @@ export interface PublicFacets {
   language?: Language2;
 }
 export interface PublicFacet {
-  value: Value5;
+  value: Value3;
   count: Count1;
 }
 export interface PublicConditions {
@@ -671,7 +567,7 @@ export interface PublicTiming {
 }
 export interface PublicVersionResource {
   name: Name3;
-  date: Date2;
+  date: Date1;
   url: Url4;
 }
 export interface PublicContext {
@@ -682,8 +578,7 @@ export interface PublicContext {
 }
 export interface PublicConditionTools {
   ids: PublicConditionIds;
-  choices?: Choices;
-  formats: Formats2;
+  formats: Formats1;
   max_formats: MaxFormats;
   max_catalog_values?: MaxCatalogValues;
   min_year: MinYear;
@@ -703,10 +598,6 @@ export interface PublicConditionIds {
   language_include?: LanguageInclude;
   language_exclude?: LanguageExclude;
 }
-export interface PublicConditionChoice {
-  id: Id1;
-  label: Label1;
-}
 export interface PublicOverviewReply {
   version: Version3;
   overview: PublicOverview;
@@ -716,7 +607,7 @@ export interface PublicOverview {
   sentences: Sentences;
 }
 export interface PublicOverviewSentence {
-  text: Text13;
+  text: Text10;
   sources: Sources;
 }
 export const PUBLIC_WARNINGS: Readonly<PublicSearch["warnings"]> = ["condition_filter_unavailable","unknown_condition_results_retained","file_browse_verification_unavailable","rerank_fallback","vector_recall_unavailable"];

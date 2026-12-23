@@ -92,7 +92,9 @@ reaches the browser.
 Contract 22 removes the pending question, the displayed choices, and the
 paired period and format searches. The API reads every turn from its own text,
 the committed state, and the displayed datasets.
-Contract 23 adds `ranking_query` to the private reply.
+Contract 23 removes the notice codes, label categories and explanations that no
+turn sends any more. A question about the displayed datasets now has only its
+text. The private reply can have `ranking_query`.
 
 The `/v1/turn` response size limit starts at 1 MiB, with an extra allowance
 for the UTF-8 JSON bytes of the cards' `language` fields. Search results

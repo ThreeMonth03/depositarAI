@@ -33,45 +33,6 @@ function retryDuration(value: number) {
   }).format(Math.ceil(value / divisor));
 }
 
-const clarification: Record<string, string> = {
-  ambiguous_era:
-    "Is that a Taiwan calendar year or a Gregorian year? Please specify.",
-  ambiguous_place:
-    "Which area should I search? Choose an area from the location menu.",
-  ambiguous_time:
-    "What date range should I use? Enter a year or range, or say “any date.”",
-  condition_alternatives:
-    "Search each filter combination separately. Which should I search first?",
-  direction_topic: "What topic would you like to start with?",
-  extension_not_stated:
-    "Which file extension should I include or exclude? Enter an extension such as .abc123.",
-  format_conflict: "Should I keep or exclude that file format or extension?",
-  format_limit: "Each group can have up to four formats. Which should I keep?",
-  format_not_stated:
-    "Which file format should I include or exclude? Enter a format such as CSV or PDF.",
-  format_parse_limit:
-    "There are too many format conditions. Shorten the request and list the formats you need.",
-  invalid_date:
-    "That date is invalid. Check the date and specify the calendar.",
-  location_not_supported:
-    "Which place should I search? Nearby and distance filters are currently unavailable.",
-  month:
-    "Which month should I search? Enter the year and month, or say “any date.”",
-  option_reference:
-    "Which filter should I apply? Enter the date or name the option directly.",
-  previous_conditions:
-    "How should I change the filters? Specify a date or format, such as “change to CSV.”",
-  result_contents:
-    "Open the original files for the values. What kind of data would you like to find?",
-  reversed_time: "Please confirm the date range or enter another one.",
-  time_clear_not_stated: "Should I keep the original date range or clear it?",
-  time_not_stated:
-    "What date range should I use? Enter a year or start and end dates.",
-  unsupported_condition:
-    "This filter is unavailable. Would you like to filter by coverage dates, format, or extension?",
-  update_date_unsupported:
-    "You can filter by the dates the data covers. Which period should I search?",
-};
 function noticePeriod(value: string) {
   const [start, end = start] = value.split(" ");
   return start === end ? start : `${start}–${end}`;
@@ -81,26 +42,12 @@ const notices: NoticeCatalog = {
   off_topic: () => en.describePublicDataset,
   unsafe: () =>
     "I can’t process that request. Describe the public dataset you want to find.",
-  identifying_detail: () =>
-    "Which dataset do you mean? Provide a name, a source, or another detail.",
   missing_topic: () =>
     "What kind of dataset are you looking for? For example, river water quality or climate observations.",
-  direction_narrow: () =>
-    "I’ll search your research topic first. You can then narrow the search.",
-  clarification: ({ kind, options }) =>
-    options
-      ? `Which should I search first? Choose ${options.join(", ")}.`
-      : clarification[kind],
   conditions_omitted: ({ labels, explanation }) =>
     `Filters not applied: ${noticeLabels(labels, en).join(", ")}.` +
-    ({
-      none: "",
-      unsupported: " This filter isn’t supported.",
-      format: " These formats can’t be used as filters.",
-      period: " Check each period on the dataset page.",
-    }[explanation ?? "none"] ?? ""),
+    (explanation ? " This filter isn’t supported." : ""),
   place_exclusion_unapplied: () => en.exclusionUnsupported,
-  applied_area: ({ value }) => en.appliedAreaNotice(value),
   conditions_cleared: ({ labels }) =>
     labels.length
       ? `Cleared filters: ${noticeLabels(labels, en).join(", ")}.`
@@ -109,13 +56,6 @@ const notices: NoticeCatalog = {
     `Changed the date range to ${start === end ? start : `${start}–${end}`}.`,
   calendar_converted: ({ value, date }) =>
     `Converted “${value}” to the Gregorian date ${date}.`,
-  invalid_date: ({ value }) =>
-    `The date “${value}” is invalid. The date filter wasn’t applied.`,
-  period_unapplied: ({ value }) => `Date range not applied: ${value}.`,
-  conditions_partially_applied: ({ value }) =>
-    `Some filters in “${value}” couldn’t be applied.`,
-  radius_out_of_range: () =>
-    "The radius is out of range. The distance filter wasn’t applied.",
   ambiguous_place: ({ value, options }) =>
     `“${value || "This area"}” can mean ${options.join(", ")}. Choose an area from the location menu.`,
   degraded: ({ labels }) =>
@@ -130,42 +70,12 @@ const notices: NoticeCatalog = {
       ? ` Filters from the previous search weren’t kept: ${noticeLabels(labels, en).join(", ")}.`
       : "") +
     " Use the filter bar to apply filters.",
-  condition_warning: ({ kind, year, period, formats, alternatives }) => {
-    if (kind === "exclude_year")
-      return `The date filter covers one continuous range. Results may still cover ${year}.`;
-    if (kind === "partial")
-      return "I applied the available filters. Search each original filter combination separately.";
-    if (!period) return undefined;
-    const extra =
-      alternatives
-        ?.map(({ date, format }) => format + " from " + date)
-        .join(" or ") || "other combinations of years and formats";
-    return (
-      "I searched " +
-      period.start +
-      "–" +
-      period.end +
-      " in " +
-      formats?.join(" or ") +
-      ". Results may include " +
-      extra +
-      "."
-    );
-  },
-  followup_not_answered: () =>
-    "I can’t answer this question directly. I searched the current topic again. Open the datasets to check their contents and fields.",
   file_contents_unavailable: () =>
     "I can’t read or calculate values from the files. Open the dataset to view the original files.",
-  language_unapplied: () =>
-    "Language filters aren’t applied to this search. Results may include other languages.",
   preference_unapplied: () =>
     "Preferences weren’t applied as filters. Check them on the dataset page.",
   no_preferred_area_match: () =>
     "No result has confirmed coverage of the preferred area.",
-  time_unapplied: () =>
-    "The date filter wasn’t applied and results aren’t sorted by date.",
-  time_edit_unapplied: () =>
-    "The new date filter wasn’t applied. The previous date range still applies.",
   recency_order: () =>
     "Within each relevance group, results are ordered by latest coverage date, or latest update if no coverage date is available.",
   value_not_answered: () =>
@@ -202,21 +112,9 @@ const en: Messages = {
   conditionsUnknown: "We couldn’t confirm which filters were applied",
   lunarDate: "lunar date",
   omittedNames: {
-    area_filter: "area filter",
     archive_format: "archive files",
     spreadsheet_format: "spreadsheets",
     editable_format: "editable documents",
-    distance_filter: "nearby or distance filter",
-    unresolved_period: "unresolved date range",
-    unsupported_format: "unsupported file format",
-    unconfirmed_extension: "unconfirmed file extension",
-    nearby_area: "nearby area",
-    specified_period: "specified period",
-    last_updated_date: "last updated date",
-    publication_date: "listing or publication date",
-    unconfirmed_format: "unconfirmed file format",
-    conflicting_format: "conflicting file format",
-    conflicting_extension: "conflicting file extension",
     place: "area",
     time: "date range",
     unapplied_time: "lunar date",
@@ -225,38 +123,15 @@ const en: Messages = {
     publisher: "publisher",
     data_type: "data type",
     language: "language",
+    壓縮檔: "archive files",
     中文: "Chinese",
     英文: "English",
     語言: "language",
-    地點排除: "excluded locations",
-    偏好: "preferences",
-    時間: "time",
-    新時間: "new time filter",
   },
   omittedOperands: {
-    extension: (value: string) => `file extension ${value}`,
-    include_format: (value: string) => `include file format ${value}`,
     exclude_format: (value: string) => `exclude file format ${value}`,
-    remove_included_format: (value: string) =>
-      `remove included format ${value}`,
-    remove_excluded_format: (value: string) =>
-      `remove excluded format ${value}`,
-    include_extension: (value: string) => `include file extension ${value}`,
     exclude_extension: (value: string) => `exclude file extension ${value}`,
-    remove_included_extension: (value: string) =>
-      `remove included extension ${value}`,
-    remove_excluded_extension: (value: string) =>
-      `remove excluded extension ${value}`,
-    set_coverage_start: (value: string) => `set coverage start to ${value}`,
-    set_coverage_end: (value: string) => `set coverage end to ${value}`,
-    clear_coverage_start: (value: string) => `clear coverage start ${value}`,
-    clear_coverage_end: (value: string) => `clear coverage end ${value}`,
-    area_list: (value: string) => `areas (${value.split("、").join(", ")})`,
     excluded_period: (value: string) => `exclude ${noticePeriod(value)}`,
-    format_mode: (value: string) =>
-      `match ${value === "all" ? "all" : "any"} formats`,
-    extension_mode: (value: string) =>
-      `match ${value === "all" ? "all" : "any"} extensions`,
     period: noticePeriod,
     period_before: (value: string) => `through ${value}`,
     period_after: (value: string) => `from ${value} onward`,

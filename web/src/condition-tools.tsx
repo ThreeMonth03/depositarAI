@@ -739,28 +739,3 @@ export function RelaxConditions({
     </div>
   );
 }
-
-export function ConditionGuidance({
-  warning,
-  editor,
-}: {
-  warning: string;
-  editor?: { tools: ConditionTools; disabled: boolean; onEdit: SubmitEdit };
-}) {
-  return (
-    <div className="relax-conditions condition-guidance">
-      <p>{warning}</p>
-      {editor?.tools.choices?.map(({ id, label }) => (
-        <button
-          className="condition-action"
-          type="button"
-          key={id}
-          disabled={editor.disabled}
-          onClick={() => editor.onEdit({ op: "choose", id }, label)}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
