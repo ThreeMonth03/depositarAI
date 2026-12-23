@@ -385,8 +385,13 @@ class ProductModuleBoundaryTests(unittest.TestCase):
                 )
                 self.assertEqual([], unexpected, relative)
 
-    def test_neutral_sources_start_with_the_python_of_the_host(self):
-        for relative in NEUTRAL_SOURCES:
+    def test_host_commands_start_with_the_python_of_the_host(self):
+        for relative in (
+            *NEUTRAL_SOURCES,
+            # The runbook starts `edge-tls` with `python3`.
+            "search/operations/deployment/edge_tls_assets.py",
+            "search/operations/deployment/public_entry/policy.py",
+        ):
             with self.subTest(source=relative):
                 self.assertEqual([], evaluated_unions(ROOT / relative))
 

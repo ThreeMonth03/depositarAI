@@ -1,5 +1,7 @@
 """Shared public-entry quota, mode and trusted proxy settings."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from ipaddress import IPv4Network, IPv6Network, ip_network
 

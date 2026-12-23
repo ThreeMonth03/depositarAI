@@ -1,5 +1,7 @@
 """Render the HTTPS proxy assets used at the office and product origin."""
 
+from __future__ import annotations
+
 import re
 from dataclasses import dataclass
 from ipaddress import IPv4Address
