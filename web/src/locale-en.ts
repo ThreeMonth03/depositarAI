@@ -384,13 +384,7 @@ const en: Messages = {
     archived_extract: "From file contents:",
   },
   traceRetention: (period: string) => `The record is kept for up to ${period}.`,
-  traceContents:
-    "The record includes filters before and after the search, requests for clarification, datasets and their order, warnings, and processing time.",
   traceId: (id: string) => `Record ID: ${id}`,
-  traceDetailedSteps:
-    "The record also includes the datasets and scores considered at each step, plus AI summary citations and validation metadata, including which citations were kept.",
-  traceRanking:
-    "It also includes the search text used to rank the results, including translations, and the versions used to reproduce that ranking.",
   traceConsent: "I understand and agree to share a record of this search",
   traceReady: "You’re sharing a record of this search.",
   traceQueued: "This question is waiting to be saved.",

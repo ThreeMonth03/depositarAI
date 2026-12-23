@@ -329,13 +329,7 @@ const zhTW = {
     archived_extract: "摘自檔案內容：",
   },
   traceRetention: (period: string) => `紀錄最多保留 ${period}。`,
-  traceContents:
-    "紀錄包括搜尋前後的條件、網站請你補充的問題、找到哪些資料集和排列順序，以及警告訊息和處理時間。",
   traceId: (id: string) => `紀錄編號 ${id}`,
-  traceDetailedSteps:
-    "也會保存每個步驟曾考慮的資料集和分數，以及 AI 摘要的引用資料與驗證資訊，包括保留了哪些引用。",
-  traceRanking:
-    "也會保存重新排序時實際使用的搜尋文字（包括譯文），以及用來重現當時排序的版本資料。",
   traceConsent: "我已了解，並同意提供這次搜尋的紀錄",
   traceReady: "你已同意提供這次搜尋的紀錄。",
   traceQueued: "這次提問的紀錄正在等待保存。",

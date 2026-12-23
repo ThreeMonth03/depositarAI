@@ -426,6 +426,12 @@ for (const locale of ["en", "zh-TW"] as const) {
       ? "Don’t enter passwords or other secrets"
       : "請勿輸入密碼或其他機密資料",
     overview: en ? "citations and validation metadata" : "引用資料與驗證資訊",
+    citations: en ? "which citations were kept" : "保留了哪些引用",
+    stages: en
+      ? "the datasets and scores considered at each step"
+      : "每個步驟曾考慮的資料集和分數",
+    filters: en ? "the filters before and after the search" : "搜尋前後的條件",
+    warnings: en ? "replies and their status, and warnings" : "以及警告訊息",
   };
 
   for (const version of [
@@ -474,14 +480,7 @@ for (const locale of ["en", "zh-TW"] as const) {
         await expect(privacy).toContainText(text);
       await expect(
         privacy.getByText(
-          en
-            ? /scores considered at each step/
-            : /每個步驟曾考慮的資料集和分數/,
-        ),
-      ).toHaveCount(version === "search-trace-v1" ? 0 : 1);
-      await expect(
-        privacy.getByText(
-          en ? /search text used to rank/ : /重新排序時實際使用的搜尋文字/,
+          en ? /search text used to rank/ : /重新排序：實際使用的搜尋文字/,
         ),
       ).toHaveCount(version === "search-trace-v3" ? 1 : 0);
       await expect(

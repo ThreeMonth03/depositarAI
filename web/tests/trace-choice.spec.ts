@@ -315,10 +315,10 @@ test("notice precedes the default-off choice and an ordinary session cannot opt 
   ).toEqual([0, 0]);
 });
 
-for (const [version, stageDetails, replayDetails] of [
-  ["search-trace-v1", false, false],
-  ["search-trace-v2", true, false],
-  ["search-trace-v3", true, true],
+for (const [version, replayDetails] of [
+  ["search-trace-v1", false],
+  ["search-trace-v2", false],
+  ["search-trace-v3", true],
 ] as const) {
   test(`${version} explains the data covered by that choice`, async ({
     page,
@@ -341,9 +341,9 @@ for (const [version, stageDetails, replayDetails] of [
       notice.getByRole("link", { name: "trace-requests@example.test" }),
     ).toBeVisible();
     await expect(notice.getByText(/每個步驟曾考慮的資料集和分數/)).toHaveCount(
-      stageDetails ? 1 : 0,
+      1,
     );
-    await expect(notice.getByText(/重新排序時實際使用的搜尋文字/)).toHaveCount(
+    await expect(notice.getByText(/重新排序：實際使用的搜尋文字/)).toHaveCount(
       replayDetails ? 1 : 0,
     );
   });

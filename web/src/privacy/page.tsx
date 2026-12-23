@@ -87,10 +87,15 @@ function TestRecords({
       )}
       <p>{m.tracePurpose}</p>
       <p>{m.traceSensitiveData}</p>
-      <DetailGroup {...contents}>
-        <p>{m.traceContents}</p>
-        {policy && <LaterNotices version={policy.notice_version} />}
-      </DetailGroup>
+      <DetailGroup
+        title={contents.title}
+        items={
+          // Visitors agree to these details since this version of the notice.
+          policy?.notice_version === "search-trace-v3"
+            ? [...contents.items, copy.rerankingRecord]
+            : contents.items
+        }
+      />
       {others.map((group) => (
         <DetailGroup key={group.title} {...group} />
       ))}
@@ -108,16 +113,6 @@ function TestRecords({
           </div>
         )}
       </Terms>
-    </>
-  );
-}
-
-function LaterNotices({ version }: { version: TracePolicy["notice_version"] }) {
-  const m = useMessages();
-  return (
-    <>
-      {version !== "search-trace-v1" && <p>{m.traceDetailedSteps}</p>}
-      {version === "search-trace-v3" && <p>{m.traceRanking}</p>}
     </>
   );
 }
@@ -146,15 +141,10 @@ function DeletionContact({
   );
 }
 
-function DetailGroup({
-  title,
-  items,
-  children,
-}: Group & { children?: ReactNode }) {
+function DetailGroup({ title, items }: Group) {
   return (
     <>
       <h3>{title}</h3>
-      {children}
       <ul>
         {items.map((item) => (
           <li key={item}>{item}</li>
@@ -222,6 +212,7 @@ type PrivacyCopy = {
   deletion: string;
   contact: string;
   askMaintainers: string;
+  rerankingRecord: string;
   traceRetention: string;
   tracePolicyUnavailable: string;
   periodWithDays: (period: string, days: number) => string;
@@ -238,6 +229,8 @@ const zhTW: PrivacyCopy = {
   contact: "搜尋到期或重新整理頁面後，請把紀錄編號寄到這個信箱，要求刪除紀錄：",
   askMaintainers:
     "搜尋到期或重新整理頁面後，可以把紀錄編號交給維護者，請他們刪除這份紀錄。",
+  rerankingRecord:
+    "重新排序：實際使用的搜尋文字（包括譯文），以及用來重現當時排序的版本資料",
   traceRetention: "測試紀錄保存期限",
   tracePolicyUnavailable: "目前無法讀取測試紀錄的保存期限和刪除聯絡方式。",
   periodWithDays: (period, days) => `${period}（${days} 天）`,
@@ -337,11 +330,11 @@ const zhTW: PrivacyCopy = {
             {
               title: "紀錄內容",
               items: [
-                "你的搜尋：搜尋用的說法和譯文、搜尋時間和時區、搜尋條件，以及實際執行的計畫",
-                "網站的回應：請你補充說明的文字、回覆訊息和狀態",
-                "搜尋結果：考慮過和最後列出的資料集，結果卡片的標題、格式和涵蓋期間，以及排序和分數",
+                "你的搜尋：搜尋用的說法和譯文、搜尋時間和時區、搜尋前後的條件，以及實際執行的條件和計畫",
                 "處理過程：各處理步驟和耗時、使用的程式和資料版本，以及用來重現這次搜尋的雜湊值（由原始資料算出的代碼）",
-                "有 AI 摘要時：引用資料與驗證資訊，包括引用了哪些資料集",
+                "網站的回應：請你補充說明的文字、回覆訊息和狀態，以及警告訊息",
+                "有 AI 摘要時：引用資料與驗證資訊，包括引用了哪些資料集，以及保留了哪些引用",
+                "搜尋結果：每個步驟曾考慮的資料集和分數，最後列出的資料集、順序和分數，以及結果卡片的標題、格式和涵蓋期間",
               ],
             },
             {
@@ -579,6 +572,8 @@ const en: PrivacyCopy = {
     "If the search has expired or you’ve reloaded the page, email the record ID to this address to ask for deletion:",
   askMaintainers:
     "If the search has expired or you’ve reloaded the page, give the record ID to the maintainers and ask them to delete the record.",
+  rerankingRecord:
+    "Ranking: the search text used to rank the results, including translations, and the versions used to reproduce that ranking",
   traceRetention: "Test record retention",
   tracePolicyUnavailable:
     "The retention period and deletion contact are currently unavailable.",
@@ -680,11 +675,11 @@ const en: PrivacyCopy = {
             {
               title: "What the record includes",
               items: [
-                "Your search: the wording used to search and its translations, the time and time zone, and the filters and plan that ran",
-                "The site’s side: clarification text, and the site’s replies and their status",
-                "Results: datasets considered and returned; card titles, formats and date coverage; rankings and scores",
+                "Your search: the wording used to search and its translations, the time and time zone, the filters before and after the search, and the filters and plan that ran",
                 "Processing: each step and its timing, software and data versions, and hashes (codes calculated from the original data) used to replay the search",
-                "For an AI summary: citations and validation metadata, including which datasets were cited",
+                "The site’s side: clarification text, replies and their status, and warnings",
+                "For an AI summary: citations and validation metadata, including which datasets were cited and which citations were kept",
+                "Results: the datasets and scores considered at each step, the datasets returned with their order and scores, and card titles, formats and date coverage",
               ],
             },
             {
