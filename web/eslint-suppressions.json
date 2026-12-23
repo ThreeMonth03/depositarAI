@@ -182,21 +182,9 @@
   },
   "src/search-results.tsx": {
     "complexity": {
-      "count": 6
+      "count": 1
     },
     "jsx-a11y-x/no-noninteractive-element-interactions": {
-      "count": 1
-    },
-    "jsx-a11y-x/no-noninteractive-tabindex": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
-    "sonarjs/super-linear-regex": {
       "count": 1
     }
   },

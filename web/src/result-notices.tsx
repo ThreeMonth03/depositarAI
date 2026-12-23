@@ -1,0 +1,280 @@
+import { useState } from "react";
+
+import type { TurnResult } from "./api/endpoints";
+import { safeDatasetUrl } from "./api/endpoints";
+import { getMessages, useMessages } from "./locale";
+import { isAreaPreference } from "./map-area";
+import { ResourceLanding } from "./result-cards";
+import {
+  conditionChanges,
+  FIELDS,
+  gaps,
+  goal,
+  stateParts,
+} from "./result-conditions";
+import { hasNoticeCode, noticeLabels, renderNotice } from "./search/notices";
+
+function omittedConditionNames(result: TurnResult): string[] {
+  const m = getMessages();
+  const names = new Set<string>();
+  for (const notice of result.notices ?? []) {
+    if (hasNoticeCode(notice, "conditions_omitted"))
+      for (const label of noticeLabels(notice.params.labels, m))
+        names.add(label);
+  }
+  if (result.state.unapplied_time && result.status !== "degraded")
+    names.add(m.lunarDate);
+  return [...names];
+}
+
+function conditionCaption(
+  result: TurnResult,
+  unconfirmed: boolean,
+): string | null {
+  const m = getMessages();
+  const { search } = result;
+  const applied = search?.applied_conditions;
+  const omitted = omittedConditionNames(result);
+  if (omitted.length > 0)
+    return m.filtersOmitted(omitted.join(m.listSeparator));
+  if (applied === undefined) return m.conditionsUnknown;
+  if (!unconfirmed) return null;
+  return search?.condition_counts?.match === 0
+    ? m.noConfirmedConditions
+    : m.unconfirmedConditions;
+}
+
+const CONDITION_NOTICE_CODES = new Set([
+  "range_corrected",
+  "ambiguous_place",
+  "no_preferred_area_match",
+]);
+
+export function ResultNotices({
+  result,
+  unconfirmed,
+}: {
+  result: TurnResult;
+  unconfirmed: boolean;
+}) {
+  const m = useMessages();
+  const [dismissed, setDismissed] = useState(false);
+  if (result.status === "degraded")
+    return (
+      <div className="result-notices">
+        <p className="turn-notice">{renderNotice(result.message, m.notices)}</p>
+      </div>
+    );
+  const notices = result.notices ?? [];
+  const places = new Set(
+    notices.flatMap((notice) =>
+      hasNoticeCode(notice, "place_exclusion_unapplied")
+        ? noticeLabels(notice.params.labels, m)
+        : [],
+    ),
+  );
+  const label = [...places].join(m.listSeparator);
+  const standaloneNotice = (notice: TurnResult["message"]) =>
+    ("code" in notice && CONDITION_NOTICE_CODES.has(notice.code)) ||
+    (hasNoticeCode(notice, "calendar_converted") && notice.params.inferred);
+  const visibleNotices = notices.filter(standaloneNotice);
+
+  return (
+    <div className="result-notices">
+      {visibleNotices.map((notice, index) => (
+        <p className="turn-notice" key={index}>
+          {renderNotice(notice, m.notices)}
+        </p>
+      ))}
+      {label && !dismissed && (
+        <div className="conditions place-exclusion-notice">
+          <span className="condition-chip condition-control">
+            {m.filtersOmitted(label)}
+            <button
+              className="condition-remove"
+              type="button"
+              aria-label={m.dismissOmission(label)}
+              onClick={(event) => {
+                const results = event.currentTarget.closest(".results");
+                const target =
+                  results?.querySelector<HTMLElement>(".condition-tools") ??
+                  results
+                    ?.closest(".previous-results")
+                    ?.querySelector("summary");
+                target?.focus();
+                setDismissed(true);
+              }}
+            >
+              ×
+            </button>
+          </span>
+        </div>
+      )}
+      <AboutResult
+        result={{
+          ...result,
+          notices: notices.filter(
+            (notice) =>
+              !standaloneNotice(notice) &&
+              !(
+                dismissed && hasNoticeCode(notice, "place_exclusion_unapplied")
+              ),
+          ),
+        }}
+        unconfirmed={unconfirmed}
+      />
+    </div>
+  );
+}
+
+// eslint-disable-next-line complexity
+function AboutResult({
+  result,
+  unconfirmed,
+}: {
+  result: TurnResult;
+  unconfirmed: boolean;
+}) {
+  const m = useMessages();
+  const { search, state } = result;
+  if (!search) return null;
+  const applied = search.applied_conditions;
+  const caption = conditionCaption(result, unconfirmed);
+  const lunar = state.unapplied_time;
+  const generalOrder = search.warnings.includes("rerank_fallback");
+  const kept = [state.topic, ...stateParts(state)].filter(Boolean);
+  const unknown = applied === undefined;
+  const hasDetails =
+    (unknown && kept.length > 0) ||
+    lunar ||
+    result.notices?.length ||
+    unconfirmed ||
+    generalOrder;
+  if (!caption && !hasDetails) return null;
+  if (!hasDetails)
+    return <p className="result-context condition-caption">{caption}</p>;
+  const counts = search.condition_counts;
+  const wanted = applied
+    ? FIELDS.filter(
+        (field) =>
+          applied[field] &&
+          (field !== "place" || !isAreaPreference(applied.place)),
+      )
+        .map((field) => goal(field, applied))
+        .join(m.listSeparator)
+    : "";
+  return (
+    <div
+      className={caption ? "result-context condition-notice" : "result-context"}
+    >
+      {caption && <p className="condition-caption">{caption}</p>}
+      <details className="diagnostics">
+        <summary>{m.aboutResults}</summary>
+        <div className="result-details">
+          {unknown ? (
+            <>
+              {caption !== m.conditionsUnknown && (
+                <p>{m.sentenceEnd(m.conditionsUnknown)}</p>
+              )}
+              {kept.length > 0 && <p>{m.keptConditions(kept.join(" · "))}</p>}
+            </>
+          ) : null}
+          {lunar && <p>{m.lunarQuery(lunar.text)}</p>}
+          {result.notices?.map((notice, index) => (
+            <p className="calendar-note" key={index}>
+              {renderNotice(notice, m.notices)}
+            </p>
+          ))}
+          {unconfirmed && (
+            <p>
+              {counts?.match === 0
+                ? m.noConditionEvidence(counts.unknown)
+                : m.insufficientVisibleEvidence}
+              {wanted && m.needConfirmation(wanted)}
+              {m.conditionReason(gaps(search.cards))}
+            </p>
+          )}
+          {generalOrder && <p>{m.generalOrdering}</p>}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+export function ConditionChanges({
+  result,
+  className,
+}: {
+  result: TurnResult;
+  className: string;
+}) {
+  useMessages();
+  const text = conditionChanges(result);
+  return text && <p className={`condition-changes ${className}`}>{text}</p>;
+}
+
+/** Explain a reply. The line about the conditions is next to their row. */
+export function TurnNotice(props: {
+  result: TurnResult;
+  hasEarlierResults: boolean;
+}) {
+  return (
+    <>
+      <ReplyNotice {...props} />
+      {!props.result.search && (
+        <ConditionChanges result={props.result} className="turn-notice" />
+      )}
+    </>
+  );
+}
+
+function ReplyNotice({
+  result,
+  hasEarlierResults,
+}: {
+  result: TurnResult;
+  hasEarlierResults: boolean;
+}) {
+  const m = useMessages();
+  if (result.catalog_sources) {
+    if (!result.catalog_sources.length) return null;
+    return (
+      <div className="resource-contexts" aria-label={m.catalogSources}>
+        {result.catalog_sources.map((resource, index) => (
+          <div className="resource-name" key={resource.url}>
+            <span>[{index + 1}]</span>
+            <ResourceLanding resource={resource} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (result.version_resource) {
+    const { name, date, url } = result.version_resource;
+    const href = safeDatasetUrl(url);
+    return (
+      <p className="turn-notice">
+        {m.fileVersion(date)}{" "}
+        {href ? (
+          <a href={href} target="_blank" rel="noopener noreferrer">
+            {name}
+          </a>
+        ) : (
+          name
+        )}
+      </p>
+    );
+  }
+  if (result.followup_notice)
+    return (
+      <p className="turn-notice">
+        {renderNotice(result.followup_notice, m.notices)}
+      </p>
+    );
+  if (result.changes) return null;
+  if (result.status === "clarification_required")
+    return <p className="turn-notice">{m.newFiltersPending}</p>;
+  if (result.status === "rejected" && hasEarlierResults)
+    return <p className="turn-notice">{m.noNewFilters}</p>;
+  return null;
+}

@@ -137,14 +137,17 @@ Prettier cover every JavaScript and TypeScript file in the repository. The
 root `eslint.config.mjs` applies `web/eslint.config.js` outside `web/`. The
 configuration uses the recommended ESLint, typescript-eslint, and React Hooks
 rules. Every file also has a cyclomatic complexity limit of 10, a cognitive
-complexity limit of 15, and a length limit of 1,000 lines. Product TypeScript
-also uses `strictTypeChecked` and the SonarJS rules for deprecated calls,
-mixed return types, and sorting without a comparison. Existing findings are
-recorded in `web/eslint-suppressions.json`. Fix new findings. To remove
-unused entries from that file, run
-`npm run lint:eslint -- --prune-suppressions` in `web/`. Product JSX follows
-the recommended `jsx-a11y-x` rules. ESLint uses TypeScript 6 APIs. TypeScript 7
-and Vite build the app.
+complexity limit of 15, and a length limit of 1,000 lines. Some older functions
+are above the limit of 10. The table `complexityCeilings` in
+`web/eslint.config.js` keeps them from growing: it has the highest complexity
+in each of their files. Lower the number when you split that function. Product
+TypeScript also uses `strictTypeChecked` and the SonarJS rules for deprecated
+calls, mixed return types, and sorting without a comparison. Existing findings
+are recorded in `web/eslint-suppressions.json`. Fix new findings. To remove
+unused entries from that file, run `npm run lint:eslint --
+--prune-suppressions` in `web/`. Product JSX follows the recommended
+`jsx-a11y-x` rules. ESLint uses TypeScript 6 APIs. TypeScript 7 and Vite build
+the app.
 
 nginx runs the scripts under `deploy/` with its njs engine, which supports
 only part of ES2015. ESLint rejects the syntax that njs can't parse. Keep the
