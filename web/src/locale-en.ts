@@ -81,6 +81,10 @@ const notices: NoticeCatalog = {
     "I can’t answer or compare the values directly.",
   version_excluded: () =>
     "I excluded the specified version where the catalog identified it.",
+  version_unconfirmed: () =>
+    "The catalog doesn’t show which file is the version you asked for. Open the dataset to check its files.",
+  version_unlinked: ({ value, date }) =>
+    `File version ${date}: ${value}. The catalog has no link to this file.`,
 };
 const en: Messages = {
   notices,

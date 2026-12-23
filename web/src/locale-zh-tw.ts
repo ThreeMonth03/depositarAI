@@ -63,6 +63,10 @@ const notices: NoticeCatalog = {
     "未套用農曆日期篩選。若要限定期間，請輸入國曆日期或起訖範圍。",
   direct_value_unavailable: () => "我無法直接回答或比較數值。",
   version_excluded: () => "已排除可從目錄辨識的指定版本。",
+  version_unconfirmed: () =>
+    "無法從目錄確認哪個檔案是你要的版本，可開啟資料集查看檔案。",
+  version_unlinked: ({ value, date }) =>
+    `檔案版本 ${date} · ${value}。此目錄未提供檔案連結。`,
 };
 
 const zhTW = {

@@ -170,7 +170,7 @@
       "title": "Coded",
       "type": "object"
     },
-    "Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_": {
+    "Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed___NoticeRecord_": {
       "additionalProperties": false,
       "properties": {
         "code": {
@@ -185,7 +185,8 @@
             "value_not_answered",
             "lunar_time_unapplied",
             "direct_value_unavailable",
-            "version_excluded"
+            "version_excluded",
+            "version_unconfirmed"
           ],
           "title": "Code",
           "type": "string"
@@ -215,6 +216,29 @@
         },
         "params": {
           "$ref": "#/$defs/Bounds"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "params"
+      ],
+      "title": "Coded",
+      "type": "object"
+    },
+    "Coded_Literal__version_unlinked___FileVersion_": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "const": "version_unlinked",
+          "title": "Code",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/FileVersion"
         },
         "text": {
           "title": "Text",
@@ -335,6 +359,26 @@
         "end"
       ],
       "title": "DateRange",
+      "type": "object"
+    },
+    "FileVersion": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "maxLength": 1024,
+          "title": "Value",
+          "type": "string"
+        },
+        "date": {
+          "title": "Date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "date"
+      ],
+      "title": "FileVersion",
       "type": "object"
     },
     "Label": {
@@ -1869,7 +1913,7 @@
         "message": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
+              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed___NoticeRecord_"
             },
             {
               "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_"
@@ -1885,6 +1929,9 @@
             },
             {
               "$ref": "#/$defs/Coded_Literal__ambiguous_place___PlaceChoice_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__version_unlinked___FileVersion_"
             },
             {
               "$ref": "#/$defs/TextNotice"
@@ -1912,7 +1959,7 @@
           "items": {
             "anyOf": [
               {
-                "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
+                "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed___NoticeRecord_"
               },
               {
                 "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_"
@@ -1930,6 +1977,9 @@
                 "$ref": "#/$defs/Coded_Literal__ambiguous_place___PlaceChoice_"
               },
               {
+                "$ref": "#/$defs/Coded_Literal__version_unlinked___FileVersion_"
+              },
+              {
                 "$ref": "#/$defs/TextNotice"
               }
             ]
@@ -1944,7 +1994,7 @@
         "followup_notice": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded___NoticeRecord_"
+              "$ref": "#/$defs/Coded_Literal__off_topic____unsafe____missing_topic____file_contents_unavailable____preference_unapplied____no_preferred_area_match____recency_order____value_not_answered____lunar_time_unapplied____direct_value_unavailable____version_excluded____version_unconfirmed___NoticeRecord_"
             },
             {
               "$ref": "#/$defs/Coded_Literal__conditions_omitted____place_exclusion_unapplied____conditions_cleared___Labels_"
@@ -1960,6 +2010,9 @@
             },
             {
               "$ref": "#/$defs/Coded_Literal__ambiguous_place___PlaceChoice_"
+            },
+            {
+              "$ref": "#/$defs/Coded_Literal__version_unlinked___FileVersion_"
             },
             {
               "$ref": "#/$defs/TextNotice"

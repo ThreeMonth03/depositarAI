@@ -496,6 +496,8 @@ _FOLLOWUP_NOTICES = {
     "recency_order",
     "direct_value_unavailable",
     "version_excluded",
+    "version_unconfirmed",
+    "version_unlinked",
 }
 _YILAN = "10002"
 _CONDITIONS = {
@@ -539,6 +541,7 @@ _NOTICE_PARAMS = {
         "options": ["A", "B"],
         "count": 2,
     },
+    "version_unlinked": {"value": "shore_v20260108", "date": "2026-01-08"},
     "degraded": _lost_conditions(_DATED, "none"),
     "plan_unavailable": _lost_conditions(_LUNAR, "plan_unavailable"),
 }
