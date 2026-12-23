@@ -92,7 +92,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
             topic="河口觀測",
             publisher=format_state(["北岸台"]),
             data_type=format_state(exclude=["文件"]),
-            language=format_state(["中文"]),
+            language=format_state(["zho"]),
         ).model_dump()
         self.backend.plan = {"kind": "refine", "topic": "河口鳥類"}
         result = self.catalog_text_snapshot("河口鳥類", state=state)
@@ -104,9 +104,7 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual(
             {
                 "subject": "河口觀測",
-                "dataset publisher": "北岸台",
-                "dataset data type": "not 文件",
-                "dataset language": "中文",
+                "dataset language": "zho",
             },
             message["search"],
         )

@@ -28,6 +28,7 @@ from depositarai.api.conversation.turn.roles import (
     allowed_roles,
 )
 from depositarai.api.conversation.wire_types import SearchState
+from depositarai.catalog.choices import CHOICES
 from depositarai.planning.model import LocalPlanner
 
 YILAN = "10002"
@@ -227,6 +228,41 @@ def test_message_describes_the_search_in_words():
     assert sent["search"]["subject"] == "朱鷺"
     assert sent["search"]["file format"] == "KML, not PDF"
     assert "宜蘭" in sent["search"]["place"]
+
+
+@pytest.mark.parametrize("choice", CHOICES, ids=lambda one: one.name)
+def test_the_planner_sees_a_filter_but_no_words_of_the_catalog(choice):
+    """Only a value that the table of the conditions names is sent."""
+    title = "We measure rivers. 我們每天測量河水。"
+    named = [*choice.value_labels][:1]
+    label = f"dataset {choice.label.en.lower()}"
+    for group, sent in (
+        ({"include": [title]}, "one selected"),
+        ({"exclude": [title]}, "one excluded"),
+        (
+            {"include": [title, "x"], "exclude": ["y"]},
+            "2 selected, one excluded",
+        ),
+        ({"include": [title, *named, "x"]}, f"{2 + len(named)} selected"),
+        *[({"exclude": named}, f"not {value}") for value in named],
+    ):
+        state = SearchState.model_validate(
+            {"topic": "朱鷺", choice.name: group}
+        )
+        # A message that names no such filter only needs our own words.
+        ours = {label: sent} if group == {"exclude": named} else {}
+        for message, filters in (
+            ("取消發布者限制，也要 CSV", {label: sent}),
+            ("any data type is fine", {label: sent}),
+            ("也要 CSV", ours),
+            ("那宜蘭呢", ours),
+        ):
+            mentions = read_mentions(message)
+            request = planner_request(message, state, mentions, SHOWN)
+            search = json.loads(request.message)["search"]
+            assert search == {"subject": "朱鷺", **filters}, message
+            assert "rivers" not in request.model_dump_json()
+            assert "河水" not in str(request)
 
 
 def test_the_wording_alone_keeps_a_limit():

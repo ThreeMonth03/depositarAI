@@ -90,7 +90,7 @@ def test_one_more_choice_reaches_the_planner(invented, phrase):
     message = json.loads(ask.turn_message(phrase, state, found, {}))
     assert message["search"] == {
         "subject": "帆船",
-        "dataset sensor (remote)": "radar",
+        "dataset sensor (remote)": "one selected",
     }
     assert message["conditions"] == {
         "1": {"field": "dataset sensor (remote)", "phrase": phrase}
