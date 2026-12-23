@@ -708,21 +708,70 @@ class CatalogSyncTests(unittest.TestCase):
             saved.rename(folder)
         self.assertEqual(4, len(self.calls))
 
-    def test_cache_lock_and_retention_refuse_overlap_without_deleting_evidence(
-        self,
-    ):
+    def test_the_cache_lock_refuses_a_second_sync(self):
         self.sync()
         with (self.cache / ".sync.lock").open("r+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             with self.assertRaises(storage.SyncError):
                 self.sync()
-        with (
-            patch.object(syncer, "MAX_RUNS", 1),
-            self.assertRaises(storage.SyncError),
-        ):
-            self.sync()
-        self.assertEqual(1, len(list((self.cache / "runs").iterdir())))
         self.assertEqual(4, len(self.calls))
+
+    def test_only_the_latest_runs_and_the_receipt_in_use_stay(self):
+        folder = self.cache / "runs"
+        with patch.object(storage, "KEPT_RUNS", 3):
+            downloaded = self.sync()["run_id"]
+            with self.assertRaises(storage.SyncError):
+                self.sync(snapshot=self.root / "missing.jsonl")
+            reused = [self.sync(ttl_seconds=3600)["run_id"] for _ in range(4)]
+        self.assertEqual(
+            {downloaded, *reused[-3:]}, {run.name for run in folder.iterdir()}
+        )
+        self.assertEqual(4, len(self.calls))
+
+    def test_a_failed_deletion_does_not_stop_the_sync(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        self.sync()
+        broken = self.cache / "runs" / ("0" * 32)
+        broken.symlink_to(outside)
+        os.utime(broken, (0, 0), follow_symlinks=False)
+        with (
+            patch.object(storage, "KEPT_RUNS", 1),
+            self.assertLogs(storage.__name__, "WARNING") as logs,
+        ):
+            self.assertEqual("ready", self.sync()["status"])
+        self.assertIn("run=" + broken.name, logs.output[0])
+        self.assertTrue(outside.is_dir())
+
+    def test_no_run_goes_while_the_pointer_cannot_be_read(self):
+        for content in ("{", "[]", "{}"):
+            old = self.cache / "runs" / self.sync()["run_id"]
+            self.pointer().write_text(content)
+            with (
+                self.subTest(content=content),
+                patch.object(storage, "KEPT_RUNS", 1),
+                self.assertLogs(storage.__name__, "WARNING"),
+            ):
+                self.assertEqual("ready", self.sync()["status"])
+                self.assertTrue(old.exists())
+
+    def test_an_interrupted_deletion_does_not_stop_the_next_sync(self):
+        old = self.cache / "runs" / self.sync()["run_id"]
+        self.sync()
+
+        def interrupt(name, *, dir_fd):
+            os.unlink(name + "/result.json", dir_fd=dir_fd)
+            raise KeyboardInterrupt
+
+        with patch.object(storage, "KEPT_RUNS", 1):
+            with (
+                patch.object(storage.shutil, "rmtree", interrupt),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                self.sync()
+            self.assertTrue(old.exists())
+            self.assertEqual("ready", self.sync()["status"])
+        self.assertFalse(old.exists())
 
     def test_a_replaced_lock_publishes_nothing(self):
         self.sync()
@@ -861,17 +910,19 @@ class CatalogSyncTests(unittest.TestCase):
         self.assertFalse((self.cache / "cache.json").exists())
         self.assertEqual([], self.calls)
 
-    def test_invalid_marker_precedes_run_retention(self):
+    def test_an_invalid_marker_stops_before_old_runs_go(self):
+        self.sync()
         self.sync()
         (self.cache / "cache.json").write_bytes(source.canonical({}))
         with (
-            patch.object(syncer, "MAX_RUNS", 0),
+            patch.object(storage, "KEPT_RUNS", 1),
             self.assertRaisesRegex(
                 storage.SyncError, "^invalid public metadata cache marker$"
             ),
         ):
             self.sync()
-        self.assertEqual(4, len(self.calls))
+        self.assertEqual(2, len(list((self.cache / "runs").iterdir())))
+        self.assertEqual(8, len(self.calls))
 
     def test_exact_ttl_boundary_rebuilds_one_baseline_without_fetching(self):
         first = self.sync()

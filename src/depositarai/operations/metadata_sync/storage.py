@@ -8,7 +8,10 @@ promotion.
 
 import gzip
 import hashlib
+import logging
 import os
+import re
+import shutil
 import zlib
 from dataclasses import dataclass
 from io import BytesIO
@@ -21,7 +24,11 @@ from depositarai.catalog.codec import EmbeddingIdentity
 from depositarai.operations.metadata_sync import source
 from depositarai.site import BUILT_IN, SITE
 
+_LOGGER = logging.getLogger(__name__)
 MAX_RECORD_BYTES = 4 * 1024**2
+RUN_ID = re.compile(r"[0-9a-f]{32}")
+# Two weeks of nightly receipts.
+KEPT_RUNS = 14
 # A cache with another marker belongs to another site or another site file.
 MARKER = {
     "schema_version": 1,
@@ -158,3 +165,47 @@ def private_directory(parent_fd, name, *, create=False):
         raise SyncError(
             "cache directory must remain operator-owned mode 0700"
         ) from error
+
+
+def _old_runs(root_fd, runs_fd):
+    """All but the latest runs, without those whose receipt a later sync
+    reads.
+    """
+    in_use = set()
+    if "latest.json" in os.listdir(root_fd):
+        latest = read_record(root_fd, "latest.json")
+        observation = latest.get("source_observation", {})
+        in_use = {latest["run_id"], observation.get("evidence_run_id")}
+    with os.scandir(runs_fd) as entries:
+        runs = [
+            (entry.stat(follow_symlinks=False).st_mtime_ns, entry.name)
+            for entry in entries
+            if RUN_ID.fullmatch(entry.name)
+        ]
+    older = sorted(runs, reverse=True)[KEPT_RUNS - 1 :]
+    return [name for _, name in older if name not in in_use]
+
+
+def delete_old_runs(root_fd, runs_fd):
+    """Leave room for a new run among the latest ones. The sync goes on
+    without a deletion that fails.
+    """
+    try:
+        names = _old_runs(root_fd, runs_fd)
+    except (
+        OSError,
+        ValueError,
+        LookupError,
+        TypeError,
+        AttributeError,
+        RecursionError,
+    ) as error:
+        _LOGGER.warning("metadata_runs_kept error=%s", type(error).__name__)
+        return
+    for name in names:
+        try:
+            shutil.rmtree(name, dir_fd=runs_fd)
+        except OSError as error:
+            _LOGGER.warning(
+                "metadata_run_kept run=%s error=%s", name, type(error).__name__
+            )

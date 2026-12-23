@@ -311,19 +311,16 @@ again beside the running site, and
 
 ## Clean the cache
 
-Once a month, count the folders in `cache/runs`, and look at the size of `cache`. Every
-night adds a folder to `cache/runs`, and nothing deletes them. **At 128 folders, every refresh
-fails,** with the stage `sync_source` and the exception `SyncError`. The old catalogs in
-`cache/bundles` and `cache/snapshots` stay too.
+Once a month, look at the size of `cache`. Nothing deletes the old catalogs in
+`cache/bundles` and `cache/snapshots`. When the disk gets full, turn the timer off, and wait
+until the service has ended. Then move old catalogs to another disk. These must stay: the
+catalogs that the record names as `active` and `previous`, the one of the `seed` in the
+settings, and what `cache/latest.json` names. Then turn the timer on again.
 
-Clean up before that, and when the disk gets full. Turn the timer off, and wait until the
-service has ended. Then move old folders to another disk. These must stay:
-
-- in `cache/runs`, the two that `cache/latest.json` names as `run_id` and `evidence_run_id`
-- in `cache/bundles` and `cache/snapshots`, the catalogs that the record names as `active` and
-  `previous`, the one of the `seed` in the settings, and what `cache/latest.json` names
-
-Then turn the timer on again.
+The refresh cleans `cache/runs` itself. It keeps the reports of its last 14 runs, and those that
+`cache/latest.json` names. If it can't delete one, it still goes on. Then its log says
+`metadata_run_kept` with the name of the folder, or `metadata_runs_kept` if it couldn't find
+out which ones are old.
 
 The volume of the index needs room for three catalogs: the first one, the one in use,
 and the new one.

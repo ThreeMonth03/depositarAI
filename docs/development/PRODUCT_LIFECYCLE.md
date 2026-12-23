@@ -78,6 +78,8 @@ review reasons。所有結果固定 `promotion_allowed=false`，不自動改寫 
 新寫入的 metadata `latest.json`、result 與 failure receipt 使用 schema 2。
 `source_observation` 使用單一 schema 1，綁定固定來源、snapshot SHA256 與原始
 `evidence_run_id`；cache hit 的 run ID 更新後，仍會回讀並核對原始 receipt。
+每次同步開始前會刪除 `cache/runs` 裡較舊的紀錄，只留最近 14 次。`latest.json`
+指到的紀錄還要回讀，所以再舊也會留著。
 
 線上掃描的 `source_count_checks` 記在本次 metadata result receipt。失敗時，
 failure receipt 保留最近一次有掃描結果的下載嘗試所取得的筆數證據，包含第二輪
