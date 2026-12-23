@@ -246,13 +246,14 @@ def zizmor_entries(run: Run, source: Source) -> Iterator[Entry]:
 
 def public_text_entries(run: Run, source: Source) -> Iterator[Entry]:
     repo = run.repo
-    for paths in json.loads(repo.read(source.path)).values():
+    by_reason = strict_json(repo.read(source.path))
+    for paths in by_reason.values():
         require(
             paths
             and all(rules and all(rules.values()) for rules in paths.values()),
             "empty public-text review; remove it",
         )
-    reviewed = public_text.load_reviewed(repo.root / source.path)
+    reviewed = public_text.reviewed_lines(by_reason)
     cache = {}
     for path, rule, digest in sorted(reviewed):
         if path not in cache:
@@ -281,7 +282,7 @@ def gitleaks_entries(run: Run, source: Source) -> Iterator[Entry]:
         entries
         == [
             row["fingerprint"]
-            for row in json.loads(repo.read(source.path))["entries"]
+            for row in strict_json(repo.read(source.path))["entries"]
         ],
         "commit Gitleaks review edits so Git history can validate them",
     )

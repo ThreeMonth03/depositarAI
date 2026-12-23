@@ -13,6 +13,7 @@ from functools import partial
 from pathlib import Path
 from unittest import mock
 
+from depositarai import serialization
 from depositarai.operations.shared.paths import repository_root
 from scripts.ci.source import secret_scan
 
@@ -391,6 +392,8 @@ class SecretScanTests(unittest.TestCase):
     def test_command_reports_a_code_without_private_paths(self):
         script = self.repo / "scripts/ci/source/secret_scan.py"
         script.write_bytes(Path(secret_scan.__file__).read_bytes())
+        reader = self.repo / "src/depositarai/serialization.py"
+        reader.write_bytes(Path(serialization.__file__).read_bytes())
         self.commit("Add the scan")
 
         def run(**environment):

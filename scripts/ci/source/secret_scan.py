@@ -13,6 +13,12 @@ import sys
 import tempfile
 from pathlib import Path, PurePosixPath
 
+if __name__ == "__main__":
+    # The check launches the script with isolated mode and site disabled.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
+
+from depositarai.serialization import strict_json
+
 ROOT = Path(__file__).resolve().parents[3]
 REVISION = re.compile(r"[0-9a-f]{40}\Z")
 TOOL_PINS = dict(
@@ -148,15 +154,6 @@ def _relative_name(name):
         raise ScanError("source_path_invalid")
 
 
-def _strict_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ScanError("source_review_manifest_invalid")
-        result[key] = value
-    return result
-
-
 def _reviewed_entries(repo, revision, tree):
     """Load exact reviewed history positions from selected committed bytes.
 
@@ -169,13 +166,10 @@ def _reviewed_entries(repo, revision, tree):
     raw = _git(repo, "show", revision + ":" + REVIEWED_MANIFEST)
     if not 0 < len(raw) <= MAX_REVIEW_BYTES:
         raise ScanError("source_review_manifest_invalid")
-    value = json.loads(
-        raw,
-        object_pairs_hook=_strict_object,
-        parse_constant=lambda _: (_ for _ in ()).throw(
-            ScanError("source_review_manifest_invalid")
-        ),
-    )
+    try:
+        value = strict_json(raw)
+    except ValueError as error:
+        raise ScanError("source_review_manifest_invalid") from error
     if (
         type(value) is not dict
         or set(value) != {"schema_version", "entries"}

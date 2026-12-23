@@ -1,12 +1,12 @@
 """Read the per-tool debt formats used by exception lifecycle checks."""
 
-import json
 import posixpath
 import re
 from collections.abc import Iterator
 
 import tomllib
 
+from depositarai.serialization import strict_json
 from scripts.ci.source import public_text
 
 TOKEN = re.compile(r"@?[a-zA-Z0-9][a-zA-Z0-9_.+:/@~-]*")
@@ -41,7 +41,7 @@ def debt_keys(name: str, data: bytes) -> Iterator[tuple[str, str, int]]:
     if name == "import-linter":
         yield from import_debt_keys(tomllib.loads(data.decode()))
         return
-    value = json.loads(data)
+    value = strict_json(data)
     if name == "dockerfile-style":
         yield from dockerfile_debt_keys(value)
         return
