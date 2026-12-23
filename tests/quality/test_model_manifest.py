@@ -26,11 +26,6 @@ ANSWER = (
     model_policy.PLANNER_MODEL_DIGEST,
 )
 RERANKER = ("reranker", contract.MODEL_ID, contract.MODEL_SHA256)
-ROLLBACK = (
-    "embedding",
-    "granite-embedding:278m",
-    "1a37926bf842899cbf90583e3932f3820548716d9d07661ba622199ffe95c552",
-)
 EMBEDDING_DIGESTS = (embedding.MODEL_DIGEST, embedding.C1_MODEL_DIGEST)
 
 
@@ -96,10 +91,6 @@ def test_runtime_serving_profile(records, embedding_digest):
     _check_profile(
         [SCOPE, ANSWER, RERANKER, _embedding_pin(embedding_digest)], records
     )
-
-
-def test_rollback_serving_profile(records):
-    _check_profile([ROLLBACK], records)
 
 
 def _chart_embedding(workloads, values, workload):
@@ -203,7 +194,7 @@ def test_manifest_inventory(records):
     assert {
         name: digest for _, name, digest in (SCOPE, ANSWER)
     } == preparation.PINS
-    pins = {SCOPE, ANSWER, RERANKER, ROLLBACK}
+    pins = {SCOPE, ANSWER, RERANKER}
     pins.update(_embedding_pin(digest) for digest in EMBEDDING_DIGESTS)
     assert len(records) == len(pins)
     assert {
@@ -242,7 +233,6 @@ def test_manifest_inventory(records):
             embedding.C1_WEIGHTS_DIGEST,
             "270m-q8-c1.json",
         ),
-        (ROLLBACK, None, None),
     ],
 )
 def test_ollama_manifest_files_match_runtime_pins(
