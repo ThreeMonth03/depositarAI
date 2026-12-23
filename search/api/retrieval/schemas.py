@@ -10,7 +10,7 @@ from pydantic import (
     model_validator,
 )
 
-from search.catalog.errors import UnsafeQuery
+from search.catalog.errors import UnsafeQueryError
 from search.catalog.formats import MAX_EXTENSION_CHARS
 from search.catalog.policy import (
     CATALOG_FIELDS,
@@ -280,7 +280,7 @@ class RetrievalText(StrictModel):
         try:
             if value is not None:
                 normalize_query(value)
-        except UnsafeQuery:
+        except UnsafeQueryError:
             raise ValueError("invalid search query") from None
         return value
 

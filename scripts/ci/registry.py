@@ -56,11 +56,11 @@ BUILD_REGISTRY_FAILURE = re.compile(
 )
 
 
-class _BudgetExpired(Exception):
+class _BudgetExpiredError(Exception):
     pass
 
 
-class _Cancelled(Exception):
+class _CancelledError(Exception):
     pass
 
 
@@ -78,10 +78,10 @@ class _Budget:
 
     def remaining(self):
         if self.cancelled_by is not None:
-            raise _Cancelled(self.cancelled_by)
+            raise _CancelledError(self.cancelled_by)
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
-            raise _BudgetExpired
+            raise _BudgetExpiredError
         return remaining
 
     def sleep(self, delay):
@@ -131,10 +131,10 @@ def _bounded(operation, budget, *, cancel_on=()):
             budget.interval = 0.2
         try:
             return operation()
-        except _BudgetExpired:
+        except _BudgetExpiredError:
             print(TIMEOUT_ERROR, file=sys.stderr)
             return 124
-        except _Cancelled as cancelled:
+        except _CancelledError as cancelled:
             return 128 + cancelled.args[0]
 
 

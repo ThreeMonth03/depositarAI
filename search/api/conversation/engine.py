@@ -33,7 +33,7 @@ from .commit import (
 )
 from .condition_edits import (
     ConditionEditRequest,
-    InvalidCatalogCondition,
+    InvalidCatalogConditionError,
     SetCatalogCondition,
     SetCondition,
 )
@@ -232,7 +232,7 @@ class ConversationEngine:
                         error,
                     )
                     return await self._plain(turn, reason="plan_unavailable")
-        except InvalidCatalogCondition:
+        except InvalidCatalogConditionError:
             raise
         except (
             BackendFailure,
@@ -332,7 +332,7 @@ class ConversationEngine:
             field, _ = edit.value.group.rsplit("_", 1)
             known = (await self.catalog_values())[field]
             if not known.issuperset(edit.value.values):
-                raise InvalidCatalogCondition(
+                raise InvalidCatalogConditionError(
                     "unknown catalog condition value"
                 )
 

@@ -18,7 +18,7 @@ _KEY_FILE = re.compile(
 )
 
 
-class CertificateRefusal(ValueError):
+class CertificateRefusalError(ValueError):
     def __init__(self, report):
         super().__init__("k3s_certificate_preflight_blocked")
         self.report = report

@@ -711,13 +711,13 @@ class ProductLifecycleTests(unittest.TestCase):
         )
         from search.operations.catalog.projection import ProjectionError
 
-        class AccessSubclass(AccessError):
+        class AccessSubclassError(AccessError):
             pass
 
-        class ProjectionSubclass(ProjectionError):
+        class ProjectionSubclassError(ProjectionError):
             pass
 
-        class CatalogRuntimeSubclass(CatalogRuntimeError):
+        class CatalogRuntimeSubclassError(CatalogRuntimeError):
             pass
 
         class PrivateDiagnostic:
@@ -736,8 +736,8 @@ class ProductLifecycleTests(unittest.TestCase):
         errors = (
             ValueError("catalog_access_permissions_changed"),
             spoofed_access_error("catalog_access_permissions_changed"),
-            AccessSubclass("catalog_access_permissions_changed"),
-            ProjectionSubclass("catalog_projection_mapping_changed"),
+            AccessSubclassError("catalog_access_permissions_changed"),
+            ProjectionSubclassError("catalog_projection_mapping_changed"),
             AccessError("catalog_access_private-response-not-for-output"),
             ProjectionError(
                 "catalog_projection_private-response-not-for-output"
@@ -753,7 +753,7 @@ class ProductLifecycleTests(unittest.TestCase):
             ),
             ValueError("catalog_vector_inputs_changed"),
             spoofed_runtime_error("catalog_vector_inputs_changed"),
-            CatalogRuntimeSubclass("catalog_vector_inputs_changed"),
+            CatalogRuntimeSubclassError("catalog_vector_inputs_changed"),
             CatalogRuntimeError(
                 "catalog_admin_private-response-not-for-output"
             ),

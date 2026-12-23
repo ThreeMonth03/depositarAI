@@ -16,7 +16,7 @@ from uuid import uuid4
 ENVIRONMENT_KEY = re.compile(r"[0-9a-f]{64}(?:-[0-9a-f]{64}){2}")
 
 
-class LockBusy(Exception):
+class LockBusyError(Exception):
     """A non-blocking flock found another holder."""
 
 
@@ -34,7 +34,7 @@ def file_lock(path: Path, mode: int) -> Iterator[None]:
             try:
                 fcntl.flock(fd, mode)
             except BlockingIOError as error:
-                raise LockBusy from error
+                raise LockBusyError from error
             # A waiter can acquire an unlinked lock after an eviction.
             try:
                 named = path.lstat()
@@ -122,7 +122,7 @@ def prune(current: Path, keep: int) -> None:
             continue
         try:
             excess -= int(evict_one(environment, last_used))
-        except LockBusy:
+        except LockBusyError:
             continue
         except (OSError, ValueError) as error:
             warn(error, environment.name)
@@ -139,7 +139,7 @@ def evict(current: Path) -> None:
             current.parent / ".eviction.lock", fcntl.LOCK_EX | fcntl.LOCK_NB
         ):
             prune(current, keep)
-    except LockBusy:
+    except LockBusyError:
         return
     except (OSError, ValueError) as error:
         warn(error)

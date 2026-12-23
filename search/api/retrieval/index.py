@@ -16,7 +16,7 @@ from search import eligibility
 from search.api.shared.identifiers import MAX_PUBLIC_KEYS
 from search.catalog import embedding, spatial
 from search.catalog.codec import _json_wire_copy
-from search.catalog.errors import UnsafeQuery
+from search.catalog.errors import UnsafeQueryError
 from search.catalog.index_name import (
     CATALOG_INDEX_PREFIX,
     scoped_query_user,
@@ -469,7 +469,7 @@ def alternate_queries(value, query):
         raise ValueError("invalid alternate queries")
     try:
         texts = [normalize_query(text) for text in value]
-    except UnsafeQuery:
+    except UnsafeQueryError:
         raise ValueError("invalid alternate queries") from None
     if texts != value or len(set(texts)) != len(texts) or query in texts:
         raise ValueError("invalid alternate queries")

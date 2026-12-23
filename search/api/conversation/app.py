@@ -65,7 +65,7 @@ from ..shared.stages import (
     STAGE_TRACE_HEADER,
     capture_stages,
 )
-from .condition_edits import ConditionEditRequest, InvalidCatalogCondition
+from .condition_edits import ConditionEditRequest, InvalidCatalogConditionError
 from .engine import ConversationEngine
 from .notice_codes import notice_details
 from .overview import OverviewEngine
@@ -375,7 +375,7 @@ class SlotSearch(PrivateView):
                 value = await self.run(payload, request_id, keys)
             except Busy as busy:
                 response = error_response(429, request_id, busy.retry_after)
-            except InvalidCatalogCondition:
+            except InvalidCatalogConditionError:
                 response = error_response(422, request_id)
             except BackendFailure:
                 response = error_response(503, request_id)

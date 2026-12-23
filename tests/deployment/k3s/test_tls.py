@@ -318,7 +318,7 @@ def test_refresh_checks_all_ca_and_served_certificates(
     ]
     monkeypatch.setattr(k3s_refresh, "OpenSearchClient", factory)
 
-    with pytest.raises(k3s_certificates.CertificateRefusal) as error:
+    with pytest.raises(k3s_certificates.CertificateRefusalError) as error:
         k3s_refresh.check_refresh_tls(cluster, cfg)
     factory.assert_called_once_with(DNS, bundle, "a" * 64, deadline=1)
     assert cluster.mock_calls == [call.peer("opensearch-search")]

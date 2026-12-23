@@ -153,7 +153,7 @@ class CLIStartupTests(unittest.TestCase):
                             "schema_version": 1,
                             "status": "failed",
                             "code": "product_operation_failed",
-                            "error_type": "Foreign",
+                            "error_type": "ForeignError",
                             "active_changed": False,
                         },
                     },
