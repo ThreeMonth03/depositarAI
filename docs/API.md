@@ -904,8 +904,6 @@ each entry and the final citations. There, `no_confirmed_source` marks
 entries that were dropped because no shown dataset met all conditions, or
 because a dataset was withdrawn before the reply. `metadata_fallback` marks a
 dataset that is named without an explanation.
-Captures from earlier releases can also have the codes `invalid_sentence` and
-`unsupported_*`.
 
 ## Rendering and data permissions
 

@@ -14,7 +14,7 @@ from depositarai.trace.limits import TraceLimits
 from depositarai.trace.store import TraceStore
 from depositarai.trace.worker import TraceSink
 
-from .fixtures import IDENTIFIER, OTHER, event, event_v7, overview_update
+from .fixtures import IDENTIFIER, OTHER, event, overview_update
 
 
 class StoreTests(unittest.TestCase):
@@ -46,7 +46,7 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
     def test_overview_retains_turn_and_expiry_when_fenced_or_oversize(self):
-        turn = event_v7()
+        turn = event()
         update = overview_update(turn)
         cap = len(canonical(validate_event(turn)))
         store = TraceStore(
@@ -63,7 +63,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(before, store.export(IDENTIFIER))
 
     def test_overview_amendment_checks_fence_and_round_trips_once(self):
-        turn = event_v7()
+        turn = event()
         update = overview_update(turn)
         self.store.append(turn)
         self.assertEqual(
@@ -73,8 +73,10 @@ class StoreTests(unittest.TestCase):
         self.assertEqual("captured", self.store.attach_overview(update))
         self.assertEqual("incomplete", self.store.attach_overview(update))
         self.assertTrue(self.store.seal(IDENTIFIER))
-        event = self.store.export(IDENTIFIER)["events"][0]
-        self.assertEqual(turn | {"overview": update["overview_update"]}, event)
+        stored = self.store.export(IDENTIFIER)["events"][0]
+        self.assertEqual(
+            turn | {"overview": update["overview_update"]}, stored
+        )
 
     def test_raw_export_retains_twenty_turns(self):
         for turn in range(1, 21):
@@ -348,22 +350,6 @@ class StoreTests(unittest.TestCase):
             (self.root / IDENTIFIER / "turn-001.json").read_text(),
             "foreign replacement",
         )
-
-    def test_handmade_sql_union_requires_fixture_only_for_two_turns(self):
-        for turn in (1, 2):
-            value = event(turn)
-            value["execution"] = {
-                "kind": "validated_sql",
-                "sql": "SELECT dataset_id FROM datasets WHERE year = :year",
-                "parameters": {"year": 2024 if turn == 1 else 2023},
-                "fixture_only": True,
-            }
-            self.assertEqual(self.store.append(value), "captured")
-            for choice in (False, 1, "true"):
-                value["execution"]["fixture_only"] = choice
-                with self.assertRaises(ValueError):
-                    validate_event(value)
-        self.assertEqual(len(self.store.export(IDENTIFIER)["events"]), 2)
 
     def test_contract_rejects_coercion_and_false_complete(
         self,

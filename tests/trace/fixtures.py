@@ -2,6 +2,18 @@
 
 import copy
 
+from depositarai.api.shared.stages import capture_stages
+from depositarai.reranker.contract import (
+    MODEL_ID,
+    MODEL_REVISION,
+    MODEL_SHA256,
+    PASSAGE_VERSION,
+    PROMPT_SHA256,
+    passage,
+    replay_release_id,
+    text_sha256,
+)
+
 IDENTIFIER = "1" * 32
 OTHER = "2" * 32
 DATASET = "00000000-0000-4000-8000-000000000001"
@@ -23,7 +35,69 @@ def state(year=None):
     }
 
 
-def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
+# The plans that turn the states of the fixture into each other.
+PLANS = {
+    1: {
+        "action": "new_search",
+        "topic": "climate",
+        "time_op": "set",
+        "time": {"start": "2024-01-01", "end": "2024-12-31"},
+        "lunar_time": None,
+        "formats": {
+            "include": {"mode": "any", "values": ["CSV"]},
+            "exclude": "keep",
+        },
+        "extensions": "keep",
+        "reason": "none",
+    },
+    2: {
+        "action": "refine",
+        "topic": None,
+        "time_op": "set",
+        "time": {"start": "2023-01-01", "end": "2023-12-31"},
+        "lunar_time": None,
+        "formats": "keep",
+        "extensions": "keep",
+        "reason": "none",
+    },
+}
+
+
+def replay(topic, manifest, bundle):
+    bundle_id = bundle.bundle_id if bundle else "1" * 64
+    text = passage(bundle.documents[0]) if bundle else "Title: 氣候資料"
+    return {
+        "bundle_id": bundle_id,
+        "catalog_manifest_sha256": manifest,
+        "model_id": MODEL_ID,
+        "model_revision": MODEL_REVISION,
+        "model_sha256": MODEL_SHA256,
+        "prompt_sha256": PROMPT_SHA256,
+        "passage_version": PASSAGE_VERSION,
+        "release_id": replay_release_id(bundle_id, REVISION),
+        "release_revision": REVISION,
+        "queries": [{"text": topic, "sha256": text_sha256(topic)}],
+        "inputs": [
+            {
+                "dataset_id": DATASET,
+                "query_index": 0,
+                "passage_sha256": text_sha256(text),
+            }
+        ],
+        "calls": [[0]],
+        "cache_hits": [],
+    }
+
+
+def event(
+    turn=1,
+    *,
+    identifier=IDENTIFIER,
+    manifest=MANIFEST,
+    score=4.5,
+    bundle=None,
+):
+    """One recorded turn; without a score, the reranker did not run."""
     year = 2024 if turn == 1 else 2023
     after = state(year)
     conditions = {
@@ -37,8 +111,13 @@ def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
         "formats": copy.deepcopy(CSV),
         "extensions": None,
     }
+    with capture_stages(True) as trace:
+        stages = trace.turn_data()
+    if score is not None:
+        stages["status"]["rerank"] = "executed"
+        stages["rerank"] = [{"dataset_id": DATASET, "score": score}]
     return {
-        "trace_version": 2,
+        "trace_version": 7,
         "test_session_id": identifier,
         "epoch": 0,
         "turn": turn,
@@ -46,7 +125,7 @@ def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
         "upstream_request_id": f"upstream-{turn}",
         "timestamp": STAMP,
         "consent": {
-            "notice_version": "search-trace-v1",
+            "notice_version": "search-trace-v3",
             "consented_at": STAMP,
         },
         "context": {"reference_time": STAMP, "timezone": "Asia/Taipei"},
@@ -57,7 +136,8 @@ def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
         "state_before": state() if turn == 1 else state(2024),
         "pending_before": None,
         "execution": {
-            "kind": "legacy_conditions",
+            "kind": "condition_edits",
+            "plan": copy.deepcopy(PLANS[min(turn, 2)]),
             "parsed_conditions": copy.deepcopy(conditions),
             "applied_conditions": copy.deepcopy(conditions),
         },
@@ -92,10 +172,13 @@ def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
                             "time": "match",
                             "formats": "match",
                         },
+                        "rerank_score": score,
                     }
                 ],
-                "ranking": "opensearch-haystack-rrf",
-                "rerank_status": "disabled",
+                "ranking": "opensearch-haystack-rrf"
+                if score is None
+                else "nvidia-rerank",
+                "rerank_status": "disabled" if score is None else "applied",
                 "candidate_count": 1,
                 "condition_counts": {
                     "match": 1,
@@ -107,7 +190,21 @@ def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
                 "filter_scope": "index_prefilter",
                 "parsed_conditions": copy.deepcopy(conditions),
                 "applied_conditions": copy.deepcopy(conditions),
+                "relevant_count": None
+                if score is None
+                else int(score >= -2.0),
+                "rerank_replay": None
+                if score is None
+                else replay(after["topic"], manifest, bundle),
             },
+        },
+        "stages": stages,
+        "overview": {
+            "status": "skipped",
+            "reason": "not_requested",
+            "dataset_ids": [],
+            "input_count": 0,
+            "candidates": [],
         },
         "identities": {
             "bff_revision": "c" * 40,
@@ -118,7 +215,17 @@ def event(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST):
         },
         "timing_ms": {"bff_total": 2.0, "backend_total": 1.0},
         "capture": {"complete": True, "gaps": []},
-        "unavailable_trace": ["model_identity", "runtime_config_identity"],
+        "unavailable_trace": [
+            "branch_candidates_and_scores",
+            "rrf_candidate_order_and_scores",
+            "model_identity",
+            "runtime_config_identity",
+            *(
+                ["reranker_complete_order", "reranker_scores"]
+                if score is None
+                else []
+            ),
+        ],
     }
 
 
@@ -194,146 +301,6 @@ def sealed_bundle(test, base):
     return bundle, built["manifest_sha256"]
 
 
-# The plans that turn the version 2 fixture's states into each other.
-PLANS = {
-    1: {
-        "action": "new_search",
-        "topic": "climate",
-        "time_op": "set",
-        "time": {"start": "2024-01-01", "end": "2024-12-31"},
-        "lunar_time": None,
-        "formats": {
-            "include": {"mode": "any", "values": ["CSV"]},
-            "exclude": "keep",
-        },
-        "extensions": "keep",
-        "reason": "none",
-    },
-    2: {
-        "action": "refine",
-        "topic": None,
-        "time_op": "set",
-        "time": {"start": "2023-01-01", "end": "2023-12-31"},
-        "lunar_time": None,
-        "formats": "keep",
-        "extensions": "keep",
-        "reason": "none",
-    },
-}
-
-
-def event_v3(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST, score=None):
-    """The same turn as event(), written by a version 3 producer."""
-    value = event(turn, identifier=identifier, manifest=manifest)
-    value["trace_version"] = 3
-    value["execution"] = {
-        "kind": "condition_edits",
-        "plan": copy.deepcopy(PLANS[turn]),
-        "parsed_conditions": value["execution"]["parsed_conditions"],
-        "applied_conditions": value["execution"]["applied_conditions"],
-    }
-    search = value["output"]["search"]
-    search["relevant_count"] = None
-    for card in search["cards"]:
-        card["rerank_score"] = score
-    if score is not None:
-        search["ranking"] = "nvidia-rerank"
-        search["rerank_status"] = "applied"
-        search["relevant_count"] = int(score >= -2.0)
-    value["unavailable_trace"] = [
-        "branch_candidates_and_scores",
-        "rrf_candidate_order_and_scores",
-        "reranker_complete_order",
-        "model_identity",
-        "runtime_config_identity",
-    ] + ([] if score is not None else ["reranker_scores"])
-    return value
-
-
-def event_v4(turn=1, *, identifier=IDENTIFIER, manifest=MANIFEST, bundle=None):
-    from depositarai.reranker.contract import (
-        PASSAGE_VERSION,
-        passage,
-        text_sha256,
-    )
-
-    value = event_v3(turn, identifier=identifier, manifest=manifest, score=4.5)
-    value["trace_version"] = 4
-    topic = value["state_after"]["topic"]
-    value["output"]["search"]["rerank_replay"] = {
-        "bundle_id": bundle.bundle_id if bundle else "1" * 64,
-        "catalog_manifest_sha256": manifest,
-        "model_id": "example/reranker",
-        "model_revision": "c" * 40,
-        "passage_version": PASSAGE_VERSION,
-        "queries": [{"text": topic, "sha256": text_sha256(topic)}],
-        "inputs": [
-            {
-                "dataset_id": DATASET,
-                "query_index": 0,
-                "passage_sha256": text_sha256(
-                    passage(bundle.documents[0])
-                    if bundle
-                    else "Title: 氣候資料"
-                ),
-            }
-        ],
-    }
-    return value
-
-
-def event_v5(turn=1, **options):
-    from depositarai.api.shared.stages import capture_stages
-
-    value = event_v4(turn, **options)
-    value["trace_version"] = 5
-    value["consent"]["notice_version"] = "search-trace-v2"
-    with capture_stages(True) as trace:
-        value["stages"] = trace.turn_data()
-    value["overview"] = {
-        "status": "skipped",
-        "reason": "not_requested",
-        "dataset_ids": [],
-        "input_count": 0,
-        "candidates": [],
-    }
-    return value
-
-
-def event_v6(turn=1, **options):
-    from depositarai.reranker.contract import (
-        MODEL_ID,
-        MODEL_REVISION,
-        MODEL_SHA256,
-        PROMPT_SHA256,
-        replay_release_id,
-    )
-
-    value = event_v5(turn, **options)
-    value["trace_version"] = 6
-    value["consent"]["notice_version"] = "search-trace-v3"
-    value["stages"]["status"]["rerank"] = "executed"
-    value["stages"]["rerank"] = [{"dataset_id": DATASET, "score": 4.5}]
-    replay = value["output"]["search"]["rerank_replay"]
-    replay.update(
-        model_id=MODEL_ID,
-        model_revision=MODEL_REVISION,
-        model_sha256=MODEL_SHA256,
-        prompt_sha256=PROMPT_SHA256,
-        release_id=replay_release_id(replay["bundle_id"], REVISION),
-        release_revision=REVISION,
-        calls=[[0]],
-        cache_hits=[],
-    )
-    return value
-
-
-def event_v7(turn=1, **options):
-    value = event_v6(turn, **options)
-    value["trace_version"] = 7
-    return value
-
-
 def overview_update(value):
     return {
         key: value[key]
@@ -348,7 +315,7 @@ def overview_update(value):
             "candidates": [
                 {
                     "sources": [1],
-                    "decision": "unsupported_time",
+                    "decision": "no_match",
                 }
             ],
         },

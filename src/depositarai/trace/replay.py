@@ -2,14 +2,7 @@
 
 import os
 
-from pydantic import ValidationError
-
 from depositarai import private_io
-from depositarai.api.shared.stage_contract import (
-    LegacyOverviewStage,
-    OverviewStage,
-    TurnStages,
-)
 from depositarai.api.shared.stages import PLANNING_STAGES, TURN_STAGES
 from depositarai.serialization import strict_json
 
@@ -56,49 +49,11 @@ def _read_events(fd, names, limits, remaining):
         seen.add(name)
         raw = _read(fd, name, limits.max_event_bytes, remaining)
         remaining -= len(raw)
-        event = event_for_replay(strict_json(raw))
+        event = validate_event(strict_json(raw))
         if name != f"turn-{event['turn']:03d}.json":
             raise ValueError("trace_replay_turn_mismatch")
         events.append(event)
     return events
-
-
-def _incomplete(value, model):
-    if value is None:
-        return True
-    try:
-        model.model_validate(value)
-    except ValidationError as error:
-        return all(
-            item["type"] == "missing"
-            for item in error.errors(include_input=False)
-        )
-    return False
-
-
-def event_for_replay(value):
-    """Read older or incomplete diagnostics without relaxing trace writes."""
-    if type(value) is not dict or value.get("trace_version") not in (5, 6, 7):
-        return validate_event(value)
-    value = value.copy()
-    stages = value.get("stages")
-    status = stages.get("status") if type(stages) is dict else None
-    if _incomplete(stages, TurnStages) or (
-        type(status) is dict and set(TURN_STAGES) - status.keys()
-    ):
-        value["stages"] = None
-    overview_model = (
-        OverviewStage if value["trace_version"] == 7 else LegacyOverviewStage
-    )
-    if _incomplete(value.get("overview"), overview_model):
-        value["overview"] = {
-            "status": "unmeasured",
-            "reason": "evidence_unavailable",
-            "dataset_ids": [],
-            "input_count": 0,
-            "candidates": [],
-        }
-    return validate_event(value)
 
 
 def _events(trace, manifest):
@@ -111,7 +66,7 @@ def _events(trace, manifest):
     ):
         raise ValueError("trace_replay_invalid_export")
     by_turn = {}
-    for event in map(event_for_replay, events):
+    for event in map(validate_event, events):
         if (
             event["test_session_id"] != manifest["test_session_id"]
             or event["turn"] in by_turn
@@ -124,17 +79,15 @@ def _events(trace, manifest):
 def _first_failure(stages, overview):
     if stages is not None:
         status = stages["status"]
-        for name in ("planning", *PLANNING_STAGES):
-            if status.get(name) == "failed":
+        for name in PLANNING_STAGES:
+            if status[name] == "failed":
                 return name if name == "Commit" else "planning"
         if stages["first_recall_failure"] is not None:
             return stages["first_recall_failure"]
         for name in TURN_STAGES:
-            if status.get(name) == "failed":
+            if status[name] == "failed":
                 return name
-    if overview is not None and (
-        overview["status"] == "failed" and not _missing_overview(overview)
-    ):
+    if overview["status"] == "failed" and not _missing_overview(overview):
         return (
             "overview" if stages is not None else "unknown (overview failed)"
         )
@@ -143,12 +96,7 @@ def _first_failure(stages, overview):
 
 def _missing_overview(overview):
     return (
-        overview is None
-        or overview["reason"]
-        in {
-            "unavailable",
-            "evidence_unavailable",
-        }
+        overview["reason"] in {"unavailable", "evidence_unavailable"}
         or overview["status"] == "unmeasured"
     )
 
@@ -175,7 +123,7 @@ def _gaps(missing, stages, overview, has_gap):
         and any(candidate["score"] is None for candidate in stages["rerank"])
     ):
         missing.append("rerank scores")
-    if overview is not None and overview["input_count"] > sum(
+    if overview["input_count"] > sum(
         row["decision"] != "metadata_fallback"
         for row in overview["candidates"]
     ):
@@ -188,7 +136,7 @@ def _gaps(missing, stages, overview, has_gap):
 def _row(turn, event, has_gap):
     if event is None:
         return f"| {turn} | unknown | turn event | trace |"
-    stages, overview = event.get("stages"), event.get("overview")
+    stages, overview = event["stages"], event["overview"]
     unmeasured = _unmeasured(stages, overview)
     failure = _first_failure(stages, overview)
     if failure is None:

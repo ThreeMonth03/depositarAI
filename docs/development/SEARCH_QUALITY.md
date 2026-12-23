@@ -169,7 +169,7 @@ case 原樣內容的單案例計畫與對應 sealed bundle。盲評最終卡片�
 - 缺判讀、整輪只有無法判定的卡片、未提供實際標籤或重播證據時，該輪無法通過。
   若可判定的卡片出現漏標或誤標，該輪判為不符。
 
-第 6 版同意式 trace 的 `rerank_replay` 保存重排採用的查詢原形與譯文，包含
+同意式 trace 的 `rerank_replay` 保存重排採用的查詢原形與譯文，包含
 實際傳入的正規化文字。只用於召回的同義詞不保存。版本身分包括模型 ID、
 revision、權重 SHA-256、重排提示模板 SHA-256、passage 規則版本、bundle ID、
 catalog manifest 和 release ID／來源 revision。逐筆輸入保存 dataset ID、查詢索引
@@ -180,17 +180,14 @@ catalog manifest 和 release ID／來源 revision。逐筆輸入保存 dataset I
 離線評測比對 `inputs` 與同輪 `stages.rerank` 的完整候選 ID 集合，包含未顯示的
 候選。缺少完整清單、集合不符、輸入為空或有查詢未被輸入引用時，該輪為
 `not_measured`，其餘輪次繼續評測。一般條件計畫也會在受影響輪次的
-`reranker_replay` 欄位記錄缺失，包括缺少完整候選清單的第 4、5 版重播。
-第 6 版 trace 缺少 `stages` 或 `stages.status.rerank` 時，離線評測會將已重排
-的輪次列為未量測，即使 `rerank_replay` 是 null。寫入驗證仍會拒絕這兩種缺漏。
-評測也用同一 sealed
-bundle 的文件重建 passage，核對各筆 SHA-256，並驗證模型、提示與 release 身分。
+`reranker_replay` 欄位記錄缺失。評測也用同一 sealed bundle 的文件重建 passage，
+核對各筆 SHA-256，並驗證模型、提示與 release 身分。
 通過時 `reranker_replay.status` 為 `available`。
 `depositarai.reranker.contract.rebuild_replay()` 從證據及 bundle 重建評分配對和原始順序
 的 `query`／`passages` 請求，可送給指定版本的 reranker。CPU 測試以假模型
-比對原始及重建請求。歷史紀錄只有查詢雜湊、缺少版本或批次、版本／雜湊不符，
+比對原始及重建請求。紀錄只有查詢雜湊、缺少版本或批次、版本／雜湊不符，
 或容量不足而省略證據時，狀態為 `not_measured`，`missing` 列出缺項，
-該輪不能通過相關性驗收。舊 trace 和一般網站擷取仍可核對原有的條件案例。
+該輪不能通過相關性驗收。一般網站擷取仍可核對原有的條件案例。
 
 以 `python3 -m unittest tests.website_backend.test_website_trace` 執行 CPU 重播測試。
 若重排服務未回報 digest，或快取分數與本輪使用不同模型／提示版本，該輪會省略

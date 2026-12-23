@@ -17,8 +17,6 @@ from .fixtures import (
     IDENTIFIER,
     OTHER,
     event,
-    event_v4,
-    event_v7,
     overview_update,
 )
 
@@ -87,8 +85,8 @@ class WorkerTests(unittest.TestCase):
         )
 
     def test_oversize_replay_is_omitted_from_an_otherwise_valid_event(self):
-        value = event_v4()
-        without = event_v4()
+        value = event()
+        without = event()
         without["output"]["search"]["rerank_replay"] = None
         without["unavailable_trace"].append("reranker_replay")
         cap = len(private_io.canonical(without))
@@ -154,7 +152,7 @@ class WorkerTests(unittest.TestCase):
 
     def test_withdraw_fences_inflight_overview_update_and_deletes_turn(self):
         entered, release = threading.Event(), threading.Event()
-        value = event_v7()
+        value = event()
         overview = overview_update(value)
         original = self.sink.store.attach_overview
 

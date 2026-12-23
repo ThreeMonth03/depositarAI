@@ -13,28 +13,27 @@
 
 紀錄包含原提問、前後搜尋條件與待澄清文字、本輪實際執行的條件操作（plan）、
 實際 parsed／applied 條件、卡片 ID 與順序、卡片標題／格式／涵蓋日期、
-`relevant_count` 與每張卡片的 reranker 分數。第 6 版重播證據記錄實際用於評分的查詢
+`relevant_count` 與每張卡片的 reranker 分數。重播證據記錄實際用於評分的查詢
 說法（含譯文）、批次與各筆 passage 的 SHA-256，以及 catalog、release、模型、提示
 及 passage 規則的版本。條件操作只保留可套用至對話狀態的欄位。也保存警告、
 狀態／原因、時間脈絡、耗時及可取得的來源版本。每個測試 ID
 另行隨機產生，是與訪客憑證和搜尋 token 無關的關聯標籤。
 
-第 5 版記錄各階段的 `executed`、`failed`、`skipped` 或 `unmeasured`。
+紀錄包含各階段的 `executed`、`failed`、`skipped` 或 `unmeasured`。
 `failed` 表示觀測到階段內的錯誤。共用時限中止的工作標為 `unmeasured`。
 規劃的階段是 `Read`、`Propose`、`Check`、`Commit`。所附摘要使用證據類別、
-動作和條件結果等固定值。`Commit` 摘要使用實際回傳的搜尋狀態。離線重播支援
-舊紀錄中的 `planning` 階段，也將 `Read`、`Propose` 和 `Check` 的失敗歸為
-`planning`。
+動作和條件結果等固定值。`Commit` 摘要使用實際回傳的搜尋狀態。離線重播將
+`Read`、`Propose` 和 `Check` 的失敗歸為 `planning`。
 BM25 和向量各保存每個查詢說法的原生候選與分數，用說法序號關聯兩路。序號 0
 是主查詢。兩路由索引先套用條件與撤回清單，因此只看得到過濾後回傳的候選；
 紀錄包含可觀測的索引條件檢查、RRF 順序與分數、融合後的條件複核和保留狀態，
 以及完整重排順序與可取得的分數。兩路重疊執行時，會記錄第一個回報的召回錯誤。
 
 網站另外請求摘要時，writer 會將原輪追加摘要證據，沿用該輪的同意 epoch、保存
-期限與容量。第 7 版的 `overview.dataset_ids` 記錄模型輸入順序，`dataset_cited`
+期限與容量。`overview.dataset_ids` 記錄模型輸入順序，`dataset_cited`
 逐筆記錄是否出現在最終引文。沒有送出摘要請求的輪次顯示 `skipped`。
 
-第 7 版的選填數字量測由 BFF 在擷取時啟用。研究 runner 可在私有 API 請求同時帶
+選填的數字量測由 BFF 在擷取時啟用。研究 runner 可在私有 API 請求同時帶
 `X-Search-Stages-V1: 1` 和 `X-Search-Stage-Metrics-V1: 1`，從 `stage_trace`
 讀取同樣的欄位。少了量測欄位表示當次沒有該觀測。
 `model_calls` 依操作分組，保留同一操作的呼叫順序（包括重試）。Ollama 的 token
@@ -54,7 +53,6 @@ BM25 和向量各保存每個查詢說法的原生候選與分數，用說法序
   並與其他說明並列。
 - `no_confirmed_source` 表示沒有列出符合所有條件的資料集，或資料集在回覆前遭撤下，
   因此不顯示該筆說明。
-- 較早版本的紀錄另有 `invalid_sentence` 與 `unsupported_*` 等判定碼，仍可匯出與重播。
 - `all_removed` 表示模型草稿全數遭拒。若仍列出標題，階段狀態為 `executed`，
   重播表會依最終摘要狀態判斷是否有階段失敗。
 
@@ -146,16 +144,16 @@ state 提交語意不因擷取失敗而改變。資料不會靜默截斷後標�
 在能讀取私有目錄的維護帳號下執行，並使用同一版本的程式碼。先完成
 [產品 CLI 的前置條件](../guide/operations/install.md#get-the-tools)，下列指令才有
 需要的 Python 版本與套件。
-新事件格式為 `trace_version: 7`，擷取使用 `search-trace-v3` 告知版本。
+事件格式為 `trace_version: 7`，擷取使用 `search-trace-v3` 告知版本。
 BFF 以私有 HTTP request header 向已驗證的 API 要求階段與重播證據。
 API 在私有 JSON 回應 body 傳遞證據，重播欄位上限為 8 KiB，整個回應上限為 1 MiB。
 BFF 驗證證據後寫入同意式 trace，瀏覽器只收到搜尋結果與擷取狀態。
 若後端尚未支援或診斷超過個別上限，搜尋結果照常回傳，紀錄會列出缺漏。
 摘要追加使用同一個有界佇列，若來不及寫入或超過限額，原本的搜尋紀錄仍可讀取，
-manifest 會列出擷取缺漏。第 3 版起，成功一輪的前一輪 state 套用 plan 後
+manifest 會列出擷取缺漏。成功一輪的前一輪 state 套用 plan 後
 必須等於本輪 state，其他結果保留原 state。不符時該輪記為 `projection_invalid`。
-保存期限內的第 2 至 6 版事件仍可讀取、匯出與核對。第 1 版事件需以產生它的版本
-來源檢視。
+工具只讀取目前的事件格式。格式改變後，保存期限內的舊紀錄要用寫入它的版本來源
+檢視。刪除與清理過期紀錄不受格式影響。
 下例 ID 與 manifest 為合成佔位值，實際使用取得的測試 ID 與封存的 catalog digest。
 測試 ID 僅用來選取已驗證的 trace-owned 檔案；CLI 不接受任意待刪除路徑或跟隨
 symlink。命令只輸出狀態、隨機測試 ID 與計數等有限中繼資訊；原文與結果寫入
@@ -202,7 +200,7 @@ python3 scripts/depositarai.py search-traces replay --root "$trace_root" \
 ```
 
 表格按擷取輪次列出第一個觀測到的失敗及缺漏。來源是 trace 中實際記錄的
-階段狀態。舊版記錄、漏輪、共用逾時和缺少內部證據的階段逐輪列為未量測。
+階段狀態。漏輪、共用逾時和缺少內部證據的階段逐輪列為未量測。
 若沒有觀測到失敗且證據有缺漏，第一個失敗欄顯示 `unknown`。重排 fallback
 若觀測到階段錯誤，表格仍會列出。讀取匯出目錄時，manifest 和事件一併受
 session 容量限制。語意理解、相關性或摘要事實是否正確，需用獨立預期與證據判讀。
@@ -226,5 +224,4 @@ python3 scripts/depositarai.py search-traces quality --root "$trace_root" \
 quality 只接受從第 1 輪開始、最多 8 輪的完整連續前綴，以及對應的獨立計畫。
 有 unavailable、漏輪、版本不連續、缺漏或未 sealed 的紀錄會被拒絕；不會跳過 503
 重編輪次，也不把 20 輪任意拆開稱為同一段連續評測。每輪的 manifest 都必須配對。
-第 2 至 6 版紀錄都可核對；第 2 版中只供人工契約 fixture 的 SQL 事件不進
-evaluator。這些工具不證明真模型品質或現役部署已驗收。
+這些工具不證明真模型品質或現役部署已驗收。

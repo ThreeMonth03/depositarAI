@@ -1,11 +1,11 @@
-"""Adapt a sealed legacy trace prefix to the existing offline evaluator."""
+"""Adapt a sealed trace prefix to the existing offline evaluator."""
 
 import copy
 
 from depositarai.catalog.codec import _json_wire_copy
 from depositarai.quality.contract import validate_cases
 
-from .contract import validate_quality_event
+from .contract import validate_event
 
 
 def _events(exported):
@@ -21,7 +21,7 @@ def _events(exported):
         or not 1 <= len(exported["events"]) <= 100
     ):
         raise ValueError("trace_quality_incomplete")
-    events = [validate_quality_event(value) for value in exported["events"]]
+    events = [validate_event(value) for value in exported["events"]]
     turns = list(range(1, len(events) + 1))
     if (
         [event["turn"] for event in events] != turns
@@ -69,17 +69,11 @@ def _case(plan, identifier):
     return plan["cases"][0]
 
 
-# Search events record the conditions a search ran; SQL fixtures never become
-# evaluator turns.
-SEARCH_EXECUTIONS = frozenset({"legacy_conditions", "condition_edits"})
-
-
 def _reply(event, number, manifest):
     output = copy.deepcopy(event["output"])
     if (
-        event["execution"]["kind"] not in SEARCH_EXECUTIONS
         # A degraded turn ran no model, so it is not evidence of one.
-        or output["status"] in {"unavailable", "degraded"}
+        output["status"] in {"unavailable", "degraded"}
         or output["version"] != number
         or event["identities"]["backend_revision"] is None
     ):
@@ -100,12 +94,7 @@ def _reply(event, number, manifest):
 
 
 def _rerank_evidence(event):
-    stages = event.get("stages")
-    if event["trace_version"] == 6 and (
-        "stages" not in event
-        or (stages is not None and "rerank" not in stages["status"])
-    ):
-        return {"rerank_stage_missing": True}
+    stages = event["stages"]
     if stages is None:
         return {}
     return {

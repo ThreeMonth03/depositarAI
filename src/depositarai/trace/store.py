@@ -10,16 +10,13 @@ from depositarai import private_io
 from depositarai.serialization import strict_json
 
 from . import files
-from .contract import TRACE_VERSION, OverviewUpdate, validate_event
+from .contract import OverviewUpdate, validate_event
 from .limits import TraceLimits
 
 
 def _accepts_overview(event, update):
-    overview = event.get("overview")
     return (
-        event["trace_version"] == TRACE_VERSION
-        and overview is not None
-        and overview["reason"] == "not_requested"
+        event["overview"]["reason"] == "not_requested"
         and event["epoch"] == update["epoch"]
         and event["request_id"] == update["request_id"]
         and event["output"]["status"] == "ok"
@@ -271,23 +268,19 @@ class TraceStore:
                     max_bytes=files.MANIFEST_BYTES,
                 )
 
-    def _events(self, fd, identifier, owned, event_validator=validate_event):
+    def _events(self, fd, identifier, owned):
         events = []
         for name in sorted(owned):
             if name in {"manifest.json", ".unsealed.json"}:
                 continue
-            events.append(
-                self._event_file(fd, identifier, name, event_validator)
-            )
+            events.append(self._event_file(fd, identifier, name))
         return events
 
-    def _event_file(
-        self, fd, identifier, name, event_validator=validate_event
-    ):
+    def _event_file(self, fd, identifier, name):
         raw = private_io.read_file(
             fd, name, mode=0o600, max_bytes=self.limits.max_event_bytes
         )
-        event = event_validator(strict_json(raw))
+        event = validate_event(strict_json(raw))
         if (
             event["test_session_id"] != identifier
             or name != f"turn-{event['turn']:03d}.json"
@@ -295,12 +288,12 @@ class TraceStore:
             raise ValueError("trace_event_identity_invalid")
         return event
 
-    def export(self, identifier, *, event_validator=validate_event):
+    def export(self, identifier):
         """Read raw turns, retaining explicit gaps without truncation."""
         files.session_id(identifier)
         with self._root() as root, files.child(root, identifier) as fd:
             manifest, owned = self._read(fd, identifier)
-            events = self._events(fd, identifier, owned, event_validator)
+            events = self._events(fd, identifier, owned)
             actual = [event["turn"] for event in events]
             complete = (
                 manifest["sealed"]
