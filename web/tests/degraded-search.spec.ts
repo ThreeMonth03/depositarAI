@@ -60,9 +60,7 @@ test("a full queue shows one visible notice naming dropped conditions", async ({
   await expect(notice).toBeVisible();
   await expect(notice).toHaveText(result.message.text);
   await expect(notice).toContainText("這則訊息中的條件未套用");
-  await expect(notice).toContainText(
-    "上一輪的年份或時間範圍、檔案格式沒有沿用",
-  );
+  await expect(notice).toContainText("上一輪的時間、檔案格式沒有沿用");
   await expect(notice).toContainText("請使用條件列");
   await expect(
     latest.locator(".place-exclusion-notice, .diagnostics[open]"),

@@ -54,13 +54,12 @@ def _without_area(turn, committed):
     if state == SearchState(browse=True):
         # The name of the area is then the only subject.
         state = SearchState(topic=turn.request.query)
-    label = condition_notices.area_label(committed.state.place)
     return replace(
         committed,
         state=state,
         plan=executed_plan(turn.request.state, state, committed.plan.action),
         notices=[
-            condition_notices.omitted_notice([label]),
+            condition_notices.omitted_notice(["地區"]),
             *committed.notices,
         ],
         omitted=[*committed.omitted, "place"],

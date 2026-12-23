@@ -11,6 +11,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from depositarai.api.conversation.app import create_app as gpu_app
+from depositarai.api.conversation.commit import clear_all_notice, plain_search
+from depositarai.api.conversation.wire_types import SearchState
 from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
@@ -487,12 +489,40 @@ _FOLLOWUP_NOTICES = {
     "direct_value_unavailable",
     "version_excluded",
 }
+_CONDITIONS = {
+    "topic": "noise",
+    "place": "county:10002",
+    "formats": {"include": ["CSV"]},
+    "extensions": {"include": ["csv"]},
+    "publisher": {"include": ["Example Office"]},
+    "data_type": {"include": ["Table"]},
+    "language": {"include": ["English"]},
+}
+_DATED = SearchState.model_validate(
+    {**_CONDITIONS, "time": {"start": "2020", "end": "2021"}}
+)
+_LUNAR = SearchState.model_validate(
+    {
+        **_CONDITIONS,
+        "unapplied_time": {"calendar": "lunar", "text": "lunar March"},
+    }
+)
+
+
+def _lost_conditions(state, reason):
+    """Take the labels from the API, so the page must translate its names."""
+    _, notice, _ = plain_search("noise", state, reason)
+    return notice.items[0]["params"]
+
+
 _NOTICE_PARAMS = {
     "conditions_omitted": {"labels": [{"kind": "literal", "value": "CSV"}]},
     "place_exclusion_unapplied": {
         "labels": [{"kind": "excluded", "value": "Taipei"}]
     },
-    "conditions_cleared": {"labels": [{"kind": "category", "value": "time"}]},
+    "conditions_cleared": clear_all_notice(_DATED, SearchState()).items[0][
+        "params"
+    ],
     "range_corrected": {"start": "2020", "end": "2024"},
     "calendar_converted": {"value": "109", "date": "2020", "inferred": True},
     "ambiguous_place": {
@@ -500,8 +530,8 @@ _NOTICE_PARAMS = {
         "options": ["A", "B"],
         "count": 2,
     },
-    "degraded": {"labels": []},
-    "plan_unavailable": {"labels": []},
+    "degraded": _lost_conditions(_DATED, "none"),
+    "plan_unavailable": _lost_conditions(_LUNAR, "plan_unavailable"),
 }
 
 

@@ -4,6 +4,9 @@ import { expect, test } from "@playwright/test";
 import type { PublicTurnResult } from "../src/generated/public-types";
 import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
 
+const EAST_ASIAN =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
 type Notice = Extract<PublicTurnResult["message"], { code: string }>;
 
 const copy = {
@@ -12,7 +15,8 @@ const copy = {
   missing_topic: "What kind of dataset are you looking for?",
   conditions_omitted: "Not applied: CSV",
   place_exclusion_unapplied: "Not applied: exclude Taipei",
-  conditions_cleared: "Cleared filters: date range.",
+  conditions_cleared:
+    "Cleared filters: area, date range, file format, file extension, publisher, data type, language.",
   range_corrected: "Changed the date range to 2020–2024.",
   calendar_converted: "Converted “109” to the Gregorian date 2020.",
   ambiguous_place: "Choose an area from the location menu.",
@@ -75,6 +79,7 @@ for (const [code, expected] of Object.entries(copy)) {
     if (!(await notice.isVisible()) && (await disclosure.isVisible()))
       await disclosure.click();
     await expect(notice).toBeVisible();
+    await expect(notice).not.toHaveText(EAST_ASIAN);
     await expect(page.getByText("測試備用文字", { exact: true })).toHaveCount(
       0,
     );
@@ -149,9 +154,7 @@ test("the English turn renders every notice label in English", async ({
       expect(await notices.count()).toBeGreaterThan(0);
       // Neither turn contains CJK user values or place names.
       for (const text of await notices.allTextContents())
-        expect(text).not.toMatch(
-          /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u,
-        );
+        expect(text).not.toMatch(EAST_ASIAN);
       await expect(page.locator(".condition-caption").last()).toContainText(
         label,
       );

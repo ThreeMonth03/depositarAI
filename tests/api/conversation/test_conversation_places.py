@@ -288,6 +288,22 @@ class ConversationHTTPTests(ConversationHTTPCase):
             ],
         )
 
+    def test_an_area_that_cannot_be_checked_is_named_by_its_field(self):
+        self.backend.plan = {"kind": "new_search", "topic": "資料"}
+        with (
+            patch.object(RetrievalEngine, "supports_place", True),
+            patch(
+                "depositarai.api.conversation.periods.area_members",
+                side_effect=ValueError,
+            ),
+        ):
+            value = self.send(query="只限台灣北部的資料").json()
+        # The page writes the name of the field in its own language.
+        self.assertEqual(
+            [{"kind": "category", "value": "place"}],
+            value["notice_details"]["notices"][0]["params"]["labels"],
+        )
+
     def test_a_year_and_a_region_reach_retrieval(self):
         self.backend.plan = {**PLAN, "topic": "空氣品質"}
         with patch.object(RetrievalEngine, "supports_place", True):

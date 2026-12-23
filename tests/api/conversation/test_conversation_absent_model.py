@@ -124,7 +124,7 @@ def sweep_cases():
 
 
 PRIOR_NAMES = {
-    "time": "年份或時間範圍",
+    "time": "時間",
     "unapplied_time": "農曆日期",
     "formats": "檔案格式",
     "extensions": "副檔名",
