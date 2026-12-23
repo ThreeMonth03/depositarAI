@@ -19,6 +19,7 @@ import yaml
 
 from depositarai.serialization import strict_json
 from scripts.ci.images import chart_scan, container_scan, image_python_lock
+from scripts.ci.images.source_imports import dependencies, module_context
 from scripts.ci.source import (
     dependency_versions,
     public_text,
@@ -316,20 +317,13 @@ def check_debt_target(
         exact(path)
         require(path in repo.paths, f"stale baseline path {path}; remove it")
     if name == "import-linter":
+        _, package = module_context(path)
         require(
-            key in imports(repo.text(path)),
+            key in dependencies(ast.parse(repo.text(path)), package),
             f"stale import exception in {path}; remove it",
         )
     if name == "eslint-bulk":
         exact(key)
-
-
-def imports(text: str) -> Iterator[str]:
-    for node in ast.walk(ast.parse(text)):
-        if isinstance(node, ast.Import):
-            yield from (alias.name for alias in node.names)
-        if isinstance(node, ast.ImportFrom) and node.module:
-            yield from (f"{node.module}.{alias.name}" for alias in node.names)
 
 
 def comments(repo: Repository, path: str) -> Iterator[tuple[int, str]]:

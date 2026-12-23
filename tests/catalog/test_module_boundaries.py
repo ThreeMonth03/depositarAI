@@ -4,43 +4,19 @@ from __future__ import annotations
 
 import ast
 import unittest
-from importlib.util import resolve_name
-from pathlib import Path
-from unittest.mock import patch
 
-ROOT = next(
-    path
-    for path in Path(__file__).resolve().parents
-    if (path / "src/depositarai").is_dir() and (path / "deploy").is_dir()
+from scripts.ci.images.source_imports import (
+    ROOT,
+    dependencies,
+    source_dependencies,
 )
+
 OPERATIONS = ROOT / "src/depositarai/operations/catalog"
 PACKAGE = "depositarai.operations.catalog"
 
 
-def source_tree(name):
-    return ast.parse((OPERATIONS / (name + ".py")).read_text(encoding="utf-8"))
-
-
-def imported_module(node):
-    module = node.module or ""
-    return (
-        resolve_name("." * node.level + module, PACKAGE)
-        if node.level
-        else module
-    )
-
-
-def dependencies(name):
-    """Include deferred imports."""
-    found = set()
-    for node in ast.walk(source_tree(name)):
-        if isinstance(node, ast.Import):
-            found.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            module = imported_module(node)
-            found.add(module)
-            found.update(module + "." + alias.name for alias in node.names)
-    return found
+def module_dependencies(name):
+    return source_dependencies(OPERATIONS / f"{name}.py")
 
 
 def imports_namespace(found, namespace):
@@ -52,7 +28,7 @@ def imports_namespace(found, namespace):
 class CatalogModuleBoundaryTests(unittest.TestCase):
     def test_vector_cache_helpers_remain_below_the_vector_facade(self):
         for consumer in ("chunks", "connection", "reuse"):
-            found = dependencies(consumer)
+            found = module_dependencies(consumer)
             for namespace in (
                 PACKAGE + ".vectors",
                 "depositarai.operations.lifecycle",
@@ -76,15 +52,9 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
                 PACKAGE + ".runtime",
             ),
         ):
-            with (
-                self.subTest(source=source),
-                patch(
-                    __name__ + ".source_tree", return_value=ast.parse(source)
-                ),
-            ):
-                self.assertTrue(
-                    imports_namespace(dependencies("ignored"), expected)
-                )
+            with self.subTest(source=source):
+                found = dependencies(ast.parse(source), PACKAGE)
+                self.assertTrue(imports_namespace(found, expected))
 
     def test_namespace_matching_does_not_confuse_similarly_named_modules(self):
         self.assertFalse(
@@ -107,13 +77,13 @@ class CatalogModuleBoundaryTests(unittest.TestCase):
         ):
             with self.subTest(module=name, forbidden=forbidden):
                 self.assertFalse(
-                    imports_namespace(dependencies(name), forbidden)
+                    imports_namespace(module_dependencies(name), forbidden)
                 )
 
     def test_catalog_storage_does_not_load_metadata_sync_orchestration(self):
         for name in ("backend", "execution"):
             with self.subTest(module=name):
-                found = dependencies(name)
+                found = module_dependencies(name)
                 self.assertFalse(
                     imports_namespace(
                         found, "depositarai.operations.metadata_sync.sync"

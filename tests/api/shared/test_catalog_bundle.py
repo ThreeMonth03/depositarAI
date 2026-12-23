@@ -42,6 +42,7 @@ from depositarai.operations.shared.paths import repository_root
 from depositarai.planning import index_filters
 from depositarai.planning.conditions import classify_parts
 from depositarai.planning.predicates import project
+from scripts.ci.images.source_imports import from_import_module
 
 UUID_1 = "00000000-0000-4000-8000-000000000001"
 UUID_2 = "00000000-0000-4000-8000-000000000002"
@@ -1957,11 +1958,7 @@ class CatalogBundleTests(unittest.TestCase):
             return [alias.name for alias in node.names]
         if not isinstance(node, ast.ImportFrom):
             return []
-        name = node.module or ""
-        if node.level:
-            name = importlib.util.resolve_name(
-                "." * node.level + name, package
-            )
+        name = from_import_module(node, package)
         imports = [name]
         if name in packages:
             imports.extend(name + "." + alias.name for alias in node.names)
