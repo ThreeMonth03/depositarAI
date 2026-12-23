@@ -518,9 +518,7 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(timeout, 5)
             return await bounded_body(receive, limit=limit, timeout=0.01)
 
-        with patch(
-            "search.api.shared.middleware.bounded_body", shortened_read
-        ):
+        with patch("search.http.body.bounded_body", shortened_read):
             result = await self.exchange(self.scope(), receive)
         self.assertEqual(self.response(result)[0], 408)
         self.assertTrue(cancelled.is_set())
@@ -608,9 +606,7 @@ class ConversationASGITests(unittest.IsolatedAsyncioTestCase):
 
             with (
                 self.subTest(method=method),
-                patch(
-                    "search.api.shared.middleware.bounded_body", shortened_read
-                ),
+                patch("search.http.body.bounded_body", shortened_read),
             ):
                 result = await self.exchange(
                     self.scope(method=method, path="/healthz", headers=[]),

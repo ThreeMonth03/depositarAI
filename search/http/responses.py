@@ -18,6 +18,23 @@ def json_response(data, *, status=200, headers=None):
     )
 
 
+def with_headers(send, headers):
+    """Set these headers on the response instead of the application's own."""
+    names = {name for name, _ in headers}
+
+    async def send_with_headers(message):
+        if message["type"] == "http.response.start":
+            kept = [
+                (name, value)
+                for name, value in message.get("headers", [])
+                if name.lower() not in names
+            ]
+            message = {**message, "headers": [*kept, *headers]}
+        await send(message)
+
+    return send_with_headers
+
+
 def asgi_response(response):
     """Send an already rendered, non-streaming response at the boundary."""
 

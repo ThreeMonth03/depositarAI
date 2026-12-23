@@ -9,10 +9,14 @@ from search.http.abuse import (
     RequestAudit,
     adopt_authenticated_id,
 )
-from search.http.body import bounded_body, replay_body
-from search.http.responses import json_response
+from search.http.body import (
+    BodyError,
+    json_body,
+    replay_body,
+    request_headers,
+)
+from search.http.responses import json_response, with_headers
 from search.secrets import read_secret
-from search.serialization import strict_json
 
 ERRORS = {
     400: ("invalid_request", "Invalid request."),
@@ -34,6 +38,11 @@ ERRORS = {
     500: ("internal_error", "Search could not be completed."),
     503: ("unavailable", "Search is temporarily unavailable."),
 }
+
+_RESPONSE_HEADERS = (
+    (b"cache-control", b"no-store"),
+    (b"x-content-type-options", b"nosniff"),
+)
 
 ROUTE_CLASSES = {
     "/healthz": "health",
@@ -62,52 +71,6 @@ def error_details(status, request_id, retry_after=2):
     )
 
 
-def _headers(raw):
-    headers = {}
-    duplicate = False
-    for key, value in raw:
-        name = key.decode("latin-1").lower()
-        if name in headers and name in {
-            "authorization",
-            "content-length",
-            "content-type",
-        }:
-            duplicate = True
-        headers[name] = value.decode("latin-1")
-    return headers, duplicate
-
-
-def _post_status(headers, maximum):
-    if (
-        headers.get("content-type", "").split(";", 1)[0].lower()
-        != "application/json"
-        or "content-encoding" in headers
-    ):
-        return 415
-    length = headers.get("content-length", "")
-    if not length.isascii() or not length.isdecimal() or len(length) > 8:
-        return 411
-    if int(length) > maximum:
-        return 413
-    return None
-
-
-def _empty_status(headers):
-    length = headers.get("content-length")
-    if (
-        "transfer-encoding" in headers
-        or length is not None
-        and (
-            not length.isascii()
-            or not length.isdecimal()
-            or len(length) > 8
-            or int(length) != 0
-        )
-    ):
-        return 400
-    return None
-
-
 def internal_error(scope):
     data, headers = error_details(500, scope["state"]["request_id"])
     headers["X-Content-Type-Options"] = "nosniff"
@@ -132,7 +95,7 @@ class BoundaryMiddleware:
             key = read_secret(self.key_file)
         except (OSError, ValueError, UnicodeError):
             return 503
-        supplied = headers.get("authorization", "")
+        supplied = headers.get(b"authorization", "")
         if not hmac.compare_digest(
             supplied.encode(), ("Bearer " + key).encode()
         ):
@@ -143,7 +106,7 @@ class BoundaryMiddleware:
     async def _dispatch(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        headers, duplicate = _headers(scope["headers"])
+        headers, ambiguous = request_headers(scope["headers"])
 
         async def reject(status):
             data, headers = error_details(status, scope["state"]["request_id"])
@@ -151,50 +114,19 @@ class BoundaryMiddleware:
                 scope, receive, send
             )
 
-        if duplicate or scope.get("query_string"):
+        if ambiguous or scope.get("query_string"):
             return await reject(400)
         status = self._authenticate(scope, headers)
         if status is not None:
             return await reject(status)
-        post = scope["method"] == "POST"
-        length = headers.get("content-length", "")
-        status = (
-            _post_status(headers, self.max_body_bytes)
-            if post
-            else _empty_status(headers)
-        )
-        if status is not None:
-            return await reject(status)
+        limit = self.max_body_bytes if scope["method"] == "POST" else 0
         try:
-            body = await bounded_body(
-                receive, limit=self.max_body_bytes if post else 0
-            )
-            if post:
-                if len(body) != int(length):
-                    raise ValueError("wrong body length")
-                strict_json(body)
-        except TimeoutError:
-            return await reject(408)
-        except (ValueError, UnicodeError, RecursionError):
-            return await reject(400)
-        await self._forward(scope, receive, send, body)
+            body = await json_body(receive, headers, limit=limit)
+        except BodyError as error:
+            return await reject(error.status)
+        await self.app(
+            scope,
+            replay_body(body, receive),
+            with_headers(send, _RESPONSE_HEADERS),
+        )
         return None
-
-    async def _forward(self, scope, receive, send, body):
-        async def send_headers(message):
-            if message["type"] == "http.response.start":
-                message["headers"] = [
-                    (key, value)
-                    for key, value in message.get("headers", [])
-                    if key.lower()
-                    not in {
-                        b"cache-control",
-                        b"x-content-type-options",
-                    }
-                ] + [
-                    (b"cache-control", b"no-store"),
-                    (b"x-content-type-options", b"nosniff"),
-                ]
-            await send(message)
-
-        await self.app(scope, replay_body(body, receive), send_headers)

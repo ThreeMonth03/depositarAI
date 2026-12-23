@@ -375,7 +375,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             (
                 website(self.web_settings),
                 (
-                    "search.web.app.strict_json",
+                    "search.http.body.strict_json",
                     "search.web.app.Sessions.create",
                     "search.web.app.WebsiteView.finalize_response",
                 ),
@@ -385,7 +385,7 @@ class AbuseTraceTests(unittest.IsolatedAsyncioTestCase):
             (
                 self.api,
                 (
-                    "search.api.shared.middleware.strict_json",
+                    "search.http.body.strict_json",
                     "search.api.conversation.app.Turn.run",
                     "search.api.conversation.app.PrivateView.finalize_response",
                 ),
