@@ -15,8 +15,6 @@ const copy = {
   missing_topic: "What kind of dataset are you looking for?",
   conditions_omitted: "Not applied: CSV",
   place_exclusion_unapplied: "Not applied: exclude Taipei",
-  conditions_cleared:
-    "Cleared filters: area, date range, file format, file extension, publisher, data type, language.",
   range_corrected: "Changed the date range to 2020–2024.",
   calendar_converted: "Converted “109” to the Gregorian date 2020.",
   ambiguous_place: "Choose an area from the location menu.",
@@ -124,7 +122,11 @@ test("a carried county preference has no omission in the public turn", async ({
   const result = reply.result;
   expect(result.search?.applied_conditions?.place).toBe(`prefer:${10002}`);
   await expect(
-    page.getByText("Applied area: Yilan County (ranked first).").last(),
+    page
+      .locator(".results")
+      .last()
+      .locator(".applied-item")
+      .getByText("Yilan County (ranked first)"),
   ).toBeVisible();
   await expect(page.getByText(/^Not applied:/)).toHaveCount(0);
   expect(replyHasCode(result, "conditions_omitted")).toBe(false);
@@ -236,15 +238,28 @@ test("an unsupported intercardinal region follows the page language", async ({
   }
 });
 
-test("applied-area notices use the English state label", async ({ page }) => {
+test("the condition row names every kind of area", async ({ page }) => {
   const yilan = "10002";
+  const near = "radius:121.5000000,25.0500000";
   const cases = [
-    [`county:${yilan}`, "宜蘭縣", "Yilan County"],
-    [`near:${yilan}`, "宜蘭縣周邊", "Yilan County and nearby areas"],
-    [`prefer:${yilan}`, "宜蘭縣優先", "Yilan County (ranked first)"],
-    ["region:東部", "東部", "Eastern Taiwan"],
+    ["en", `county:${yilan}`, "Yilan County"],
+    ["en", "county:63000030", "大安區, Taipei City"],
+    ["en", `near:${yilan}`, "Yilan County and nearby areas"],
+    ["en", `prefer:${yilan}`, "Yilan County (ranked first)"],
+    ["en", "region:東部", "Eastern Taiwan"],
+    ["en", `${near},20.000000`, "Within 20 km of 121.5, 25.05"],
+    [
+      "en",
+      `${near},50.000000`,
+      "Within 50 km of 121.5, 25.05 (the search limit)",
+    ],
+    [
+      "zh-TW",
+      `${near},50.000000`,
+      "座標 121.5, 25.05 周圍 50 公里（搜尋上限）",
+    ],
   ] as const;
-  for (const [place, raw, label] of cases) {
+  for (const [locale, place, label] of cases) {
     await page.route(
       "**/api/turn",
       async (route) => {
@@ -252,16 +267,19 @@ test("applied-area notices use the English state label", async ({ page }) => {
         const reply: unknown = await response.json();
         if (!isPublicTurnReply(reply)) throw new Error("Invalid public reply");
         reply.result.state.place = place;
-        reply.result.applied_place_label = raw;
+        const applied = reply.result.search?.applied_conditions;
+        if (!applied) throw new Error("The fixture reply has no conditions");
+        applied.place = place;
         await route.fulfill({ response, json: reply });
       },
       { times: 1 },
     );
-    await page.goto("/?lang=en");
-    expect((await submit(page, "Notice fixture recency_order")).ok()).toBe(
+    await page.goto(`/?lang=${locale}`);
+    expect((await submit(page, "Find Yilan County coastal erosion")).ok()).toBe(
       true,
     );
-    const notice = page.locator(".result-context").last();
-    await expect(notice).toHaveText(`Applied area: ${label}.`);
+    await expect(
+      page.locator(".results").last().locator(".applied-item").getByText(label),
+    ).toHaveText(label);
   }
 });

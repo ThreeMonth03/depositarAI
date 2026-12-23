@@ -13,8 +13,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from depositarai.api.conversation.app import create_app as gpu_app
-from depositarai.api.conversation.commit import clear_all_notice, plain_search
-from depositarai.api.conversation.wire_types import SearchState
 from depositarai.api.retrieval.index import code_area_members
 from depositarai.api.shared.admission import FairQueue
 from depositarai.api.shared.backend import BackendFailure, BackendTimeout
@@ -73,6 +71,8 @@ _OFF_TOPIC = {
 }
 # With these words, the model of the overview fails.
 FAILED_OVERVIEW = "摘要失敗"
+# With these words, the planner doesn't answer.
+FAILED_PLANNER = "規劃失敗"
 _ASKING = re.compile(r"^(?:找|查|有沒有|find\b)\s*的?|資料集?$", re.I)
 
 
@@ -80,6 +80,8 @@ def _conversation_plan(payload):
     """Name the subject; the phrases of the message hold the conditions."""
     given = json.loads(payload["message"])
     query = given["message"]
+    if FAILED_PLANNER in query:
+        raise BackendTimeout("planning fixture timeout")
     if query in _FILE_QUESTIONS:
         return {"kind": "record_question"}
     # A message with a subject of its own starts a new search.
@@ -499,41 +501,11 @@ _FOLLOWUP_NOTICES = {
     "version_unconfirmed",
     "version_unlinked",
 }
-_YILAN = "10002"
-_CONDITIONS = {
-    "topic": "noise",
-    "place": f"county:{_YILAN}",
-    "formats": {"include": ["CSV"]},
-    "extensions": {"include": ["csv"]},
-    "publisher": {"include": ["Example Office"]},
-    "data_type": {"include": ["Table"]},
-    "language": {"include": ["English"]},
-}
-_DATED = SearchState.model_validate(
-    {**_CONDITIONS, "time": {"start": "2020", "end": "2021"}}
-)
-_LUNAR = SearchState.model_validate(
-    {
-        **_CONDITIONS,
-        "unapplied_time": {"calendar": "lunar", "text": "lunar March"},
-    }
-)
-
-
-def _lost_conditions(state, reason):
-    """Take the labels from the API, so the page must translate its names."""
-    _, notice, _ = plain_search("noise", state, reason)
-    return notice.items[0]["params"]
-
-
 _NOTICE_PARAMS = {
     "conditions_omitted": {"labels": [{"kind": "literal", "value": "CSV"}]},
     "place_exclusion_unapplied": {
         "labels": [{"kind": "excluded", "value": "Taipei"}]
     },
-    "conditions_cleared": clear_all_notice(_DATED, SearchState()).items[0][
-        "params"
-    ],
     "range_corrected": {"start": "2020", "end": "2024"},
     "calendar_converted": {"value": "109", "date": "2020", "inferred": True},
     "ambiguous_place": {
@@ -542,8 +514,6 @@ _NOTICE_PARAMS = {
         "count": 2,
     },
     "version_unlinked": {"value": "shore_v20260108", "date": "2026-01-08"},
-    "degraded": _lost_conditions(_DATED, "none"),
-    "plan_unavailable": _lost_conditions(_LUNAR, "plan_unavailable"),
 }
 
 

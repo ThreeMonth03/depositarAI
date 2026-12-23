@@ -29,28 +29,16 @@ const notices: NoticeCatalog = {
     `未套用的條件：${noticeLabels(labels, zhTW).join("、")}。` +
     (explanation ? "目前無法依此篩選，未套用。" : ""),
   place_exclusion_unapplied: () => zhTW.exclusionUnsupported,
-  conditions_cleared: ({ labels }) =>
-    labels.length
-      ? `已清除的條件：${noticeLabels(labels, zhTW).join("、")}。`
-      : "目前沒有已套用的條件。",
   range_corrected: ({ start, end }) =>
     start && end ? "已改為 " + civilRange(start, end) + "。" : undefined,
   calendar_converted: ({ value, date, inferred }) =>
     `${value}已換算為西元 ${date}${inferred ? "。" : "；月份與日期按國曆處理。"}`,
   ambiguous_place: ({ value, options }) =>
     `${value || "地區"}可指${options.join("、")}，可在地區選單指定。`,
-  degraded: ({ labels }) =>
-    "目前搜尋人數較多，本輪以原文搜尋。這則訊息中的條件未套用，也未產生 AI 摘要。" +
-    (labels.length
-      ? `上一輪的${noticeLabels(labels, zhTW).join("、")}沒有沿用。`
-      : "") +
-    "如需套用條件，請使用條件列。",
-  plan_unavailable: ({ labels }) =>
-    "本輪以原文搜尋。這則訊息中的條件未套用，也未產生 AI 摘要。" +
-    (labels.length
-      ? `上一輪的${noticeLabels(labels, zhTW).join("、")}沒有沿用。`
-      : "") +
-    "如需套用條件，請使用條件列。",
+  degraded: () =>
+    "目前搜尋人數較多，本輪以原文搜尋。這則訊息中的條件未套用，也未產生 AI 摘要。如需套用條件，請使用條件列。",
+  plan_unavailable: () =>
+    "本輪以原文搜尋。這則訊息中的條件未套用，也未產生 AI 摘要。如需套用條件，請使用條件列。",
   file_contents_unavailable: () =>
     "我無法讀取檔案內容或計算檔案中的數值。可開啟資料集查看原始檔案。",
   preference_unapplied: () => "偏好未作為篩選條件，可在資料集頁面確認。",
@@ -98,13 +86,6 @@ const zhTW = {
     spreadsheet_format: "試算表",
     editable_format: "可編輯文件",
     place: "地區",
-    time: "時間",
-    unapplied_time: "農曆日期",
-    formats: "檔案格式",
-    extensions: "副檔名",
-    publisher: "發布者",
-    data_type: "資料類型",
-    language: "語言",
     壓縮檔: "壓縮檔",
     中文: "中文",
     英文: "英文",
@@ -124,8 +105,14 @@ const zhTW = {
   exclusionUnsupported: "目前不支援排除地點，結果可能包含這些地點。",
   filtersOmitted: (label: string) => `未套用：${label}`,
   dismissOmission: (label: string) => `清除未套用提示：${label}`,
-  appliedAreaNotice: (label: string) => `已套用地區：${label}。`,
   keptConditions: (label: string) => `目前保留：${label}`,
+  conditionsAdded: (label: string) => `新增：${label}。`,
+  conditionsRemoved: (label: string) => `移除：${label}。`,
+  conditionsKept: (label: string) => `保留：${label}。`,
+  conditionsUnchanged: (label: string) => `條件沒有變：${label}`,
+  andMore: (label: string, count: number) =>
+    `${label}，另有 ${String(count)} 項`,
+  searchedAsText: (text: string) => `${text}（只作文字搜尋）`,
   lunarQuery: (text: string) => `農曆日期只作文字搜尋：${text}`,
   noConditionEvidence: (count: number) =>
     `比對的 ${count} 筆資料都缺少足夠資訊。`,
@@ -194,6 +181,7 @@ const zhTW = {
   extensionLabel: (value: string) => `副檔名 ${value}`,
   radiusLabel: (lon: number, lat: number, km: number) =>
     `座標 ${lon}, ${lat} 周圍 ${km} 公里`,
+  searchLimit: (radius: string) => `${radius}（搜尋上限）`,
   preferredPlace: (place: string) => `${place}（優先排序）`,
   timeOverlap: (label: string, open: boolean) =>
     `資料涵蓋與 ${label}${open ? "的期間" : ""}重疊`,
@@ -576,6 +564,7 @@ const zhTW = {
     `西界經度到東界經度最多相差 ${degrees}°。`,
   mapBoxLatitudeSpan: (degrees: number) =>
     `南界緯度到北界緯度最多相差 ${degrees}°。`,
+  township: (name: string, county: string) => `${county}${name}`,
   mapNearby: (name: string) => `${name}及鄰近地區`,
   regionNorth: "北部",
   regionCentral: "中部",

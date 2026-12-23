@@ -67,7 +67,6 @@ async function mapFixture(page: Page) {
       cards,
       applied_conditions: { ...conditions, place },
     });
-    result.applied_place_label = edit ? "地圖框選" : "北部";
     return reply(route, result);
   });
 }
@@ -427,7 +426,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
         ).toHaveCount(0);
         await search(page);
         await expect(
-          latest(page).getByText("Applied area: Northern Taiwan."),
+          latest(page).getByRole("button", {
+            name: "Remove filter: Northern Taiwan",
+          }),
         ).toBeVisible();
         await expect(latest(page).getByText(overviewText)).toBeVisible();
         await capture("collapsed-map");
@@ -457,8 +458,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
           .getByRole("button", { name: "Apply", exact: true })
           .click();
         await expect(
-          latest(page).getByText("Applied area: Map selection.", {
-            exact: true,
+          latest(page).getByRole("button", {
+            name: "Remove filter: Map selection",
           }),
         ).toBeVisible();
         await expect(

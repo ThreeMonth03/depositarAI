@@ -10,6 +10,7 @@ export const areas: Record<string, { name: string; neighbors: string[] }> =
 export const regions: Record<string, string[]> = areaData.regions;
 
 export const MAX_BOX_DEGREES = 10;
+const MAX_RADIUS_KM = 50;
 const coord = "-?[0-9]{1,3}\\.[0-9]{7}";
 const mapKey = new RegExp(
   `^(?:county:([0-9]{5}(?:[0-9]{3})?)|bbox:${coord}(?:,${coord}){3})$`,
@@ -25,7 +26,13 @@ export function isAreaPreference(value: unknown): boolean {
   return typeof value === "string" && value.startsWith("prefer:");
 }
 
-function countyLabel(code: string, messages: Messages): string {
+function adminLabel(code: string, messages: Messages): string {
+  // Several counties have a district with the same name.
+  if (code.length === 8)
+    return messages.township(
+      areas[code].name,
+      adminLabel(code.slice(0, 5), messages),
+    );
   if (Object.hasOwn(messages.counties, code)) {
     return messages.counties[code as keyof Messages["counties"]];
   }
@@ -38,11 +45,12 @@ export function areaLabel(area?: string): string | undefined {
   if (kind === "bbox") return messages.mapBox;
   if (kind === "radius") {
     const [longitude, latitude, distance] = code.split(",").map(Number);
-    return messages.radiusLabel(longitude, latitude, distance);
+    const label = messages.radiusLabel(longitude, latitude, distance);
+    return distance === MAX_RADIUS_KM ? messages.searchLimit(label) : label;
   }
   if (kind === "region") return regionLabel(code, messages) ?? code;
   if (!areas[code]) return undefined;
-  const name = countyLabel(code, messages);
+  const name = adminLabel(code, messages);
   return kind === "near" ? messages.mapNearby(name) : name;
 }
 

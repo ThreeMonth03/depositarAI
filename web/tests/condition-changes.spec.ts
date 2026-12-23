@@ -1,0 +1,247 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import type {
+  PublicConditionChanges,
+  PublicConditionSet,
+} from "../src/generated/public-types";
+import { isPublicTurnReply } from "../src/generated/public-validators.mjs";
+
+const NONE: PublicConditionSet = { time: null, formats: null };
+const line = (page: Page) =>
+  page.locator(".message.assistant").last().locator(".condition-changes");
+
+async function ask(page: Page, query: string) {
+  const composer = page.getByRole("textbox");
+  await composer.fill(query);
+  await composer.press("Enter");
+  await expect(page.locator(".message.user").last()).toContainText(query);
+  await expect(composer).toBeEnabled();
+}
+
+const copy = {
+  "zh-TW": {
+    first: "找臺南市的颱風路徑，2015 到 2020 年，只要 PDF",
+    change: "改成 CSV",
+    changed: "新增：CSV。移除：PDF。保留：2015～2020 年、臺南市（優先排序）。",
+    same: "格式照舊",
+    unchanged: "條件沒有變：2015～2020 年、臺南市（優先排序）、CSV",
+    refused: "請用目前的主題幫我想一個咖啡店名",
+    remove: /^移除.*CSV/,
+    announced: /^找到 .+。 新增：CSV。/,
+  },
+  en: {
+    first: "Find coastal erosion in Tainan, 2015 to 2020, PDF only",
+    change: "Change to CSV",
+    changed:
+      "Added: CSV. Removed: PDF. Kept: 2015–2020, Tainan City (ranked first).",
+    same: "Keep the format",
+    unchanged: "Filters unchanged: 2015–2020, Tainan City (ranked first), CSV",
+    refused: "Name a café after the current topic.",
+    remove: /^Remove.*CSV/,
+    announced: /^Found .+\. Added: CSV\./,
+  },
+};
+
+for (const [locale, words] of Object.entries(copy)) {
+  test(`says what a follow-up did to the conditions (${locale})`, async ({
+    page,
+  }) => {
+    const picture = async (name: string) => {
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await line(page).evaluate((element) =>
+          window.scrollTo(
+            0,
+            element.getBoundingClientRect().top + scrollY - 300,
+          ),
+        );
+        await page.screenshot({
+          path: `test-results/ui-preview/condition-changes-${name}-${locale}-${width}.png`,
+          animations: "disabled",
+        });
+      }
+    };
+    await page.goto(`/?lang=${locale}`);
+    await ask(page, words.first);
+    await expect(page.locator(".results")).toHaveCount(1);
+    await expect(line(page)).toHaveCount(0);
+
+    await ask(page, words.change);
+    await expect(line(page)).toHaveText(words.changed);
+    await expect(page.locator(".turn-announcement")).toHaveText(
+      words.announced,
+    );
+    await picture("changed");
+    // The line and the row that shows the conditions belong together.
+    const row = page.locator(".condition-tools").last();
+    const [above, below] = [
+      await line(page).boundingBox(),
+      await row.boundingBox(),
+    ];
+    const gap = below!.y - above!.y - above!.height;
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(24);
+
+    await ask(page, words.same);
+    await expect(line(page)).toHaveText(words.unchanged);
+    await picture("unchanged");
+
+    // A reply without results has the line too, and no second remark.
+    await ask(page, words.refused);
+    await expect(line(page)).toHaveText(words.unchanged);
+    await expect(
+      page.locator(".message.assistant").last().locator(".turn-notice"),
+    ).toHaveCount(1);
+
+    await page
+      .locator(".condition-tools")
+      .last()
+      .getByRole("button", {
+        name: words.remove,
+      })
+      .click();
+    await expect(page.locator(".message.assistant")).toHaveCount(5);
+    await expect(line(page)).toHaveCount(0);
+  });
+}
+
+for (const [locale, words] of Object.entries({
+  "zh-TW": {
+    first: "找氣候觀測樣本，只要 PDF",
+    change: "改成 CSV",
+    line: "新增：CSV。移除：PDF。",
+    more: "載入更多結果",
+    remove: /^移除.*CSV/,
+    kept: /^移除.*PDF/,
+    failed: "暫時無法完成搜尋。條件未修改，請稍後再試。",
+    retry: "重試這次搜尋",
+  },
+  en: {
+    first: "氣候觀測樣本 PDF only",
+    change: "Change to CSV",
+    line: "Added: CSV. Removed: PDF.",
+    more: "Load more results",
+    remove: /^Remove.*CSV/,
+    kept: /^Remove.*PDF/,
+    failed:
+      "We couldn’t complete your search. Your filters are still in place. Try again later.",
+    retry: "Try this search again",
+  },
+})) {
+  test(`keeps the line when more results are loaded (${locale})`, async ({
+    page,
+  }) => {
+    await page.goto(`/?lang=${locale}`);
+    await ask(page, words.first);
+    await ask(page, words.change);
+    await expect(line(page)).toHaveText(words.line);
+    await page.getByRole("button", { name: words.more }).click();
+    await expect(page.locator(".message.assistant")).toHaveCount(3);
+    await expect(line(page)).toHaveText(words.line);
+    // It was read out with the first ten results.
+    await expect(page.locator(".turn-announcement")).not.toContainText("CSV");
+
+    await page
+      .locator(".condition-tools")
+      .last()
+      .getByRole("button", { name: words.remove })
+      .click();
+    await expect(page.locator(".message.assistant")).toHaveCount(4);
+    await expect(line(page)).toHaveCount(0);
+  });
+
+  test(`one click repeats a message that the planner missed (${locale})`, async ({
+    page,
+  }) => {
+    await page.goto(`/?lang=${locale}`);
+    await ask(page, words.first);
+    await page.route(
+      "**/api/turn",
+      (route) =>
+        route.continue({
+          postData: JSON.stringify({
+            ...route.request().postDataJSON(),
+            query: "規劃失敗",
+          }),
+        }),
+      { times: 1 },
+    );
+    await ask(page, words.change);
+    const alert = page.getByRole("alert");
+    await expect(alert).toContainText(words.failed);
+    // The search in force stays.
+    await expect(
+      page
+        .locator(".condition-tools")
+        .last()
+        .getByRole("button", { name: words.kept }),
+    ).toBeVisible();
+    await alert.getByRole("button", { name: words.retry }).click();
+    await expect(line(page)).toHaveText(words.line);
+    await expect(alert).toHaveCount(0);
+  });
+}
+
+async function show(
+  page: Page,
+  locale: string,
+  changes: PublicConditionChanges,
+) {
+  await page.route(
+    "**/api/turn",
+    async (route) => {
+      const response = await route.fetch();
+      const reply: unknown = await response.json();
+      if (!isPublicTurnReply(reply)) throw new Error("Invalid public reply");
+      reply.result.changes = changes;
+      await route.fulfill({ response, json: reply });
+    },
+    { times: 1 },
+  );
+  await page.goto(`/?lang=${locale}`);
+  await ask(page, "颱風路徑");
+}
+
+const group = (include: string[], exclude: string[] = []) => ({
+  mode: "any" as const,
+  include,
+  exclude,
+});
+const EVERY: PublicConditionSet = {
+  time: { start: null, end: "2020-06" },
+  place: "region:北部",
+  formats: group(["CSV", "PDF"], ["ZIP"]),
+  extensions: group([], ["gpx"]),
+  publisher: group(["Office A"]),
+  language: group([], ["zho"]),
+};
+
+test("names every removed condition and shortens the others", async ({
+  page,
+}) => {
+  await show(page, "zh-TW", { added: EVERY, removed: EVERY, kept: EVERY });
+  const names = "截至 2020 年 6 月、北部、CSV 或 PDF、不含 ZIP";
+  const rest = "不含 .gpx、發布者 Office A、排除語言 中文";
+  await expect(line(page)).toHaveText(
+    `新增：${names}，另有 3 項。移除：${names}、${rest}。保留：${names}，另有 3 項。`,
+  );
+  await show(page, "en", { added: EVERY, removed: EVERY, kept: EVERY });
+  await expect(line(page)).toHaveText(
+    "Added: Through Jun 2020, Northern Taiwan, CSV or PDF, Excludes ZIP, and 3 more. " +
+      "Removed: Through Jun 2020, Northern Taiwan, CSV or PDF, Excludes ZIP, " +
+      "Excludes .gpx, Publisher Office A, Exclude language Chinese. " +
+      "Kept: Through Jun 2020, Northern Taiwan, CSV or PDF, Excludes ZIP, and 3 more.",
+  );
+});
+
+test("says that a lunar date is only searched as text", async ({ page }) => {
+  const lunar: PublicConditionSet = {
+    ...NONE,
+    unapplied_time: { calendar: "lunar", text: "農曆七月" },
+  };
+  await show(page, "zh-TW", { added: lunar, removed: NONE, kept: NONE });
+  await expect(line(page)).toHaveText("新增：農曆七月（只作文字搜尋）。");
+  await show(page, "en", { added: NONE, removed: lunar, kept: NONE });
+  await expect(line(page)).toHaveText("Removed: 農曆七月 (searched as text).");
+});

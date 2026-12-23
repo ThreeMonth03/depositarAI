@@ -78,7 +78,9 @@ test("drawing applies to the current result and keeps the two result groups", as
   await page.goto("/");
   await expect(input(page)).toBeEnabled();
   await query(page, "北部的地圖土壤樣本");
-  await expect(latest(page).getByText(/^已套用地區：北部/)).toBeVisible();
+  await expect(
+    latest(page).getByRole("button", { name: "移除條件：北部" }),
+  ).toBeVisible();
   await area(page).click();
   await expect(boxButton(page)).toBeEnabled();
   await expect(map(page).locator(".map-selection").first()).toBeVisible();
@@ -153,7 +155,7 @@ test("commits a township and lets the area control replace it with its county", 
     },
   });
   await expect(
-    latest(page).getByText("已套用地區：臺北市大安區。"),
+    latest(page).getByRole("button", { name: "移除條件：臺北市大安區" }),
   ).toBeVisible();
   await showFilters(page);
   await area(page).click();
@@ -242,7 +244,9 @@ test("keyboard previews coordinates, cancels changes, applies a county and clear
   await showFilters(page);
   await area(page).press("Enter");
   await panel(page).getByRole("button", { name: "清除地區" }).press("Enter");
-  await expect(latest(page).getByText(/已套用地區：臺北市/)).toBeVisible();
+  await expect(
+    latest(page).getByRole("button", { name: "移除條件：臺北市" }),
+  ).toBeVisible();
   await apply(page).press("Enter");
   await expect(
     latest(page).getByRole("link", { name: "東京土壤樣本" }),
@@ -274,7 +278,9 @@ for (const [device, viewport] of Object.entries({
         .getByRole("article")
         .filter({ hasText: "臺北土壤樣本" });
       await expect(card.getByLabel("資料涵蓋地區：臺北市")).toBeVisible();
-      await expect(latest(page).getByText(/^已套用地區：北部/)).toBeVisible();
+      await expect(
+        latest(page).getByRole("button", { name: "移除條件：北部" }),
+      ).toBeVisible();
       await page.screenshot({
         path: `${prefix}-results.png`,
         animations: "disabled",

@@ -2,7 +2,7 @@
 
 import unittest
 from contextlib import AsyncExitStack, nullcontext
-from itertools import product
+from itertools import filterfalse, product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -123,16 +123,16 @@ def sweep_cases():
         )
 
 
-PRIOR_NAMES = {
-    "time": "時間",
-    "unapplied_time": "農曆日期",
-    "formats": "檔案格式",
-    "extensions": "副檔名",
-    "publisher": "發布者",
-    "data_type": "資料類型",
-    "language": "語言",
-    "place": "地區",
-}
+PRIOR_FIELDS = (
+    "time",
+    "unapplied_time",
+    "formats",
+    "extensions",
+    "publisher",
+    "data_type",
+    "language",
+    "place",
+)
 
 
 def generated_variants():
@@ -185,6 +185,17 @@ class AbsentBackend(ConversationFixture):
         return await super().call(operation, payload, timeout)
 
 
+def all_cases():
+    return [*sweep_cases(), *generated_variants()]
+
+
+def keeps_the_search(case):
+    """Whether the planner failed after an earlier search."""
+    key, request = case
+    failed = key[-1] not in {"queue-full", "filter-bar"}
+    return failed and request.state.has_search
+
+
 async def run_case(request, trigger, *, scope="search", retrieval_error=None):
     backend = AbsentBackend(TEXT_TRIGGERS.get(trigger))
     backend.scope = {"decision": scope}
@@ -200,8 +211,7 @@ async def run_case(request, trigger, *, scope="search", retrieval_error=None):
 
 class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
     async def test_absent_payload_only_uses_typed_condition_row(self):
-        cases = [*sweep_cases(), *generated_variants()]
-        for key, request in cases:
+        for key, request in filterfalse(keeps_the_search, all_cases()):
             trigger = key[-1]
             typed = isinstance(request, ConditionEditRequest)
             with self.subTest(case=key):
@@ -258,9 +268,24 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(result.followup_notice)
                     self.assertIn("這則訊息中的條件未套用", result.message)
                     self.assertIn("請使用條件列", result.message)
-                    for field, name in PRIOR_NAMES.items():
-                        if getattr(request.state, field):
-                            self.assertIn(name, result.message)
+                    for field in PRIOR_FIELDS:
+                        self.assertEqual(
+                            getattr(request.state, field),
+                            result.changes
+                            and getattr(result.changes.removed, field),
+                        )
+
+    async def test_a_failed_planner_leaves_the_earlier_search(self):
+        for key, request in filter(keeps_the_search, all_cases()):
+            with (
+                self.subTest(case=key),
+                self.assertLogs("depositarai.api.conversation.engine"),
+            ):
+                result, calls = await run_case(request, key[-1])
+                self.assertEqual("unavailable", result.status)
+                self.assertEqual(request.state, result.state)
+                self.assertIn("本輪條件未變更", result.message)
+                self.assertNotIn("retrieve", [op for op, _, _ in calls])
 
     async def test_typed_edit_does_not_parse_the_saved_plain_query(self):
         text = "Find Nova 5.0 flood tables. Exclude 4.x builds."
@@ -307,12 +332,14 @@ class AbsentModelTests(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertLogs("depositarai.api.conversation.engine") as logs:
             result, _ = await run_case(
-                request, "timeout", retrieval_error=BackendFailure("synthetic")
+                request,
+                "queue-full",
+                retrieval_error=BackendFailure("synthetic"),
             )
         self.assertEqual("unavailable", result.status)
         self.assertEqual(request.state, result.state)
         self.assertIn(
-            "conversation_degraded request_id=synthetic cause=BackendTimeout",
+            "conversation_degraded request_id=synthetic cause=",
             logs.output[0],
         )
         self.assertIn("stage=plain_search", logs.output[-1])

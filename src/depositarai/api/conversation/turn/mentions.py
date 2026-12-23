@@ -217,7 +217,8 @@ def read_mentions(
     The year is the one in force, which 第二季 or 3月 refers to.
     """
     query = checked_query(query)
-    text, origin = _with_civil_dates(query, context, year)
+    text = places.with_traditional_names(query)
+    text, origin = _with_civil_dates(text, context, year)
     found = _found(text, context)
     if (paired := paired_fields(text)) and not _is_one_period(found):
         found = [

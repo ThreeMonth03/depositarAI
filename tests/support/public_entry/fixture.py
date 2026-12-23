@@ -529,7 +529,10 @@ def audit_api():
     settings = Settings(
         "a" * 40, "b" * 64, Path("/catalog"), Path("/fixture/api-key")
     )
-    return create_app(settings, ConversationFixture())
+    backend = ConversationFixture()
+    # A topic consists of words of the message, here the probe's AUDIT_QUERY.
+    backend.plan = {"kind": "new_search", "topic": "synthetic_audit_query"}
+    return create_app(settings, backend)
 
 
 def observed_web_app():

@@ -84,6 +84,8 @@ def test_writes_state_notices_and_raw_reply(tmp_path):
     assert second["state"]["time"] is None
     assert second["state"]["topic"] == "水獺"
     assert second["notices"] == []
+    assert first["changes"] is None
+    assert second["changes"]["removed"]["time"] == STATE["time"]
     sent = [request for request, _ in planner.requests]
     assert "never sent" not in json.dumps(sent)
     assert sent[1]["shown"] == {"1": "Otter sightings"}

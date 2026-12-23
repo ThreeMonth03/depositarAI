@@ -9,8 +9,7 @@ from .. import catalog_answers, cues
 from ..commit import pack_notices
 from ..context import TurnContext
 from ..notice_codes import coded
-from ..notices import area_label
-from ..planner_models import CatalogTurnPlan, TurnPlan
+from ..planner_models import CatalogTurnPlan
 from ..public_replies import MESSAGES
 from ..turn_replies import TurnResponse
 from ..wire_types import TurnRequest
@@ -31,9 +30,7 @@ async def finish_reply(turn: TurnContext, reply: TurnResponse) -> TurnResponse:
     if reply.status != "ok" or reply.search is None:
         return reply
     # A list is already in its final order.
-    listed = reply.search.ranking == "catalog-selection"
-    reply = _with_place_label(turn.request, reply)
-    if listed:
+    if reply.search.ranking == "catalog-selection":
         return reply
     return await _ordered(turn, reply)
 
@@ -58,19 +55,6 @@ def _with_file_notice(request, reply):
             ],
         }
     )
-
-
-def _with_place_label(request, reply):
-    """Name the area that a message uses or that an edit has changed."""
-    place, applied = reply.state.place, reply.search.applied_conditions
-    if not isinstance(reply.plan, TurnPlan) or not place:
-        return reply
-    if not (isinstance(request, TurnRequest) or reply.plan.place):
-        return reply
-    if is_area_preference(place) or (applied and applied.place):
-        label = area_label(place)
-        return reply.model_copy(update={"applied_place_label": label})
-    return reply
 
 
 async def _ordered(turn, reply):

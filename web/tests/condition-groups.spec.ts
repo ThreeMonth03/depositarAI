@@ -749,9 +749,14 @@ test("a plain search under load displays the notice and groups nothing", async (
       reply: {
         status: "degraded",
         message: {
-          text: "這則訊息中的條件未套用。上一輪的時間、檔案格式沒有沿用。請使用條件列。",
+          text: "這則訊息中的條件未套用。請使用條件列。",
         },
         state: { topic: "busy", time: null, formats: null },
+        changes: {
+          added: { time: null, formats: null },
+          removed: { time: kept.time, formats: kept.formats },
+          kept: { time: null, formats: null },
+        },
       },
       applied_conditions: null,
       condition_counts: { match: 0, unknown: 0, outside: 0, not_checked: 2 },
@@ -768,7 +773,10 @@ test("a plain search under load displays the notice and groups nothing", async (
 
   await ask(page, "busy");
   await expect(latest(page).locator(".turn-notice")).toHaveText(
-    "這則訊息中的條件未套用。上一輪的時間、檔案格式沒有沿用。請使用條件列。",
+    "這則訊息中的條件未套用。請使用條件列。",
+  );
+  await expect(latest(page).locator(".condition-changes")).toHaveText(
+    "移除：2022 年、CSV。",
   );
   await expect(latest(page).locator(".applied-item")).toHaveCount(0);
   await expect(latest(page).locator(".more-results")).toHaveCount(0);
@@ -836,14 +844,13 @@ test("shows the applied area and the location gap on unconfirmed results", async
           time: null,
           formats: null,
         },
-        applied_place_label: "北部（臺北市、宜蘭縣）",
       },
     },
   });
   await page.goto("/");
   await ask(page, "area");
   await expect(
-    latest(page).getByText("已套用地區：北部（臺北市、宜蘭縣）。"),
+    latest(page).locator(".applied-item").getByText("北部"),
   ).toBeVisible();
   const unknown = latest(page)
     .locator(".result-card")

@@ -5,6 +5,7 @@ import type { ReportInteraction } from "./api/endpoints";
 import type {
   Card,
   ConditionField,
+  ConditionSet,
   ConditionTools,
   ExtensionCondition,
   FormatCondition,
@@ -23,7 +24,7 @@ import {
   languageLabel,
   RelaxConditions,
 } from "./condition-tools";
-import { getMessages, localize, useLocale, useMessages } from "./locale";
+import { getMessages, localize, useMessages } from "./locale";
 import { areaLabel, isAreaPreference } from "./map-area";
 import type { ResultExportSnapshot } from "./search/export";
 import { ResultExportError, serializeResultExport } from "./search/export";
@@ -457,7 +458,6 @@ function ResultNotices({
   unconfirmed: boolean;
 }) {
   const m = useMessages();
-  const locale = useLocale();
   const [dismissed, setDismissed] = useState(false);
   if (result.status === "degraded")
     return (
@@ -474,25 +474,13 @@ function ResultNotices({
     ),
   );
   const label = [...places].join(m.listSeparator);
-  const place = result.state.place ?? result.search?.applied_conditions?.place;
-  const localizedPlace =
-    locale === "en" && place ? placeConditionLabel(place) : undefined;
-  const appliedLabel = result.applied_place_label;
-  const area = appliedLabel
-    ? m.appliedAreaNotice(localizedPlace ?? appliedLabel)
-    : undefined;
-  const summary = notices.find((notice) =>
-    hasNoticeCode(notice, "conditions_cleared"),
-  );
   const standaloneNotice = (notice: TurnResult["message"]) =>
-    notice === summary ||
     ("code" in notice && CONDITION_NOTICE_CODES.has(notice.code)) ||
     (hasNoticeCode(notice, "calendar_converted") && notice.params.inferred);
   const visibleNotices = notices.filter(standaloneNotice);
 
   return (
     <div className="result-notices">
-      {area && <p className="result-context">{area}</p>}
       {visibleNotices.map((notice, index) => (
         <p className="turn-notice" key={index}>
           {renderNotice(notice, m.notices)}
@@ -612,7 +600,71 @@ function AboutResult({
   );
 }
 
-export function TurnNotice({
+const MAX_NAMED_CONDITIONS = 4;
+
+function conditionNames(conditions: ConditionSet): string[] {
+  const m = getMessages();
+  const lunar = conditions.unapplied_time;
+  return [
+    ...conditionChips(conditions).map(({ label }) => label()),
+    ...(lunar ? [m.searchedAsText(lunar.text)] : []),
+  ];
+}
+
+/** Say what a follow-up did to the conditions, also when it did nothing. */
+export function conditionChanges({ changes }: TurnResult): string {
+  if (!changes) return "";
+  const m = getMessages();
+  const [added, removed, kept] = [
+    changes.added,
+    changes.removed,
+    changes.kept,
+  ].map(conditionNames);
+  // The condition row has every condition, except for the removed ones.
+  const short = (names: string[]) => {
+    const label = names.slice(0, MAX_NAMED_CONDITIONS).join(m.listSeparator);
+    const more = names.length - MAX_NAMED_CONDITIONS;
+    return more > 0 ? m.andMore(label, more) : label;
+  };
+  if (!added.length && !removed.length)
+    return m.conditionsUnchanged(short(kept));
+  return [
+    added.length ? m.conditionsAdded(short(added)) : "",
+    removed.length ? m.conditionsRemoved(removed.join(m.listSeparator)) : "",
+    kept.length ? m.conditionsKept(short(kept)) : "",
+  ]
+    .join("")
+    .trim();
+}
+
+function ConditionChanges({
+  result,
+  className,
+}: {
+  result: TurnResult;
+  className: string;
+}) {
+  useMessages();
+  const text = conditionChanges(result);
+  return text && <p className={`condition-changes ${className}`}>{text}</p>;
+}
+
+/** Explain a reply. The line about the conditions is next to their row. */
+export function TurnNotice(props: {
+  result: TurnResult;
+  hasEarlierResults: boolean;
+}) {
+  return (
+    <>
+      <ReplyNotice {...props} />
+      {!props.result.search && (
+        <ConditionChanges result={props.result} className="turn-notice" />
+      )}
+    </>
+  );
+}
+
+function ReplyNotice({
   result,
   hasEarlierResults,
 }: {
@@ -655,6 +707,7 @@ export function TurnNotice({
         {renderNotice(result.followup_notice, m.notices)}
       </p>
     );
+  if (result.changes) return null;
   if (result.status === "clarification_required")
     return <p className="turn-notice">{m.newFiltersPending}</p>;
   if (result.status === "rejected" && hasEarlierResults)
@@ -1413,6 +1466,7 @@ export function Results({
         )}
       </div>
       <ResultNotices result={result} unconfirmed={unconfirmed} />
+      <ConditionChanges result={result} className="result-context" />
       {!conditionEditor && chips.length > 0 && (
         <div className="conditions" role="group" aria-label={m.appliedFilters}>
           {topic && (

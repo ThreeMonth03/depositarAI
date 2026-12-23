@@ -43,6 +43,7 @@ import { getLocale, localize } from "../locale";
 import { isMapArea } from "../map-area";
 import type { ResultExportSnapshot } from "./export";
 import { createResultExport } from "./export";
+import { withShownChanges } from "./summary";
 import {
   canAutomaticallyVerify,
   canReplay,
@@ -784,7 +785,7 @@ export function useSearchSession(showHelp: boolean) {
           id,
           role: "assistant",
           text: reply.result.search ? "" : (reply.result.message.text ?? ""),
-          result: reply.result,
+          result: withShownChanges(reply.result, prev, edit),
           reportInteraction: proofs
             ? (action) => {
                 if (session.current !== active)

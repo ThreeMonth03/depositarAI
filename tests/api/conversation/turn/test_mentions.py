@@ -1,10 +1,12 @@
 """Read each written condition once, with the value the state would hold."""
 
+from dataclasses import replace
 from itertools import permutations
 
 import pytest
 
 from depositarai.api.conversation.turn import time_cues
+from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.mentions import (
     MAX_MENTIONS,
     read_mentions,
@@ -19,6 +21,7 @@ TAIPEI = "63000"
 NEW_TAIPEI = "65000"
 YILAN = "10002"
 HUALIEN = "10015"
+TAITUNG = "10014"
 CHIAYI_COUNTY = "10010"
 CHIAYI_CITY = "10020"
 
@@ -1343,3 +1346,54 @@ def test_a_date_cue_wins_over_a_count_before_1900(query, cue):
     ((field, text, values, found),) = read(query)
     assert (field, text[-4:], values) == ("time", "1874", ("1874", "1874"))
     assert found == cue
+
+
+@pytest.mark.parametrize(
+    ("simplified", "traditional"),
+    [
+        ("云林县", "雲林縣"),
+        ("嘉义县", "嘉義縣"),
+        ("台东县", "臺東縣"),
+        ("屏东县", "屏東縣"),
+        ("宜兰县", "宜蘭縣"),
+        ("花莲县", "花蓮縣"),
+        ("桃园市", "桃園市"),
+        ("金门县", "金門縣"),
+        ("连江县", "連江縣"),
+        ("彰化县", "彰化縣"),
+        ("宜兰", "宜蘭"),
+        ("屏东", "屏東"),
+        ("桃园", "桃園"),
+    ],
+)
+def test_a_county_reads_alike_in_both_scripts(simplified, traditional):
+    for query in (
+        "{}的溫泉",
+        "{}附近的溫泉",
+        "離{}最近的測站",
+        "只限{}的雨量",
+        "不要{}的雨量",
+        "{}和高雄市的地震",
+        "{}溪流域水質",
+        "{}結義的繪本",
+        "找「{}志」",
+    ):
+        one = read_mentions(query.format(simplified))
+        other = read_mentions(query.format(traditional))
+        assert [replace(item, text="") for item in one] == [
+            replace(item, text="") for item in other
+        ]
+        assert [item.text for item in one] == [
+            item.text.replace(traditional, simplified) for item in other
+        ]
+    assert read_mentions(f"{simplified}的溫泉")[0].values
+
+
+@pytest.mark.parametrize("name", ["台东县", "臺東縣"])
+def test_the_nearest_place_leaves_the_topic_in_both_scripts(name):
+    query = f"離{name}最近的測站"
+    (mention,) = read_mentions(query)
+    applied = apply_roles(
+        SearchState(), (mention,), {"1": "near"}, query, "new_search"
+    )
+    assert applied.state == SearchState(topic="測站", place=f"near:{TAITUNG}")

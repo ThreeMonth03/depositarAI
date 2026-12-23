@@ -28,7 +28,7 @@ import {
   useHelpNavigation,
 } from "./search-help";
 import { RetryCountdown, SearchProgress } from "./search-progress";
-import { Results, TurnNotice } from "./search-results";
+import { conditionChanges, Results, TurnNotice } from "./search-results";
 import { BrandMark, SiteFooter, SiteHeader, siteHref } from "./site-chrome";
 import { TraceChoice } from "./trace-choice";
 
@@ -296,6 +296,10 @@ function SearchApp() {
     } else {
       announcement = m.turnNewReply;
     }
+    // "Load more" keeps the line, which was read out with the first results.
+    if (latest.result && !latest.expandedResults)
+      announcement =
+        `${announcement} ${conditionChanges(latest.result)}`.trim();
   }
   const showConditionAccess =
     verification?.condition && latestResultId && conditionTurn?.conditionTools;

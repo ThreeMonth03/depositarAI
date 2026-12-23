@@ -211,7 +211,7 @@ class ConversationBoundaryTests(unittest.TestCase):
         with self.assertLogs(
             "depositarai.api.conversation.engine", level="WARNING"
         ):
-            response = self.fixture.turn(state={"topic": "河川"})
+            response = self.fixture.turn()
         self.assertEqual(response.status_code, 200)
         result = response.json()
         self.assertEqual(

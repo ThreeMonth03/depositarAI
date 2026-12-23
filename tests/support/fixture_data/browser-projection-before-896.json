@@ -84,10 +84,14 @@
       "status": true,
       "message": true,
       "state": "state",
+      "changes": {
+        "added": "conditionSet",
+        "removed": "conditionSet",
+        "kept": "conditionSet"
+      },
       "search": "search",
       "timing_ms": { "total": true },
       "notices": [true],
-      "applied_place_label": true,
       "followup_notice": true,
       "catalog_sources": ["resourceLink"],
       "version_resource": { "name": true, "date": true, "url": true },
@@ -168,6 +172,16 @@
   },
   "state": {
     "topic": true,
+    "place": true,
+    "time": { "start": true, "end": true },
+    "formats": "formatGroup",
+    "extensions": "formatGroup",
+    "publisher": "formatGroup",
+    "data_type": "formatGroup",
+    "language": "formatGroup",
+    "unapplied_time": { "calendar": true, "text": true }
+  },
+  "conditionSet": {
     "place": true,
     "time": { "start": true, "end": true },
     "formats": "formatGroup",
