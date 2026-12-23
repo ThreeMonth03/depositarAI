@@ -34,6 +34,7 @@ class FakeRegistry:
         self.tags = {}
         self.refusals = {}
         self.missing = MISSING
+        self.late_answers = 0
         self.pushed = None
         self.changes = []
         self.logins = []
@@ -59,6 +60,9 @@ class FakeRegistry:
             )
         assert request.get_header("Accept").count("application/vnd.") == 4
         if f"{name}:{reference}" not in self.tags:
+            self.refuse(request, *self.missing)
+        if self.late_answers:
+            self.late_answers -= 1
             self.refuse(request, *self.missing)
         return io.BytesIO(self.tags[f"{name}:{reference}"])
 
@@ -107,6 +111,7 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setattr(image_registry, "urlopen", registry.open)
     monkeypatch.setattr(release_images.subprocess, "run", registry.docker)
     monkeypatch.setattr(release_images.registry, "push_image", registry.push)
+    monkeypatch.setattr(release_images, "LOOKUP_PAUSE", 0)
     monkeypatch.setenv("GITHUB_ACTOR", "actor")
     monkeypatch.setenv("GITHUB_TOKEN", "job-token")
     monkeypatch.setenv("GITHUB_REPOSITORY_OWNER", "Owner")
@@ -121,6 +126,18 @@ def fake(monkeypatch, tmp_path):
 def test_the_scanned_image_is_pushed_under_its_recipe(fake):
     assert release_images.publish("web", RECIPE) == 0
     assert fake.changes == [("tag", IMAGE, TAG), ("push", TAG)]
+
+
+def test_a_new_tag_can_appear_in_the_registry_later(fake):
+    fake.late_answers = release_images.LOOKUPS_AFTER_PUSH - 1
+    assert release_images.publish("web", RECIPE) == 0
+    assert fake.changes == [("tag", IMAGE, TAG), ("push", TAG)]
+
+
+def test_a_new_tag_that_never_appears_fails_the_job(fake):
+    fake.late_answers = release_images.LOOKUPS_AFTER_PUSH
+    with pytest.raises(ValueError, match="doesn't show the pushed tag"):
+        release_images.publish("web", RECIPE)
 
 
 def test_only_ci_signs_in_to_look_up_an_image(fake):
