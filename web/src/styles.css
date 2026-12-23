@@ -1331,48 +1331,53 @@ h1[tabindex="-1"]:focus,
   font-size: var(--text-sm);
 }
 
-/* The fixed slot holds the note, the feedback row and about two lines of a
-   clamped summary, so the card keeps its height when the overview arrives. */
+/* The slot has room for the closed summary and its footer from the start, so
+   the results below stay in place when the overview arrives. */
+.overview {
+  --overview-lines: 4;
+  --overview-footer: 2.6rem;
+}
+
 .overview-preview {
-  block-size: 10rem;
-  overflow: auto;
+  min-block-size: calc(
+    var(--overview-lines) * 1.85rem + var(--overview-footer)
+  );
 }
 
 @media (max-width: 42rem) {
-  .overview-preview {
-    block-size: 15.5rem;
+  .overview {
+    --overview-lines: 5;
+    --overview-footer: 5.125rem;
   }
-}
-
-.overview-preview[data-expanded="true"] {
-  block-size: auto;
-  overflow: visible;
-}
-
-/* A clamped summary shrinks only its text, so the note and feedback stay
-   whole. The percentage cap resolves only while the slot has a fixed
-   height. */
-.overview-content {
-  display: flex;
-  flex-direction: column;
-  max-block-size: 100%;
-}
-
-.overview-content > * {
-  flex-shrink: 0;
-}
-
-.overview-preview[data-clamped="true"] .overview-clip {
-  flex-shrink: 1;
-  min-block-size: 0;
-  overflow: hidden;
-  mask-image: linear-gradient(#000 calc(100% - 1.5em), transparent);
 }
 
 .overview-text {
   margin: 0;
   line-height: 1.85;
   overflow-wrap: anywhere;
+}
+
+/* A closed summary ends after a whole line. */
+.overview-preview[data-expanded="false"] .overview-text {
+  display: -webkit-box;
+  overflow: clip;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--overview-lines);
+}
+
+.overview-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  margin-block-start: var(--space-2);
+}
+
+.overview-footer > * {
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .overview-citation-tail {
@@ -1407,10 +1412,13 @@ h1[tabindex="-1"]:focus,
   color: var(--on-action);
 }
 
-.overview-status,
-.overview-note {
+.overview-status {
   margin: var(--space-2) 0 0;
   color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.overview-note {
   font-size: var(--text-sm);
 }
 

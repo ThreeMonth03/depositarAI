@@ -196,8 +196,13 @@ def _ended_notice(previous, state, fields=tuple(dict(_CONDITION_LABELS))):
     return coded(
         "conditions_cleared",
         f"已清除的條件：{'、'.join(ended.values())}。",
-        labels=[{"kind": "category", "value": field} for field in ended],
+        labels=_field_labels(ended),
     )
+
+
+def _field_labels(fields):
+    """Send the names of the fields, which the page writes in its language."""
+    return [{"kind": "category", "value": field} for field in fields]
 
 
 def _lost_notices(query, previous, state, mentions, kept):
@@ -280,25 +285,20 @@ def pack_notices(notices: Sequence[str]) -> list[str]:
 
 def plain_search(text: str, previous: SearchState, reason: str):
     """Commit a search for the literal text, which ends every condition."""
-    dropped = [
-        (field, "年份或時間範圍" if field == "time" else label)
+    dropped = {
+        field: label
         for field, label in _CONDITION_LABELS
         if getattr(previous, field)
-    ]
-    labels = [label for _, label in dropped]
+    }
     code = "degraded" if reason == "none" else reason
     message = str(MESSAGES[code])
-    if labels:
-        message += f"上一輪的{'、'.join(labels)}沒有沿用。"
+    if dropped:
+        message += f"上一輪的{'、'.join(dropped.values())}沒有沿用。"
     message += "如需套用條件，請使用條件列。"
     return (
         SearchState(topic=text),
-        coded(
-            code,
-            message,
-            labels=list(condition_notices.omission_labels(labels)),
-        ),
-        [field for field, _ in dropped],
+        coded(code, message, labels=_field_labels(dropped)),
+        list(dropped),
     )
 
 

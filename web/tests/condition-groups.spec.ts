@@ -764,7 +764,7 @@ test("a plain search under load displays the notice and groups nothing", async (
       reply: {
         status: "degraded",
         message: {
-          text: "這則訊息中的條件未套用。上一輪的年份或時間範圍、檔案格式沒有沿用。請使用條件列。",
+          text: "這則訊息中的條件未套用。上一輪的時間、檔案格式沒有沿用。請使用條件列。",
         },
         state: { topic: "busy", time: null, formats: null },
       },
@@ -783,7 +783,7 @@ test("a plain search under load displays the notice and groups nothing", async (
 
   await ask(page, "busy");
   await expect(latest(page).locator(".turn-notice")).toHaveText(
-    "這則訊息中的條件未套用。上一輪的年份或時間範圍、檔案格式沒有沿用。請使用條件列。",
+    "這則訊息中的條件未套用。上一輪的時間、檔案格式沒有沿用。請使用條件列。",
   );
   await expect(latest(page).locator(".applied-item")).toHaveCount(0);
   await expect(latest(page).locator(".more-results")).toHaveCount(0);

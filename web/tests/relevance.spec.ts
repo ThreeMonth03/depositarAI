@@ -41,7 +41,7 @@ test("shows a zero relevance count and folds all weaker candidates", async ({
     results(page).getByRole("button", { name: "調整搜尋文字" }),
   ).toBeVisible();
   const feedback = results(page).getByRole("group", {
-    name: "回答回饋",
+    name: "這次結果有幫助嗎？",
     includeHidden: true,
   });
   await expect(feedback).toBeHidden();

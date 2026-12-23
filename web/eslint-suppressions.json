@@ -188,7 +188,7 @@
       "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
+      "count": 2
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 3
@@ -200,7 +200,7 @@
       "count": 1
     },
     "jsx-a11y-x/no-noninteractive-tabindex": {
-      "count": 2
+      "count": 1
     },
     "max-lines": {
       "count": 1

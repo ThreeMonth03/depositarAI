@@ -255,6 +255,93 @@ test("a public overview that stays busy can be retried by hand", async ({
   );
 });
 
+const longSummaries = {
+  "zh-TW": {
+    path: "/",
+    panel: "AI 摘要",
+    expand: "展開完整摘要",
+    texts: [
+      "以下資料可能只符合部分需求：〈颱風路徑觀測〉收錄歷年颱風中心的位置與強度變化，可以依颱風名稱和日期比對不同年份的路徑，也能查看登陸前後的移動方向與速度（2020–2025 年，CSV）。",
+      "〈颱風路徑逐時紀錄〉記錄每小時的颱風位置、觀測方式與缺值註記，並說明各年度資料採用的時間基準，方便比較不同年份的觀測結果，也附有欄位說明和讀取範例（2018–2024 年，CSV、PDF）。",
+    ],
+  },
+  en: {
+    path: "/?lang=en",
+    panel: "AI summary",
+    expand: "Show full summary",
+    texts: [
+      "These may only partly match your request: “臺灣颱風路徑觀測資料” contains the hourly position and strength of each typhoon centre, with the observation method and notes about missing values (2020–2025, CSV).",
+      "“Typhoon track records” covers the direction and speed of each storm before and after landfall, and explains the time standard and the columns of every year (2018–2024, CSV, PDF).",
+    ],
+  },
+};
+
+for (const [locale, { path, panel, expand, texts }] of Object.entries(
+  longSummaries,
+)) {
+  for (const width of [390, 1440]) {
+    test(`a closed summary ends after a whole line in ${locale} at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const arrival = Promise.withResolvers<void>();
+      await page.route("**/api/overview", async (route) => {
+        await arrival.promise;
+        const { version } = route.request().postDataJSON();
+        const sentences = texts.map((text, index) => ({
+          text,
+          sources: [index + 1],
+        }));
+        await route.fulfill({
+          json: { version, overview: { status: "ok", sentences } },
+        });
+      });
+      await page.goto(path);
+      await page.getByRole("textbox").first().fill("颱風路徑");
+      await page.keyboard.press("Enter");
+      const region = page.getByRole("region", { name: panel });
+      await expect(region.locator(".overview-status")).toBeVisible();
+      const waiting = await region.boundingBox();
+      arrival.resolve();
+
+      const summary = region.locator(".overview-text");
+      await expect(region.getByRole("button", { name: expand })).toBeVisible();
+      // The results below stay where they were.
+      expect(await region.boundingBox()).toEqual(waiting);
+      const lines = await summary.evaluate((text) => {
+        const end = text.getBoundingClientRect().bottom + 1;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const words = [...range.getClientRects()].filter((r) => r.width > 1);
+        const height = parseFloat(getComputedStyle(text).lineHeight);
+        return {
+          shown: Math.round(text.clientHeight / height),
+          cut: words.filter((r) => r.top < end - 2 && r.bottom > end).length,
+        };
+      });
+      expect(lines.cut).toBe(0);
+      expect(lines.shown).toBe(width === 390 ? 5 : 4);
+
+      // A screen reader gets the whole text, with the lead first.
+      const read = await region.ariaSnapshot();
+      const places = [...texts, "link"].map((part) => read.indexOf(part));
+      expect(places[0]).toBeGreaterThan(-1);
+      expect(places[1]).toBeGreaterThan(places[0]);
+      expect(places[2]).toBeGreaterThan(places[0]);
+
+      // The keyboard can reach a source after the last shown line.
+      await region.getByRole("link").first().focus();
+      await page.keyboard.press("Tab");
+      const source = region.getByRole("link").nth(1);
+      await expect(source).toBeFocused();
+      await expect(source).toBeInViewport();
+      expect(
+        await summary.evaluate((text) => text.scrollHeight - text.clientHeight),
+      ).toBe(0);
+    });
+  }
+}
+
 test("a long summary expands and collapses with the keyboard", async ({
   page,
 }) => {

@@ -121,9 +121,7 @@ class PlainSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("這則訊息中的條件未套用", result.message)
         self.assertIn("請使用條件列", result.message)
         if request.state.time or request.state.formats:
-            self.assertIn(
-                "上一輪的年份或時間範圍、檔案格式沒有沿用。", result.message
-            )
+            self.assertIn("上一輪的時間、檔案格式沒有沿用。", result.message)
         search = result.search
         self.assertEqual(search.status, "ok")
         self.assertEqual(search.rerank_status, "not_run")
