@@ -452,6 +452,11 @@ Git repository clone，再切換到紀錄中的 revision。模型來源、資料
    `as_refresh python3 -B -m depositarai.operations.deployment.k3s_preflight --active-refresh-slot "$REFRESH_ROOT"`
    取得已提交的 slot（`as_refresh` 見[發行步驟](#k3s-release-transaction)的 Prepare），與兩份 selector 的 `depositarai-catalog-slot` 核對。
    若不一致，停止人工回退，改走上述 release 交易或先復原相容的 catalog。
+
+   Redis 8.2 和 8.4 的檔案格式相同，升級和回退都沿用原本的 claim。8.6 起改用
+   新格式，8.2 讀不到，Pod 會反覆重啟，日誌出現 `Can't handle RDB format version`。
+   這時改回原本寫入檔案的 Redis 映像就能恢復。刪除 claim 或改動裡面的檔案，會失去
+   進行中的對話和配額計數。
 2. 若 slot 為已 promotion 的非 `seed` slot，先記錄 Service 與現役 API Deployment 的
    UID，核對 Pod template labels 符合 Service selector。將 `ACTIVE_SLOT` 設為已核對的
    slot，再列出 Kubernetes 為這個 Deployment 保留的修訂。

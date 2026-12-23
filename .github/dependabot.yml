@@ -67,8 +67,8 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
       - dependency-name: ubuntu
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      # A newer Redis writes files that 8.4 can't read, so there is no way back.
-      # The registry says what an upgrade needs. Review by 2027-03-23 (#1019).
+      # Stay on the long-term line 8.2. A newer Redis writes files that 8.2 can't
+      # read. The registry says what an upgrade needs (#1019).
       - dependency-name: redis
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # The office VM runs the Debian build of the same nginx version. Dependabot
