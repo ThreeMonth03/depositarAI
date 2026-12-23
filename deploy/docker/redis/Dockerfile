@@ -7,3 +7,5 @@ FROM redis-base AS session-redis
 RUN --mount=type=bind,source=scripts/ci/install/install-os-packages.sh,target=/tmp/install-os-packages.sh \
     --mount=type=bind,source=scripts/ci/install/os-packages/alpine.packages,target=/tmp/os-packages \
     sh /tmp/install-os-packages.sh /tmp/os-packages redis
+# The user "redis" of the base image. The chart and the tests set their own.
+USER 999:1000

@@ -210,13 +210,9 @@ heredoc 長度，並以 `.hadolint.yaml` 執行 Hadolint。該設定保留已審
 | Rule | Remaining findings | 仍保留的項目 |
 | --- | --- | --- |
 | `frontend`, `base-outside-from`, `base-stage` | Frozen OpenSearch recipe uses an ARG for its base and lacks the pinned frontend and build check directives (#910). | 受凍結的 OpenSearch 配方透過 ARG 指定基底，且缺少已固定的 frontend 與建置檢查指令（#910）。 |
-| `final-user` | Redis gets its runtime user from the chart. | Redis 的執行使用者由 Helm chart 指定。 |
-| `run-heredoc` | The extractor still has a 50-line `RUN` heredoc. | Extractor 仍有一段 50 行的 `RUN` heredoc。 |
 
-Fix the remaining OpenSearch and Extractor findings with each image's next
-base-image update because the edits change the catalog backend and document
-extractor identities, respectively, and fix Redis when its data volume
-ownership changes.
+The OpenSearch findings are fixed together with the next catalog recipe version,
+because this file is part of the recipe.
 
 The conversation API, web, reranker and web-nginx images are sealed: their
 build context has only the files that CI expects. Each image's
