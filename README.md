@@ -77,6 +77,30 @@ Model weights are not included. Follow
 [model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) to obtain
 and verify the pinned files before deployment.
 
+## What the whole product needs
+
+The [Helm chart](deploy/k3s/chart/workloads.yaml) runs everything on one Linux
+x86-64 machine with k3s and NVIDIA GPUs:
+
+| Part | Amount |
+| --- | --- |
+| GPUs | 4 cards: one for the scope model, two for planning and the overview, one for the reranker |
+| GPU memory | The model files take 5.2 GB, 13.8 GB (shared by two cards) and 2.5 GB. In a test with eight people at once, no card used more than 6,881 MiB. |
+| CPU | About 10.5 cores reserved, up to 43 when all models are busy |
+| Memory | 72 GiB |
+| Room for updates | 2.5 more cores and 2 GiB, because the nightly refresh and a release start a second copy of the API before they stop the old one |
+| Disk | 32 GiB for the search index, 1 GiB for the two Redis stores, 22 GB for the models and about 12 GB for the images |
+
+We don't know yet how small a card can be, or whether fewer cards are enough. We
+also haven't measured the disk space for the earlier catalogs that the nightly
+refresh keeps. To install it, start with the
+[Helm prerequisites](docs/guide/operations.md#k3s-offline-prep), which are in
+Chinese.
+
+It is made for the depositar catalog, which runs on CKAN, open-source software for
+data catalogs. [#1239](https://github.com/ThreeMonth03/depositarAI/issues/1239) is about using it
+with other CKAN sites.
+
 ## Status
 
 depositar AI runs on a private test deployment. Public access has yet to open.
@@ -89,6 +113,9 @@ depositar AI runs on a private test deployment. Public access has yet to open.
 | Deploy and operate on premises with k3s and Helm | [Operations guide](docs/guide/operations.md), [Helm prerequisites](docs/guide/operations.md#k3s-offline-prep), [site recovery](docs/guide/operations.md#k3s-recovery) | [Deployment assets](deploy/README.md), [model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) |
 | Understand the system | [Architecture](docs/guide/architecture.md), [reading the code](docs/guide/reading-the-code.md) | [Conversation API](docs/API.md), [technical reference](docs/REFERENCE.md) |
 | Develop and contribute | [Development guide](docs/guide/development.md), [preview the handbook](docs/guide/development.md#preview-handbook) | [Contributing](CONTRIBUTING.md), [style guide](STYLE.md), [search source map](src/depositarai/README.md) |
+
+The operations guide mixes English and Chinese. Some reference pages are only in
+Chinese, and the [technical reference](docs/REFERENCE.md) marks them.
 
 ## Data source and disclaimer
 
@@ -104,4 +131,6 @@ describes search scope and temporary conversation state.
 
 ## Licence
 
-This repository does not include a licence file.
+There is no licence yet. Whether and how others may use the code is still open.
+Until then, you can read it here, but you have no general permission to copy,
+change or distribute it.
