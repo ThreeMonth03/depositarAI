@@ -773,6 +773,13 @@ check uses `submitted_query` when available and falls back to `query`.
 - These checks cannot tell whether a true number or name describes the right
   thing, and they do not compare the meaning of the explanation with the
   record.
+- The text of one record can influence which of the first five results the
+  overview names, so it can keep other fitting datasets out of the overview.
+  In our tests it did not change what the overview says about another
+  dataset, and the list of results below stays complete and in the same
+  order. We tested nine changes against this: each one helped too little,
+  made ordinary overviews worse or made them slower, so we keep the present
+  design.
 - Entries that match come before entries that match partly, and entries with
   another subject are left out. Entries with the same verdict keep the order
   of the search results.
