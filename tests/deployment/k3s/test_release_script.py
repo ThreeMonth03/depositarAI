@@ -20,7 +20,6 @@ COMMANDS = (
     "id",
     "kubectl",
     "python3",
-    "stat",
     "sudo",
     "systemctl",
     "systemd-run",
@@ -28,13 +27,16 @@ COMMANDS = (
 REVISION = "a" * 40
 INSTALLED = "b" * 40
 SLOT = "cutover.refreshSlot=0123456789abcdef"
+REPOSITORY = "https://github.com/ThreeMonth03/depositarAI.git"
 RELEASE = "python3 -B -m depositarai.operations.deployment.k3s_release shadow"
 
 
 @pytest.fixture
 def run(tmp_path):
-    tools = tmp_path / "release-tools/bin"
+    tools = tmp_path / "state/tools/bin"
     tools.mkdir(parents=True)
+    refresh = tmp_path / "refresh"
+    refresh.mkdir()
     for name in COMMANDS:
         (tools / name).symlink_to(TOOLS)
     (tools / "jq").symlink_to(shutil.which("jq"))
@@ -50,7 +52,9 @@ def run(tmp_path):
         "INSTALLED": INSTALLED,
         "REAL_PYTHON": sys.executable,
         "KUBECONFIG": "/kubeconfig",
-        "CREDENTIALS_DIRECTORY": "/credentials",
+        "STATE_DIRECTORY": str(tmp_path / "state"),
+        "LAUNCHED_IN": str(tmp_path / "state"),
+        "REPOSITORY_ROOT": str(repository_root()),
         "K3S_IMAGE_STORE": "/images",
     }
     # Measure the launcher too, which runs in its own process.
@@ -58,7 +62,7 @@ def run(tmp_path):
         if name.startswith("COVERAGE_"):
             environment[name] = value
 
-    def release(*arguments, root="/refresh", last=(), **changes):
+    def release(*arguments, root=refresh, last=(), **changes):
         log.write_text("")
         options = ("shadow", "site", root, "-f", "private.yaml", *last)
         result = subprocess.run(
@@ -84,15 +88,16 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
         "git rev-parse",
         "image_registry",
         "helm get values",
-        "k3s_release --check-refresh-units",
+        f"k3s_release --check-refresh-units {tmp_path}/refresh",
         f"git archive {INSTALLED} deploy/k3s/chart",
-        "--active-refresh-slot /refresh",
+        f"--active-refresh-slot {tmp_path}/refresh",
         "kubectl delete pod/image-pull --namespace site",
         "image-filesystem.py guard /images kubectl create",
         "kubectl create --namespace site",
         "kubectl wait pod/image-pull --namespace site",
         "helm template",
-        "--kubeconfig /kubeconfig --namespace site --refresh-root /refresh",
+        "--kubeconfig /kubeconfig --namespace site --refresh-root "
+        f"{tmp_path}/refresh",
         "image-filesystem.py guard /images python3",
         RELEASE,
         "kubectl delete pod/image-pull --namespace site",
@@ -114,40 +119,38 @@ def test_a_release_pulls_the_images_before_it_changes_the_site(run, tmp_path):
 
 
 @pytest.fixture
-def launch(run, tmp_path):
-    root = tmp_path / "refresh"
-    root.mkdir()
-
+def launch(run):
     def launch(*arguments, **changes):
-        return run(*arguments, root=root, CREDENTIALS_DIRECTORY="", **changes)
+        return run(*arguments, STATE_DIRECTORY="", **changes)
 
     return launch
 
 
-def test_the_refresh_account_releases_from_its_own_checkout(launch, tmp_path):
+def test_root_releases_from_a_checkout_that_only_root_can_change(
+    launch, tmp_path
+):
+    state = tmp_path / "state"
     result, commands = launch(last=("--set", "note=$HOME"))
     assert result.returncode == 0, result.stderr
-    # Nothing that the account can change runs as root.
     as_root = {line.split()[1] for line in commands if line[:5] == "sudo "}
-    assert as_root == {"stat", "systemd-run", "systemctl"}
+    assert as_root == {"systemd-run", "systemctl"}
     [unit] = [line for line in commands if "sudo" in line and "uid" in line]
-    assert "--uid=refresh-account " in unit
+    assert "--uid=root " in unit
+    assert "--property=StateDirectory=depositarai-release " in unit
     assert "RuntimeMaxSec=80min" in unit
-    assert "=kubeconfig:/etc/rancher/k3s/k3s.yaml " in unit
-    assert (tmp_path / "releases" / REVISION).is_dir()
     [release] = [line for line in commands if line.startswith(RELEASE)]
     assert "--set note=$HOME -f " in release
-    assert "\n/credentials/kubeconfig\n" in result.stdout
+    assert "\n/etc/rancher/k3s/k3s.yaml\n" in result.stdout
+    [clone] = [line for line in commands if line.startswith("git clone")]
+    assert f" {REPOSITORY} " in clone
+    assert f"install tools in {state}" in commands
     # The command ends with the status of the unit.
     result, commands = launch(PENDING="1")
     assert result.returncode == 1
-    # An old checkout may lack the commit that runs now.
-    assert "git fetch --quiet" in commands
-    assert not any(line.startswith("git clone") for line in commands)
 
 
 def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path):
-    flock = tmp_path / "release-tools/bin/flock"
+    flock = tmp_path / "state/tools/bin/flock"
     flock.write_text('#!/bin/sh\nshift\nexec /usr/bin/flock --nonblock "$@"\n')
     flock.chmod(0o755)
     descriptor = os.open(tmp_path / "refresh", os.O_RDONLY)
@@ -155,10 +158,20 @@ def test_only_a_release_needs_the_lock_of_the_refresh(launch, tmp_path):
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         result, commands = launch(last=("--description", "--pull-only"))
         assert "The refresh probably runs" in result.stderr
-        assert not any(line.startswith("helm") for line in commands)
+        assert result.returncode == 1
+        assert not any(line.startswith("git clone") for line in commands)
         assert launch("--pull-only")[0].returncode == 0
     finally:
         os.close(descriptor)
+
+
+def test_the_lock_of_the_refresh_is_a_folder(launch, tmp_path):
+    root = tmp_path / "file"
+    root.touch()
+    result, commands = launch(root=root)
+    assert result.returncode == 1
+    assert "Not a directory" in result.stderr
+    assert not any(line.startswith("git clone") for line in commands)
 
 
 def test_root_does_not_start_a_release(launch):

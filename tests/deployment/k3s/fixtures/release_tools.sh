@@ -6,7 +6,7 @@ case $command in
   'git status --porcelain --untracked-files=normal')
     printf '%s' "${LOCAL_CHANGES-}"
     ;;
-  'git merge-base --is-ancestor HEAD origin/main') exit "${NOT_ON_MAIN:-0}" ;;
+  'git merge-base --is-ancestor '*' refs/remotes/origin/main') exit "${NOT_ON_MAIN:-0}" ;;
   'git rev-parse HEAD') echo "${REVISION:?}" ;;
   'git archive '*) tar -c -T /dev/null ;;
   *image_registry)
@@ -47,13 +47,24 @@ case $command in
       "${KUBECONFIG-}"
     ;;
   'id -u') echo "${CALLER_UID:-1000}" ;;
-  *k3s_release_account\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
+  *k3s_release_start\ *) PYTHONPATH=$PWD/src exec "${REAL_PYTHON:?}" "$@" ;;
   'sudo '*) exec "$@" ;;
-  'stat '*) echo refresh-account ;;
-  'git clone '*) mkdir -p "${4%/*}" && ln -s "$PWD" "$4" ;;
+  'git clone '*)
+    checkout=${!#}
+    mkdir -p "$checkout/scripts/operations"
+    ln -s "${REPOSITORY_ROOT:?}"/{src,deploy} "$checkout"
+    ln -s "$REPOSITORY_ROOT/scripts/operations/k3s-release.sh" \
+      "$checkout/scripts/operations"
+    printf 'echo "install tools in %s" >>"%s"\n' "${LAUNCHED_IN:?}" "$COMMAND_LOG" \
+      >"$checkout/scripts/operations/k3s-release-tools.sh"
+    ;;
   'systemd-run '*' --uid='*)
-    while [[ $1 != /bin/bash ]]; do shift; done
-    CREDENTIALS_DIRECTORY=/credentials exec "${@//\$\$/\$}"
+    while [[ $1 != /bin/bash ]]; do
+      [[ $1 != --setenv=KUBECONFIG=* ]] || export "${1#--setenv=}"
+      shift
+    done
+    export STATE_DIRECTORY=${LAUNCHED_IN:?}
+    exec "${@//\$\$/\$}"
     ;;
   *) ;; # The other commands only have to be logged.
 esac

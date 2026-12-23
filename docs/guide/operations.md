@@ -1032,34 +1032,44 @@ Ready 後以新根驗證實際提供的葉憑證。最後更新 refresh CA 為�
 #### Release the site
 
 Release outside 19:25–20:48 UTC, when the nightly refresh runs. Before the
-first release on a host, [install the release tools](#k3s-release-tools).
+first release on a host, read [what the host needs](#k3s-release-tools).
 
 | Who decides | What |
 | --- | --- |
-| The command | Whether the release may start: published images, a commit on `main`, disk space, a stopped refresh, certificates, and room for the new Pods. Afterwards, whether the Pods are ready and the API serves the new commit with the right catalog. If not, it goes back by itself. |
+| The command | Whether the release may start: images that `main` signed, a commit on `main`, disk space, a stopped refresh, certificates, and room for the new Pods. Afterwards, whether the Pods are ready and the API serves the new commit with the right catalog. If not, it goes back by itself. |
 | **You, with your own eyes** | Whether the listed images are the ones that you expect to change (step 1), whether the models still answer the same (step 4), and whether a search through the office entry shows results (step 5). |
 
 **Prepare.** On the k3s node, use your own account and your own checkout, not a
 root shell. The commands ask `sudo` for what they need. Work in `tmux`, because
-the site lease belongs to the shell that takes it. Check out a commit of `main`
-whose `Container image security` run has passed. Then set these names. Type the
-refresh root from your own notes and don't read it from the refresh
-configuration: the refresh account can change that file, and your shell
-evaluates these names.
+the site lease belongs to the shell that takes it. Check out the latest commit
+of `main` whose `Container image security` run has passed. Use the full names as
+they are here:
+
+```sh
+git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+git switch --detach refs/remotes/origin/main
+```
+
+For an older commit, give the second command its full ID from
+`git log refs/remotes/origin/main`. Then set these names. Type the refresh root
+from your own notes and don't read it from the refresh configuration: the
+refresh account can change that file, and your shell evaluates these names.
 
 ```sh
 REFRESH_ROOT=    # the directory of the refresh record
 SITE="$HELM_RELEASE $SITE_NAMESPACE $REFRESH_ROOT"
 COMMIT=$(git rev-parse HEAD)
-as_refresh() { # in the checkout that step 1 makes for the refresh account
-  sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c 'cd ~/releases/"$0" &&
-    export PATH=~/release-tools/bin:/usr/local/bin:/usr/bin &&
+as_refresh() { # works only after step 1, which makes the checkout
+  sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash -c '
+    cd /var/lib/depositarai-release/"$0" &&
+    export PATH=/var/lib/depositarai-release/tools/bin:/usr/local/bin:/usr/bin &&
     PYTHONPATH=src XDG_RUNTIME_DIR=/run/user/$UID exec "$@"' "$COMMIT" "$@"
 }
 ```
 
 **1. Pull** the images. This changes nothing on the site, and the refresh timer
-can stay on. The command lists the images that change. If one of them runs a
+can stay on. The command makes a checkout of your commit, installs the release
+tools if they changed, and lists the images that change. If one of them runs a
 model, record the model's outputs for a fixed set of inputs now. For
 `filtered-embedding`, read [how to compare the vectors](#k3s-embedding-comparison)
 first. **Look:** does the list contain only images that you expect?
@@ -1092,7 +1102,7 @@ Then [reconnect](#k3s-release-reconnect) before you do anything else.
 | An error without any line below | the previous release | Page off, timer on, give back the lease. |
 | `release_slot_sync=failed` | the previous release, with an unfinished Helm revision | Page, timer and lease stay as they are. Don't run `helm rollback`. Run step 3 again, which resumes the slot sync. |
 | `release_rollback=ok` | the previous release | Page off, then search through the office entry. With results: timer on, give back the lease. Without: page on, and [go back by hand](#k3s-release-rollback). |
-| `refresh binding update failed` | the new release | Page, timer and lease stay as they are. Run step 3 again. |
+| `refresh binding update failed` | the new release | Page, timer and lease stay as they are. Run step 3 again until it prints a `release_receipt`. The new release stays live, even if that run stops early with another error. |
 | Any other `release_rollback`, or `timeout` after 80 minutes | unknown | Page, timer and lease stay as they are. [Go back by hand](#k3s-release-rollback). |
 
 "Timer on" without a new release is this command:
@@ -1125,19 +1135,20 @@ as_refresh python3 -B -m depositarai.operations.deployment.k3s_release --refresh
 
 It also moves the hourly visibility check to the new release. The unit that
 deletes expired search traces belongs to another account, so move that one
-yourself. It needs a checkout of the same commit that its account can read.
-These commands are for a system unit in `/etc/systemd/system`. If you installed
-it as a user unit in `~/.config/systemd/user`, run the same `sed` on that file
-and use `systemctl --user`, both as its account and without `sudo`:
+yourself. Its account can read the checkout of the release. These commands are
+for a system unit in `/etc/systemd/system`. If you installed it as a user unit
+in `~/.config/systemd/user`, run the same `sed` on that file and use
+`systemctl --user`, both as its account and without `sudo`:
 
 ```sh
-TRACE_SOURCE=    # the absolute path of that checkout
+TRACE_SOURCE=/var/lib/depositarai-release/$COMMIT
 sudo sed -Ei "s#[^ ]+/scripts/.* prune #$TRACE_SOURCE/scripts/depositarai.py search-traces prune #" \
   /etc/systemd/system/depositarai-trace-expiry.service
 sudo systemctl daemon-reload && sudo systemctl start depositarai-trace-expiry
 ```
 
-Delete an old checkout only when no unit names it.
+Delete an old checkout in `/var/lib/depositarai-release` only when no unit
+names it.
 
 Then give back the lease, and record the release:
 
@@ -1150,11 +1161,10 @@ The record is public, and it tells the [weekly cleanup](#k3s-old-images) which
 images the site can still use.
 
 **Roll back** with the same steps and the older commit, and record that release
-too. If the older checkout still has the file `scripts/k3s_visibility.py`, its
-`--refresh-units` restores only the refresh units, and the `sed` command above
-doesn't fit it. Put back the units `depositarai-k3s-visibility` and
-`depositarai-trace-expiry` by hand, from the `.service.example` files in
-`deploy/systemd` of that checkout, and reload systemd.
+too. If the older commit has no `scripts/operations/k3s-release-tools.sh`, it
+releases in another way that this host no longer supports. Then
+[go back by hand](#k3s-release-rollback), or revert the change on `main` and
+release that commit.
 
 <a id="k3s-release-reconnect"></a>
 
@@ -1172,36 +1182,62 @@ Take the lease again, repeat "Prepare", and go on with the table in step 3.
 
 #### Release tools and requirements
 
-Only root may read the administrator's kubeconfig, and the refresh record
-accepts only the refresh account. So `make release` starts the systemd unit
-`depositarai-k3s-release` as the owner of the refresh root, and systemd lends it
-the kubeconfig. The unit makes its own checkout of your commit in
-`~/releases`. It takes its Python, its settings and the API key from the
-installed refresh service. Root runs nothing that the refresh account can
-change. One limit is known: that account can read the kubeconfig while the
-release runs.
+The administrator's kubeconfig controls the whole node. So the release runs as
+root, in the systemd unit `depositarai-k3s-release`, and everything that it runs
+comes from `/var/lib/depositarai-release`, where only root can write:
 
-The account needs Helm and PyYAML in its own `~/release-tools`. Install them as
-that account. To update them later, delete the directory and repeat this.
+- a checkout of your commit, from the public repository. The unit first checks
+  that `main` contains the commit.
+- `tools`, with Python, Helm and the GitHub CLI in the versions that the commit
+  pins. The unit installs them when a pin changes, and the old ones stay until
+  the new ones are complete.
+
+The refresh record, the API key and the user units belong to the refresh
+account. The release reads and writes them with that account's rights, and
+checks every value that it reads. Paths in the refresh settings must be
+absolute, because each release starts the units in another folder. If one isn't,
+the release stops and names the setting.
+
+The release also accepts only images that the workflow on `main` built. That
+workflow signs the digest of each image, and `gh attestation verify` checks the
+signature. If an image has none, the release stops and names it. Then re-run the
+`Container image security` run of the push to `main`. It builds, scans and signs
+what is missing. There is one exception: `images.office-origin` comes from the
+installed values, and the release doesn't check a signature for it. Check that
+digest yourself when you set it.
+
+The host needs git, jq, `kubectl` in `/usr/local/bin`, direct access to
+ClusterIP addresses, and HTTPS access to these places:
+
+| Host name | What for |
+| --- | --- |
+| `github.com`, `release-assets.githubusercontent.com` | The checkout and the tools |
+| `ghcr.io`, `pkg-containers.githubusercontent.com` | The images and their signatures |
+| `tuf-repo-cdn.sigstore.dev`, `tuf-repo.github.com` | The public keys that check the signatures |
+| `releases.astral.sh`, `pypi.org`, `files.pythonhosted.org`, `get.helm.sh` | The tools |
+
+If one of them doesn't answer, the release stops before it changes the site.
+The running site doesn't need them.
+
+The kubeconfig is `/etc/rancher/k3s/k3s.yaml`. The disk check looks at
+`/var/lib/rancher/k3s`. If the [image filesystem](#k3s-image-filesystem) is
+somewhere else, export `K3S_IMAGE_STORE` with a directory on it.
+
+Earlier releases ran from `~/releases` and `~/release-tools` in the home of the
+refresh account. A release doesn't use these folders any more. Delete them only
+after a release has reached step 6, and only if no unit needs them. This command
+prints the units and then the real path of the Python that each one starts:
 
 ```sh
-sudo -Hu "$(sudo stat -c %U "$REFRESH_ROOT")" bash
-cd "$(mktemp -d)"
-git clone --quiet --depth 1 https://github.com/ThreeMonth03/depositarAI.git .
-PYTHON=    # the Python of the refresh service
-bash scripts/ci/install/install-uv.sh "$PWD/uv"
-PATH="$PWD/uv:$PATH" bash scripts/ci/install/install-python-profile.sh \
-  --profile release --python "$PYTHON" --prefix ~/release-tools
-bash scripts/ci/install/install-tool.sh helm ~/release-tools/bin
-rm -rf -- "$PWD"
-exit
+{
+  as_refresh systemctl --user cat depositarai-k3s-{refresh,visibility}.service
+  systemctl cat depositarai-trace-expiry.service
+} | tee /dev/stderr | sed -En 's/^ExecStart="?([^" ]+).*/\1/p' | xargs sudo readlink -f
 ```
 
-The host also needs jq, `kubectl` in `/usr/local/bin`, and direct access to
-ClusterIP addresses. The kubeconfig is `/etc/rancher/k3s/k3s.yaml`. The disk
-check looks at `/var/lib/rancher/k3s`. If the
-[image filesystem](#k3s-image-filesystem) is somewhere else, export
-`K3S_IMAGE_STORE` with a directory on it that the refresh account can open.
+**Look:** the output has three units and three paths, and `/releases/` and
+`/release-tools/` appear nowhere in it. If the trace unit is a user unit, read it
+with `systemctl --user cat` as its account.
 
 A 403 answer from the registry means that a package doesn't exist yet or isn't
 public. All images together are about 12 GB, but the node downloads only the
@@ -1214,6 +1250,9 @@ delete Pods in the site's namespace. `make` drops an empty argument, so run the
 script itself. The first installation also needs the site's values:
 
 ```sh
+RELEASE_TOOLS=    # the absolute path of a directory for the tools
+bash scripts/operations/k3s-release-tools.sh "$RELEASE_TOOLS"
+export PATH="$RELEASE_TOOLS/tools/bin:$PATH"
 bash scripts/operations/k3s-release.sh "$HELM_RELEASE" "$SITE_NAMESPACE" "" -f "$SITE_VALUES"
 ```
 
@@ -1243,6 +1282,7 @@ The workflow keeps:
 - every version of `public-edge`, because `images.office-origin` can stay on an
   old one for months
 - the CI image that `main` uses
+- the signature of every image that stays
 
 It learns about releases only from the records of step 6. A missing record keeps
 more images, except after a rollback: record that one at once.
@@ -2031,6 +2071,9 @@ and require its mount before starting the refresh service.
   同一 root 的 flock 涵蓋準備、等候及切換。維護者須停用 timer、確認 service
   結束並取得同一目錄鎖後才執行 Helm 或 staging。
 - Create the [refresh status directory](#refresh-alert) before the first run.
+- 先設定[發行步驟](#k3s-release-transaction)中 Prepare 的名稱，並執行步驟 1 的
+  `make release ARGS="--pull-only $SITE"`。它會建立 `as_refresh` 使用的
+  checkout 和工具，不會更動站台。
 - 以[發行收尾指令](#k3s-release-transaction)安裝 user unit，確認收據的下次
   觸發時間是 19:30 UTC。Timer 啟動的 service 帶有 `--scheduled`，在
   19:30–19:32 UTC 之外啟動時不執行 refresh，輸出 `failed` 與

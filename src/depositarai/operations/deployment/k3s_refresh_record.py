@@ -1,5 +1,9 @@
 """Read and lock the k3s refresh journal shared by refresh and release."""
 
+import os
+import pwd
+from contextlib import contextmanager
+
 from depositarai.operations.shared import private_io
 from depositarai.serialization import strict_json
 
@@ -8,6 +12,32 @@ API = "conversation-api"
 SLOT = "depositarai-catalog-slot"
 STATE = "refresh.json"
 MAX_BYTES = 32768
+
+
+@contextmanager
+def as_owner(root):
+    """Let root act as the refresh account while it uses that account's files.
+
+    So no path or link from the account reaches more than the account itself.
+    Callers still check every value, because the account may write anything.
+    Another user, or the account itself, only keeps its own rights.
+    """
+    if os.geteuid() != 0:
+        yield
+        return
+    account = pwd.getpwuid(os.lstat(root).st_uid)
+    groups, home = os.getgroups(), os.environ["HOME"]
+    try:
+        os.initgroups(account.pw_name, account.pw_gid)
+        os.setegid(account.pw_gid)
+        os.seteuid(account.pw_uid)
+        os.environ["HOME"] = account.pw_dir
+        yield
+    finally:
+        os.environ["HOME"] = home
+        os.seteuid(0)
+        os.setegid(0)
+        os.setgroups(groups)
 
 
 def read_record(fd):

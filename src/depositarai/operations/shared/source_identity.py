@@ -54,7 +54,9 @@ def require_clean_revision(repo_root: Path, runner=None) -> str:
     included rather than silently omitted from release.
     """
     runner = run_captured_command if runner is None else runner
-    prefix = ["git", "-C", str(Path(repo_root))]
+    root = str(Path(repo_root))
+    # Git refuses a checkout of another user, but releases belong to root.
+    prefix = ["git", "-c", f"safe.directory={root}", "-C", root]
     revision = _output(runner, prefix + ["rev-parse", "HEAD"])
     if re.fullmatch(r"[0-9a-f]{40}", revision) is None:
         raise ValueError("product_source_revision_invalid")
