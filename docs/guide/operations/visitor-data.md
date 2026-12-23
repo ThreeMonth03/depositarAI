@@ -193,7 +193,9 @@ SQL
 A visitor can go on with the open page after a release, a rollback or a restart, as long as
 the volume of the session Redis stays and 30 minutes haven't passed. The page keeps its
 results, and asks for the state when the site is back. If the conversation is gone, it
-offers a new search. After loading the page again, everybody starts from the beginning.
+offers a new search. A release that changes what is saved of a conversation ends all of
+them, and going back from it does so too. After loading the page again, everybody starts
+from the beginning.
 
 There is room for 1,000 conversations at a time. After that, new visitors see that the
 site is full.

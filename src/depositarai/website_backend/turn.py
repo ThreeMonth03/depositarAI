@@ -59,13 +59,6 @@ def _commit(session, result, turn):
     if result.status == "ok" or (
         result.status == "degraded" and result.retrieval_text is not None
     ):
-        plan = result.plan
-        if (
-            plan is None
-            or plan.action == "new_search"
-            or plan.topic is not None
-        ):
-            session.topic_generation = None
         session.state = result.state
         session.retrieval_text = result.retrieval_text
         session.message = turn.message
