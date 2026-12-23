@@ -4,9 +4,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Show the behavior with a small example, reproduction, diagram or sanitized screenshot.
+        Show what you mean with a small example or a screenshot. Don't include passwords, private addresses or real searches.
         Read [Contributing](https://github.com/ThreeMonth03/depositarAI/blob/main/CONTRIBUTING.md).
-        For sensitive vulnerabilities use the [security policy](https://github.com/ThreeMonth03/depositarAI/blob/main/SECURITY.md), not a public report.
+        For a security problem, use the [private form](https://github.com/ThreeMonth03/depositarAI/blob/main/SECURITY.md) instead.
   - type: dropdown
     id: kind
     attributes:
@@ -21,7 +21,7 @@ body:
     id: parent
     attributes:
       label: Parent issue
-      description: Sub-issues must link their parent. Use None for a top-level Issue.
+      description: The number of the parent of a sub-issue. Otherwise None.
       placeholder: "#123 or None"
     validations:
       required: true
@@ -29,44 +29,44 @@ body:
     id: motivation
     attributes:
       label: Motivation
-      description: Who needs this outcome, and why?
-      placeholder: One or two sentences explaining the problem or benefit.
+      description: Who needs this, and why?
+      placeholder: One or two sentences.
     validations:
       required: true
   - type: textarea
     id: example
     attributes:
       label: Example / bug reproduction
-      description: Show a minimal example. For bugs include steps and actual behavior. Prefer fenced code, diagrams, diffs or sanitized images.
-      placeholder: "Input or steps → actual behavior. Use synthetic data and a new session when relevant."
+      description: A small example. For a bug, the steps and what happens now.
+      placeholder: "Steps → what happens. Use made-up data."
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
       label: Expected outcome
-      description: Show the expected output or before/after behavior.
-      placeholder: A small JSON response, diff, diagram or screenshot makes the target concrete.
+      description: What should happen instead?
+      placeholder: A small output, diff or screenshot.
     validations:
       required: true
   - type: textarea
     id: scope
     attributes:
       label: Scope and coordination
-      description: Record the owner, writes, shared interfaces, dependencies and resource needs before implementation. Unknowns can stay explicit while drafting.
+      description: Who does it, which files change, what other code depends on it, and what must come first. If you don't know something yet, say so.
       placeholder: |
         Owner:
         Writes:
         Interface:
         Depends on:
-        Resources: CPU / shared inference / catalog state / deployment
+        Resources: CPU / GPUs / catalog / live site
     validations:
       required: true
   - type: textarea
     id: acceptance
     attributes:
       label: Acceptance criteria
-      description: State observable outcomes, how they will be checked, and what is outside this Issue.
+      description: How will we see that it is done? Also say what doesn't belong to this Issue.
       placeholder: |
         - [ ] AC-1: ...
         - [ ] AC-2: ...

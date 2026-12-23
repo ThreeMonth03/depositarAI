@@ -1,25 +1,20 @@
 ## Issue
 
-<!-- Link the delivered Issue, including a sub-issue when applicable.
-Use Related to #123 for partial work. If merge completes all required outcomes,
-put Closes #123 on its own line in this section, one directive per line.
-Never embed closing directives in other prose, including negated statements.
-For each PR that introduced a regression, add Fixes regression from #123
-on its own line here.
-The sub-issue itself must link its parent. -->
+<!-- Related to #123, or Closes #123 if this merge completes it. One per line.
+If you repair something that an earlier pull request broke, also add
+Fixes regression from #123 on its own line.
+Don't write "closes" or "fixes" with a number anywhere else, not even with "not". -->
 
 ## Motivation
 
-<!-- State the concrete problem and benefit. Keep it to one short paragraph. -->
+<!-- What is the problem, and who has it? A few sentences are enough. -->
 
 ## Method
 
-<!-- Explain the final change with a small diff, code block, diagram or
-sanitized screenshot where useful. Mention any agreed scope adjustment. -->
+<!-- What did you change? A small diff, example or screenshot helps.
+If the plan changed on the way, say so. -->
 
 ## Results
 
-<!-- Map acceptance criteria to actual checks and results for this source.
-Include example output or a compact table. State unrun checks and remaining
-acceptance explicitly. Keep raw/private receipts and credentials out of GitHub.
-Format checks do not establish semantic correctness or deployment acceptance. -->
+<!-- For each acceptance criterion: how did you check it, and what came out?
+Also say what you didn't check. No passwords, private addresses or real searches. -->
