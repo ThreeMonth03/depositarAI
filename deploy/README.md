@@ -66,11 +66,9 @@ has fewer findings. Write in the reason which version you looked at.
 A finding in a program or a library needs `files`, the paths that the scan
 prints. The exception then covers only these files. System packages have none.
 
-All groups of a list name the same open Issue, which
-[exception-registry.toml](../scripts/ci/source/exception-registry.toml) also gives for
-the list. If you close it, name another Issue in both files. Every Monday, the
-exception review reports lists whose Issue is closed and groups that end
-within 14 days.
+Each group names an owner, the day of the review and an end within 30 days of
+it. CI fails when one of them is missing or when the group has ended. Every
+Monday, the exception review reports the groups that end within 14 days.
 
 ## Public website metadata
 

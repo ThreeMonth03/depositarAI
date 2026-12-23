@@ -436,8 +436,8 @@ When available CI fixtures cannot exercise the changed lines in a source file,
 record a temporary risk acceptance in the `python-coverage` reviews in
 `scripts/ci/source/exception-registry.toml`. Use a key of the form
 `"<PR number> <source path>"` and record the exact `blob` from
-`git hash-object <source path>`, the tracking `issue`, `owner`, `reason`,
-`reviewed` date, and `expires` date. The review can last up to 30 days.
+`git hash-object <source path>`, the `owner`, `reason`, `reviewed` date, and
+`expires` date. The review can last up to 30 days.
 The gate still checks the remaining eligible lines and the summary states
 which files were excepted. Remove the entry once the coverage gap is resolved.
 
