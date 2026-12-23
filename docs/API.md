@@ -23,7 +23,7 @@ services asynchronously.
 ## Connection and authentication
 
 The website backend uses the release's private API origin on the host.
-The [VM edge](guide/operations.md#office-edge-tls) forwards office traffic to
+The [VM edge](guide/operations/office-entry.md) forwards office traffic to
 the website entry on the host. Each API request carries
 `Authorization: Bearer <service-key>`. Keep the key in a private file on
 trusted backends.

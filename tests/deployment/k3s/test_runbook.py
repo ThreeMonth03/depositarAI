@@ -299,10 +299,7 @@ class RunbookTests(unittest.TestCase):
         )
 
     def test_product_docker_verifier_requires_both_rotation_options(self):
-        section = HANDBOOK.read_text().split('id="compose-retention-gate"', 1)[
-            1
-        ]
-        recipe = section.split("```bash\n", 1)[1].split("```", 1)[0]
+        recipe = handbook_commands("visitor-data.md", "Set up the deletion")
         fixture = (
             "container_ids=(fixture)\n"
             "log_config=$1\n"
@@ -402,7 +399,7 @@ kubectl() { echo "kubectl $*"; }
 class CpuRunbookTests(unittest.TestCase):
     def setUp(self):
         cpu = HANDBOOK.read_text().split('id="k3s-pod-cpu"', 1)[1]
-        cpu = cpu.split('id="k3s-office-mtls-preflight"', 1)[0]
+        cpu = cpu.split('id="k3s-refresh-retention"', 1)[0]
         self.cpu_apply, _, self.cpu_restore, self.cpu_retire = (
             block.split("```", 1)[0] for block in cpu.split("```sh\n")[1:]
         )

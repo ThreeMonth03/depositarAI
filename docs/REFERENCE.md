@@ -11,7 +11,7 @@ Pages without a mark are in English.
 |---|---|
 | Product CLI | [Product lifecycle](development/PRODUCT_LIFECYCLE.md) (中文) |
 | Docker and website configuration | [Settings](#settings), [deployment directory](../deploy/README.md), [website](SEARCH_WEBSITE.md) |
-| Office HTTPS | [VM edge](guide/operations.md#office-edge-tls) (partly 中文) |
+| Office HTTPS | [VM edge](guide/operations/office-entry.md) (partly 中文) |
 | Model and retrieval services | [Private runtime](development/PRIVATE_RUNTIME.md) (partly 中文) |
 | Catalog reuse and metadata comparison | [Catalog cache](development/CATALOG_CACHE.md), [sync and candidate indexing](development/PRODUCT_LIFECYCLE.md#metadata-%E8%88%87%E5%80%99%E9%81%B8%E7%B4%A2%E5%BC%95) (中文) |
 | Data freshness, removals, and scheduled checks | [Data freshness and removals](development/DATA_FRESHNESS.md) (中文) |
@@ -70,7 +70,7 @@ missing one. All objects are in the namespace of the site.
 | `entryPolicy` | The [quotas of the public entry](development/PUBLIC_ACCESS.md) |
 | `eligibility.writer`, `notice.writer`, `refresh.capacityReader` | Kubernetes user names of the scheduled jobs |
 | `cutover.publicOrigin`, `cutover.nodeName` | The HTTPS address of the site and the name of its node |
-| `cutover.office.*` | Address, port, VM and certificates of the [office entry](guide/operations.md#office-edge-tls) |
+| `cutover.office.*` | Address, port, VM and certificates of the [office entry](guide/operations/office-entry.md) |
 | `trace.hostPath`, `trace.nodeHostname` | Only if visitors may [share their searches](development/SEARCH_TRACES.md) |
 
 `catalogStaging` is only for [building the index](guide/operations/install.md#build-the-catalog)
@@ -98,7 +98,7 @@ on an empty volume.
 | `WEB_NATIVE_PUBLIC_ORIGIN` | none | HTTPS address of the public entry in front of the website |
 | `WEB_EDGE_SECRET_FILE` | none | Key that proves that a request came through the public entry. It ties a session to its visitor. |
 | `WEB_SESSION_REDIS_HOST`, `WEB_SESSION_REDIS_PASSWORD_FILE` | none | Redis for the sessions. Without it they are in memory and end with the process. |
-| `WEB_PROJECTED_NOTICE_ROOT` | none | Folder with the [notice of the site](guide/operations.md#%E4%BA%8B%E5%85%88%E5%85%AC%E5%91%8A%E7%B6%AD%E8%AD%B7%E6%88%96%E6%9C%8D%E5%8B%99%E9%99%8D%E7%B4%9A) |
+| `WEB_PROJECTED_NOTICE_ROOT` | none | Folder with the [notice of the site](guide/operations/office-entry.md#show-a-notice) |
 | `WEB_TRACE_ROOT`, other `WEB_TRACE_*` | off | [Shared searches](development/SEARCH_TRACES.md) and their limits |
 
 Both programs read their service key from `/run/secrets/api_key`, take

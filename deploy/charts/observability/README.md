@@ -61,7 +61,7 @@ enforce the requested capacity. Provision and monitor each layer's volume
 independently. Claims survive scale-down and release removal. Keep expiry
 running while data on those claims is retained, or remove the data when
 retiring the claims. Apply the original record deadlines to any backup
-or copy. See the [operations checklist](../../../docs/guide/operations.md#observability-retention)
+or copy. See the [operations checklist](../../../docs/guide/operations/visitor-data.md)
 for the runtime log copies and cutover verification.
 
 ## Inputs and handoff

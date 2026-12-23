@@ -116,7 +116,7 @@ PYTHONPATH=src python3 -m depositarai.operations.deployment.tls issue-native \
 
 ## Create the certificates of the office entry
 
-You need these only if the site has an [office entry](../operations.md#office-edge-tls).
+You need these only if the site has an [office entry](office-entry.md).
 
 **From the listener to the entry.** Make a CA that is only for this connection:
 
@@ -227,7 +227,7 @@ searches, so keep the maintenance page on.
 A release that changes the listener stops the office entry for a moment, because
 two listeners can't have the same port.
 
-[Start the VM's proxy](../operations.md#office-vm-start-gate) with the new folder,
+[Start the VM's proxy](office-entry.md#set-up-the-vm) with the new folder,
 and count the time from the stop of the old one. If `/healthz` doesn't answer with
 200 through the office address after 60 seconds, go back to the old folder. That
 takes another 60 seconds at most. So check before you start that the old

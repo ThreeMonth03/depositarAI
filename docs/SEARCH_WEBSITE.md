@@ -17,7 +17,7 @@ See the [browser HTTP contract](#browser-http-contract) for request bodies.
 |---|---|
 | Private trial of the full product | [Install the site](guide/operations/install.md) on a host with GPUs. |
 | Frontend development | Open the website [with example data](../README.md#look-at-it-in-five-minutes), and run the [website tests](#website-tests). |
-| Office HTTPS | The [VM edge](guide/operations.md#office-edge-tls) connects to the public entry on the host and follows the active release. |
+| Office HTTPS | The [VM edge](guide/operations/office-entry.md) connects to the public entry on the host and follows the active release. |
 
 For repairs, see [Recovery](guide/operations/recovery.md).
 The optional [public entry](development/PUBLIC_ACCESS.md) manages visitor

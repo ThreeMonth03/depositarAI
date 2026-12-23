@@ -143,7 +143,7 @@ the edge container uses the Docker `local` driver with `max-size=10m` and
 `max-file=3`. Both limits are about 30 MB per container. Rotation is
 size-based. Verify the options after you recreate a container.
 
-Follow the [source expiry and retirement runbook](docs/guide/operations.md#source-data-expiry)
+Follow the [source expiry and retirement runbook](docs/guide/operations/visitor-data.md)
 for existing size-rotated containers, trace directories, Redis stores and
 retained claims.
 

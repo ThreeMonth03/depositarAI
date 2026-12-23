@@ -51,7 +51,7 @@ If others use the machine too, first check that no program holds the cards.
 `nvidia-smi` shows only programs that compute, so also look for open files with
 `lsof` or `fuser` on the `/dev/nvidia*` devices.
 
-**Network.** Only the machine with the [office entry](../operations.md#office-edge-tls)
+**Network.** Only the machine with the [office entry](office-entry.md)
 may reach the port of the site. The namespaces of the site and of the monitoring
 allow no connections to the outside. They can only ask the DNS server of the
 cluster, which passes questions on. That is why `kube-system` may reach the
@@ -164,7 +164,7 @@ Secrets and ConfigMaps, and never contains a secret itself:
 | `cutover.office.tls` | Secret | The [certificates of the office listener](certificates.md#create-the-certificates-of-the-office-entry) |
 | `inputs.entryMode` | ConfigMap | The key `open` with the text `normal`. It [opens and closes the entry](alarms.md#close-or-limit-the-entry). |
 | `inputs.eligibility` | ConfigMap | The [list of withdrawn datasets](../operations.md#k3s-withdrawals) |
-| `inputs.notice` | ConfigMap | Empty. The [notice to visitors](../operations.md) goes here. |
+| `inputs.notice` | ConfigMap | Empty. The [notice to visitors](office-entry.md#show-a-notice) goes here. |
 | `entryPolicy` | – | The [quotas](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/PUBLIC_ACCESS.md) |
 
 Every password and key is 64 random characters from `0` to `9` and `a` to `f`,
@@ -476,8 +476,8 @@ the two objects.
    `cutover.gpuEnabled` and `cutover.redisEnabled`, and set
    `cutover.refreshSlot=seed`, `cutover.publicOrigin` and `cutover.nodeName`. Keep
    the claim of the index.
-2. If you want the office entry, [prepare it](../operations.md#office-edge-tls)
-   now. [Check the connection](../operations.md#k3s-office-mtls-preflight) before
+2. If you want the office entry, [prepare it](office-entry.md)
+   now. [Check the connection](office-entry.md#check-the-listener-without-visitors) before
    you turn on `cutover.office.enabled`.
 3. Release. There is no refresh yet, so its place in the command is empty:
 
@@ -540,10 +540,10 @@ ssh -N -L "$loopback_ipv4:18083:$loopback_ipv4:18083" "$product_ssh"
 3. [The monitoring](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/charts/observability/README.md)
    with its [alarms](alarms.md), and
    [the two checks from outside](#set-up-the-checks-from-outside)
-4. [What deletes old data](../operations.md#source-data-expiry). Do this before you
+4. [What deletes old data](visitor-data.md). Do this before you
    store questions of visitors.
 
-Then [search through the entry](../operations.md#office-entry-smoke) in a real
+Then [search through the entry](office-entry.md#search-through-the-entry) in a real
 browser. The installation is done when the search shows results, both checks from
 outside say `ok`, and the first two nights of the refresh worked.
 

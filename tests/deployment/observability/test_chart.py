@@ -304,15 +304,15 @@ class PolicyTests(unittest.TestCase):
         public = ROOT / "web/src/privacy/observability.json"
         self.assertEqual(json.loads(public.read_text()), POLICY)
         chart_doc = (CHART / "README.md").read_text()
-        operations = (ROOT / "docs/guide/operations.md").read_text()
-        for english, chinese, layer in (
-            ("13 months", "13 個月", "metrics"),
-            ("1 year", "1 年", "qa"),
-            ("6 months", "6 個月", "access"),
+        guide = ROOT / "docs/guide/operations/visitor-data.md"
+        for period, layer in (
+            ("13 months", "metrics"),
+            ("1 year", "qa"),
+            ("6 months", "access"),
         ):
-            days = POLICY[layer]
-            self.assertIn(f"{english} ({days} days)", chart_doc)
-            self.assertIn(f"{chinese}（{days} 天）", operations)
+            text = f"{period} ({POLICY[layer]} days)"
+            self.assertIn(text, chart_doc)
+            self.assertIn(text, guide.read_text())
 
 
 @unittest.skipUnless(HELM and KUBECONFORM, "offline Helm tools required")
@@ -724,7 +724,7 @@ class ChartTests(unittest.TestCase):
         )
 
     def test_grafana_cutover_removes_existing_rows(self):
-        guide = CHART.parents[2] / "docs/guide/operations.md"
+        guide = CHART.parents[2] / "docs/guide/operations/visitor-data.md"
         sql = guide.read_text().split("<<'SQL'\n", 1)[1].split("\nSQL", 1)[0]
         tables = (
             "query_history_details",

@@ -90,7 +90,7 @@ and styles on it. It takes the same way as a visitor.
 
 1. [Read the check](#read-both-checks) on the VM. The `code` says what failed.
 2. If nothing answers at all, look at the VM first: is it up, and does its proxy
-   run? If the VM uses the [SSH tunnel](../operations.md#office-edge-ssh-reverse), is
+   run? If the VM uses the [SSH tunnel](office-entry.md#use-a-tunnel), is
    the tunnel up?
 3. If the VM shows its own error page (502 or 504), the host doesn't answer. Look at
    the Pods `office-origin`, `public-edge` and `web-nginx`.
@@ -226,7 +226,7 @@ site at the same time can do that, and then it ends by itself.
 The number is a sample, not the total. In Grafana, the dashboard **Defenses by
 layer** shows which limit was reached. If one source causes it and doesn't stop,
 [limit the entry](#close-or-limit-the-entry). If they are real visitors, compare the
-[limits of the entry](../operations.md#office-edge-connection-budget) with the number
+[limits of the entry](office-entry.md#limits) with the number
 of people.
 
 ### Close or limit the entry

@@ -59,4 +59,4 @@ Conversation API 與網站 BFF 將每筆事件寫成一行 UTF-8 JSON 到 stdout
 每個程序最多緩衝 256 筆待寫入事件，另有一筆可能正在輸出。滿載會捨棄新事件。
 背景執行緒負責遮蔽、序列化及寫入。計數器隨變更定期輸出，供日誌收集器擷取，
 程序重啟會重置。集中收集限制與來源日誌的到期處理見
-[觀測資料保存](../guide/operations.md#observability-retention)。
+[觀測資料保存](../guide/operations/visitor-data.md)。

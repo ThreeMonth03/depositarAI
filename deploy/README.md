@@ -5,7 +5,7 @@ has the steps, and [Recovery](../docs/guide/operations/recovery.md#the-site-reco
 says what to write down.
 
 For office HTTPS, follow the
-[VM edge setup](../docs/guide/operations.md#office-edge-tls) to forward traffic
+[VM edge setup](../docs/guide/operations/office-entry.md) to forward traffic
 to the product host. To work on the pages, open the website
 [with example data](../README.md#look-at-it-in-five-minutes).
 

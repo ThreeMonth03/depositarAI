@@ -196,7 +196,7 @@ visitors simply start again.
 6. Give the refresh a new, empty folder, and
    [set it up](../operations.md#k3s-refresh-retention) with the numbers of the new
    catalog. The old record doesn't fit any more.
-7. Take the page off and [search through the entry](../operations.md#office-entry-smoke).
+7. Take the page off and [search through the entry](office-entry.md#search-through-the-entry).
 
 ## Practise a rebuild
 
