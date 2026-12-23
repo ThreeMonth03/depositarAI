@@ -389,6 +389,21 @@ class ProductLifecycleTests(unittest.TestCase):
                 identity.assert_not_called()
                 write.assert_not_called()
 
+    def test_unsafe_ancestor_refuses_an_operation(self):
+        parent = self.root / "ancestor"
+        (parent / "private").mkdir(parents=True)
+        (parent / "private").chmod(0o700)
+        with locked_state(parent / "private/state", create=True) as store:
+            parent.chmod(0o777)
+            with (
+                self.assertRaisesRegex(ValueError, "provider_managed"),
+                self.operation(store),
+            ):
+                self.fail("an open ancestor entered the body")
+            parent.chmod(0o1777)
+            with self.operation(store):
+                pass
+
     def test_interruption_preserves_started_intent_and_releases_the_lock(self):
         failure = KeyboardInterrupt("synthetic interruption")
         with self.assertRaises(KeyboardInterrupt) as raised:

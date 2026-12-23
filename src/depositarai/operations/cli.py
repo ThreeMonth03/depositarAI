@@ -510,18 +510,7 @@ def _failure_report(error, command):
     error_code = _operator_error_code(error, command)
     if error_code is not None:
         report["error_code"] = error_code
-        if error_code == "legacy_dual_host_state":
-            report.update(_legacy_state_diagnostic(error))
     return report
-
-
-def _legacy_state_diagnostic(error):
-    from depositarai.operations import state
-
-    name = error.__dict__.get("legacy_state_file")
-    if type(name) is str and name in state.RETIRED_BINDING_MARKERS:
-        return {"legacy_state_file": name}
-    return {}
 
 
 def _print_report(report):

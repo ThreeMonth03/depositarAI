@@ -2272,7 +2272,6 @@ base 大小及尖峰流量更新估算，並確認檔案系統有足夠可用空
 <a id="first-catalog-sync"></a>
 <a id="up-private"></a>
 <a id="release-upgrade-and-rollback"></a>
-<a id="legacy-dual-host-state"></a>
 <a id="office-vm-hot-switch"></a>
 <a id="failed-release-cleanup"></a>
 <a id="end-release-rollback"></a>
