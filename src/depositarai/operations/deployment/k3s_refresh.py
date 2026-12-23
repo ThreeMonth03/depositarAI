@@ -33,6 +33,7 @@ from depositarai.operations.catalog.transport import (
 from depositarai.operations.deployment import (
     k3s_capacity,
     k3s_certificates,
+    k3s_refresh_export,
     k3s_refresh_status,
     k3s_tls,
 )
@@ -994,5 +995,6 @@ def main(argv=None):
         result = {**result, **progress.details()}
     if args.scheduled:
         result = k3s_refresh_status.record(result)
-    print(json.dumps(result))
+    print(json.dumps(result), flush=True)
+    k3s_refresh_export.write(args.config, result)
     return exit_code or int(result["status"] in {"failed", "paused"})

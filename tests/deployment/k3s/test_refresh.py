@@ -3,12 +3,13 @@
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
 import unittest
 from configparser import ConfigParser
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
@@ -19,7 +20,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from depositarai import private_io
+from depositarai import eligibility, private_io
 from depositarai.api.retrieval.index import load_binding
 from depositarai.catalog import embedding
 from depositarai.catalog.build import identity
@@ -313,6 +314,7 @@ class RefreshFixture(unittest.TestCase):
         }
         self.scale_error = None
         self.users = {}
+        self.withdrawn = {}
         self.probes = []
         self.patches = []
         self.embedding_inputs = []
@@ -350,6 +352,8 @@ class RefreshFixture(unittest.TestCase):
         self.time = self.use_patch(refresh, "time", wraps=time)
         self.time.monotonic.side_effect = lambda: self.tick
         self.time.sleep.side_effect = self.advance
+        self.use_patch(refresh.k3s_refresh_export, "time", self.time)
+        self.use_patch(refresh.k3s_refresh_export, "datetime", self.clock)
         self.use_patch(sync, "sync", self.sync_bundle)
         self.use_patch(transport.ssl, "SSLContext")
         self.use_patch(
@@ -486,6 +490,9 @@ class RefreshFixture(unittest.TestCase):
             return {"items": self.standby_pods(refresh.name(slot))}
         if args[0] == "filtered-embedding":
             return self.deployment("seed")
+        if args[0] == "eligibility-fixture":
+            listed = eligibility.encode(1, self.withdrawn).decode()
+            return {"data": {eligibility.FILE_NAME: listed}}
         if "--ignore-not-found" in args:
             return self.standbys.get(args[0])
         return json.loads(json.dumps(self.standbys[args[0]]))
@@ -509,7 +516,13 @@ class RefreshFixture(unittest.TestCase):
                         "name": "api",
                         "image": embedding.IMAGE,
                         "env": [],
-                        "volumeMounts": [],
+                        "volumeMounts": [
+                            {
+                                "name": "eligibility",
+                                "mountPath": str(eligibility.CONTAINER_ROOT),
+                                "readOnly": True,
+                            }
+                        ],
                         "resources": {
                             "requests": {
                                 "cpu": "2",
@@ -526,6 +539,10 @@ class RefreshFixture(unittest.TestCase):
                     },
                     {"name": "query-binding", "configMap": {}},
                     {"name": "query-credentials", "secret": {}},
+                    {
+                        "name": "eligibility",
+                        "configMap": {"name": "eligibility-fixture"},
+                    },
                 ],
             },
         }
@@ -875,6 +892,73 @@ class RefreshTests(RefreshFixture):
         )
         self.assertEqual(recorded, state_path.read_bytes())
         self.assertEqual(calls, (self.patches, self.probes))
+
+    def test_success_writes_the_routed_catalog_for_download(self):
+        self.set_window()
+        code, result = self.run_cli()
+        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        with closing(sqlite3.connect(self.root / "catalog.sqlite")) as file:
+            [(count,)] = file.execute("SELECT count(*) FROM datasets")
+        self.assertEqual(self.state()["active"]["documents"], count)
+
+    def test_a_dataset_withdrawn_by_hand_stays_out_of_the_file(self):
+        withdrawn = self.rows[0]["id"]
+        path = self.root / "catalog.sqlite"
+        self.set_window()
+        self.run_cli()
+        self.assertIn(withdrawn.encode(), path.read_bytes())
+
+        self.withdrawn[withdrawn] = {
+            "evidence": "manual",
+            "observed_at": "2026-07-01T00:00:00Z",
+        }
+        self.set_window(day=16)
+        _, result = self.run_cli()
+        self.assertEqual("unchanged", result["status"])
+        with closing(sqlite3.connect(path)) as file:
+            [(count,)] = file.execute("SELECT count(*) FROM datasets")
+        self.assertEqual(self.state()["active"]["documents"] - 1, count)
+        self.assertNotIn(withdrawn.encode(), path.read_bytes())
+
+    def test_a_late_refresh_leaves_no_time_for_the_file(self):
+        module = refresh.k3s_refresh_export
+        self.wall = datetime(2026, 12, 15, 20, 44, tzinfo=timezone.utc)
+        with (
+            patch.object(module, "_write") as write_file,
+            redirect_stderr(StringIO()) as stderr,
+        ):
+            module.write(self.root, {"status": "refreshed"})
+            self.wall -= timedelta(seconds=1)
+            write_file.assert_not_called()
+            (self.root / "config").write_text("{}")
+            module.write(self.root / "config", {"status": "refreshed"})
+        write_file.assert_called_once_with({})
+        self.assertEqual(
+            "k3s_refresh_catalog_file_skipped too_late\n", stderr.getvalue()
+        )
+
+    def test_an_unreadable_withdrawal_list_writes_no_file(self):
+        self.use_patch(eligibility, "parse", side_effect=ValueError)
+        self.set_window()
+        with redirect_stderr(StringIO()) as stderr:
+            code, result = self.run_cli()
+        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        self.assertFalse((self.root / "catalog.sqlite").exists())
+        self.assertIn("k3s_refresh_catalog_file_failed", stderr.getvalue())
+
+    def test_a_failed_catalog_file_keeps_the_refresh_result(self):
+        exporter = refresh.k3s_refresh_export.export
+        self.use_patch(exporter, "export", side_effect=OSError)
+        self.set_window()
+        stderr = StringIO()
+        with redirect_stderr(stderr):
+            code, result = self.run_cli("--scheduled")
+        self.assertEqual((0, "refreshed"), (code, result["status"]))
+        record = json.loads((self.root / "last-run.json").read_bytes())
+        self.assertEqual("refreshed", record["status"])
+        self.assertEqual(
+            "k3s_refresh_catalog_file_failed OSError\n", stderr.getvalue()
+        )
 
     def test_capacity_receipt_precedes_first_kubectl_mutation(self):
         kube = self.use_candidate_rollout(ready_after=1)
