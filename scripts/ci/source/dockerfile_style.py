@@ -195,7 +195,7 @@ def check(repo, ref):
 
 
 if __name__ == "__main__":
-    errors = check(ROOT, os.getenv("BASE_SHA") or "origin/main")
+    errors = check(ROOT, os.getenv("BASE_SHA") or "refs/remotes/origin/main")
     for error in errors:
         print(error, file=sys.stderr)
     raise SystemExit(int(bool(errors)))

@@ -71,7 +71,7 @@ def clean_revision(checkout: Path, requested_base: str) -> dict:
             requested_base + "^{commit}",
         )
         if requested_base
-        else git(checkout, "merge-base", "origin/main", head)
+        else git(checkout, "merge-base", "refs/remotes/origin/main", head)
     )
     return {
         "commit": head,

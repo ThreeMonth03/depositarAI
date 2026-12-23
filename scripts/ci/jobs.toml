@@ -62,7 +62,7 @@ workflow = "ci"
 job = "lint"
 step = "Scan public text in added PR lines"
 command = '''
-base=${BASE_SHA:-$(git merge-base origin/main HEAD)}
+base=${BASE_SHA:-$(git merge-base refs/remotes/origin/main HEAD)}
 python3 -I -S -B scripts/ci/github/contribution.py --diff "$base" "$(git rev-parse HEAD)"
 '''
 container = false
@@ -364,8 +364,8 @@ workflow = "ci"
 job = "duplication"
 step = "Check added lines"
 command = '''
-python3 -I -S -B scripts/ci/source/duplication.py --base "${BASE_SHA:-origin/main}"
-timeout 30 python3 -B -m scripts.ci.source.similar_functions --base "${BASE_SHA:-origin/main}" ||
+python3 -I -S -B scripts/ci/source/duplication.py --base "${BASE_SHA:-refs/remotes/origin/main}"
+timeout 30 python3 -B -m scripts.ci.source.similar_functions --base "${BASE_SHA:-refs/remotes/origin/main}" ||
   echo 'The list of similar functions is missing. This does not fail the check.'
 '''
 container = false
