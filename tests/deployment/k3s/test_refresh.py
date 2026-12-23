@@ -348,7 +348,8 @@ class RefreshFixture(unittest.TestCase):
         )
         self.clock = self.use_patch(refresh, "datetime")
         self.clock.now.side_effect = lambda _: self.wall
-        self.tick = time.monotonic()
+        # Whole seconds keep sums and differences exact.
+        self.tick = float(int(time.monotonic()))
         self.time = self.use_patch(refresh, "time", wraps=time)
         self.time.monotonic.side_effect = lambda: self.tick
         self.time.sleep.side_effect = self.advance
