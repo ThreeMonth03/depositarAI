@@ -110,15 +110,11 @@ spec:
       {{- end }}
   template:
     metadata:
-      {{- $conversation := and (not $.Values.cpuOnly) (has $group (list "conversation-api" "web")) }}
       {{- $nonce := get $.Values.restartNonce $group }}
-      {{- if or $conversation $nonce $checksum }}
+      {{- if or $nonce $checksum }}
       annotations:
         {{- if $checksum }}
         checksum/config: {{ $checksum | quote }}
-        {{- end }}
-        {{- if $conversation }}
-        io.depositar.ai.conversation.version: "24"
         {{- end }}
         {{- if $nonce }}
         io.depositar.ai/restart-nonce: {{ $nonce | quote }}

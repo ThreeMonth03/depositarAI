@@ -106,38 +106,16 @@ class SessionSchemaTests(unittest.TestCase):
                 for name, definition in definitions.items()
                 if "properties" in definition
             }
-        versions = {
-            19: (
-                "0107fc65b6b603b39e056709b635e07a"
-                "236ad3cfcdc912557a48c0f7fbda8379"
-            ),
-            20: (
-                "0107fc65b6b603b39e056709b635e07a"
-                "236ad3cfcdc912557a48c0f7fbda8379"
-            ),
-            21: (
-                "bdcfb958679ec269e9479b8154bca1b4"
-                "7f623f5cf02b95dac950c7da1886685c"
-            ),
-            22: (
-                "8cf3172a4f5de7cc980a0f41828295f0"
-                "021ddc3f638cb1d2398f7618ab98c7cd"
-            ),
-            23: (
-                "a4a40787fef915f08bb2d80ffe14bb15"
-                "e26f5fa49af5ad6aec84973dd8d62381"
-            ),
-            24: (
-                "e8c6ea33c0237606ac270c9f17afee42"
-                "1a8b34aaf208786270169b86c877cd8d"
-            ),
-        }
         fingerprint = sha256(json.dumps(fields, sort_keys=True).encode())
         self.assertEqual(
-            versions.get(CONVERSATION_CONTRACT_VERSION),
-            fingerprint.hexdigest(),
-            "Bump the conversation contract and review the changed fields "
-            "and rollback.",
+            (
+                24,
+                "e8c6ea33c0237606ac270c9f17afee42"
+                "1a8b34aaf208786270169b86c877cd8d",
+            ),
+            (CONVERSATION_CONTRACT_VERSION, fingerprint.hexdigest()),
+            "Add an entry to CHANGES in transport/version.py. Review the "
+            "changed fields and the rollback, then update this pair.",
         )
 
     def test_the_size_limit_counts_bytes(self):

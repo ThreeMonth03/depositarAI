@@ -7,6 +7,7 @@ from depositarai.api.conversation.context import TURN_DEADLINE_S
 from depositarai.api.conversation.engine import ConversationEngine
 from depositarai.api.conversation.wire_types import TurnRequest
 from depositarai.api.shared.admission import Busy
+from depositarai.transport.version import CONVERSATION_CONTRACT_VERSION
 from tests.support.conversation_http import ConversationHTTPCase
 from tests.support.dataset_fixtures import KEY
 
@@ -32,7 +33,10 @@ class ConversationHTTPTests(ConversationHTTPCase):
         )
         self.assertFalse(version["persistent_memory"])
         self.assertFalse(version["generated_answers"])
-        self.assertEqual(version["conversation_contract_version"], 24)
+        self.assertEqual(
+            CONVERSATION_CONTRACT_VERSION,
+            version["conversation_contract_version"],
+        )
 
     def test_ready_failure_does_not_echo_or_become_cached_success(self):
         self.backend.fail = "ready"
