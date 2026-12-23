@@ -14,7 +14,10 @@ from unittest.mock import call, patch
 
 from depositarai import eligibility, private_io
 from depositarai.operations import withdrawals
-from depositarai.operations.deployment import k3s_refresh
+from depositarai.operations.deployment import (
+    k3s_refresh,
+    k3s_refresh_export,
+)
 from depositarai.operations.deployment import k3s_visibility as watchdog
 from depositarai.operations.metadata_sync import visibility
 from depositarai.operations.shared.paths import repository_root
@@ -56,6 +59,9 @@ class VisibilityTests(unittest.TestCase):
             patch.object(watchdog, "catalog_datasets", return_value=CATALOG)
         )
         self.sleep = self.enterContext(patch.object(withdrawals.time, "sleep"))
+        self.write_file = self.enterContext(
+            patch.object(k3s_refresh_export, "_write")
+        )
 
     def patch_configmap(self, *args, body):
         self.assertEqual(
@@ -121,6 +127,40 @@ class VisibilityTests(unittest.TestCase):
                 self.assertEqual(
                     checked, self.configmap["data"][eligibility.CHECKED_AT]
                 )
+
+    def test_a_changed_list_replaces_the_file_for_download(self):
+        root = self.enterContext(TemporaryDirectory())
+        file = k3s_refresh_export.offered(root)
+        file.parent.mkdir(parents=True)
+
+        def run(command, *arguments):
+            config = Path(root) / "config.json"
+            config.write_text(json.dumps({"root": root}))
+            argv = ["k3s-visibility", str(config), command, *arguments]
+            with (
+                patch.object(sys, "argv", argv),
+                redirect_stdout(StringIO()),
+                redirect_stderr(StringIO()),
+            ):
+                return watchdog.main()
+
+        with patch.object(
+            visibility, "public_names", return_value=set(CATALOG.values())
+        ):
+            file.touch()
+            self.assertEqual(0, run(watchdog.CHECK))
+            self.assertTrue(file.exists())
+            self.write_file.assert_called_once_with(
+                {"root": root}, keep_current=True
+            )
+            # The file goes first, also if the new list can't be stored.
+            self.cluster.call = lambda *_args, **_kwargs: self.fail()
+            with self.assertRaises(AssertionError):
+                run(watchdog.WITHDRAW, "--dataset-id", IDS[0])
+            self.assertFalse(file.exists())
+            self.cluster.call = self.patch_configmap
+            run(watchdog.WITHDRAW, "--dataset-id", IDS[0])
+            self.assertEqual(2, self.write_file.call_count)
 
     def test_launcher_reports_busy_timers_and_manual_operations_differently(
         self,

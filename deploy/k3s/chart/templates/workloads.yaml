@@ -177,6 +177,9 @@ spec:
           "public-edge-hop.pem" "/run/secrets/local-tls/public-edge-hop.pem"
           "public-edge-hop.key" "/run/secrets/local-tls/public-edge-hop.key") }}
         {{- end }}
+        {{- if and (eq $name "web-nginx") (not $.Values.inputs.catalogDownload) }}
+        {{- $_ := unset $contract.mounts "catalogDownload" }}
+        {{- end }}
         {{- if and $cutover.office.enabled (eq $name "antibot") }}
         {{- $_ := unset $contract.mounts "entrySettings" }}
         {{- $_ := set $contract.mounts "antibotStore" (dict "antibot-policy.yaml" "/etc/anubis/policy.yaml") }}

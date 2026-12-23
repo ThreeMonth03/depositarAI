@@ -626,6 +626,8 @@ CONTAINER_MOUNTS = {
         },
     },
     "web-nginx": {
+        # The rest of this volume names contact persons.
+        "claim test-catalog-cache": {"/download": "download"},
         "config test-gateway-settings": {"/etc/nginx/k3s": None},
         "secret test-gateway-tls": files(
             "/run/secrets/local-tls",
@@ -1039,6 +1041,11 @@ class HelmTests(unittest.TestCase):
                 self.assertFalse(pod["automountServiceAccountToken"])
                 self.assertIn("readinessProbe", container)
                 self._assert_mounts(role, pod, container)
+
+    def test_the_website_starts_without_a_volume_for_the_download(self):
+        result = helm("--set-string", "inputs.catalogDownload=")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn("download", result.stdout)
 
     def test_pods_run_without_root_or_extra_privileges(self):
         office = yaml.safe_load_all(CutoverChartTests().render_office())

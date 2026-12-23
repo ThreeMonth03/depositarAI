@@ -882,6 +882,7 @@ class ReleaseTests(unittest.TestCase):
             ] = 145
         with TemporaryDirectory() as directory:
             root = Path(directory)
+            (root / "cache").mkdir()
             render = root / "rendered.yaml"
             render.write_text(manifest(fake.applied, fake.render_slot))
             journal = root / "refresh.json"
@@ -962,6 +963,7 @@ class ReleaseTests(unittest.TestCase):
                     [call(Path("/example/key"))] if requests else [],
                     key.call_args_list,
                 )
+                fake.cache = [row.name for row in (root / "cache").iterdir()]
                 if self.after_helm is None:
                     fake.binding = json.loads(journal.read_text())
                     fake.binding_replaced = (
@@ -975,6 +977,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(0, code, err)
         self.assertTrue(fake.version.request.called)
         self.assertTrue(fake.binding_replaced)
+        self.assertEqual(["download"], fake.cache)
         self.assertEqual(
             {
                 "active": {
