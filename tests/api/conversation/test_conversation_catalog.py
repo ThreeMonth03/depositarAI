@@ -1,6 +1,7 @@
 """Preserve catalog fields and use preloaded catalog facets in a turn."""
 
 import asyncio
+import json
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -99,8 +100,16 @@ class ConversationHTTPTests(ConversationHTTPCase):
         self.assertEqual({**state, "topic": "河口鳥類"}, result["state"])
         self.assertTrue(set(CATALOG_FIELDS).isdisjoint(result["plan"]))
         operations = dict(result["operations"])
-        # The planner sees no condition that a message cannot change.
-        self.assertNotIn("北岸台", str(operations["conversation_plan"]))
+        message = json.loads(operations["conversation_plan"]["message"])
+        self.assertEqual(
+            {
+                "subject": "河口觀測",
+                "dataset publisher": "北岸台",
+                "dataset data type": "not 文件",
+                "dataset language": "中文",
+            },
+            message["search"],
+        )
         self.assertEqual(
             {name: state[name] for name in CATALOG_FIELDS},
             operations["retrieve"]["conditions"],
