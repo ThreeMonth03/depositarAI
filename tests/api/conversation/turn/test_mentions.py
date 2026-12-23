@@ -100,6 +100,16 @@ def read(query, context=CLOCK):
         ("2007-16 的蛙類", ("2007-16", ("2007", "2016"), "")),
         ("2007 到 16 年的蛙類", ("2007 到 16 年", ("2007", "2016"), "")),
         ("owls 1996 to 98", ("1996 to 98", ("1996", "1998"), "")),
+        ("1624-62 的古地圖", ("1624-62", ("1624", "1662"), "")),
+        ("一六六一年的砲臺", ("一六六一年", ("1661", "1661"), "")),
+        ("明治28年的地圖", ("明治28年", ("1895", "1895"), "")),
+        ("maps from the 1870s", ("1870s", ("1870", "1879"), "")),
+        ("May of 1874", ("May of 1874", ("1874-05", "1874-05"), "")),
+        # Old maps are from 1623 on. Before 1600, a number is no condition.
+        ("1600 年的地圖", ("1600 年", ("1600", "1600"), "")),
+        ("1599 年的地圖", ("1599 年", (), "")),
+        ("1500年的紅檜", ("1500年", (), "")),
+        ("top 1000 companies", ("1000", (), "")),
         # This may also be a month.
         ("2007-09 的蛙類", ("2007-09", ("2007-09", "2007-09"), "")),
         ("1990年代的地圖", ("1990年代", ("1990", "1999"), "")),
@@ -1222,7 +1232,114 @@ def test_a_bound_after_the_date_still_reads():
         "編號 2015 的水井",
         "station no. 2019 rainfall",
         "record #2020",
+        "1200 位受訪者的問卷",
+        "1080 筆資料",
+        "1624 座橋",
+        "1624座橋樑",
+        "1650 棵行道樹",
+        "1700 戶人家",
+        "1726條土石流潛勢溪流",
+        "1750號測站的雨量",
+        "1874 個人參加",
+        "1874 家醫院",
+        "1850 名學生",
+        "1870 張地圖",
+        "1899 種植物",
+        "1700 餘冊古籍",
+        "1624 records of owls",
+        "station no. 1661 rainfall",
+        "locations of 1650 street trees",
+        "noise levels at 1688 convenience stores",
+        "interviews with 1645 organic rice farmers",
+        "a survey of 1800 fishermen",
+        "at least 1624 bridges",
+        "不到 1650 戶",
+        "2016 座橋",
+        "2016 棟大樓",
     ],
 )
 def test_a_count_or_a_number_of_a_thing_is_no_year(query):
+    # The planner gets no number for it, so no answer can make it a year.
     assert read_mentions(query) == ()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "1624台灣地圖",
+        "1661 人物誌",
+        "1684 名勝",
+        "1870 種植面積",
+        "1870 家書",
+        "1870 名畫",
+        "1874 口述歷史",
+        "1874 處分書",
+        "1895 條約",
+        "1895 本島人",
+        "2016 家暴統計",
+        "2016 座談會",
+        "2016 戶籍人口",
+        "2016 位置圖",
+        "2016 頁岩分布",
+        "2016 坪林地圖",
+        "2016 棟數統計",
+        "2016 冊頁",
+    ],
+)
+def test_a_subject_that_starts_like_a_count_keeps_the_year(query):
+    ((field, text, values, _),) = [
+        item for item in read(query) if item[0] == "time"
+    ]
+    assert (field, text, values) == ("time", query[:4], (query[:4],) * 2)
+
+
+@pytest.mark.parametrize(
+    ("query", "values"),
+    [
+        ("1895 photographs", ("1895", "1895")),
+        ("a map of 1895 Taiwan", ("1895", "1895")),
+        ("a map of 1661 with forts", ("1661", "1661")),
+        ("maps of 1895 across counties", ("1895", "1895")),
+        ("a map of 1874 showing villages", ("1874", "1874")),
+        ("trade with 1860s treaty ports", ("1860", "1869")),
+        ("harbours of 1874 to 1895", ("1874", "1895")),
+        ("maps of 1874 depicting ports", ("1874", "1874")),
+        ("results of the year of 1874 surveys", ("1874", "1874")),
+        ("the crops of 1874 harvest status", ("1874", "1874")),
+    ],
+)
+def test_an_english_year_before_a_noun_is_no_count(query, values):
+    assert [item[2] for item in read(query) if item[0] == "time"] == [values]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "1895-1899 家計調查",
+        "1700-1885 本草綱目",
+        "1600-1650 戶人家",
+        "2010-2015 本市雨量",
+        "2010-2015 口罩地圖",
+        "2010-2015 座椅",
+    ],
+)
+def test_a_subject_that_starts_like_a_count_keeps_the_range(query):
+    ((_, text, values, _),) = read(query)
+    assert (text, values) == (query[:9], (query[:4], query[5:9]))
+
+
+@pytest.mark.parametrize(
+    ("query", "cue"),
+    [
+        ("maps as of 1874 depicting ports", "until"),
+        ("maps as of 1874 villages", "until"),
+        ("截至 1874 名學生", "until"),
+        ("早於 1874 戶籍制度", "until"),
+        ("早於 1874 位學生", "until"),
+        ("西元 1874 名學生", ""),
+    ],
+)
+def test_a_date_cue_wins_over_a_count_before_1900(query, cue):
+    ((field, text, values, found),) = read(query)
+    assert (field, text[-4:], values) == ("time", "1874", ("1874", "1874"))
+    assert found == cue

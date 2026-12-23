@@ -49,7 +49,7 @@ YEARLESS = re.compile(
     re.I,
 )
 _WITHIN = r"\s*(?:以?[內内]|[間间]?以?[來来])"
-_NAMED_YEAR = r"(?:(?:last|this)\s+year|(?:19|20)\d\d)"
+_NAMED_YEAR = r"(?:(?:last|this)\s+year|(?:1[6-9]|20)\d\d)"
 _PAST = (
     r"\b(?:past|last|previous|preceding|prior|trailing|within)\s+(?:the\s+)?"
 )
@@ -107,7 +107,7 @@ _PLAIN_FORMS = tuple(
         (r"(?<=[是為为])[12]\d{3}(?!\s*[\d年/.-])", r"\g<0>年"),
         (
             # 2010-15 ends in 2015, but 2010-12 may name a month.
-            rf"(?<![\w-])(?P<first>(?P<century>(?P<old>19)|20)\d\d(?:\s*年)?"
+            rf"(?<![\w-])(?P<first>(?P<century>(?P<old>1[6-9])|20)\d\d(?:\s*年)?"
             rf"(?:{_RANGE_LINK.pattern}))(?P<last>(?(old)[3-9]|\d)\d)"
             r"(?=\s*年|(?<=1[3-9]|[2-9]\d)(?![a-z\d%-]|\s*[月個个]))",
             r"\g<first>\g<century>\g<last>",

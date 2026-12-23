@@ -565,6 +565,14 @@ class ConditionEditHTTPTests(unittest.TestCase):
                     "end_year": 2101,
                 },
             },
+            {
+                "op": "update",
+                "value": {
+                    "group": "time",
+                    "start_year": 1599,
+                    "end_year": None,
+                },
+            },
         )
         for edit in cases:
             with self.subTest(edit=edit):

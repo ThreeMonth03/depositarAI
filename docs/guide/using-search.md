@@ -127,6 +127,8 @@ and last-update dates are separate metadata.
 
 - Use Gregorian or explicit Republic of China (ROC) years. For example,
   "民國 111 年" (ROC year 111) corresponds to 2022.
+- A period can use the years 1600 to 2100. For old maps, try "1624 to 1662" or
+  "before 1900". Write years of the Qing dynasty as Gregorian years.
 - If you give the endpoints in reverse order, the site puts them in order,
   searches, and says so in a notice.
 - A search can use one continuous period. If you already set 2010–2015 and

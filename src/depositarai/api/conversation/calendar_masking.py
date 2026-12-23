@@ -43,14 +43,29 @@ def catalog_date_clause(before, after):
     )
 
 
+# Nothing but a count puts these words after a number.
+_PLAIN_COUNTER = (
+    r"(?:座(?![標标談谈位椅落])|幅(?![度員员])|[顆颗](?!粒)|[頁页](?!岩)|"
+    r"坪(?![林頂顶])|[冊册](?![頁页])|篇(?!章)|[棵棟栋輛辆隻艘])(?![數数])"
+)
+# These words begin many subjects of recent years, such as 2016 家暴, but few
+# of a year before 1900, such as 1895 條約.
+_OLD_COUNTER = (
+    r"(?:[個个]|[戶户](?![口籍外長长])|位(?![置於于元移])|"
+    r"名(?![勝胜人稱称字單单錄录畫画將将家])|家(?![庭戶户族譜谱長长書书計计務务具])|"
+    r"所(?![有在得屬属長长])|[間间](?![隔歇接])|[條条](?![約约例款件文])|"
+    r"[處处](?![理分置方])|[種种](?!植(?!物)|[子族苗])|"
+    r"本(?![土島岛地國国省草])|[頭头](?![城份屋前])|口(?![湖岸述])|株(?![式洲]))"
+)
 # Short classifiers can also begin a subject after a bare calendar year.
 _RECORD_UNIT = (
     r"(?:[筆笔](?![記记录錄])|件(?![數数])|列(?![車车為为])|份(?![額额])|"
     r"[個个](?:案|樣本|样本|[資资]料集|人(?=\s*[,.;!?，。]|$)|"
     r"(?!人|[資资](?![源料])|\s*(?:年|月(?![台臺])|[週周](?!期)|"
     r"星期|[禮礼]拜|小[時时])))|"
-    r"人次|人(?![口均民員员事力工文才體体身權权類类])|次(?![世級级數数要序])|"
+    r"人次|人(?![口均民員员事力工文才體体身權权類类物])|次(?![世級级數数要序])|"
     r"[張张](?![貼贴力量])|[項项](?!目)|[組组](?![織织成合別别])|"
+    rf"{_PLAIN_COUNTER}|"
     r"(?:樣本|样本)(?![數数]|[規规]模)|"
     r"(?:records?|rows?|samples?|observations?|entries|cases?|"
     r"participants?|items?)\b)"
@@ -115,6 +130,26 @@ _LABELED_MEASUREMENT = (
 # A plausible bare year needs wording that establishes a quantity.
 # A symbol such as % is already distinct from the following word.
 _PLAUSIBLE_YEAR = r"(?:1[89][0-9]{2}|20[0-9]{2}|2100)(?![0-9]|\.[0-9])"
+_OLD_YEAR = r"1[0-8][0-9]{2}(?![0-9]|\.[0-9])"
+# English has no counting words. "of 1650 street trees" counts the trees, but
+# "1874 maps" can be the maps of 1874. A small word ends the noun phrase, as in
+# "maps of 1895 across counties".
+_NOUN_WORD = (
+    r"(?!(?:and|or|but|to|in|on|at|by|for|from|of|with|without|the|a|an|is|are|"
+    r"as|was|were|has|have|that|which|who|when|where|across|among|between|after|"
+    r"before|until|through|during|near|around|along|under|over|about|against|"
+    r"into|onto|via|per|plus|versus|vs|this|his|its|[a-z]+ing)\b)[a-z-]*"
+)
+_OLD_PLURAL_COUNT = (
+    rf"(?:{_COMPARISON_PREFIX}\s*"
+    r"|(?<!\bas\sof\s)(?<!\byear\sof\s)(?<=\b(?:of|at|on)\s)"
+    r"|(?<=\bfor\s)|(?<=\bwith\s)|(?<=\bamong\s)|(?<=\bacross\s))"
+    rf"{_OLD_YEAR}(?=\s+(?:{_NOUN_WORD}\s+){{0,2}}{_NOUN_WORD}"
+    r"(?:[^\siu]s|men|people|children)\b)"
+)
+# 早於 1874 and 西元 1874 are dates. A range stays whole: 1700-1885 本草綱目.
+_DATE_CUE = r"[-~〜—–到至自從从於于元]"
+_NO_DATE_CUE = rf"(?<!{_DATE_CUE})(?<!{_DATE_CUE}\s)"
 _UNIT_BOUNDARY = rf"(?:(?<!\w)|(?!\w)|(?={_COMPARISON_SUFFIX}))"
 # A short classifier before a counted noun need not end a word.
 _RECORD_NOUN = (
@@ -122,7 +157,8 @@ _RECORD_NOUN = (
     r"[測测]站|文物|案件|作品|[調调]查|[計计][畫画划])"
 )
 _CLASSIFIED_RECORD_SUFFIX = (
-    rf"{_UNIT_GAP}[筆笔個个份件項项](?=\s*(?:的\s*)?{_RECORD_NOUN})"
+    rf"{_UNIT_GAP}(?:{_PLAIN_COUNTER}"
+    rf"|[筆笔個个份件項项](?=\s*(?:的\s*)?{_RECORD_NOUN}))"
 )
 # A measure can modify a noun with 的, as in 像素的圖片 or 公尺高的塔.
 _EXPLICIT_MEASUREMENT_SUFFIX = (
@@ -138,14 +174,18 @@ _UNLABELED_QUANTITY = (
     rf"(?<![a-z0-9_.])(?:"
     rf"(?:{_COUNT_LIMIT}\s*{_COUNT_RANGE}|{_AMOUNT_RANGE}"
     rf"|(?!{_PLAUSIBLE_YEAR}){_COUNT_AMOUNT}){_COUNT_UNIT}"
+    rf"|(?:{_COUNT_LIMIT}\s*|{_NO_DATE_CUE}){_OLD_YEAR}"
+    rf"(?:{_UNIT_GAP}{_OLD_COUNTER}|{_RECORD_SUFFIX})"
+    rf"|{_OLD_PLURAL_COUNT}"
     rf"|{_PLAUSIBLE_YEAR}(?:{_EXPLICIT_QUANTITY_SUFFIX}"
     rf"|{_UNIT_GAP}{_MEASUREMENT_UNIT}{_UNIT_BOUNDARY}))"
 )
 # 2024號測站 and "no. 2024" tell which one is meant, and not when.
+_NUMBER_OR_YEAR = rf"(?:{_PLAUSIBLE_YEAR}|{_OLD_YEAR})"
 _NUMBERED = (
-    rf"(?:{_PLAUSIBLE_YEAR}\s*[號号]"
+    rf"(?:{_NUMBER_OR_YEAR}\s*[號号]"
     rf"|(?:[編编代站][號号碼码]|\b(?:no\.|number|id)|#)\s*[:：]?\s*"
-    rf"{_PLAUSIBLE_YEAR})"
+    rf"{_NUMBER_OR_YEAR})"
 )
 _QUANTITY = re.compile(
     rf"(?:(?:{_LABEL_AMOUNT}|{_LABELED_MEASUREMENT}"
