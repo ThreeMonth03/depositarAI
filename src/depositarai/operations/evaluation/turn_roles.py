@@ -2,6 +2,9 @@
 
 Each input line is a JSON object with a query and optional id, state, context
 and shown records. Other keys, such as expected results, are not read.
+
+Compare two versions by the number of right states. The output has the changes
+that the page shows, so only an error outside them goes unnoticed.
 """
 
 import argparse
@@ -15,6 +18,7 @@ from typing import Any
 
 from pydantic import Field
 
+from depositarai.api.conversation.changes import condition_changes
 from depositarai.api.conversation.turn.apply import apply_roles
 from depositarai.api.conversation.turn.ask import (
     Order,
@@ -74,6 +78,7 @@ def replay(
     applied = apply_roles(
         turn.state, mentions, reply.roles, reply.topic, reply.kind
     )
+    changes = condition_changes(turn.state, applied.state)
     return {
         "id": turn.id,
         "query": query,
@@ -86,6 +91,7 @@ def replay(
             )
         },
         "state": applied.state.model_dump(),
+        "changes": changes.model_dump() if changes else None,
         "notices": [str(notice) for notice in applied.notices],
         "raw": raw,
         "model_ms": result["model_http_ms"],

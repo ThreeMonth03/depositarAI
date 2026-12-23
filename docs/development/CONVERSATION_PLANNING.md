@@ -164,6 +164,10 @@
 [turn_roles.py](../../src/depositarai/operations/evaluation/turn_roles.py)
 可以重跑記錄下來的句子，也可以調換 enum 的順序。
 
+比較兩個版本時，看**答對的輪數**。條件的錯誤現在都會寫在網頁上，所以
+「沒有告訴使用者的錯誤」只計入網頁沒有顯示的部分，例如第一次提問漏掉條件，
+卻沒有提示。這個數字接近零，不代表讀得比較準。
+
 | 修改的內容 | 測試 |
 | --- | --- |
 | 讀取和作用 | `make test TESTS=tests/api/conversation/turn` |
