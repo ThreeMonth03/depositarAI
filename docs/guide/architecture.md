@@ -1,5 +1,7 @@
 # Architecture
 
+[中文版](architecture.zh-TW.md)
+
 depositar AI helps people find public datasets in the
 [depositar](https://data.depositar.io) catalog. A visitor describes the data
 they need in their own words. The site turns that description into search
@@ -154,6 +156,14 @@ describes both requests field by field.
 | Models | The scope model, the answer model, the reranker and the query embedding model. Each runs in its own container. |
 | OpenSearch | Holds the catalog index for keyword and vector search. |
 
+### Why a website server between the page and the API
+
+The page could call the Conversation API directly, but then every browser would
+need its key, and anyone could read the key there. The website server keeps the
+key. It also remembers the search of each visitor, so the page can't send
+invented conditions, and it decides which fields of a reply may leave the site.
+The API in turn doesn't need to know anything about browsers.
+
 ### Who holds which credentials
 
 | Holder | Credentials | Used to |
@@ -199,7 +209,8 @@ the live source, until the next refresh switches to a newer one.
 The index holds dataset descriptions and resource metadata, plus any selected
 CSV column names and PDF text with their source files. Results are always whole
 datasets. Time and place conditions come from each dataset's coverage metadata,
-not from file text. Check the original dataset page for downloads, fields and
+not from file text. If a dataset gives no dates, a year of the ROC calendar in its
+title, such as 114年 (2025), counts as its period. Check the original dataset page for downloads, fields and
 terms of use.
 
 ### The slot switch

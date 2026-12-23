@@ -11,7 +11,7 @@ owns the command contracts; this page explains where implementation belongs.
 | `http_server/` | Shared Django/DRF settings, async views and ASGI lifecycle; independent of search and operator domains |
 | `planning/` | Validated conditions, request clock, deterministic dates and model planning |
 | `quality/` | Pure ordered-plan contracts and offline captured-response evaluation, shared by CLI and batch tools |
-| [catalog/](catalog/README.md) | Offline metadata builds, sealed bundle validation, embedding profile, Fess administration, imports and vector work |
+| [catalog/](catalog/README.md) | Offline metadata builds, sealed bundle validation and the embedding profile |
 | [scope.py](scope.py) | Classify whether an input belongs to dataset search |
 | [model_policy.py](model_policy.py) | Pinned scope/planner model identities and fixed request limits |
 | [transport/](transport/http.py), [serialization.py](serialization.py), [private_files.py](private_files.py), [private_io.py](private_io.py), [pinned_directories.py](pinned_directories.py), [secrets.py](secrets.py) | Bounded HTTP, pure strict JSON parsing, rules for private files, bounded reads and atomic writes of private state, folders that stay the same during a read, and private service-key file validation, independent of HTTP app factories |
@@ -20,9 +20,8 @@ owns the command contracts; this page explains where implementation belongs.
 
 The browser calls the BFF; the BFF calls the conversation API. The API validates
 conditions and invokes the OpenSearch lexical/vector pipeline. RRF
-combines candidates before the configured reranker. Fess is used for catalog
-preparation and administrative jobs. Operator CLI code prepares and
-verifies these services; request handling does not import it.
+combines candidates before the configured reranker. Operator CLI code prepares
+and verifies these services; request handling does not import it.
 Pure planning, transport, serialization and secret-file validation must not
 depend on app factories or operator lifecycle code.
 

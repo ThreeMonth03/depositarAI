@@ -1,5 +1,7 @@
 # Reading the code
 
+[中文版](reading-the-code.zh-TW.md)
+
 This guide is for developers who know Python and FastAPI but have not used
 Django, Django REST Framework (DRF) or ADRF. It maps familiar FastAPI ideas
 onto this codebase. It then walks from the smallest endpoint to a full search
@@ -57,8 +59,7 @@ empty, and it sets no `DATABASES`.
 | Automatic `/docs` and `/openapi.json` | None. Both return `404`. The [Conversation API reference](https://github.com/ThreeMonth03/depositarAI/blob/main/docs/API.md) is written by hand. | `test_retired_contracts_and_raw_model_endpoints_are_absent` |
 
 Validation and serialization use Pydantic throughout. The code has no DRF
-serializers and no Django ORM models. More than 30 modules in `src/depositarai/`, not
-counting tests, import Pydantic.
+serializers and no Django ORM models.
 
 ### The two services
 
@@ -338,7 +339,7 @@ defines. The BFF imports it, so both sides validate the same shape.
 | 13. Apply the roles to the saved conditions | `_commit`, then `apply_roles` | [`src/depositarai/api/conversation/turn/apply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/turn/apply.py) |
 | 14. Run the search | `execute_search` | [`src/depositarai/api/conversation/execute/search.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/execute/search.py) |
 | 15. Retrieve, filter, rerank and build cards | `RetrievalEngine.search` | [`src/depositarai/api/retrieval/engine.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/engine.py) |
-| 16. Run keyword and vector search, then merge them with reciprocal rank fusion (RRF) | `retrieve` and `_reciprocal_rank_fusion` | [`src/depositarai/api/retrieval/pipeline.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py) |
+| 16. Run keyword and vector search, then merge them with reciprocal rank fusion (RRF) | `retrieve_with_embedding`, then `_reciprocal_rank_fusion` | [`src/depositarai/api/retrieval/pipeline.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/pipeline.py) |
 | 17. Return the reply | `SlotSearch.respond` | `src/depositarai/api/conversation/app.py` |
 
 Two patterns make this path easier to follow.
@@ -356,7 +357,7 @@ where the work happens:
 | Operation | Handled by | Calls |
 | --- | --- | --- |
 | `scope` | `run` in [`src/depositarai/api/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/worker.py) | The scope model |
-| `conversation_second_opinion`, `conversation_plan`, `conversation_translate`, `conversation_overview` | `ConversationBackend.dispatch` in [`src/depositarai/api/conversation/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/worker.py) | The answer model |
+| `conversation_second_opinion`, `conversation_plan`, `conversation_translate`, `conversation_overview`, `conversation_catalog_answer` | `ConversationBackend.dispatch` in [`src/depositarai/api/conversation/worker.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/worker.py) | The answer model |
 | `retrieve` | `search` in [`src/depositarai/api/retrieval/index.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/retrieval/index.py) | OpenSearch and the query embedding model |
 | `rerank` | `run` in `src/depositarai/api/worker.py` | The reranker service |
 
@@ -370,6 +371,48 @@ The overview takes a shorter path: `OverviewView` in the BFF, then
 `OverviewEngine.overview` in the API. The model call and the sentences live
 in [`src/depositarai/api/conversation/overview/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation/overview).
 
+## Add an endpoint
+
+A new public endpoint, such as `/api/example`, needs a change in each of these
+places:
+
+1. [`website_backend/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/app.py): write the
+   view, add its `path(...)` in `create_app`, and add the path to `_WEB_ROUTES`.
+   A path that isn't in `_WEB_ROUTES` gets `404`. For a `GET`, also add the path to
+   `access_check` in `_admit`. Browsers send no `Origin` header with a `GET` to their
+   own site, and without the header only the paths listed there get past the `403`.
+   Give this exception only to a view that changes nothing.
+2. [`public_models.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_models.py): describe
+   the reply. Add the model to `PUBLIC_RESPONSES` in
+   [`public_reply.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/public_reply.py), and set
+   `public_reply` on the view.
+3. [`edge_assets.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/deployment/edge_assets.py): add a
+   `route(...)`. Without it the edge answers `404`, although the tests of the
+   website server pass.
+4. [`http.conf`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/config/web-nginx/http.conf) and
+   [`abuse.conf`](https://github.com/ThreeMonth03/depositarAI/blob/main/deploy/edge-tls/abuse.conf): give the path a class for the logs.
+5. [`endpoints.ts`](https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/api/endpoints.ts): call it from the page.
+
+After step 2, generate the TypeScript types of the page again:
+
+```sh
+PYTHONPATH=src python3 -B -m scripts.ci.web.export_web_schema |
+  (cd web && node generate-contract.js /dev/stdin)
+```
+
+At the end, run the tests below. Some of them hold a list of all routes and reply
+fields, and they fail until you add yours:
+
+```sh
+make test TESTS="tests/website_backend tests/deployment/public_entry"
+```
+
+If it also needs the Conversation API, add the view and `path(...)` in
+[`conversation/app.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/conversation/app.py), the path in
+`ROUTE_CLASSES` in
+[`middleware.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/api/shared/middleware.py), and the call in
+[`upstream.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/website_backend/upstream.py).
+
 ## Trace a request with a test
 
 The tests build the real ASGI apps in-process and replace only the slow or
@@ -378,13 +421,9 @@ builds the BFF like this:
 
 ```python
 self.store, self.upstream = Sessions(), PublicReplyUpstream()
-self.client = ASGITestClient(
-    create_app(settings, self.upstream, self.store)
-)
+self.client = ASGITestClient(create_app(settings, self.upstream, self.store))
 # …
-session = self.client.post(
-    "/api/session", json={}, headers=self.origin
-)
+session = self.client.post("/api/session", json={}, headers=self.origin)
 ```
 
 `PublicReplyUpstream` is a fake Conversation API client, and `Sessions()` is

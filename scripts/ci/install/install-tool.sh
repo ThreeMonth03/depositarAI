@@ -8,7 +8,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/install-common.sh"
 usage='Usage: install-tool.sh TOOL DIRECTORY'
 tool=${1:?$usage}
 directory=${2:?$usage}
-tools='actionlint|buildx|chromium|gh|hadolint|helm|k3s-schemas|kubeconform|node|observability-fixtures|python|trivy'
+tools='actionlint|buildx|chromium|gh|hadolint|helm|k3s-schemas|kubeconform|lychee|node|observability-fixtures|python|trivy'
 if [[ ! "$tool" =~ ^($tools)$ ]]; then
   printf 'Unknown tool: %s. Use one of %s.\n' "$tool" "$tools" >&2
   exit 2
@@ -18,6 +18,7 @@ variables="PATH=$destination"
 case "$tool" in
   actionlint | kubeconform | trivy) install_archive_binary "$tool" "$tool" ;;
   helm) install_archive_binary helm linux-amd64/helm ;;
+  lychee) install_archive_binary lychee lychee-x86_64-unknown-linux-musl/lychee ;;
   gh) install_archive_binary gh "gh_${gh_version}_linux_amd64/bin/gh" ;;
   hadolint)
     download_verified "$hadolint_url" "$hadolint_sha256" "$scratch/hadolint"

@@ -1,0 +1,29 @@
+name: Bug report or question
+description: Something doesn't work, or you'd like to know something.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Chinese are both fine. 中文、英文都可以。
+        Everyone can read this page. Before you send it, remove passwords, tokens, internal addresses and personal data, also from screenshots and error messages. For a security problem, use the [private form](https://github.com/ThreeMonth03/depositarAI/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: For a search, give the exact words. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: where
+    attributes:
+      label: Where?
+      description: The website, or your own copy. For a copy, give the commit.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Browser, system, error messages.

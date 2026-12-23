@@ -2,11 +2,12 @@
 
 ## Reporting a vulnerability
 
-Do not publish exploitable details, credentials or private data in a public Issue,
-PR, screenshot or CI log. Use GitHub's **Report a vulnerability** option if it is
-available on this repository's Security page; otherwise contact the maintainer
-through an existing private channel. Do not create a public Issue to request a
-private report. Share the smallest synthetic reproduction through that channel.
+Use the [private report form](https://github.com/ThreeMonth03/depositarAI/security/advisories/new).
+Only you and the maintainer can read what you write there. Describe what an
+attacker could do, and give the smallest example with invented data that shows it.
+
+Don't put details that others could use, credentials or private data into a
+public Issue, pull request, screenshot or CI log.
 
 ## Safe examples and evidence
 

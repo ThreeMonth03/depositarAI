@@ -7,8 +7,8 @@ with the release.
 
 For office HTTPS, follow the
 [VM edge setup](../docs/guide/operations.md#office-edge-tls) to forward traffic
-to the product host. For frontend development, run the
-[website tests](../docs/SEARCH_WEBSITE.md#website-tests).
+to the product host. To work on the pages, open the website
+[with example data](../README.md#look-at-it-in-five-minutes).
 
 ## Deployment components
 
@@ -39,8 +39,12 @@ filtered retrieval internally.
 ## File locations
 
 - `docker/` contains project-built image recipes and their build-context allowlists.
-- `env/` contains non-secret product and public edge examples.
-- `config/` contains Nginx and OpenSearch configuration.
+- `k3s/` contains the Helm chart of the site and the settings of its node and GPUs.
+- `charts/` contains the Helm chart of the monitoring.
+- `systemd/` contains the timers of the host.
+- `models/` contains the sources, licences and digests of the models.
+- `env/` contains a non-secret example profile of the public entry.
+- `config/` contains the configuration of Nginx, OpenSearch, Redis and the public entry.
 
 Keep private Helm values, credentials, model weights, indexes, and runtime
 state outside the source tree.

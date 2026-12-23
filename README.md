@@ -6,8 +6,8 @@ Conversational search for public datasets in the depositar catalog.
 
 ## Screenshots
 
-The screenshots show the default Traditional Chinese interface. Add
-`?lang=en` to the address to switch to English.
+The screenshots show the Traditional Chinese interface, which is the default.
+There is an English one too.
 
 ![Home page with the dataset search box and example searches](docs/assets/readme/home.png)
 
@@ -21,6 +21,27 @@ The screenshots show the default Traditional Chinese interface. Add
 - Filter by area using a city or county, a rectangle on the map, or coordinates.
 - Use the interface in Traditional Chinese (zh-TW, the default) or English (`?lang=en`).
 - Browser verification and search quotas protect the service from abuse.
+
+## Look at it in five minutes
+
+You can open the website on your own machine with example data. It needs no
+model, GPU, Docker or Kubernetes, only Linux on x86-64, Git,
+[Node.js 24](https://nodejs.org/en/download) and
+[uv](https://docs.astral.sh/uv/getting-started/installation/), which also gets
+the right Python.
+
+```sh
+git clone https://github.com/ThreeMonth03/depositarAI.git
+cd depositarAI
+bash scripts/ci/install/install-npm.sh web
+npm --prefix web run build
+uv run --project dependencies --only-group checkout npm --prefix web run dev
+```
+
+Open the address after `Listening on` and search for `找河川水質資料` (river water
+quality). For English, add `?lang=en` to the address and search for `river water
+quality monitoring`. The datasets are invented and there are only a few, so this shows how the pages work, not how well the
+search finds data. Ctrl+C stops it.
 
 ## How it works
 
@@ -56,6 +77,30 @@ Model weights are not included. Follow
 [model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) to obtain
 and verify the pinned files before deployment.
 
+## What the whole product needs
+
+The [Helm chart](deploy/k3s/chart/workloads.yaml) runs everything on one Linux
+x86-64 machine with k3s and NVIDIA GPUs:
+
+| Part | Amount |
+| --- | --- |
+| GPUs | 4 cards: one for the scope model, two for planning and the overview, one for the reranker |
+| GPU memory | The model files take 5.2 GB, 13.8 GB (shared by two cards) and 2.5 GB. In a test with eight people at once, no card used more than 6,881 MiB. |
+| CPU | About 10.5 cores reserved, up to 43 when all models are busy |
+| Memory | 72 GiB |
+| Room for updates | 2.5 more cores and 2 GiB, because the nightly refresh and a release start a second copy of the API before they stop the old one |
+| Disk | 32 GiB for the search index, 1 GiB for the two Redis stores, 22 GB for the models and about 12 GB for the images |
+
+We don't know yet how small a card can be, or whether fewer cards are enough. We
+also haven't measured the disk space for the earlier catalogs that the nightly
+refresh keeps. To install it, start with the
+[Helm prerequisites](docs/guide/operations.md#k3s-offline-prep), which are in
+Chinese.
+
+It is made for the depositar catalog, which runs on CKAN, open-source software for
+data catalogs. [#1239](https://github.com/ThreeMonth03/depositarAI/issues/1239) is about using it
+with other CKAN sites.
+
 ## Status
 
 depositar AI runs on a private test deployment. Public access has yet to open.
@@ -66,8 +111,11 @@ depositar AI runs on a private test deployment. Public access has yet to open.
 | --- | --- | --- |
 | Use depositar AI | [Get started](docs/guide/index.md), [search guide](docs/guide/using-search.md) | [Documentation index](docs/README.md) |
 | Deploy and operate on premises with k3s and Helm | [Operations guide](docs/guide/operations.md), [Helm prerequisites](docs/guide/operations.md#k3s-offline-prep), [site recovery](docs/guide/operations.md#k3s-recovery) | [Deployment assets](deploy/README.md), [model storage and recovery](docs/MODEL_STORAGE_AND_RECOVERY.md) |
-| Understand the system | [Architecture](docs/guide/architecture.md), [reading the code](docs/guide/reading-the-code.md) | [Conversation API](docs/API.md), [technical reference](docs/REFERENCE.md) |
+| Understand the system | [Architecture](docs/guide/architecture.md) ([中文](docs/guide/architecture.zh-TW.md)), [reading the code](docs/guide/reading-the-code.md) ([中文](docs/guide/reading-the-code.zh-TW.md)) | [Conversation API](docs/API.md), [technical reference](docs/REFERENCE.md) |
 | Develop and contribute | [Development guide](docs/guide/development.md), [preview the handbook](docs/guide/development.md#preview-handbook) | [Contributing](CONTRIBUTING.md), [style guide](STYLE.md), [search source map](src/depositarai/README.md) |
+
+The operations guide mixes English and Chinese. Some reference pages are only in
+Chinese, and the [technical reference](docs/REFERENCE.md) marks them.
 
 ## Data source and disclaimer
 
@@ -83,4 +131,6 @@ describes search scope and temporary conversation state.
 
 ## Licence
 
-This repository does not include a licence file.
+There is no licence yet. Whether and how others may use the code is still open.
+Until then, you can read it here, but you have no general permission to copy,
+change or distribute it.

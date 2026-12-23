@@ -7,7 +7,9 @@ nav:
   - Search Datasets: using-search.md
   - k3s Deployment and Recovery: operations.md
   - Architecture: architecture.md
+  - 系統架構: architecture.zh-TW.md
   - Reading the Code: reading-the-code.md
+  - 讀程式碼: reading-the-code.zh-TW.md
   - Development: development.md
   - Build Style: build-style.md
   - Code Map: https://github.com/ThreeMonth03/depositarAI/blob/main/docs/development/CODE_MAP.md

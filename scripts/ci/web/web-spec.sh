@@ -3,8 +3,6 @@
 # the named ones, for example: bash scripts/ci/web/web-spec.sh tests/privacy.spec.ts
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
-# make test does not go through ci.sh, which sets this for the lanes.
-export PYTHONPATH="$PWD/src"
 cd web
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT

@@ -3,11 +3,14 @@ boundary.
 """
 
 import asyncio
+import atexit
 import json
 import os
 import re
+import shutil
 import tempfile
 from dataclasses import replace
+from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -40,8 +43,12 @@ from tests.support.language_fixture import (
 )
 
 
+@cache
 def key():
-    path = Path(tempfile.gettempdir()) / "test-api-key"
+    """Write the API key into a folder that only this user can open."""
+    folder = Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, folder)
+    path = folder / "test-api-key"
     path.write_text(KEY + "\n")
     path.chmod(0o600)
     return path

@@ -16,7 +16,7 @@ See the [browser HTTP contract](#browser-http-contract) for request bodies.
 | Use | Entry point and prerequisites |
 |---|---|
 | Private trial of the full product | Follow the [k3s operations guide](guide/operations.md#k3s-offline-prep) to prepare the host, models, catalog, and office route. |
-| Frontend development | Run the [website tests](#website-tests). |
+| Frontend development | Open the website [with example data](../README.md#look-at-it-in-five-minutes), and run the [website tests](#website-tests). |
 | Office HTTPS | The [VM edge](guide/operations.md#office-edge-tls) connects to the public entry on the host and follows the active release. |
 
 The [k3s operations guide](guide/operations.md#k3s-recovery) covers recovery
@@ -62,17 +62,9 @@ screenshots and the browser acceptance record.
 
 ## Website backend configuration
 
-[WebSettings](../src/depositarai/website_backend/upstream.py) validates the settings. The
-[k3s chart](../deploy/k3s/chart/workloads.yaml) supplies these settings.
-
-| Setting | Contract |
-|---|---|
-| `WEB_ORIGIN` | Exact origin without credentials, path, query, or fragment. Outer entries may use HTTPS. HTTP accepts only `127.0.0.1`. |
-| `WEB_UPSTREAM` | Fixed private API origin without path, credentials, query, or fragment. HTTPS is required except for the exact Conversation API service origin on the private network. |
-| `WEB_UPSTREAM_CA_FILE` | Optional absolute CA file path inside the container, for HTTPS upstreams only. |
-| `/run/secrets/api_key` | BFF service key for `/v1/turn`, mounted read-only. Follow [private key file validation](../src/depositarai/secrets.py). Keep the key on the backend. |
-| `SOURCE_REVISION` | The image records the BFF source revision for private release probes. |
-| `WEB_EDGE_SECRET_FILE` | Optional public entry identity verification. When enabled, verify the entry subject and edge key and bind the session to the visitor identity. The public entry flow manages this setting. |
+The [technical reference](REFERENCE.md#variables-of-the-website-server) lists the
+settings. [WebSettings](../src/depositarai/website_backend/upstream.py) checks
+them when the program starts.
 
 The runtime assigns model roles. [LocalPlanner](../src/depositarai/planning/model.py)
 defines `num_ctx=16384`, `num_predict=2048`, `temperature=0`, and `seed=11`.
@@ -193,14 +185,15 @@ performs full business validation.
 
 ## Session state and error handling
 
-[Sessions](../src/depositarai/website_backend/sessions.py) live in memory. By default, they
-expire after 30 minutes regardless of follow-ups and allow up to 20 turns.
-Each BFF process can hold up to 1,000 sessions. With entry identity enabled,
+On the site, [sessions](../src/depositarai/website_backend/redis_sessions.py) live in
+Redis and survive a restart of the website server. Without a Redis host, as in
+tests, they live [in memory](../src/depositarai/website_backend/sessions.py) and a
+restart clears them. They expire after 30 minutes regardless of follow-ups and
+allow up to 20 turns. The site holds up to 1,000 sessions. With entry identity enabled,
 each owner can have two sessions. Anonymous access allows up to 20 sessions
 per source network. State holds search conditions such as topic, time, and
 formats. The session also keeps the message of the last search, so that
-“載入更多結果” (Load more results) follows the same rules. A BFF restart clears
-both.
+“載入更多結果” (Load more results) follows the same rules.
 The frontend keeps conversations and results in page memory alone.
 Refreshing the page starts a new search.
 

@@ -52,7 +52,7 @@ from .metadata import (
 )
 
 # Calibrated 2026-12-13 for reranker revision 828765652b05 on 98 frozen #499
-# development pools with human judgments. Fit an absolute floor and a margin
+# development pools judged by models. Fit an absolute floor and a margin
 # from the pool's best logit on a half-point grid. Assign pools round robin
 # in SHA-256 pool-ID order. On each training split, minimize grade 1/2 misses
 # plus grade-0 promotions subject to the baseline grade-0 rate, visible

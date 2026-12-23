@@ -12,19 +12,28 @@ To run tests and checks and to format code, you need:
 - Linux x86-64, and an account other than root that can use Docker.
 - Git, GNU Make, and Python 3.9 or newer as `python3`.
 
-There is nothing else to install. `make test`, `make format` and `make ci-dev`
-run in the container image that CI uses, with the Python and npm packages from
+These are enough for `make test`, `make format` and `make ci-dev`. They run in the
+container image that CI uses, with the Python and npm packages from
 the lock files. The first call takes a few minutes, because it downloads the
 image and the packages. They go into a private cache under `/var/tmp`. After a
 lock file changes, the next call prepares a new environment by itself.
+
+Two things need more on your machine: [the page in your browser](#look-at-a-page)
+needs Node.js 24 and uv, and [fixing website files](#format-code) needs Node.js 24.
+
+### Look at a page
+
+The README has [three commands](https://github.com/ThreeMonth03/depositarAI#look-at-it-in-five-minutes)
+that open the website with example data. The browser tests start the same server.
+It serves the last build, so after a change stop it, run
+`npm --prefix web run build`, and start it again.
 
 ### Set up the Python checkout
 
 Create a Python environment only if you want one of these:
 
 - code completion and a debugger in your editor
-- console commands such as `depositarai --help` and
-  `check-search-quality --help`
+- console commands such as `depositarai --help`
 - the optional [Git hook](#format-code)
 - the product commands of the
   [operations guide](operations.md#prepare-product-host)
@@ -53,20 +62,20 @@ then trace how the serving catalog is built and refreshed.
 
 | Change | Source | Tests |
 |---|---|---|
-| Search page, presentation, and copy | `web/src/main.tsx` and result and progress components | Playwright specs in `web/tests/` |
-| Browser access, search sessions, and error recovery | `web/src/search/session.ts` | Playwright specs in `web/tests/` |
-| BFF sessions, identity, and the private API client | `src/depositarai/website_backend/` | BFF tests in `tests/website_backend/` |
-| Django and DRF settings, async HTTP, and service lifecycle | `src/depositarai/http_server/` | `tests/http_server/test_http_application.py` |
-| Multi-turn search, time, and calendars | `src/depositarai/api/conversation/`, `src/depositarai/planning/` | Conversation tests in `tests/api/conversation/` |
-| OpenSearch filtering, reciprocal rank fusion, and reranking | `src/depositarai/api/retrieval/` | Retrieval tests in `tests/api/retrieval/` |
-| Offline quality plan contracts and reply validation | `src/depositarai/quality/` | `tests/quality/` |
-| Shared API settings, admission, and worker boundaries | `src/depositarai/api/shared/` | API and worker tests in `tests/api/shared/` |
-| Offline metadata normalization and bundle building | `src/depositarai/catalog/build/` | Bundle tests in `tests/catalog/` |
-| Archived data and shared embedding contracts | `src/depositarai/catalog/` | Catalog tests in `tests/catalog/` |
-| Product CLI, arguments, and exit codes | `src/depositarai/operations/cli.py` | CLI tests in `tests/operations/` |
-| Metadata, catalog, and deployment operations | `src/depositarai/operations/` | `tests/{operations,catalog,deployment}/` |
-| Compose, images, and versioned configuration examples | `deploy/` | `tests/deployment/`, `tests/integration/` |
-| Handbook | `docs/guide/` | [MkDocs strict build](#preview-handbook) |
+| Search page, presentation, and copy | [`web/src/main.tsx`](https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/main.tsx) and result and progress components | Playwright specs in [`web/tests/`](https://github.com/ThreeMonth03/depositarAI/tree/main/web/tests) |
+| Browser access, search sessions, and error recovery | [`web/src/search/session.ts`](https://github.com/ThreeMonth03/depositarAI/blob/main/web/src/search/session.ts) | Playwright specs in [`web/tests/`](https://github.com/ThreeMonth03/depositarAI/tree/main/web/tests) |
+| BFF sessions, identity, and the private API client | [`src/depositarai/website_backend/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/website_backend) | BFF tests in [`tests/website_backend/`](https://github.com/ThreeMonth03/depositarAI/tree/main/tests/website_backend) |
+| Django and DRF settings, async HTTP, and service lifecycle | [`src/depositarai/http_server/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/http_server) | [`tests/http_server/test_http_application.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/tests/http_server/test_http_application.py) |
+| Multi-turn search, time, and calendars | [`src/depositarai/api/conversation/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/conversation), [`src/depositarai/planning/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/planning) | Conversation tests in [`tests/api/conversation/`](https://github.com/ThreeMonth03/depositarAI/tree/main/tests/api/conversation) |
+| OpenSearch filtering, reciprocal rank fusion, and reranking | [`src/depositarai/api/retrieval/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/retrieval) | Retrieval tests in [`tests/api/retrieval/`](https://github.com/ThreeMonth03/depositarAI/tree/main/tests/api/retrieval) |
+| Offline quality plan contracts and reply validation | [`src/depositarai/quality/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/quality) | [`tests/quality/`](https://github.com/ThreeMonth03/depositarAI/tree/main/tests/quality) |
+| Shared API settings, admission, and worker boundaries | [`src/depositarai/api/shared/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/api/shared) | API and worker tests in [`tests/api/shared/`](https://github.com/ThreeMonth03/depositarAI/tree/main/tests/api/shared) |
+| Offline metadata normalization and bundle building | [`src/depositarai/catalog/build/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/catalog/build) | Bundle tests in [`tests/catalog/`](https://github.com/ThreeMonth03/depositarAI/tree/main/tests/catalog) |
+| Archived data and shared embedding contracts | [`src/depositarai/catalog/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/catalog) | Catalog tests in [`tests/catalog/`](https://github.com/ThreeMonth03/depositarAI/tree/main/tests/catalog) |
+| Product CLI, arguments, and exit codes | [`src/depositarai/operations/cli.py`](https://github.com/ThreeMonth03/depositarAI/blob/main/src/depositarai/operations/cli.py) | CLI tests in [`tests/operations/`](https://github.com/ThreeMonth03/depositarAI/tree/main/tests/operations) |
+| Metadata, catalog, and deployment operations | [`src/depositarai/operations/`](https://github.com/ThreeMonth03/depositarAI/tree/main/src/depositarai/operations) | `tests/{operations,catalog,deployment}/` |
+| Images, the Helm chart, and configuration | [`deploy/`](https://github.com/ThreeMonth03/depositarAI/tree/main/deploy) | [`tests/deployment/`](https://github.com/ThreeMonth03/depositarAI/tree/main/tests/deployment), [`tests/integration/`](https://github.com/ThreeMonth03/depositarAI/tree/main/tests/integration) |
+| Handbook | [`docs/guide/`](https://github.com/ThreeMonth03/depositarAI/tree/main/docs/guide) | [MkDocs strict build](#preview-handbook) |
 
 `scripts/depositarai.py` is the product CLI entry point.
 `depositarai.operations.cli` owns argument parsing, dispatch, diagnostics, and
@@ -124,7 +133,7 @@ Each check is called a lane. These are the ones you will use most.
 
 | Lane | What it checks |
 | --- | --- |
-| `lint` | Python, shell, Dockerfile, YAML, Lua and workflow lint, import rules, and size limits |
+| `lint` | Python, shell, Dockerfile, YAML, Lua and workflow lint, import rules, size limits, and links in all Markdown files |
 | `python-types` | Python types |
 | `web-static` | Website format, lint, types and build |
 | `private-website-browser` | Browser specs of the website, when your changes can affect it |
@@ -182,7 +191,7 @@ To give one run fewer CPUs, start it on them. Its containers then stay there
 too. This works for `make test` and `make format` as well:
 
 ```sh
-taskset -c 4-7 make ci-dev
+taskset -c 0-1 make ci-dev
 ```
 
 If the slice allows none of these CPUs, the command stops and names the ones
@@ -459,6 +468,7 @@ trigger CI. A newer run cancels an in-progress run for the same ref.
 | `contribution.yml` | Ready PRs | Checks the PR description |
 | `main-push.yml` | `main` | Publishes the CI image and saves its environment |
 | `issue-reports.yml` | After a failure on `main`, every Monday, and by hand on `main` | Updates the Issues about failing checks and expiring exceptions |
+| `old-images.yml` | Every Monday, and by hand on `main` | Lists or deletes [image versions that nobody needs](operations.md#k3s-old-images) |
 
 The other two files, `ci-image.yml` and `verify-main-tree.yml`, are steps that
 these workflows share.
