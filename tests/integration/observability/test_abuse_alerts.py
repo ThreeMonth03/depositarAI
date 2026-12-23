@@ -6,9 +6,13 @@ import subprocess
 import tempfile
 import time
 import unittest
+from contextlib import suppress
 from http.client import HTTPConnection
+from ipaddress import IPv4Address
 from pathlib import Path
+from random import randint
 from socket import SOCK_DGRAM, socket
+from unittest.mock import patch
 from urllib.parse import urlencode
 
 import yaml
@@ -22,6 +26,10 @@ RULES = CHART / "files/abuse-alerts.yaml"
 ALLOY = shutil.which("alloy")
 LOKI = shutil.which("loki")
 SECOND = 10**9
+# Alloy and Loki bind their ports themselves, a moment after loopback_port()
+# has chosen them. Connections of other tests start from 127.0.0.1, so they
+# cannot take a port of this address in the meantime.
+HOST = str(IPv4Address("127.0.0.0") + randint(2**8, 2**24 - 2))
 
 LOKI_CONFIG = """\
 auth_enabled: false
@@ -51,12 +59,12 @@ ingester:
 
 def loopback_port():
     with socket() as listener:
-        listener.bind(("127.0.0.1", 0))
+        listener.bind((HOST, 0))
         return listener.getsockname()[1]
 
 
 def request(port, path, payload=None):
-    connection = HTTPConnection("127.0.0.1", port, timeout=2)
+    connection = HTTPConnection(HOST, port, timeout=2)
     try:
         if payload is None:
             connection.request("GET", path)
@@ -91,21 +99,21 @@ class AbuseAlertFixture:
             pipeline = 'loki.process "qa" {' + pipeline
             pipeline = pipeline.replace("/geoip/country.mmdb", str(country_db))
             pipeline = pipeline.replace(
-                "http://fixture-obs-qa:3100", f"http://127.0.0.1:{self.qa}"
+                "http://fixture-obs-qa:3100", f"http://{HOST}:{self.qa}"
             )
 
         if country:
             with socket(type=SOCK_DGRAM) as listener:
-                listener.bind(("127.0.0.1", 0))
+                listener.bind((HOST, 0))
                 self.country_port = listener.getsockname()[1]
             country = country.replace("/geoip/country.mmdb", str(country_db))
             pipeline += country.replace(
-                "0.0.0.0:1514", f"127.0.0.1:{self.country_port}"
+                "0.0.0.0:1514", f"{HOST}:{self.country_port}"
             )
 
         for host in ("__OBS_NAME__", "fixture-obs"):
             pipeline = pipeline.replace(
-                f"http://{host}-access:3100", f"http://127.0.0.1:{self.loki}"
+                f"http://{host}-access:3100", f"http://{HOST}:{self.loki}"
             )
         self.start(
             root,
@@ -113,11 +121,11 @@ class AbuseAlertFixture:
             f"""
 loki.source.api "fixture" {{
   http {{
-    listen_address = "127.0.0.1"
+    listen_address = "{HOST}"
     listen_port = {self.alloy}
   }}
   grpc {{
-    listen_address = "127.0.0.1"
+    listen_address = "{HOST}"
   }}
   use_incoming_timestamp = true
   forward_to = {receivers.strip()}
@@ -128,7 +136,7 @@ loki.source.api "fixture" {{
                 ALLOY,
                 "run",
                 "config.alloy",
-                f"--server.http.listen-addr=127.0.0.1:{self.metrics}",
+                f"--server.http.listen-addr={HOST}:{self.metrics}",
                 "--storage.path=alloy",
                 "--disable-reporting",
             ],
@@ -143,13 +151,13 @@ loki.source.api "fixture" {{
         self.start(
             root,
             "loki.yaml",
-            LOKI_CONFIG,
+            LOKI_CONFIG.replace("127.0.0.1", HOST),
             [
                 LOKI,
                 "-config.file=loki.yaml",
-                "-server.http-listen-address=127.0.0.1",
+                f"-server.http-listen-address={HOST}",
                 f"-server.http-listen-port={port}",
-                "-server.grpc-listen-address=127.0.0.1",
+                f"-server.grpc-listen-address={HOST}",
                 f"-server.grpc-listen-port={loopback_port()}",
             ],
         )
@@ -275,6 +283,22 @@ loki.source.api "fixture" {{
 
 @unittest.skipUnless(ALLOY and LOKI, "local Alloy and Loki binaries required")
 class AbuseAlertTests(unittest.TestCase):
+    def setUp(self):
+        """Let another program take every port that the fixture chooses."""
+
+        choose = loopback_port
+
+        def taken_port():
+            port = choose()
+            other = self.enterContext(socket())
+            # If this fails, the port is taken already.
+            with suppress(OSError):
+                other.bind(("127.0.0.1", port))
+                other.listen()
+            return port
+
+        self.enterContext(patch(f"{__name__}.loopback_port", taken_port))
+
     def test_repeated_query_reaches_alert_with_raw_access_off(self):
         config = render_plan(observability_access=False)["assets"][
             "antibot-nginx.conf"

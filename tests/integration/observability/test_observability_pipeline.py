@@ -31,6 +31,7 @@ from tests.deployment.observability.test_chart import (
 )
 from tests.integration.observability.test_abuse_alerts import (
     ALLOY,
+    HOST,
     LOKI,
     SECOND,
     AbuseAlertFixture,
@@ -511,9 +512,7 @@ class ProducerCollectorTests(unittest.TestCase):
         with socket(type=SOCK_DGRAM) as sender:
             for address in (remote, remote, "-"):
                 packet = f"<190>Dec 16 12:00:00 fixture country: {address}"
-                sender.sendto(
-                    packet.encode(), ("127.0.0.1", fixture.country_port)
-                )
+                sender.sendto(packet.encode(), (HOST, fixture.country_port))
 
         def counts():
             _, raw = request(fixture.metrics, "/metrics")

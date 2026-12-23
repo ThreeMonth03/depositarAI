@@ -10,10 +10,11 @@ import sys
 import tempfile
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from random import randrange
 from shlex import join
 from threading import Thread
 
@@ -56,9 +57,13 @@ def process(command):
 
 
 def unused_port():
-    with socket.socket() as reserved:
-        reserved.bind((LOOPBACK, 0))
-        return reserved.getsockname()[1]
+    # sshd binds the port later. Until then, no other test can get it, because
+    # Linux gives out ports from 32768 upwards for port 0 and connections.
+    while True:
+        port = randrange(20_000, 32_768)
+        with socket.socket() as probe, suppress(OSError):
+            probe.bind((LOOPBACK, port))
+            return port
 
 
 def make_key(path):

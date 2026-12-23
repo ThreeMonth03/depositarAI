@@ -542,8 +542,8 @@
     },
     "tests/integration/observability/test_abuse_alerts.py": {
       "host_port": [
-        "3d17f44894f99f011ef05f5fa7655c402b200e019624e6d3b05164356102efb6",
-        "57e7c1fc2e328c522340ca8b40f71a81f5a0b9e001a89afe1b1155284e44848f"
+        "b2b729b0011e88e144803793bda61fdd44e0a4aa5edfa616e53ed8c4cf8512b8",
+        "ec281544b47e7367c7356f00c98cf6c14041ff8c0f9e7e997e532267304e3c80"
       ]
     },
     "tests/integration/public_entry/test_antibot_runtime.py": {
