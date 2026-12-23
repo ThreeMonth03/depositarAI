@@ -13,6 +13,7 @@ import httpx
 
 from search.api.conversation import overview
 from search.api.conversation.app import create_app as create_api
+from search.api.conversation.commit import executed_plan
 from search.api.conversation.public_replies import (
     OverviewRequest,
     OverviewResponse,
@@ -303,6 +304,33 @@ class WebOverviewTests(unittest.TestCase):
         self.assertEqual("overview_unavailable", again.json()["error"]["code"])
         self.assertEqual(1, len(self.upstream.overviews))
         self.assertEqual(1, self.store.get(self.token).version)
+
+    def test_a_follow_up_that_changes_nothing_is_summarized_by_its_topic(self):
+        self.turn()
+        first = self.result
+        plan = executed_plan(first.state, first.state, "refine")
+        csv = first.state.updated(
+            {"formats": {"include": ["CSV"], "exclude": []}}
+        )
+        for version, (message, update, sent) in enumerate(
+            (
+                ("類似第一筆的", {"plan": plan}, first.state.topic),
+                # The message says what the person wants.
+                ("只要 CSV", {"plan": plan, "state": csv}, "只要 CSV"),
+                ("再找氣候資料", {"state": csv}, "再找氣候資料"),
+            ),
+            1,
+        ):
+            with self.subTest(message=message):
+                self.upstream.result = first.model_copy(update=update)
+                self.turn(version, message)
+                self.assertEqual(200, self.overview(version + 1).status_code)
+                request = self.upstream.overviews[-1]
+                self.assertEqual(sent, request["query"])
+                self.assertEqual(
+                    message if sent != message else None,
+                    request.get("submitted_query"),
+                )
 
     def test_publisher_cap_keeps_confirmed_sources_and_browser_card_ranks(
         self,

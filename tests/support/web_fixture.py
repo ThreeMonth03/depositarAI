@@ -67,6 +67,8 @@ _OFF_TOPIC = {
     "請用目前的主題幫我想一個咖啡店名",
     "Name a café after the current topic.",
 }
+# With these words, the model of the overview fails.
+FAILED_OVERVIEW = "摘要失敗"
 _ASKING = re.compile(r"^(?:找|查|有沒有|find\b)\s*的?|資料集?$", re.I)
 
 
@@ -76,7 +78,8 @@ def _conversation_plan(payload):
     query = given["message"]
     if query in _FILE_QUESTIONS:
         return {"kind": "record_question"}
-    if given["search"]:
+    # A message with a subject of its own starts a new search.
+    if given["search"] and FAILED_OVERVIEW not in query:
         return {"kind": "refine"}
     topic = _fixture_topic(query)
     if topic is None:
@@ -108,8 +111,8 @@ ORDER_FALLBACK_TOPIC = "排序逾時測試"
 
 
 def _overview(payload):
-    """A checked overview for "颱風路徑"; "摘要失敗" makes the model fail."""
-    if "摘要失敗" in payload["query"]:
+    """A checked overview for "颱風路徑"."""
+    if FAILED_OVERVIEW in payload["query"]:
         raise BackendFailure("overview fixture failure")
     if not payload["query"].startswith("颱風路徑"):
         return {"status": "none", "sentences": [], "model_ms": 1.0}

@@ -700,14 +700,17 @@ the manifest digest placeholder represents 64 hexadecimal characters.
 {"query":"綠島水質","catalog_manifest_sha256":"<64 位 hex>","dataset_ids":["<uuid>","<uuid>"]}
 ```
 
-The private request also accepts optional `locale`, `submitted_query`,
-and `output_language`. Both language fields accept `zh-TW` and `en`. The
-BFF can pass the interface locale and the original wording of a resolved
-follow-up as `submitted_query`. Without an explicit `output_language`, the
-API selects English for an English interface or a request that passes the
-same language test used for catalog replies. Otherwise it uses the supplied
-locale when present. The request language check uses `submitted_query` when
-available and falls back to `query`.
+The private request also accepts optional `locale`, `submitted_query`, and
+`output_language`. Both language fields accept `zh-TW` and `en`. The BFF
+passes the interface locale. `query` is the message, with two exceptions in
+which the BFF sends the topic of the search and the message as
+`submitted_query`: a notice already answers the follow-up, or the follow-up
+changes nothing in the search, such as “more like the first one”. The model
+could not judge a dataset by those words. Without an explicit
+`output_language`, the API selects English for an English interface or a
+request that passes the same language test used for catalog replies.
+Otherwise it uses the supplied locale when present. The request language
+check uses `submitted_query` when available and falls back to `query`.
 
 - `dataset_ids` contains the first `relevant_count` cards, up to five
   without duplicates, in card order. The API reads metadata only from
